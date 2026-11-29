@@ -11,11 +11,11 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext};
 use crate::testkit::steps::{press_keys, settle};
 
-type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, crate::widgets::TestStepClockGuard);
+pub(super) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, crate::widgets::TestStepClockGuard);
 
 /// A window with a tab for each of `projects` (the number of the project the tab is kept with), `front` in front, the tabs in the list at
 /// the side or in the strip, with the app's keys.
-fn open(cx: &mut TestAppContext, projects: &[usize], front: usize, vertical: bool) -> Opened {
+pub(super) fn open(cx: &mut TestAppContext, projects: &[usize], front: usize, vertical: bool) -> Opened {
     let clock = crate::widgets::step_clock_in_test();
     let projects = projects.to_vec();
     let (guard, handle, view) = kit::window(cx, move |window, cx| {
@@ -42,12 +42,12 @@ fn open(cx: &mut TestAppContext, projects: &[usize], front: usize, vertical: boo
 }
 
 /// The panes of the tabs in the order of `tabs`: what the window keeps (and writes) as the order of the strip.
-fn row(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<PaneId> {
+pub(super) fn row(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<PaneId> {
     cx.update(|cx| view.read(cx).tabs.iter().map(|tab| tab.focused).collect())
 }
 
 /// The panes of the tabs in the order the list shows them, top to bottom.
-fn listed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> Vec<PaneId> {
+pub(super) fn listed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> Vec<PaneId> {
     cx.update_window(handle, |_, window, cx| {
         let ws = view.read(cx);
         ws.listed_tabs(window, cx).unwrap_or_default().into_iter().map(|ix| ws.tabs[ix].focused).collect()
@@ -139,14 +139,14 @@ fn the_palette_offers_a_move_only_where_there_is_somewhere_to_move_to(cx: &mut T
 }
 
 /// Where a heading of the list is drawn, top to bottom: its left and top edge, its width and its height.
-fn headings(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<[f32; 4]> {
+pub(super) fn headings(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<[f32; 4]> {
     let mut found: Vec<[f32; 4]> = kit::spots(cx, handle, "side-heading-").into_values().collect();
     found.sort_by(|a, b| a[1].total_cmp(&b[1]));
     found
 }
 
 /// The middle of the heading at `at` (counting from the top).
-fn heading_middle(cx: &mut TestAppContext, handle: AnyWindowHandle, at: usize) -> gpui_kit::Point<gpui_kit::Pixels> {
+pub(super) fn heading_middle(cx: &mut TestAppContext, handle: AnyWindowHandle, at: usize) -> gpui_kit::Point<gpui_kit::Pixels> {
     let spot = headings(cx, handle)[at];
     gpui_kit::point(gpui_kit::px(spot[0] + 24.0), gpui_kit::px(spot[1] + spot[3] * 0.5))
 }
@@ -249,7 +249,7 @@ fn a_project_let_go_on_nothing_leaves_no_heading_lit(cx: &mut TestAppContext) {
 }
 
 /// The middle of the row of the tab at `ix`, `rel` down it (0 at its top, 1 at its bottom).
-fn row_at(cx: &mut TestAppContext, handle: AnyWindowHandle, ix: usize, rel: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
+pub(super) fn row_at(cx: &mut TestAppContext, handle: AnyWindowHandle, ix: usize, rel: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
     let spots = kit::spots(cx, handle, "side-tab-");
     let spot = *spots.get(&format!("side-tab-{ix}")).unwrap_or_else(|| panic!("row {ix} is not drawn; what is: {:?}", spots.keys().collect::<Vec<_>>()));
     gpui_kit::point(gpui_kit::px(spot[0] + spot[2] * 0.5), gpui_kit::px(spot[1] + spot[3] * rel))

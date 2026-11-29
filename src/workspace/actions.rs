@@ -95,6 +95,9 @@ impl Workspace {
             }
             Command::KeepWithProject => self.keep_front_tab(cx),
             Command::LetGoOfProject => self.let_go_front_tab(cx),
+            Command::MoveTabToProject => self.move_front_tab_to_project(window, cx),
+            Command::MoveTabToPreviousProject => self.move_front_tab_beside(super::tab_to_project::Beside::Before, cx),
+            Command::MoveTabToNextProject => self.move_front_tab_beside(super::tab_to_project::Beside::After, cx),
             Command::CloseOtherTabs | Command::CloseTabsToTheRight => {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.id) {
                     self.close_tabs_but(id, command == Command::CloseTabsToTheRight, window, cx);

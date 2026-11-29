@@ -901,27 +901,58 @@ impl Workspace {
         self.set_kept_with(id, pin, cx);
     }
 
-    /// A tab carried onto the chip of a project's folded tabs, or the tabs carried with it as a block: they join the folded tabs, after the last of them, pinned to the project.
+    /// What the tab `id`, and the tabs carried with it (`block_of`), would do if they joined the project `root`: the order they stand in afterwards and the links that change (`tabs::join_project`).
+    /// None when nothing would change, which is how a heading knows it is no place for them and how a line that moves a tab to a project knows the tab is there already. Every way to a
+    /// project (the heading of the list, the chip of its folded tabs, the tab's menu and the palette) asks this, so that they all land the same.
+    fn joining(&self, id: u64, root: &Path) -> Option<tabs::Joining> {
+        let block = self.block_of(id);
+        let standing: Vec<tabs::Standing> = self
+            .tabs
+            .iter()
+            .map(|tab| tabs::Standing {
+                pinned: tab.pinned,
+                sectioned: self.list.section_of(tab.id).is_some(),
+                group: self.tab_group(tab),
+                natural: self.tab_project(tab).map(|found| found.root.as_path()),
+                kept: tab.kept_with.as_deref(),
+            })
+            .collect();
+        let carried: Vec<usize> = self.tabs.iter().enumerate().filter(|(_, tab)| block.contains(&tab.id)).map(|(at, _)| at).collect();
+        tabs::join_project(&standing, &carried, root)
+    }
+
+    /// Whether a drop of the tab `id` (with the tabs carried with it) on the project `root` would change anything: the heading of that project is lit for it only then.
+    pub(super) fn can_join_project(&self, id: u64, root: &Path) -> bool {
+        self.joining(id, root).is_some()
+    }
+
+    /// A tab carried onto the heading of a project, or onto the chip of its folded tabs, or the tabs carried with it as a block: they join the project after its last tab, together and in
+    /// the order they had, and each is kept with it as a tab dropped among its rows is. A tab that was in a section of the person's own leaves it (the project is shown by the heading and
+    /// the section has the tab by name), and the tab in front stays in front.
     pub(super) fn drop_tab_on_project(&mut self, id: u64, root: &Path, cx: &mut Context<Self>) {
-        for tab in self.block_of(id) {
-            self.drop_one_on_project(tab, root, cx);
+        let Some(joining) = self.joining(id, root) else { return };
+        let ids = |places: &[usize], tabs: &[Tab]| -> Vec<u64> { places.iter().filter_map(|at| tabs.get(*at)).map(|tab| tab.id).collect() };
+        let kept: Vec<(u64, Option<PathBuf>)> = joining.kept.iter().filter_map(|(at, pin)| self.tabs.get(*at).map(|tab| (tab.id, pin.clone()))).collect();
+        let joined = ids(&joining.joined, &self.tabs);
+        self.reorder_tabs(&joining.order, cx);
+        for (tab, pin) in kept {
+            self.set_kept_with(tab, pin, cx);
+        }
+        for tab in joined {
+            self.section_put(tab, None, cx);
         }
     }
 
-    /// A tab carried onto the chip of a project's folded tabs: it joins them, after the last of them, pinned to
-    /// the project.
-    fn drop_one_on_project(&mut self, id: u64, root: &Path, cx: &mut Context<Self>) {
-        let Some(from) = self.tabs.iter().position(|tab| tab.id == id) else {
+    /// The tab `id`, or the tabs chosen with it, goes to the project `root` as a drop on its heading does, and a line says so: the way of the tab's menu and of the palette, which have no
+    /// drop to show where the tab went.
+    pub(super) fn move_tab_to_project(&mut self, id: u64, root: &Path, cx: &mut Context<Self>) {
+        if !self.can_join_project(id, root) {
+            self.say_here(tr!("The tab is in that project already").to_string(), true, cx);
             return;
-        };
-        let (at, pin) = {
-            let groups: Vec<Option<&Path>> = self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
-            let carried = &self.tabs[from];
-            let natural = self.tab_project(carried).map(|found| found.root.as_path());
-            (tabs::place_in(&groups, from, root), tabs::pin_after_drop(carried.kept_with.as_deref(), natural, Some(root)))
-        };
-        self.move_tab(id, at, cx);
-        self.set_kept_with(id, pin, cx);
+        }
+        let name = self.config.project_label(root);
+        self.drop_tab_on_project(id, root, cx);
+        self.say_here(tr_f!("Moved to {name}", name = name), false, cx);
     }
 
     /// Keeps the tab in front with the project it is grouped under: it stays among that project's tabs when its

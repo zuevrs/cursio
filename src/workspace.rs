@@ -588,6 +588,18 @@ mod fold_all_tests;
 mod project_move;
 #[cfg(all(test, feature = "offscreen"))]
 mod move_tab_tests;
+// A tab dropped on the heading of a project joins it, with the heading lit while the pointer is over it (b4266).
+#[cfg(all(test, feature = "offscreen"))]
+mod heading_drop_window_tests;
+// `Focus filter` opens a shut filter and keeps the words of an open one (b4261).
+#[cfg(all(test, feature = "offscreen"))]
+mod focus_filter_tests;
+// A tab moved to another project by words: the page of the palette, the line of the tab's menu and the two neighbours (b4266).
+mod tab_to_project;
+#[cfg(test)]
+mod tab_to_project_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_to_project_window_tests;
 // The settings key pressed again closes the settings (`build96`, t7).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_toggle_tests;

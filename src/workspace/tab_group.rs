@@ -22,6 +22,8 @@ pub(super) struct GroupMenu {
     pub(super) forward: bool,
     /// How many of them can go into the tab in front: all of them but that tab, when it is one of them.
     pub(super) into_front: usize,
+    /// The window has a project that they are not all in already, so that the line that moves them to a project is there (`tab_to_project.rs`, b4266).
+    pub(super) to_project: bool,
 }
 
 /// One line of that menu: its words, the name that scripts know it by, what it does, and whether it can be pressed. The names are the ones of the lines of one tab's menu, so that
@@ -48,6 +50,9 @@ pub(super) fn group_lines(group: &GroupMenu, by_list: bool) -> Vec<Line> {
     if group.into_front > 0 {
         let joining = group.into_front;
         lines.push((tr_n!(joining, "Move {n} tab into current tab", "Move {n} tabs into current tab"), "into-front", TabDo::MergeIntoFront, true));
+    }
+    if group.to_project {
+        lines.push((tr_n!(count, "Move {n} tab to project\u{2026}", "Move {n} tabs to project\u{2026}"), "move-to-project", TabDo::MoveToProject, true));
     }
     lines.push((tr_n!(count, "Close {n} tab", "Close {n} tabs"), "close", TabDo::Close, true));
     lines
@@ -154,6 +159,7 @@ impl Workspace {
             back: self.group_order(&ids, -1, by_list, cx).is_some(),
             forward: self.group_order(&ids, 1, by_list, cx).is_some(),
             into_front: ids.iter().filter(|id| Some(**id) != front).count(),
+            to_project: self.can_move_to_a_project(tab),
         };
         let lines = group_lines(&group, by_list);
         let (theme, this) = (self.theme, cx.entity().downgrade());
@@ -198,6 +204,7 @@ impl Workspace {
             TabDo::MoveBack => self.move_chosen(&ids, -1, by_list, cx),
             TabDo::MoveForward => self.move_chosen(&ids, 1, by_list, cx),
             TabDo::MergeIntoFront => self.merge_tabs_into_front(&ids, window, cx),
+            TabDo::MoveToProject => self.open_move_to_project(tab, window, cx),
             TabDo::Close => self.request_close_chosen(false, window, cx),
             _ => {}
         }
@@ -289,7 +296,7 @@ mod tests {
 
     #[test]
     fn the_lines_of_a_group_say_how_many_tabs_they_are_for_and_the_move_with_no_place_is_not_pressed() {
-        let group = GroupMenu { count: 3, muted: false, back: false, forward: true, into_front: 2 };
+        let group = GroupMenu { count: 3, muted: false, back: false, forward: true, into_front: 2, to_project: false };
         assert_eq!(
             said(&group_lines(&group, false)),
             [
@@ -308,7 +315,7 @@ mod tests {
 
     #[test]
     fn a_group_that_is_all_muted_lets_them_speak_and_one_tab_in_front_of_two_is_said_in_the_singular() {
-        let group = GroupMenu { count: 2, muted: true, back: true, forward: true, into_front: 1 };
+        let group = GroupMenu { count: 2, muted: true, back: true, forward: true, into_front: 1, to_project: false };
         let lines = group_lines(&group, false);
         assert_eq!(said(&lines)[0], ("Unmute 2 tabs".to_string(), "unmute", true));
         assert_eq!(lines[0].2, TabDo::Unmute);
@@ -320,7 +327,7 @@ mod tests {
 
     #[test]
     fn the_lines_do_what_the_one_tabs_menu_does_for_each_of_the_chosen_tabs() {
-        let group = GroupMenu { count: 4, muted: false, back: true, forward: true, into_front: 3 };
+        let group = GroupMenu { count: 4, muted: false, back: true, forward: true, into_front: 3, to_project: false };
         let whats: Vec<TabDo> = group_lines(&group, false).into_iter().map(|(_, _, what, _)| what).collect();
         assert_eq!(whats, [TabDo::Mute, TabDo::MoveBack, TabDo::MoveForward, TabDo::MergeIntoFront, TabDo::Close]);
     }

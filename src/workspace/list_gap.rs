@@ -362,6 +362,10 @@ impl Workspace {
 
     /// What the pointer asks of the hole: where the line would be drawn, the hole is. `now` is where the hole stands at the moment, `in_list` whether the pointer is over the list.
     fn hole_wanted(&self, carry: &Carry, hook: Option<&Hook>, listed: &[Listed], carried: &[u64], now: &HoleAt, in_list: bool) -> Wanted {
+        // A heading that is lit takes the drop (`heading_tab_drop`), and two places that would take it are one too many: the hole goes home, so that the heading is the only one that is shown.
+        if in_list && self.sidebar.project_over.is_some() {
+            return Wanted::Own;
+        }
         // Over no row: in the hole, between two rows or at a heading nothing is said and the hole stays; out of the list a drop does nothing, and the hole goes home to say so.
         let Some(over) = carry.over else { return if in_list { Wanted::Keep } else { Wanted::Own } };
         let Some(hook) = hook else { return Wanted::Keep };

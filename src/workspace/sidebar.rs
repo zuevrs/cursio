@@ -181,6 +181,9 @@ pub(super) enum TabDo {
     MarkUnread,
     /// Put out the ring of every pane of the tab (`unread_marks.rs`): the line of a tab while one of its panes rings.
     MarkRead,
+    /// Move the tab to another project of the window, picked from the page that the palette's `Move tab to project...` opens (`tab_to_project.rs`, b4266): the way of the keyboard and of the menu to what a
+    /// drop on a heading does. A line of a tab while the window has a project that the tab is not in already.
+    MoveToProject,
 }
 
 /// What the window keeps of the sidebar.
@@ -498,7 +501,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Rename => assets::PENCIL,
         TabDo::Mark => assets::BOT,
         TabDo::Pin | TabDo::Unpin => assets::PIN,
-        TabDo::LetGo | TabDo::Fold | TabDo::TurnIntoProject => assets::FOLDER,
+        TabDo::LetGo | TabDo::Fold | TabDo::TurnIntoProject | TabDo::MoveToProject => assets::FOLDER,
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter | TabDo::CloseDone => assets::CLOSE,
         TabDo::Hook => assets::CROWN,
         TabDo::Mute | TabDo::Unmute => assets::BELL_OFF,
@@ -684,6 +687,17 @@ pub(super) fn with_window_line(mut lines: Vec<(&'static str, &'static str, TabDo
     if can {
         let at = lines.iter().position(|(_, _, what, _)| *what == TabDo::MergeIntoFront).or_else(|| lines.iter().position(|(_, _, what, _)| *what == TabDo::MoveForward)).map_or(lines.len(), |at| at + 1);
         lines.insert(at, (tr!("Move to window"), "move-to-window", TabDo::MoveToWindow, true));
+    }
+    lines
+}
+
+/// The line of the menu of a tab that moves it to another project of the window (`can`: the window has one that the tab, and the tabs chosen with it, are not in already; b4266): with the lines that say where
+/// the tab stands, before `Let go of project` where the tab has it and before the lines that close. It opens the page that the palette's `Move tab to project...` opens, which is the one way to
+/// pick a project by words.
+pub(super) fn with_move_to_project_line(mut lines: Vec<(&'static str, &'static str, TabDo, bool)>, can: bool) -> Vec<(&'static str, &'static str, TabDo, bool)> {
+    if can {
+        let at = lines.iter().position(|(_, _, what, _)| matches!(what, TabDo::LetGo | TabDo::Fold | TabDo::Close)).unwrap_or(lines.len());
+        lines.insert(at, (tr!("Move to project\u{2026}"), "move-to-project", TabDo::MoveToProject, true));
     }
     lines
 }
@@ -2089,7 +2103,7 @@ impl Workspace {
                         .bg(design::selected(&theme, Tone::Ground))
                         .child(probe::named(div().absolute().size(px(0.0)), move || format!("side-project-lit-{at}")))
                 })
-                .when_some(root, |heading, root| {
+                .when_some(root.clone(), |heading, root| {
                     let folds = root.clone();
                     heading
                         .when(foldable, |heading| {
@@ -2124,6 +2138,24 @@ impl Workspace {
                     .on_drop(cx.listener(move |this, carried: &project_move::DraggedProject, _, cx| {
                         cx.stop_propagation();
                         this.project_drop(carried, &target, cx);
+                    }))
+            }
+            None => heading,
+        };
+        // A tab, or the tabs carried with it, let go on the heading of a project of this computer joins that project after its last tab (`heading_tab_drop`, b4266). The heading is lit, as it is for
+        // a carried project, while the pointer is on it and a drop there would change something; the pinned tabs and the tabs of no project have no heading to join.
+        let heading = match root.filter(|_| !group.pinned && *machine == self.machine) {
+            Some(root) => {
+                let target = root.clone();
+                heading
+                    .on_drag_move::<DraggedTab>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
+                        let inside = event.bounds.contains(&event.event.position);
+                        let carried = event.drag(cx).id;
+                        this.heading_over_tab(&root, carried, inside, cx);
+                    }))
+                    .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
+                        cx.stop_propagation();
+                        this.heading_tab_drop(carried, &target, cx);
                     }))
             }
             None => heading,
@@ -3152,6 +3184,7 @@ impl Workspace {
         let unread = self.tab_unread_line(ix, cx);
         let items = with_merge_line(unread_marks::with_unread_line(tab_menu_lines(items, by_list, back, forward), unread), self.can_merge_into_front(ix));
         let items = with_window_line(items, self.can_move_to_window(self.tabs[ix].focused, cx));
+        let items = with_move_to_project_line(items, self.can_move_to_a_project(tab));
         let items = with_done_line(items, self.done_helpers_of_tab(ix, cx).iter().map(|(_, done)| done.len()).sum());
         // The colour of the tab is the mark of the pane in front of it: what is chosen now, and the line that the row of colours follows.
         let tint = self.panes.get(&tab_now.focused).and_then(|pane| pane.mark.tint);
@@ -3628,6 +3661,7 @@ impl Workspace {
             }
             TabDo::MarkUnread => self.mark_tab_unread(ix, cx),
             TabDo::MarkRead => self.mark_tab_read(ix, cx),
+            TabDo::MoveToProject => self.open_move_to_project(tab, window, cx),
         }
         cx.notify();
     }
