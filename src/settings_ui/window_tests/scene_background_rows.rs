@@ -40,9 +40,9 @@ impl Drop for Given {
     }
 }
 
-/// The name that the list gives the row of a word: `thread-background-WORD`, made of the word's name as the chips make their slugs.
+/// The name that the list gives the row of a word: `thread-background-name-WORD`, made of the word's name as the chips make their slugs.
 fn row_of(name: &str) -> String {
-    format!("thread-background-{}", crate::probe::slug(name, || name.to_string()))
+    format!("thread-background-name-{}", crate::probe::slug(name, || name.to_string()))
 }
 
 /// A file that has chosen the scene `id` of the plugin for behind the Threads, and says nothing of the steps.
@@ -230,7 +230,7 @@ fn the_card_of_a_plugin_that_gives_scenes_has_the_row_scene_above_its_settings_a
     };
     let (scene, notes) = (format!("plugin-card-{PLUGIN}"), "plugin-card-notes".to_string());
     let (thumb, choose) = (format!("plugin-scene-{PLUGIN}-thumb"), format!("plugin-scene-{PLUGIN}-choose"));
-    let name = format!("plugin-scene-{PLUGIN}-night-pines");
+    let name = format!("plugin-scene-{PLUGIN}-name-night-pines");
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_plugins(vec![listed(PLUGIN, Vec::new()), listed("notes", Vec::new())], true, cx))).unwrap();
     let asked = Rc::new(RefCell::new(0u32));
     let counting = asked.clone();
@@ -270,7 +270,7 @@ fn the_card_of_the_plugin_and_the_row_of_appearance_are_one_choice_and_the_row_s
     let plugin = PluginSummary { id: PLUGIN.into(), name: "Fixture Grounds".into(), status: PluginStatus::Running, enabled: true, approved: true, ..Default::default() };
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_plugins(vec![plugin], true, cx))).unwrap();
     // The scene each place names as the one in use: the card of the plugin by its row Scene, the page by its row Thread background.
-    let on_card = |boxes: &Drawn, scene: &str| boxes.has(&format!("plugin-scene-{PLUGIN}-{}", crate::probe::slug(scene, || scene.to_string())));
+    let on_card = |boxes: &Drawn, scene: &str| boxes.has(&format!("plugin-scene-{PLUGIN}-name-{}", crate::probe::slug(scene, || scene.to_string())));
     let on_page = |boxes: &Drawn, scene: &str| boxes.has(&row_of(scene));
     // The line under the title of the row Thread background, as the page builds it now.
     let said_under = |cx: &mut TestAppContext| -> String {

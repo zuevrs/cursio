@@ -9,9 +9,9 @@ use crate::config::ThreadBackground;
 use crate::plugin_scenes::SceneData;
 use std::sync::Arc;
 
-/// The name that the row gives the words of a background: `thread-background-WORD`, made of the word's name as the chips make their slugs.
+/// The name that the row gives the words of a background: `thread-background-name-WORD`, made of the word's name as the chips make their slugs.
 fn row_of(name: &str) -> String {
-    format!("thread-background-{}", crate::probe::slug(name, || name.to_string()))
+    format!("thread-background-name-{}", crate::probe::slug(name, || name.to_string()))
 }
 
 #[gpui_kit::test]

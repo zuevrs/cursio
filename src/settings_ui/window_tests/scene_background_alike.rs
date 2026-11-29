@@ -19,16 +19,16 @@ impl Drop for Given {
     }
 }
 
-/// The name that the row gives the words of a background: `thread-background-WORD`, made of the word's name as the chips make their slugs.
+/// The name that the row gives the words of a background: `thread-background-name-WORD`, made of the word's name as the chips make their slugs.
 fn row_of(name: &str) -> String {
-    format!("thread-background-{}", crate::probe::slug(name, || name.to_string()))
+    format!("thread-background-name-{}", crate::probe::slug(name, || name.to_string()))
 }
 
-/// What the row names, for a file that has chosen `setting`: the names of the row's parts, but for the picture and the button.
+/// What the row calls the words of the background that stands, for a file that has chosen `setting` (the picture and the button have names of their own, and are not among them).
 fn named_in_the_row(cx: &mut TestAppContext, setting: ThreadBackground) -> Vec<String> {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config { thread_background: setting, ..Config::default() });
     into_view(cx, handle, &view, "thread-background-choose");
-    drawn(cx, handle).0.keys().filter(|name| name.starts_with("thread-background-") && !name.ends_with("-thumb") && !name.ends_with("-choose")).cloned().collect()
+    drawn(cx, handle).0.keys().filter(|name| name.starts_with("thread-background-name-")).cloned().collect()
 }
 
 #[gpui_kit::test]

@@ -63,7 +63,7 @@ pub(super) fn gives_scenes(list: &[Backdrop], plugin: &str) -> bool {
 
 impl SettingsView {
     /// The control of the row `Thread background` and of the row `Scene` of a plugin's card: the picture of the one that stands (`backdrops::shown`: a scene whose plugin is off is not in the list,
-    /// and the row shows what the Thread draws instead), its name and `Choose...`. Its parts are known to scripts as `NAME-thumb`, `NAME-WORD` (the name of the background, made as the chips make their
+    /// and the row shows what the Thread draws instead), its name and `Choose...`. Its parts are known to scripts as `NAME-thumb`, `NAME-name-WORD` (the name of the background, made as the chips make their
     /// slugs) and `NAME-choose`, where `NAME` is `thread-background` for the page's row and `plugin-scene-ID` for a plugin's.
     pub(super) fn thread_background_control(&self, name: String, cx: &mut Context<Self>) -> Div {
         let list = backdrops::all();
@@ -75,13 +75,14 @@ impl SettingsView {
     }
 
     /// The picture of a background, its name and `Choose...`, which asks the window for the card that chooses (`SettingsEvent::ChooseScene`): the control of the row of this page and of the row of a plugin's
-    /// card. `name` is what a script calls the parts by: `NAME-thumb`, `NAME-WORD` for the name and `NAME-choose` for the button.
+    /// card. `name` is what a script calls the parts by: `NAME-thumb`, `NAME-name-WORD` for the name and `NAME-choose` for the button. The name of a background has the word `name` before it, so that it
+    /// is told from the picture and the button whatever a plugin calls its scene (one called `Choose` is `NAME-name-choose`), and so that the tests of the hit area, which excuse it as words, excuse it alone.
     fn scene_chooser(&self, name: String, entry: &Backdrop, label: SharedString, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let thumb_name = format!("{name}-thumb");
         let picture = named(div().flex_none().w(px(THUMB.0)).h(px(THUMB.1)).child(scene_card::thumbnail(entry, &theme)), move || thumb_name);
         let slug = crate::probe::slug(&label, || label.to_string());
-        let words_name = format!("{name}-{slug}");
+        let words_name = format!("{name}-name-{slug}");
         let words = named(div().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text).child(label), move || words_name);
         let choose_name = format!("{name}-choose");
         let choose = named(
@@ -93,7 +94,7 @@ impl SettingsView {
 
     /// The row `Scene` of the card of a plugin on the Plugins page: the picture and the name of what stands behind the Threads now, and `Choose...`, which asks for the very card of the row
     /// `Thread background` (one chooser). It is the card of a plugin that gives scenes, above the settings that the plugin declares (`Scene parallax` among them), and it stands as one of them
-    /// does: the words beside the control, or the control under them in a narrow window. Its parts are `plugin-scene-ID-thumb`, `plugin-scene-ID-WORD` and `plugin-scene-ID-choose`.
+    /// does: the words beside the control, or the control under them in a narrow window. Its parts are `plugin-scene-ID-thumb`, `plugin-scene-ID-name-WORD` and `plugin-scene-ID-choose`.
     pub(super) fn plugin_scene_row(&self, plugin: &str, stacked: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !gives_scenes(&backdrops::all(), plugin) {
             return None;
