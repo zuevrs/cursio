@@ -8643,6 +8643,8 @@ move tab project group session send put join change another other transfer drag 
 move tab project group session send put join change another other above up before back	переместить перенести вкладка проект группа сессия отправить положить добавить сменить другой другая выше вверх перед назад предыдущий
 move tab project group session send put join change another other below down after forward	переместить перенести вкладка проект группа сессия отправить положить добавить сменить другой другая ниже вниз после вперёд следующий
 Move tab to a project	Переместить вкладку в проект
+Move {tab} to a project	Переместить вкладку «{tab}» в проект
+Move {n} tab to a project	Переместить {n} вкладку в проект	Переместить {n} вкладки в проект	Переместить {n} вкладок в проект
 move here	переместить сюда
 {n} tab	{n} вкладка	{n} вкладки	{n} вкладок
 project folder group move tab put join send	проект папка группа переместить вкладка положить добавить отправить

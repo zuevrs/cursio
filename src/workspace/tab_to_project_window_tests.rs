@@ -151,3 +151,16 @@ fn the_menu_of_chosen_tabs_moves_them_together(cx: &mut TestAppContext) {
     assert_eq!(row(cx, &view), vec![2, 4, 1, 3], "after the last tab of the project, in the order they had");
     assert_eq!(said(cx, &view).as_deref(), Some("Moved 2 tabs to move-project-1"), "the line counts the tabs that moved together");
 }
+
+#[gpui_kit::test]
+fn the_field_of_the_page_names_the_tab_it_is_for_or_counts_the_tabs_that_go_together(cx: &mut TestAppContext) {
+    // The page opens from the menu of any tab, and the list lights the tab in front, so what the field says must tell which tab goes: the one that was pressed, or how many go together.
+    let (_guard, handle, view, _clock) = open(cx, &[0, 1, 2], 0, true);
+    let (first, second) = cx.update(|cx| (view.read(cx).tabs[0].id, view.read(cx).tabs[1].id));
+    let name = cx.update(|cx| view.read(cx).tab_named(second, cx));
+    assert!(!name.is_empty(), "a tab has a name to say");
+    assert_eq!(cx.update(|cx| view.read(cx).move_page_words(second, cx)), format!("Move {name} to a project"));
+    choose(cx, handle, &view, &[0, 2]);
+    assert_eq!(cx.update(|cx| view.read(cx).move_page_words(first, cx)), "Move 2 tabs to a project", "a tab that is chosen goes with the others");
+    assert_eq!(cx.update(|cx| view.read(cx).move_page_words(second, cx)), format!("Move {name} to a project"), "a tab that is not chosen goes alone");
+}
