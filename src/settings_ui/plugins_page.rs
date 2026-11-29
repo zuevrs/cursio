@@ -71,6 +71,7 @@ pub(super) struct PluginsPage {
 /// Below this width of the window the page stacks: the lead has a full-width line of its own with its buttons under it, and what a
 /// card or a setting does goes under its words and not beside them. At 420 points the lead was left about 90 points beside its two
 /// buttons (seven lines), and a card's description wrapped to "Stops the / moment it" beside Reload, Logs and the switch.
+/// It is kept because it is reached: the width is read in design points (`scale::viewport`), and the window of the Settings is 560 real points wide at the least (`MIN_WIDTH`), which at a scale of 115 per cent or more is under 500 design points.
 pub(crate) const STACK_BELOW: f32 = 500.0;
 
 /// Whether the page stacks in a window this wide (in points).

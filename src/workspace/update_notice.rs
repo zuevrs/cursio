@@ -24,10 +24,11 @@
 //!   the bar has no room for the marks (`dot_alone`). It stays while a newer version is out and the check is on.
 //! - the LIST, a popover that the mark opens: a row for each newer thing, with its button, and one line of when it was looked.
 //!
-//! All three are drawn in the window's own layer, under the sheets that `Shell` draws (Settings, the first screen, the import), and the
-//! card is not drawn while a pane asks the person something: it waits for the question to be answered. While one of those sheets is open
-//! the shell says so (`set_update_covered`): the card waits under it, and comes when it is gone, and the list is put away, so that nothing
-//! of the notice shows beside a sheet, dimmed and cut in half. The mark is the bar's, and stays.
+//! All three are drawn in the window's own layer, under the sheets that `Shell` draws over the whole window (Customize, the first screen,
+//! the import, the Looks editor, the card of a scene and a question), and the card is not drawn while a pane asks the person something: it
+//! waits for the question to be answered. While one of those sheets is open the shell says so (`set_update_covered`): the card waits under
+//! it, and comes when it is gone, and the list is put away, so that nothing of the notice shows beside a sheet, dimmed and cut in half. The
+//! Settings are no such sheet: they are a window of their own, and the notice of this one stands where it was. The mark is the bar's, and stays.
 
 use super::*;
 use crate::controls::card_kit;
