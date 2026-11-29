@@ -74,9 +74,10 @@ pub(super) struct Buttons {
     presses: u64,
 }
 
-/// How much room the capsule takes in the bar's row: its two halves and the gap between them (the plate round them takes none of its own, `bar_group`).
+/// How much room the capsule takes in the bar's row at the most: its two halves side by side in a plate as thick as the strip's chips along the top, the thickest plate there is (`bar_group`,
+/// `rhythm::plate_width`).
 pub(super) fn room() -> f32 {
-    2.0 * design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS
+    design::rhythm::plate_width(2, design::top_row().strip.chip)
 }
 
 impl Workspace {
@@ -92,7 +93,7 @@ impl Workspace {
         }
         let steps = self.nav.buttons.walk.badge(widgets::now()).map(|steps| u8::try_from(steps.min(BADGE_MOST)).unwrap_or(u8::MAX));
         let badge = steps.map(|steps| super::tab_numbers::chip_named("nav-steps".to_string(), BADGE_ID, steps, 0, self.theme));
-        self.bar_group("bar-capsule-nav", true, [Some(self.nav_half(false, cx)), Some(self.nav_half(true, cx)), badge])
+        self.bar_group("bar-capsule-nav", super::bar_capsules::Holding::Capsule, [Some(self.nav_half(false, cx)), Some(self.nav_half(true, cx)), badge])
     }
 
     /// One half of the capsule. It is dim while `nav_can` says there is no place that way, and then has no press; the tip says what a press does and what a hold does.

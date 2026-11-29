@@ -69,33 +69,31 @@ fn the_plus_is_a_line_of_the_menu_when_the_strip_is_folded_and_the_right_side_wo
 }
 
 /// A chip that is the whole of its capsule fills it, so that when it lights the capsule lights and there is no ring of the capsule's own fill round a lit chip (his A1151b and A1158a). Logic of who holds
-/// whom: the boxes of the chip and of the capsule, never a size.
+/// whom: the boxes of the chip and of the capsule, never a size. MENDED to the new fact (the capsule-size pack, his A1163b, rule 8): this was said of the only tab of a strip, while the tabs of a row of
+/// several stood in the capsule with a margin round each (the next test, now deleted); the capsule is as thick as the row's chips, as Rex Beta's, so every chip of it is the whole of it.
 #[gpui_kit::test]
 fn a_chip_that_is_the_whole_of_its_capsule_fills_it(cx: &mut TestAppContext) {
-    let (_held, handle, _workspace) = strip_scene(cx, 1280.0, 1, TabsLayout::Horizontal, StripAt::Top, TabsHide::Auto);
-    // The bar that hides is away until the pointer brings it from the window's top edge.
-    point_at(cx, handle, BROUGHT_ALONG, AT_THE_TOP);
-    frames(cx, handle);
-    let boxes = all_boxes(cx, handle);
-    let mut seen = 0;
-    for (capsule, chip) in [("strip-capsule-picker", "strip-scope-chip"), ("strip-capsule-tabs", "tab-0")] {
-        let (Some([_, capsule_y, _, capsule_h]), Some([_, chip_y, _, chip_h])) = (boxes.get(capsule), boxes.get(chip)) else { continue };
-        seen += 1;
-        assert!((capsule_y - chip_y).abs() <= ROUNDING && (capsule_h - chip_h).abs() <= ROUNDING, "{chip} is the whole of {capsule}: it stands at {chip_y} and {chip_h} tall in a capsule at {capsule_y} and {capsule_h} tall");
+    for tabs in [1, 3] {
+        let (_held, handle, _workspace) = strip_scene(cx, 1280.0, tabs, TabsLayout::Horizontal, StripAt::Top, TabsHide::Auto);
+        // The bar that hides is away until the pointer brings it from the window's top edge.
+        point_at(cx, handle, BROUGHT_ALONG, AT_THE_TOP);
+        frames(cx, handle);
+        let boxes = all_boxes(cx, handle);
+        let mut seen = 0;
+        for (capsule, chip) in [("strip-capsule-picker", "strip-scope-chip"), ("strip-capsule-tabs", "tab-0")] {
+            let (Some([_, capsule_y, _, capsule_h]), Some([_, chip_y, _, chip_h])) = (boxes.get(capsule), boxes.get(chip)) else { continue };
+            seen += 1;
+            assert!(
+                (capsule_y - chip_y).abs() <= ROUNDING && (capsule_h - chip_h).abs() <= ROUNDING,
+                "{tabs} tabs: {chip} is the whole of {capsule}: it stands at {chip_y} and {chip_h} tall in a capsule at {capsule_y} and {capsule_h} tall"
+            );
+        }
+        assert!(seen > 0, "{tabs} tabs: no capsule with a chip in it was drawn: {:?}", boxes.keys().collect::<Vec<_>>());
     }
-    assert!(seen > 0, "no capsule with a chip alone in it was drawn: {:?}", boxes.keys().collect::<Vec<_>>());
 }
 
-/// A capsule that holds several tabs leaves a margin round each: the chip is inside the capsule's rim, not as tall as the room in it.
-#[gpui_kit::test]
-fn a_capsule_of_several_tabs_leaves_room_round_each(cx: &mut TestAppContext) {
-    let (_held, handle, _workspace) = strip_scene(cx, 1280.0, 3, TabsLayout::Horizontal, StripAt::Top, TabsHide::Auto);
-    point_at(cx, handle, BROUGHT_ALONG, AT_THE_TOP);
-    frames(cx, handle);
-    let boxes = all_boxes(cx, handle);
-    let (Some([_, _, _, capsule_h]), Some([_, _, _, chip_h])) = (boxes.get("strip-capsule-tabs"), boxes.get("tab-0")) else { panic!("three tabs in a capsule: {:?}", boxes.keys().collect::<Vec<_>>()) };
-    assert!(chip_h < capsule_h, "a capsule of three tabs leaves room round each: the chip is {chip_h} tall in a capsule {capsule_h} tall");
-}
+// Deleted by the capsule-size pack (rule 8, a pin of LOOK): `a_capsule_of_several_tabs_leaves_room_round_each` said the chip of a capsule of several tabs was shorter than the capsule's inside, a
+// margin round each; the capsule is as thick as the row's chips now (Rex Beta's 34 and 32, his A1163b) and every chip is the whole of it, which the test above reads for one tab and for three.
 
 /// The tab that is the whole of its capsule wears no plate, so it has to answer the pointer itself: the wash lies over its fill when the pointer is on it, as it does on the project's chip beside it. (A tab that is
 /// open among several is lit by its plate and takes no wash of its own; the lone tab was counted with them and stood dead under the pointer.) Logic: whether a fill is painted over the chip, never which colour.

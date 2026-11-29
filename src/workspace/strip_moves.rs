@@ -166,7 +166,7 @@ impl Workspace {
 }
 
 impl StripMoves {
-    /// The hairline round each family of chips: a capsule as tall as the capsule of a row (`strip_capsules::height`, the chips with the room of a plate on each side) in the one rim of what floats
+    /// The hairline round each family of chips: a capsule that hugs its chips (as tall as they are, and the hairline on each side: `rhythm::RIM`) in the one rim of what floats
     /// (`design::edge`), and no fill, no shadow and no second line. A Manager's tab, its chip and the helpers that stay with them are inside it as one thing. It is for a strip that stands flat on the
     /// bar: where the tabs stand in a capsule of their own that capsule is the one ring, and a family inside it would be a second (`strip_plate`). It is painted under the chips and the plate, from where
     /// this frame put the chips.
@@ -175,7 +175,7 @@ impl StripMoves {
         if runs.iter().all(Option::is_none) {
             return;
         }
-        let room = gpui_kit::px(crate::scale::lens(design::rhythm::PLATE_ROOM));
+        let room = gpui_kit::px(crate::scale::lens(design::rhythm::RIM));
         let ink = design::edge(theme, design::Tone::Floating);
         // The run is `room` taller than the strip's own view on each side, and a mask that is the view alone cut the ends of its arcs short of the rim.
         let view = scroll.bounds();

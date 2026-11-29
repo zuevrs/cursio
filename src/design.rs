@@ -28,7 +28,7 @@
 //! Press     capsule        28 (24 dense) none                     none, hover and pressed      what is pressed and is round by decision: the chip of a tab, the disc of an icon-only button, the
 //!                                                                 steps, the lit one `picked`  rail's capsule; in a plate a disc (`within` the plate, which is a disc of its own height)
 //! Switch    capsule        20            none                     Sunken, `ok` when on         a disc of the track's height less 4 for the knob
-//! Plate     capsule        32 (PLATE)    `border_1` of the token  Floating                     discs of 28; the one rim drawn as a border, because its room is what its buttons are laid out in
+//! Plate     capsule        26 (PLATE)    `border_1` of the token  Floating                     discs of 24, side by side; as thick as the chips of a strip row (34, 32) where there are some; the one rim drawn as a border
 //! Chip      6              up to 26      none, a field the token  hover, selected steps        a chip, a button of words, an option, a text field, an icon button, a small row or a tip, wherever it stands
 //! Control   10             from 28       none, a field the token  hover, selected steps        the same from 28 tall (a text field is as round as the button beside it), a row of a list (32), a page of Settings
 //!                                        (keyed: one step firmer)                              a menu's row (`within` a Popup)
@@ -126,7 +126,7 @@ pub const GLASS_GUTTER: f32 = SM;
 // The rungs say which corners there are; these say which one a frame takes where it stands beside or inside another (the owner's A900d of 2026-11-15, from the window's lights:
 // «рамки одного раунда»). Three rules, each a function or a lint and none a number written at a call site:
 //   by form, not by place: the table above; what holds words or a control is a rectangle by its height (6 up to 26 points tall, 10 from 28), a PLATE, the frame that holds a group of round things
-//   (the window's lights, two icon buttons), is a capsule of one height (`Surface::plate`);
+//   (the window's lights, two icon buttons), is a capsule as thick as the chips of its row (`Surface::plate`, `rhythm::PLATE`);
 //   a frame inside a padded frame is concentric with it (`Form::within`, which takes `inner_radius` where the room is 4 points or more);
 //   one rim: a neutral edge is the token (`edge`, `edge_on`, `Theme::outline_of`) in one point, never an alpha laid over the box (`Theme::card_border`), and never two lines where a box stands in a box.
 
@@ -196,11 +196,28 @@ pub mod rhythm {
     pub const BETWEEN_THINGS: f32 = SM;
     /// Between the two groups of the bar's right side: what is done at once, and then the panel and the menu.
     pub const BETWEEN_GROUPS: f32 = MD;
-    /// The room round what stands in a plate (`Surface::plate`) above, below and at its ends, and between two of them: 2.
-    pub const PLATE_ROOM: f32 = 2.0;
-    /// How tall a plate is, the frame that holds a group of round things (the window's lights, two icon buttons): a button of the bar and `PLATE_ROOM` above and below it, 32. Every
-    /// plate of a row has this height, and what stands in one is a disc of `CONTROL` (`inner_radius(capsule_corner(PLATE), PLATE_ROOM)` is half of it).
-    pub const PLATE: f32 = CONTROL + 2.0 * PLATE_ROOM;
+    /// The disc of a button that stands in a plate (`Surface::plate`): 24 across, which is the box of an icon button (`controls::ICON_BUTTON`, so the hit is the disc and no room is added to
+    /// it) and Rex Beta's toolbar button, whose pitch is the same 24 (0x1000f52d0, 0x1000f52f4). It is not `CONTROL`: that stays 28 for a field, for a button that stands bare on the bar and for a
+    /// chip, and a disc that is smaller than a control has a name of its own.
+    pub const PLATE_DISC: f32 = 24.0;
+    /// The hairline of a plate: one point, drawn inside its box (`Surface::plate`), so a plate `thick` across has `thick - 2 * RIM` inside it.
+    pub const RIM: f32 = 1.0;
+    /// How thick a plate is where its row has no chips of its own (the title row of the window, the row at the foot, the pill that comes over the panes, the arrows of a page's head): a disc
+    /// and its two hairlines, 26. It is Rex Beta's capsule in the row of its sidebar layout and in the row at the foot (0x1000c0740, 0x1000c0894). The row of the strip along the top has the
+    /// thicker capsule that its chips are (`TopRow::strip`, 34 or 32: 0x1000a218c), so a plate is as thick as the chips of its row and never thicker.
+    pub const PLATE: f32 = PLATE_DISC + 2.0 * RIM;
+
+    /// The room between the end of a plate `thick` across and what stands in it, `inside` across (a disc, or a chip): half of what the plate has inside its hairline over it, so that it is
+    /// the same at the end as above and below, and what lights in the plate is concentric with the plate's end (its corner is the plate's less this room). None where it fills the inside.
+    pub const fn room_in(thick: f32, inside: f32) -> f32 {
+        ((thick - 2.0 * RIM - inside) / 2.0).max(0.0)
+    }
+
+    /// How wide a plate `thick` across is that holds `discs` discs side by side. A disc stands at a pitch of its own width, as Rex Beta's buttons do (0x1000f52f4); the ends keep the room that
+    /// `room_in` says, and the hairline.
+    pub const fn plate_width(discs: usize, thick: f32) -> f32 {
+        discs as f32 * PLATE_DISC + 2.0 * (room_in(thick, PLATE_DISC) + RIM)
+    }
 }
 
 // ---- the tones --------------------------------------------------------------------------------------------------------
@@ -494,10 +511,10 @@ pub trait Surface: Styled + Sized {
         self.bg(picked_fill(theme, true))
     }
 
-    /// A PLATE: the frame that holds a group of round things (the window's three buttons, two icon buttons, a strip of marks). It is a capsule `rhythm::PLATE` tall on the fill of
-    /// what floats, with the one rim of what floats and the soft shadow of a capsule that sits on the bar (`SHADOW_PLATE`), so that two plates side by side have one height, one shape, one rim and
-    /// one fill, and what stands in them takes its corner from theirs (`inner_radius` of `capsule_corner`, which `IconButton::in_plate` asks for). The rim is the one point of a border here and not
-    /// the ring of `edge`: the plate's own room is what its buttons are laid out in, and a ring would give each of them a point back. Its width is the caller's, and so is where it stands.
+    /// A PLATE: the frame that holds a group of round things (the window's three buttons, two icon buttons, a strip of marks). It is a capsule `rhythm::PLATE` tall (a row that has chips of its
+    /// own makes it as thick as they are: `h` after this) on the fill of what floats, with the one rim of what floats and the soft shadow of a capsule that sits on the bar (`SHADOW_PLATE`), so that
+    /// two plates side by side have one shape, one rim and one fill, and what stands in them is a disc of `rhythm::PLATE_DISC` (`IconButton::in_plate`) that touches the next. The rim is the one point
+    /// of a border here and not the ring of `edge`: the plate's own room is what its buttons are laid out in, and a ring would give each of them a point back. Its width is the caller's (`rhythm::plate_width`), and so is where it stands.
     /// It used to cast what a menu casts (`SHADOW_POP`: three tight layers, the first a point below the box), and on the Glass that stood as a dark line outside the light rim: a double outline (his A1144f).
     fn plate(self, theme: &Theme) -> Self {
         self.h(px(rhythm::PLATE))
@@ -1885,6 +1902,8 @@ pub(crate) mod frame_check;
 mod frame_sites_tests;
 #[cfg(test)]
 mod top_row_tests;
+#[cfg(test)]
+mod plate_tests;
 #[cfg(test)]
 mod keyed_edge_tests;
 #[cfg(test)]

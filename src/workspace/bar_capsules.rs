@@ -3,16 +3,13 @@
 //! panel of files and changes and the one menu. Each is a plate (`Surface::plate`, the one capsule of the window: the pill that comes over the panes while the list is away is made of the
 //! same), and what stands in it is a disc that runs round in it (`IconButton::in_plate`, the Board's own corner).
 //!
-//! A capsule is a backing and takes no room of its own: it stands out round its buttons by `OUTSET` on each side by a negative margin of that much, so the group is as wide in the bar's row
-//! as it was with no capsule, the room that the bar counts for the buttons is the same, and every button stands where it stood (`bar_rhythm_tests` read their gaps). A group that has
-//! nothing in it draws no capsule, and neither does a bar whose buttons lie over the head of the panel (`head_under_the_buttons`): there they are part of that head and wear no plate.
+//! A capsule is as thick as the chips of the row it stands in (`Workspace::capsule_height`) and holds its discs side by side, each as wide as the next one's pitch, as Rex Beta's buttons do
+//! (0x1000f52d0, 0x1000f52f4): it is the width that `rhythm::plate_width` says and takes that room in the bar's row, so the room that the bar counts for the buttons (`KEEPS_*`) is an upper bound of it.
+//! A group that has nothing in it draws no capsule, and neither does a bar whose buttons lie over the head of the panel (`head_under_the_buttons`): there they are part of that head and wear no plate.
 
 use super::*;
 use crate::design::{self, Surface};
 use crate::design::{Form, Shaped};
-
-/// How far a capsule stands out round the buttons it holds: the room of its plate and the one point of its rim (`Surface::plate`).
-const OUTSET: f32 = design::rhythm::PLATE_ROOM + 1.0;
 
 impl Workspace {
     /// Whether the buttons at the right end of the bar stand in capsules: they do unless they lie over the head of the panel of files and changes, which they are part of there.
@@ -20,20 +17,50 @@ impl Workspace {
         self.head_under_the_buttons().is_none()
     }
 
-    /// One group of the bar's right end: its buttons side by side with the table's gap, in a capsule named `name` (`bar-capsule-actions`, `bar-capsule-window`) where `capsule` is true and
-    /// with no plate where it is not. A part that is not drawn is `None`; a group of none is not there at all.
-    pub(super) fn bar_group(&self, name: &'static str, capsule: bool, parts: impl IntoIterator<Item = Option<gpui_kit::AnyElement>>) -> Option<gpui_kit::AnyElement> {
+    /// How thick the capsules of this window's top row are: as thick as the chips that stand in the row. The strip along the top has chips of its own (`design::top_row().strip`, 34 or 32), and
+    /// every other row is a plate's (`design::rhythm::PLATE`, 26): the title row of a window with the list beside it or away, and the row at the foot, where the strip stands below. They are
+    /// Rex Beta's own numbers for the row of the capsules in each place (0x1000a218c, 0x1000c0740, 0x1000c0894).
+    pub(super) fn capsule_height(&self) -> f32 {
+        if self.vertical() || self.strip_below() { design::rhythm::PLATE } else { design::top_row().strip.chip }
+    }
+
+    /// One group of the bar's right end: its buttons side by side, held as `holding` says. A part that is not drawn is `None`; a group of none is not there at all.
+    pub(super) fn bar_group(&self, name: &'static str, holding: Holding, parts: impl IntoIterator<Item = Option<gpui_kit::AnyElement>>) -> Option<gpui_kit::AnyElement> {
         let parts: Vec<gpui_kit::AnyElement> = parts.into_iter().flatten().collect();
         if parts.is_empty() {
             return None;
         }
-        let group = div().flex().flex_none().items_center().gap(px(design::rhythm::BETWEEN_BUTTONS)).children(parts);
-        if !capsule {
-            return Some(group.into_any_element());
+        let group = div().flex().flex_none().items_center().children(parts);
+        match holding {
+            Holding::Bare => Some(group.gap(px(design::rhythm::BETWEEN_BUTTONS)).into_any_element()),
+            Holding::Shared => Some(group.into_any_element()),
+            Holding::Capsule => {
+                let thick = self.capsule_height();
+                let plate = group.px(px(design::rhythm::room_in(thick, design::rhythm::PLATE_DISC))).plate(&self.theme).h(px(thick)).shaped(Form::Plate);
+                Some(probe::named(plate, move || name.to_string()).into_any_element())
+            }
         }
-        // As tall as the capsule of a row and the hairline round a family (`strip_capsules::height`, the row's chips with the room of a plate each side), so that every capsule of the bar is one height.
-        let height = super::strip_capsules::height(self.chip_height());
-        let plate = group.px(px(design::rhythm::PLATE_ROOM)).mx(px(-OUTSET)).plate(&self.theme).h(px(height)).shaped(Form::Plate);
-        Some(probe::named(plate, move || name.to_string()).into_any_element())
+    }
+}
+
+/// How a group of the bar's right end is held: in a capsule of its own, named for a script (`bar-capsule-actions`, `bar-capsule-window`), with its discs side by side that touch; as the discs of
+/// the one capsule that holds the whole right end of a strip that floats (`strip-capsule-buttons`), where they touch too; or bare on the bar, with the table's gap between its buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Holding {
+    Capsule,
+    Shared,
+    Bare,
+}
+
+impl Holding {
+    /// How the groups are held when `capsules` says the right end is one capsule already (a strip that floats), and else whether each stands in a capsule of its own (`in_capsules`).
+    pub(super) fn of(in_capsules: bool, capsules: bool) -> Holding {
+        if capsules {
+            Holding::Shared
+        } else if in_capsules {
+            Holding::Capsule
+        } else {
+            Holding::Bare
+        }
     }
 }

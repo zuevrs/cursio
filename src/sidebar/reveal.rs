@@ -48,14 +48,11 @@ pub const NARROW: f32 = 700.0;
 /// How far the first capsule stands from the window's edge, in REAL points (the window's own buttons are the system's: they are not scaled and neither is where they stand).
 pub const EDGE: f32 = 10.0;
 
-/// The room between the capsule's edge and the window's own buttons at each end of it, in real points: the first button's left edge stands `PAD` inside the capsule's left edge
-/// (the window puts it at `EDGE + PAD`) and the last button's right edge `PAD` inside its right edge, so that the three are centred in their capsule along it.
-pub const PAD: f32 = 8.0;
-
 /// How big the system draws the window's own three buttons, in real points (`macos::lights_size` asks the window): one button's frame is `diameter` across and `height` high, and the left
 /// edge of each is `pitch` from the left edge of the one before it. It is what the capsule behind them is made for, so that it fits whatever the system draws. The two sizes are not always
 /// one: the classic buttons (the ones macOS 15 draws) have a frame 14 across and 16 high round a circle of 12, and the system puts a button's centre half its HEIGHT below the top it is told,
-/// so the place down the capsule is made from `height` and the room along it from `diameter`.
+/// so the place down the capsule is made from `height` and the room along it from `diameter`. The capsule is Rex Beta's own rule for its row (0x1000f9568): the buttons' span and, at each end,
+/// the room that makes the first and the last concentric with the end of the capsule, so it is as wide as two pitches and its own thickness, whatever the buttons are.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LightsSize {
     pub diameter: f32,
@@ -73,18 +70,23 @@ impl LightsSize {
         LightsSize { diameter, height: diameter, pitch }
     }
 
-    /// How wide the capsule behind the three buttons is, in real points: the buttons themselves (two pitches and a diameter) and `PAD` at each end.
+    /// The room between the capsule's edge and the window's own buttons at each end of it, in real points: the first button's left edge stands this far inside the capsule's left edge (the
+    /// window puts it at `EDGE` and this) and the last button's right edge as far inside its right edge, so that the three are centred in their capsule along it and the first is as far from
+    /// the end as it is from the top: half of what the capsule has over a button's frame.
+    pub fn pad(self) -> f32 {
+        ((CAPSULE - self.diameter) / 2.0).max(0.0)
+    }
+
+    /// How wide the capsule behind the three buttons is, in real points: the buttons themselves (two pitches and a diameter) and `pad` at each end, which is two pitches and the capsule's own
+    /// thickness.
     pub fn capsule(self) -> f32 {
-        2.0 * self.pitch + self.diameter + 2.0 * PAD
+        2.0 * self.pitch + self.diameter + 2.0 * self.pad()
     }
 }
 
-/// How tall a capsule is, in design points: a button of the bar (`design::rhythm::CONTROL`, 28) and `INSIDE` of room above and below it. It is the height of every plate
-/// (`design::rhythm::PLATE`).
+/// How thick a capsule is, in design points: a disc of a button of the pill and its hairline above and below it. It is the thickness of every plate that has no chips of its own
+/// (`design::rhythm::PLATE`, 26: the capsule of Rex Beta's row of its sidebar layout, 0x1000c0740).
 pub const CAPSULE: f32 = crate::design::rhythm::PLATE;
-
-/// The room round the buttons inside their capsule, and between two of them, in design points.
-pub const INSIDE: f32 = crate::design::rhythm::PLATE_ROOM;
 
 /// The space between two capsules, in design points.
 pub const BETWEEN: f32 = 6.0;
@@ -262,7 +264,7 @@ pub fn shape(scale: f32, buttons: usize, lights: Option<f32>) -> Shape {
             right += BETWEEN;
         }
         let left = right;
-        let width = buttons as f32 * crate::design::rhythm::CONTROL + (buttons - 1) as f32 * INSIDE + 2.0 * INSIDE;
+        let width = crate::design::rhythm::plate_width(buttons, CAPSULE);
         right += width;
         (left, width)
     });

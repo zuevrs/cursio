@@ -357,7 +357,7 @@ fn the_pointer_in_the_strip_brings_the_pill_with_its_buttons_over_the_head(cx: &
 
 /// design60 (the owner's A900d, from the window's lights): the plates of the top row are one family. Each capsule of the pill is as tall as a plate
 /// (`design::rhythm::PLATE`), its middle is the middle of the mark in the head of the first card (the tile stands on the same line), and the two buttons in the second one are
-/// the bar's own height with the plate's room above and below them, so they are discs that run round in it (`IconButton::in_plate`).
+/// discs of the plate (`design::rhythm::PLATE_DISC`, which the plate holds flush), so they run round in it (`IconButton::in_plate`; mended by the capsule-size pack, they were a control's height).
 #[gpui_kit::test]
 fn the_plates_of_the_top_row_are_one_height_and_the_mark_of_the_head_stands_on_their_line(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
@@ -378,7 +378,7 @@ fn the_plates_of_the_top_row_are_one_height_and_the_mark_of_the_head_stands_on_t
     // The plate's second button is the plus (`new-tab`) since `build311_horizontal_project_chip` (his A914c): the Sessions button is drawn nowhere, so this pin follows the new fact.
     for name in ["side-show", "new-tab"] {
         let [_, top, _, height] = seen[name];
-        assert!((height - crate::design::rhythm::CONTROL).abs() < 1.5, "{name} is the bar's height: {height}");
+        assert!((height - crate::design::rhythm::PLATE_DISC).abs() < 1.5, "{name} is a disc of the plate: {height}");
         assert!((top + height / 2.0 - (plate_top + plate_height / 2.0)).abs() < 1.5, "{name} stands in the middle of its plate");
     }
 }
@@ -752,18 +752,20 @@ fn the_buttons_shown_again_are_put_where_they_belong_once_more() {
 #[test]
 fn lights_are_centred_in_their_capsule_both_ways_by_the_size_the_system_draws_them() {
     use crate::sidebar::reveal::LightsSize;
-    // The usual size (12 on 20: the top is the middle less six, as it always was) and the one of this Mac (14 on 23: less seven, a capsule of 76).
-    for (diameter, pitch, above, width) in [(12.0, 20.0, 6.0, 68.0), (14.0, 23.0, 7.0, 76.0)] {
+    // The usual size (12 on 20: the top is the middle less six, as it always was) and the one of this Mac (14 on 23: less seven). Mended to the new fact (the capsule-size pack, rule 8): the
+    // capsule's width (68 and 76, a number of the look) is not pinned any more but made from the rule that it is two pitches and its thickness, and the room before the first button is `pad`.
+    for (diameter, pitch, above) in [(12.0, 20.0, 6.0), (14.0, 23.0, 7.0)] {
         for middle in [22.0, 27.0, 33.5] {
-            let (first, top, capsule) = lights_fit(middle, LightsSize::square(diameter, pitch));
+            let size = LightsSize::square(diameter, pitch);
+            let (first, top, capsule) = lights_fit(middle, size);
             let what = format!("buttons of {diameter} on {pitch} in a row whose middle is {middle}");
             // Down the capsule: the system puts a button's centre half its height below the top it is told.
             assert!((top + diameter / 2.0 - middle).abs() < 0.01, "{what}: their centre is {} down and the capsule's middle {middle}", top + diameter / 2.0);
-            assert_eq!((top, capsule), (middle - above, width), "{what}");
+            assert_eq!((top, capsule), (middle - above, 2.0 * pitch + reveal::CAPSULE), "{what}");
             // Along it: from the first one's left edge, two pitches and a diameter reach the last one's right edge, and the room before the first is the room after the last.
             let (before, after) = (first - reveal::EDGE, reveal::EDGE + capsule - (first + 2.0 * pitch + diameter));
             assert!((before - after).abs() < 0.01, "{what}: {before} points of room before the first button and {after} after the last");
-            assert_eq!((first, before), (reveal::EDGE + reveal::PAD, reveal::PAD), "{what}");
+            assert_eq!((first, before), (reveal::EDGE + size.pad(), size.pad()), "{what}");
         }
     }
 }
@@ -799,9 +801,11 @@ fn the_pill_is_made_for_the_size_the_system_draws_the_windows_buttons(cx: &mut T
     if cfg!(target_os = "macos") {
         let scale = crate::scale::factor();
         let (usual_lights, drawn_lights) = (usual.lights.expect("a Mac's window has its own buttons"), drawn.lights.expect("a Mac's window has its own buttons"));
-        assert!((usual_lights.1 * scale - 68.0).abs() < 0.01 && (drawn_lights.1 * scale - 76.0).abs() < 0.01, "68 wide for the usual size, 76 for 14 on 23: {usual_lights:?} {drawn_lights:?}");
+        // Mended to the new fact (the capsule-size pack, rule 8): the widths were pinned as 68 and 76; the capsule is two pitches and its thickness now (66 and 72), so it grows by two pitches' difference.
+        let (usual_width, drawn_width) = (2.0 * 20.0 + reveal::CAPSULE, 2.0 * 23.0 + reveal::CAPSULE);
+        assert!((usual_lights.1 * scale - usual_width).abs() < 0.01 && (drawn_lights.1 * scale - drawn_width).abs() < 0.01, "two pitches and the thickness for the usual size and for 14 on 23: {usual_lights:?} {drawn_lights:?}");
         assert_eq!(usual_lights.0, drawn_lights.0, "the capsule begins where it did");
-        assert!((drawn.right - usual.right - 8.0 / scale).abs() < 0.01, "the second capsule moves by what the first one grew: {} then {}", usual.right, drawn.right);
+        assert!((drawn.right - usual.right - (drawn_width - usual_width) / scale).abs() < 0.01, "the second capsule moves by what the first one grew: {} then {}", usual.right, drawn.right);
         // Mended to the new fact (his A1044a-b, rule 8): the strip was as wide as the pill and a margin; the band is the window's width now, which reaches the pill and a margin and more.
         let band = read(cx, &workspace, |ws| ws.chrome_zone()).width;
         assert_eq!(band, 900.0, "the band is as wide as the window");

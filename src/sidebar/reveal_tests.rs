@@ -232,9 +232,10 @@ fn the_band_is_the_width_of_the_window_and_the_corners_is_never_narrower_than_th
     let plain = shape(1.0, 2, usual());
     assert!(plain.right + ZONE_MARGIN <= ZONE_WIDTH, "the usual pill ends at {} inside a strip of {ZONE_WIDTH}", plain.right);
     assert_eq!(corner(), Zone { width: ZONE_WIDTH, height: 44.0, margin: ZONE_MARGIN });
-    // The buttons the system draws on this Mac (14 across on a pitch of 23, fix422) make the pill 8 points wider, and the strip is made for it: it grows with the pill, to 166.
+    // The buttons the system draws on this Mac (14 across on a pitch of 23, fix422) make the pill wider by two pitches' difference, and the strip is made for it: it grows with the pill.
+    // Mended to the new fact (the capsule-size pack, rule 8): the capsule is two pitches and its own thickness wide, so the size of a button no longer adds to it (it added 2 more).
     let drawn = shape(1.0, 2, Some(LightsSize::square(14.0, 23.0).capsule()));
-    assert_eq!(drawn.right, plain.right + 8.0, "the capsule is 76 wide and not 68");
+    assert_eq!(drawn.right, plain.right + 2.0 * (23.0 - 20.0), "the capsule is wider by the two pitches' difference and by nothing else");
     assert_eq!(Zone::of(drawn.right, 44.0).width, drawn.right + ZONE_MARGIN, "{drawn:?} is past what the usual strip holds");
     // A window drawn smaller (an interface scale of 0.8) has the window's own buttons wider in design points: the strip grows with the pill.
     let small = shape(0.8, 2, usual());
@@ -254,17 +255,17 @@ fn the_band_is_the_width_of_the_window_and_the_corners_is_never_narrower_than_th
 fn the_capsules_stand_clear_of_each_other_and_the_buttons_have_their_room() {
     let one = shape(1.0, 2, usual());
     let (left, lights) = one.lights.expect("the window's own buttons have a capsule");
-    // Mended to the new fact by fix422 (rule 8): the width was a constant 70 (`LIGHTS_END` 80 less `EDGE`), which fitted no size of the system's buttons; it is made for them now, two pitches,
-    // a button and `PAD` at each end: 68 for the usual 12 across on a pitch of 20 and 76 for the 14 on 23 that this Mac draws.
-    assert_eq!((left, lights), (EDGE, 68.0), "10 points from the edge, 68 wide, at the usual scale");
+    // Mended to the new fact by fix422 (rule 8): the width was a constant 70 (`LIGHTS_END` 80 less `EDGE`), which fitted no size of the system's buttons; it is made for them now. Mended again by the
+    // capsule-size pack: two pitches and the capsule's own thickness, so that the first button is as far from the end as from the top, whatever the system draws.
+    assert_eq!((left, lights), (EDGE, 2.0 * LightsSize::USUAL.pitch + CAPSULE), "from the edge, two pitches and the capsule's thickness wide, at the usual scale");
     let (at, width) = one.buttons.expect("two buttons have a capsule");
     assert_eq!(at, left + lights + BETWEEN, "the second capsule begins a gap after the first");
-    // Two buttons of the bar's size, the room of INSIDE between them and round them.
-    assert_eq!(width, 2.0 * crate::design::rhythm::CONTROL + 3.0 * INSIDE);
+    // Two buttons, each a disc of the plate, side by side, and the hairline round them (`rhythm::plate_width`).
+    assert_eq!(width, crate::design::rhythm::plate_width(2, CAPSULE));
     assert_eq!(one.right, at + width);
     // A button that the person hid (Sessions) leaves one button.
     let (_, narrow) = shape(1.0, 1, usual()).buttons.unwrap();
-    assert_eq!(narrow, crate::design::rhythm::CONTROL + 2.0 * INSIDE);
+    assert_eq!(narrow, crate::design::rhythm::plate_width(1, CAPSULE));
     // Where there are no buttons of the window's own (not a Mac's window) the first capsule is the buttons'.
     let bare = shape(1.0, 2, None);
     assert!(bare.lights.is_none());
@@ -272,6 +273,20 @@ fn the_capsules_stand_clear_of_each_other_and_the_buttons_have_their_room() {
     // Nothing at all has no capsule.
     let none = shape(1.0, 0, None);
     assert!(none.lights.is_none() && none.buttons.is_none());
-    // The capsule is the bar's button and its room: 32, as tall as the row's buttons need.
-    assert_eq!(CAPSULE, crate::design::rhythm::CONTROL + 2.0 * INSIDE);
+    // Deleted by the capsule-size pack (rule 8, a pin of LOOK): `CAPSULE == CONTROL + 2 * INSIDE` said the capsule was 32, as tall as a control and two rooms; it is a disc and its hairline now.
+    // What is logic is that a button's disc fits it, and that is in `design::plate_tests`.
+}
+
+#[test]
+fn the_capsule_of_the_windows_buttons_is_two_pitches_and_its_thickness_wide_and_centres_the_first_button_whatever_the_system_draws() {
+    for (diameter, height, pitch) in [(12.0, 12.0, 20.0), (14.0, 16.0, 20.0), (14.0, 14.0, 23.0), (16.0, 16.0, 26.0)] {
+        let size = LightsSize { diameter, height, pitch };
+        assert_eq!(size.capsule(), 2.0 * pitch + CAPSULE, "{size:?}: two pitches and the thickness, so the width does not depend on the size of one button");
+        // The first button stands as far from the end of the capsule as its middle is from the top: its middle is half the capsule's thickness from the end, so that it is concentric with it.
+        assert_eq!(size.pad() + diameter / 2.0, CAPSULE / 2.0, "{size:?}: the first button's middle is concentric with the capsule's end");
+        // And the last button is as far from the other end: the span of the three and the room at each end are the capsule.
+        assert_eq!(size.pad() + (2.0 * pitch + diameter) + size.pad(), size.capsule(), "{size:?}");
+    }
+    // A button as large as the capsule leaves no room and the room is never negative.
+    assert_eq!(LightsSize::square(CAPSULE + 4.0, 30.0).pad(), 0.0);
 }

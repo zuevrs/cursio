@@ -3855,16 +3855,14 @@ impl SettingsView {
     ) -> Div {
         let theme = self.theme;
         let pad = (shape.head - rhythm::TITLE_ROW) / 2.0;
-        // The two arrows stand in one capsule, the one the first window's bar has for the same two steps (`workspace::nav_buttons`), centred on the title's row and a little taller than it
-        // (the head's padding takes the difference). A press on it is no press on the place under the head that moves the window: the move would take the press away from the button.
+        // The two arrows stand in one capsule, the one the first window's bar has for the same two steps (`workspace::nav_buttons`), centred on the title's row and as thick as a plate is
+        // (`rhythm::PLATE`), its two discs side by side. A press on it is no press on the place under the head that moves the window: the move would take the press away from the button.
         let arrows = (!visit_buttons.is_empty()).then(|| {
             div().flex_none().h(px(rhythm::TITLE_ROW)).flex().items_center().child(
                 div()
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(design::rhythm::BETWEEN_BUTTONS))
-                    .px(px(design::rhythm::PLATE_ROOM))
                     .plate(&theme)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .children(visit_buttons),

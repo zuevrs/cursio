@@ -603,12 +603,12 @@ impl IconButton {
         self
     }
 
-    /// Whether it stands in a plate (`design::Surface::plate`, a capsule as high as the bar's button and its room): its corner is then the one of `design::in_plate`, which for the
-    /// bar's button is half its height, a disc, so the fill of its states runs round in the plate. Say it after `boxed`.
+    /// Whether it stands in a plate (`design::Surface::plate`, a capsule): it is then a disc of `design::rhythm::PLATE_DISC` whatever size it was boxed to, with the corner of
+    /// `design::in_plate`, half its height, so the fill of its states runs round in the plate. Say it after `boxed` or `disc`.
     pub fn in_plate(mut self, yes: bool) -> Self {
         if yes {
             let corner = design::in_plate();
-            self.el = self.el.rounded_by(corner);
+            self.el = self.el.size(px(design::rhythm::PLATE_DISC)).rounded_by(corner);
             self.corner = corner;
         }
         self

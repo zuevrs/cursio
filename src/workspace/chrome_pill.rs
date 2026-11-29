@@ -677,8 +677,7 @@ impl Workspace {
                             capsule("chrome-pill-buttons", at)
                                 .flex()
                                 .items_center()
-                                .gap(px(reveal::INSIDE))
-                                .px(px(reveal::INSIDE))
+                                .px(px(design::rhythm::room_in(reveal::CAPSULE, design::rhythm::PLATE_DISC)))
                                 .children(self.pill_buttons(cx)),
                             || "chrome-pill-buttons".to_string(),
                         ))
