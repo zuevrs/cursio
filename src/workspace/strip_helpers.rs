@@ -148,7 +148,7 @@ impl Workspace {
     /// `off` whether it stands off the chip before it and the one after it by the room that the hairline of the family takes (`bar.rs`, `stand_off`).
     pub(super) fn helpers_chip(&self, head: usize, chip_h: f32, run: Option<usize>, divider: Option<gpui_kit::Div>, off: (bool, bool), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let room = px(crate::design::rhythm::PLATE_ROOM);
+        let room = px(crate::design::rhythm::RIM);
         let Some(id) = self.tabs.get(head).map(|tab| tab.id) else {
             return div().into_any_element();
         };

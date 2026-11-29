@@ -163,9 +163,10 @@ impl Form {
     }
 }
 
-/// The corner of a round button that stands in a plate of the bar: a capsule in a capsule is a capsule (`Form::Press.within` of the plate's own corner and its room).
+/// The corner of a round button that stands in a plate of the bar: a capsule in a capsule is a capsule, whatever the room between the two (`Form::Press.within`: a plate of 26 holds its
+/// discs with no room at all, one of 34 with four points at each end, and the disc is round in both).
 pub fn in_plate() -> Corner {
-    Form::Press.within(super::capsule_corner(rhythm::PLATE), rhythm::PLATE_ROOM)
+    Form::Press.within(super::capsule_corner(rhythm::PLATE), 0.0)
 }
 
 /// What a call site says of the shape of a frame: its form, and nothing else. The element it is said of takes the corner at all four sides (`shaped`) or at the two of one side

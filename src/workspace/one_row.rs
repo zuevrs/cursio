@@ -232,9 +232,10 @@ pub(super) fn one_row_allowed(windows: bool) -> bool {
     !windows
 }
 
-/// What the corner takes from a head's room for its own words: the room of the window's buttons beyond the head's padding, and each button with the gap after it.
+/// What the corner takes from a head's room for its own words: the room of the window's buttons beyond the head's padding, and each button (a disc of a plate, `rhythm::PLATE_DISC`,
+/// where the corner draws them bare as where the pill holds them) with the gap after it.
 pub(super) fn corner_room(pad: f32, head_left: f32, buttons: usize, gap: f32) -> f32 {
-    (pad - head_left).max(0.0) + buttons as f32 * (design::rhythm::CONTROL + gap)
+    (pad - head_left).max(0.0) + buttons as f32 * (design::rhythm::PLATE_DISC + gap)
 }
 
 /// What the button of the window's menu takes from the right group of the head that carries it (`pane_view`: `bar-more`): the button and the gap after it.
@@ -451,7 +452,7 @@ impl Workspace {
         let pad = self.corner_pad(fullscreen, hover, head.left, margin, PANE_EDGE);
         // The corner's whole room is its padding and the buttons that stand after it (none where they are the pill's): it is that, and not the padding alone, that is eased, for the
         // buttons are not drawn while it is on its way and the name must not be pushed by them the moment they come. The head spaces its children by a gap of its own.
-        let buttons = if hover { 0.0 } else { self.pill_button_count() as f32 * (design::rhythm::CONTROL + head.gap) };
+        let buttons = if hover { 0.0 } else { self.pill_button_count() as f32 * (design::rhythm::PLATE_DISC + head.gap) };
         let whole = Room { pane: pad + buttons };
         self.sidebar.one_row.room.wearer.set(Wearer { first });
         let (room, on_its_way) = self.sidebar.one_row.room.wear(listed, true, whole, own, crate::widgets::now(), crate::design::springs::chrome_moves());
@@ -645,11 +646,13 @@ mod tests {
 
     #[test]
     fn the_corner_takes_what_it_wears_from_the_heads_room() {
-        // 62 beyond the padding, and two buttons of 28 with a gap of 8 after each.
-        assert_eq!(corner_room(76.0, 14.0, 2, 8.0), 62.0 + 72.0);
-        assert_eq!(corner_room(76.0, 14.0, 1, 8.0), 62.0 + 36.0);
+        // Mended to the new fact (the capsule-size pack, rule 8): a button of the corner is a disc of a plate and not a control, so what it takes is the disc and the gap after it.
+        // 62 beyond the padding, and a button with a gap of 8 after each.
+        let button = design::rhythm::PLATE_DISC + 8.0;
+        assert_eq!(corner_room(76.0, 14.0, 2, 8.0), 62.0 + 2.0 * button);
+        assert_eq!(corner_room(76.0, 14.0, 1, 8.0), 62.0 + button);
         // Where there are no buttons of the window (full screen) only the two of the corner count.
-        assert_eq!(corner_room(14.0, 14.0, 2, 8.0), 72.0);
+        assert_eq!(corner_room(14.0, 14.0, 2, 8.0), 2.0 * button);
     }
 
     /// His A1027i: the first head of a window in one row draws the door to Files and Changes, and it is the first sign to give way: where the head's room beyond both doors is under what a head cannot

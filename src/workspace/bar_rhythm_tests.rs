@@ -18,6 +18,11 @@ fn bar(cx: &mut TestAppContext, scene: &Scene) -> std::collections::BTreeMap<&'s
     PRESSED.iter().filter_map(|name| all.get(*name).map(|spot| (*name, *spot))).collect()
 }
 
+/// Whether the groups of the bar's right end are drawn in capsules in this window.
+fn drawn_in_capsules(cx: &mut TestAppContext, scene: &Scene) -> bool {
+    spots(cx, scene.handle, "").contains_key("bar-capsule-window")
+}
+
 /// The gap between the right edge of `left` and the left edge of `right`, when both are drawn in this width.
 fn gap(bar: &std::collections::BTreeMap<&'static str, [f32; 4]>, left: &str, right: &str) -> Option<f32> {
     let (a, b) = (bar.get(left)?, bar.get(right)?);
@@ -37,10 +42,21 @@ fn everything_that_is_pressed_in_the_bar_is_one_height_on_one_centre_line(cx: &m
         // not of the 44 that every place had, and a tab is a chip of the strip's height (34) where the buttons are `CONTROL` high (28); they all stand on the one centre line.
         let rows = crate::design::top_row();
         let centre = rows.strip.row / 2.0;
+        // MENDED to the new fact (the capsule-size pack, his A1163b, rule 8): the buttons of the right end stand in capsules, where each is a disc of the plate (`rhythm::PLATE_DISC`) and not a
+        // `CONTROL`; the clock of the Sessions stands bare on the bar and stays a control.
+        let in_plate = drawn_in_capsules(cx, &scene);
         for (name, spot) in &drawn {
             // DELETED (rule 8, a pin of look; `pack_horizontal_bar_like_rex_1127`, his A1146c/g: one chip shape in the bar): the height of the project pill and of the chip of the list of tabs. They are capsules
             // of the strip's chip, as the tabs are, and no longer buttons of `CONTROL`; what stays for them is the centre line below.
-            let height = if name.starts_with("tab-") { Some(rows.strip.chip) } else if matches!(*name, "strip-scope-chip" | "tabs-all") { None } else { Some(rhythm::CONTROL) };
+            let height = if name.starts_with("tab-") {
+                Some(rows.strip.chip)
+            } else if matches!(*name, "strip-scope-chip" | "tabs-all") {
+                None
+            } else if in_plate && *name != "sessions" {
+                Some(rhythm::PLATE_DISC)
+            } else {
+                Some(rhythm::CONTROL)
+            };
             if let Some(height) = height {
                 assert!((spot[3] - height).abs() <= 0.5, "at {width} {name} is {} high, its height in the bar is {height}", spot[3]);
             }
@@ -57,13 +73,22 @@ fn the_gaps_of_the_bar_are_the_tables(cx: &mut TestAppContext) {
         let scene = open(cx, width, false);
         let drawn = bar(cx, &scene);
         let near = |value: f32, want: f32| (value - want).abs() <= 0.5;
+        // MENDED to the new fact (the capsule-size pack, his A1163b, rule 8): in a capsule the discs of a group touch (their pitch is their width, as Rex Beta's buttons') and the two groups meet
+        // across what the capsules have beyond their discs (the end room and the hairline of each) and the gap between two capsules (`reveal::BETWEEN`); bare on the bar the table's gaps stand.
+        let thick = crate::design::top_row().strip.chip;
+        let plate_end = rhythm::room_in(thick, rhythm::PLATE_DISC) + rhythm::RIM;
+        let (apart, groups) = if drawn_in_capsules(cx, &scene) {
+            (0.0, 2.0 * plate_end + crate::sidebar::reveal::BETWEEN)
+        } else {
+            (rhythm::BETWEEN_BUTTONS, rhythm::BETWEEN_GROUPS)
+        };
         for (left, right, want, what) in [
             ("tab-0", "tab-1", rhythm::BETWEEN_TABS, "two tabs"),
-            ("palette", "bar-board", rhythm::BETWEEN_BUTTONS, "two buttons of a group"),
-            ("files", "bar-more", rhythm::BETWEEN_BUTTONS, "two buttons of a group"),
+            ("palette", "bar-board", apart, "two buttons of a group"),
+            ("files", "bar-more", apart, "two buttons of a group"),
             // MENDED to the new fact (b3931, his A1099c, rule 8): the strip's plus is the last button of the first group, as his picture of Rex Beta's bar has it, so the two groups of the right side meet
             // between the plus and Files, where they met between the Board and Files.
-            ("new-tab", "files", rhythm::BETWEEN_GROUPS, "the two groups of the right side"),
+            ("new-tab", "files", groups, "the two groups of the right side"),
         ] {
             if let Some(found) = gap(&drawn, left, right) {
                 seen += 1;
