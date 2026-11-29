@@ -11,6 +11,7 @@
 //! In a run that a script drives (`CURSIO_SCRIPT`, a build that has pictures) `script` is the tiny driver of this window: it can wait for what the window says, show a state by hand, press a
 //! button, take a picture and write what the window says into a file.
 
+use crate::design::{Form, Shaped};
 use crate::install_from_image::{self as install, Already, Answer, Event, Image, Outcome, Real, Stuck, var};
 use crate::scale::px;
 use crate::theme::{self, Appearance, Theme};
@@ -200,10 +201,10 @@ impl InstallerView {
         div()
             .w(px(BAR_WIDTH))
             .h(px(BAR_HEIGHT))
-            .rounded_full()
+            .shaped(Form::Round)
             .overflow_hidden()
             .bg(theme.text.opacity(0.12))
-            .child(div().h_full().w(px(BAR_WIDTH * fraction.clamp(0.0, 1.0))).rounded_full().bg(theme.text.opacity(0.6)))
+            .child(div().h_full().w(px(BAR_WIDTH * fraction.clamp(0.0, 1.0))).shaped(Form::Round).bg(theme.text.opacity(0.6)))
     }
 
     fn ask_button(&self, ask: Ask, kind: Kind, cx: &mut Context<Self>) -> impl IntoElement {
