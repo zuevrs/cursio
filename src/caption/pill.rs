@@ -1,38 +1,27 @@
-//! The three buttons as ONE pill at the top right, for a window of Windows that hides them at rest (`chrome_when_list_away = "hover"`, his A979b of 2026-11-17: «светофор с другой
-//! стороны и его бы тоже как-то прятать»). The Mac hides the buttons of its corner and brings them as a pill under the pointer (`workspace::chrome_pill`, `sidebar::reveal` is the one
-//! rule that says when); a Windows window does the same at the other corner, with the same rule, the same coming and going (120 ms, fading and sliding eight points toward the top edge,
-//! `reveal::lift`) and no wait, and the buttons are the three of the caption: minimize, maximize, close, in the order of Windows. A window that is maximized is no exception (his A1159e of
-//! 2026-11-28): its top is the same at rest and the pill comes at the same corner, which is the corner of the screen there. A window in full screen has no pill: the bar draws none of the three
-//! there (`rules::room`) and they are all the pill holds.
+//! The three buttons shown over the top right corner for a window of Windows that hides them at rest (`chrome_when_list_away = "hover"`, his A979b of 2026-11-17: «светофор с другой
+//! стороны и его бы тоже как-то прятать»; his A1159d of 2026-11-28 on how they looked: «не нравится как светофор виндоус выглядит»). The Mac hides the buttons of its corner and brings
+//! them as a pill under the pointer (`workspace::chrome_pill`, `sidebar::reveal` is the one rule that says when); a Windows window does the same at the other corner, with the same rule and
+//! the same coming and going (120 ms, fading, no wait), and what comes is the three buttons of the caption: minimize, maximize, close, in the order of Windows, the very strip that the bar
+//! draws when it does not hide them (`caption::strip`), flush with the corner, with no capsule, rim, shadow or slide of its own: the system's buttons do not float. A window that is
+//! maximized is no exception (his A1159e of 2026-11-28): its top is the same at rest and the buttons come at the same corner, which is the corner of the screen there. A window in full
+//! screen has none: the bar draws none of the three there (`rules::room`) and they are all the group holds.
 //!
-//! The pill is drawn by the workspace (it knows the pointer, the clock and what the window is doing); the shell draws the buttons of a window that does not hide them (`wrap`, which
-//! comes before the workspace in the frame). So the workspace says, in each frame it is drawn in, whether it hides the buttons now and how much of the right end of the top row the pill
+//! The group is drawn by the workspace (it knows the pointer, the clock and what the window is doing); the shell draws the buttons of a window that does not hide them (`wrap`, which
+//! comes before the workspace in the frame). So the workspace says, in each frame it is drawn in, whether it hides the buttons now and how much of the right end of the top row the group
 //! takes (`tell`), the bar and the heads that keep clear of the buttons read it (`caption::room`), and `wrap` reads it when the layout of the frame reaches the buttons (`late.rs`).
 //! A window that says nothing in a frame (a page of the shell in the place of the workspace, a window with no tab) has its buttons drawn and its room kept, as before.
 //!
-//! The buttons in the pill are the buttons of the bar in another place: the same names, the same picture and washes, and the same `window_control_area` each, so that the system moves,
+//! The buttons here are the buttons of the bar in another place: the same names, the same picture and washes, and the same `window_control_area` each, so that the system moves,
 //! minimizes, maximizes (and opens its snap layouts from the maximize button) and closes by them, from here as from the bar.
 
-use super::rules::{BUTTONS_WIDTH, Button};
-use super::{Seat, button_of};
-use crate::design::{self, Surface as _};
-use crate::scale::px;
+use super::rules::BUTTONS_WIDTH;
 use crate::theme::Theme;
 use gpui_kit::{AnyElement, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _, Window, div};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-/// How far the pill stands from the window's right edge, in design points: as far as the pill of a Mac stands from its left edge (`reveal::EDGE`, 10).
-pub(crate) const EDGE: f32 = 10.0;
-
-/// The rim round the pill, one point at each side (`Surface::plate`).
-const RIM: f32 = 1.0;
-
-/// How wide the pill is: the three buttons, the room of a plate round them at each end, and its rim.
-pub(crate) const WIDTH: f32 = BUTTONS_WIDTH + 2.0 * design::rhythm::PLATE_ROOM + 2.0 * RIM;
-
-/// How much of the right end of the top row the pill takes while it is shown: its width and the edge. What stands in the row keeps clear of this much, and of nothing at rest.
-pub(crate) const ROOM: f32 = EDGE + WIDTH;
+/// How much of the right end of the top row the shown buttons take: the three of them, flush with the edge. What stands in the row keeps clear of this much, and of nothing at rest.
+pub(crate) const ROOM: f32 = BUTTONS_WIDTH;
 
 /// What the registry knows of one window.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -91,32 +80,15 @@ pub(crate) fn taken(window: &Window) -> Option<f32> {
     with(window, |entry| entry.taken())
 }
 
-/// The pill: the three buttons in a capsule at the top right, `top` design points below the window's top edge, as clear as `reveal` says (0 to 1) and raised toward that edge by
-/// `reveal::lift` while it is not all in. While `up` it takes the pointer from what is under it (the places that move the window are drawn before it), so that a press on the capsule is
-/// not a press on the head under it; one that is going has no hold on what is under it, though a button that can still be seen can still be pressed. A window that is `maximized` has the
-/// restore picture on its maximize button, as the bar's would.
-pub(crate) fn pill(theme: Theme, active: bool, maximized: bool, top: f32, reveal: f32, up: bool) -> AnyElement {
-    let capsule = div()
-        .id("chrome-pill-caption")
-        .absolute()
-        .top(px(top))
-        .right(px(EDGE))
-        .w(px(WIDTH))
-        .plate(&theme)
-        .flex()
-        .items_center()
-        .px(px(design::rhythm::PLATE_ROOM))
-        // The same buttons as the bar's, in the state of the window: a maximized window hides them at rest as a window does, so its pill is where its restore button is.
-        .children(Button::ALL.into_iter().map(|button| button_of(button, theme, maximized, active, Seat::Pill)));
-    let capsule = if up { capsule.occlude() } else { capsule };
+/// The buttons shown over the corner: the strip of the bar (`caption::strip`) in the corner of the window, as clear as `reveal` says (0 to 1) and nothing else. While `up` it takes the pointer
+/// from what is under it (the places that move the window are drawn before it), so that a press on a button is not a press on the head under it; one that is going has no hold on what
+/// is under it, though a button that can still be seen can still be pressed. A window that is `maximized` has the restore picture on its maximize button, as the bar's would.
+pub(crate) fn pill(theme: Theme, active: bool, maximized: bool, reveal: f32, up: bool) -> AnyElement {
+    // The same buttons as the bar's, in the state of the window: a maximized window hides them at rest as a window does, so its group is where its restore button is.
+    let strip = super::strip(theme, maximized, active).id("chrome-pill-caption");
+    let strip = if up { strip.occlude() } else { strip };
     crate::probe::named(
-        div()
-            .id("chrome-pill")
-            .absolute()
-            .top(px(crate::sidebar::reveal::lift(reveal)))
-            .right_0()
-            .opacity(reveal)
-            .child(crate::probe::named(capsule, || "chrome-pill-caption".to_string())),
+        div().id("chrome-pill").absolute().top_0().right_0().opacity(reveal).child(crate::probe::named(strip, || "chrome-pill-caption".to_string())),
         || "chrome-pill".to_string(),
     )
     .into_any_element()
@@ -139,5 +111,4 @@ mod tests {
         entry.tell(None);
         assert_eq!(entry.taken(), None, "said that the buttons are not hidden");
     }
-
 }

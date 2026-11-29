@@ -19,8 +19,8 @@
 //! nothing, and `wrap` lays under everything (full screen too) what goes with it: the look's solid ground where the window does not see through, no fill at all where it does
 //! (`under`, `glass::sees_through`). What the buttons are made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`, and where the buttons stand in `buttons_tests`.
 //!
-//! A window that is asked to hide its buttons at rest (`chrome_when_list_away = "hover"`, the person's own window) draws none of them in the bar: they come as one pill at the top right
-//! while the pointer is there (`pill`, drawn by the workspace), and what keeps clear of them keeps clear of the pill only while it is shown (`room`).
+//! A window that is asked to hide its buttons at rest (`chrome_when_list_away = "hover"`, the person's own window) draws none of them in the bar: they come, the same strip, over the top right
+//! corner while the pointer is there (`pill`, drawn by the workspace), and what keeps clear of them keeps clear of it only while it is shown (`room`).
 
 mod late;
 pub(crate) mod pill;
@@ -30,10 +30,9 @@ mod buttons_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod ground_tests;
 
-use crate::design::Shaped as _;
 use crate::scale::px;
 use crate::theme::Theme;
-use gpui_kit::{AnyElement, InteractiveElement, IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, WindowControlArea, div};
+use gpui_kit::{AnyElement, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, WindowControlArea, div};
 use late::Late;
 use rules::{BUTTON_WIDTH, Button, COVER_HEIGHT, Look, Pointer};
 
@@ -186,54 +185,68 @@ fn cover_strip(room: f32) -> impl IntoElement {
     )
 }
 
-/// The three buttons, at the right end of the top row, as tall as the bar. Nothing is behind them but what the bar draws, so they have no ground of their own; the container takes the
-/// pointer from what is under it, so that the press of a button is not the press of a place that moves the window. `active` is whether the window is the one in front.
-fn buttons(theme: Theme, maximized: bool, active: bool) -> impl IntoElement {
+/// The three buttons as one strip at the top right corner of the window, as tall as the bar and as wide as the system's three: flush with the top and the right edge, side by side,
+/// each a full-bleed place with no capsule, rim or shadow round it (a window's own buttons are quiet ink on the bar and nothing else until the pointer is on one). Nothing is behind them
+/// but what the bar draws. The bar draws this strip, and so does the pill (`pill::pill`) that shows it over the corner while the bar hides it: the same buttons in the same place, so
+/// that what is hidden and what comes back are not two drawings. `active` is whether the window is the one in front.
+fn strip(theme: Theme, maximized: bool, active: bool) -> gpui_kit::Div {
     div()
         .absolute()
         .top_0()
         .right_0()
         .h(px(crate::design::top_row().title))
         .flex()
-        .occlude()
-        .children(Button::ALL.into_iter().map(|button| button_of(button, theme, maximized, active, Seat::Bar)))
+        .children(Button::ALL.into_iter().map(|button| button_of(button, theme, maximized, active)))
 }
 
-/// Where a button stands, which is what its shape is: in the bar, as tall as the bar and square at its corners as the system's own; in the pill, as tall as a control, with the
-/// corner that goes round the capsule's (`inner_radius`: the washes of the first and the last follow its ends).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Seat {
-    Bar,
-    Pill,
+/// The strip in the bar's row. The container takes the pointer from what is under it, so that the press of a button is not the press of a place that moves the window.
+fn buttons(theme: Theme, maximized: bool, active: bool) -> impl IntoElement {
+    strip(theme, maximized, active).occlude()
 }
 
-/// One button: the system's picture in the system's width, with the wash that a button of the window has when it is pointed at (the close button's is the red of
-/// what ends something), the press that it has while the pointer is down on it, and a quieter picture while the window is not the one in front. What each of them is
-/// lies in `Button::look`, so that one table says it and a test reads it. The same button stands in the pill (`Seat::Pill`) with the same name, picture, washes and place of the system.
-fn button_of(button: Button, theme: Theme, maximized: bool, active: bool, seat: Seat) -> impl IntoElement {
+/// One button: the system's picture in the system's width and the height of the bar, with the wash that a button of the window has when it is pointed at (the close button's is the
+/// red that the system gives it), the press that it has while the pointer is down on it, and a quieter picture while the window is not the one in front. What each of them is
+/// lies in `Button::look`, so that one table says it and a test reads it.
+fn button_of(button: Button, theme: Theme, maximized: bool, active: bool) -> impl IntoElement {
     let look = move |pointer| button.look(&theme, pointer, active);
     let (rest, over, down) = (look(Pointer::Away), look(Pointer::Over), look(Pointer::Down));
-    let element = div().id(button.id()).flex().items_center().justify_center().w(px(BUTTON_WIDTH)).flex_none();
-    let element = match seat {
-        Seat::Bar => element.h_full(),
-        Seat::Pill => element
-            .h(px(crate::design::rhythm::CONTROL))
-            .rounded_by(crate::design::in_plate()),
-    };
-    let element = element
+    let element = div()
+        .id(button.id())
+        .group(button.id())
+        .flex()
+        .items_center()
+        .justify_center()
+        .relative()
+        .w(px(BUTTON_WIDTH))
+        .h_full()
+        .flex_none()
         .window_control_area(button.area())
         .font_family("Segoe MDL2 Assets")
         .text_size(px(10.0))
-        .text_color(rest.ink)
-        .hover(move |style| worn(style, over))
-        .active(move |style| worn(style, down))
-        .child(button.glyph(maximized));
+        .hover(move |style| filled(style, over))
+        .active(move |style| filled(style, down))
+        .children(pictures(button, maximized, rest.ink, over.ink));
     crate::probe::named(element, move || button.id().to_string())
 }
 
-/// A look put on a style: its ink, and its fill where it has one.
-fn worn(style: StyleRefinement, look: Look) -> StyleRefinement {
-    let style = style.text_color(look.ink);
+/// The picture of a button, in the ink it has at rest, and where the pointer turns the ink into another (the close button's cross goes white on its red) the picture again in that ink over
+/// the first, of which the paint of the frame shows the one that fits: a child's text is given its colour when the frame is laid out, before anything has told the button that the pointer is
+/// on it, and a strip that has just come up under a pointer that is not moving was laid out so, so with one picture its red came and its cross stayed the quiet ink until the pointer moved.
+fn pictures(button: Button, maximized: bool, rest: Hsla, over: Hsla) -> Vec<AnyElement> {
+    let glyph = button.glyph(maximized);
+    let layer = move |ink: Hsla| div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().text_color(ink).child(glyph);
+    if rest == over {
+        return vec![layer(rest).into_any_element()];
+    }
+    let group = button.id();
+    vec![
+        layer(rest).group_hover(group, |style| style.invisible()).into_any_element(),
+        layer(over).invisible().group_hover(group, |style| style.visible()).into_any_element(),
+    ]
+}
+
+/// A look's fill put on a style, where it has one: its ink is the pictures' own (`pictures`).
+fn filled(style: StyleRefinement, look: Look) -> StyleRefinement {
     match look.fill {
         Some(fill) => style.bg(fill),
         None => style,
