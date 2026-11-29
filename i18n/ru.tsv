@@ -8556,3 +8556,30 @@ Try again in a few minutes, or ask whoever runs this network	Повторите 
 {agent} could not be installed: npm may not write to its folder	{agent} не удалось установить: npm не может записывать в свою папку
 Fix its permissions (see Details), then try again	Поправьте права на неё (см. «Подробности») и повторите
 {who} is done for now, {n} background task still runs and will wake it	{who}: пока готово, ещё идёт {n} фоновая задача, она разбудит агента	{who}: пока готово, ещё идут {n} фоновые задачи, они разбудят агента	{who}: пока готово, ещё идут {n} фоновых задач, они разбудят агента
+
+# The install from a disk image (src/install_from_image_ui.rs, src/install_from_image.rs): the small window that copies Cursio into Applications
+Installing Cursio	Установка Cursio
+Copying to Applications – {percent} %	Копирование в «Программы» – {percent} %
+Copying to your Applications folder – {percent} %	Копирование в вашу папку «Программы» – {percent} %
+Opening Cursio	Cursio открывается
+Installed in Applications	Установлено в папку «Программы»
+Installed in your Applications folder	Установлено в вашу папку «Программы»
+It is in Applications already	Уже лежит в папке «Программы»
+It is in your Applications folder already	Уже лежит в вашей папке «Программы»
+Cursio {version} is in Applications already	Cursio {version} уже лежит в папке «Программы»
+Cursio {version} is in your Applications folder already	Cursio {version} уже лежит в вашей папке «Программы»
+Cursio is open	Cursio открыт
+Quit it, then try again. Nothing was changed.	Закройте его и повторите. Ничего не изменилось.
+Open from the disk image	Открыть с образа диска
+Not enough room	Не хватает места
+Cursio needs {needed} free, and this Mac has {free}.	Cursio нужно {needed} свободного места, а на этом Mac его {free}.
+Cursio could not be installed	Cursio не удалось установить
+Neither Applications nor your Applications folder can be written to.	Ни в папку «Программы», ни в вашу папку «Программы» записать нельзя.
+Copying failed: {why}	Не удалось скопировать: {why}
+Cursio is installed	Cursio установлен
+macOS could not open it: {why}	macOS не удалось открыть его: {why}
+{n} MB	{n} МБ
+{n} GB	{n} ГБ
+the path has a zero in it	в пути есть нулевой символ
+it is not an app	это не приложение
+the copy ended with the number {code}	копирование закончилось с номером {code}
