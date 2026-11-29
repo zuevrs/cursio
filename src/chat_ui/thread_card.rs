@@ -95,7 +95,7 @@ pub(super) struct Measures {
     pub figure: f32,
     /// How tall the head is.
     pub head: f32,
-    /// The room between the head and the first row.
+    /// The room between the head and the first row; a negative one is how far the first row starts inside the head's box.
     pub under_head: f32,
     /// The room between the pieces of the figures (`+3`, `-2`).
     pub apart: f32,
@@ -127,7 +127,7 @@ const THREAD_MEASURES: Measures = Measures {
 };
 
 /// Cursor's own measures for the card at the end of an answer (`m02655 Root`, `m02643 Header`, `m02657 Rows`, `m02656 Row` of its glass build): a head of 36 that starts at the card's top
-/// edge with its words 12 from the side, rows of 28 (4 over and under a line of 20) in a box that is 6 from the sides and the bottom and 4 under the head, 4 between a row's mark and
+/// edge with its words 12 from the side, rows of 28 (4 over and under a line of 20) in a box that is 6 from the sides and the bottom and whose first row starts 2 inside the head's box (his picture 01 measures it 34 from the card's top edge, not 40), 4 between a row's mark and
 /// its name, 13 point words, and figures 8 apart in the window's own face.
 const TURN_MEASURES: Measures = Measures {
     room: 6.0,
@@ -140,7 +140,7 @@ const TURN_MEASURES: Measures = Measures {
     name: THREAD_META,
     figure: THREAD_META,
     head: 36.0,
-    under_head: 4.0,
+    under_head: -2.0,
     apart: S2,
     plain_figures: true,
     quiet_rows: true,
@@ -747,7 +747,19 @@ impl Head {
             .child(lead)
             // The quiet words of a button have a room of `S2` of their own at each side, so they end `ROOM + S2` from the card's edge where the frame's room is `ROOM`; a card whose frame
             // leaves more than that has them take the difference back, so that the last word ends 12 points from the edge, where the title begins.
-            .when(!actions.is_empty(), |this| this.child(div().flex_none().flex().items_center().gap(px(CLOSE)).mr(px(ROOM - m.room)).children(actions)));
+            // A press on one of these words is that word's alone: the head's own press (it opens every diff of the card) is a mouse-down and a let-go on the head, and the mouse-down is held here.
+            .when(!actions.is_empty(), |this| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(CLOSE))
+                        .mr(px(ROOM - m.room))
+                        .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(actions),
+                )
+            });
         for mark in marks {
             head = named(head, move || mark);
         }

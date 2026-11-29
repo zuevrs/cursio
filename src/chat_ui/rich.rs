@@ -562,6 +562,12 @@ fn opens_by_the_way(look: &Look, cx: &App) -> bool {
 
 /// The header, the card, and the way to all of it: what every row of a tool is, as `tool_row` sets them.
 fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String, usize)>, cx: &App) -> AnyElement {
+    frame_with(look, parts, body, all, None, cx)
+}
+
+/// `frame` for a row that has something to show under its line while it is shut: `tail` stands where the card stands when the row is open, as wide as the card, and gives way to the card when the row
+/// opens (the last lines that a command at work printed, `tail_under`).
+fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String, usize)>, tail: Option<AnyElement>, cx: &App) -> AnyElement {
     let mut parts = parts;
     if let Some(words) = attempted_words(&look.tool.kind, look.state) {
         parts.verb = words.to_string();
@@ -686,6 +692,8 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         }
     } else {
         forget_named(&format!("chat-tool-body-{ix}"));
+        // What the shut row has to show under its line stands where its card does and is as wide as the card.
+        card = card.children(tail.map(|tail| div().w_full().px(px(S2)).py(px(S1)).child(tail)));
     }
     let words = if all_open { tr!("Show less").to_string() } else { words };
     card.children(all_control(ix, root, open && can, all_open, words, theme, look.view)).into_any_element()
@@ -836,13 +844,16 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     // A command that the row says in fewer words than it was worded in (its shell and its folder taken away, or what it looks at) opens, even
     // if it printed nothing: the card keeps what ran.
     let raw = said.raw;
-    let parts = Parts { verb: said.verb, object, chips, usual: (turn::opens(&tool.details) || raw.is_some()).then_some(false), line: tail_under(look) };
+    let parts = Parts { verb: said.verb, object, chips, usual: (turn::opens(&tool.details) || raw.is_some()).then_some(false), line: None };
     let ix = look.ix;
-    frame(
+    frame_with(
         look,
         parts,
         |all_open| {
             let source = if all_open && !whole.is_empty() { &whole } else { &details };
+            // A command at work has not told its lines of its own yet (they come with its end): its box holds the last that it printed, which its shut row shows under its line (`tail_under`).
+            let live = if source.is_empty() { live_lines(look) } else { Vec::new() };
+            let source = if live.is_empty() { source } else { &live };
             // What the command printed in colour, read only for a card that is open.
             let ink = inks_of(look, cx);
             let output = (!source.is_empty()).then(|| match &binary {
@@ -851,9 +862,10 @@ fn command(look: &Look, cx: &App) -> AnyElement {
             });
             // The box holds the command, whole, where the row says it in other words than its own (the agent's words, or the shell and the folder taken away); a row that says the line itself has the box of
             // what it printed alone.
-            (raw.is_some() || output.is_some()).then(|| shell_card(raw.as_deref(), output, look, cx))
+            (raw.is_some() || output.is_some()).then(|| shell_card(raw.as_deref(), output, look, cx, true, format!("chat-shell-card-{ix}")))
         },
         all,
+        tail_under(look, cx),
         cx,
     )
 }
@@ -912,9 +924,9 @@ fn menu_button(look: &Look, cx: &App) -> Option<AnyElement> {
 /// command is set by the lexer of the shell in the colours of the Thread's code blocks: that palette, fitted to the ground that the box is filled with (`palette_on` on `box_ground`, as `code_palette` is on a
 /// block's), so that each hue reads 4.5 to 1 on the box in every scheme. The lexer's classes are few: the names of the programs, the operators and the flags stay in the colour of the text, and its strings,
 /// variables, numbers and keywords have the hues. The words wrap at the box's edge: a long command is never cut, and a script of more lines than `MOST_RAW` is cut as the card of a command has always cut it
-/// (its head and a gap, or the line that is being written where it is at work). At the top right the three dots open the menu of the row where it has one (`menu_button`). Named `chat-shell-card-…`, its lines
+/// (its head and a gap, or the line that is being written where it is at work). At the top right the three dots open the menu of the row where it has one (`menu_button`; `menu` false draws none). Named `name` (`chat-shell-card-…` for the card of a row, `chat-tail-…` for the preview of a command at work, `tail_under`), its lines
 /// `chat-raw-…` (the mark `chat-raw-prompt-…`, the first line's words `chat-raw-words-…`, the dots `chat-raw-menu-…`), none of them `chat-tool-…`, which counts the rows.
-fn shell_card(command: Option<&str>, output: Option<AnyElement>, look: &Look, cx: &App) -> AnyElement {
+fn shell_card(command: Option<&str>, output: Option<AnyElement>, look: &Look, cx: &App, menu: bool, name: String) -> AnyElement {
     let ix = look.ix;
     let theme = look.theme;
     let ground = box_ground(theme);
@@ -959,8 +971,14 @@ fn shell_card(command: Option<&str>, output: Option<AnyElement>, look: &Look, cx
         // The words leave room at the right for the dots (Cursor's box does), and the room of a line under them where the output follows.
         named(div().w_full().flex().flex_col().pr(px(MENU_ROOM)).when(has_output, |this| this.pb(px(S2))).children(lines), move || format!("chat-raw-{ix}"))
     });
+    let menu = if menu { menu_button(look, cx) } else { None };
+    // Where the box is what the command printed alone, its first line is under the dots: the lines leave them their room.
+    let output = output.map(|output| if block.is_none() && menu.is_some() { div().w_full().pr(px(MENU_ROOM)).child(output).into_any_element() } else { output });
     let card = super::thread_card::Seat::Turn
         .frame(theme)
+        // As wide as the card of changed files that stands in the same column: the body that holds the box leaves `S2` at each side of it, and the right one is given back.
+        .w_auto()
+        .mr(px(-S2))
         .p(px(0.0))
         .py(px(S2))
         .relative()
@@ -969,8 +987,8 @@ fn shell_card(command: Option<&str>, output: Option<AnyElement>, look: &Look, cx
         .line_height(relative(well::LINE_RATIO))
         .children(block)
         .children(output)
-        .children(menu_button(look, cx));
-    named(card, move || format!("chat-shell-card-{ix}")).into_any_element()
+        .children(menu);
+    named(card, move || name).into_any_element()
 }
 
 /// How much room the words of the command leave at the right of the box, for the three dots: they are 22 points wide and stand 4 from the edge, and a line of words ends well before them.
@@ -979,23 +997,29 @@ const MENU_ROOM: f32 = S3 + S3 + S2;
 /// The last lines of what a command that is at work has printed, which its row shows under its line while it is shut (`fix186` t3, b765; Cursor's row shows
 /// five lines or two thousand characters): a long build is seen to move without a press. What the engine tells while the call is at work is kept where what it
 /// printed is kept (`Event::Output`, `Tool::whole`) and goes with the call's end, when the row is one line again, as every row of a call that is over is. A call
-/// that has printed nothing yet has none, and a call that is over has none: a command that is at work has nothing to open, so the row is shut.
-fn tail_under(look: &Look) -> Option<AnyElement> {
-    let tool = look.tool;
-    if tool.state != ToolState::Running {
-        return None;
-    }
-    // What a command at work has printed that is bytes is the one line that says so, as in its card: a build that prints a program is not a tail of boxes.
-    let lines = match tools::binary_words(&tool.whole) {
-        Some(words) => vec![Detail::Output(words)],
-        None => chat::tail_of(&plain(&tool.whole)),
-    };
+/// that has printed nothing yet has none, and a call that is over has none. The tail is the box of the card (`shell_card`) with the lines alone and no dots, under the shut line; where the row opens, the same lines
+/// are in its box under the command (`live_lines`) and the tail is gone.
+fn tail_under(look: &Look, cx: &App) -> Option<AnyElement> {
+    let lines = live_lines(look);
     if lines.is_empty() {
         return None;
     }
     let ix = look.ix;
-    // Named `chat-tail-…` and not `chat-tool-…`: what counts the boxes of that prefix counts the rows.
-    Some(named(div().w_full().pt(px(S1)).child(details_lit(&lines, lines.len(), look.theme, look.mono, None)), move || format!("chat-tail-{ix}")).into_any_element())
+    // Named `chat-tail-…` and not `chat-tool-…`: what counts the boxes of that prefix counts the rows. It is the box that the card of the row is (`shell_card`) with the lines alone and no dots.
+    Some(shell_card(None, Some(printed(&lines, lines.len(), look, &[])), look, cx, false, format!("chat-tail-{ix}")))
+}
+
+/// The last lines that a command at work has printed, as the tail of its shut row and its open box show them: none for a call that is over or has printed nothing yet.
+fn live_lines(look: &Look) -> Vec<Detail> {
+    let tool = look.tool;
+    if tool.state != ToolState::Running {
+        return Vec::new();
+    }
+    // What a command at work has printed that is bytes is the one line that says so, as in its card: a build that prints a program is not a tail of boxes.
+    match tools::binary_words(&tool.whole) {
+        Some(words) => vec![Detail::Output(words)],
+        None => chat::tail_of(&plain(&tool.whole)),
+    }
 }
 
 /// What a box holds of the lines of a call, as tall as its lines and no taller than `SHELL_MOST`: what is more is scrolled until the card is opened to all of its lines. The box keeps its place in the

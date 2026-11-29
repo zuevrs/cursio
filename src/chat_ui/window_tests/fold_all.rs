@@ -106,6 +106,21 @@ fn with_one_file_open_the_head_opens_the_rest_and_a_row_still_opens_and_shuts_al
 }
 
 #[gpui_kit::test]
+fn a_press_on_a_word_of_the_head_is_that_word_and_no_press_on_the_head(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, files(3));
+    let boxes = drawn(cx, handle);
+    let ix = card_at(&boxes);
+    // `Keep all` keeps what the turn did and changes no file on the disk; the head's own press, which it must not reach, opens every diff.
+    let (x, y) = middle(boxes[&format!("turn-keep-all-{ix}")]);
+    cx.update_window(handle, |_, window, cx| click_at(window, cx, x, y)).unwrap();
+    settle(cx, handle);
+    assert_eq!(open_ones(3, ix), [false, false, false], "a press on `Keep all` is no press on the head: no file opened");
+    // The head itself still opens them, as it did.
+    press(cx, handle, &format!("turn-edits-head-{ix}"));
+    assert_eq!(open_ones(3, ix), [true, true, true], "and a press on the title of the head opens every file");
+}
+
+#[gpui_kit::test]
 fn the_head_of_a_card_with_more_files_than_it_lists_opens_the_files_that_are_listed(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, files(8));
     let boxes = drawn(cx, handle);

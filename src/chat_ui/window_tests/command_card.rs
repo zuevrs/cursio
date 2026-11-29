@@ -185,6 +185,29 @@ fn the_command_in_the_card_is_set_by_the_shell_lexer_in_the_palette_of_the_code_
 }
 
 #[gpui_kit::test]
+fn what_a_command_at_work_printed_is_in_the_box_of_its_card_under_the_shut_line_and_in_the_open_box_and_never_in_both(cx: &mut TestAppContext) {
+    let mut said = vec![Event::User { text: "go".into(), queued: false, files: Vec::new() }, Event::Started];
+    said.push(Event::ToolBegan { id: "w".into(), title: "cargo build --release".into(), kind: "execute".into(), parent: None, agent: None, args: None });
+    said.push(Event::Assigned { id: "w".into(), text: "Build the release binary".into() });
+    said.push(Event::Output { id: "w".into(), lines: (1..=3).map(|at| Detail::Output(format!("   Compiling crate-{at} v0.{at}.0"))).collect() });
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        let shut = drawn_at(window, cx, 860.0);
+        let (tail, row) = (box_of(&shut, "chat-tail-1", "under the shut row"), box_of(&shut, "chat-tool-1", "shut"));
+        assert!(tail.1 >= row.1 + row.3 - WITHIN, "the tail is under the line of the row, not in it: {tail:?} under {row:?}");
+        assert!(!shut.contains_key("chat-shell-card-1") && !shut.contains_key("chat-well-rule-1-0"), "it is a box and not the old well: {:?}", names_with(&shut, "chat-"));
+        assert!(!shut.contains_key("chat-raw-menu-1"), "a tail has no dots");
+        let open = opened(window, cx, "chat-tool-1");
+        assert!(!open.contains_key("chat-tail-1"), "the row that is open has its box and no tail over it: {:?}", names_with(&open, "chat-"));
+        let (card, raw, out) = (box_of(&open, "chat-shell-card-1", "open"), box_of(&open, "chat-raw-1", "open"), box_of(&open, "chat-tool-out-1", "open"));
+        assert!(inside(raw, card) && inside(out, card), "the command and what it has printed so far are in the one box: {raw:?} and {out:?} in {card:?}");
+        let body = box_of(&open, "chat-tool-body-1", "open");
+        assert!((card.0 + card.2 - (body.0 + body.2)).abs() <= WITHIN, "the box ends where the column ends, as the card of changed files does: {card:?} in {body:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn the_verb_follows_the_state_of_the_call_and_a_command_at_work_opens_to_the_command_alone(cx: &mut TestAppContext) {
     let mut said = vec![Event::User { text: "go".into(), queued: false, files: Vec::new() }, Event::Started];
     // 1: at work and has printed nothing; 2: stopped; 3: failed with a code.
