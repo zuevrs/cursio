@@ -5,9 +5,8 @@
 //! They stand at the right end of the bar (`build199_win_one_row_native`, the owner's «один ряд»): the bar IS the caption, one row as in every Windows app, the buttons as
 //! wide as the system's own and as tall as the bar, and the bar keeps clear of them.
 
-use crate::design;
 use crate::theme::Theme;
-use gpui_kit::{Hsla, WindowControlArea};
+use gpui_kit::{Hsla, WindowControlArea, rgba, white};
 
 /// How wide one button is, in points: the width of the system's own.
 pub(crate) const BUTTON_WIDTH: f32 = 46.0;
@@ -67,22 +66,36 @@ impl Button {
         }
     }
 
-    /// How the button looks while the pointer does `pointer` to it, in a window that is the one in front (`active`) or is not. At rest it has no fill
-    /// and a quiet picture, quieter still in a window that is not in front, as the buttons of a window of the system are. Pointed at, it has the wash
-    /// of every bare thing of the window (the red of what ends something, for the close button), and pressed, the step of the design that is a press
-    /// further on (`design::press`; for the red, which has words on it, `design::pressable`, which goes the way that keeps them readable: a deeper
-    /// red on a light theme, a paler one on a dark theme). A pointer that is on a button is on it whatever window it is in: pointed at or pressed,
-    /// the button looks the same in a window that is not in front. Every colour is a token of the theme or a step of the design from one.
+    /// How the button looks while the pointer does `pointer` to it, in a window that is the one in front (`active`) or is not: a window's own buttons are quiet ink on the bar
+    /// and nothing else until the pointer is on one. At rest no fill, the picture in the second ink of the window and in the third while the window is not in front (the
+    /// `text_dim` and `text_faint` of the ladder, which are Cursor's 74 and 62 per cent). Pointed at, minimize and maximize are washed with a tenth of the text's own colour (white on a
+    /// dark look, dark on a light one, as Cursor washes its own) and the picture does not change; close is the red that the system and Cursor give it,
+    /// `rgba(232,17,35,.9)`, with a white picture, in either look, since that red is the system's and not a colour of the look. Pressed, the wash is a share firmer and the red a share
+    /// quieter, as the system's own pressed close is quieter than its hover. A pointer that is on a button is on it whatever window it is in: pointed at or pressed, the button
+    /// looks the same in a window that is not in front.
     pub(crate) fn look(self, theme: &Theme, pointer: Pointer, active: bool) -> Look {
-        let close = self == Button::Close;
-        let ink = if close { theme.on_fill } else { theme.text };
-        match pointer {
-            Pointer::Away => Look { fill: None, ink: if active { theme.text_dim } else { theme.text_faint } },
-            Pointer::Over => Look { fill: Some(if close { theme.danger } else { theme.pill_hover }), ink },
-            Pointer::Down => Look { fill: Some(if close { design::pressable(theme.danger, theme.on_fill).1 } else { design::press(theme) }), ink },
+        let wash = |share: f32| Hsla { a: share, ..theme.text };
+        match (self, pointer) {
+            (_, Pointer::Away) => Look { fill: None, ink: if active { theme.text_dim } else { theme.text_faint } },
+            (Button::Close, Pointer::Over) => Look { fill: Some(close_red()), ink: white() },
+            (Button::Close, Pointer::Down) => Look { fill: Some(Hsla { a: CLOSE_RED_PRESSED, ..close_red() }), ink: white() },
+            (_, Pointer::Over) => Look { fill: Some(wash(HOVER_SHARE)), ink: theme.text_dim },
+            (_, Pointer::Down) => Look { fill: Some(wash(PRESS_SHARE)), ink: theme.text_dim },
         }
     }
 }
+
+/// The red under the picture of close while the pointer is on it: `rgba(232,17,35,.9)`, the red that the system gives its close button and that Cursor gives its own.
+fn close_red() -> Hsla {
+    rgba(0xe81123e6).into()
+}
+
+/// How much of that red a pressed close keeps: its alpha, as a share of one.
+const CLOSE_RED_PRESSED: f32 = 0.72;
+
+/// How much of the text's own colour a pointed-at minimize or maximize is washed with, and a pressed one: a tenth, as Cursor's, and a share firmer.
+const HOVER_SHARE: f32 = 0.10;
+const PRESS_SHARE: f32 = 0.16;
 
 /// What the pointer does to a button: it is away from it, on it, or on it with the button down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,7 +160,7 @@ mod tests {
 
     #[test]
     fn a_button_looks_by_what_the_pointer_does_to_it_and_by_whether_its_window_is_in_front_on_both_themes() {
-        use crate::theme::{Appearance, contrast, luminance};
+        use crate::theme::{Appearance, contrast};
         for appearance in [Appearance::Light, Appearance::Dark] {
             let theme = Theme::new(appearance);
             for button in Button::ALL {
@@ -166,23 +179,17 @@ mod tests {
                 for pointer in [Pointer::Over, Pointer::Down] {
                     assert_eq!(look(pointer, true), look(pointer, false), "{name}: {pointer:?}");
                 }
-                // Pointed at: the wash of every bare thing, the red of what ends something for the close button, with the ink that it has always had.
+                // Pointed at and pressed: a fill under the picture, the press another one, the picture the same, and on neither is it lost (3 to 1, the floor for a picture), the fill laid
+                // over the ground it covers.
                 let (over, down) = (look(Pointer::Over, true), look(Pointer::Down, true));
-                assert_eq!(over.fill, Some(if close { theme.danger } else { theme.pill_hover }), "{name}: pointed at");
-                assert_eq!(over.ink, if close { theme.on_fill } else { theme.text }, "{name}: pointed at");
-                // Pressed: another fill, a step further on, with the same ink on it.
                 assert_ne!(down.fill, over.fill, "{name}: pressed is not pointed at");
                 assert_eq!(down.ink, over.ink, "{name}: the ink does not change under the press");
-                let (over_fill, down_fill) = (over.fill.unwrap(), down.fill.unwrap());
-                if close {
-                    assert_eq!(down_fill, design::pressable(theme.danger, theme.on_fill).1, "{name}: the red, which has words on it");
-                    assert!(contrast(down_fill, down.ink) >= 4.5, "{name}: the picture on the pressed red is read");
-                    if matches!(appearance, Appearance::Light) {
-                        assert!(luminance(down_fill) < luminance(over_fill), "{name}: a press makes the red deeper");
-                    }
-                } else {
-                    assert_eq!(down_fill, design::press(&theme), "{name}: the press of the design");
-                    assert!(down_fill.a > over_fill.a, "{name}: a step firmer than the wash");
+                for state in [over, down] {
+                    let fill = crate::theme::over(state.fill.expect("a fill under the pointer"), ground);
+                    assert!(contrast(fill, crate::theme::over(state.ink, fill)) >= 3.0, "{name}: the picture is found on its fill");
+                }
+                if !close {
+                    assert!(down.fill.unwrap().a > over.fill.unwrap().a, "{name}: a step firmer than the wash");
                 }
             }
         }

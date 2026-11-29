@@ -19,11 +19,11 @@
 //! `reveal::NARROW`, full screen and a window of Windows keep the row as it was, and so does the key `always`.
 //!
 //! The window's own buttons are the system's views (GPUI moves them and does not hide them): `macos::set_lights_alpha` makes them as clear as the pill is, and hides them when it is
-//! away, so that they take no press either. A window that is not a Mac's has none, and its pill is the one capsule.
+//! away, so that they take no press either. A window that is not a Mac's has none, and what it shows is the caption's three buttons, with no capsule.
 //!
 //! A window of Windows does the same at the other corner, with the same rule (his A979b of 2026-11-17: «светофор с другой стороны и его бы тоже как-то прятать»): the three buttons of its
-//! caption (minimize, maximize, close) are drawn by the app (`caption.rs`), so there are none to hide at rest and they come as ONE pill at the top RIGHT corner (`caption::pill`), while the
-//! pointer is there. The key means those three buttons there, whatever the tabs are (a list at the side or the strip along the top: the head's own buttons stand at the right edge in
+//! caption (minimize, maximize, close) are drawn by the app (`caption.rs`), so there are none to hide at rest and they come at the top RIGHT corner, flush as the bar draws them (`caption::pill`), while the
+//! pointer is there; they fade as they come and go and do not slide, the system's buttons do not float. The key means those three buttons there, whatever the tabs are (a list at the side or the strip along the top: the head's own buttons stand at the right edge in
 //! either), and the window that keeps them drawn is the one the key says `always` for and one under `reveal::NARROW`. A window that is maximized is the same as a window (his A1159e of
 //! 2026-11-28: with the key at `hover` it kept the buttons drawn for ever): the three are away until the pointer reaches the top right corner, which is the corner of the screen, and the pill
 //! comes there as it does in a window. The pointer at the very edge counts, since the band is measured from the right corner and holds that pixel (Fitts: the corner is the easiest place
@@ -363,7 +363,7 @@ impl Workspace {
 
     /// The strip of a Windows window, measured from its top right corner (`chrome_place`): while the pill is away, the free band along the top edge above the buttons of the row, so that the
     /// head's own buttons, which stand at the right edge at rest, are not covered when the pointer only comes near them; while it is up, the pill and a margin round it, down to its foot
-    /// and at least the row, so that a pointer on any edge of the capsule is still in the strip that holds it.
+    /// and at least the row, so that a pointer on any edge of a button is still in the strip that holds it.
     pub(super) fn caption_zone(&self, up: bool) -> Zone {
         let middle = self.chrome_middle();
         if up {
@@ -633,8 +633,8 @@ impl Workspace {
     /// The pill over the panes: the window's own buttons stand in the first capsule (the system draws them; the capsule is the ground they stand on) and the way back for the list
     /// and Sessions in the second, on the floating tone with the edge and the shadow of what floats. It fades with `reveal`. Its capsules hold what is under them (`occlude`) only while
     /// the rule has it up: one that is going has no hold on the pane, though a button that can still be seen can still be pressed. Nothing is drawn while it is away, so that a click on
-    /// its place falls on the pane. It stands `reveal::lift` above its place while it comes and goes: eight points at rest, none when it is all in. A Windows window's pill is the one
-    /// capsule of the caption's three buttons at the top right (`caption::pill::pill`).
+    /// its place falls on the pane. It stands `reveal::lift` above its place while it comes and goes: eight points at rest, none when it is all in. A Windows window's is no pill
+    /// at all but the caption's three buttons, flush at the top right corner as the bar draws them, fading in and out without a slide (`caption::pill::pill`).
     pub(super) fn render_chrome_pill(&self, frame: Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
         if frame.reveal <= 0.0 {
             return None;
@@ -642,9 +642,9 @@ impl Workspace {
         let theme = self.theme;
         let top = self.chrome_middle() - reveal::CAPSULE / 2.0;
         if crate::caption::windows_window() {
-            // The three buttons of the caption in one capsule at the top right, on the middle of the row of the head's own buttons; a maximized window's shows the restore picture, as its bar's would.
+            // The three buttons of the caption at the top right corner, as the bar draws them; a maximized window's shows the restore picture, as its bar's would.
             let view = self.sidebar.chrome.view;
-            return Some(crate::caption::pill::pill(theme, view.active, view.maximized, top, frame.reveal, frame.up));
+            return Some(crate::caption::pill::pill(theme, view.active, view.maximized, frame.reveal, frame.up));
         }
         let shape = self.chrome_shape();
         let up = frame.up;

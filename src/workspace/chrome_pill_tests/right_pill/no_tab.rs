@@ -42,12 +42,11 @@ fn on_windows_the_window_with_no_tab_hides_its_three_buttons_at_rest_and_the_poi
     // Where the search stands at rest (how far from the window's edge) is a look and is not pinned here, as it was to the point (the bar's margin moved by one); that it
     // stands farther right at rest than beside the pill, and is back where it stood once the pill is gone, is what the bar owes.
     let at_rest = search_of(&seen);
-    // The pointer in the band at the top right brings the one pill, a control high; the search keeps clear of it and stands on its line.
+    // The pointer in the band at the top right brings the one pill, the three buttons of the bar; the search keeps clear of it and stands on its line.
     point_at(cx, handle, IN_THE_BAND);
     assert!(up(cx, &workspace), "the pointer in the band at the top right brings the pill");
     let seen = drawn(cx, handle);
-    let height = button_height(&seen).unwrap_or_else(|| panic!("the pill has the three buttons: {:?}", keys(&seen)));
-    assert!((height - design::rhythm::CONTROL).abs() <= SAME, "the buttons in the pill are a control high: {height}");
+    assert!(button_height(&seen).is_some(), "the pill has the three buttons: {:?}", keys(&seen));
     let (capsule, search) = (seen["chrome-pill-caption"], search_of(&seen));
     assert!(search[0] + search[2] <= capsule[0] + SAME, "the search {search:?} keeps clear of the pill {capsule:?}");
     assert!(search[0] + search[2] < at_rest[0] + at_rest[2] - SAME, "the bar keeps nothing clear at rest, so the search stands farther right at rest {at_rest:?} than beside the pill {search:?}");

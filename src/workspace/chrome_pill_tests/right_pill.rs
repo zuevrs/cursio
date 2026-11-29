@@ -156,34 +156,26 @@ fn on_windows_the_pointer_in_the_band_at_the_top_right_brings_one_pill_with_mini
         let capsule = *seen.get("chrome-pill-caption").unwrap_or_else(|| panic!("{place:?}: the pill is drawn: {:?}", keys(&seen)));
         let buttons = ["caption-minimize", "caption-maximize", "caption-close"]
             .map(|name| *seen.get(name).unwrap_or_else(|| panic!("{place:?}: {name} is in the pill: {:?}", keys(&seen))));
-        // Windows' order, left to right, side by side, the same height, each of the system's own width and as tall as a control.
+        // Windows' order, left to right, side by side, on one line, each of the system's own width, and all of them in the group's own place.
         for pair in buttons.windows(2) {
             assert!((pair[0][0] + pair[0][2] - pair[1][0]).abs() <= SAME, "{place:?}: the buttons stand side by side: {buttons:?}");
         }
         for button in buttons {
-            assert!((button[2] - 46.0).abs() <= SAME && (button[3] - design::rhythm::CONTROL).abs() <= SAME, "{place:?}: a button is 46 wide and a control high: {button:?}");
+            assert!((button[2] - 46.0).abs() <= SAME, "{place:?}: a button is 46 wide: {button:?}");
             assert!((button[1] - buttons[0][1]).abs() <= SAME, "{place:?}: the buttons stand on one line: {buttons:?}");
             assert!(
                 button[0] >= capsule[0] - SAME && button[0] + button[2] <= capsule[0] + capsule[2] + SAME && button[1] >= capsule[1] - SAME && button[1] + button[3] <= capsule[1] + capsule[3] + SAME,
-                "{place:?}: the button {button:?} is in the capsule {capsule:?}"
+                "{place:?}: the button {button:?} is in the group {capsule:?}"
             );
         }
-        // The capsule is the edge from the corner, as wide as the pill, as tall as a plate, on the middle of the row of the head's buttons (its name stands inside its rim, as the Mac's do).
-        let rim = design::EDGE_WIDTH;
-        assert!((capsule[0] + capsule[2] - (WIDTH - pill::EDGE - rim)).abs() <= SAME, "{place:?}: the pill stands {} from the right edge: {capsule:?}", pill::EDGE);
-        assert!(
-            (capsule[2] - (pill::WIDTH - 2.0 * rim)).abs() <= SAME && (capsule[3] - (design::rhythm::PLATE - 2.0 * rim)).abs() <= SAME,
-            "{place:?}: the pill is {} wide and a plate high: {capsule:?}",
-            pill::WIDTH
-        );
-        let middle = read(cx, &workspace, |ws| ws.chrome_middle());
-        assert!((capsule[1] + capsule[3] / 2.0 - middle).abs() <= SAME, "{place:?}: the pill stands on the middle {middle} of the row: {capsule:?}");
+        // What the row keeps clear for the group is all of it: no button stands further in than the room says.
+        assert!(capsule[0] >= WIDTH - pill::ROOM - SAME, "{place:?}: the group {capsule:?} stands within the room {} that the row keeps for it", pill::ROOM);
         // ONE pill: nothing of the Mac's two capsules is drawn.
         for name in ["chrome-pill-lights", "chrome-pill-buttons"] {
             assert!(!seen.contains_key(name), "{place:?}: {name} is the Mac's: {:?}", keys(&seen));
         }
         let said = read(cx, &workspace, |ws| ws.describe_chrome()).expect("the key says hover");
-        assert!(said.contains("pill up") && said.contains("room 154"), "{place:?}: {said}");
+        assert!(said.contains("pill up") && said.contains(&format!("room {}", pill::ROOM)), "{place:?}: {said}");
     }
 }
 
@@ -418,7 +410,7 @@ fn a_shell(cx: &mut TestAppContext, way: ChromeWhenListAway) -> (Held, AnyWindow
     (guard, handle, shell)
 }
 
-/// How tall the three buttons are where they stand: as tall as the bar where the window draws them in its bar, a control where they stand in the pill.
+/// How tall the three buttons are where they stand, if they are all three drawn and all one height: none where the window hides them.
 fn button_height(seen: &BTreeMap<String, [f32; 4]>) -> Option<f32> {
     let heights: Vec<f32> = ["caption-minimize", "caption-maximize", "caption-close"].iter().filter_map(|name| seen.get(*name)).map(|at| at[3]).collect();
     let first = *heights.first()?;
@@ -436,12 +428,11 @@ fn in_the_window_of_the_shell_the_bar_draws_the_buttons_unless_the_window_hides_
     let seen = drawn(cx, handle);
     assert_eq!(button_height(&seen), None, "no button of the caption is drawn at rest: {:?}", keys(&seen));
     assert!(read(cx, &local, |ws| ws.sidebar.chrome.applies()), "the window hides its buttons at rest");
-    // The pointer in the band brings the pill, and the buttons that are drawn are the pill's: a control high, not a bar high, in the capsule.
+    // The pointer in the band brings the pill, and the buttons that are drawn are the pill's, the three of them.
     point_at(cx, handle, IN_THE_BAND);
     let seen = drawn(cx, handle);
     assert!(up(cx, &local), "the pointer in the band brings the pill");
-    let height = button_height(&seen).unwrap_or_else(|| panic!("the pill has the three buttons: {:?}", keys(&seen)));
-    assert!((height - design::rhythm::CONTROL).abs() <= SAME && height < bar, "the buttons in the pill are a control high ({height}), not a bar ({bar}): the bar draws none of its own");
+    assert!(button_height(&seen).is_some(), "the pill has the three buttons: {:?}", keys(&seen));
     // Away again: none at all.
     leave(cx, handle, (WIDTH, 2.0));
     pass(cx, handle, 1300);
