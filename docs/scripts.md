@@ -17,7 +17,7 @@ As with `cursio spawn --run`, a command that asks for more power than the Manage
 
 ## Run a command from the Shortcuts app
 
-Cursio has no action of its own in the Shortcuts app. The **Run Shell Script** action of that app runs the `cursio` command, and the command does what such an action would: it lists the Computers and the panes, and runs a command in one of them. Make a shortcut, add **Run Shell Script** with the shell `/bin/zsh`, and give the command by its full path, since the shell that Shortcuts starts is not a pane of Cursio and may not find the link named `cursio`:
+On a Mac, Cursio has no action of its own in the Shortcuts app. The **Run Shell Script** action of that app runs the `cursio` command, and the command does what such an action would: it lists the Computers and the panes, and runs a command in one of them. Make a shortcut, add **Run Shell Script** with the shell `/bin/zsh`, and give the command by its full path (the one below is where the Mac app keeps it), since the shell that Shortcuts starts is not a pane of Cursio and may not find the link named `cursio`:
 
 ```sh
 CURSIO=/Applications/Cursio.app/Contents/MacOS/cursio

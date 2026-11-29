@@ -2,7 +2,7 @@
 
 Cursio is a Mac terminal for coding agents. This page is for the app you download. To build it from the source yourself, see the README.
 
-**You need** a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. Cursio is tried on macOS 15 and 26. The window itself has been looked at on macOS 26; on macOS 15 the checks ran without a window (offscreen). Intel Macs and older macOS are not supported.
+**You need** a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. On macOS 15 the tests of a release run with the window drawn offscreen. Intel Macs and older macOS are not supported.
 
 **Not in the app:** the coding agents. Install the ones you use, such as Claude Code or Codex. Cursio finds them on your Mac. The browser tools for agents also need a Chromium-based browser that you already have (Chrome, Brave, Edge, Chromium or Vivaldi).
 
