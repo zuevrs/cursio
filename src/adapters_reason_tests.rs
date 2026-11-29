@@ -262,9 +262,11 @@ fn the_deadline_moves_while_the_folder_grows_and_has_a_most_that_nothing_moves()
     // A look at the registry writes nothing and ends at its time.
     let flat = Patience::flat(secs(30));
     assert!(!flat.is_over(secs(10), secs(10)) && flat.is_over(secs(31), secs(31)));
-    // The folder is looked at every two seconds, and oftener where the quiet is short.
+    // The folder is looked at every two seconds, and oftener where the quiet is short: four times in it, and never oftener than every 50 ms.
     assert_eq!(patience.look_every(), GROWTH_EVERY);
-    assert!(Patience { quiet: Duration::from_millis(400), most: secs(5) }.look_every() <= Duration::from_millis(100));
+    let looks = |quiet: Duration| Patience { quiet, most: secs(5) }.look_every();
+    assert_eq!(looks(Duration::from_millis(400)), Duration::from_millis(100));
+    assert_eq!(looks(Duration::from_millis(40)), Duration::from_millis(50));
     // An install is given up on after the quiet, and a quarter of an hour at the most, and a lock outlasts it.
     assert_eq!((INSTALL_QUIET_FOR, INSTALL_MOST), (secs(180), secs(15 * 60)));
     assert!(LOCK_WAIT > INSTALL_MOST && LOCK_STALE_AFTER > INSTALL_MOST);
