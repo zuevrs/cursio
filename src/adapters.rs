@@ -977,6 +977,7 @@ impl Lock {
     }
 
     /// As `take`, and given up on after `wait` whatever the holder does (a test gives a short one).
+    #[cfg(test)]
     fn take_within(home: &Path, name: &str, progress: &mut dyn FnMut(Duration), wait: Duration) -> Result<Lock, Failed> {
         Lock::take_with(home, name, progress, Patience::flat(wait))
     }
