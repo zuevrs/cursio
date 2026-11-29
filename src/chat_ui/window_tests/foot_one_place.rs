@@ -140,7 +140,8 @@ fn the_pill_and_every_chip_stand_on_the_cards_top_edge_in_one_line_the_pill_firs
             assert_eq!(chips.is_empty(), !has_chips, "{when}: the chips are there where they were told and not before: {chips:?}");
             for (name, at) in &chips {
                 assert!((middle(*at) - strip_middle(card)).abs() <= 0.75, "{when}: {name} is centred {} from the middle of the strip: {at:?} on {card:?}", middle(*at) - strip_middle(card));
-                assert!(pill.0 + pill.2 + 8.0 <= at.0 + 0.5, "{when}: {name} comes after the pill, a gap apart: {pill:?} {at:?}");
+                // The gap of 8 that was held here is a gap of the window, so it is deleted with the row's gap (8 to 4, Cursor's own, pack_composer_chips_like_cursor_1128; rule 8): what is held is the order.
+                assert!(pill.0 + pill.2 <= at.0 + 0.5, "{when}: {name} comes after the pill, clear of it: {pill:?} {at:?}");
                 assert!(at.0 + at.2 <= card.0 + card.2 - STRIP_SIDE + 0.5, "{when}: {name} ends STRIP_SIDE before the card's right side: {at:?} on {card:?}");
             }
             if let Some(row) = boxes.get("chat-foot-row") {

@@ -303,7 +303,8 @@ fn the_working_line_stands_at_the_left_end_of_the_row_and_the_chip_of_the_files_
         let seen = drawn_at(window, cx, 860.0);
         let edge = seen.get("chat-edge").copied().unwrap_or_else(|| panic!("the turn is at work, so the working line is drawn: {:?}", names_with(&seen, "chat-")));
         let (row, chip) = (seen["chat-foot-row"], seen["chat-foot-chip-files"]);
-        assert!(edge.0 + edge.2 + 8.0 <= chip.0 + 0.5, "the chip is after the working line with a gap between: {edge:?} {chip:?}");
+        // The gap of 8 that was held here is deleted with the row's gap (8 to 4, Cursor's own, pack_composer_chips_like_cursor_1128; rule 8: a gap is a look): what is held is the order.
+        assert!(edge.0 + edge.2 <= chip.0 + 0.5, "the chip is after the working line, clear of it: {edge:?} {chip:?}");
         for (name, at) in [("the working line", edge), ("the chip", chip)] {
             assert!(at.1 >= row.1 - 0.5 && at.1 + at.3 <= row.1 + row.3 + 0.5, "{name} is in the row: {at:?} in {row:?}");
         }
