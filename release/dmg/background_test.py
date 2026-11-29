@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Checks of the picture behind the icons of the disk image, read back from the PNG files that are kept in the repository.
+"""Checks of the picture behind the icon of the disk image, read back from the PNG files that are kept in the repository.
 
     python3 release/dmg/background_test.py
 
 What is asserted is what the installer window depends on: both files are the size in layout.json (the 2x one twice it, with the dpi that
 tells a viewer so), neither has an alpha channel (Finder would show the desktop through it), the places of the icons and the bands where
-Finder writes their names carry nothing but the bare ground (the art keeps them clear), and a name drawn there in white reads at 4.5 : 1 or
-better on the worst pixel of its band, which is the contrast WCAG asks of normal text. The readme's icon (readme_icon.icns) is read back as
-well: it holds the sizes Finder asks for, on a transparent ground, and it is the one that make_background.py draws now.
+Finder writes their names carry nothing but the bare ground and its glow (the words keep them clear), the edge of the picture is the layout's
+ground (so that a window that is made larger shows no seam), the words that are drawn are there, and a name drawn in the colour of the
+system's text reads at 4.5 : 1 or better on the worst pixel of its band, which is the contrast WCAG asks of normal text. The image holds one
+icon and no Applications to drag onto. The readme's icon (readme_icon.icns) is read back as well: it holds the sizes Finder asks for, on a
+transparent ground, and it is the one that make_background.py draws now.
 """
 import os
 import shutil
@@ -23,7 +25,8 @@ import make_background as mb  # noqa: E402
 import pngio  # noqa: E402
 import raster  # noqa: E402
 
-WHITE = (1.0, 1.0, 1.0)
+# The colour Finder draws a name in on a light window: the system's text, which is near black.
+LABEL = (0.11, 0.11, 0.12)
 FILES = (("background.png", 1), ("background@2x.png", 2))
 
 
@@ -73,20 +76,46 @@ class Picture(unittest.TestCase):
                     worst = max(worst, abs(r - row[3 * x]), abs(g - row[3 * x + 1]), abs(b - row[3 * x + 2]))
                 self.assertEqual(worst, 0, "%s: something is drawn at the place of %s (by %d of 255)" % (name, item_name, worst))
 
-    def test_white_names_read_on_the_picture(self):
+    # Mended: this was the test that white names read on the dark ground; the ground is light now and the names Finder draws on it are dark.
+    def test_names_read_on_the_picture(self):
         for name, scale in FILES:
             width, height, rgba = pngio.read(os.path.join(HERE, name))
             for item_name, item in self.spec["items"].items():
                 x0, y0, x1, y1 = mb.label_zone(self.spec, item)
                 band = (x0, item["y"] + self.spec["icon_size"] / 2.0, x1, y1)
-                worst = min(raster.contrast(WHITE, (r / 255.0, g / 255.0, b / 255.0))
+                worst = min(raster.contrast(LABEL, (r / 255.0, g / 255.0, b / 255.0))
                             for _x, _y, r, g, b in zone_pixels(rgba, width, scale, band))
                 self.assertGreaterEqual(worst, 4.5, "%s: the name of %s would read at only %.2f : 1" % (name, item_name, worst))
 
-    def test_the_contrast_test_would_fail_on_a_light_picture(self):
-        # The measure itself: white on a mid grey is under 4.5 : 1, on the ground of the picture it is far over.
-        self.assertLess(raster.contrast(WHITE, (0.6, 0.6, 0.6)), 4.5)
-        self.assertGreater(raster.contrast(WHITE, mb.GROUND), 15.0)
+    def test_the_contrast_test_would_fail_on_a_dark_picture(self):
+        # The measure itself: a dark name on a mid grey is under 4.5 : 1, on the ground of the picture it is far over.
+        self.assertLess(raster.contrast(LABEL, (0.4, 0.4, 0.4)), 4.5)
+        self.assertGreater(raster.contrast(LABEL, mb.ground(self.spec)), 15.0)
+
+    def test_the_image_has_one_icon_and_no_applications_to_drag_onto(self):
+        self.assertEqual(sorted(self.spec["items"]), ["Cursio.app", "Read me first.txt"])
+        self.assertNotIn("Applications", self.spec["items"])
+
+    def test_the_edge_of_the_picture_is_the_ground(self):
+        # Where the picture ends, Finder shows the ground colour of the window: the two must be one colour, or a window made larger shows a seam.
+        want = [round(v * 255) for v in mb.ground(self.spec)]
+        for name, scale in FILES:
+            width, height, rgba = pngio.read(os.path.join(HERE, name))
+            edge = [(x, y) for x in range(width) for y in (0, height - 1)] + [(x, y) for y in range(height) for x in (0, width - 1)]
+            worst = max(abs(rgba[4 * (y * width + x) + k] - want[k]) for x, y in edge for k in range(3))
+            self.assertLessEqual(worst, 1, "%s: its edge is not the ground colour (by %d of 255)" % (name, worst))
+
+    def test_the_words_are_drawn_where_they_belong(self):
+        # The headline and the quiet line are drawn under the icon's band, and the band between the name and the headline is only ground.
+        at = self.spec["items"]["Cursio.app"]
+        for name, scale in FILES:
+            width, height, rgba = pngio.read(os.path.join(HERE, name))
+            bare = mb.bare_ground(scale, self.spec).rows()
+            for words, below, size in ((mb.HEADLINE, mb.HEADLINE_BELOW, mb.HEADLINE_SIZE), (mb.QUIET_LINE, mb.QUIET_BELOW, mb.QUIET_SIZE)):
+                box = (self.spec["window"]["width"] / 2.0 - 40, at["y"] + below - size / 2.0, self.spec["window"]["width"] / 2.0 + 40, at["y"] + below + size / 2.0)
+                drawn = sum(1 for x, y, r, g, b in zone_pixels(rgba, width, scale, box)
+                            if max(abs(r - bare[y][3 * x]), abs(g - bare[y][3 * x + 1]), abs(b - bare[y][3 * x + 2])) > 40)
+                self.assertGreater(drawn, 50 * scale * scale, "%s: %r is not drawn at its place" % (name, words))
 
 
 class ReadmeIcon(unittest.TestCase):

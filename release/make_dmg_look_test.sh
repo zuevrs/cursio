@@ -1,7 +1,7 @@
 #!/bin/sh
-# The look of the disk image's window: the picture behind the icons, the window's size and the places of the icons, which release/make_dmg.sh
-# puts into the image and release/check_dmg.sh looks at; and the plain image that is made, with one line that says so, when there is no
-# look (DMG_LOOK=0, or no python3). A stand-in app (a copy of a program that macOS has, an Info.plist, the licences file, an ad hoc
+# The look of the disk image's window: the picture behind the icon, the window's size and the place of the icon, which release/make_dmg.sh
+# puts into the image and release/check_dmg.sh looks at; the image's contents (the app alone, no link to Applications, the readme only
+# where DMG_EXTRA says so); and the plain image that is made, with one line that says so, when there is no look (DMG_LOOK=0, or no python3). A stand-in app (a copy of a program that macOS has, an Info.plist, the licences file, an ad hoc
 # signature: nothing is compiled) is made into an image in each of the ways, and check_dmg.sh is run on each of them.
 #
 #   sh release/make_dmg_look_test.sh [MAKE_DMG [CHECK_DMG]]     prints one line for each case, and exits 1 when one went the wrong way
@@ -148,6 +148,15 @@ for tool in sh uname dirname basename mkdir mktemp lipo hdiutil ditto ln cp du a
 done
 ln -s "$@" "$tmp/bin/"
 
+# finder_info IMAGE FILE: the first line of the hex of FILE's Finder info inside the image (its flags are the ninth and tenth byte).
+finder_info() {
+    m="$tmp/mnt-finder"
+    mkdir -p "$m"
+    hdiutil attach "$1" -readonly -noverify -nobrowse -noautoopen -mountpoint "$m" >/dev/null
+    xattr -px com.apple.FinderInfo "$m/$2" 2>/dev/null | head -1
+    detach "$m"
+}
+
 # 1. The image with the look.
 make_image look
 expect "an image is made with the look" "$made_rc" 0
@@ -157,12 +166,21 @@ top=$(contents "$tmp/look.dmg")
 has "the image holds the hidden folder of the picture" "$top" ".background"
 has "the image holds the .DS_Store of the window" "$top" ".DS_Store"
 has "the image holds the readme beside the app" "$top" "Read me first.txt"
+lacks "the image holds no link to Applications: the app installs itself" "$top" "Applications"
 kept=$(attributes "$tmp/look.dmg" "Read me first.txt")
 has "the readme has an icon of its own, a resource fork" "$kept" "com.apple.ResourceFork"
 has "and the flag in its Finder info that makes Finder draw it" "$kept" "com.apple.FinderInfo"
+flags=$(finder_info "$tmp/look.dmg" "Read me first.txt")
+has "and its Finder info says to show its name without the .txt" "$flags" "00 00 00 00 00 00 00 00 04 10"
 look "$tmp/look.dmg"
 expect "check_dmg.sh passes an image that has the look" "$rc" 0
 has "and it says the picture and the window were looked at" "$said" "the .DS_Store names the picture, the window's size and the places of the icons"
+has "and that the app installs itself" "$said" "no link to Applications: the app installs itself"
+look "$tmp/look.dmg" DMG_EXTRA="$here/Read me first.txt"
+expect "check_dmg.sh passes an image whose readme is the one DMG_EXTRA names" "$rc" 0
+look "$tmp/look.dmg" DMG_EXTRA=
+expect "check_dmg.sh fails an image that holds a readme when DMG_EXTRA says there is none" "$rc" 1
+has "and it names the readme" "$said" "Read me first.txt is in the image beside the app"
 
 # 2. The plain image, asked for with DMG_LOOK=0.
 make_image plain DMG_LOOK=0
@@ -171,7 +189,8 @@ has "and make_dmg.sh says that it is the plain one" "$made_said" "making the pla
 top=$(contents "$tmp/plain.dmg")
 lacks "the plain image has no picture folder" "$top" ".background"
 lacks "the plain image has no .DS_Store" "$top" ".DS_Store"
-has "the plain image still has the app and the link" "$top" "Applications"
+has "the plain image still has the app" "$top" "Cursio.app"
+lacks "the plain image has no link to Applications either" "$top" "Applications"
 lacks "the readme of the plain image keeps Finder's own icon" "$(attributes "$tmp/plain.dmg" "Read me first.txt")" "com.apple.ResourceFork"
 look "$tmp/plain.dmg"
 expect "check_dmg.sh fails a plain image when it is asked for the look" "$rc" 1
@@ -198,8 +217,20 @@ has "and it names the file" "$said" "notes.txt is in the image and the layout ha
 # 5. An image with no readme is whole: the readme is only for a build that is not notarized.
 make_image bare DMG_EXTRA=
 expect "an image with no readme is made" "$made_rc" 0
+lacks "the image with no readme holds no readme" "$(contents "$tmp/bare.dmg")" "Read me first.txt"
 look "$tmp/bare.dmg"
 expect "check_dmg.sh passes it" "$rc" 0
+look "$tmp/bare.dmg" DMG_EXTRA=
+expect "check_dmg.sh passes it when DMG_EXTRA says there is no readme" "$rc" 0
+look "$tmp/bare.dmg" DMG_EXTRA="$here/Read me first.txt"
+expect "check_dmg.sh fails it when DMG_EXTRA names a readme that is not there" "$rc" 1
+has "and it says so" "$said" "DMG_EXTRA names Read me first.txt and the image does not hold it"
+
+# 5b. A plain image with something beside the app is found as well, though no look reads it.
+make_image extraplain DMG_LOOK=0 DMG_EXTRA="$tmp/notes.txt"
+look "$tmp/extraplain.dmg" DMG_LOOK=0
+expect "check_dmg.sh fails a plain image that holds another file beside the app" "$rc" 1
+has "and it names the file" "$said" "notes.txt is in the image beside the app"
 
 # 6. The look damaged after it was made.
 tamper "$tmp/look.dmg" nostore 'rm .DS_Store'
@@ -214,6 +245,15 @@ tamper "$tmp/look.dmg" nopicture 'printf "not a png" > .background/background.pn
 look "$tmp/nopicture.dmg"
 expect "check_dmg.sh fails an image whose picture is not a picture" "$rc" 1
 has "and it names the file" "$said" ".background/background.png is not a PNG"
+
+tamper "$tmp/look.dmg" linked 'ln -s /Applications Applications'
+look "$tmp/linked.dmg"
+expect "check_dmg.sh fails an image that has a link to Applications again" "$rc" 1
+has "and it says the app installs itself" "$said" "there is an Applications in the image: the app installs itself"
+tamper "$tmp/look.dmg" aliased 'ln -s Cursio.app "Cursio alias"'
+look "$tmp/aliased.dmg"
+expect "check_dmg.sh fails an image that has a link of any name at its top" "$rc" 1
+has "and it says that nothing is to be dragged" "$said" "there is a link at the top of the image"
 
 tamper "$tmp/look.dmg" noicon 'xattr -d com.apple.ResourceFork "Read me first.txt"'
 look "$tmp/noicon.dmg"

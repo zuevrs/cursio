@@ -140,7 +140,8 @@ fn the_two_read_me_texts_say_how_to_update_and_to_replace() {
         assert!(lower.contains("settings"), "{name} does not say that the settings stay");
     }
     assert!(mac.contains("Option-Command-Q") && mac.contains("Quit and End All Panes") && mac.contains("Command-Q"), "the Mac's read-me names the two quits and their keys");
-    assert!(mac.contains("Replace") && mac.contains("Applications"), "the Mac's read-me ends in the drag onto Applications and Replace");
+    // Mended to the new fact: the image has one icon and no Applications to drag onto, so the read-me ends in opening the new image, which replaces the old copy in Applications.
+    assert!(mac.contains("Double-click Cursio in the new disk image") && mac.contains("replaces the old one in") && mac.contains("Applications"), "the Mac's read-me ends in opening the new disk image, which replaces the old copy in Applications");
     assert!(mac.contains("INSTALL.md") && mac.contains("By hand"), "the Mac's read-me points to the part of INSTALL.md");
     assert!(windows.contains("Alt+Shift+Q") && windows.contains(&format!("{LAUNCHER} --kill-server")), "the Windows read-me names the key and the command");
     for name in [LAUNCHER, STUB, CURRENT] {

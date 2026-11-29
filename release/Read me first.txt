@@ -3,30 +3,32 @@ Cursio: a test version
 This version is not signed with an Apple developer account yet, so macOS does
 not open it at once. You do the steps below one time.
 
-1. Drag Cursio onto Applications, in this window.
+1. Double-click Cursio in this window. macOS says it could not verify Cursio.
+   Click Done.
 
-2. Open Cursio from the Applications folder. macOS says it could not verify
-   Cursio. Click Done.
-
-3. Open System Settings, then Privacy & Security. Scroll down to the line that
+2. Open System Settings, then Privacy & Security. Scroll down to the line that
    says Cursio was blocked, and click Open Anyway. Confirm with your password
    or Touch ID.
 
-4. Open Cursio again. If macOS asks once more, click Open.
+3. Double-click Cursio in this window again. If macOS asks once more, click
+   Open. Cursio shows a small window while it copies itself into Applications,
+   opens the copy there, and lets this disk image go.
 
-After that Cursio opens like any other app.
+After that Cursio opens like any other app, from Applications: the copy is not
+asked about again.
 
 To update a Cursio that is already installed, by hand (Cursio never replaces
-itself):
+itself; it replaces the old one only when you open the new disk image):
 
 1. Quit it with Quit and End All Panes (Option-Command-Q): that also ends its
    session server. Quit Cursio (Command-Q) leaves the server running, and the
    new version would use the old one.
 
-2. Drag the new Cursio onto Applications, in this window, and click Replace.
+2. Double-click Cursio in the new disk image. It replaces the old one in
+   Applications, and it says so if it cannot.
 
-3. Open it. A version that is not signed is a new app to macOS: do steps 2, 3
-   and 4 of the first list again.
+3. A version that is not signed is a new app to macOS: do steps 1, 2 and 3 of
+   the first list again.
 
 Your settings, your sessions and what Cursio keeps stay where they are.
 INSTALL.md, section 7, By hand, has the details.

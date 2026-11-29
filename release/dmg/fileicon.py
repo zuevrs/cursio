@@ -18,6 +18,8 @@ FINDER_INFO = "com.apple.FinderInfo"
 RESOURCE_FORK = "com.apple.ResourceFork"
 # The Finder flag "this file has a custom icon" (kHasCustomIcon), the top byte of the two bytes at offset 8 of the 32 bytes of Finder info.
 HAS_CUSTOM_ICON = 0x0400
+# The Finder flag "show this file's name without its extension" (kExtensionIsHidden), in the same two bytes.
+EXTENSION_IS_HIDDEN = 0x0010
 
 
 def icns(entries):
@@ -72,9 +74,9 @@ def resources(fork):
     return out
 
 
-def finder_info():
-    """The 32 bytes of Finder info of a file that has a custom icon and nothing else to say."""
-    return bytes(8) + struct.pack(">H", HAS_CUSTOM_ICON) + bytes(22)
+def finder_info(hide_extension=False):
+    """The 32 bytes of Finder info of a file that has a custom icon and, when asked, shows its name without the extension."""
+    return bytes(8) + struct.pack(">H", HAS_CUSTOM_ICON | (EXTENSION_IS_HIDDEN if hide_extension else 0)) + bytes(22)
 
 
 # -- the attributes ----------------------------------------------------------------------------------------------------------------------
@@ -116,10 +118,10 @@ def _strerror(error):
     return os.strerror(error)
 
 
-def set_custom_icon(path, icns_bytes):
+def set_custom_icon(path, icns_bytes, hide_extension=False):
     """Gives the file at `path` the icon in `icns_bytes`. The fork is written first: a file with the flag and no icon would show a blank."""
     set_attribute(path, RESOURCE_FORK, resource_fork(icns_bytes))
-    set_attribute(path, FINDER_INFO, finder_info())
+    set_attribute(path, FINDER_INFO, finder_info(hide_extension))
 
 
 def has_custom_icon(path):

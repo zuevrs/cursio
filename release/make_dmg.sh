@@ -1,5 +1,6 @@
 #!/bin/sh
-# Makes the disk image that people download: Cursio.app and a link to /Applications, so that a person drags one onto the other.
+# Makes the disk image that people download: Cursio.app alone. Opening it from the image copies it into Applications by itself (the app does
+# that, see src/install_from_image.rs), so the image holds no link to Applications and nothing is dragged.
 #
 #   ./bundle.sh                                  builds target/Cursio.app
 #   release/make_dmg.sh target/Cursio.app        writes Cursio-<version>-<arch>.dmg and its .sha256 in the current folder
@@ -19,7 +20,8 @@
 #   DMG_FORMAT    ULMO (lzma, the default: macOS 10.15 and later read it), UDZO (zlib, readable everywhere), ULFO (lzfse) or UDBZ (bzip2).
 #                 For the 59 MiB app of 2026-10-24: ULMO 17 MiB in 5 s, UDBZ 21 MiB in 5 s, UDZO 23 MiB in 5 s, ULFO 23 MiB in 7 s.
 #   DMG_FS        HFS+ (default) or APFS
-#   DMG_EXTRA     a file to put beside the app (release/Read me first.txt, for a build that is not notarized)
+#   DMG_EXTRA     a file to put beside the app (release/Read me first.txt, for a build that is not notarized): the one thing the window
+#                 has a place for besides the app
 #   DMG_LOOK      0 makes the plain image: Finder's own window, no picture behind the icons (default: the look of release/dmg, which
 #                 needs a python3 that runs: the window's size, the picture and the places of the icons are written into the image's
 #                 .DS_Store, which Finder reads when the window opens)
@@ -86,7 +88,6 @@ retry() {
 stage="$work/stage"
 mkdir -p "$stage"
 ditto "$app" "$stage/$(basename "$app")"
-ln -s /Applications "$stage/Applications"
 if [ -n "${DMG_EXTRA:-}" ]; then
     [ -f "$DMG_EXTRA" ] || die "DMG_EXTRA $DMG_EXTRA is not a file"
     cp "$DMG_EXTRA" "$stage/"
