@@ -49,6 +49,11 @@ To update a Cursio that is already here:
   3. Start cursio-launch.exe. Windows asks about the new build once again (the steps above).
   4. When the new version works, delete the folder of the old one.
 
+To take Cursio out of your agents first, in one command: run  cursio.cmd uninstall --dry-run  in this folder to read what it would do and
+what it would leave, then  cursio.cmd uninstall  (it asks once). It takes Cursio's hooks and tools out of your agents, takes out the
+completions that were added, switches Open Cursio at login off, and ends the session server and the programs in its panes. It does not
+delete this folder (the list below does) and it leaves your settings where they are.
+
 To remove it, in this order:
 
   1. If you turned on Open Cursio at login (Settings, General), turn it off first. It is one value, named Cursio, in your own Run key of

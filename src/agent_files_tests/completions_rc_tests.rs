@@ -1,6 +1,6 @@
 //! Tests only: the one file of the person's own that `cursio completions install` adds to, the rc file of a shell (`~/.zshrc`, `~/.bash_profile`),
-//! against the states it can be found in. What Cursio does to it is to add three lines at its end, after the person says yes; there is no
-//! `uninstall` for it (a verb that is not there is not made up here), so the asks are the ones of an append: what the person had is the first
+//! against the states it can be found in. What Cursio does to it is to add three lines at its end, after the person says yes. The way back is
+//! `cursio completions uninstall`, which `completions_uninstall_tests` holds; this file asks only the append: what the person had is the first
 //! part of the file as it was, to the byte; a second `install` adds nothing; a link stays a link; and a file that cannot be read is left alone.
 
 use crate::os_fs::symlink;

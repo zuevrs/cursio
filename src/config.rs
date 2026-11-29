@@ -1527,12 +1527,12 @@ pub struct TerminalConfig {
     /// (Over the first row is the pane's head, which has its own room.)
     #[serde(default)]
     pub padding_y: Option<f32>,
-    /// Whether a command block that printed JSON has the line that formats it in its More list (`lens_json`, on unless the file says not). Off hides only
+    /// Whether the palette lists its command that formats the JSON that a command block printed (`lens_json`, on unless the file says not). Off hides only
     /// that door: a lens starts when it is asked for, and one that is at work on a block keeps its way back.
     pub lens_json: bool,
-    /// The same for the line that folds the frames of a stack trace (`lens_stacktrace`).
+    /// The same for the palette's command that folds the frames of a stack trace (`lens_stacktrace`).
     pub lens_stacktrace: bool,
-    /// The same for the line, and the palette's command, that fold a long output (`lens_long`).
+    /// The same for the palette's command that folds a long output (`lens_long`).
     pub lens_long: bool,
     /// When the bar over a pane's history is drawn: `automatic` (as it always was), `always` or `never` (`scrollbar`).
     pub scrollbar: ScrollbarSetting,
@@ -7242,9 +7242,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # as it always did, for each of the two above that is not said. A file that says
 # it keeps the room it gave; a file that does not has the usual room above.
 # padding = 12
-# The lenses over the output of a command block, which a block offers in its More list when its output is JSON, a stack trace or
-# longer than two screens. A lens starts only when you ask for it. Turning one off hides its line (and, for the long output, the
-# palette's own entry) and nothing else; a lens that is at work on a block keeps the line that undoes it.
+# The lenses over the output of a command block, each a command of the palette: Format JSON output and Show stack trace, listed where
+# the pane in front has a block that printed JSON or a stack trace, and Fold or unfold long output, for one longer than two screens. A lens
+# starts only when you ask for it. Turning one off takes its command out of the palette and nothing else; a lens that is at work on a
+# block keeps the line that undoes it.
 # lens_json = true
 # lens_stacktrace = true
 # lens_long = true
