@@ -151,7 +151,7 @@ fn fill_of(theme: &Theme) -> Style {
 fn paint_fill(theme: &Theme, at: Bounds<Pixels>, pill: bool, window: &mut Window, cx: &mut gpui_kit::App) {
     fill_of(theme).paint(at, window, cx, |_, _| {});
     if theme.glass {
-        let stand_in = scale::px(super::RADIUS * 0.6);
+        let stand_in = scale::px(super::lit_corner(super::HAIR).points() * 0.6);
         let line = Bounds::new(point(at.origin.x + stand_in, at.origin.y), size(at.size.width - stand_in - stand_in, scale::px(1.0)));
         window.paint_quad(gpui_kit::fill(line, theme.glass_fills.top));
     }

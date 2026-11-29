@@ -16,6 +16,7 @@ use super::*;
 use gpui_kit::{Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _, img};
 use std::fmt::Write as _;
 use std::sync::OnceLock;
+use crate::design::{Form, Shaped};
 
 pub(crate) mod fence;
 // The live page is the Mac's: no other system has a web view to put in the Thread, and a card there is its source (`card`), so none of what draws a page is built elsewhere.
@@ -715,7 +716,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
                 .px(px(S2))
                 .flex()
                 .items_center()
-                .rounded(px(crate::controls::RADIUS))
+                .shaped(Form::Chip)
                 .text_size(px(THREAD_META))
                 .font_weight(if chosen { FontWeight::MEDIUM } else { FontWeight::NORMAL })
                 .text_color(if chosen { theme.text } else if enabled { dim } else { theme.text_faint })
@@ -754,7 +755,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
                 .px(px(S2))
                 .flex()
                 .items_center()
-                .rounded(px(crate::controls::RADIUS))
+                .shaped(Form::Chip)
                 .text_size(px(THREAD_META))
                 .text_color(dim)
                 .cursor_pointer()
@@ -791,7 +792,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
                 .px(px(S2))
                 .flex()
                 .items_center()
-                .rounded(px(crate::controls::RADIUS))
+                .shaped(Form::Chip)
                 .text_size(px(THREAD_META))
                 .text_color(dim)
                 .cursor_pointer()
@@ -856,7 +857,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         forget_named(&format!("chat-visual-more-{id}"));
         forget_named(&format!("chat-visual-less-{id}"));
     }
-    let card = div().w_full().flex().flex_col().rounded(px(CARD)).bg(ground).border_1().border_color(theme.outline_of(ground)).overflow_hidden().child(head).child(body);
+    let card = div().w_full().flex().flex_col().shaped(Form::Card).bg(ground).border_1().border_color(theme.outline_of(ground)).overflow_hidden().child(head).child(body);
     // A right press on a diagram goes on up to the row, which opens the message's menu; the card tells it whose press that was, and the menu
     // has a line that copies the diagram's source (a diagram that is still being said is half of one: nothing to copy yet).
     let card = if kind == Visual::Mermaid && !writing {
@@ -884,7 +885,7 @@ fn figure_view(figure: &Figure, kind: Visual, id: usize, theme: Theme) -> AnyEle
         .overflow_x_scroll()
         .p(px(S3))
         .child(named(
-            div().flex_none().w(px(width)).h(px(height)).when(kind == Visual::Svg, |this| this.bg(paper).rounded(px(crate::design::R_SMALL))).child(picture),
+            div().flex_none().w(px(width)).h(px(height)).when(kind == Visual::Svg, |this| this.bg(paper).shaped(Form::Chip)).child(picture),
             move || format!("chat-visual-picture-{id}"),
         ))
         .into_any_element()
@@ -942,7 +943,7 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
                 .flex_none()
                 .px(px(S2))
                 .py(px(S1))
-                .rounded(px(crate::design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 // accent: press — the word button under a picture
                 .text_color(legible(theme.accent, theme))
@@ -963,7 +964,7 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
                 .flex_none()
                 .px(px(S2))
                 .py(px(S1))
-                .rounded(px(crate::design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .text_color(dim)
                 .hover(|style| style.bg(theme.pill_hover))

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::workspace::sidebar_swipe::{Heard, Verdict, last_heard};
+use crate::design::{Form, Shaped};
 
 /// What each of the cursor's rows says under its title, and the words a search for it goes by: the page and its search read the same ones.
 pub(super) const CURSOR_SHAPE: (&str, &str) = (
@@ -2097,7 +2098,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .p(px(controls::MD))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Control)
             .bg(crate::theme::to_hsla(theme.term.bg))
             .text_color(crate::theme::to_hsla(theme.term.fg))
             .font_family(SharedString::from(font.family.clone()))

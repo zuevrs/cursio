@@ -133,6 +133,7 @@ mod window_capture_key_tests;
 mod ssh_questions_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, PageStart, Watching};
+use crate::design::{Form, Shaped};
 
 /// The frames of a slide of the window: `summon::slide`'s, or the one it ends on where motion is not wanted (Reduce motion, `widgets::moves`), so that
 /// the window is placed in one step, as the rest of the window's moves are.
@@ -4752,7 +4753,7 @@ impl Shell {
             .child(if failure.is_some() {
                 glyph(assets::ALERT, crate::controls::ICON_LARGE, theme.danger).into_any_element()
             } else {
-                widgets::breathing(div().size(px(9.0)).flex_none().rounded_full().bg(theme.working()), ("connecting-dot", ix))
+                widgets::breathing(div().size(px(9.0)).flex_none().shaped(Form::Round).bg(theme.working()), ("connecting-dot", ix))
             })
             .child(
                 div()
@@ -4780,7 +4781,7 @@ impl Shell {
                     .max_h(px(150.0))
                     .overflow_hidden()
                     .p(px(10.0))
-                    .rounded(px(crate::design::R_SMALL))
+                    .shaped(Form::Chip)
                     .bg(theme.chip)
                     .font_family(mono)
                     .text_size(px(12.0))

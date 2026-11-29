@@ -24,6 +24,7 @@ use super::foot_row::{self, Chip, Dot, Facts, Hold, Kind, PlanFacts, Row, Slot};
 use super::*;
 use std::cell::Cell;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// The most that a tray is tall, and the least: Cursor caps its trays by height (320 for the questionnaire, 200 for the queue: `ComposerAnchorTrayOverlay`) and makes them as wide as the field; it scrolls
 /// inside itself above the first, and gives up at the second where the pane has no more room.
@@ -126,13 +127,13 @@ pub(super) fn lit_chip(chip: gpui_kit::Stateful<Div>, theme: Theme, open: bool) 
     chip.when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill)).hover(move |style| style.bg(wash).text_color(pointed))
 }
 
-/// The frame of a pill of the row, whatever it holds: `POD` high, `foot_row::SIDE` of room at each side of what it holds, the corner of a control (`design::R_CONTROL`, 10: what his picture of Cursor's pill measures,
+/// The frame of a pill of the row, whatever it holds: `POD` high, `foot_row::SIDE` of room at each side of what it holds, the corner of a control (`Form::Control`, 10: what his picture of Cursor's pill measures,
 /// a rim-centre radius of 19 pixels at two to the point; the code of 3.31.11 says a capsule or 8, `rounded` of m03061:149 and m01992, and his picture is followed), the rim (`pill_rim`) and no fill. What is in it is
 /// one row, a leading dot first and the words after it a `S2` away (Cursor's 4 of `pillRoot` and 4 of `pillLeading`, m09032, together 8). The digits stand each in one width, as Cursor's `pillLabel` has them
 /// (`font-variant-numeric: tabular-nums`, m09032:476-481): the counts tick while the agent works, and `Queue 1` turning into `Queue 2` was a pill 2 points wider (the face's 1 is narrower) that moved
 /// every pill after it.
 pub(super) fn pill_frame(theme: Theme) -> Div {
-    div().flex_none().h(px(POD)).px(px(foot_row::SIDE)).flex().items_center().gap(px(S2)).font_features(super::motion::tabular()).rounded(px(design::R_CONTROL)).edged(pill_rim(theme))
+    div().flex_none().h(px(POD)).px(px(foot_row::SIDE)).flex().items_center().gap(px(S2)).font_features(super::motion::tabular()).shaped(Form::Control).edged(pill_rim(theme))
 }
 
 /// What the chips were told to wear in the frames drawn since `forget_chips`, by their names: the ink of the words at rest, the ink under the pointer and the fill at rest. The test
@@ -480,7 +481,7 @@ impl ChatView {
             .w_full()
             .min_w_0()
             .overflow_hidden()
-            .rounded(px(design::R_PANEL))
+            .shaped(Form::Panel)
             .bg(field_ground(theme))
             .edged(design::edge_on(&theme, field_ground(theme)))
             .child(body)
@@ -488,7 +489,7 @@ impl ChatView {
     }
 
     /// The place of a tray, the one shape of them all (Cursor's: `ComposerAnchorTrayOverlay`, `Tray.stylex`): over the row, as wide as the field, `POD_AIR` over the pills, with the bodies one under the
-    /// other, the ONE soft shadow of a floating thing (`design::CARD`'s) round the corner of a tray, `R_PANEL` (what stands in it brings its own ground and its ring: `chrome`, `ThreadCard`), and coming up as
+    /// other, the ONE soft shadow of a floating thing (`design::CARD`'s) round the corner of a tray, a panel's (what stands in it brings its own ground and its ring: `chrome`, `ThreadCard`), and coming up as
     /// `motion::tray_in` says. It floats over the Thread and takes no room from it; where it is taller than the Thread has room for (`list` is how tall the Thread was drawn, and `CARD_MOST`
     /// is the most) it scrolls in itself, inside the frame, so that the shadow is not cut. A press away from it (that is not on the row, whose chips take their own) shuts it, after the
     /// press has done what it was for: a press on an item of a list that a tray opened is away from the tray too. A press on it is its own (`occlude`): a part of it that holds no control is no way
@@ -502,11 +503,11 @@ impl ChatView {
             .right(px(0.0))
             .bottom(relative(1.0))
             .mb(px(POD_AIR + clear))
-            .rounded(px(design::R_PANEL))
+            .shaped(Form::Panel)
             .shadow(design::CARD.shadow.of(&theme))
             .occlude()
             .on_mouse_up_out(MouseButton::Left, self.shut_by_a_press_away(cx))
-            .child(div().id("chat-foot-card-rows").max_h(px(most)).overflow_y_scroll().rounded(px(design::R_PANEL)).flex().flex_col().gap(px(S1)).children(parts));
+            .child(div().id("chat-foot-card-rows").max_h(px(most)).overflow_y_scroll().shaped(Form::Panel).flex().flex_col().gap(px(S1)).children(parts));
         super::motion::tray_in(super::motion::tray_moves(), tray, "chat-foot-card-in", move |tray, below| tray.mb(px(POD_AIR + clear - below)))
     }
 

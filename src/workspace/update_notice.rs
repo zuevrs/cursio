@@ -36,6 +36,7 @@ use crate::update_check::{self, Record, Step};
 use crate::update_version;
 use crate::widgets::TipBeside as _;
 use std::ffi::OsString;
+use crate::design::{Form, Shaped};
 
 /// How wide the card is, and the list; each is kept inside the window by the room of its right margin.
 pub(super) const CARD_WIDTH: f32 = 320.0;
@@ -515,7 +516,7 @@ fn row_mark(row: &Newer, theme: Theme) -> gpui_kit::Div {
         Some(path) => widgets::Face::Logo(path),
         None => widgets::Face::Initials(crate::rail::monogram(title)),
     };
-    let place = widgets::Place { w: MARK_SIZE, h: MARK_SIZE, radius: 0.0, depth: 0, lifted: false, in_stack: false };
+    let place = widgets::Place { lifted: false, ..widgets::Place::square(MARK_SIZE) };
     let paint = widgets::card_painted(place, crate::mark::auto_rgb(title).into(), &face, true, theme);
     widgets::tile_card(place, widgets::Painted { plate: gpui_kit::transparent_black(), shaded: false, card: None, ..paint }, face, None)
 }
@@ -767,12 +768,12 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(crate::design::R_CONTROL))
+            .shaped(Form::Tile)
             .cursor_pointer()
             .when(alone, |this| this.w(px(crate::design::rhythm::CONTROL)))
             .when(!alone, |this| this.px(px(CHIP_PAD)))
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
-        let button = controls::lit_on(button, ElementId::from("update-mark"), open, crate::design::R_CONTROL, Tone::Ground, &theme, window, cx);
+        let button = controls::lit_on(button, ElementId::from("update-mark"), open, Form::Control.corner(), Tone::Ground, &theme, window, cx);
         // The dot is how it stands, as the dots of the rail are: the quiet green of news that is good. It is the whole of the mark where there is no room for the chip.
         let button = if alone {
             button.child(widgets::dot(theme.done, 8.0))

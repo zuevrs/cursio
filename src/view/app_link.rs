@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::links::apps::{self, Door};
+use crate::design::{Form, Shaped};
 
 /// What the sheet says over the address.
 pub(crate) const TITLE: &str = tr_const!("Open this link in another program?");
@@ -93,7 +94,7 @@ impl TerminalView {
                 .id("app-link-cancel")
                 .px(px(12.0))
                 .py(px(5.0))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .border_1()
                 .border_color(rim)
                 .text_size(px(12.5))
@@ -115,7 +116,7 @@ impl TerminalView {
                 .id("app-link-always")
                 .px(px(12.0))
                 .py(px(5.0))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .border_1()
                 .border_color(rim)
                 .text_size(px(12.5))
@@ -137,7 +138,7 @@ impl TerminalView {
                 .id("app-link-open")
                 .px(px(12.0))
                 .py(px(5.0))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .bg(theme.pick)
                 .text_size(px(12.5))
                 .text_color(theme.on_pick)
@@ -160,7 +161,7 @@ impl TerminalView {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(Form::Panel)
             .tone(&theme, Tone::Floating)
             .text_size(px(13.0))
             .text_color(theme.text)
@@ -171,7 +172,7 @@ impl TerminalView {
                 div()
                     .px(px(8.0))
                     .py(px(6.0))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .tone(&theme, Tone::Sunken)
                     .font_family(self.font_family.clone())
                     .text_size(px(11.5))

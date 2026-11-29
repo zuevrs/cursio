@@ -19,7 +19,6 @@ use super::rays::{self, Ray};
 use super::signatures::{self, Piece, Thing, Tone};
 use super::sparkles::{self, DottedRay, Glyph, Twinkler};
 use super::sprite::{self, Cells};
-use crate::design;
 use crate::theme;
 use crate::vendors::effort_look::{Handle, Ramp, Show, Sprite};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
@@ -613,7 +612,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     DRAWN.with(|drawn| drawn.set(track.show));
     let origin = bounds.origin;
     let c = &track.colours;
-    let radius = px(design::R_CONTROL);
+    let radius = px(crate::design::Form::Control.corner().points());
     let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     let middle = height / 2.0;
     let handle_x = x_of(track.place, width);
@@ -708,7 +707,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     // look has one (`Colours::plate`).
     let round = |across: f32| match track.shape {
         Handle::Disc => px(across / 2.0),
-        Handle::Square => px(design::R_SMALL + (across - HANDLE) / 2.0),
+        Handle::Square => px(crate::design::Form::Chip.corner().points() + (across - HANDLE) / 2.0),
         Handle::Sprite(_) => px(0.0),
     };
     // The handle's size: smaller under a hand and back with a little overshoot, and at the top stop it breathes with the glow.

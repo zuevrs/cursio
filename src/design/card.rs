@@ -17,8 +17,8 @@
 //! - the FOOT (`foot`): the card's own actions at its bottom right, the main one last, and nothing else in that row.
 //!
 //! The padding of a card is `PAD` all round (a sheet, a card that holds a form, has `SHEET_PAD`); its parts stand `GAP` apart, the rows of
-//! a list in it `ROW_GAP` apart and `ROW` high. A card that stands alone, over the window or on a pane, has the corner `CORNER`, and a card
-//! that stands in a tray of cards (a lane of the Board) has `CORNER_IN`, so that the corner inside a box is the box's less the room between.
+//! a list in it `ROW_GAP` apart and `ROW` high. A card that stands alone, over the window or on a pane, is a `Panel`, and a card
+//! that stands in a tray of cards (a lane of the Board) is a `Card`, so that the corner inside a box is the box's less the room between.
 //!
 //! The numbers are `const`s, not a table read at run time: `look_rules` follows a name to its number, and a card has no way to ask for
 //! another one. The colour of the words is the caller's (the line that says a tab waits for you is the colour of waiting), and so is the
@@ -27,17 +27,11 @@
 //! A file of `workspace/` has a module of its own named `card` (the two panels), which its `use super::*` brings in: it takes this one as
 //! `use crate::design::card as anatomy;`.
 
-use super::{MD, R_PANEL, SM, Surface as _, Tone, XS};
+use super::{Form, MD, Shaped as _, SM, Surface as _, Tone, XS};
 use crate::scale::px;
 use crate::theme::Theme;
 use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
 
-/// The corner of a card that stands alone, over the window or on a pane: a hover card, a popover, a sheet, the card of a family
-/// (`design::R_PANEL`).
-pub const CORNER: f32 = R_PANEL;
-/// The corner of a card that stands in a tray of cards, a lane of the Board (`design::R_CONTROL`): the tray's own is `CORNER`, and a
-/// corner inside a box is the box's less the room between, taken down to the ladder. The cards of the Board have it.
-pub const CORNER_IN: f32 = super::R_CONTROL;
 /// The padding of a card on all four sides (`design::MD`).
 pub const PAD: f32 = MD;
 /// The padding of a sheet, the card that comes down over the window and holds a question (`design::LG`): the question of an archive, a merge
@@ -68,14 +62,14 @@ const LINE_GAP: f32 = 2.0;
 /// text on a pane and 12 on what floats, so the box that is seen is the box a script reads). A column, because every card is one. No border
 /// and no shadow of its own is said after this: a shadow said later would replace both the tone's and the ring.
 pub fn frame(theme: &Theme, tone: Tone) -> Div {
-    div().flex().flex_col().rounded(px(CORNER)).tone(theme, tone).edge(theme, tone)
+    div().flex().flex_col().shaped(Form::Panel).tone(theme, tone).edge(theme, tone)
 }
 
 /// The frame of a sheet, the card that comes down over the window and a scrim (the agent sheet, the picker sheets of omp, the question of an Archive Task): the frame
 /// of a card of what floats with the far shadow of a sheet (`SHADOW_SHEET`) in place of the tight one that a card casts, which keeps it apart
 /// from the window it covers; the corner and the ring are the card's.
 pub fn sheet_frame(theme: &Theme) -> Div {
-    div().flex().flex_col().rounded(px(CORNER)).sheet_tone(theme).edge(theme, Tone::Floating)
+    div().flex().flex_col().shaped(Form::Panel).sheet_tone(theme).edge(theme, Tone::Floating)
 }
 
 /// The name of a card, on one line that is cut with an ellipsis.

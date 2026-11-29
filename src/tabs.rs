@@ -10,6 +10,7 @@ use gpui_kit::{
     Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use crate::design::{Form, Shaped};
 
 /// The longest name a tab is given; a tab shows far less, but the name is
 /// the user's.
@@ -1085,7 +1086,7 @@ impl Render for TabGhost {
                 .child(lean::plate(lean::Plate::capsule(&theme, Tone::Floating, self.height), degrees, pivot, self.tilt.seen()))
                 .child(div().min_w_0().text_ellipsis().child(lean::Leaning::new(self.label.clone(), degrees, pivot))),
             None => ghost
-                .rounded(px(design::capsule_corner(self.height)))
+                .shaped(Form::Press)
                 .tone(&theme, Tone::Floating)
                 .overflow_hidden()
                 .child(self.label.clone()),

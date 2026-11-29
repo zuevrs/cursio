@@ -102,9 +102,9 @@ fn where_the_row_has_nothing_to_say_there_is_no_strip_and_the_field_is_round_at_
                 if field_quads.is_empty() {
                     faults.push(format!("{when}: nothing is painted where the field is: {field:?}"));
                 }
-                // Mended to the new fact (his A964e): the field's own corner, `R_FIELD`, at the top and at the bottom.
+                // Mended to the new fact (his A964e): the field's own corner (`Form::Composer`) at the top and at the bottom.
                 for quad in field_quads {
-                    if (quad.top - design::R_FIELD).abs() > 0.5 || (quad.bottom - design::R_FIELD).abs() > 0.5 {
+                    if (quad.top - design::Form::Composer.corner().points()).abs() > 0.5 || (quad.bottom - design::Form::Composer.corner().points()).abs() > 0.5 {
                         faults.push(format!("{when}: the field has no strip on it and is round at the top ({}) and at the bottom ({}) as it was: {field:?}", quad.top, quad.bottom));
                     }
                 }

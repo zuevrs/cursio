@@ -9,6 +9,7 @@ use crate::scale::px;
 use crate::theme::Theme;
 use crate::{controls, pricing, probe, sessions, widgets};
 use gpui_kit::{AnyElement, ClickEvent, Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement, SharedString, StatefulInteractiveElement as _, Styled, div};
+use crate::design::{Form, Shaped};
 
 /// A row of a list of the card: the least that the pointer finds (`controls::HIT`).
 const ROW: f32 = controls::HIT;
@@ -227,7 +228,7 @@ fn chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) -> Strin
 
 /// A thin share bar: `fill` (of 0 to 1) of the track, the track a shade off the card; the width is the caller's.
 fn share_bar(fill: f32, height: f32, theme: Theme) -> Div {
-    div().h(px(height)).rounded_full().bg(design::pressed(&theme, ON)).child(div().h_full().w(gpui_kit::relative(fill.clamp(0.02, 1.0))).rounded_full().bg(theme.text_dim))
+    div().h(px(height)).shaped(Form::Round).bg(design::pressed(&theme, ON)).child(div().h_full().w(gpui_kit::relative(fill.clamp(0.02, 1.0))).shaped(Form::Round).bg(theme.text_dim))
 }
 
 /// A row of a list of models or folders: its name, a thin share of the whole, what it used and, for a model that has a price, what that
@@ -273,7 +274,7 @@ fn more_row(name: &'static str, all: bool, more: usize, flag: fn(&mut Subs) -> &
             .h(px(ROW))
             .flex()
             .items_center()
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .cursor_pointer()
             .text_size(px(11.5))
             .text_color(theme.text_faint)

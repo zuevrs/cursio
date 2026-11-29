@@ -1,4 +1,5 @@
 use super::*;
+use crate::design::{Form, Shaped, Surface as _};
 
 /// How wide the menu that marks a pane is, in points: where it is put beside a list at the right (`tab_menu_do`) needs it too.
 pub(super) const MARK_MENU_WIDTH: f32 = 280.0;
@@ -55,12 +56,12 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .shaped(Form::Round)
                     .cursor_pointer()
                     .border_2()
                     .border_color(if chosen { theme.text } else { gpui_kit::transparent_black() })
                     .when(!chosen, |this| this.hover(|style| style.border_color(theme.text_faint)))
-                    .child(div().size(px(16.0)).rounded_full().bg(colour))
+                    .child(div().size(px(16.0)).shaped(Form::Round).bg(colour))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         let now = this.panes.get(&id).map(|pane| pane.mark).unwrap_or_default();
@@ -84,7 +85,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(crate::design::R_SMALL))
+                    .shaped(Form::Mark)
                     .cursor_pointer()
                     .border_1()
                     // accent: owed — the edge of the chosen row of a rail menu (B6)
@@ -197,10 +198,9 @@ impl Workspace {
                                         .px(px(10.0))
                                         .flex()
                                         .items_center()
-                                        .rounded(px(crate::design::R_SMALL))
-                                        .border_1()
-                                        .border_color(crate::design::edge_on(&theme, crate::theme::over(theme.chip, theme.overlay)))
+                                        .shaped(Form::Control)
                                         .bg(theme.chip)
+                                        .edged(crate::design::edge_on(&theme, crate::theme::over(theme.chip, theme.overlay)))
                                         .child(name_field),
                                     || "mark-name".to_string(),
                                 )),

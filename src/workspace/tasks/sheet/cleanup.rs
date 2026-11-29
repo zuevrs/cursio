@@ -14,6 +14,7 @@ use crate::design::{self, Tone};
 use crate::gitops::branches::{Cleaned, Cleanup, Restored};
 use crate::workspace::card::branch_cleanup::{self as model, Stage};
 use std::collections::BTreeSet;
+use crate::design::{Form, Shaped};
 
 /// How tall a row of the list is: the name of a kind of branch and a branch.
 const ROW: f32 = 28.0;
@@ -369,7 +370,7 @@ impl Workspace {
             .gap(px(controls::SM))
             .h(px(ROW))
             .px(px(controls::SM))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .cursor_pointer()
             .when(on_cursor, |line| line.bg(design::selected(&theme, Tone::Floating)))
             .hover(move |style| style.bg(design::hover(&theme, Tone::Floating)))

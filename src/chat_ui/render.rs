@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::Keystroke;
+use crate::design::{Form, Shaped};
 
 /// Whether a press opens the plan over the field, or shuts it: the secondary key of the system, Alt and L, and no other modifier. That is Option-Command-L on a Mac and
 /// Control-Alt-L on a PC (`windows::secondary`: a PC read the Windows key here, which the system keeps for itself and no person holds for a chord). The other system's
@@ -106,7 +107,7 @@ fn way_count(unread: usize, theme: Theme) -> AnyElement {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .shaped(Form::Press)
             // accent: press — the count on the way to the end
             .bg(theme.accent)
             .text_size(px(WAY_COUNT_DIGITS))
@@ -141,7 +142,7 @@ pub(super) fn plus_base() -> Button {
         .icon(Icon::empty().path(assets::PLUS))
         // The library draws the picture at three quarters of the size it is given: this makes it one of the three sizes of a picture (as `widgets::round_button` does).
         .with_size(Size::Size(px(crate::controls::round_picture(slots::HEIGHT) * 4.0 / 3.0)))
-        .rounded_full()
+        .shaped(Form::Round)
         .size(px(slots::HEIGHT))
         .p_0()
         .cursor_pointer()
@@ -203,7 +204,7 @@ pub(super) fn attach_circle(theme: Theme, group: &'static str) -> impl IntoEleme
             .top(px(room))
             .left(px(room))
             .size(px(field::PLUS_CIRCLE))
-            .rounded_full()
+            .shaped(Form::Press)
             .bg(fills.fill)
             .group_hover(group, move |style| style.bg(fills.hover)),
         || "chat-attach-circle".to_string(),
@@ -692,7 +693,7 @@ impl ChatView {
                     .bg(gpui_kit::transparent_black())
                     .border_color(crate::theme::wash_of(theme.text, WAY_RING))
                     .text_color(dim(theme))
-                    .rounded_full()
+                    .shaped(Form::Round)
                     .size(px(WAY))
                     .p_0()
                     // Clear of the strip that stands on the top edge of the field, which reaches up into the list by its whole height (`foot_chips::STRIP`): S2 over it, and with
@@ -799,7 +800,7 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .shaped(Form::Round)
                     .bg(colours.fill)
                     .group_hover(group, move |style| style.bg(colours.hover))
                     .group_active(group, move |style| style.bg(colours.press))
@@ -829,7 +830,7 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .shaped(Form::Round)
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
@@ -1145,7 +1146,7 @@ impl ChatView {
                     )
                 })
         });
-        // The card has the corner of the field (`design::R_FIELD`, 20: a capsule at its one row; the panels that stand over it keep the 14 of
+        // The card has the corner of the field (`design::Form::Composer`: a capsule at its one row; the panels that stand over it keep the corner of
         // a panel): all four of its corners are round, whatever stands over it (the row of pills is no part of it, `foot_chips`). It is the same corner whether the card is one row or
         // stacked and however far it grows.
         let outline = div()
@@ -1153,7 +1154,7 @@ impl ChatView {
             .top_0()
             .left_0()
             .size_full()
-            .rounded(px(design::R_FIELD))
+            .shaped(Form::Composer)
             .border_1()
             .border_color(to);
         // Known by name while it is drawn, so that a script can see that the keyboard has the field.
@@ -1177,7 +1178,7 @@ impl ChatView {
             .relative()
             .flex()
             .flex_col()
-            .rounded(px(design::R_FIELD))
+            .shaped(Form::Composer)
             // The fill is not on the card but under it (`field_filled`), and is the same while the agent works as at rest (his A1159b: Cursor's box has no working look).
             .when(self.local, |this| {
                 // A file that is dragged over the field lifts its fill by the design's one wash (6 per cent of the text), as the card of a question that takes files does

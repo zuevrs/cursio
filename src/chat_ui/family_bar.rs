@@ -23,6 +23,7 @@ use crate::mark::Status;
 use crate::rail::Look;
 use crate::wire::WorkflowRun;
 use crate::workflow_run::{State as RunState, Step};
+use crate::design::{Form, Shaped};
 
 /// How tall the list is at most before it scrolls inside itself: six rows fit when one of them asks (a head over it of one line makes the
 /// bar about 270 points). Twelve panes, which were two lists of 230 and 168 points under two heads, are this one.
@@ -438,7 +439,7 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
         .flex()
         .items_center()
         // The corners of the card at its top, so that the head's ground under the pointer does not reach out of them.
-        .rounded_t(px(anatomy::CORNER))
+        .shaped_top(Form::Panel)
         .gap(px(anatomy::GAP))
         .px(px(anatomy::PAD))
         .py(px(anatomy::GAP))
@@ -480,7 +481,7 @@ fn fold_of(open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement 
         .flex_none()
         .p(px(4.0))
         .m(px(-4.0))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint))
         .on_click(move |_: &ClickEvent, _, cx| {
@@ -556,7 +557,7 @@ fn stop_all_button(confirming: bool, live: Vec<u32>, theme: Theme, view: &WeakEn
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .hover_tone(&theme, design::Tone::Sunken)
         .pressed_tone(&theme, design::Tone::Sunken)

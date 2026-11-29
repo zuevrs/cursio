@@ -2,6 +2,7 @@ use super::*;
 use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Surface as _, Tone};
 use crate::keymap::live::tip_keys;
+use crate::design::{Form, Shaped};
 
 /// How tall the head of the panel at the right is: it is ONE row, the switch between the files and the changes at the left and the tools and the way to put the panel away at the right.
 pub(super) const DOCK_HEAD: f32 = 36.0;
@@ -90,7 +91,7 @@ pub(super) fn search_well(theme: &Theme, focused: bool) -> gpui_kit::Div {
         .flex()
         .items_center()
         .gap(px(design::SM))
-        .rounded(px(controls::RADIUS_CARD))
+        .shaped(Form::Control)
         .text_size(px(12.5))
         .tone(theme, Tone::Well)
         .when(focused, |well| well.keyed(theme, Tone::Well))
@@ -145,7 +146,7 @@ impl Workspace {
             .w(px(rect.w))
             .h(px(rect.h))
             .overflow_hidden()
-            .rounded(px(CARD_RADIUS))
+            .shaped(Form::Control)
             .flex()
             .flex_col()
             // A panel is filled as a pane is and casts what a pane's card casts (`controls::card_lift`: Classic's soft shadow, none for the Glass of a Mac).
@@ -168,7 +169,7 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.find_file(window, cx))),
             || "files-search".to_string(),
         );
-        self.card_stop("files-search", button, controls::RADIUS, window, cx, |this, window, cx| this.find_file(window, cx)).into_any_element()
+        self.card_stop("files-search", button, Form::Chip.corner(), window, cx, |this, window, cx| this.find_file(window, cx)).into_any_element()
     }
 
     /// The row over the tree: the folder and, faint after it, its branch. It is the first level of the tree (a folder, as its folders are), 26 points tall as every row is, and it folds the
@@ -190,7 +191,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::XS))
-            .rounded(px(controls::RADIUS))
+            .shaped(Form::Chip)
             .cursor_pointer()
             .hover_tone(&theme, Tone::Panel)
             .pressed_tone(&theme, Tone::Panel)
@@ -202,7 +203,7 @@ impl Workspace {
                 div().min_w_0().flex_shrink(1.0).truncate().ml(px(design::XS)).text_size(px(11.5)).text_color(theme.text_faint).child(branch)
             }));
         let row = probe::named(row, || "files-root".to_string());
-        Some(self.card_stop("files-root", row, controls::RADIUS, window, cx, |this, _, cx| this.fold_tree(cx)).flex_none().into_any_element())
+        Some(self.card_stop("files-root", row, Form::Chip.corner(), window, cx, |this, _, cx| this.fold_tree(cx)).flex_none().into_any_element())
     }
 
     /// The root row folds the tree into itself, or opens it again.
@@ -327,7 +328,7 @@ impl Workspace {
                 header.child(div().flex_none().ml(px(design::SM)).child(self.card_stop(
                     "files-close",
                     close_button,
-                    controls::RADIUS,
+                    Form::Chip.corner(),
                     window,
                     cx,
                     |this, window, cx| this.toggle_files(window, cx),
@@ -709,7 +710,7 @@ impl Workspace {
                     div()
                         .w(px(if resizing { 3.0 } else { 1.0 }))
                         .h_full()
-                        .rounded_full()
+                        .shaped(Form::Round)
                         .bg(if resizing { theme.text_faint } else { design::line(&theme, Tone::Panel) })
                         .group_hover(group, |style| style.w(px(3.0)).bg(theme.text_faint)),
                 ),
@@ -776,8 +777,8 @@ impl Workspace {
                     // A hairline all along the panel, over the border it has, which thickens when it is pointed at or taken.
                     div()
                         .w(px(if resizing { 3.0 } else { 1.0 }))
-                        .h(px((rect.h - 2.0 * CARD_RADIUS).max(0.0)))
-                        .rounded_full()
+                        .h(px((rect.h - 2.0 * Form::Card.corner().points()).max(0.0)))
+                        .shaped(Form::Round)
                         .bg(if resizing { theme.text_faint } else { gpui_kit::transparent_black() })
                         .group_hover(group, |style| style.w(px(3.0)).bg(theme.text_faint)),
                 ),
@@ -812,7 +813,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::SM))
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .cursor_pointer()
             .hover_tone(&theme, Tone::Raised)
             .pressed_tone(&theme, Tone::Raised)

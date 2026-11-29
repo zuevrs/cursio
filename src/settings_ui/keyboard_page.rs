@@ -18,6 +18,7 @@ use crate::keymap::table::{self, Group, Row, row_of};
 use crate::keymap::taps::{self, Tap};
 use gpui_kit::Keystroke;
 use std::time::Instant;
+use crate::design::{Form, Shaped};
 
 /// The words that find a command on the page, besides its name.
 const KEY_WORDS: &str = "keyboard shortcut shortcuts key keys chord command bind rebind record";
@@ -364,7 +365,7 @@ impl SettingsView {
             .flex_none()
             .flex()
             .items_center()
-            .rounded(px(controls::RADIUS))
+            .shaped(Form::Chip)
             .cursor_pointer()
             .hover_tone(&theme, Tone::Sunken)
             .pressed_tone(&theme, Tone::Sunken)
@@ -425,7 +426,7 @@ impl SettingsView {
         let button = if shown { named(button, move || format!("key-record-{id}")).into_any_element() } else { button.into_any_element() };
         let stop = self.stop_of(
             &format!("key-record-{id}"),
-            controls::RADIUS,
+            Form::Chip.corner(),
             move |this, event, window, cx| {
                 if !matches!(event.keystroke.key.as_str(), "enter" | "space") {
                     return false;
@@ -935,7 +936,7 @@ impl SettingsView {
             .children(tabs);
         self.stop_of(
             "key-preset",
-            controls::RADIUS_CARD,
+            Form::Control.corner(),
             move |this, event, _, cx| {
                 let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen.unwrap_or(0), presets::ALL.len(), event.is_held) else {
                     return false;

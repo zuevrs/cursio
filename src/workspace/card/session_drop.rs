@@ -7,6 +7,7 @@
 use super::session_rows::Go;
 use super::*;
 use crate::design;
+use crate::design::{Form, Shaped};
 
 /// A row of the Sessions panel, carried: what a press on it would go back to, and the words on the card that follows the pointer.
 #[derive(Clone)]
@@ -81,7 +82,7 @@ impl Workspace {
             .px(px(10.0))
             .flex()
             .items_center()
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(12.0))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             // A pane that has something running is not taken: its word is the quiet one, and the box has no ring.
@@ -100,7 +101,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(design::R_PANEL))
+                    .shaped(Form::Panel)
                     .when(refusal.is_none(), |shown| {
                         shown.bg(design::drop_wash(&theme, design::DROP_BOX_WASH)).shadow(vec![design::drop_ring(&theme, 1.0)])
                     })

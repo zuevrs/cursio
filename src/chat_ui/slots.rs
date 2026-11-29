@@ -25,6 +25,7 @@
 use super::*;
 use gpui_kit::{AvailableSpace, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, Style, point, size, transparent_black};
 use std::rc::Rc;
+use crate::design::Shaped;
 
 mod row;
 #[cfg(test)]
@@ -986,7 +987,7 @@ fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<
         .custom(look)
         .icon(Icon::empty().path(assets::MORE))
         .with_size(Size::Size(px(size * 2.0 / 3.0)))
-        .rounded_full()
+        .shaped(crate::design::Form::Press)
         .size(px(size))
         .p_0()
         .cursor_pointer()

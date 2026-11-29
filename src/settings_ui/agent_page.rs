@@ -17,6 +17,7 @@ use crate::agent_page::{Data, Known, Source};
 use crate::agent_sheet::FileState;
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
+use crate::design::{Form, Shaped};
 
 // The rows Model, Effort and Mode of the frame `How it starts`: what a Thread of the agent is started with, and where a pick of each is written.
 #[path = "agent_page/starts.rs"]
@@ -315,7 +316,7 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap(px(controls::SM))
-                .rounded(px(controls::RADIUS_CARD))
+                .shaped(Form::Control)
                 .cursor_pointer()
                 .text_size(px(13.0))
                 .text_color(if picked { theme.text } else { theme.text_dim })
@@ -346,7 +347,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(controls::RADIUS_CARD))
+                        .shaped(Form::Control)
                         .cursor_pointer()
                         .when(picked, |mark| mark.selected_tone(&theme, Tone::Raised))
                         .when(!picked, |mark| mark.hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised))
@@ -717,7 +718,7 @@ impl SettingsView {
                             .min_w_0()
                             .px(px(controls::MD))
                             .py(px(controls::SM))
-                            .rounded(px(controls::RADIUS_CARD))
+                            .shaped(Form::Control)
                             .tone(&theme, Tone::Sunken)
                             .font_family(mono.clone())
                             .text_size(px(12.0))

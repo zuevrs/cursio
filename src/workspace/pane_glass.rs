@@ -107,7 +107,7 @@ fn hand_over(window: &Window, layers: &[Layer], theme: &Theme) {
                 y: f64::from(layer.rect.y) * factor,
                 w: f64::from(layer.rect.w) * factor,
                 h: f64::from(layer.rect.h) * factor,
-                radius: f64::from(CARD_RADIUS) * factor,
+                radius: f64::from(crate::design::Form::Card.corner().points()) * factor,
             },
             alpha: layer.alpha,
         })

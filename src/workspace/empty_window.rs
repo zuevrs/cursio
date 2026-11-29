@@ -16,6 +16,7 @@
 
 use super::empty_window_bar::EVERY_TAB_CLOSED;
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// The ring about the terminal mark (the mark is `controls::ICON_LARGE`), and how far a ripple goes beyond the ring before it is gone.
 const RING: f32 = 56.0;
@@ -269,7 +270,7 @@ impl Workspace {
                             .left(px(-reach))
                             .top(px(-reach))
                             .size(px(RING + 2.0 * reach))
-                            .rounded_full()
+                            .shaped(Form::Round)
                             .border_1()
                             .border_color(theme.text_faint.opacity(strength))
                     }))
@@ -295,7 +296,7 @@ impl Workspace {
             .items_center()
             .justify_center()
             .child(ripples)
-            .child(div().absolute().top_0().left_0().size_full().rounded_full().border_1().border_color(theme.text_faint))
+            .child(div().absolute().top_0().left_0().size_full().shaped(Form::Round).border_1().border_color(theme.text_faint))
             .child(glyph(if thread_first { assets::CHAT } else { assets::TERMINAL }, controls::ICON_LARGE, theme.text_dim));
         let hint = |keys: Option<&'static str>| keys.map(|keys| div().ml(px(6.0)).opacity(0.7).child(keys));
         let first_button = probe::named(

@@ -22,6 +22,7 @@ use gpui_kit::{
     Window, div,
 };
 use std::path::PathBuf;
+use crate::design::{Form, Shaped};
 
 /// What the person asked of the bar.
 #[derive(Clone, Debug, PartialEq)]
@@ -528,7 +529,7 @@ impl QuickEntryView {
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .rounded(px(design::R_SMALL))
+                .shaped(crate::design::Form::Chip)
                 .bg(rest)
                 .hover(move |style| style.bg(lit))
                 .cursor_pointer()
@@ -592,7 +593,7 @@ impl QuickEntryView {
             .flex()
             .items_center()
             .gap(px(6.0))
-            .rounded(px(design::R_CONTROL))
+            .shaped(crate::design::Form::Control)
             .hover_tone(&theme, Tone::Floating)
             .pressed_tone(&theme, Tone::Floating)
             .when(self.list.is_some(), |this| this.selected_tone(&theme, Tone::Floating))
@@ -620,7 +621,7 @@ impl QuickEntryView {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .shaped(crate::design::Form::Round)
             .bg(rest)
             .when(lit, |this| this.cursor_pointer().hover(move |style| style.bg(fills.hover)))
             .child(glyph(assets::SEND, crate::controls::ICON, ink))
@@ -687,7 +688,7 @@ impl QuickEntryView {
         use gpui_kit::{ObjectFit, StyledImage as _, img};
         let theme = self.theme;
         let lead = if chip.picture {
-            img(crate::picture_cache::source(chip.path.clone())).flex_none().size(px(18.0)).rounded(px(crate::design::R_SMALL)).object_fit(ObjectFit::Cover).into_any_element()
+            img(crate::picture_cache::source(chip.path.clone())).flex_none().size(px(18.0)).shaped(crate::design::Form::Chip).object_fit(ObjectFit::Cover).into_any_element()
         } else {
             glyph(assets::FILE, crate::controls::ICON, theme.text_dim).into_any_element()
         };
@@ -699,7 +700,7 @@ impl QuickEntryView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .shaped(crate::design::Form::Round)
                 .cursor_pointer()
                 .hover_tone(&theme, Tone::Floating)
                 .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_dim))
@@ -715,7 +716,7 @@ impl QuickEntryView {
             .flex()
             .items_center()
             .gap(px(6.0))
-            .rounded(px(design::R_CONTROL))
+            .shaped(crate::design::Form::Chip)
             .bg(mix(theme.chip, theme.text, 0.06))
             .child(lead)
             .child(div().max_w(px(96.0)).truncate().text_size(px(12.0)).text_color(theme.text).child(chip.name()))
@@ -755,7 +756,7 @@ impl QuickEntryView {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .rounded(px(design::R_CONTROL))
+                    .shaped(crate::design::Form::Control)
                     .cursor_pointer()
                     .when(ix == lit, |this| this.selected_tone(&theme, Tone::Floating))
                     .when(ix != lit, |this| this.hover_tone(&theme, Tone::Floating))
@@ -809,7 +810,7 @@ fn quiet_tile(path: &'static str, size: f32, theme: Theme) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(widgets::tile_corner(size)))
+        .shaped(Form::of_side(size))
         .bg(widgets::quiet_tile(theme))
         .child(glyph(path, crate::controls::in_tile(size), theme.text_dim))
         .into_any_element()

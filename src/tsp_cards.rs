@@ -1431,6 +1431,7 @@ mod tests {
 #[cfg(feature = "gui")]
 mod gui {
     use super::{Card, NodeStatus};
+    use crate::design::{Form, Shaped, Surface as _};
     use crate::probe;
     use crate::view::{TerminalView, TerminalViewEvent};
     use alacritty_terminal::grid::Dimensions;
@@ -1514,7 +1515,7 @@ mod gui {
                 let mark = div()
                     .w(px(4.0))
                     .h(px((cell_h - 4.0).max(2.0)))
-                    .rounded_full()
+                    .shaped(Form::Round)
                     .bg(status_color);
                 let gutter = div()
                     .id(("tsp-gutter", at))
@@ -1561,10 +1562,9 @@ mod gui {
                     .px(px(6.0))
                     .flex()
                     .items_center()
-                    .rounded(px(6.0))
+                    .shaped(Form::Chip)
                     .bg(theme.overlay)
-                    .border_1()
-                    .border_color(crate::design::edge(&theme, crate::design::Tone::Floating))
+                    .edge(&theme, crate::design::Tone::Floating)
                     .text_size(px(11.0))
                     .text_color(color)
                     .when(bold, |d| d.font_weight(FontWeight::SEMIBOLD))

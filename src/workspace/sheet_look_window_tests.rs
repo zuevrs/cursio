@@ -14,6 +14,8 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 use crate::testkit::steps::{drag_to, press_at as press, release_at as release};
 
 /// The panes of the tests. Their numbers are far from the small ones that a new pane is given by the test server, which a stand-in pane must not share.
+/// The corner of a card of the window, by its form.
+const CARD_RADIUS: f32 = crate::design::Form::Card.corner().points();
 const A: PaneId = 101;
 const B: PaneId = 102;
 const C: PaneId = 103;

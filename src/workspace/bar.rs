@@ -4,6 +4,7 @@ use crate::chrome_buttons::{self, Hidden, Slot};
 use crate::keymap::live::tip_keys;
 use crate::widgets::TipBeside as _;
 use crate::design::{self, Surface, Tone};
+use crate::design::Form;
 
 /// A name for each tab of the strip, and what follows it when something does (the folder of the tab, or where it is).
 type Names = Vec<(String, Option<String>)>;
@@ -325,7 +326,7 @@ impl Workspace {
             .items_center()
             .gap(px(controls::SM))
             .pl(px(mark_room_in(chip)))
-            .rounded(px(design::capsule_corner(chip)))
+            .shaped(Form::Press)
             .when(own_pill, |this| if self.strip_in_capsules() { this.picked_pill_in_plate(&theme) } else { this.picked_pill(&theme) })
             .when(own_pill, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-leaves-pill-{serial}"))))
             .child(self.side_face_small(row))
@@ -395,7 +396,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .rounded(px(design::capsule_corner(height)))
+            .shaped(Form::Press)
             .cursor_pointer()
             .hover_tone(&theme, Tone::Ground)
             .pressed_tone(&theme, Tone::Ground)
@@ -846,7 +847,7 @@ impl Workspace {
                     .when(cell.is_none() && !compact, |this| this.justify_center())
                     .gap(px(if compact { controls::XS } else { controls::SM }))
                     // A pill, half the chip's height (17 on the row's 34, 16 on the compact look's 32, 13 on the foot's 26): the reference window's tab surface is a pill too, 16.5 on its 34.
-                    .rounded(px(design::capsule_corner(chip_h)))
+                    .shaped(Form::Press)
                     .cursor_pointer()
                     .when((selected || (active && !plated)) && !held_alone, |this| if capsules { this.picked_pill_in_plate(&theme) } else { this.picked_pill(&theme) })
                     // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
@@ -857,7 +858,7 @@ impl Workspace {
                     chip,
                     ElementId::from(("tab", tab.id)),
                     (selected || (active && !(plated && self.strip_moves.flying()))) && !held_alone,
-                    design::capsule_corner(chip_h),
+                    Form::Press.corner(),
                     Tone::Ground,
                     &theme,
                     window,
@@ -928,7 +929,7 @@ impl Workspace {
                             this.spring_over(tab_id, event.bounds.contains(&event.event.position), window, cx);
                         })
                     })
-                    .children(self.spring_layer(tab.id, format!("tab-spring-{ix}"), design::capsule_corner(chip_h)))
+                    .children(self.spring_layer(tab.id, format!("tab-spring-{ix}"), Form::Press.corner()))
                     .when(layout::keep_zoom(tab.zoomed, &tab.root).is_some(), |this| this.child(self.zoom_dot(ix)))
                     // What a script reads of the choice: a mark with no size, in the chip of each chosen tab.
                     .when(selected, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-select-{ix}"))))
@@ -1399,7 +1400,7 @@ impl Workspace {
                                 .flex()
                                 .items_center()
                                 .gap(px(tabs::GAP))
-                                .rounded(px(design::R_SMALL))
+                                .shaped(Form::Chip)
                                 .hover(|style| style)
                                 .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
                                 .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
@@ -1435,7 +1436,7 @@ impl Workspace {
                                         // takes the room out again (`strip_room_real`).
                                         .px(px(shadow_room))
                                         .mx(px(-shadow_room))
-                                        .rounded(px(design::R_SMALL))
+                                        .shaped(Form::Chip)
                                         // The wheel scrolls it, and so does a tab that is carried to either end of it (`tab_gap::pull_strip`).
                                         .overflow_x_scroll()
                                         .track_scroll(&self.tab_scroll)
@@ -1498,7 +1499,7 @@ impl Workspace {
                                 .id("strip-free")
                                 .flex_1()
                                 .h_full()
-                                .rounded(px(design::R_SMALL))
+                                .shaped(Form::Chip)
                                 .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
                                 .hover(|style| style)
                                 // The free end of a strip in the bar is a place to take the window by; one at the window's foot has nothing to take it by.
@@ -1726,7 +1727,7 @@ impl Workspace {
     fn cockpit_strip(&self, alerts: Alerts, in_plate: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         // In a capsule of the bar's right end the button's states run round as a disc does (`IconButton::in_plate`, which the other buttons of the capsule take).
-        let radius = if in_plate { crate::design::inner_radius(crate::design::capsule_corner(crate::design::rhythm::PLATE), crate::design::rhythm::PLATE_ROOM) } else { design::R_CONTROL };
+        let radius = if in_plate { design::in_plate() } else { Form::Control.corner() };
         let open = self.overview.is_some();
         let count = alerts.badge().map(|text| {
             probe::named(
@@ -1751,7 +1752,7 @@ impl Workspace {
             .items_center()
             .justify_center()
             .gap(px(controls::XS))
-            .rounded(px(radius))
+            .rounded_by(radius)
             .cursor_pointer()
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
         let board = controls::lit_on(board, ElementId::from("bar-board"), open, radius, Tone::Ground, &theme, window, cx);
@@ -1783,13 +1784,13 @@ impl Workspace {
             .flex_none()
             .items_center()
             .justify_center()
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .cursor_pointer()
             .text_size(px(11.5))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(if alerts.urgent() { theme.warn } else { theme.text_dim })
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
-        let count = controls::lit_on(count, ElementId::from("side-eye-badge"), open, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+        let count = controls::lit_on(count, ElementId::from("side-eye-badge"), open, Form::Control.corner(), Tone::Ground, &theme, window, cx);
         Some(
             probe::named(
                 count

@@ -52,6 +52,7 @@ use folders_page::Folders;
 // The short list of the keys that came along from another terminal.
 mod moved_keys;
 use crate::import::keys_apply::Moved;
+use crate::design::{Form, Shaped};
 
 /// When a failure was put in front of the person, and what the Continue that answers it does with a click. A double click on Continue
 /// that fails the first time would otherwise try again, and go on, in the same gesture, before a word of why can have been read. The
@@ -170,7 +171,7 @@ pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Sta
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(widgets::tile_corner(size)))
+            .shaped(Form::of_side(size))
             .tone(&theme, Tone::Sunken)
             .child(face)
             .child(widgets::dot(theme.text_faint, 6.0).absolute().top(px(-2.0)).right(px(-2.0)));
@@ -185,7 +186,7 @@ pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Sta
         Some(path) => widgets::Face::Logo(path),
         None => widgets::Face::Initials(crate::rail::monogram(title)),
     };
-    widgets::brand_tile(size, widgets::tile_corner(size), crate::mark::auto_rgb(title), face, ring, theme)
+    widgets::brand_tile(size, crate::mark::auto_rgb(title), face, ring, theme)
 }
 
 /// How big the library's switch is drawn, in points.
@@ -246,7 +247,7 @@ fn command_box(theme: &Theme, line: &'static str) -> Div {
         .min_w_0()
         .px(px(controls::SM))
         .py(px(5.0))
-        .rounded(px(controls::RADIUS))
+        .shaped(crate::design::Form::Chip)
         .tone(theme, Tone::Sunken)
         .text_size(px(11.5))
         .line_height(px(16.0))
@@ -842,7 +843,7 @@ impl WelcomeView {
             .flex_none()
             .mt(px(self.gap(6.0, controls::LG)))
             .p(px(self.gap(10.0, controls::MD)))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(crate::design::Form::Card)
             .tone(&theme, Tone::Sunken)
             .flex()
             .flex_col()

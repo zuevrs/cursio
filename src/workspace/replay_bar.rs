@@ -8,6 +8,7 @@ use crate::design::{self, Tone};
 use crate::replay::{Past, Replay, Told};
 use gpui_kit::{App, Bounds, DragMoveEvent, Pixels, Point, Render, canvas, relative};
 use std::time::Instant;
+use crate::design::{Form, Shaped};
 
 /// What is carried while the pointer is pulled along the track of a bar: the pane it belongs to, so that the bars of other panes do not answer the moves.
 #[derive(Clone, Copy)]
@@ -201,7 +202,7 @@ impl Workspace {
                     .px(px(14.0))
                     .flex()
                     .items_center()
-                    .rounded(px(design::R_CONTROL))
+                    .shaped(Form::Control)
                     .bg(well)
                     .text_size(px(12.0))
                     .text_color(theme.text_dim)
@@ -239,7 +240,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .rounded(px(design::R_CONTROL))
+                    .shaped(Form::Card)
                     .bg(well)
                     .cursor_pointer()
                     .on_mouse_down(
@@ -284,7 +285,7 @@ impl Workspace {
                 // Away from live, the one thing to do here is to go back to it: the primary button, so that a pane that stands back is never taken for live.
                 live.px(px(10.0))
                     .gap(px(5.0))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .bg(primary.fill)
                     .hover(move |style| style.bg(primary.hover))
                     .text_color(primary.ink)

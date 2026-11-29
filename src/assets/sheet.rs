@@ -16,6 +16,7 @@ use gpui_kit::{
     AnyElement, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement, SharedString, StatefulInteractiveElement as _,
     Styled, div,
 };
+use crate::design::{Form, Shaped};
 
 /// The sizes of the columns, in points: the three of the ladder (`controls::ICON_SMALL` 12, `ICON` 16, `ICON_LARGE` 20), the 14 that a button
 /// of the bar draws its picture at, and 24, the whole box of a button, where the shapes can be judged.
@@ -63,7 +64,7 @@ fn sheet(theme: &Theme, with_apart: bool) -> AnyElement {
         weight(),
         SIZES.iter().map(|size| format!("{size}")).collect::<Vec<_>>().join(", ")
     );
-    let mut panel = div().flex().flex_col().gap(px(XL)).p(px(XL)).rounded(px(design::R_PANEL)).tone(&theme, Tone::Card).child(
+    let mut panel = div().flex().flex_col().gap(px(XL)).p(px(XL)).shaped(Form::Panel).tone(&theme, Tone::Card).child(
         div().flex().items_start().gap(px(XL)).children(grid.chunks(per_column).map(|rows| column(&theme, rows)).collect::<Vec<_>>()),
     );
     if !apart.is_empty() {

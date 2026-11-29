@@ -21,6 +21,7 @@ use crate::design::card as anatomy;
 use crate::facts::{self, Facts, Last};
 use crate::gitops;
 use std::time::{SystemTime, UNIX_EPOCH};
+use crate::design::{Form, Shaped};
 
 mod fit;
 
@@ -975,6 +976,7 @@ impl Render for FactsCard {
             probe::named(div().flex().flex_col().gap(px(anatomy::ROW_GAP)), move || format!("tab-card-rows-{tab}")).children(rows).children(more)
         });
         // The picture has no caption over it: what the tab says of itself is in the rows below, once.
+        // It is a thumbnail, a Tile: the panes in it take the corner of a card at the top of the picture, so the frame round it has that corner too.
         let thumb = (!arts.is_empty()).then(|| {
             probe::named(
                 div()
@@ -982,7 +984,7 @@ impl Render for FactsCard {
                     .w(px(HOVER_THUMB_W))
                     .h(px(HOVER_THUMB_H))
                     .flex_none()
-                    .rounded(px(6.0))
+                    .shaped(Form::Tile)
                     .overflow_hidden()
                     .bg(crate::theme::to_hsla(theme.term.bg))
                     .border_1()

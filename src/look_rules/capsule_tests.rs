@@ -1,7 +1,7 @@
 //! What a capsule may be (build16_pills, the owner's word of 2026-10-23 17:50, and Cursor's way: a pill says a STATE or a COUNT, "N Working",
 //! "Jump to unread"; a choice, a label that is a control and a badge that names a kind are rectangles of the ladder).
 //!
-//! The survey found 137 places that draw a fully round corner (`rounded_full()` or `design::R_FULL`) and turned the 25 that hold a choice, a label that
+//! The survey found 137 places that draw a fully round corner (`rounded_full()` or `design::R_FULL`, which are now the capsule forms of `design::Form`) and turned the 25 that hold a choice, a label that
 //! is a control or a badge that names a kind into rectangles (6 up to 26 points tall, 10 from 28: `controls::segmented`, `controls::segment`,
 //! `widgets::pill` and 22 more by hand). Each of the 112 that were left then has a row below with its KIND and the reason it stays round (100 now:
 //! the selection bar of r71 drew its two as one card with an edge, the model's menu of r72 took the slider and its four away, and `build16_form_calm` of r74
@@ -10,18 +10,21 @@
 //! - words: `state` says how something stands, `count` says a number or a figure that is read and not pressed, `later` is a label that is a control
 //!   in a file that another change holds, which becomes a rectangle when that change has landed (the number of them only goes down);
 //! - no words: `dot` (under 8 points on its smaller side), `bar` (a track or a bar), `disc` (a disc or a ring of a mark), `icon` (a round button
-//!   with an icon and no word on it), `switch` and `slider` (an on/off track, a slider's well and knob).
+//!   with an icon and no word on it), `switch` and `slider` (an on/off track, a slider's well and knob);
+//! - round by the design of the Shell (the owner's standing word of 2026-10-23: the tab chip and the rail's capsule stay round): `tab` (the chip of a tab, and what is drawn over
+//!   or beside it that has its shape: its landing, its ring, its preview) and `plate` (the frame that holds a group of round things). Since the capsule forms of `design::Form` say what they are, these
+//!   were counted at last: they were written as a corner worked out from the chip's height, which no grep read.
 //!
-//! The corner of a round button's keyboard ring, written as the number 999, is counted as a capsule too (`icon`): when a control becomes a
-//! rectangle its ring follows it (`card_stop`), and a 999 that is left in the code must be the ring of a round one.
+//! The corner of a round button's keyboard ring is `Corner::CAPSULE`, which is counted as a capsule too (`icon`): when a control becomes a
+//! rectangle its ring follows it (`card_stop`), and a capsule that is left in the code must be the ring of a round one.
 //!
 //! A new capsule fails here until its file has a row that says what it is, and a row that says more than its file has fails too: the table
-//! only gets shorter. `src/design.rs` is the ladder itself (it defines `R_FULL`), and the unit tests of a file are not read (`programs`).
+//! only gets shorter. `src/design.rs` and the files of `src/design/` make the forms, and the unit tests of a file are not read (`programs`).
 
 use super::*;
 
 /// The kinds a capsule that stays may be of.
-const KINDS: &[&str] = &["state", "count", "later", "dot", "bar", "disc", "icon", "switch", "slider"];
+const KINDS: &[&str] = &["state", "count", "later", "dot", "bar", "disc", "icon", "switch", "slider", "tab", "plate"];
 
 /// The most places that wait for the changes that hold their files (`later`). Every landing takes some off; none is put on. Ten at the survey; the
 /// two of the selection bar went when r71 redrew it as a card, and the eight that were left (the usage button, the two pills over the field and the
@@ -35,7 +38,20 @@ const LATER_FILES: &[&str] = &[];
 
 /// Every file that draws a capsule: its path, how many of each kind ("dot 7, bar 4"), and why they stay round (or wait).
 const CAPSULES: &[(&str, &str, &str)] = &[
-    ("src/chat_states.rs", "bar 2", "the bars of the loading skeleton and the end of their shimmer ramp"),
+    ("src/caption.rs", "icon 1", "the window's own buttons stand in a plate, round with an icon only, and take the corner that the plate's room leaves them"),
+    // Mended to the new fact (the ramp of the shimmer says its form once at each end, where it said `R_FULL` once for both): two bars and the two ends of the ramp.
+    ("src/chat_states.rs", "bar 3", "the bars of the loading skeleton and the two ends of their shimmer ramp"),
+    ("src/chat_ui/scroller.rs", "bar 1", "the thumb of the scroll bar, a bar a few points thick"),
+    ("src/controls.rs", "icon 7", "the kit's round icon-only buttons (the disc, the round button and the one in a plate) say their form twice each, the box and the corner that its keyboard ring follows"),
+    ("src/settings_ui/tab_icons_preview.rs", "tab 2", "the pictures of a tab chip that the Settings page shows beside its choices: the chip is a capsule, and a list row of the same picture is a control"),
+    ("src/tabs.rs", "tab 1", "the chip that follows the pointer while a tab is carried is a capsule at the height of the tab it was"),
+    ("src/workspace/bar.rs", "tab 5, icon 1", "the chips of the tabs and their landing and ring are capsules (the bar's design), and the round buttons of the bar stand in a plate"),
+    ("src/workspace/bar_capsules.rs", "plate 1", "the plate of a group of round things in the bar"),
+    ("src/workspace/browser_view/native_pane.rs", "tab 1", "the chip of a tab of the browser's own strip is a capsule, as the window's tabs are"),
+    ("src/workspace/browser_view/tab_chip.rs", "tab 1", "the chip of a tab of the browser is a capsule, as the window's tabs are"),
+    ("src/workspace/strip_capsules.rs", "plate 1", "the plate of a group of round things in the strip"),
+    ("src/workspace/strip_landing.rs", "tab 1", "the shade that shows where a carried tab will land has the capsule of the chip it becomes"),
+    ("src/workspace/tab_words.rs", "state 1", "the word that a tab says of its agent's state, in a capsule of its own colour"),
     ("src/chat_ui/btw_panel/card.rs", "icon 1", "the round Send and Stop button at the end of the side question panel's field (one button that is the one or the other), icon only, as the Thread's"),
     ("src/chat_ui/cards.rs", "switch 1, icon 5", "a switch's track and round icon-only buttons (the Stop of a message's corner is the fifth); Send now is a rectangle of the ladder since build16_form_calm"),
     ("src/chat_ui/computer_card.rs", "icon 1", "the round close button at the corner of the card of the windows the agent looks at, icon only, as the other round close buttons of a card"),
@@ -145,28 +161,28 @@ fn is_name_byte(byte: Option<&u8>) -> bool {
     byte.is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
 }
 
-/// How many capsules a program draws: each `.rounded_full()`, each `R_FULL` as a whole name and each `999.0` that is handed to a ring or a wash as
-/// the corner of a round button (it is `R_FULL` written as a number), in a line that is not a comment or a `use`.
+/// What says a capsule in the code: the four capsule forms of the family (`Round` for a dot, a disc or a bar, `Press` for a round button, `Switch` and `Plate`), the capsule corner itself
+/// (`Corner::CAPSULE`, which a ring or a wash is handed where its button is round) and the disc that stands in a plate (`design::in_plate()`).
+const CAPSULE_NAMES: &[&str] = &["Form::Round", "Form::Press", "Form::Switch", "Form::Plate", "Corner::CAPSULE", "in_plate()"];
+
+/// How many capsules a program draws: each of `CAPSULE_NAMES` as a whole name, in a line that is not a comment or a `use` (the tail of a line after `//` is not read).
 fn capsules_in(text: &str) -> usize {
     text.lines()
         .map(str::trim_start)
         .filter(|line| !line.starts_with("//") && !line.starts_with("use ") && !line.starts_with("pub use "))
         .map(|line| {
-            let bytes = line.as_bytes();
-            let names = line
-                .match_indices("R_FULL")
-                .filter(|(at, name)| {
-                    !(at.checked_sub(1).is_some_and(|before| is_name_byte(bytes.get(before))) || is_name_byte(bytes.get(at + name.len())))
+            let code = line.split("//").next().unwrap_or("");
+            let bytes = code.as_bytes();
+            CAPSULE_NAMES
+                .iter()
+                .map(|name| {
+                    code.match_indices(name)
+                        .filter(|(at, found)| {
+                            !(at.checked_sub(1).is_some_and(|before| is_name_byte(bytes.get(before))) || is_name_byte(bytes.get(at + found.len())))
+                        })
+                        .count()
                 })
-                .count();
-            let numbers = line
-                .match_indices("999.0")
-                .filter(|(at, number)| {
-                    !(at.checked_sub(1).is_some_and(|before| is_name_byte(bytes.get(before)) || bytes[before] == b'.')
-                        || is_name_byte(bytes.get(at + number.len())))
-                })
-                .count();
-            line.matches(".rounded_full()").count() + names + numbers
+                .sum::<usize>()
         })
         .sum()
 }
@@ -175,8 +191,8 @@ fn capsules_in(text: &str) -> usize {
 fn every_capsule_of_the_program_is_in_the_table_with_its_kind_and_a_reason_and_no_row_says_more_than_its_file_has() {
     let mut found = std::collections::BTreeMap::new();
     for (path, text) in programs() {
-        // The ladder defines the pill.
-        let drawn = if path == "src/design.rs" { 0 } else { capsules_in(&text) };
+        // The family defines the pill.
+        let drawn = if path == "src/design.rs" || path.starts_with("src/design/") { 0 } else { capsules_in(&text) };
         if drawn > 0 {
             found.insert(path, drawn);
         }
@@ -207,7 +223,7 @@ fn every_capsule_of_the_program_is_in_the_table_with_its_kind_and_a_reason_and_n
     for (path, drawn) in &found {
         if !seen.contains(path.as_str()) {
             faults.push(format!(
-                "{path} draws {drawn} capsule(s) that no row says: a pill holds a state or a count, and a choice or a label that is a control is a rectangle (`controls::RADIUS`, `RADIUS_CARD`)"
+                "{path} draws {drawn} capsule(s) that no row says: a pill holds a state or a count, and a choice or a label that is a control is a rectangle (`Form::Chip`, `Form::Control`)"
             ));
         }
     }
@@ -233,20 +249,21 @@ fn the_places_that_wait_for_other_workers_are_where_they_were_and_only_get_fewer
 #[test]
 fn the_grep_for_capsules_reads_a_call_and_a_radius_of_a_pill_and_leaves_a_comment_a_use_and_a_longer_name() {
     let sample = "\
-div().rounded_full().bg(fill);
-    // div().rounded_full() is said here in words
-use crate::design::{R_FULL, SM};
-let end = px(design::R_FULL);
-const MANAGER_FULL: f32 = 1.0;
-const R_FULLER: f32 = 2.0;
-div().rounded(px(R_FULL)).child(a).rounded_full();
-self.card_stop(id, button, 999.0, window, cx, f);
-let later = [1999.0, 9990.0, 0.999];
+div().shaped(Form::Round).bg(fill);
+    // div().shaped(Form::Press) is said here in words
+use crate::design::{Form, SM};
+let end = Form::Plate.corner().points();
+const MANAGER_ROUND: f32 = 1.0;
+let wrong = Form::Rounder;
+div().shaped(Form::Switch).child(a).shaped(Form::Card); // Form::Press
+self.card_stop(id, button, Corner::CAPSULE, window, cx, f);
+let disc = rounded_by(design::in_plate());
+let longer = [MyForm::Round, Form::Press2];
 ";
     assert_eq!(
         capsules_in(sample),
         5,
-        "two calls, a radius in a call, a radius in a let and the corner of a ring written as a number; not the comment, the use, the longer names or the longer numbers"
+        "three forms, a form in a let, the corner of a ring and the disc of a plate; not the comment, the use, the longer names or a name that goes on"
     );
     assert_eq!(capsules_in(""), 0);
     assert_eq!(kinds_of("dot 7, bar 4"), Ok(vec![("dot", 7), ("bar", 4)]));

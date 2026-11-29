@@ -16,6 +16,7 @@ use crate::design::card as anatomy;
 use gpui_kit::component::{Disableable as _, Sizable as _, switch::Switch};
 use crate::workspace::card::branch_view::{self, Mark, Plan, Tone};
 use crate::workspace::card::commit_page;
+use crate::design::{Form, Shaped};
 
 const HEAD: f32 = 28.0;
 const VERDICT: f32 = 24.0;
@@ -78,7 +79,7 @@ const MARK: f32 = 14.0;
 
 /// A round thing of the mark: a disc of the colour, or a ring of it with nothing inside. The one place the mark is made round.
 fn round(colour: gpui_kit::Hsla, size: f32, ring: bool) -> gpui_kit::Div {
-    let shape = div().flex_none().size(px(size)).flex().items_center().justify_center().rounded_full();
+    let shape = div().flex_none().size(px(size)).flex().items_center().justify_center().shaped(Form::Press);
     if ring { shape.border_2().border_color(colour) } else { shape.bg(colour) }
 }
 
@@ -160,7 +161,7 @@ fn base_tag(name: String, ground: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Div
         .h(px(TAG_HIGH))
         .px(px(design::SM - 2.0))
         .truncate()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .bg(crate::theme::mix(ground, theme.text, 0.08))
         .text_size(px(11.0))
         .line_height(px(TAG_HIGH))
@@ -398,7 +399,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(2.0))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .hover_tone(&theme, if in_popover { design::Tone::Floating } else { design::Tone::Raised })
                     .tooltip(widgets::tip(tr!("Compare with another branch"), None, None, theme))
@@ -451,7 +452,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(design::SM))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .hover_tone(&theme, if in_popover { design::Tone::Floating } else { design::Tone::Raised })
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.branch_commit_open(&opened_root, &opened_oid, cx)))
@@ -467,7 +468,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(design::R_SMALL))
+                        .shaped(Form::Chip)
                         .bg(crate::theme::mix(ground, theme.warn, 0.28))
                         .text_size(px(11.0))
                         .text_color(theme.warn)

@@ -13,6 +13,7 @@ use crate::workspace::ship::{self, BranchMenu, BranchState, Go, Group, Light, Pr
 use crate::workspace::ship_text::{Aim, Offer};
 use gpui_kit::component::input::{Escape, MoveUp, Textarea};
 use gpui_kit::component::switch::Switch;
+use crate::design::{Form, Shaped};
 
 /// A tooltip that is made when it is shown. A button has one of several, so it is held as a box.
 type TipOf = Box<dyn Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView>;
@@ -58,7 +59,7 @@ pub(super) fn message_well(theme: Theme, focused: bool) -> gpui_kit::Div {
         .min_h(px(controls::CONTROL + design::LG))
         .px(px(design::MD))
         .py(px(design::SM))
-        .rounded(px(controls::RADIUS_CARD))
+        .shaped(Form::Control)
         .tone(&theme, Tone::Well)
         .when(focused, |well| well.keyed(&theme, Tone::Well))
 }
@@ -72,7 +73,7 @@ pub(super) fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: 
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         // accent: press — the fill of a switch that is on
         .bg(if on { theme.accent } else { design::pressed(&theme, Tone::Raised) })
         .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON_SMALL, gpui_kit::white())));
@@ -140,7 +141,7 @@ pub(super) fn notice(theme: Theme, bad: bool) -> gpui_kit::Div {
         .gap(px(design::SM))
         .px(px(design::SM))
         .py(px(design::SM))
-        .rounded(px(design::R_CONTROL))
+        .shaped(Form::Card)
         .bg(if bad { design::refused(&theme) } else { design::hover(&theme, Tone::Raised) })
         .text_size(px(11.5))
         .text_color(theme.text_dim)
@@ -354,7 +355,7 @@ impl Workspace {
                     )),
                     move || id.to_string(),
                 ),
-                controls::RADIUS,
+                Form::Chip.corner(),
                 window,
                 cx,
                 move |this, _, cx| {
@@ -418,7 +419,7 @@ impl Workspace {
                         })),
                     || "changes-fold".to_string(),
                 ),
-                controls::RADIUS,
+                Form::Chip.corner(),
                 window,
                 cx,
                 |this, _, cx| {
@@ -620,7 +621,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::XS))
-            .rounded(px(controls::RADIUS))
+            .shaped(Form::Chip)
             .cursor_pointer()
             .hover_tone(&theme, Tone::Panel)
             .pressed_tone(&theme, Tone::Panel)
@@ -793,7 +794,7 @@ impl Workspace {
                 .flex_none()
                 .flex()
                 .items_center()
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .bg(theme.danger)
                 .text_size(px(11.0))
@@ -895,7 +896,7 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(design::R_SMALL))
+                            .shaped(Form::Chip)
                             .bg(design::selected(&theme, Tone::Raised))
                             .text_size(px(10.0))
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
@@ -975,7 +976,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(design::SM))
-                        .rounded(px(design::R_SMALL))
+                        .shaped(Form::Chip)
                         .tooltip(widgets::tip_with(commit.subject.clone(), tr_f!("{short} by {author}", short = commit.short, author = commit.author), theme))
                         .child(div().flex_none().font_family(mono.clone()).text_size(px(10.5)).text_color(theme.text_faint).child(SharedString::from(commit.short.clone())))
                         .child(
@@ -1075,7 +1076,7 @@ impl Workspace {
                     .when(can_commit, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_commit(window, cx)))),
                 || "ship-commit".to_string(),
             ),
-            controls::RADIUS,
+            Form::Chip.corner(),
             window,
             cx,
             move |this, window, cx| {
@@ -1094,7 +1095,7 @@ impl Workspace {
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_ship_menu(event.position(), window, cx))),
                 || "ship-more".to_string(),
             ),
-            controls::RADIUS,
+            Form::Chip.corner(),
             window,
             cx,
             |this, window, cx| this.open_ship_menu(window.mouse_position(), window, cx),
@@ -1134,7 +1135,7 @@ impl Workspace {
     /// The button of the commit box, which is a stop of the Tab key as the buttons under it are.
     pub(super) fn ship_write_button(&self, aim: Aim, offer: Offer, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let face = self.ship_write_face(aim, offer, cx);
-        self.card_stop(ship_write_name(aim, offer).0, face, controls::RADIUS, window, cx, move |this, window, cx| this.ship_write(aim, window, cx)).into_any_element()
+        self.card_stop(ship_write_name(aim, offer).0, face, Form::Chip.corner(), window, cx, move |this, window, cx| this.ship_write(aim, window, cx)).into_any_element()
     }
 
     /// A sentence, and under it the command to run, with a button that copies it.
@@ -1155,7 +1156,7 @@ impl Workspace {
                             .min_w_0()
                             .px(px(design::SM))
                             .py(px(design::XS))
-                            .rounded(px(design::R_SMALL))
+                            .shaped(Form::Chip)
                             .tone(&theme, Tone::Sunken)
                             .font_family(mono)
                             .text_size(px(11.0))
@@ -1205,7 +1206,7 @@ impl Workspace {
                         .overflow_y_scroll()
                         .px(px(design::SM))
                         .py(px(design::SM))
-                        .rounded(px(design::R_SMALL))
+                        .shaped(Form::Chip)
                         .tone(&theme, Tone::Sunken)
                         .font_family(mono)
                         .text_size(px(10.5))
@@ -1529,7 +1530,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(design::XS))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .bg(design::hover(&theme, Tone::Raised))
                 .hover_tone(&theme, Tone::Raised)
@@ -1584,7 +1585,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(design::SM))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .when(linked, |line| line.cursor_pointer().hover_tone(&theme, Tone::Floating))
                     .child(widgets::dot(check_colour(check.state, theme), 7.0))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(SharedString::from(ship::check_name(check))))
@@ -1786,7 +1787,7 @@ impl Workspace {
                             .min_h(px(60.0))
                             .px(px(design::SM))
                             .py(px(design::SM))
-                            .rounded(px(design::R_SMALL))
+                            .shaped(Form::Chip)
                             .tone(&theme, Tone::Sunken)
                             .edge(&theme, Tone::Sunken)
                             .child(Textarea::new(&sheet.body).appearance(false).bordered(false).text_size(px(12.0)))
@@ -1850,7 +1851,7 @@ impl Workspace {
                 .flex_col()
                 .occlude()
                 .tone(&theme, Tone::Floating)
-                .rounded_b(px(CARD_RADIUS))
+                .shaped_bottom(Form::Card)
                 .track_focus(&sheet.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     if event.keystroke.key == "escape" {
@@ -1892,7 +1893,7 @@ impl Workspace {
                 move || format!("peek-revert-{ix}"),
             );
             buttons.push(if idle {
-                self.card_stop(&format!("peek-revert-{ix}"), revert, controls::RADIUS, window, cx, move |this, window, cx| this.ship_revert_hunk(ix, window, cx))
+                self.card_stop(&format!("peek-revert-{ix}"), revert, Form::Chip.corner(), window, cx, move |this, window, cx| this.ship_revert_hunk(ix, window, cx))
                     .flex_none()
                     .into_any_element()
             } else {
@@ -1911,7 +1912,7 @@ impl Workspace {
             move || format!("peek-stage-{ix}"),
         );
         buttons.push(if idle {
-            self.card_stop(&format!("peek-stage-{ix}"), stage, controls::RADIUS, window, cx, move |this, window, cx| this.ship_hunk(ix, window, cx))
+            self.card_stop(&format!("peek-stage-{ix}"), stage, Form::Chip.corner(), window, cx, move |this, window, cx| this.ship_hunk(ix, window, cx))
                 .flex_none()
                 .into_any_element()
         } else {

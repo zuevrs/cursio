@@ -39,6 +39,7 @@ use gpui_kit::base::{Slider as Behaviour, SliderIndicator, SliderTrack};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{Focusable, FontWeight, Hsla, Subscription};
 use std::time::{Duration, Instant};
+use crate::design::{Form, Shaped};
 
 /// How much air the strip keeps over its head and under its track, in points: the strip is thin (the owner's A868 to A874, as Zeron's and Synara's), so this is less than the
 /// `CARD_PAD` that it keeps at its sides.
@@ -50,7 +51,7 @@ const HEAD_GAP: f32 = 4.0;
 /// 20 letters are about 170 points and leave air. The agents' own names are short (`Extra High`, `Provider default`: 16): the cut is for a name that
 /// an agent gives in words, and it is made WHOLE (`shown_name`), because a name is drawn by the letter and a half letter is a picture of nothing.
 pub const NAME_MOST: usize = 20;
-/// How big the arrow that puts the level back on the agent's default is, a square of the small ladder's corner (`design::R_SMALL`).
+/// How big the arrow that puts the level back on the agent's default is, a square with a chip's corner (`design::Form::Chip`).
 const RESET: f32 = 22.0;
 /// How tall the strip is where the agent words none of its levels: the air over the head and under the track, the head (the title and the lit level's name on ONE line, with the
 /// arrow at its right), the gap and the track. The plan of the menu counts it (`newroom::menus`), and a window test holds the plan to the strip that is drawn.
@@ -585,7 +586,7 @@ impl Render for EffortCard {
                     .id("chat-effort-reset")
                     .flex_none()
                     .size(px(RESET))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .flex()
                     .items_center()
                     .justify_center()
@@ -651,7 +652,7 @@ impl Render for EffortCard {
             || "chat-effort-track".to_string(),
         ));
         let ring = self.keys && self.focus.is_focused(window);
-        let track = div().w_full().rounded(px(design::R_CONTROL)).when(ring, |track| track.shadow(design::focus_ring(&theme))).child(body);
+        let track = div().w_full().shaped(Form::Control).when(ring, |track| track.shadow(design::focus_ring(&theme))).child(body);
 
         // ---- the agent's own default is the dot on the track (`Track::default`) and the arrow in the head; no row of words says it again
         let wide = self.width;

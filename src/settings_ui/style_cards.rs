@@ -12,6 +12,7 @@ use crate::backdrop::Backdrop;
 use crate::config::InterfaceStyle;
 use crate::theme::{Theme, glass_supported};
 use gpui_kit::{Hsla, linear_color_stop, linear_gradient, relative};
+use crate::design::{Form, Shaped};
 
 #[cfg(test)]
 mod classic_ground_tests;
@@ -130,7 +131,7 @@ fn piece(block: &Block, theme: &Theme) -> Div {
         Piece::Line => part.bg(theme.text_faint),
         Piece::Pane => part.bg(theme.card),
         Piece::Field => part.tone(theme, Tone::Well).edged(design::edge(theme, Tone::Well)),
-        Piece::Button => part.bg(design::quiet(theme).fill).children(controls::top_edge(theme, radius(Piece::Button))),
+        Piece::Button => part.bg(design::quiet(theme).fill).children(controls::top_edge(theme, crate::design::Corner::following(radius(Piece::Button)))),
     }
 }
 
@@ -153,11 +154,13 @@ fn picture(theme: &Theme, ring: Option<Hsla>, dim: bool) -> Div {
     let (width, height) = CARD_PICTURE;
     let (x, y, w, h) = WINDOW;
     let [from, to] = DESKTOP.map(|hex| Hsla::from(gpui_kit::rgb(hex)));
+    // The backdrop has the corner of the ring over it: a clip is a rectangle, so a gradient left square would show its corners outside the ring's curve.
     let backdrop = div()
         .absolute()
         .top_0()
         .left_0()
         .size_full()
+        .shaped(Form::Mark)
         .bg(linear_gradient(135.0, linear_color_stop(from, 0.0), linear_color_stop(to, 1.0)));
     let ground = ground_of(theme);
     let window = div()
@@ -166,7 +169,7 @@ fn picture(theme: &Theme, ring: Option<Hsla>, dim: bool) -> Div {
         .top(relative(y))
         .w(relative(w))
         .h(relative(h))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Mark)
         .overflow_hidden()
         .bg(ground)
         .children(blocks().iter().map(|block| piece(block, theme)));
@@ -179,7 +182,7 @@ fn picture(theme: &Theme, ring: Option<Hsla>, dim: bool) -> Div {
         .child(backdrop)
         .child(window)
         .when_some(ring, |picture, colour| {
-            picture.child(div().absolute().top_0().left_0().size_full().rounded(px(controls::RADIUS)).border_2().border_color(colour))
+            picture.child(div().absolute().top_0().left_0().size_full().shaped(Form::Mark).border_2().border_color(colour))
         })
         .when(dim, |picture| picture.opacity(0.45))
 }
@@ -273,7 +276,7 @@ impl SettingsView {
             .items_start()
             .gap(px(controls::XS))
             .p(px(controls::XS))
-            .rounded(px(controls::RADIUS_BIG))
+            .shaped(Form::Panel)
             .tone(&self.theme, Tone::Well)
             .when(self.theme.glass, |track| track.edge(&self.theme, Tone::Well))
             .max_w(px(track_width()))

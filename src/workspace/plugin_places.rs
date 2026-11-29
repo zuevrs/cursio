@@ -18,6 +18,7 @@ use crate::plugin_proto::{
 };
 use gpui_kit::{ObjectFit, StyledImage as _, img};
 use std::collections::BTreeMap;
+use crate::design::{Form, Shaped};
 
 /// The most letters of a chip's words that the head draws: a longer word is cut with an ellipsis, and the chip's tooltip has it whole.
 pub(crate) const PLACE_LETTERS: usize = 24;
@@ -286,7 +287,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(4.0))
-                .rounded(px(controls::RADIUS))
+                .shaped(Form::Chip)
                 .bg(quiet.fill)
                 .when(command.is_some(), |chip| chip.cursor_pointer().hover(move |style| style.bg(quiet.hover)).active(move |style| style.bg(quiet.pressed)))
                 .text_size(px(11.0))

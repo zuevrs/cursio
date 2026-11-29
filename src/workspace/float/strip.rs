@@ -16,9 +16,10 @@ use super::model::{self, Corner, INSET, NARROW, SEE_THROUGH_MS, float_rect};
 use super::put_away::{DraggedChip, corner_of};
 use super::*;
 use crate::design::{self, Tone};
+use crate::design::{Form, Shaped, Surface as _};
 
 /// How tall a chip is: 30 points, as high as the capsules of the floating taskbar of Rex Beta (his A1046d; it was 26). It holds words, so it is a rectangle of the ladder of corners.
-/// The ladder steps from `design::R_SMALL` to `R_CONTROL` at 28 points and the chip keeps the small corner it had, because that item moved the numbers and nothing else.
+/// The family steps from a chip's corner to a control's at 28 points and the chip keeps the small corner it had, because that item moved the numbers and nothing else.
 pub(in crate::workspace) const CHIP_H: f32 = 30.0;
 /// How wide a chip is, and the least it is made when the room is short: 176 and 76 points, as the capsules of the floating taskbar of Rex Beta are made (`FloatingTaskbarLayout`; ours were 148 and 96, b4150).
 /// Its height of 30, the gap of 8 and the inset of 12 were the taskbar's already.
@@ -273,11 +274,10 @@ impl Workspace {
             .gap(px(6.0))
             .pl(px(CHIP_PAD_L))
             .pr(px(8.0))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(fill)
-            .border_1()
-            .border_color(ring.unwrap_or_else(|| design::edge_on(&theme, fill)))
             .shadow(design::shadow(&theme, Tone::Raised))
+            .edged(ring.unwrap_or_else(|| design::edge_on(&theme, fill)))
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
             .when(!carried, |chip| chip.occlude())
@@ -341,11 +341,10 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(fill)
-            .border_1()
-            .border_color(design::edge_on(&theme, fill))
             .shadow(design::shadow(&theme, Tone::Raised))
+            .edged(design::edge_on(&theme, fill))
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
             .when(!carried, |more| more.occlude())

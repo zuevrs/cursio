@@ -8,6 +8,7 @@
 //! none is words with a tooltip. The words are cut to what the strip has room for and the tooltip has them whole; a line is never drawn with a picture.
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// The most of the strip that one line may take: a longer one is cut with an ellipsis (its tooltip has the words whole), so that the chips of the strip never lose their room to it.
 const LINE_MAX: f32 = 360.0;
@@ -84,7 +85,7 @@ impl ChatView {
                         .max_w(px(LINE_MAX))
                         .h(px(CHIP))
                         .px(px(S2))
-                        .rounded(px(design::R_SMALL))
+                        .shaped(Form::Chip)
                         .text_size(px(META))
                         .tab_stop(true)
                         .key_context(crate::controls::stop_context(format!("{PROBE}{plugin}")))

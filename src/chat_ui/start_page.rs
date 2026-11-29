@@ -35,6 +35,7 @@ use super::*;
 use gpui_kit::Keystroke;
 use std::cell::Cell;
 use std::rc::Rc;
+use crate::design::Shaped;
 
 /// What a script knows the page by, and the beginning of the name of each cell (`chat-start-tile-codex`, `chat-start-tile-terminal`).
 pub(crate) const PAGE: &str = "chat-start-page";
@@ -736,7 +737,7 @@ fn picker(name: &'static str, parts: Vec<AnyElement>, theme: Theme, wire: Wire) 
         .flex()
         .items_center()
         .gap(px(CHIP_STEP))
-        .rounded(px(design::R_SMALL))
+        .shaped(crate::design::Form::Chip)
         .bg(fill)
         .edged(design::edge_on(&theme, fill))
         .text_size(px(BODY))
@@ -858,7 +859,7 @@ fn tile_element(ix: usize, tile: &Tile, setting: Setting, ringed: bool, handle: 
         .flex()
         .flex_col()
         .justify_between()
-        .rounded(px(design::R_CONTROL))
+        .shaped(crate::design::Form::Tile)
         .bg(fill)
         .edged(design::edge_on(&theme, fill))
         .text_color(ink)

@@ -323,7 +323,7 @@ impl SettingsView {
                 }))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
                 .when_some(hover, |card, hover| card.on_hover(hover))
-                .when(ring, move |card| card.child(super::keys::ring_over(&theme, controls::RADIUS_CARD))),
+                .when(ring, move |card| card.child(super::keys::ring_over(&theme, Form::Control.corner()))),
             move || name.clone(),
         )
         .into_any_element()

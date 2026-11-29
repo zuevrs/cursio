@@ -15,9 +15,10 @@
 
 use super::sidebar::{SIDE, row_height, second_line_ink};
 use super::*;
-use crate::design::{self, Surface, Tone};
+use crate::design::{Surface, Tone};
 use crate::sidebar::morph::Parts;
 use crate::sidebar::{self as model, Each, Row};
+use crate::design::{Form, Shaped};
 
 /// Where the lines start, from the left edge of the row: under the title, after the room that the mark of the row has.
 const INDENT: f32 = controls::MD + tabs::DISC + 10.0;
@@ -206,7 +207,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .cursor_pointer()
             .hover_tone(&theme, Tone::Ground)
             .pressed_tone(&theme, Tone::Ground)

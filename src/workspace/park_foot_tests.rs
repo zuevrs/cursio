@@ -123,10 +123,10 @@ fn no_pane_parked_is_no_row_one_is_one_chip_and_eight_are_eight_in_a_row_that_is
     assert!(!seen.contains_key("park-more") && !seen.contains_key("park-pocket"), "no count, no slot: {names:?}");
     let area = area(cx, &view);
     let (pile, chip) = (seen["park-pile"], seen["park-card-2"]);
-    // A probe tells the box inside the hairline round a chip, a point on each side.
-    assert!((chip[2] - (foot::CHIP_W - 2.0)).abs() < 0.5 && (chip[3] - (foot::H - 2.0)).abs() < 0.5, "a chip of the bar's height: {chip:?}");
-    assert!((chip[0] - 1.0 - (area.x + 12.0)).abs() < 0.5, "from the left inset of the floats: {chip:?} in {area:?}");
-    assert!((chip[1] + chip[3] + 1.0 - (area.bottom() - 12.0)).abs() < 0.5, "on the line the floats' strip stands on: {chip:?} in {area:?}");
+    // The rim of a chip is the ring of its edge, inside its box, and takes no room: a probe tells the chip's own box.
+    assert!((chip[2] - foot::CHIP_W).abs() < 0.5 && (chip[3] - foot::H).abs() < 0.5, "a chip of the bar's height: {chip:?}");
+    assert!((chip[0] - (area.x + 12.0)).abs() < 0.5, "from the left inset of the floats: {chip:?} in {area:?}");
+    assert!((chip[1] + chip[3] - (area.bottom() - 12.0)).abs() < 0.5, "on the line the floats' strip stands on: {chip:?} in {area:?}");
     assert!((pile[2] - (foot::CHIP_W)).abs() < 0.5 && (pile[3] - (foot::H + foot::HEADROOM)).abs() < 0.5, "the row's box holds the chip and its room to rise: {pile:?}");
     // The mark of the agent is the chip's first thing: a tile of the chip's height less its hairline and a few points of air.
     let mark = seen["park-mark-2"];
@@ -149,13 +149,13 @@ fn no_pane_parked_is_no_row_one_is_one_chip_and_eight_are_eight_in_a_row_that_is
     assert!(row.windows(2).all(|pair| (pair[0].1[1] - pair[1].1[1]).abs() < 0.5), "one row: {row:?}");
     assert!((band.w - (area.w - 24.0)).abs() < 0.5 && (seen["park-pile"][2] - band.w).abs() < 0.5, "the box is as wide as the foot lets: {band:?} in {area:?}");
     assert!(first[0] < band.x - 1.0, "the oldest chip is out of sight at the left, as the row is taken along to the newest: {first:?} in {band:?}");
-    assert!((last[0] + last[2] + 1.0 - (band.x + band.w)).abs() < 1.0, "the newest ends at the box's right edge: {last:?} in {band:?}");
+    assert!((last[0] + last[2] - (band.x + band.w)).abs() < 1.0, "the newest ends at the box's right edge: {last:?} in {band:?}");
     // The wheel takes it back along: over a chip as well as between two, the first chip is at the left again and the newest is past the right edge.
     let over_chip = (last[0] + last[2] / 2.0, last[1] + last[3] / 2.0);
     wheel(cx, handle, over_chip, 4000.0);
     let row = chips(cx, handle);
     let (first, last) = (row[0].1, row[7].1);
-    assert!((first[0] - 1.0 - band.x).abs() < 1.0, "the wheel over a chip took the row along to its start: {first:?} in {band:?}");
+    assert!((first[0] - band.x).abs() < 1.0, "the wheel over a chip took the row along to its start: {first:?} in {band:?}");
     assert!(last[0] + last[2] > band.x + band.w, "and the newest is past the edge now: {last:?} in {band:?}");
 }
 
@@ -237,7 +237,7 @@ fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(c
     let rest = crate::workspace::float::frame::float_fill(&theme);
     let (fill, dashed, corner, edge, line) = painted_in(cx, handle, slot, 1.0);
     assert!(dashed && edge > 0.9 && edge < 1.1, "a hairline dashed edge");
-    assert_eq!(corner, design::R_CONTROL, "the corner of a thing that is pressed on its own: a strip of 28 is a control's");
+    assert_eq!(corner, design::Form::Control.corner().points(), "the corner of a thing that is pressed on its own: a strip of 28 is a control's");
     assert!(alike(fill.expect("a solid fill"), rest), "at rest it is the quiet fill: {fill:?}");
     let outline = theme.outline_of(rest);
     assert!(alike(line, outline), "and its edge is the outline that the field and the cards have, which a dashed line can be seen in: {line:?} for {outline:?}");
@@ -316,8 +316,8 @@ fn while_the_slot_is_there_the_chips_stand_one_lane_over_it_and_come_down_after(
     settle(cx, handle);
     let seen = spots(cx, handle, "park-");
     let (up, slot) = (chips_of(&seen)[0].1, seen["park-pocket"]);
-    // The air between two chips is between the chip and the slot (each box is a point in from its hairline, so the two points are in the gap as well).
-    assert!(((slot[1] - 1.0) - (up[1] + up[3] + 1.0) - foot::GAP).abs() < 0.5, "the chip {up:?} stands over the slot {slot:?} by the air of a lane");
+    // The air between two chips is between the chip and the slot (the slot's box is a point in from its dashed edge; the chip's ring takes no room).
+    assert!(((slot[1] - 1.0) - (up[1] + up[3]) - foot::GAP).abs() < 0.5, "the chip {up:?} stands over the slot {slot:?} by the air of a lane");
     assert!((rest[1] - up[1] - (foot::H + foot::GAP)).abs() < 0.5, "a lane higher than it stood: {rest:?} to {up:?}");
     let_go(cx, handle, start);
     assert_eq!(cx.update(|cx| view.read(cx).carrying), None, "the carry is over");
@@ -343,8 +343,8 @@ fn the_chips_stand_one_lane_over_the_strip_of_the_floats_that_are_put_away(cx: &
     let seen = spots(cx, handle, "float-");
     let strip = seen["float-strip"];
     let chip = chips(cx, handle)[0].1;
-    assert!(chip[1] + chip[3] + 1.0 <= strip[1] - foot::GAP + 0.5, "the chip {chip:?} stands over the strip {strip:?} and clear of it by the air of a lane");
-    assert!((strip[1] - (chip[1] + chip[3] + 1.0) - foot::GAP).abs() < 0.5, "and no further than that");
+    assert!(chip[1] + chip[3] <= strip[1] - foot::GAP + 0.5, "the chip {chip:?} stands over the strip {strip:?} and clear of it by the air of a lane");
+    assert!((strip[1] - (chip[1] + chip[3]) - foot::GAP).abs() < 0.5, "and no further than that");
 }
 
 #[gpui_kit::test]

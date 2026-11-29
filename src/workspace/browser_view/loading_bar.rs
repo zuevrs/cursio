@@ -6,6 +6,7 @@
 
 use super::*;
 use gpui_kit::{AnyElement, Animation, AnimationExt as _, relative};
+use crate::design::Form;
 
 /// How long the lit part takes to cross the line once. The next crossing begins as soon as this one has left.
 const CROSS: Duration = Duration::from_millis(2000);
@@ -31,7 +32,7 @@ pub(super) fn span(done: f32) -> (f32, f32) {
 /// box, with the lit part in it. The track is what a script and the tests name.
 pub(super) fn bar(theme: &Theme) -> AnyElement {
     let ink = theme.text_dim;
-    let track = div().absolute().bottom_0().left(px(controls::RADIUS_CARD)).right(px(controls::RADIUS_CARD)).h(px(THICK)).overflow_hidden();
+    let track = div().absolute().bottom_0().left(px(Form::Control.corner().points())).right(px(Form::Control.corner().points())).h(px(THICK)).overflow_hidden();
     let lit = move |left: f32, width: f32| div().absolute().top_0().h_full().left(relative(left)).w(relative(width)).bg(ink);
     let track = if widgets::moves() && !widgets::step_mode() {
         let pace = Animation::new(CROSS).repeat().with_max_fps(widgets::Motion::paced(widgets::Motion::PULSE_FPS));

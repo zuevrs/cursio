@@ -2,7 +2,7 @@
 //! и тогда шапки вообще нет»; and his A1156a, the same wish for a list that hides itself at the edge: «переключился из горизонталки в вертикальные табы - а все равно все в шапке
 //! остается»). With the tabs in a list at the side and the list put away by a hand or hiding by the setting (`list_put_away`, the one answer) the window had two rows over the panes: the bar
 //! (44 points that held almost nothing) and the heads of the panes. Now the bar is not drawn: the heads are the one row, and the cards begin the gutter of 8 (`design::GLASS_GUTTER`) below the window's top
-//! edge, as they keep it at the left, the right and the bottom (the owner's A592, «криво окно лежит внутри приложения»: the gutter and a card's corner of `R_CONTROL` 10 make the
+//! edge, as they keep it at the left, the right and the bottom (the owner's A592, «криво окно лежит внутри приложения»: the gutter and a card's corner (`Form::Card`, 10) make the
 //! system window's own corner of 18, so the four outer corners of a card are concentric with it; since design34 this is so in the Classic as in the Glass), and the head of the pane
 //! at the top left wears what the bar had first: the room of the window's buttons, the door of the list (`list_door`: the way back for a list that a hand put away, the drawer for one that
 //! hides) and Sessions. What else the bar held

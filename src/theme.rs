@@ -1473,8 +1473,8 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.sidebar_accent_foreground = ours.text;
     colors.sidebar_primary = ours.pick;
     colors.sidebar_primary_foreground = ours.on_pick;
-    theme.radius = px(design::R_CONTROL);
-    theme.radius_lg = px(design::R_PANEL);
+    theme.radius = px(design::Form::Control.corner().points());
+    theme.radius_lg = px(design::Form::Popup.corner().points());
     theme.shadow = false;
 }
 

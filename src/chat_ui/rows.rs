@@ -1,4 +1,5 @@
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// What a tool took, as the window saw it: from when it was seen at work to when it was seen done, less the time that a person took to say yes
 /// to it. A tool that was never seen at work (a conversation that was taken up again) has none, and nothing is said of its time.
@@ -409,7 +410,7 @@ pub(super) fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, vie
                 .flex_none()
                 .flex()
                 .items_center()
-                .rounded(px(crate::controls::RADIUS))
+                .shaped(Form::Chip)
                 .bg(fill)
                 .cursor_pointer()
                 .hover(move |style| style.bg(theme.pill_hover))
@@ -786,7 +787,7 @@ pub(super) fn find_light_as(hit: find::Hit, top: f32, theme: Theme, ring: impl F
         .bottom_0()
         .left(px(-S2))
         .right(px(-S2))
-        .rounded(px(CARD))
+        .shaped(Form::Card)
         // accent: transient — the hit that find is on and the tint of the other hits
         .bg(theme.accent.opacity(if current { 0.10 } else { 0.05 }));
     if current {
@@ -1219,9 +1220,8 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .px(px(user_box::TEXT_IN))
             .pt(px(S2))
             .pb(px(if foot { user_box::FOOT_ROOM } else { S2 }))
-            // The box's shape and fill with no line round it: the box that edits, the pinned prompt and the files changed keep theirs, a past message does not. Its corner is the
-            // Thread's own, `USER_RADIUS`, and not the card's.
-            .rounded(px(USER_RADIUS))
+            // The box's shape and fill with no line round it: the box that edits, the pinned prompt and the files changed keep theirs, a past message does not. Its corner is a `Card`'s.
+            .shaped(Form::Card)
             .bg(ground)
             .children(words_row.map(|row| row.pb(px(S2))))
             .child(spoken)
@@ -1340,7 +1340,7 @@ fn fold_label(ix: usize, shut: bool, theme: Theme, view: &WeakEntity<ChatView>) 
         .px(px(S2))
         .flex()
         .items_center()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
         .cursor_pointer()
@@ -1371,7 +1371,7 @@ pub(super) const EDIT_PAD_X: f32 = 10.0;
 pub(super) const EDIT_PAD_Y: f32 = 8.0;
 
 /// His message while it is edited where it stands (`ChatView::open_edit`): in the place and the width of the box that it was, as the TWIN of the field under the
-/// conversation (his A1037b): the field's own fill, corner (`design::R_FIELD`) and resting edge, and while the keyboard is in its words the field's own keyed edge
+/// conversation (his A1037b): the field's own fill, corner (`design::Form::Composer`) and resting edge, and while the keyboard is in its words the field's own keyed edge
 /// (`composer_border_colors`: one function makes both, so they cannot differ), its words a text area that grows to ten rows and scrolls after them where the words
 /// stood in the message, the files that go along as chips above the words (each with the `x` that takes it off), and under the words ONE row of the field's own
 /// controls: the `+` that adds files to this message, the chip of the model that the answer will be asked of (`model`: the field's own chip and menu; none where the
@@ -1452,7 +1452,7 @@ pub(super) fn edit_row(
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .shaped(Form::Press)
             .bg(fills.fill)
             .group_hover(group.clone(), move |style| style.bg(fills.hover))
             .group_active(group.clone(), move |style| style.bg(fills.pressed))
@@ -1466,7 +1466,7 @@ pub(super) fn edit_row(
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .shaped(Form::Press)
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, keep_words)
             .child(disc)
@@ -1507,7 +1507,7 @@ pub(super) fn edit_row(
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .shaped(Form::Press)
             .bg(colours.fill)
             .group_hover(group.clone(), move |style| style.bg(colours.hover))
             .group_active(group.clone(), move |style| style.bg(colours.press))
@@ -1521,7 +1521,7 @@ pub(super) fn edit_row(
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .shaped(Form::Press)
             .when(has_words, |this| this.cursor_pointer())
             .on_mouse_down(MouseButton::Left, keep_words)
             .child(circle)
@@ -1551,7 +1551,7 @@ pub(super) fn edit_row(
     // The edge of the field's card: an overlay of its own that takes no room, as the field's is, in the field's own resting edge, and one step firmer while the keyboard is in the words
     // (`composer_border_colors`); known by name only then, so that a script can see that the keyboard has the box.
     let (rest, keyed_edge) = composer_border_colors(ModeTone::Quiet, theme);
-    let edge = div().absolute().top_0().left_0().size_full().rounded(px(design::R_FIELD)).border_1().border_color(if keyed { keyed_edge } else { rest });
+    let edge = div().absolute().top_0().left_0().size_full().shaped(Form::Composer).border_1().border_color(if keyed { keyed_edge } else { rest });
     let edge = if keyed { named(edge, move || format!("msg-edit-ring-{ix}")) } else { edge };
     let (on_escape, on_paste, on_paste_as_text, on_released, on_away) = (view.clone(), view.clone(), view.clone(), view.clone(), view.clone());
     let card = div()
@@ -1563,7 +1563,7 @@ pub(super) fn edit_row(
         .flex()
         .flex_col()
         .gap(px(S2))
-        .rounded(px(design::R_FIELD))
+        .shaped(Form::Composer)
         // The box is the field's twin: the field's own fill and corner, and its edge, which is the overlay below (the field's resting edge, and one step firmer while the keyboard is in
         // the words), where it was the tone and the edge of his message and the ring of 3 : 1 while the keyboard was in it.
         .bg(field_ground(theme))
@@ -1724,7 +1724,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             // them is the `S2` that the line hangs out by to the left.
             .px(px(S2))
             .ml(px(-S2))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(THREAD_ROW))
             // The line is given, as a row of a tool's is: 15 on 24, whatever the line that the words would inherit.
             .line_height(px(rich::TOOL_LINE))
@@ -2114,7 +2114,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
             // The box that is pressed is `TOOL_BOX` high and the line takes 24 of the list's room, as a row of a tool does.
             .h(px(rich::TOOL_BOX))
             .my(px(-1.0))
-            .rounded(px(CARD))
+            .shaped(Form::Card)
             .cursor_pointer()
             .hover(|style| style.bg(theme.pill_hover))
             .text_size(px(THREAD_ROW))
@@ -2483,7 +2483,7 @@ pub(super) fn details_placed(
         .flex()
         .flex_col()
         .py(px(S2))
-        .rounded(px(CARD))
+        .shaped(Form::Card)
         .overflow_hidden()
         .bg(well)
         .font_family(mono.clone())
@@ -2556,7 +2556,7 @@ pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words:
         .flex_none()
         .px(px(S2))
         .py(px(S1))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .text_size(px(THREAD_META))
         // accent: press — the word button that shows all the lines of a tool
@@ -2636,7 +2636,7 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded(px(CARD))
+        .shaped(Form::Card)
         .bg(theme.chip)
         .border_1()
         .border_color(theme.outline_of(crate::theme::over(theme.chip, super::code_blocks::pane(theme))))
@@ -2647,7 +2647,7 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
                 let (mark, color): (AnyElement, _) = match step.status {
                     StepStatus::Done => (glyph(assets::CHECK, 12.0, theme.ok).into_any_element(), dim),
                     _ if at_work => (widgets::dot(theme.working(), 7.0).into_any_element(), theme.text),
-                    _ => (div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(), dim),
+                    _ => (div().size(px(7.0)).shaped(Form::Round).border_1().border_color(theme.text_faint).into_any_element(), dim),
                 };
                 div()
                     .flex()

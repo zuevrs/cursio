@@ -14,6 +14,7 @@ use super::*;
 use gpui_kit::canvas;
 use std::cell::Cell;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 mod card;
 mod ticks;
@@ -918,7 +919,7 @@ impl HistoryRail {
         let (gutter, row) = (self.gutter(), room.0 - 2.0 * S4);
         let width = (row - gutter).clamp(0.0, column_cap());
         let tone = design::fade(self.told.theme.text, FLASH_LEVEL * widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW));
-        let wash = div().absolute().top(px(top)).left(px(S4 + gutter + (row - gutter - width) / 2.0)).w(px(width)).h(px(bottom - top)).rounded(px(design::R_SMALL)).bg(tone);
+        let wash = div().absolute().top(px(top)).left(px(S4 + gutter + (row - gutter - width) / 2.0)).w(px(width)).h(px(bottom - top)).shaped(Form::Chip).bg(tone);
         Some(named(wash, || "history-rail-flash".to_string()).into_any_element())
     }
 
@@ -1026,7 +1027,7 @@ impl Render for HistoryRail {
         let levels = levels(theme);
         for (t, &k) in shown.iter().enumerate() {
             let (on, under) = (k == at, lit.is_some_and(|lit| lit.tick == t));
-            let tick = div().w(px(long[t])).h(px(THICK)).rounded_full().bg(ink(theme, levels.of(on || under)));
+            let tick = div().w(px(long[t])).h(px(THICK)).shaped(Form::Round).bg(ink(theme, levels.of(on || under)));
             let tick = named(tick, move || format!("history-tick-{k}"));
             let tick = if on { named(tick, || "history-rail-active".to_string()) } else { tick };
             let tick = if under { named(tick, || "history-tick-lit".to_string()) } else { tick };

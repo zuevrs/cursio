@@ -178,7 +178,7 @@ fn a_pane_carried_over_the_corner_of_another_shows_where_the_float_would_stand_a
         assert_eq!(ws.drop_look.at, Some((2, Zone::Float(Corner::TopRight))));
         let (shown, radius) = ws.drop_look.drawn(widgets::now(), false).expect("a box is shown");
         assert_eq!(shown, float_rect(area, Corner::TopRight, None), "the box is the float where it would stand");
-        assert_eq!(radius, crate::design::R_PANEL, "with the float's own corners");
+        assert_eq!(radius, crate::design::Form::Panel.corner().points(), "with the float's own corners");
         // Over the top left corner of the same pane the nearest corner of the tab is the top left one only where the pane touches it: here the
         // pane is the right half, so its left corner is in the middle of the tab, and it is the nearer side that is taken.
         let over = gpui_kit::point(gpui_kit::px(rect.x + 6.0), gpui_kit::px(rect.y + 6.0));

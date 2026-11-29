@@ -37,6 +37,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+use crate::design::Shaped;
 
 /// How wide and how high the sheet is at most, in design points; in a smaller pane it keeps `MARGIN` clear all round.
 const WIDTH: f32 = 760.0;
@@ -902,7 +903,7 @@ impl Sheet {
                         .items_center()
                         .justify_between()
                         .gap(px(controls::SM))
-                        .rounded(px(controls::RADIUS_CARD))
+                        .shaped(crate::design::Form::Control)
                         .cursor_pointer()
                         .text_size(px(13.0))
                         .text_color(if active {
@@ -1152,7 +1153,7 @@ impl Sheet {
                 .min_h(px(scale::row_height(scale::Row::Setting)))
                 .px(px(controls::MD))
                 .py(px(scale::row_pad(scale::Row::Setting)))
-                .rounded(px(controls::RADIUS_CARD))
+                .shaped(crate::design::Form::Control)
                 .flex()
                 .when(stack, |line| line.flex_col().gap(px(controls::XS)))
                 .when(!stack, |line| line.items_start().gap(px(controls::XL)))

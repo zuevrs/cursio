@@ -3,9 +3,7 @@
 //!
 //! The scale (`design.rs` has it, and these are its names). Spacing is 4, 8, 12, 16 and 24 points (`XS` to `XL`), and nothing in
 //! the frame is spaced by another number; the one exception is `HAIR`, the 2 points a raised choice is inset in its track.
-//! Corners are 6 for what is small (`RADIUS`: an icon button, a chip, a key), 10 for what is clicked or typed in or lit in a
-//! list (`RADIUS_CARD`: a button, a row, a field, a menu), 14 for a panel or the sheet that comes down over the window
-//! (`RADIUS_SHEET`, `RADIUS_BIG`), and full for a pill, which says a state or a count and holds no choice. An icon button is 24 points with its picture 16; a control in a form is
+//! Corners are the family's (`design::Form`): a control says what it is (`.shaped(Form::Control)`) and never a number. An icon button is 24 points with its picture 16; a control in a form is
 //! 28; a row of a list is 32 and a row of a menu is 32 from the next (`MENU_PITCH`).
 //!
 //! The states. One fill for what is pointed at (`hover_fill`), one for what is pressed (`pressed_fill`), one for what is picked
@@ -21,7 +19,7 @@
 //! for a frame of its own.
 
 use crate::assets;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Corner, Form, Shaped as _, Surface as _, Tone};
 use crate::theme::Theme;
 use crate::widgets::{self, MenuDismiss};
 use crate::workspace::glyph;
@@ -47,16 +45,13 @@ pub use crate::design::{LG, MD, SM, XL, XS};
 /// How far a raised choice is inset in the track it is raised in.
 pub const HAIR: f32 = 2.0;
 
-/// The corners of what is small: an icon button, a chip, a key.
-pub const RADIUS: f32 = design::R_SMALL;
-/// The corners of a key cap.
-pub const RADIUS_CAP: f32 = design::R_SMALL;
-/// The corners of a card, a menu, a popover, a button, a field, and of a row that is lit in a list.
-pub const RADIUS_CARD: f32 = design::R_CONTROL;
-/// The corners of the sheet that comes down over the window: the palette.
-pub const RADIUS_SHEET: f32 = design::R_PANEL;
-/// The corners of the biggest thing: the settings card.
-pub const RADIUS_BIG: f32 = design::R_PANEL;
+/// How far inside the corner of its track the library's row of choices draws the tab that is chosen (`TabBar::segmented`: its radius less 2).
+const LIBRARY_INSET: f32 = 2.0;
+
+/// The corner of a choice that is lit in the well of its track `gap` points inside the track's own (a `Control`): concentric with it, so that the line between them is one width all the way.
+fn lit_corner(gap: f32) -> Corner {
+    Form::Chip.within(Form::Control.corner().points(), gap)
+}
 
 /// What `IconButton::shown_with` is given where the picture is to stay drawn: no group to wait for.
 pub const NO_GROUP: &str = "";
@@ -250,13 +245,13 @@ pub fn lit_on(
     el: Stateful<Div>,
     key: ElementId,
     still: bool,
-    radius: f32,
+    corner: Corner,
     on: Tone,
     theme: &Theme,
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    lit_with(el, key, still, radius, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), 0.0, 0.0, window, cx)
+    lit_with(el, key, still, corner, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), 0.0, 0.0, window, cx)
 }
 
 /// How much of its size a button or a chip keeps while it is pressed (b3417): 98 per cent, as Cursor draws a pressed control (a scale of .98 over 50 milliseconds). GPUI scales a drawn picture and
@@ -275,14 +270,14 @@ pub fn lit_pressed_on(
     el: Stateful<Div>,
     key: ElementId,
     still: bool,
-    radius: f32,
+    corner: Corner,
     on: Tone,
     height: f32,
     theme: &Theme,
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    lit_with(el, key, still, radius, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), 0.0, press_inset(height), window, cx)
+    lit_with(el, key, still, corner, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), 0.0, press_inset(height), window, cx)
 }
 
 /// The same with the two fills given: what is pointed at, and what is pressed. A button that is drawn smaller than it is found has a `pad`
@@ -293,7 +288,7 @@ fn lit_with(
     el: Stateful<Div>,
     key: ElementId,
     still: bool,
-    radius: f32,
+    corner: Corner,
     fills: (Hsla, Hsla),
     pad: f32,
     squash: f32,
@@ -311,7 +306,7 @@ fn lit_with(
     // A press draws the face a little smaller where motion is wanted (b3417); where it is not, the press is the fill alone.
     let squash = if widgets::moves() { squash } else { 0.0 };
     if pad > 0.0 || squash > 0.0 {
-        return lit_face(el, key, radius, fills, pad, squash, window, cx);
+        return lit_face(el, key, corner, fills, pad, squash, window, cx);
     }
     if !widgets::moves() {
         return el.hover(move |style| style.bg(hovered)).active(move |style| style.bg(pressed));
@@ -321,7 +316,7 @@ fn lit_with(
         let hover = hover.read(cx);
         (hover.on, hover.fading(), hover.clear_at(widgets::now()))
     };
-    let wash = div().absolute().top_0().left_0().size_full().rounded(px(radius)).bg(hovered);
+    let wash = div().absolute().top_0().left_0().size_full().rounded_by(corner).bg(hovered);
     let el = el.hover(|style| style).active(move |style| style.bg(pressed)).on_hover(move |now, _, cx| {
         hover.update(cx, |hover, cx| {
             if hover.set(*now) {
@@ -355,10 +350,10 @@ fn fading_wash(wash: Div, hovered: Hsla, clear: f32, window: &mut Window) -> Div
 /// not drawn as well. Call it before adding the picture: the face lies under what is added after it. Where motion is wanted and `squash` is not nothing, the press is painted
 /// by hand, that many points further in on every side (`press_face`).
 #[allow(clippy::too_many_arguments)]
-fn lit_face(el: Stateful<Div>, key: ElementId, radius: f32, fills: (Hsla, Hsla), pad: f32, squash: f32, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+fn lit_face(el: Stateful<Div>, key: ElementId, corner: Corner, fills: (Hsla, Hsla), pad: f32, squash: f32, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let (hovered, pressed) = fills;
     let group = SharedString::from(format!("{key}-box"));
-    let pressing = face(pad, radius).id(ElementId::NamedChild(Arc::new(key.clone()), "face".into())).group_active(group.clone(), move |style| style.bg(pressed));
+    let pressing = face(pad, corner).id(ElementId::NamedChild(Arc::new(key.clone()), "face".into())).group_active(group.clone(), move |style| style.bg(pressed));
     let el = el.group(group.clone());
     if !widgets::moves() {
         let pressing = pressing.group_hover(group, move |style| style.bg(hovered));
@@ -372,7 +367,7 @@ fn lit_face(el: Stateful<Div>, key: ElementId, radius: f32, fills: (Hsla, Hsla),
         let hover = hover.read(cx);
         (hover.on, hover.fading(), hover.clear_at(widgets::now()))
     };
-    let wash = face(pad, radius).bg(hovered);
+    let wash = face(pad, corner).bg(hovered);
     let el = el.hover(|style| style).on_hover(move |now, _, cx| {
         hover.update(cx, |hover, cx| {
             if hover.set(*now) {
@@ -392,7 +387,7 @@ fn lit_face(el: Stateful<Div>, key: ElementId, radius: f32, fills: (Hsla, Hsla),
     if squash > 0.0 {
         // The press draws the face a little smaller (b3417). GPUI lays every box on the device pixel, so a style cannot make a face 0.24 points smaller; the fill of the press is painted by hand over the
         // fill of the pointer (`press_face`).
-        return el.child(press_face::pressed_face(pad, squash, radius, pressed));
+        return el.child(press_face::pressed_face(pad, squash, corner, pressed));
     }
     // GPUI gives an element a hitbox, and with it the press that `group_active` reads, only when it has a pointer's style or handler: an empty style for the pointer on the group is that, and draws nothing.
     let pressing = pressing.group_hover(group, |style| style);
@@ -458,8 +453,8 @@ pub fn hit_tall(id: impl Into<ElementId>, drawn_height: f32) -> Stateful<Div> {
 
 /// The face of a button that is drawn smaller than it is found: its box less `pad` points all round, where the fills of the states are
 /// painted and the picture stands.
-fn face(pad: f32, radius: f32) -> Div {
-    div().absolute().top(px(pad)).left(px(pad)).right(px(pad)).bottom(px(pad)).rounded(px(radius))
+fn face(pad: f32, corner: Corner) -> Div {
+    div().absolute().top(px(pad)).left(px(pad)).right(px(pad)).bottom(px(pad)).rounded_by(corner)
 }
 
 // ---- the icon button ---------------------------------------------------------------------------------------------------
@@ -476,7 +471,7 @@ pub struct IconButton {
     selected: bool,
     disabled: bool,
     size: f32,
-    radius: f32,
+    corner: Corner,
     /// How many points of its box all round are not drawn (`small_button` is drawn 16 and found in 24): the fills are of a face inset by this.
     pad: f32,
     on: Tone,
@@ -505,7 +500,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(RADIUS))
+        .shaped(Form::Chip)
         .cursor_pointer();
     IconButton {
         el,
@@ -515,7 +510,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         selected: false,
         disabled: false,
         size: ICON,
-        radius: RADIUS,
+        corner: Form::Chip.corner(),
         pad: 0.0,
         on: Tone::Raised,
         lifted: false,
@@ -533,9 +528,9 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
 /// fills of its states are painted on a face of 16 (`lit_face`). For what sits inside something else.
 pub fn small_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -> IconButton {
     let mut button = icon_button(id, icon, theme).icon_size(ICON_SMALL);
-    button.radius = RADIUS_CAP;
+    button.corner = Form::Chip.corner();
     button.pad = (HIT - ICON_BUTTON_SMALL) / 2.0;
-    button.el = button.el.m(px(-button.pad)).rounded(px(RADIUS_CAP));
+    button.el = button.el.m(px(-button.pad)).shaped(Form::Chip);
     button
 }
 
@@ -585,39 +580,36 @@ impl IconButton {
         self
     }
 
-    /// It is `side` points square, with the corners of a control (`design::R_CONTROL`, the ladder's rung from 28 points), in place of the icon button's 24
-    /// and 6: the frame's buttons are the bar's one height (`bar_button`, `design::rhythm::CONTROL`). The corner is named here and not handed in, so that
-    /// the lint of the corners reads it.
+    /// It is `side` points square, with the corners of a `Control` (the rung from 28 points), in place of the icon button's 24 and 6: the frame's buttons are the bar's one height (`bar_button`,
+    /// `design::rhythm::CONTROL`).
     pub fn boxed(mut self, side: f32) -> Self {
-        self.el = self.el.size(px(side)).rounded(px(design::R_CONTROL));
-        self.radius = design::R_CONTROL;
+        self.el = self.el.size(px(side)).shaped(Form::Control);
+        self.corner = Form::Control.corner();
         self
     }
 
-    /// It is a disc `side` points across (`design::capsule_corner`), the shape of the ends of a tab's chip: a button that stands among the tabs of the strip, the clock and the plus, is
-    /// round as they are and not the rounded square of a control (`boxed`). The corner is named here and not handed in, so that the lint of the corners reads it.
+    /// It is a disc `side` points across (a `Press`), the shape of the ends of a tab's chip: a button that stands among the tabs of the strip, the clock and the plus, is round as they are and
+    /// not the rounded square of a control (`boxed`).
     pub fn disc(mut self, side: f32) -> Self {
-        let radius = design::capsule_corner(side);
-        self.el = self.el.size(px(side)).rounded(px(radius));
-        self.radius = radius;
+        self.el = self.el.size(px(side)).shaped(Form::Press);
+        self.corner = Form::Press.corner();
         self
     }
 
     /// The face of a small button (`small_button`) is a disc: the x of a tab is round as the chip it stands in. Its box stays the one that `small_button` found it in.
     pub fn disc_face(mut self) -> Self {
-        let radius = design::capsule_corner(ICON_BUTTON_SMALL);
-        self.el = self.el.rounded(px(radius));
-        self.radius = radius;
+        self.el = self.el.shaped(Form::Press);
+        self.corner = Form::Press.corner();
         self
     }
 
-    /// Whether it stands in a plate (`design::Surface::plate`, a capsule as high as the bar's button and its room): its corner is then the plate's less the room, which for the
-    /// bar's button is half its height, a disc (`design::inner_radius`), so the fill of its states runs round in the plate. Say it after `boxed`.
+    /// Whether it stands in a plate (`design::Surface::plate`, a capsule as high as the bar's button and its room): its corner is then the one of `design::in_plate`, which for the
+    /// bar's button is half its height, a disc, so the fill of its states runs round in the plate. Say it after `boxed`.
     pub fn in_plate(mut self, yes: bool) -> Self {
         if yes {
-            let radius = design::inner_radius(design::capsule_corner(design::rhythm::PLATE), design::rhythm::PLATE_ROOM);
-            self.el = self.el.rounded(px(radius));
-            self.radius = radius;
+            let corner = design::in_plate();
+            self.el = self.el.rounded_by(corner);
+            self.corner = corner;
         }
         self
     }
@@ -766,7 +758,7 @@ impl RenderOnce for IconButton {
             (fill_on(State::Hover, &theme, self.on), fill_on(State::Pressed, &theme, self.on))
         };
         let gate = self.list.filter(|_| self.tipped).map(|open| list_gate(&self.anchor, self.id.clone(), open, window, cx));
-        let el = lit_with(el, self.id, self.selected || self.disabled, self.radius, fills, self.pad, press_inset(ICON_BUTTON - 2.0 * self.pad), window, cx);
+        let el = lit_with(el, self.id, self.selected || self.disabled, self.corner, fills, self.pad, press_inset(ICON_BUTTON - 2.0 * self.pad), window, cx);
         let el = el.when_some(gate, pressed_gate);
         let mark = self.tipped.then(|| self.anchor.mark());
         // look-allow: the picture of an icon button is the size the caller gave `IconButton::size`, which is one of the three
@@ -795,7 +787,7 @@ impl RenderOnce for IconButton {
         };
         // What is picked is lit on the face where the box is bigger than what is drawn.
         let el = if self.pad > 0.0 {
-            el.when(self.selected, |el| el.child(face(self.pad, self.radius).selected_tone(&theme, self.on)))
+            el.when(self.selected, |el| el.child(face(self.pad, self.corner).selected_tone(&theme, self.on)))
         } else {
             el.when(self.selected, |el| el.selected_tone(&theme, self.on))
         };
@@ -823,9 +815,9 @@ pub const SETTING_TITLE: f32 = 13.0;
 /// A group of settings as a card of the page: its rows on `Tone::Card`, the one thin line round it (`design::edge`, no stroke
 /// and no alpha), the corners of a sheet, and `XS` of room over its first row and under its last. A row is `MD` in from the side
 /// of its own (a lit row has room round its words, and the words stand `MD` from the line), and a corner that lies inside a box
-/// is the corner of the box less the room between them: a sheet's 14 less these 4 is the 10 of a row's wash (`RADIUS_CARD`).
+/// is the corner of the box less the room between them: a panel's 14 less these 4 is the 10 of a row's wash (a `Control`).
 pub fn settings_card(theme: &Theme) -> Div {
-    settings_group().py(px(XS)).rounded(px(RADIUS_SHEET)).tone(theme, Tone::Card).edge(theme, Tone::Card)
+    settings_group().py(px(XS)).shaped(Form::Panel).tone(theme, Tone::Card).edge(theme, Tone::Card)
 }
 
 /// What stands over a group of a form or of a kit: its name as a title, and in a quiet line under it what the group is for (none when `about` is empty).
@@ -875,7 +867,7 @@ pub struct Chip {
     tint: Option<Hsla>,
     after: Vec<AnyElement>,
     on: Tone,
-    radius: f32,
+    corner: Corner,
     /// How tall it is, which says how far in its face is drawn while it is pressed (`press_inset`).
     height: f32,
     /// Where it was drawn, for its tooltip, and the words it shows (`widgets::Anchor`); the mark is drawn only when it has one.
@@ -897,7 +889,7 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
         .flex()
         .items_center()
         .gap(px(XS))
-        .rounded(px(RADIUS))
+        .shaped(Form::Chip)
         .cursor_pointer();
     Chip {
         el,
@@ -911,7 +903,7 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
         tint: None,
         after: Vec::new(),
         on: Tone::Raised,
-        radius: RADIUS,
+        corner: Form::Chip.corner(),
         height: ICON_BUTTON,
         anchor: widgets::Anchor::default(),
         tipped: false,
@@ -962,22 +954,19 @@ impl Chip {
         self
     }
 
-    /// It is `height` points tall, with the corners of a control (`design::R_CONTROL`), in place of the 24 and 6 of a chip: a chip of the bar stands at the
-    /// bar's one height. The corner is named here and not handed in, so that the lint of the corners reads it.
+    /// It is `height` points tall, with the corners of a `Control`, in place of the 24 and 6 of a chip: a chip of the bar stands at the bar's one height.
     pub fn boxed(mut self, height: f32) -> Self {
-        self.el = self.el.h(px(height)).rounded(px(design::R_CONTROL));
-        self.radius = design::R_CONTROL;
+        self.el = self.el.h(px(height)).shaped(Form::Control);
+        self.corner = Form::Control.corner();
         self.height = height;
         self
     }
 
-    /// It is `height` points tall and a capsule (`design::capsule_corner`), the shape of the tabs that it stands among in the strip: half its height at each end where `boxed` has the corner of a
-    /// control. The corner is named here and not handed in, so that the lint of the corners reads it. The room before the words is the caller's (`px`): a chip with a word on it keeps `CAPSULE_ROOM`
-    /// from the end, so that the curve does not cut a letter.
+    /// It is `height` points tall and a capsule (a `Press`), the shape of the tabs that it stands among in the strip: half its height at each end where `boxed` has the corner of a control.
+    /// The room before the words is the caller's (`px`): a chip with a word on it keeps `CAPSULE_ROOM` from the end, so that the curve does not cut a letter.
     pub fn capsule(mut self, height: f32) -> Self {
-        let radius = design::capsule_corner(height);
-        self.el = self.el.h(px(height)).rounded(px(radius));
-        self.radius = radius;
+        self.el = self.el.h(px(height)).shaped(Form::Press);
+        self.corner = Form::Press.corner();
         self.height = height;
         self
     }
@@ -1018,12 +1007,12 @@ impl RenderOnce for Chip {
         let words = self.tint.unwrap_or(if self.selected || self.bright { theme.text } else { theme.text_dim });
         // A chevron says that it opens a list, and `selected` that the list is open.
         let gate = (self.chevron && self.tipped).then(|| list_gate(&self.anchor, self.id.clone(), self.selected, window, cx));
-        let el = lit_pressed_on(self.el, self.id, self.selected, self.radius, self.on, self.height, &theme, window, cx);
+        let el = lit_pressed_on(self.el, self.id, self.selected, self.corner, self.on, self.height, &theme, window, cx);
         el.when_some(gate, pressed_gate)
             .when(self.selected, |el| {
                 let el = el.selected_tone(&theme, if self.on == Tone::Raised { Tone::Panel } else { self.on });
                 // A chip in a capsule has the capsule's rim: a lighter line along its own top would be a second one (his A1144f).
-                el.children(top_edge(&theme, self.radius).filter(|_| !self.in_plate))
+                el.children(top_edge(&theme, self.corner).filter(|_| !self.in_plate))
             })
             .children(self.icon.map(|icon| glyph(icon, ICON_SMALL, colour)))
             .child(
@@ -1044,7 +1033,7 @@ impl RenderOnce for Chip {
 // ---- the choice of a few -----------------------------------------------------------------------------------------------
 
 /// The track that holds a row of choices (see `segment`): 28 points tall with its choices, a well. A choice is a control and no
-/// state or count, so the well is a rectangle with the corner of a control (`RADIUS_CARD`, 10), not a capsule (build16_pills).
+/// state or count, so the well is a rectangle with the corner of a `Control`, not a capsule.
 ///
 /// The raised fill of the choice that is chosen belongs to the track: it is drawn under the choices, and where another is chosen it slides there
 /// (`segment_glide`). It needs nothing of the places that make a row: the choice that is chosen says where it stands, and a track is known between
@@ -1057,7 +1046,7 @@ pub fn segmented(theme: Theme) -> Div {
         .items_center()
         .gap(px(HAIR))
         .p(px(HAIR))
-        .rounded(px(RADIUS_CARD))
+        .shaped(Form::Control)
         .tone(&theme, Tone::Well)
         // On the Glass the well is see-through, so it has the line that tells where it ends: the edge of the design on its own fill, as every well has (his A1085c: it was the rim of 3 : 1, 147 of 255).
         .when(theme.glass, |track| track.edge(&theme, Tone::Well))
@@ -1067,7 +1056,8 @@ pub fn segmented(theme: Theme) -> Div {
 
 /// The one-point lighter line along the top edge of a raised control on the Glass (the chosen choice of a row, a chip that is picked): it
 /// stands in a little from the corners so that it follows the curve and does not draw outside it. Nothing in any other look.
-pub fn top_edge(theme: &Theme, radius: f32) -> Option<Div> {
+pub fn top_edge(theme: &Theme, corner: Corner) -> Option<Div> {
+    let radius = corner.points();
     theme.glass.then(|| div().absolute().top_0().left(px(radius * 0.6)).right(px(radius * 0.6)).h(px(1.0)).bg(theme.glass_fills.top))
 }
 
@@ -1075,7 +1065,7 @@ pub fn top_edge(theme: &Theme, radius: f32) -> Option<Div> {
 /// and what that tone casts, with the corner of a choice. It is made for its style: the track paints it under the choices (`segment_glide`), and a choice that is chosen and
 /// stands in no track paints it for itself.
 fn chosen_fill(theme: &Theme) -> Div {
-    div().rounded(px(RADIUS)).tone(theme, Tone::Panel).bg(design::chosen(theme))
+    div().rounded_by(lit_corner(HAIR)).tone(theme, Tone::Panel).bg(design::chosen(theme))
 }
 
 /// The colour `chosen_lift` lays over the chosen tab of the library's row of choices: the text's own colour at `PRESSED_STEP` (0.15, which `src/theme.rs` holds) of an alpha, over the library's fill
@@ -1089,17 +1079,17 @@ pub fn chosen_lift_colour(theme: &Theme) -> Option<Hsla> {
 /// What the library's row of choices (`TabBar::segmented`: every row of choices on the pages of the Settings) lays over its chosen tab, for the tab at `at` of a row whose chosen
 /// tab is `chosen`. The library fills that tab with its `background`, the raised tone alone, and on a dark look the well it stands in is a third of that tone, so the two were one
 /// colour (Cursio Dark 1.09 : 1; the Settings on the Glass 1.0 to 1.1): the tab takes the lift of `chosen_lift_colour` over its fill, as a choice of ours takes `design::chosen`.
-/// It is the tab's own box with the rung of the ladder just above the library's corner (the library's is the track's `RADIUS_CARD` less `HAIR`, 8, which is no rung: the lift takes 10, so it
-/// is never drawn outside the tab's curve), no part of the layout and no target of a press, and the words come under it,
+/// It is the tab's own box with the corner that the library draws the tab with, the track's less `LIBRARY_INSET` (10 - 2 = 8: `lit_corner`), so that it lies exactly over the library's fill and is concentric
+/// with the track. It had a control's 10 over a tab 18 tall, which GPUI clamps to half the height: a capsule lit in a rectangle. No part of the layout and no target of a press, and the words come under it,
 /// which they cannot tell: the text over the text's own colour at 15 per cent is the text. The library slides its own fill from the tab it leaves, so for a moment the lift
 /// is on the tab and the fill is on its way. Nothing for a tab that is not chosen, and nothing on a light look. A new row of the library says it too (a test reads every file).
 pub fn chosen_lift(theme: &Theme, at: usize, chosen: Option<usize>) -> Option<Div> {
     let colour = chosen_lift_colour(theme).filter(|_| chosen == Some(at))?;
-    Some(div().absolute().top_0().left_0().size_full().rounded(px(RADIUS_CARD)).bg(colour))
+    Some(div().absolute().top_0().left_0().size_full().rounded_by(lit_corner(LIBRARY_INSET)).bg(colour))
 }
 
 /// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. Its corner
-/// is the track's less the gap (`HAIR`): 10 - 2 = 8, which the ladder (`design.rs`) takes down to `RADIUS` (6), never below it.
+/// is the track's less the gap (`HAIR`): 10 - 2 = 8 (`lit_corner`), as the library's own chosen tab is.
 ///
 /// The raised fill is the track's and not the choice's (`segment_glide`): the choice that is chosen only says where it stands, and its id says which it is, so a
 /// track that is made with no id of its own needs none. A choice that is chosen and stands in no track fills itself, as it always did.
@@ -1115,7 +1105,7 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
         .mx(px(1.0))
         .flex()
         .items_center()
-        .rounded(px(RADIUS))
+        .rounded_by(lit_corner(HAIR))
         .cursor_pointer()
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
@@ -1139,7 +1129,7 @@ pub fn picture_track(theme: &Theme) -> Div {
         .items_start()
         .gap(px(XS))
         .p(px(XS))
-        .rounded(px(RADIUS_BIG))
+        .shaped(Form::Panel)
         .tone(theme, Tone::Well)
         .when(theme.glass, |track| track.edge(theme, Tone::Well))
 }
@@ -1156,11 +1146,11 @@ pub fn picture_choice(id: impl Into<ElementId>, label: &'static str, active: boo
         .items_center()
         .gap(px(SM))
         .p(px(SM))
-        .rounded(px(RADIUS_CARD))
+        .shaped_in(Form::Control, Form::Panel.corner().points(), XS)
         .cursor_pointer()
-        .when(active, |choice| choice.tone(theme, Tone::Panel).bg(design::chosen(theme)).children(top_edge(theme, RADIUS_CARD)))
+        .when(active, |choice| choice.tone(theme, Tone::Panel).bg(design::chosen(theme)).children(top_edge(theme, Form::Control.corner())))
         .when(!active, |choice| choice.eased_hover_press_tone(theme, Tone::Well))
-        .child(div().overflow_hidden().rounded(px(RADIUS)).child(picture))
+        .child(div().overflow_hidden().shaped(Form::Chip).child(picture))
         .child(
             div()
                 .text_size(px(12.0))
@@ -1242,7 +1232,7 @@ pub enum FieldState {
 /// goes in it bare (`field.rs`). The edge takes no room. While the keyboard is in the field the edge is the keyed one (`design::keyed_edge`, one step firmer, still one point
 /// and no ring: his A1085c, as the writing field of a Thread has had since A1037a); a refused well has its own fill and the edge of that.
 pub fn field_well(theme: &Theme, state: FieldState) -> Div {
-    let well = div().h(px(CONTROL)).px(px(MD)).flex().items_center().gap(px(SM)).rounded(px(RADIUS_CARD)).text_size(px(12.5));
+    let well = div().h(px(CONTROL)).px(px(MD)).flex().items_center().gap(px(SM)).shaped(Form::of_height(CONTROL)).text_size(px(12.5));
     match state {
         FieldState::Rest => well.tone(theme, Tone::Well).edge(theme, Tone::Well),
         FieldState::Focused => well.tone(theme, Tone::Well).keyed(theme, Tone::Well),
@@ -1272,7 +1262,7 @@ pub fn refusal_flash_when(motion: bool, id: &'static str, theme: &Theme) -> Opti
         return None;
     }
     let theme = *theme;
-    let flash = div().absolute().top_0().left_0().right_0().bottom_0().rounded(px(RADIUS_CARD));
+    let flash = div().absolute().top_0().left_0().right_0().bottom_0().shaped(Form::of_height(CONTROL));
     let flash = crate::probe::named(flash, move || format!("{id}-flash"));
     let at = ElementId::NamedChild(Arc::new(ElementId::from(id)), "flash".into());
     Some(widgets::eased(true, flash, at, REFUSAL_FLASH, move |flash: Div, done| {
@@ -1429,7 +1419,7 @@ pub fn key_cap_over(text: impl Into<SharedString>, ink: Hsla, fill: Hsla) -> Div
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(px(RADIUS_CAP))
+        .shaped(Form::Chip)
         .bg(fill)
         .text_size(px(11.0))
         .font_weight(FontWeight::MEDIUM)
@@ -1566,8 +1556,8 @@ pub fn pop_wrapper(dark: bool, edge: Hsla) -> Div {
 /// is, and the wrapper takes that pixel of room at each side. Every menu and list that stands in this wrapper has it and none has a line of its own, so there is no second style.
 /// A Mac and a Linux get the frame as it was, byte for byte.
 pub(crate) fn pop_wrapper_as(windows: bool, dark: bool, edge: Hsla) -> Div {
-    // The corner is `design::POP.radius`, which is `R_CONTROL` (`pop_wrapper_tests` holds the two together): written as the rung so that the corner lint reads it.
-    let frame = div().rounded(px(design::R_CONTROL)).shadow(design::POP.shadow.cast_in(dark));
+    // The corner is the one of the step's form (`design::POP.form`, a `Popup`): `pop_wrapper_tests` holds the two together.
+    let frame = div().shaped(design::POP.form).shadow(design::POP.shadow.cast_in(dark));
     if windows { frame.border_1().border_color(edge) } else { frame }
 }
 
@@ -1624,12 +1614,12 @@ impl RenderOnce for PopupLayer {
 /// The fill of the one thing to do when it is pointed at and when it is pressed (`design::pressable`).
 pub use crate::design::pressable as deep_states;
 
-/// Has the component library draw to the scale: a control takes the corners of a button, a menu and a card those of a panel.
+/// Has the component library draw to the scale: a control takes the corners of a `Control`, a menu, a popover and a dialog those of a `Popup`.
 /// Called after the library's colours are painted (`theme::apply_component_theme`).
 pub fn tune(cx: &mut App) {
     gpui_kit::component::Theme::update(cx, |theme| {
-        theme.radius = px(RADIUS_CARD);
-        theme.radius_lg = px(RADIUS_BIG);
+        theme.radius = px(Form::Control.corner().points());
+        theme.radius_lg = px(Form::Popup.corner().points());
     });
 }
 
@@ -2048,7 +2038,7 @@ impl RenderOnce for Select {
                 .items_center()
                 .justify_between()
                 .gap(px(SM))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .text_size(px(12.5))
                 .text_color(theme.text)
@@ -2101,7 +2091,7 @@ impl RenderOnce for Select {
         let card = widgets::card(theme)
             .min_w(px(wide))
             .max_w(px(SELECT_LIST_MOST))
-            .rounded(px(design::R_CONTROL))
+            .shaped(design::POP.form)
             .edge(&theme, Tone::Floating)
             // A press on the card is the card's: the layer under it must not hear it and put it away.
             .occlude()
@@ -2277,11 +2267,11 @@ mod tests {
     }
 
     #[test]
-    fn the_corners_grow_with_the_thing_they_are_on() {
-        assert_eq!((RADIUS, RADIUS_CARD, RADIUS_BIG), (6.0, 10.0, 14.0));
-        assert_eq!(RADIUS_BIG, widgets::CARD_RADIUS, "the biggest corner is the one the cards of the window have");
-        const { assert!(RADIUS_CAP <= RADIUS && RADIUS < RADIUS_CARD && RADIUS_CARD < RADIUS_SHEET && RADIUS_SHEET <= RADIUS_BIG) };
-        // A choice in its track is concentric with it.
+    fn a_choice_that_is_lit_in_its_track_is_concentric_with_it() {
+        let track = Form::Control.corner().points();
+        // The library's tab and ours lie the same 2 points inside the track, so both are the track's corner less 2.
+        assert_eq!(lit_corner(HAIR), lit_corner(LIBRARY_INSET));
+        assert_eq!(lit_corner(HAIR).points(), track - HAIR);
     }
 
     #[test]
@@ -2402,13 +2392,13 @@ mod tests {
             );
             assert!(style.border_widths.top.is_none() && style.border_widths.left.is_none(), "{}: no border", theme.scheme);
             assert!(style.opacity.is_none(), "{}: no opacity", theme.scheme);
-            assert_eq!(style.corner_radii.top_left, Some(px(RADIUS_SHEET).into()), "{}: the corners of a sheet", theme.scheme);
+            assert_eq!(style.corner_radii.top_left, Some(px(Form::Panel.corner().points()).into()), "{}: the corners of a panel", theme.scheme);
             assert_eq!(style.padding.top, Some(px(XS).into()), "{}: XS over the first row", theme.scheme);
             assert_eq!(style.padding.bottom, Some(px(XS).into()), "{}: XS under the last", theme.scheme);
             assert!(style.padding.left.is_none(), "{}: the rows bring the room at the sides", theme.scheme);
         }
         // A corner that lies inside a box is the corner of the box less the room between them: a row's wash fits the card's corner.
-        assert_eq!(RADIUS_SHEET - XS, RADIUS_CARD);
+        assert_eq!(Form::Control.within(Form::Panel.corner().points(), XS), Form::Control.corner());
     }
 
     #[test]

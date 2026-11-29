@@ -28,6 +28,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
+use crate::design::{Form, Shaped};
 
 /// How far the sheet keeps from the edges of a small pane, in design points.
 const MARGIN: f32 = controls::LG;
@@ -753,7 +754,7 @@ impl PickerSheet {
     /// The list while it is read: bars where the rows will be, still (a bar that pulses asks for frames, and only a window that moves has it).
     fn skeleton(&self) -> AnyElement {
         let theme = self.theme;
-        let bar = |width: f32, height: f32| div().h(px(height)).w(px(width)).rounded(px(design::R_SMALL)).bg(design::fill(&theme, Tone::Sunken));
+        let bar = |width: f32, height: f32| div().h(px(height)).w(px(width)).shaped(Form::Chip).bg(design::fill(&theme, Tone::Sunken));
         let rows = (0..6).map(|ix| {
             div()
                 .flex_none()
@@ -790,7 +791,7 @@ impl PickerSheet {
             .items_center()
             .gap(px(controls::MD))
             .px(px(controls::MD))
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .when(self.props.layout == Layout::Cards, |row| row.h(px(if tall { CARD_TWO } else { CARD_ONE })))
             .when(matches!(self.props.layout, Layout::Rows | Layout::Plain), |row| row.h(px(LINE)))
             .when(tells, |row| row.min_h(px(INFO_LINE)).py(px(controls::XS)))
@@ -923,7 +924,7 @@ impl PickerSheet {
             return named(div().p(px(controls::LG)), move || name.clone()).into_any_element();
         };
         let Some(glance) = self.glance() else {
-            let bar = |width: f32| div().h(px(8.0)).w(px(width)).rounded_full().bg(design::fill(&theme, Tone::Sunken));
+            let bar = |width: f32| div().h(px(8.0)).w(px(width)).shaped(Form::Round).bg(design::fill(&theme, Tone::Sunken));
             return named(
                 div().p(px(controls::LG)).flex().flex_col().gap(px(controls::SM)).child(bar(160.0)).child(bar(240.0)).child(bar(120.0)),
                 move || name.clone(),
@@ -1167,7 +1168,7 @@ fn tag(badge: &Badge, theme: &Theme) -> AnyElement {
         .flex_none()
         .px(px(5.0))
         .py(px(1.0))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .border_1()
         .border_color(look.edge)
         .when_some(look.fill, |tag, fill| tag.bg(fill))
@@ -1184,7 +1185,7 @@ fn chip_view(chip: &Chip, theme: &Theme) -> AnyElement {
         .flex_none()
         .px(px(5.0))
         .py(px(1.0))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .border_1()
         .when(!chip.by_hand, |chip| chip.border_dashed())
         .border_color(Hsla { a: 0.6, ..ink })

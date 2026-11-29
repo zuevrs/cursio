@@ -29,6 +29,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// Goes between a folder and what is in its place when there is nothing to show: a row
 /// that is not a file or a folder has no path of its own. It is the zero, the one mark
@@ -431,7 +432,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
         .py(px(0.0))
         .pl(px(0.0))
         .pr(px(design::SM))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .when(pressed && !picked, |line| line.bg(design::selected(&theme, Tone::Raised)))
         .when(picked && shown.focused, |line| line.shadow(crate::controls::focus_ring(&theme)));
     // The hairlines of the levels, one point wide at 6 per cent of the ink (`design::line`), over the whole height of the row.
@@ -572,7 +573,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
                     .child(mark.letter()),
             )
         })
-        .when(mark.is_none() && below > 0, |this| this.child(div().flex_none().size(px(6.0)).mr(px(design::XS)).rounded_full().bg(theme.warn)));
+        .when(mark.is_none() && below > 0, |this| this.child(div().flex_none().size(px(6.0)).mr(px(design::XS)).shaped(Form::Round).bg(theme.warn)));
     let line = line
         .cursor_pointer()
         .active(move |style| style.bg(design::pressed(&theme, Tone::Raised)))

@@ -6,6 +6,7 @@ use super::sidebar::{HEADING, HEADING_TOP, SIDE};
 use super::*;
 use crate::design::{self, Tone};
 use crate::sidebar as model;
+use crate::design::{Form, Shaped};
 
 /// A section carried by its heading, to be let go on the heading of another, which it takes the place of.
 #[derive(Clone)]
@@ -149,7 +150,7 @@ impl Workspace {
             .text_size(px(11.0))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(theme.text_faint)
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Card)
             // A section or a tab that is carried over the heading lights it: that is where it would go.
             .drag_over::<DraggedSection>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
             .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))

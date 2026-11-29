@@ -12,9 +12,8 @@ use super::{PAD, PILL_WIDTH, Side};
 use crate::summon::Frame;
 use std::f64::consts::{FRAC_PI_2, PI};
 
-/// How round the plate is where it faces the screen: the corner of a panel (`design::R_PANEL`). Not called `CORNER`: the corner lint
-/// (`look_rules`) finds a const by its name across the program, and a second `CORNER` made every use of `anatomy::CORNER` unreadable to it.
-pub const PLATE_CORNER: f64 = crate::design::R_PANEL as f64;
+/// How round the plate is where it faces the screen: the corner of a `Panel`, as the number that the geometry of its outline takes.
+pub const PLATE_CORNER: f64 = crate::design::Form::Panel.corner().points() as f64;
 
 /// How far the plate flares out along the edge where it meets it, on each side: a quarter of a circle of this radius, concave, that joins
 /// the plate's flat top (or bottom) to the line of the edge.

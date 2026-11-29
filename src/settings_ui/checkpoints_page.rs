@@ -4,6 +4,7 @@
 use super::*;
 use crate::chat_checkpoint;
 use crate::checkpoint::Limits;
+use crate::design::{Form, Shaped};
 
 /// What the switch's row says: what Undo gets from a checkpoint and what it costs, with no word of how git keeps it (P3-9 of the third
 /// audit). What a checkpoint is made of is in the config file's own comment over `checkpoints`.
@@ -33,7 +34,7 @@ impl SettingsView {
                     .px(px(controls::SM))
                     .flex()
                     .items_center()
-                    .rounded(px(crate::controls::RADIUS))
+                    .shaped(Form::Chip)
                     .tone(&theme, Tone::Sunken)
                     .text_size(px(11.5))
                     .text_color(theme.text)

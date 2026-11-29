@@ -17,6 +17,7 @@ use gpui_kit::{
     AnyElement, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, div,
 };
+use crate::design::{Form, Shaped};
 
 /// How tall the first line of a row is: two lines of words, the name and the folder under it. It is the one other height a row of a list has.
 pub(crate) const ROW_HEIGHT: f32 = controls::ROW_TWO;
@@ -171,7 +172,7 @@ pub(crate) fn row(
         .id(id)
         .w_full()
         .px(px(design::SM))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .flex()
         .flex_col()
         .child(first)
@@ -194,7 +195,7 @@ pub(crate) fn word_button(id: impl Into<ElementId>, label: &'static str, ink: Hs
         .flex()
         .flex_none()
         .items_center()
-        .rounded(px(design::R_CONTROL))
+        .shaped(Form::Control)
         .hover(move |style| style.bg(wash))
         .active(move |style| style.bg(press))
         .cursor_pointer()

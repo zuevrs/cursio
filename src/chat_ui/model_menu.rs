@@ -39,7 +39,6 @@ pub(super) use tabs_view::AgentTabs;
 use gpui_kit::base::POPUP_PRIORITY;
 use gpui_kit::base::actions::{Cancel, Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{Bounds, DismissEvent, Edges, ElementId, Focusable, MouseDownEvent, Pixels, RenderOnce, Task, anchored, canvas, deferred};
 use std::rc::Rc;
 
@@ -1212,8 +1211,7 @@ impl Render for ModelMenu {
         // The room the menu was clamped to where it fits neither over its chip nor under it (`ChatView::menu_clamped`): it is held to it and scrolls, and the field stays.
         let limit = self.view.upgrade().and_then(|view| view.read(cx).open_limit());
         let dark = theme.appearance == crate::theme::Appearance::Dark;
-        // The rows have the corners and the wash of the library's own, so that this menu and the lists beside it read as one.
-        let radius = cx.theme().radius.min(gpui_kit::px(8.0));
+        // The rows have the corner of the rows of every menu (`Form::of_height`) and the wash of the library's own, so that this menu and the lists beside it read as one.
         let wash = design::wash(&theme);
         // The menu stands inside the PANE, which is less than the window where a rail, a panel or another pane is beside it (`inside`). A pane that no
         // frame has drawn yet is no limit: the library keeps the menu inside the window.
@@ -1316,7 +1314,7 @@ impl Render for ModelMenu {
                 .w_full()
                 .h(px(MENU_ROW))
                 .px(gpui_kit::px(8.0))
-                .rounded(radius)
+                .shaped(Form::of_height(MENU_ROW))
                 .flex()
                 .items_center()
                 .gap(px(S2))

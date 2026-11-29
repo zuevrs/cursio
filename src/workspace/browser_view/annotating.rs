@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::browser::annotate::{Annotation, Outline, Rect};
+use crate::design::{Form, Shaped};
 
 /// How far the line of an outline stands off the element's box, and how thick the line is.
 const GAP: f32 = 2.0;
@@ -548,7 +549,7 @@ impl Workspace {
                     div()
                         .px(px(12.0))
                         .py(px(6.0))
-                        .rounded(px(design::R_CONTROL))
+                        .shaped(Form::Control)
                         .tone(&theme, Tone::Floating)
                         .flex()
                         .items_center()
@@ -611,9 +612,17 @@ enum Flag {
 fn outline_view(id: (&'static str, usize), at: (f32, f32, f32, f32), radius: f64, scale: f32, flag: Flag, area: (f32, f32), theme: &Theme) -> impl IntoElement {
     let off = GAP + LINE;
     let (left, top, width, height) = (at.0 - off, at.1 - off, at.2 + 2.0 * off, at.3 + 2.0 * off);
-    // A corner of the window is a rung of the ladder (`design`): the element's own corner, with the stand-off, is taken to the nearest of them.
+    // A corner of the window is the corner of a form: the element's own corner, with the stand-off, is taken to the nearest of them (the outline follows the element of a page, which has no form of ours).
     let rung = outline_radius(radius, scale, (width, height));
-    let round = if rung < 4.5 { 0.0 } else if rung < 8.0 { design::R_SMALL } else if rung < 12.0 { design::R_CONTROL } else { design::R_PANEL };
+    let round = if rung < 4.5 {
+        0.0
+    } else if rung < 8.0 {
+        Form::Chip.corner().points()
+    } else if rung < 12.0 {
+        Form::Control.corner().points()
+    } else {
+        Form::Panel.corner().points()
+    };
     // accent: transient — the outline of an element that is picked on the browser page, its line and its flag
     let accent = theme.accent;
     let flag_top = if top >= 24.0 { top - 22.0 } else { (top + height + 4.0).min((area.1 - 22.0).max(4.0)) };
@@ -637,7 +646,7 @@ fn outline_view(id: (&'static str, usize), at: (f32, f32, f32, f32), radius: f64
                 .top(px(top))
                 .w(px(width))
                 .h(px(height))
-                .rounded(px(round))
+                .rounded_by(crate::design::Corner::following(round))
                 .border(px(LINE))
                 .border_color(accent),
             move || outline_name.clone(),
@@ -651,7 +660,7 @@ fn outline_view(id: (&'static str, usize), at: (f32, f32, f32, f32), radius: f64
                 .max_w(px((area.0 - 12.0).max(120.0)))
                 .px(px(6.0))
                 .py(px(2.0))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .bg(accent)
                 .text_size(px(10.5))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)

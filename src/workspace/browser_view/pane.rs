@@ -19,6 +19,7 @@
 //! its pane has the room for both, and a tab when it has not (`open_browser_beside`).
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// Where the keyboard is when a pane is the Browser: the page, and the field that the address is typed in. Both belong to the window's one browser and are the same in
 /// every pane of the kind.
@@ -237,7 +238,7 @@ impl gpui_kit::RenderOnce for BrowserHead {
                 .items_center()
                 .gap(px(APART))
                 // Over the address's left end the arrows have a fill of their own, so the words under them do not show through.
-                .when(!beside, |row| row.pr(px(APART)).rounded(px(crate::controls::RADIUS)).bg(backing))
+                .when(!beside, |row| row.pr(px(APART)).shaped(Form::Chip).bg(backing))
                 .children(arrows);
             // Only their clearness moves. The window's probe is told how clear they are, since it does not see an opacity that is set plain.
             crate::probe::with_opacity(shown, (0.0, 0.0), row.when(shown < 1.0, |row| row.opacity(shown)))

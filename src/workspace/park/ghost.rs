@@ -4,8 +4,9 @@
 //! pane whose mark is not known says its name alone.
 
 use super::*;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{Surface as _, Tone};
 use gpui_kit::{App, WeakEntity};
+use crate::design::{Form, Shaped};
 
 /// The mark in the ghost: the tile of the rail, a little smaller than the bar's 20 so that the card is the chip's height with air round it.
 const MARK: f32 = 20.0;
@@ -70,7 +71,7 @@ impl Render for PaneGhost {
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .tone(&theme, Tone::Floating)
                 .text_size(px(13.0))
                 .text_color(theme.text)

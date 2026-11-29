@@ -10,12 +10,13 @@ use super::*;
 use crate::assets;
 use crate::controls;
 use crate::design::card as anatomy;
-use crate::design::{R_SMALL, Tone};
+use crate::design::Tone;
 use crate::scale;
 use gpui_kit::{ClickEvent, ClipboardItem, EventEmitter, FocusHandle, KeyDownEvent, ScrollHandle, Stateful, canvas};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
+use crate::design::{Form, Shaped};
 
 /// How many lines the field grows to before it scrolls.
 const FIELD_LINES: usize = 4;
@@ -415,7 +416,7 @@ impl BtwCard {
                 gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
             })
         };
-        let round = |id: &'static str, fill| keeps_field(div().id(id).relative().size(px(SEND)).flex_none().flex().items_center().justify_center().rounded_full().bg(fill));
+        let round = |id: &'static str, fill| keeps_field(div().id(id).relative().size(px(SEND)).flex_none().flex().items_center().justify_center().shaped(Form::Round).bg(fill));
         let button = match end {
             End::Send { lit } => {
                 let colours = send_colours(theme, lit, false);
@@ -465,7 +466,7 @@ impl BtwCard {
             .flex()
             .items_end()
             .gap(px(S2))
-            .rounded(px(anatomy::CORNER_IN))
+            .shaped(Form::Control)
             .bg(field_ground(theme))
             .edged(edge)
             .pl(px(field::TEXT_INSET))
@@ -483,7 +484,7 @@ impl BtwCard {
     fn question_box(&self, ix: usize, question: &str) -> AnyElement {
         let theme = self.theme;
         named(
-            div().w_full().px(px(S3)).py(px(S2)).rounded(px(R_SMALL)).tone(&theme, Tone::Sunken).text_size(px(PROSE)).text_color(theme.text).child(question.to_string()),
+            div().w_full().px(px(S3)).py(px(S2)).shaped(Form::Chip).tone(&theme, Tone::Sunken).text_size(px(PROSE)).text_color(theme.text).child(question.to_string()),
             move || format!("btw-question-{ix}"),
         )
         .into_any_element()
@@ -522,7 +523,7 @@ impl BtwCard {
             .flex_col()
             .gap(px(S2))
             .p(px(S3))
-            .rounded(px(anatomy::CORNER_IN))
+            .shaped(Form::Card)
             .tone(&theme, Tone::Sunken)
             .child(first)
             .children(again)
@@ -583,7 +584,7 @@ impl BtwCard {
                 .flex()
                 .items_center()
                 .gap(px(S2))
-                .rounded(px(R_SMALL))
+                .shaped(Form::Control)
                 .cursor_pointer()
                 .hover({
                     let fill = controls::hover_fill(&theme);

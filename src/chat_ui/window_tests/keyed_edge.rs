@@ -115,7 +115,7 @@ fn the_keyed_edge_of_the_field_and_of_the_box_is_the_same_line_one_step_firmer_t
             // Its fill and its corner are the field's own, where they were the tone of his message and the corner of a control.
             let (fill, corner) = card_at(window, card).unwrap_or_else(|| panic!("{look}: the fill of the box is painted at {card:?}"));
             assert_eq!(fill, ground, "{look}: the box has the field's own fill");
-            assert!((corner - design::R_FIELD).abs() <= 0.5, "{look}: and its corner: {corner}");
+            assert!((corner - design::Form::Composer.corner().points()).abs() <= 0.5, "{look}: and its corner: {corner}");
 
             // The numbers. His dark window: one step over the resting 50, near the 58 of Cursor's own box, and a long way under the 164 of the ring. A light look: a line that reads
             // between 1.12 and 2 to 1 on the field's own fill.

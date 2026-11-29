@@ -5,10 +5,11 @@
 //! asked: the agent that takes the names, the folder that the new file or folder is made in.
 
 use super::card::small_button;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{Surface as _, Tone};
 use super::*;
 use std::collections::HashSet;
 use std::path::Component;
+use crate::design::{Form, Shaped};
 
 /// What the line in the foot of the files makes when Enter is pressed in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,7 +315,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 // It floats over the files: opaque, a shadow and no line.
                 .tone(&theme, Tone::Floating)
                 .child(probe::named(

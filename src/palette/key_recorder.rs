@@ -11,6 +11,7 @@ use crate::keymap::listen;
 use crate::keymap::remap::{self, Outcome};
 use crate::keymap::table::row_of;
 use gpui_kit::Keystroke;
+use crate::design::{Form, Shaped};
 
 /// A key that is being recorded for a command of the list.
 pub(super) struct Recording {
@@ -117,7 +118,7 @@ pub(super) fn chip(row: usize, command: Command, fill: Hsla, ink: Hsla, palette:
             .px(px(8.0))
             .flex()
             .items_center()
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(fill)
             .text_size(px(11.0))
             .text_color(ink)

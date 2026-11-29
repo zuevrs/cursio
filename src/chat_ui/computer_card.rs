@@ -5,6 +5,7 @@
 //! which picture is of which window, which frames stand and in what order, and when they go. Then the feed, which reads the conversation's rows and hands the card the pictures it has not seen.
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// How many windows the card shows at once. A fifth window that is looked at takes the place of the one that was looked at longest ago, so the card never grows past four pictures.
 pub(super) const MOST_FRAMES: usize = 4;
@@ -225,7 +226,7 @@ fn frame_of(shown: &Shown, count: usize, stack: f32, theme: Theme, handle: &Focu
         .w_full()
         .h(px(shown.high))
         .flex_none()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .overflow_hidden()
         .child(pictures::laid_over(crate::picture_cache::source(shown.picture.clone()), || div().into_any_element()));
     let caption = div()
@@ -358,7 +359,7 @@ impl ChatView {
         // which Enter and Space make as well; the button in it only lies under the pointer, and stands for its look and its tip. The plate hangs over the corner of the oldest frame and shuts the
         // pointer out of it (`occlude`), so that a press on the button closes the card and is not also a press on the picture under it.
         let button = round_button("computer-card-close-button", assets::CLOSE, theme, CLOSE).tooltip(widgets::tip(tr!("Close"), None, Some(tr!("Esc").to_string()), theme));
-        let plate = div().id("computer-card-close-plate").flex_none().size(px(CLOSE)).elevated(&theme, design::POP).p_0().rounded_full();
+        let plate = div().id("computer-card-close-plate").flex_none().size(px(CLOSE)).elevated(&theme, design::POP).p_0().shaped(Form::Plate);
         let plate = crate::controls::key_stop(plate, &self.stop_handle(CLOSE_STOP, cx), CLOSE_STOP, &theme)
             .occlude()
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_computer_card(window, cx)))

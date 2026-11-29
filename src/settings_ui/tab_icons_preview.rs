@@ -13,6 +13,7 @@
 use super::*;
 use crate::config::{TabIconColour, TabsPlace};
 use crate::mark::{self, Status, stack};
+use crate::design::{Form, Shaped};
 
 /// The probe name of the strip. Each of its tabs is this and `-tab-N`, and each card of the stack of the first tab is this and `-N`, N the number of cards in front of it (`-0` is the front one).
 pub(super) const NAME: &str = "tab-icons-preview";
@@ -142,7 +143,7 @@ fn capsule_of(theme: Theme) -> AnyElement {
         .h(px(CAPSULE_HEIGHT))
         .px(px(CAPSULE_SIDE))
         .whitespace_nowrap()
-        .rounded(px(design::capsule_corner(CAPSULE_HEIGHT)))
+        .shaped(Form::Press)
         .bg(Status::Working.colour(theme).opacity(CAPSULE_FILL))
         .text_size(px(CAPSULE_SIZE))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -193,7 +194,7 @@ fn tab_of(look: Look, sample: &Sample, at: usize, theme: Theme) -> AnyElement {
         rows.strip.chip
     };
     // A chip of the strip is a pill, half its height; a row of the list has the corners of a control.
-    let corner = if list { design::R_CONTROL } else { design::capsule_corner(height) };
+    let form = if list { Form::Control } else { Form::Press };
     let ink = if sample.front { theme.text } else { theme.text_dim };
     // The tab in front has its x drawn at rest, as the bar draws it (`close_at_rest`); the others have it only under the pointer, which a picture has none of.
     let close = sample.front.then(|| {
@@ -226,7 +227,7 @@ fn tab_of(look: Look, sample: &Sample, at: usize, theme: Theme) -> AnyElement {
         .pl(px(if list { controls::SM } else { (height - crate::tabs::DISC) / 2.0 }))
         .pr(px(if sample.front { CLOSE_AFTER } else { NO_CLOSE_AFTER }))
         .gap(px(controls::SM))
-        .rounded(px(corner));
+        .shaped(form);
     // A row of the list is as wide as the list; a chip of a strip that shares its room is one of equal parts, and one that does not is as wide as its words need, at least `tabs::MIN_WIDTH`, with
     // what is in it standing together in the middle.
     let chip = match (list, look.fill) {

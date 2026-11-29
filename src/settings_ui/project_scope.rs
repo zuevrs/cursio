@@ -289,7 +289,7 @@ impl SettingsView {
             .children(tabs);
         let stop = self.stop_of(
             "settings-scope",
-            controls::RADIUS_CARD,
+            Form::Control.corner(),
             move |this, event, _, cx| {
                 let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen, 2, event.is_held) else {
                     return false;

@@ -5,6 +5,7 @@
 use super::*;
 use crate::json_fold::{self, Kind, Line};
 use serde_json::Value;
+use crate::design::{Form, Shaped};
 
 /// How far each level of the tree is set in from the one over it, and the room of the chevron that a line that opens has (the others keep it empty, so that the words line up).
 const INDENT: f32 = 14.0;
@@ -56,7 +57,7 @@ pub(super) fn tree(value: &Value, (ix, root): (usize, usize), theme: Theme, mono
         .flex()
         .flex_col()
         .py(px(S2))
-        .rounded(px(CARD))
+        .shaped(Form::Card)
         .overflow_hidden()
         .bg(well_ground(theme))
         .font_family(mono.clone())

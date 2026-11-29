@@ -9,6 +9,7 @@ use super::plan::{self, HAND_H, HAND_TILE, HAND_W};
 use super::*;
 use crate::design;
 use crate::layout::Rect;
+use crate::design::{Form, Shaped};
 
 impl Workspace {
     pub(super) fn render_hand(&mut self, area: Rect, _window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
@@ -89,7 +90,7 @@ impl Workspace {
                 .gap(px(10.0))
                 .p(px(14.0))
                 .overflow_hidden()
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Card)
                 .bg(fill)
                 .border_1()
                 .border_color(line)

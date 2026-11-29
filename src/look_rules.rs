@@ -12,10 +12,9 @@
 //! given, not where it is passed on. Comments and the unit tests of a file (wherever they stand in it) are not read.
 //!
 //! The same reading holds the other two ladders. A list's row is the height `scale::ROWS` tells (32 points for a line, 36 for two,
-//! 4 less in Compact), and no list works one out for itself. A corner is `design::R_SMALL` (6), `R_CONTROL` (10), `R_PANEL` (14) or a
-//! pill (`rounded_full()`), the writing field's own `design::R_FIELD` (20) and a popup's `design::R_POPUP` (16) where the call names it so: every `.rounded(px(..))` is worked out
-//! from the names and numbers it is written with (a `const` is read where it is defined, a `let` before the call in its own function) and fails
-//! when it is worth another number.
+//! 4 less in Compact), and no list works one out for itself. A corner is a FORM of the family (`design::Form`: `.shaped(Form::Card)`, `.shaped_in(Form::Chip, holder, pad)`),
+//! never a number at a call site: a `.rounded(..)`, a `Corner::following(..)` or a `capsule_corner(..)` outside `src/design/` fails here unless its file has a row in
+//! `CORNER_EXCEPTIONS` with the reason, and the table only gets shorter.
 //!
 //! The fourth is the edge of a card. A card of the calm way (`design::card`) has the frame's 7 per cent ring and what its tone casts, so a
 //! file of a card that is in `CARD_FILES` may not draw a `border_1` or a shadow of its own: a new one fails, and a row that says more than
@@ -53,7 +52,6 @@ mod ink_ladder_tests;
 
 const ICON_ALLOW_CAP: usize = 5;
 const STOP_ALLOW_CAP: usize = 5;
-const CORNER_ALLOW_CAP: usize = 0;
 const LOOK_ALLOW_MARKER: &str = "// look-allow:";
 
 /// The three sizes of a picture as they may be written: the names, and the numbers they stand for.
@@ -349,7 +347,6 @@ fn the_grep_for_the_stop_reads_the_name_and_not_a_longer_one_or_a_comment() {
 #[test]
 fn every_exception_of_the_icon_table_has_a_reason_in_words_and_is_there_once() {
     let all = programs();
-    let reading = Reading::of(&all);
     let mut bad = Vec::new();
     for (file, text) in &all {
         let lines: Vec<&str> = text.lines().collect();
@@ -370,21 +367,13 @@ fn every_exception_of_the_icon_table_has_a_reason_in_words_and_is_there_once() {
                 }
             }
         }
-        for (at, radius) in corners_of(text) {
-            if let Some(values) = worth(&radius, file, at, &reading, 0)
-                && !on_the_ladder(&values, &radius)
-                && let Some(m) = pardoned_by_look_allow(&lines, line_of(text, at))
-            {
-                used_markers.insert(m);
-            }
-        }
         for (idx, line) in lines.iter().enumerate() {
             if let Some(why) = look_allow_reason(line) {
                 let line_num = idx + 1;
                 if why.split_whitespace().count() < 5 {
                     bad.push(format!("{file}:{line_num}: `// look-allow:` needs a reason of at least 5 words ({why:?})"));
                 } else if !used_markers.contains(&line_num) {
-                    bad.push(format!("{file}:{line_num}: stale `// look-allow:` marker pardons no off-ladder icon size, stop mark, or corner"));
+                    bad.push(format!("{file}:{line_num}: stale `// look-allow:` marker pardons no off-ladder icon size or stop mark"));
                 }
             }
         }
@@ -450,60 +439,101 @@ fn the_unit_tests_of_a_file_are_not_its_program_wherever_they_stand() {
     }
 }
 
-/// The corners a shape may have, in points: `design::R_SMALL`, `R_CONTROL` and `R_PANEL`, and none (a square corner on purpose: a body
-/// that sits in a card which cuts it). The fourth is a pill (`rounded_full()`, or a radius of `PILL` and more, which is what
-/// `design::R_FULL` is).
-const CORNERS: &[f32] = &[0.0, 6.0, 10.0, 14.0];
-const PILL: f32 = 99.0;
-/// The one corner outside the ladder, the writing field's own (`design::R_FIELD`: a capsule at the field's one row of 40, where a panel's 14 read 0.19 of the height). It is known as that
-/// number only where the call names it by its own name, so a bare 20 anywhere else is still off the ladder, and the table of exceptions did not grow. `chat_ui::tests::field_corner`
-/// pins it to the design's number.
-pub(crate) const FIELD_CORNER: f32 = 20.0;
-/// The other corner outside the ladder, the Thread's own for the box of what the user said (`chat_ui::USER_RADIUS`, his A1044a-b: Cursor rounds the surface of its conversation at
-/// 12, its `--cursor-radius-xl`, and the Thread follows it where it is the conversation; every card keeps the 10 of `design::R_CONTROL`). It is known as that number only where the
-/// call names it by its own name, as the field's is, so a bare 12 anywhere else is still off the ladder and the table of exceptions did not grow.
-/// `chat_ui::tests::zone_s12_numbers` pins it to the Thread's number.
-pub(crate) const USER_CORNER: f32 = 12.0;
-/// The corner of a popup (`design::R_POPUP`, his A1065a-b: Rex Beta's popovers round at 16). It is known as that number only where the call names it by its own name, as the field's is,
-/// or hands it on as the corner of a step (`step.radius` in `Surface::elevated`, where `Elevation::popup` brings it), so a bare 16 anywhere else is still off the ladder and the table of
-/// exceptions did not grow.
-pub(crate) const POPUP_CORNER: f32 = 16.0;
-/// The third corner outside the ladder, a Sessions row's (`workspace::card::calm::ROW_RADIUS`, b3719: Cursor's list rounds its rows at 8). It is known as that number only where the call names it by
-/// its own name, as the two above are, so a bare 8 anywhere else is still off the ladder. Added because the new corner of the row broke the old pin of the look, which had none between 6 and 10.
-const ROW_CORNER: f32 = 8.0;
+/// The calls that give a shape a corner by a number, which only `design` makes: GPUI's own `.rounded(..)` family, a corner that is taken from no form (`Corner::following`), the geometry
+/// of a capsule (`design::capsule_corner`) and the finder of the rung inside a holder (`design::inner_radius`). Every other shape of the window takes its corner from a FORM of the
+/// family (`design::Form`: `.shaped(Form::Card)`, `.shaped_in(Form::Chip, holder, pad)`), so that a kind of element has one corner wherever it stands and a number cannot go in at a call
+/// site. The files of `src/design/` make the forms and are not read.
+const NUMBERED_CORNERS: &[&str] = &[
+    ".rounded(", ".rounded_full(", ".rounded_t(", ".rounded_b(", ".rounded_l(", ".rounded_r(", ".rounded_tl(", ".rounded_tr(", ".rounded_bl(", ".rounded_br(", ".rounded_sm(", ".rounded_md(",
+    ".rounded_lg(", ".rounded_xl(", ".rounded_2xl(", ".rounded_3xl(", "Corner::following(", "capsule_corner(", "design::inner_radius(",
+];
 
-/// Whether every value of a corner is a corner there may be: a rung of the ladder, a pill, or the field's own where the call says `R_FIELD`, or the box of a message where it says
-/// `USER_RADIUS`, or a Sessions row's where it says `ROW_RADIUS`.
-fn on_the_ladder(values: &[f32], radius: &str) -> bool {
-    values.iter().all(|value| {
-        CORNERS.contains(value)
-            || *value >= PILL
-            || (*value == FIELD_CORNER && radius.contains("R_FIELD"))
-            || (*value == USER_CORNER && radius.contains("USER_RADIUS"))
-            || (*value == POPUP_CORNER && (radius.contains("R_POPUP") || radius.contains("step.radius")))
-            || (*value == ROW_CORNER && radius.contains("ROW_RADIUS"))
-    })
+/// The calls that say a form, which the grep counts to know that it still finds them.
+const FORM_CALLS: &[&str] = &[".shaped(", ".shaped_in(", ".shaped_top(", ".shaped_bottom(", ".shaped_left(", ".shaped_right(", ".rounded_by("];
+
+/// Every file that gives a shape a corner by a number, how many such calls it has and why: each is a drawing that follows what it draws (a miniature of a look, the corner of a pane's own
+/// shape, a quad that is painted at half its animated height) and not a shape of the window, which has a form. A file has one row; a row that says more than its file has fails, and so does a
+/// new call, so the table only gets shorter.
+const CORNER_EXCEPTIONS: &[(&str, usize, &str)] = &[
+    ("src/settings_ui/presets.rs", 1, "the little drawing of a look on its card rounds its parts by that look's own numbers at a smaller scale, so no form of the window holds them"),
+    ("src/settings_ui/style_cards.rs", 2, "the miniature of a style draws each part at a fraction of its size, so its corners follow the part that it draws"),
+    ("src/tabs.rs", 1, "the chip that follows the pointer while a tab is carried is a capsule at the height of the tab it was, so its corner is half that height"),
+    ("src/tabs/lean.rs", 1, "the plate of a tab chip is painted as one quad, a capsule at the chip's own height"),
+    ("src/tabs/tear.rs", 1, "a tab torn out of the strip grows from its own corner to the window's while it is dragged, so its corner is a value of the animation"),
+    ("src/workspace/browser_view/annotating.rs", 1, "the box that a person draws round an element of the page follows the element's own corner and is a drawing, not a shape of the window"),
+    ("src/workspace/nest_rows.rs", 1, "the elbow of a line of the tree rounds one corner of a line one point thick, which is a drawing and not a shape of the window"),
+    ("src/workspace/pane_view.rs", 2, "the head of a pane keeps the top corners of the pane's own continuous shape, which come from the shape and not from a form"),
+    ("src/workspace/sheet_look.rs", 4, "a pane of a sheet is round only at the ends of the sheet, so its four corners come one by one from the sheet's shape"),
+    ("src/workspace/strip_moves.rs", 2, "the chip that slides in the strip is painted as a quad whose corner is half its height while that height moves"),
+];
+
+/// How many corners by number a program gives, in the code of each line (the tail after `//` is a comment).
+fn numbered_corners(text: &str) -> usize {
+    text.lines().map(|line| line.split("//").next().unwrap_or("")).map(|code| NUMBERED_CORNERS.iter().map(|call| code.matches(call).count()).sum::<usize>()).sum()
 }
 
-/// Every corner a program asks for: (where the call is, the radius as it is written). `.rounded(..)` and the one-sided
-/// `.rounded_t|b|l|r(..)`; `.rounded_full()` is a pill and has no number to read.
-fn corners_of(text: &str) -> Vec<(usize, String)> {
-    let mut found = Vec::new();
-    for (at, _) in text.match_indices(".rounded") {
-        let mut next = text[at + ".rounded".len()..].chars();
-        let open = match (next.next(), next.next(), next.next()) {
-            (Some('('), ..) => at + ".rounded".len(),
-            (Some('_'), Some('t' | 'b' | 'l' | 'r'), Some('(')) => at + ".rounded_t".len(),
-            _ => continue,
-        };
-        if text[..at].rsplit('\n').next().unwrap_or("").trim_start().starts_with("//") {
-            continue;
+/// What is wrong between the corners that the files give by number and the table that says them.
+fn corner_faults(found: &std::collections::BTreeMap<String, usize>, table: &[(&str, usize, &str)]) -> Vec<String> {
+    let mut faults = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for (path, said, reason) in table {
+        if !seen.insert(*path) {
+            faults.push(format!("{path} has two rows"));
         }
-        if let Some(radius) = argument(text, open, 0) {
-            found.push((at, radius));
+        if reason.split_whitespace().count() < 5 {
+            faults.push(format!("{path}: the reason is not in words: {reason:?}"));
+        }
+        let drawn = found.get(*path).copied().unwrap_or(0);
+        if *said > drawn {
+            faults.push(format!("{path}: the row says {said} corners by number and the file has {drawn}: mend the table down"));
+        }
+        if *said < drawn {
+            faults.push(format!("{path}: the file has {drawn} corners by number and the row says {said}: take the corner from a form (`.shaped(Form::..)`, `.shaped_in(..)`)"));
         }
     }
-    found
+    for (path, drawn) in found {
+        if !seen.contains(path.as_str()) {
+            faults.push(format!("{path} gives {drawn} corner(s) by number and no row says so: take the corner from a form (`.shaped(Form::..)`, `.shaped_in(..)`; `design::Form`)"));
+        }
+    }
+    faults
+}
+
+#[test]
+fn a_corner_comes_from_a_form_and_the_table_of_those_that_do_not_only_gets_shorter() {
+    let (mut found, mut forms) = (std::collections::BTreeMap::new(), 0usize);
+    for (path, text) in programs() {
+        if path == "src/design.rs" || path.starts_with("src/design/") {
+            continue;
+        }
+        let drawn = numbered_corners(&text);
+        if drawn > 0 {
+            found.insert(path.clone(), drawn);
+        }
+        forms += text.lines().map(|line| line.split("//").next().unwrap_or("")).map(|code| FORM_CALLS.iter().map(|call| code.matches(call).count()).sum::<usize>()).sum::<usize>();
+    }
+    let mut faults = corner_faults(&found, CORNER_EXCEPTIONS);
+    if forms < 500 {
+        faults.push(format!("the grep reads about 700 calls that say a form and found {forms}: it has stopped finding them"));
+    }
+    assert!(faults.is_empty(), "the corners given by number are not as the table says:\n{}", faults.join("\n"));
+}
+
+#[test]
+fn the_grep_for_corners_reads_a_call_that_takes_a_number_and_leaves_a_form_a_comment_and_a_longer_name() {
+    let text = "a.rounded(px(4.0)).rounded_full().rounded_t(px(R))\n// .rounded(px(3.0))\n.rounded_lg()\nlet c = Corner::following(r);\nlet h = design::capsule_corner(32.0);\n\
+                b.shaped(Form::Card).shaped_in(Form::Chip, 14.0, 4.0).rounded_by(corner); // .rounded(px(2.0))\nlet r = pebble::inner_radius();\n";
+    assert_eq!(numbered_corners(text), 6, "three calls, a long name of GPUI's, a following corner and a capsule's: not a form, a comment or the pebble's own function");
+    assert_eq!(numbered_corners(""), 0);
+    let frames = |text: &str| FORM_CALLS.iter().map(|call| text.matches(call).count()).sum::<usize>();
+    assert_eq!(frames("b.shaped(Form::Card).shaped_in(Form::Chip, 14.0, 4.0).rounded_by(corner)"), 3, "the calls that say a form are the ones the floor counts");
+    let found: std::collections::BTreeMap<String, usize> = [("src/a.rs".to_string(), 2usize)].into();
+    assert!(corner_faults(&found, &[("src/a.rs", 2, "a drawing that follows what it draws and no form")]).is_empty());
+    assert!(corner_faults(&found, &[("src/a.rs", 3, "a drawing that follows what it draws and no form")])[0].contains("mend the table down"));
+    assert!(corner_faults(&found, &[("src/a.rs", 1, "a drawing that follows what it draws and no form")])[0].contains("take the corner from a form"));
+    assert!(corner_faults(&found, &[])[0].contains("no row says so"));
+    assert!(corner_faults(&found, &[("src/a.rs", 2, "later")])[0].contains("the reason is not in words"));
+    assert!(corner_faults(&found, &[("src/a.rs", 2, "a drawing that follows what it draws"), ("src/a.rs", 2, "a drawing that follows what it draws")])[0].contains("has two rows"));
 }
 
 /// The place of the bracket that closes the one at `open`.
@@ -522,31 +552,6 @@ fn closing(text: &str, open: usize) -> Option<usize> {
         }
     }
     None
-}
-
-/// Whether one pair of brackets, the one at `open`, is round the whole of the text: `(a)` is, `(a) + (b)` is not.
-fn wraps(text: &str, open: usize) -> bool {
-    closing(text, open) == Some(text.len() - 1)
-}
-
-/// The place of the last `+ - * /` of `ops` that stands outside every bracket and has something before it to work on (so a minus sign
-/// is not one).
-fn operator(text: &str, ops: &[u8]) -> Option<usize> {
-    let (mut depth, mut found) = (0i32, None);
-    for (at, &byte) in text.as_bytes().iter().enumerate() {
-        match byte {
-            b'(' | b'[' | b'{' => depth += 1,
-            b')' | b']' | b'}' => depth -= 1,
-            _ if depth == 0 && ops.contains(&byte) => {
-                let before = text[..at].trim_end();
-                if !before.is_empty() && !before.ends_with(['+', '-', '*', '/', '(']) {
-                    found = Some(at);
-                }
-            }
-            _ => {}
-        }
-    }
-    found
 }
 
 /// The place of the `;` that ends the statement which begins at `from`, outside every bracket.
@@ -577,358 +582,6 @@ fn function_start(before: &str) -> usize {
         offset += line.len();
     }
     start
-}
-
-/// The program that a radius is read in, with every `const NAME: ... = value;` of it found ONCE. `worth` asks for a const by name many times for each
-/// file, and it used to read every line of every file again at each ask: that was the whole cost of the corner lints (about 290 s each at the gate).
-struct Reading<'a> {
-    files: &'a [(String, String)],
-    /// Each const name with where it is defined, in the order of the files and of the lines: the path and the text after the colon.
-    consts: std::collections::HashMap<&'a str, Vec<(&'a str, &'a str)>>,
-}
-
-impl<'a> Reading<'a> {
-    fn of(files: &'a [(String, String)]) -> Reading<'a> {
-        let mut consts: std::collections::HashMap<&str, Vec<(&str, &str)>> = std::collections::HashMap::new();
-        for (path, text) in files {
-            for line in text.lines() {
-                let bare = line.trim_start();
-                let bare = if bare.starts_with("pub") { bare.split_once(' ').map_or(bare, |(_, rest)| rest) } else { bare };
-                let Some(named) = bare.strip_prefix("const ") else { continue };
-                let length = named.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(named.len());
-                let Some(rest) = named[length..].strip_prefix(':') else { continue };
-                consts.entry(&named[..length]).or_default().push((path.as_str(), rest));
-            }
-        }
-        Reading { files, consts }
-    }
-}
-
-/// What the `let` of a name says, from the function the call stands in: the value of the nearest `let name = ..;` before the call.
-fn let_value(name: &str, file: &str, at: usize, all: &Reading, depth: usize) -> Option<Vec<f32>> {
-    let text = &all.files.iter().find(|(path, _)| path == file)?.1;
-    let before = &text[..at.min(text.len())];
-    let start = function_start(before);
-    let body = &before[start..];
-    for pattern in [format!("let {name}"), format!("let mut {name}")] {
-        let mut from = body.len();
-        while let Some(place) = body[..from].rfind(&pattern) {
-            let after = &body[place + pattern.len()..];
-            if after.starts_with([' ', ':', '=']) {
-                let equals = after.find('=')?;
-                let value = &after[equals + 1..];
-                let end = statement_end(value, 0)?;
-                return worth(&value[..end], file, start + place, all, depth + 1);
-            }
-            from = place;
-        }
-    }
-    None
-}
-
-/// What a radius is worth in points, as the numbers and names it is written with give it: a number, a `const` (read where it is
-/// defined), a `let` before the call, sums, differences, products and halves of those; an `if` is worth both of its branches. `None`
-/// for a name that is handed in (a parameter, a closure's own): that one is read where it is given.
-fn worth(expr: &str, file: &str, at: usize, all: &Reading, depth: usize) -> Option<Vec<f32>> {
-    if depth > 8 {
-        return None;
-    }
-    let cleaned = expr.replace(" as f32", "").replace(" as f64", "").replace(" as usize", "");
-    // A path that starts at the crate's root names the same thing as the one that starts at its module: `crate::design::inner_radius(..)` is read as `design::inner_radius(..)`.
-    let e = cleaned.trim();
-    let e = e.strip_prefix("crate::").unwrap_or(e);
-    for open in ["gpui_kit::px(", "px(", "("] {
-        if e.starts_with(open) && wraps(e, open.len() - 1) {
-            return worth(&e[open.len()..e.len() - 1], file, at, all, depth + 1);
-        }
-    }
-    // `tile_corner(size)` (`widgets.rs`) is the one rule for the corner of an agent's mark: a small rung or a control's, by its size.
-    // These are the two numbers of that function; they are written here and not read from `design` because this file is also built
-    // without the window.
-    if e.ends_with(')') && e.strip_prefix("widgets::").unwrap_or(e).starts_with("tile_corner(") {
-        return Some(vec![6.0, 10.0]);
-    }
-    // The corner of a `Place` (`widgets.rs`, `build147`: the box of a card of a tab's mark) is given where the place is made, `tile_corner` of the card's height by
-    // `mark::stack` and by `Place::square` of every caller: the same two rungs.
-    if e == "place.radius" {
-        return Some(vec![6.0, 10.0]);
-    }
-    // The corner of a plate is half its height, which is what a pill is (`design::capsule_corner`), and the corner of what stands in a padded frame is a rung of the ladder
-    // (`design::inner_radius`): each is read as what it comes to, as the two above are, and `look_rules/one_rounding_tests.rs` holds the numbers.
-    if e.starts_with("capsule_corner(") || e.starts_with("design::capsule_corner(") {
-        return Some(vec![999.0]);
-    }
-    if e.starts_with("inner_radius(") || e.starts_with("design::inner_radius(") {
-        return Some(vec![6.0, 10.0, 14.0]);
-    }
-    // The corner of a step of what floats (`design::Elevation`, drawn by `Surface::elevated`) is handed in from the step: `POP`'s is a control's, `CARD`'s and `SHEET`'s are a
-    // panel's, `small` takes the small rung and `popup` the popup's 16. `design/elevation_tests.rs` holds every step to one of those, so the grep reads it as the four and leaves no
-    // corner handed.
-    if e == "step.radius" {
-        return Some(vec![6.0, 10.0, 14.0, 16.0]);
-    }
-    if let Some(rest) = e.strip_prefix("if ") {
-        let open = rest.find('{')?;
-        let close = closing(rest, open)?;
-        let tail = rest[close + 1..].trim_start().strip_prefix("else")?.trim_start();
-        let other = if tail.starts_with('{') && wraps(tail, 0) { &tail[1..tail.len() - 1] } else { tail };
-        let mut both = worth(&rest[open + 1..close], file, at, all, depth + 1)?;
-        both.extend(worth(other, file, at, all, depth + 1)?);
-        return Some(both);
-    }
-    for ops in [&b"+-"[..], &b"*/"[..]] {
-        if let Some(place) = operator(e, ops) {
-            let left = worth(&e[..place], file, at, all, depth + 1)?;
-            let right = worth(&e[place + 1..], file, at, all, depth + 1)?;
-            let op = e.as_bytes()[place];
-            let apply = |l: f32, r: f32| match op {
-                b'+' => l + r,
-                b'-' => l - r,
-                b'*' => l * r,
-                _ => l / r,
-            };
-            return Some(left.iter().flat_map(|&l| right.iter().map(move |&r| apply(l, r))).collect());
-        }
-    }
-    if let Ok(number) = e.parse::<f32>() {
-        return Some(vec![number]);
-    }
-    let mut parts = e.rsplit("::");
-    let (name, module) = (parts.next()?, parts.next());
-    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
-        return None;
-    }
-    if name.starts_with(|c: char| c.is_lowercase() || c == '_') {
-        return let_value(name, file, at, all, depth);
-    }
-    // A const: where the module it is named through keeps it, else in this file, else in the files above it (a submodule reads
-    // them through `use super::*`), else the one place that has it.
-    let mut places: Vec<(&str, &str)> = Vec::new();
-    for (path, rest) in all.consts.get(name).into_iter().flatten() {
-        if let (Some(equals), Some(end)) = (rest.find('='), rest.find(';')) {
-            places.push((path, &rest[equals + 1..end]));
-        }
-    }
-    let stem = |path: &str| path.rsplit('/').next().unwrap_or("").trim_end_matches(".rs").to_string();
-    let mut chosen: Vec<(&str, &str)> = module.map(|m| places.iter().filter(|(path, _)| stem(path) == m).copied().collect()).unwrap_or_default();
-    let mut above = file.to_string();
-    while chosen.is_empty() && !above.is_empty() {
-        chosen = places.iter().filter(|(path, _)| *path == above).copied().collect();
-        // `src/workspace/card/calm.rs` reads `src/workspace/card.rs`, then `src/workspace.rs`, and stops there
-        above = match above.rsplit_once('/') {
-            Some((dir, _)) if dir != "src" => format!("{dir}.rs"),
-            _ => String::new(),
-        };
-    }
-    if chosen.is_empty() {
-        chosen = places;
-    }
-    let mut distinct = std::collections::BTreeMap::new();
-    for (path, value) in &chosen {
-        distinct.entry(value.trim().to_string()).or_insert(*path);
-    }
-    let mut values = distinct.into_iter();
-    let (Some((value, path)), None) = (values.next(), values.next()) else { return None };
-    worth(&value, path, 0, all, depth + 1)
-}
-
-#[test]
-fn a_corner_is_6_10_14_or_a_pill_and_the_table_of_exceptions_only_gets_shorter() {
-    let all = programs();
-    let reading = Reading::of(&all);
-    let (mut off, mut handed, mut seen, mut allowed) = (Vec::new(), Vec::new(), 0usize, 0usize);
-    for (file, text) in &all {
-        let lines: Vec<&str> = text.lines().collect();
-        for (at, radius) in corners_of(text) {
-            seen += 1;
-            let line = line_of(text, at);
-            let Some(values) = worth(&radius, file, at, &reading, 0) else {
-                handed.push(format!("{file}:{line}: {radius}"));
-                continue;
-            };
-            if on_the_ladder(&values, &radius) {
-                continue;
-            }
-            if pardoned_by_look_allow(&lines, line).is_some() {
-                allowed += 1;
-            } else {
-                off.push(format!("{file}:{line}: `.rounded({radius})` is {values:?} points"));
-            }
-        }
-    }
-    let mut wrong = Vec::new();
-    if seen < 250 {
-        wrong.push(format!("the grep reads about 330 corners and found {seen}: it has stopped finding them"));
-    }
-    if handed.len() > 12 {
-        wrong.push(format!(
-            "the grep could not work out {} corners (a radius handed to a function is read where it is given, but not many are handed):\n{}",
-            handed.len(),
-            handed.join("\n")
-        ));
-    }
-    if !off.is_empty() {
-        wrong.push(format!(
-            "a corner is 6 (design::R_SMALL: a chip, a key, a tile, what sits inside a card or a menu), 10 (R_CONTROL: a button, a field, a card, a menu), 14 \
-             (R_PANEL: a panel, a tray, a sheet), the writing field's own 20 (`design::R_FIELD`, named as that), a popup's 16 (`design::R_POPUP`, named as that) or a pill (`rounded_full()`: a bar, a dot, anything under 8 points \
-             on its smaller side); a corner inside a box is the box's corner minus the padding, taken down to the ladder. Write one of those, or add `// look-allow: <reason>` \
-             on or above the line:\n{}",
-            off.join("\n")
-        ));
-    }
-    if allowed > CORNER_ALLOW_CAP {
-        wrong.push(format!(
-            "found {allowed} `// look-allow:` corner exceptions, which exceeds CORNER_ALLOW_CAP ({CORNER_ALLOW_CAP})"
-        ));
-    }
-    assert!(wrong.is_empty(), "{}\n(handed: {})", wrong.join("\n\n"), handed.len());
-}
-
-#[test]
-fn every_exception_of_the_corner_table_has_a_reason_in_words_and_is_there_once() {
-    let lines = [
-        "// look-allow: this corner has a reason that is told here in words",
-        ".rounded(px(r))",
-        ".rounded(px(4.0))",
-    ];
-    assert_eq!(pardoned_by_look_allow(&lines, 2), Some(1));
-    assert_eq!(pardoned_by_look_allow(&lines, 3), None);
-
-    let tmp = std::env::temp_dir().join(format!("cursio_look_allow_test_{}.rs", std::process::id()));
-    std::fs::write(
-        &tmp,
-        "fn f() {\n    glyph(icon, 13.0, c);\n    glyph(assets::STOP, ICON, c);\n    el.rounded(px(4.0));\n    // look-allow: stale marker with five words here\n    glyph(icon, ICON, c);\n}\n",
-    )
-    .expect("write temp file");
-    let text = std::fs::read_to_string(&tmp).expect("read temp file");
-    let _ = std::fs::remove_file(&tmp);
-    let file_lines: Vec<&str> = text.lines().collect();
-    let mut used = std::collections::BTreeSet::new();
-    let mut unmarked = 0usize;
-    for (line, _, size) in sizes_of_pictures(&text) {
-        let size = plain(&size);
-        if !SIZES.contains(&size.as_str()) && !size.starts_with("in_tile(") {
-            if let Some(m) = pardoned_by_look_allow(&file_lines, line) {
-                used.insert(m);
-            } else {
-                unmarked += 1;
-            }
-        }
-    }
-    for picture in ["assets::STOP", "assets::SQUARE"] {
-        for line in line_numbers_naming(&text, picture) {
-            if let Some(m) = pardoned_by_look_allow(&file_lines, line) {
-                used.insert(m);
-            } else {
-                unmarked += 1;
-            }
-        }
-    }
-    let single = vec![("src/tmp.rs".to_string(), text.clone())];
-    let single = Reading::of(&single);
-    for (at, radius) in corners_of(&text) {
-        if let Some(values) = worth(&radius, "src/tmp.rs", at, &single, 0)
-            && !on_the_ladder(&values, &radius)
-        {
-            if let Some(m) = pardoned_by_look_allow(&file_lines, line_of(&text, at)) {
-                used.insert(m);
-            } else {
-                unmarked += 1;
-            }
-        }
-    }
-    let stale_count = file_lines
-        .iter()
-        .enumerate()
-        .filter(|(idx, line)| look_allow_reason(line).is_some() && !used.contains(&(idx + 1)))
-        .count();
-    assert_eq!(unmarked, 3, "unmarked off-ladder size, stop mark, and corner on temporary file must fail");
-    assert_eq!(stale_count, 1, "stale look-allow marker on temporary file must fail");
-}
-
-#[test]
-fn the_grep_for_corners_works_out_a_radius_through_names_sums_ifs_and_lets_and_leaves_a_handed_one() {
-    let file = |name: &str, text: &str| (name.to_string(), text.to_string());
-    let all = vec![
-        file("src/design.rs", "pub const R_SMALL: f32 = 6.0;\npub const R_PANEL: f32 = 14.0;\n"),
-        file("src/controls.rs", "pub const RADIUS: f32 = crate::design::R_SMALL;\n"),
-        file("src/widgets.rs", "pub const RADIUS: f32 = 10.0;\n"),
-        file("src/chat.rs", "const HALF: f32 = 24.0 / 2.0;\n"),
-        file(
-            "src/chat/part.rs",
-            "fn other() {\n    let radius = 3.0;\n}\n\nfn f(radius: f32) {\n    let r = if big { design::R_PANEL } else { 4.0 };\n    el.rounded(px(r));\n    el.rounded(px(radius));\n}\n",
-        ),
-    ];
-    let part = &all[4].1;
-    let at = part.find(".rounded(px(r))").unwrap();
-    let reading = Reading::of(&all);
-    let in_part = |expr: &str, at: usize| worth(expr, "src/chat/part.rs", at, &reading, 0);
-    assert_eq!(in_part("px(design::R_SMALL)", 0), Some(vec![6.0]));
-    assert_eq!(in_part("px(R_PANEL - 4.0)", 0), Some(vec![10.0]), "a difference");
-    assert_eq!(in_part("px(R_SMALL as f32 * 2.0)", 0), Some(vec![12.0]), "a product and a cast");
-    assert_eq!(in_part("px(controls::RADIUS)", 0), Some(vec![6.0]), "the module it is named through keeps it, and it is a name of another const");
-    assert_eq!(in_part("px(widgets::RADIUS - 1.0)", 0), Some(vec![9.0]), "and a module of the same name in another file is not the one asked");
-    assert_eq!(in_part("px((R_PANEL - R_SMALL) / 2.0)", 0), Some(vec![4.0]), "brackets");
-    assert_eq!(in_part("px(HALF)", 0), Some(vec![12.0]), "a const of the file above this one");
-    assert_eq!(in_part("px(r)", at), Some(vec![14.0, 4.0]), "an `if` is worth both its branches, and a `let` is read from its function");
-    let handed = part.find(".rounded(px(radius))").unwrap();
-    assert_eq!(in_part("px(radius)", handed), None, "a parameter is handed in, and the `let radius` of another function is not its value");
-    assert_eq!(in_part("px(SOMETHING_UNKNOWN)", 0), None);
-    assert_eq!(in_part("px(widgets::tile_corner(size))", 0), Some(vec![6.0, 10.0]), "the mark's rule is worth its two rungs");
-    assert_eq!(in_part("px(tile_corner(size))", 0), Some(vec![6.0, 10.0]), "named from inside widgets.rs");
-    assert_eq!(
-        in_part("px(crate::design::inner_radius(crate::design::capsule_corner(crate::design::rhythm::PLATE), crate::design::rhythm::PLATE_ROOM))", 0),
-        Some(vec![6.0, 10.0, 14.0]),
-        "a path from the crate's root is the module's name (the caption's pill button takes its corner so)"
-    );
-    assert_eq!(in_part("px(crate::widgets::tile_corner(TILE))", 0), Some(vec![6.0, 10.0]), "and so is the mark's rule");
-    // Mended to the new fact: a step can take the popup's corner (`Elevation::popup`, `b3307`), so what `Surface::elevated` hands on is one of the three rungs or the popup's.
-    assert_eq!(in_part("px(step.radius)", 0), Some(vec![6.0, 10.0, 14.0, 16.0]), "the corner of a step of what floats (`Surface::elevated`) is one of the three rungs or the popup's");
-    assert_eq!(in_part("px(not_tile_corner(size))", 0), None, "and only that one function");
-    let text = "a.rounded(px(4.0)).rounded_full().rounded_t(px(R))\n// .rounded(px(3.0))\n.rounded_lg()\n.rounded(\n    px(6.0),\n)";
-    let read: Vec<String> = corners_of(text).into_iter().map(|(_, radius)| radius).collect();
-    assert_eq!(read, ["px(4.0)", "px(R)", "px(6.0)"], "the pill, a comment and a name that goes on are not corners");
-}
-
-#[test]
-fn the_fields_own_corner_is_known_only_by_the_name_it_goes_by_and_the_ladder_is_what_it_was() {
-    assert!(on_the_ladder(&[6.0, 10.0, 14.0, 0.0, 999.0], "px(r)"), "the rungs, the square corner and the pill are as they were");
-    assert!(on_the_ladder(&[FIELD_CORNER], "px(design::R_FIELD)"), "the field's corner named as itself");
-    assert!(on_the_ladder(&[FIELD_CORNER], "px(R_FIELD)"));
-    // Mended to the new fact (the field's corner is 20, a capsule at the one row of 40, and was 18): the numbers of the lines below are the one that is the field's now and the one that was.
-    assert!(!on_the_ladder(&[FIELD_CORNER], "px(20.0)"), "a bare 20 is off the ladder, wherever it stands");
-    assert!(!on_the_ladder(&[FIELD_CORNER], "px(radius)"), "and so is a 20 that goes by another name");
-    assert!(!on_the_ladder(&[14.0, 18.0], "px(design::R_FIELD)"), "the name does not pardon a number that is not the field's (18 was, until the one row was a capsule)");
-    assert!(!on_the_ladder(&[12.0], "px(R_FIELD - 8.0)"), "nor a sum that only has the name in it");
-    assert!(!CORNERS.contains(&FIELD_CORNER), "the ladder itself did not grow a fifth rung");
-}
-
-#[test]
-fn the_corner_of_the_box_of_a_message_is_known_only_by_the_name_it_goes_by_and_the_ladder_is_what_it_was() {
-    assert!(on_the_ladder(&[USER_CORNER], "px(USER_RADIUS)"), "the corner of the box of a message named as itself");
-    assert!(on_the_ladder(&[USER_CORNER], "px(super::USER_RADIUS)"));
-    assert!(!on_the_ladder(&[USER_CORNER], "px(12.0)"), "a bare 12 is off the ladder, wherever it stands");
-    assert!(!on_the_ladder(&[USER_CORNER], "px(radius)"), "and so is a 12 that goes by another name");
-    assert!(!on_the_ladder(&[USER_CORNER], "px(R_FIELD)"), "the field's name does not pardon it");
-    assert!(!on_the_ladder(&[FIELD_CORNER], "px(USER_RADIUS)"), "nor does the box's name pardon the field's 20");
-    assert!(!on_the_ladder(&[11.0], "px(USER_RADIUS - 1.0)"), "the name does not pardon a number that is not the box's");
-    assert!(!CORNERS.contains(&USER_CORNER) && USER_CORNER != FIELD_CORNER, "the ladder itself did not grow a fifth rung");
-}
-
-#[test]
-fn the_corner_of_a_popup_is_known_only_by_the_name_it_goes_by_and_the_ladder_is_what_it_was() {
-    // `design` is a module of the window, so a build without the window has no number to hold this one to.
-    #[cfg(feature = "gui")]
-    assert_eq!(POPUP_CORNER, crate::design::R_POPUP, "the lint and the design say the same number");
-    assert!(on_the_ladder(&[POPUP_CORNER], "px(design::R_POPUP)"), "the corner of a popup named as itself");
-    assert!(on_the_ladder(&[POPUP_CORNER], "px(R_POPUP)"));
-    assert!(on_the_ladder(&[POPUP_CORNER], "px(step.radius)"), "or handed on from a step, which `elevated` does for every step");
-    assert!(!on_the_ladder(&[POPUP_CORNER], "px(16.0)"), "a bare 16 is off the ladder, wherever it stands");
-    assert!(!on_the_ladder(&[POPUP_CORNER], "px(radius)"), "and so is a 16 that goes by another name");
-    assert!(!on_the_ladder(&[POPUP_CORNER], "px(R_FIELD)"), "the field's name does not pardon it");
-    assert!(!on_the_ladder(&[FIELD_CORNER], "px(R_POPUP)"), "nor does the popup's name pardon the field's 20");
-    assert!(!on_the_ladder(&[15.0], "px(R_POPUP - 1.0)"), "the name does not pardon a number that is not the popup's");
-    assert!(!CORNERS.contains(&POPUP_CORNER) && POPUP_CORNER != FIELD_CORNER && POPUP_CORNER != USER_CORNER, "the ladder itself did not grow a rung");
 }
 
 // ---- the cards ----------------------------------------------------------------------------------------------------------------------
@@ -967,9 +620,9 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ),
     (
         "src/chat_ui/rich.rs",
-        3,
+        1,
         0,
-        "the plan strip draws no border or shadow of its own; the three borders are the dot of a pending step and the two quiet buttons of a helper's row",
+        "the plan strip draws no border or shadow of its own; the one border is the dot of a pending step, and the two quiet buttons of a helper's row say their rim as the ring of the edge",
     ),
     // MENDED to the new fact (r205: build161 item 3 made it 4 -> 5, the fifth being the 1 px inset ring of the open tile (`open_ring`); build166 s3 took the four `cast` ones away: 5 -> 1, and the ring is the one left).
     // MENDED to the new fact (build275, the one plate): 1 -> 2. The pill and the card are one plate that is drawn as a path, so no frame of the anatomy can cast for it: the

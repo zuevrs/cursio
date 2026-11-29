@@ -10,6 +10,7 @@
 use super::*;
 use crate::chat_ui::plan_door;
 use gpui_kit::component::button::Button;
+use crate::design::{Form, Shaped};
 
 /// How wide the arrow beside `Implement` is, in points: a square of the buttons' height, so that it reads as a part of the button and not as a button of its own.
 const ARROW_W: f32 = 28.0;
@@ -184,7 +185,7 @@ fn arrow(id: u64, at: usize, theme: Theme, door: WeakEntity<ChatView>, off: bool
         .h(px(controls::CONTROL))
         .w(px(ARROW_W))
         .px(px(0.0))
-        .rounded(px(R_CONTROL))
+        .shaped(Form::Control)
         .disabled(off)
         .child(glyph(assets::CHEVRON_DOWN, 12.0, widgets::on_tint(theme.text)));
     let list = widgets::list_button(

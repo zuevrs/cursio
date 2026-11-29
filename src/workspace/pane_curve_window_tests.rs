@@ -12,6 +12,8 @@ use crate::design::skin::{Laid, forget_laid, laid};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
+/// The corner of a card of the window, by its form.
+const CARD_RADIUS: f32 = crate::design::Form::Card.corner().points();
 const A: PaneId = 101;
 const B: PaneId = 102;
 

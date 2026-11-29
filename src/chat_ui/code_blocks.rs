@@ -2,6 +2,7 @@ use super::*;
 use crate::find_kit::{Matcher, Options};
 use gpui_kit::component::text::TextViewMotion;
 use gpui_kit::RenderOnce;
+use crate::design::{Form, Shaped};
 #[cfg(test)]
 use gpui_kit::TestSupportExt as _;
 
@@ -1681,7 +1682,7 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
             .flex_none()
             .px(px(S2))
             .py(px(S1))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .cursor_pointer()
             // accent: press — the word button that shows more of a code block
             .text_color(legible(theme.accent, theme))
@@ -1700,7 +1701,7 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
             .flex_none()
             .px(px(S2))
             .py(px(S1))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .cursor_pointer()
             .text_color(dim)
             .hover(|style| style.bg(theme.pill_hover))
@@ -1827,7 +1828,7 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
         .group(group)
         .flex()
         .flex_col()
-        .rounded(px(CARD))
+        .shaped(Form::Card)
         .bg(inside.ground)
         .border_1()
         .border_color(theme.outline_of(inside.ground))
@@ -1974,7 +1975,7 @@ impl RenderOnce for CodeButtons {
                 .flex()
                 .items_center()
                 .px(px(S2))
-                .rounded(px(crate::design::R_SMALL))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .text_color(dim(theme))
                 .hover(|style| style.bg(theme.pill_hover))
@@ -2037,7 +2038,7 @@ fn call_view(words: &str, id: usize, theme: Theme, mono: &SharedString, view: &W
         .w_full()
         .flex()
         .flex_col()
-        .rounded(px(CARD))
+        .shaped(Form::Card)
         .bg(ground)
         .border_1()
         .border_color(theme.outline_of(ground))
@@ -2126,7 +2127,7 @@ fn fold_view(
         .w_full()
         .flex()
         .flex_col()
-        .rounded(px(CARD))
+        .shaped(Form::Card)
         .border_1()
         .border_color(theme.outline_of(pane(theme)))
         .overflow_hidden()

@@ -12,6 +12,7 @@ use alacritty_terminal::vte::ansi::CursorShape;
 use crate::scale::raw;
 use gpui_kit::{Bounds, Pixels, Point, TextAlign, TextRun, fill, size};
 use std::cell::Cell;
+use crate::design::Shaped;
 
 /// Where the last frame laid the sample: where its first cell is and how big a cell is, in points, which is what turns a press into a cell.
 #[derive(Clone, Copy)]
@@ -160,7 +161,7 @@ impl SettingsView {
             .flex_none()
             .w_full()
             .h(crate::scale::raw(height))
-            .rounded(px(controls::RADIUS_CARD))
+            .shaped(crate::design::Form::Card)
             .bg(to_hsla(theme.term.bg))
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _, cx| this.press_trail_preview(event.position, cx)))

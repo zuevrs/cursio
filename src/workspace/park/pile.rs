@@ -12,6 +12,7 @@ use super::foot::{self, Below};
 use super::*;
 use crate::design;
 use crate::layout::Rect;
+use crate::design::{Form, Shaped, Surface as _};
 
 /// What the row remembers between two frames; it lives in the window's keyed state, so that the workspace has no field for it.
 #[derive(Default)]
@@ -189,11 +190,10 @@ impl Workspace {
                 .gap(px(6.0))
                 .pl(px(4.0))
                 .pr(px(10.0))
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .bg(fill)
-                .border_1()
-                .border_color(design::edge_on(&theme, fill))
                 .shadow(design::shadow(&theme, design::Tone::Raised))
+                .edged(design::edge_on(&theme, fill))
                 .when(hot, |face| face.bg(hover).top(px(-foot::RISE)))
                 .child(probe::named(
                     div().flex_none().child(mark::tile(foot::H - 8.0, card.tint, card.face, None, theme, ("park-mark", id as usize))),
@@ -262,11 +262,10 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .bg(fill)
-                .border_1()
-                .border_color(design::edge_on(&theme, fill))
                 .shadow(design::shadow(&theme, design::Tone::Raised))
+                .edged(design::edge_on(&theme, fill))
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover))
                 .when(self.carrying.is_none(), |more| more.block_mouse_except_scroll())
@@ -314,7 +313,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(design::R_CONTROL))
+                .shaped(Form::Control)
                 .bg(fill)
                 .border_1()
                 .border_dashed()

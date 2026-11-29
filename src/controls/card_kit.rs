@@ -9,13 +9,13 @@
 //! 46, no air between the parts, and no block that holds a window of the plan with its own bar. This file is that content, said once, in the numbers the ladder already has:
 //! a row that begins with a plate or an agent's mark is the page's own row (`scale::Row::Listed`, 44 points, 37 compact) at the least, and a row that begins with a small sign
 //! (an icon or a dot) is as tall as its two lines and the room round them make it (30 with one line, 45 with two); the picture is the set's `ICON` (16 points); the room between
-//! the parts is `design::SM`; a block is a `R_CONTROL` corner one `HOVER_STEP` over what it stands on, with the edge of a card (`Surface::edged`) and no shadow of its own.
+//! the parts is `design::SM`; a block is a `Card` one `HOVER_STEP` over what it stands on, with the edge of a card (`Surface::edged`) and no shadow of its own.
 //!
 //! The kit does not draw a card's frame (`design::card::frame` does, so that `look_rules` reads one place for the edge), the buttons (the library's), or any colour of
 //! its own: every ink and fill is a token of `Theme`, and the bar of a block is the caller's, in a DOT token (never the accent).
 
 use super::{ICON, ICON_BUTTON};
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Form, Shaped as _, Surface as _, Tone};
 use crate::scale::{self, px};
 use crate::theme::Theme;
 use crate::workspace::glyph;
@@ -33,7 +33,7 @@ pub const NOTE_LINE: f32 = 14.0;
 pub const PAD_Y: f32 = design::HALF;
 /// The room between the first column of a row and its words, and between its words and its trailing slot (`design::SM`).
 pub const GAP: f32 = design::SM;
-/// The plate that a picture or a mark stands on, where a row has one (the head of a block, a row of what runs): the size of an icon button, the corner `widgets::tile_corner` gives it.
+/// The plate that a picture or a mark stands on, where a row has one (the head of a block, a row of what runs): the size of an icon button, the corner that `Form::of_side` gives it.
 pub const TILE: f32 = ICON_BUTTON;
 /// The dot of a row whose kind nothing says.
 pub const DOT: f32 = 6.0;
@@ -294,7 +294,7 @@ fn lead_picture(lead: Lead, theme: &Theme) -> AnyElement {
         Lead::Tile(path, ink) => div()
             .flex_none()
             .size(px(TILE))
-            .rounded(px(crate::widgets::tile_corner(TILE)))
+            .shaped(Form::of_side(TILE))
             .bg(design::hover(theme, Tone::Floating))
             .flex()
             .items_center()
@@ -326,12 +326,12 @@ pub fn between(rows: Vec<AnyElement>, mut rule: impl FnMut(usize) -> AnyElement)
     out
 }
 
-/// A block of a card that holds a few facts together (a window of a plan's limits with its bar): the `R_CONTROL` corner, the tone it stands on taken one step towards the text,
+/// A block of a card that holds a few facts together (a window of a plan's limits with its bar): a `Card`, the tone it stands on taken one step towards the text,
 /// the edge of a box and the room of a card's padding all round. It casts nothing, and draws no border (`look_rules` reads the files of the cards for either). The caller puts
 /// its parts in and names it.
 pub fn block(theme: &Theme, on: Tone) -> Div {
     let fill = design::hover(theme, on);
-    div().w_full().flex().flex_col().gap(px(design::SM)).p(px(design::MD)).rounded(px(design::R_CONTROL)).bg(fill).edged(design::edge_on(theme, fill))
+    div().w_full().flex().flex_col().gap(px(design::SM)).p(px(design::MD)).shaped(Form::Card).bg(fill).edged(design::edge_on(theme, fill))
 }
 
 /// How high the button at the right end of a row is: 24, as in the owner's picture of the updates. The library's button is 28 high with 14 at each side, which is for a page and

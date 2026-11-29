@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::browser::native::suggest::{self, Row};
+use crate::design::{Form, Shaped};
 
 /// The rows that stand under the field, and the one that is lit.
 struct Open {
@@ -187,7 +188,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(controls::RADIUS))
+            .shaped(Form::Chip)
             .bg(cap_fill)
             .child(svg().path(icon).size(px(controls::ICON)).flex_none().text_color(cap_ink));
         let words = div()
@@ -220,7 +221,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(controls::MD))
-            .rounded(px(controls::RADIUS))
+            .shaped(Form::Chip)
             .cursor_pointer()
             .when(lit, |line| line.bg(crate::design::selected(&theme, crate::design::Tone::Floating)))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {

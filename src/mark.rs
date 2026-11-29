@@ -359,7 +359,7 @@ pub fn tile_in(
     colour: bool,
     working: impl FnOnce() -> gpui_kit::AnyElement,
 ) -> gpui_kit::Div {
-    tile_at(crate::widgets::Place::square(size, crate::widgets::tile_corner(size)), tint, face, status, theme, colour, working)
+    tile_at(crate::widgets::Place::square(size), tint, face, status, theme, colour, working)
 }
 
 /// `tile_in` for a card that is not a square, or is one of a stack (`widgets::Place`, `mark::stack`): the same paint from the same rule, how the tab

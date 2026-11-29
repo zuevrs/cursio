@@ -3,6 +3,7 @@
 
 use super::says::Asked;
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// The lines of a command that an open card that asks shows, one line high each, and the room round them in their well.
 const ASK_LINE: f32 = 18.0;
@@ -73,7 +74,7 @@ impl Workspace {
                 .mt(px(design::SM))
                 .px(px(design::SM))
                 .py(px(ASK_PAD))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .tone(&theme, Tone::Sunken)
                 .flex()
                 .flex_col()

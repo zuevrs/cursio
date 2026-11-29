@@ -43,7 +43,7 @@ fn the_edge_of_a_row_is_twelve_in_from_the_edge_of_the_card() {
 /// The two seats are two frames of one family: a rung of the ladder for the corner, the card's own fill, one edge of the table (a ring inside the box, no border, no shadow of its own), `ROOM` all round.
 #[test]
 fn the_two_seats_are_two_frames_of_one_family_in_every_scheme() {
-    assert_eq!((Seat::Thread.corner(), Seat::Field.corner()), (design::R_CONTROL, design::R_PANEL), "a control's corner among the rows, a panel's over the field");
+    assert_eq!((Seat::Thread.corner(), Seat::Field.corner()), (design::Form::Card.corner().points(), design::Form::Panel.corner().points()), "a card's corner among the rows, a panel's over the field");
     for (name, theme) in themes() {
         for (seat, ground, edge) in [
             (Seat::Thread, code_blocks::card_ground(theme), user_box::edge(&theme)),

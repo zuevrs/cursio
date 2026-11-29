@@ -8,6 +8,7 @@
 //! (`rest::pane_mark`) is drawn with the card too, which is how the next frame knows that the pane has grown.
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// What the card says, and the label of its one button (the command's own name, as the palette and the pane's menu have it).
 pub(super) const TITLE: &str = tr_const!("Needs more room");
@@ -51,7 +52,7 @@ fn zoom_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElemen
             .with_size(Size::XSmall)
             .h(px(PILL))
             .px(px(S3))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(THREAD_META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-zoom-pane"))

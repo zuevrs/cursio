@@ -24,7 +24,6 @@ use crate::layout::Rect;
 use crate::scale;
 #[cfg(test)]
 use crate::theme::over;
-use crate::workspace::CARD_RADIUS;
 use gpui_kit::{AnyElement, Bounds, Corners, Hsla, IntoElement, Pixels, Styled, Window, canvas, fill, linear_color_stop, linear_gradient, point, px, size};
 
 /// The alpha of the text's ink at the lighter end of the room's lift (the top in a dark look, the foot in a light one is the other end): two to three per cent
@@ -127,7 +126,7 @@ impl Plan {
     /// edge, and the lift has the card's own corners (its line takes one point of the card's radius) where it has gone past the room at all.
     pub fn on_card(mut self, reach: Reach) -> Plan {
         self.card = Rect::new(-reach.left, -reach.top, self.size.0 + reach.left + reach.right, self.size.1 + reach.top + reach.bottom);
-        self.radius = if reach == Reach::default() { 0.0 } else { CARD_RADIUS - 1.0 };
+        self.radius = if reach == Reach::default() { 0.0 } else { crate::design::Form::Card.corner().points() - 1.0 };
         self
     }
 
@@ -274,7 +273,7 @@ mod tests {
             let alone = plan(&inks, (858.0, 600.0), 1.0);
             let on_card = alone.on_card(reach(room, card));
             assert_eq!(on_card.card, Rect::new(-12.0, -36.0, 882.0, 646.0), "{:?}: the card, from the room's corner", theme.appearance);
-            assert_eq!(on_card.radius, CARD_RADIUS - 1.0, "the card's own corner less its line");
+            assert_eq!(on_card.radius, crate::design::Form::Card.corner().points() - 1.0, "the card's own corner less its line");
             assert_eq!((alone.card, alone.radius), (Rect::new(0.0, 0.0, 858.0, 600.0), 0.0), "on the room alone there is no card and no corner");
             // The lift runs from the card's top to its foot, and the rim is the line along the card's top edge and not along the room's.
             assert!((on_card.lift_at(-36.0) - on_card.lift.top).abs() < 1e-6 && (on_card.lift_at(610.0) - on_card.lift.foot).abs() < 1e-6);

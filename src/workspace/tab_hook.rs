@@ -21,6 +21,7 @@ use crate::tabs::lean::{self, Leaning, Plate, Tilt};
 use crate::wire::PaneInfo;
 use std::cell::RefCell;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// How long the pointer must stay in the middle of a row before a drop there adds the tab: bb's `NEST_HOVER_DELAY_MS`.
 pub(super) const HOLD: Duration = Duration::from_millis(700);
@@ -355,7 +356,7 @@ impl HookGhost {
         let grown = self.growth.grown(torn, window)?;
         let view = window.viewport_size();
         let size = crate::tabs::tear::picture_size((crate::scale::design(f32::from(view.width)), crate::scale::design(f32::from(view.height))));
-        let pill = crate::tabs::tear::Chip { size: (140.0, crate::tabs::HEIGHT + 4.0), corner: design::POP.radius };
+        let pill = crate::tabs::tear::Chip { size: (140.0, crate::tabs::HEIGHT + 4.0), corner: design::POP.corner().points() };
         Some(crate::tabs::tear::picture(self.label.clone(), &self.theme, pill, size, grown, (crate::scale::design(self.grab.0), crate::scale::design(self.grab.1))))
     }
 
@@ -449,7 +450,7 @@ impl Render for HookGhost {
 impl Workspace {
     /// The line of a move: two points of the quiet ink where the tab would stand, over the top edge of the row or under its bottom edge.
     pub(super) fn hook_line(ix: usize, after: bool, theme: Theme) -> gpui_kit::AnyElement {
-        let line = div().absolute().left(px(8.0)).right(px(8.0)).h(px(2.0)).rounded_full().bg(theme.text_dim);
+        let line = div().absolute().left(px(8.0)).right(px(8.0)).h(px(2.0)).shaped(Form::Round).bg(theme.text_dim);
         let line = if after { line.bottom(px(-2.0)) } else { line.top(px(-2.0)) };
         probe::named(line, move || format!("side-line-{ix}")).into_any_element()
     }

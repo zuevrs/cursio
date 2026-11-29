@@ -13,6 +13,7 @@ use gpui_kit::{
     AnyElement, App, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, StatefulInteractiveElement as _, Styled, Window, div, px,
     svg,
 };
+use crate::design::{Form, Shaped};
 
 /// What the button is called to a script (`ctl pane-jump-bottom`) and to the tests.
 pub const NAME: &str = "pane-jump-bottom";
@@ -117,7 +118,7 @@ pub fn button(theme: &Theme, on_press: impl Fn(&MouseDownEvent, &mut Window, &mu
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .shaped(Form::Press)
         .border_1()
         .border_color(accent)
         .bg(accent)

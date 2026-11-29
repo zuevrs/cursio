@@ -430,8 +430,8 @@ const NOT_TILED: &[(&str, &str)] = &[("float-", "a float lies over a tiled pane,
 /// The one gutter of a Mac's window, in either style, in points: Rex Beta's, measured on a real window (`design::GLASS_GUTTER`).
 const GUTTER: f32 = crate::design::GLASS_GUTTER;
 
-/// The radius of every corner of every card of a Mac's window, in points: Rex Beta's, and the window's own corner of about 18 less the gutter (`design::R_CONTROL`).
-const RADIUS: f32 = crate::design::R_CONTROL;
+/// The radius of every corner of every card of a Mac's window, in points: Rex Beta's, and the window's own corner of about 18 less the gutter (`design::Form::Card`).
+const RADIUS: f32 = crate::design::Form::Card.corner().points();
 
 /// The faults in the ground round the cards of one scene, as a relation among the sides of a card and not as a size: a side that meets the list's own column or the foot of the bar's row
 /// (`Edges::meets`) has no ground, every other side (a window's edge or another card is there) has some and as much as the side that has the most, and the four corners are round and alike.

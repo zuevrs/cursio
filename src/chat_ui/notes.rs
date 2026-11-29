@@ -4,6 +4,7 @@
 //! drawn another way is the change of a setting, which is an event of the Thread and stands between two hairlines (`event_rule`).
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// How many letters of a note stand on one line of a pane that is 360 points wide, in `THREAD_META` size, with the room that `Details` takes:
 /// the line is about 265 points there, and a letter of a font that is wide for its size is 6.6, so that 36 are a line in any font. It is
@@ -370,7 +371,7 @@ fn details_toggle(ix: usize, expanded: bool, theme: Theme, view: &WeakEntity<Cha
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .rounded(px(crate::design::R_SMALL))
+        .shaped(Form::Chip)
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
         .hover(move |style| style.text_color(theme.text))

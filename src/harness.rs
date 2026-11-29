@@ -144,6 +144,9 @@
 //!                     picture is drawn by Direct3D 11 and DirectWrite, the renderer of the real window, into a texture that is read back:
 //!                     not by Metal and CoreText, so the face, the smoothing of its edges and the scale are not the Mac's. While the settings window
 //!                     is open the picture is of the window that the hand is in (`inwindow`, above; `settingsshot` takes the settings window)
+//!                     `CURSIO_QUADS=1` writes a table of what the frame painted beside the picture (`s.quads.tsv`: one line for each quad with its place, its four
+//!                     corners, its four border widths and its fills, in points; `harness/quads.rs`) and the names of the controls drawn so far with their boxes
+//!                     (`s.controls.tsv`, what `controls` writes), for counting shapes from what was drawn
 //! theme               switch between light and dark
 //! system dark|light|auto   what the Mac says its look is (a scripted run has no system to turn): the window that follows it between two
 //!                     looks of its own (`theme_light`, `theme_dark`) puts on that side's, as it does when the real system turns; `auto` gives
@@ -2019,13 +2022,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         match target {
                             Some(target) => {
                                 settle_for_picture(&target, cx).await;
-                                match target.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor())) {
-                                    Ok((Ok(mut image), scale)) => {
+                                match target.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor(), quads::of(window))) {
+                                    Ok((Ok(mut image), scale, table)) => {
                                         over_backdrop(&mut image, backdrop);
                                         let path = picture::picture_path(&path, scale);
                                         if let Err(error) = image.save(&path) {
                                             eprintln!("cursio: cannot write {path}: {error}");
                                         }
+                                        quads::write_beside(&path, table);
                                     }
                                     _ => eprintln!("cursio: cannot render the {which}"),
                                 }
@@ -2246,14 +2250,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         match shell.read_with(cx, |shell, _| shell.quick_window()) {
                             Ok(Some(target)) => {
                                 settle_for_picture(&target, cx).await;
-                                match target.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor())) {
-                                    Ok((Ok(mut image), scale)) => {
+                                match target.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor(), quads::of(window))) {
+                                    Ok((Ok(mut image), scale, table)) => {
                                         over_backdrop(&mut image, backdrop);
                                         let image = if whole { image } else { crop_to_bar(image) };
                                         let path = picture::picture_path(&path, scale);
                                         if let Err(error) = image.save(&path) {
                                             eprintln!("cursio: cannot write {path}: {error}");
                                         }
+                                        quads::write_beside(&path, table);
                                     }
                                     _ => eprintln!("cursio: cannot render the bar"),
                                 }
@@ -2832,8 +2837,16 @@ async fn settle_for_picture(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncAp
 async fn take_picture(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp, path: &str, backdrop: u32, region: Option<[f32; 4]>) {
     settle_for_picture(window, cx).await;
     let began = std::time::Instant::now();
-    match window.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor())) {
-        Ok((Ok(mut image), scale)) => {
+    let with_quads = quads::wanted();
+    let drawn = window.update(cx, |_, window, _| {
+        let table = with_quads.then(|| {
+            let size = window.viewport_size();
+            quads::table(&window.painted_quads(), window.scale_factor(), (f32::from(size.width), f32::from(size.height)))
+        });
+        (window.render_to_image(), window.scale_factor(), table)
+    });
+    match drawn {
+        Ok((Ok(mut image), scale, table)) => {
             over_glass(&mut image, backdrop);
             let image = match region {
                 None => Some(image),
@@ -2846,11 +2859,21 @@ async fn take_picture(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp, pat
                     if let Err(error) = image.save(&path) {
                         eprintln!("cursio: cannot write {path}: {error}");
                     }
+                    if let Some(table) = table {
+                        let beside = quads::table_path(&path);
+                        if let Err(error) = std::fs::write(&beside, table) {
+                            eprintln!("cursio: cannot write {beside}: {}", crate::io_words::why(&error));
+                        }
+                        let named = quads::controls_path(&path);
+                        if let Err(error) = std::fs::write(&named, crate::probe::all()) {
+                            eprintln!("cursio: cannot write {named}: {}", crate::io_words::why(&error));
+                        }
+                    }
                 }
                 None => eprintln!("cursio: the region {region:?} has nothing of the window in it"),
             }
         }
-        Ok((Err(error), _)) => eprintln!("cursio: cannot render: {error}"),
+        Ok((Err(error), _, _)) => eprintln!("cursio: cannot render: {error}"),
         Err(error) => eprintln!("cursio: cannot render: {error}"),
     }
     pace_after_picture(began.elapsed(), cx).await;
@@ -4187,6 +4210,8 @@ mod golden_run;
 #[cfg(test)]
 mod automation_step_tests;
 mod picture;
+#[cfg(any(feature = "offscreen", test))]
+mod quads;
 mod dpi;
 #[cfg(test)]
 mod win_steps_tests;

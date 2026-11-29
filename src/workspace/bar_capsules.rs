@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::design::{self, Surface};
+use crate::design::{Form, Shaped};
 
 /// How far a capsule stands out round the buttons it holds: the room of its plate and the one point of its rim (`Surface::plate`).
 const OUTSET: f32 = design::rhythm::PLATE_ROOM + 1.0;
@@ -32,7 +33,7 @@ impl Workspace {
         }
         // As tall as the capsule of a row and the hairline round a family (`strip_capsules::height`, the row's chips with the room of a plate each side), so that every capsule of the bar is one height.
         let height = super::strip_capsules::height(self.chip_height());
-        let plate = group.px(px(design::rhythm::PLATE_ROOM)).mx(px(-OUTSET)).plate(&self.theme).h(px(height)).rounded(px(design::capsule_corner(height)));
+        let plate = group.px(px(design::rhythm::PLATE_ROOM)).mx(px(-OUTSET)).plate(&self.theme).h(px(height)).shaped(Form::Plate);
         Some(probe::named(plate, move || name.to_string()).into_any_element())
     }
 }

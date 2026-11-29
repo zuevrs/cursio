@@ -67,6 +67,7 @@ use std::time::{Duration, Instant};
 
 use super::scroll_jumps::{Hand, Jumps};
 use super::scroll_log;
+use crate::design::{Form, Shaped};
 
 pub(in crate::chat_ui) mod hints;
 pub(in crate::chat_ui) mod jump;
@@ -1250,7 +1251,7 @@ impl RenderOnce for MessageScroller {
                                 .secondary()
                                 .icon(IconName::ArrowDown)
                                 .when(!own_tip, |button| button.tooltip(self.jump_button_label))
-                                .rounded(cx.theme().radius_full())
+                                .shaped(Form::Round)
                                 .border_1()
                                 .border_color(tokens.colors.border)
                                 .bg(tokens.colors.background)

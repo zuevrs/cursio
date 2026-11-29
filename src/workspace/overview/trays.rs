@@ -35,6 +35,7 @@ use ask::open_room;
 use lanes::board_row;
 pub(super) use lanes::{LANES, lane_cap, lane_column, lane_content_h, lane_count, lanes_of, most_sideways, seen_in_lane, seen_with_tray};
 use says::{Asked, Counts, card_counts};
+use crate::design::{Form, Shaped};
 /// The helpers that a Manager began and that are over: a block under the last card of its family, with the way back (build62).
 #[path = "trays_closed.rs"]
 mod closed;
@@ -53,10 +54,6 @@ const TRAY_GAP: f32 = design::MD;
 const CARD_GAP_Y: f32 = anatomy::GAP;
 /// The room round what is in a tray, and the line with its heading: the padding of a card.
 const TRAY_PAD: f32 = anatomy::PAD;
-/// The corner of a tray, its head and its body alike: that of a card that stands alone (`anatomy::CORNER`). The card in it has `CARD_CORNER`, one
-/// step inside on the ladder of corners (14 round 10), so that the two corners run side by side round the room between them and are not the
-/// same curve at two sizes.
-const TRAY_CORNER: f32 = anatomy::CORNER;
 const HEAD_H: f32 = 28.0;
 /// What the head of a lane that has no card says after its word.
 const FOLDED_WORD: &str = tr_const!("nothing");
@@ -231,7 +228,7 @@ fn count_chip(theme: &Theme, number: usize, cards: usize) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(design::R_FULL))
+        .shaped(Form::Press)
         .bg(design::fill(theme, Tone::Raised))
         .text_size(px(11.0))
         .text_color(theme.text_dim)
@@ -926,7 +923,7 @@ impl Workspace {
             .flex_col()
             .p(px(if kid { KID_PAD } else { CARD_PAD }))
             .overflow_hidden()
-            .rounded(px(CARD_CORNER))
+            .shaped(Form::Card)
             .tone(&theme, Tone::Raised)
             .edge(&theme, Tone::Raised)
             .hover_tone(&theme, Tone::Raised)
@@ -1034,7 +1031,7 @@ impl Workspace {
                     .relative()
                     .w(px(tray_w))
                     .flex_none()
-                    .rounded_b(px(TRAY_CORNER))
+                    .shaped_bottom(Form::Panel)
                     .tone(&self.theme, Tone::Sunken)
                     .edge(&self.theme, Tone::Sunken)
                     // A press on the tray's own surface is not a press on the ground.
@@ -1072,9 +1069,9 @@ impl Workspace {
                 let head = div().id(column.head_name()).w(px(tray_w)).h(px(TRAY_HEAD_H)).flex_none().px(px(TRAY_PAD)).tone(&theme, Tone::Sunken);
                 // A lane with no card is one line, the head with nothing under it: its corners are all round and its words are centred in it.
                 let head = if cards == 0 {
-                    head.flex().items_center().rounded(px(TRAY_CORNER)).child(self.folded_heading(column))
+                    head.flex().items_center().shaped(Form::Panel).child(self.folded_heading(column))
                 } else {
-                    head.pt(px(TRAY_PAD)).rounded_t(px(TRAY_CORNER)).child(self.tray_heading(column, number, cards))
+                    head.pt(px(TRAY_PAD)).shaped_top(Form::Panel).child(self.tray_heading(column, number, cards))
                 };
                 probe::named(head.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()), move || column.head_name().to_string()).into_any_element()
             })
@@ -1246,16 +1243,6 @@ mod tests {
             ["alert", "check", "play", "eye"],
             "a script is told which one"
         );
-    }
-
-    #[test]
-    fn the_corner_of_a_card_on_the_board_is_one_step_inside_the_corner_of_its_tray_on_the_ladder_of_corners() {
-        let ladder = [design::R_SMALL, design::R_CONTROL, design::R_PANEL];
-        let rung = |corner: f32| ladder.iter().position(|rung| *rung == corner).unwrap_or_else(|| panic!("{corner} is not a rung of the ladder {ladder:?}"));
-        assert_eq!(rung(TRAY_CORNER), rung(CARD_CORNER) + 1, "the card's corner {CARD_CORNER} is one step inside the tray's {TRAY_CORNER}");
-        assert_eq!((TRAY_CORNER, CARD_CORNER), (design::R_PANEL, design::R_CONTROL));
-        // The one card of the overview has the corner of a control.
-        assert_eq!(CARD_CORNER, design::R_CONTROL, "a card has the corner of a control");
     }
 
     /// Every scheme that the app has, as a theme.

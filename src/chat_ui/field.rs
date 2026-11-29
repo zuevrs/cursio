@@ -35,6 +35,11 @@ pub(super) const MAX_ROWS: usize = (MOST_HEIGHT / LINE) as usize;
 pub(super) const FOOT_CHIP: f32 = 20.0;
 /// How high the foot line is, whether anything stands in it or not.
 pub(super) const FOOT_ROW: f32 = FOOT_CHIP;
+/// The form of a chip of a setting by its height: a chip of the foot line (`FOOT_CHIP`, 20 high) is a chip; the card's own (the model's, 24 high) stands 8 points in the corner of the field, so it has the
+/// control's, which runs concentric with that corner (`Form::within`: the field's 20 less the 8, taken to the rung 10) and is a rounded square in a capsule no more.
+pub(super) fn chip_form(height: f32) -> Form {
+    if height <= FOOT_CHIP { Form::Chip } else { Form::Control }
+}
 /// The room between the card's lower edge and the foot line: 9 points, the number that Cursor leaves under its field before the line of its status (8 of that line's own padding at the top
 /// and 1 of the invisible border round it). The line stood against the card's edge before, so its words read as a part of the card and the row of the field had no room under it.
 /// It is a part of the foot line's room, held with it, and the same under the card in both of its shapes.

@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::{design, family};
+use crate::design::Shaped;
 
 /// The most letters of a Manager's name that the chip counts: a longer name is cut by the chip.
 pub(super) const PARENT_LETTERS: usize = 14;
@@ -76,7 +77,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(4.0))
-                .rounded(px(controls::RADIUS))
+                .shaped(crate::design::Form::Chip)
                 .cursor_pointer()
                 .bg(quiet.fill)
                 .hover(move |style| style.bg(quiet.hover))
@@ -108,7 +109,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(4.0))
-                .rounded(px(controls::RADIUS))
+                .shaped(crate::design::Form::Chip)
                 .cursor_pointer()
                 .bg(quiet.fill)
                 .hover(move |style| style.bg(quiet.hover))

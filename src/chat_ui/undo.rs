@@ -7,6 +7,7 @@
 use super::*;
 use crate::chat_checkpoint::{self as kept, Reading, Turn};
 use crate::checkpoint::Report;
+use crate::design::{Form, Shaped};
 
 /// An undo that was asked for and is not done: what the line under its turn says and holds.
 pub(super) struct Undoing {
@@ -79,7 +80,7 @@ pub(super) fn quiet(id: (&'static str, usize), label: impl Into<SharedString>, i
         .with_size(Size::XSmall)
         .h(px(PILL))
         .px(px(S2))
-        .rounded(px(crate::controls::RADIUS))
+        .shaped(Form::Chip)
         .text_size(px(THREAD_META))
         .text_color(ink)
         .tab_stop(true)

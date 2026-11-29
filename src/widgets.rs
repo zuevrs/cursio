@@ -23,12 +23,10 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use crate::design::{Corner, Form, Shaped};
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-
-/// The corners of a card that floats above the window.
-pub const CARD_RADIUS: f32 = design::R_PANEL;
 
 /// How much a button matters. There is no outlined kind: a button is told from what it is on by a tone, and not by a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,7 +126,7 @@ pub fn round_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme, 
         .icon(Icon::empty().path(icon))
         // The library draws the picture at three quarters of the size it is given: this makes it one of the three sizes of a picture.
         .with_size(Size::Size(px(crate::controls::round_picture(size) * 4.0 / 3.0)))
-        .rounded_full()
+        .shaped(Form::Round)
         .size(px(size))
         .p_0()
         .cursor_pointer()
@@ -197,7 +195,7 @@ pub struct Colours {
 }
 
 /// A small button painted in colours of its own (the project a tab belongs to, how much has changed, what is to be set
-/// up). A label that is a control is a small rectangle, as a chip is (`design::R_SMALL`); only what SAYS a state or a count
+/// up). A label that is a control is a small rectangle, as a chip is (`Form::Chip`); only what SAYS a state or a count
 /// is a pill, and that is not drawn with this. It is the library's button, so it has what a button of the library has:
 /// the pointer, the press, a label that a screen reader reads. It is not reached with the Tab key: Tab belongs to the
 /// terminal. What it holds (a word, a dot, a picture) is the caller's to add, and so is what it does (`on_click`).
@@ -218,7 +216,7 @@ pub fn pill(id: impl Into<ElementId>, height: f32, colours: Colours) -> Pill {
         .h(px(height))
         .p_0()
         .gap(px(5.0))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .bg(colours.fill)
         .flex_none()
         .cursor_pointer()
@@ -736,7 +734,7 @@ pub fn arrive(card: Div, id: &'static str) -> AnyElement {
 /// GPUI's `overflow_hidden` clips to the axis-aligned box, not to `rounded`, so any child
 /// with its own fill that reaches a corner of the card must round that corner too.
 pub fn card(theme: Theme) -> Div {
-    div().flex().flex_col().overflow_hidden().rounded(px(CARD_RADIUS)).tone(&theme, Tone::Floating)
+    div().flex().flex_col().overflow_hidden().shaped(Form::Panel).tone(&theme, Tone::Floating)
 }
 
 /// `card` taken one step of what floats (`design::CARD` for a card with a head and parts, `design::POP` for what comes up beside what asked for it): the corner and the fill of the
@@ -769,7 +767,7 @@ pub fn menu_row(
         .flex()
         .items_center()
         .gap(px(8.0))
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::of_height(MENU_ROW))
         .cursor_pointer()
         .text_size(px(12.5))
         .text_color(if enabled { theme.text } else { theme.text_faint })
@@ -837,9 +835,9 @@ pub fn menu_overlay(
                 crate::probe::named(
                     card(theme)
                         .w(px(width))
-                        // A menu has the corners of a popup, and its rows the small ones: they are 6 points in from its edge, and the
+                        // A menu is a `Popup`, and its rows are controls: they are 6 points in from its edge, concentric with it, and the
                         // edge of the design (one point inside the outline) is in that room.
-                        .rounded(px(design::R_POPUP))
+                        .shaped(Form::Popup)
                         .edge(&theme, Tone::Floating)
                         // What is inside is not "anywhere else".
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -867,9 +865,8 @@ pub const TIP_GAP: f32 = 12.0;
 /// Cursor (measured in Cursor 2.6.13; Cursio's was 12, and the smaller of the two is taken so that the card reads as the control's
 /// own). The pointer is in the middle of the element, so a card that is set from the pointer keeps `TIP_GAP`.
 pub const TIP_BESIDE: f32 = 8.0;
-/// What a card is: a frame of step 1 (`design::POP`) with the corner of what is small (build168, s8). Its corner is the smallest rung of the radius ladder
-/// (`design::R_SMALL`, 6): Cursor's hover card has 4 (measured in Cursor 2.6.13) and Cursio's was 10 (`R_CONTROL`), so the smaller is taken; the ladder has no 4, and 6 is
-/// the nearest rung to it. Its room is the step's.
+/// What a card is: a frame of step 1 (`design::POP`) with the corner of what is small, a `Chip`: Cursor's hover card has 4 (measured in Cursor 2.6.13), and the smallest corner of the
+/// family is 6, the nearest to it. Its room is the step's.
 const TIP_STEP: design::Elevation = design::POP.small();
 /// What a card takes round its rows, over and under, and to the sides: the room of its step, 12 across and `design::HALF` above and below (it was Cursio's own 10 and 7).
 const TIP_PAD_X: f32 = TIP_STEP.pad.across;
@@ -1482,7 +1479,7 @@ impl RenderOnce for ListButton {
 
 /// A dot of a colour: how something stands.
 pub fn dot(color: gpui_kit::Hsla, size: f32) -> Div {
-    div().size(px(size)).flex_none().rounded_full().bg(color)
+    div().size(px(size)).flex_none().shaped(Form::Round).bg(color)
 }
 
 /// What is shown in a disc of an agent.
@@ -1597,13 +1594,6 @@ pub fn brand_ink(brand: gpui_kit::Hsla, tile: gpui_kit::Hsla, text: gpui_kit::Hs
     use crate::theme::{contrast, mix};
     let text = gpui_kit::Hsla { a: 1.0, ..text };
     (0..=10).map(|step| mix(brand, text, step as f32 * 0.1)).find(|ink| contrast(*ink, tile) >= READS).unwrap_or(text)
-}
-
-/// The corner of the mark of an agent that is `size` points across: `R_SMALL` up to 24 and `R_CONTROL` above. It is the one rule for
-/// every place that draws the mark (the rail, the tab, the pane's head, the Thread, Settings, the palette), so that the same size is
-/// never one corner here and another there.
-pub fn tile_corner(size: f32) -> f32 {
-    if size <= 24.0 { design::R_SMALL } else { design::R_CONTROL }
 }
 
 /// How many bands the picture of a mark whose original is a gradient is painted in, from its top to its bottom (`banded_glyph`).
@@ -1736,20 +1726,20 @@ fn tinted_plate(quiet: gpui_kit::Hsla, colour: gpui_kit::Hsla) -> gpui_kit::Hsla
 /// something, failed) is one dot at its corner, in the colour of the state. It is not see-through, so that discs can lie over one
 /// another.
 pub fn disc(size: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
-    brand_tile(size, tile_corner(size), tint, face, ring, theme)
+    brand_tile(size, tint, face, ring, theme)
 }
 
 /// A rounded-square tile for an agent or a shell, the one thing that every place which draws a mark of an agent draws it with
 /// (`disc` is this with the corner of its size): painted by `painted` as the agent icons are set, with a plain glyph or letters on
 /// it. No line goes round it; how the agent stands (`ring`, in the colour of the state) is one dot at its corner.
-pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
-    brand_tile_in(size, radius, tint, face, ring, true, theme)
+pub fn brand_tile(size: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
+    brand_tile_in(size, tint, face, ring, true, theme)
 }
 
 /// `brand_tile` where the tab's own rule says whether the colour shows (`colour`: `mark::colour_shows`, `painted_in`): the tiles of the strip,
 /// the list of tabs and the overview are drawn with it, every other mark with `brand_tile`.
-pub fn brand_tile_in(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, colour: bool, theme: Theme) -> Div {
-    brand_card_in(Place::square(size, radius), tint, face, ring, colour, theme)
+pub fn brand_tile_in(size: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, colour: bool, theme: Theme) -> Div {
+    brand_card_in(Place::square(size), tint, face, ring, colour, theme)
 }
 
 /// Where a card stands and how big it is (`build147`): its width and height, its corner, how many cards are in front of it (0 is the front: a card
@@ -1759,16 +1749,16 @@ pub fn brand_tile_in(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, 
 pub struct Place {
     pub w: f32,
     pub h: f32,
-    pub radius: f32,
+    pub corner: Corner,
     pub depth: usize,
     pub lifted: bool,
     pub in_stack: bool,
 }
 
 impl Place {
-    /// The square tile of every place that is not a stack: the front card, `size` across.
-    pub fn square(size: f32, radius: f32) -> Place {
-        Place { w: size, h: size, radius, depth: 0, lifted: true, in_stack: false }
+    /// The square tile of every place that is not a stack: the front card, `size` across, with the corner that a mark of that size has (`Form::of_side`).
+    pub fn square(size: f32) -> Place {
+        Place { w: size, h: size, corner: Form::of_side(size).corner(), depth: 0, lifted: true, in_stack: false }
     }
 }
 
@@ -1846,8 +1836,8 @@ fn quiet_in(source: gpui_kit::Hsla, theme: Theme, colour: bool) -> Painted {
 
 /// A tile that is drawn in the paint it is given, and not in the one its look would make (`brand_tile` is this with the paint of
 /// `painted`): the design gallery uses it to show a mark on the plate that `painted` did not choose.
-pub fn tile_painted(size: f32, radius: f32, paint: Painted, face: Face, ring: Option<gpui_kit::Hsla>) -> Div {
-    tile_card(Place::square(size, radius), paint, face, ring)
+pub fn tile_painted(size: f32, paint: Painted, face: Face, ring: Option<gpui_kit::Hsla>) -> Div {
+    tile_card(Place::square(size), paint, face, ring)
 }
 
 /// A card of `place` in the paint it is given. A card of a stack has a hairline rim (a point, which takes a point of its box, so the picture stays in the middle) and the flat
@@ -1855,7 +1845,7 @@ pub fn tile_painted(size: f32, radius: f32, paint: Painted, face: Face, ring: Op
 pub fn tile_card(place: Place, paint: Painted, face: Face, ring: Option<gpui_kit::Hsla>) -> Div {
     let Place { w, h, lifted, .. } = place;
     let size = w.min(h);
-    let mut card = div().relative().w(px(w)).h(px(h)).flex_none().flex().items_center().justify_center().rounded(px(place.radius)).bg(paint.fill());
+    let mut card = div().relative().w(px(w)).h(px(h)).flex_none().flex().items_center().justify_center().rounded_by(place.corner).bg(paint.fill());
     if let Some(look) = paint.card {
         card = card.border_1().border_color(look.rim);
         if lifted && look.lift.a > 0.0 {
@@ -2615,7 +2605,7 @@ mod tests {
         let face = Face::Initials("A".to_string());
         for icons in [AgentIcons::Plain, AgentIcons::Colour] {
             set_agent_icons(icons);
-            let place = Place::square(20.0, 6.0);
+            let place = Place::square(20.0);
             assert_eq!(card_painted(place, Tint { rgb: coral, chosen: true }, &face, true, theme), chosen, "{icons:?}: what a person chose is that disc");
             assert_ne!(card_painted(place, Tint::from(coral), &face, true, theme).plate.to_rgb(), own.to_rgb(), "{icons:?}: what nobody chose is never the filled disc");
         }

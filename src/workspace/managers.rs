@@ -16,6 +16,7 @@
 use super::*;
 use crate::{asked, design, family};
 use std::time::Duration;
+use crate::design::{Form, Shaped};
 
 /// How long after it asked the window says what the server did with a pane it was asked to put under a manager.
 pub(super) const ADOPT_WAIT: Duration = Duration::from_secs(10);
@@ -377,7 +378,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(4.0))
-                .rounded(px(crate::controls::RADIUS))
+                .shaped(Form::Chip)
                 .bg(quiet.fill)
                 .text_size(px(11.0))
                 .text_color(theme.text_dim)

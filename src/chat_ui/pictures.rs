@@ -9,11 +9,12 @@
 use super::ask_card::{self, Act, Look, On, Spec};
 use super::rich::TOOL_LINE;
 use super::*;
-use crate::design::{self, R_CONTROL, R_SMALL, Tone};
+use crate::design::{self, Tone};
 use gpui_kit::component::text::{MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast};
 use gpui_kit::{Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _, img};
 use std::cell::Cell;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// The most pictures a card draws: what the engine keeps of an ask (`acp::transcript`), and not one more.
 pub(super) const MOST: usize = 4;
@@ -190,7 +191,7 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Them
         .h(px(height))
         .flex_none()
         .overflow_hidden()
-        .rounded(px(R_SMALL))
+        .shaped(Form::Chip)
         .when(viewable(picture).is_some(), |this| {
             let (on_menu, failed) = (on.clone(), failed.clone());
             this.cursor_pointer()
@@ -234,7 +235,7 @@ pub(super) fn strip(spec: &Spec, look: &Look<'_>) -> Option<AnyElement> {
     let drawable = spec.pictures.iter().take(count).any(is_drawable);
     let height = if drawable { height_in(most, look.room, kept_of(spec), caption) } else { UNAVAILABLE_HEIGHT };
     let tiles = spec.pictures.iter().take(count).enumerate().map(|(at, picture)| tile(id, at, picture, height, theme, &look.on));
-    let well = div().w_full().flex().items_start().gap(px(design::SM)).p(px(design::SM)).rounded(px(R_CONTROL)).tone(&theme, Tone::Sunken).children(tiles);
+    let well = div().w_full().flex().items_start().gap(px(design::SM)).p(px(design::SM)).shaped(Form::Card).tone(&theme, Tone::Sunken).children(tiles);
     Some(named(well, move || format!("chat-ask-{id}-pictures")).into_any_element())
 }
 
@@ -358,7 +359,7 @@ pub(super) fn prose_box((width, height): (u32, u32)) -> (f32, f32) {
 /// high as that, a 241-wide box of 136 points was 180 high, and what did not fit was cut off at the bottom and not fitted. Laid over the
 /// box, it has the box's size to the point.
 pub(super) fn laid_over(source: ImageSource, words: impl Fn() -> AnyElement + 'static) -> AnyElement {
-    img(source).absolute().top_0().left_0().size_full().rounded(px(R_SMALL)).object_fit(ObjectFit::Contain).with_fallback(words).into_any_element()
+    img(source).absolute().top_0().left_0().size_full().shaped(Form::Chip).object_fit(ObjectFit::Contain).with_fallback(words).into_any_element()
 }
 
 /// What the parser keeps of a paragraph that is only a picture, for the renderer.
@@ -462,7 +463,7 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatVie
         // from either side. That is right where one of the two cuts, and leaves a band over and under one that is wider than the column.
         Some((source, None, picture)) => {
             let frame = div().w_full().flex().child(
-                img(source).max_h(px(PROSE_HEIGHT)).max_w(relative(1.0)).rounded(px(R_SMALL)).object_fit(ObjectFit::Contain).with_fallback(words),
+                img(source).max_h(px(PROSE_HEIGHT)).max_w(relative(1.0)).shaped(Form::Chip).object_fit(ObjectFit::Contain).with_fallback(words),
             );
             named(hands(frame, picture, door, &failed), move || picture_name).into_any_element()
         }
@@ -652,7 +653,7 @@ fn tool_thumb_file(path: PathBuf, ix: usize, at: usize, theme: Theme, door: &Wea
         .max_w(relative(1.0))
         .aspect_ratio(ratio)
         .flex_none()
-        .rounded(px(R_SMALL))
+        .shaped(Form::Mark)
         .overflow_hidden()
         .cursor_pointer()
         .tooltip(widgets::tip(tr!("Open the picture"), None, None, theme))

@@ -10,6 +10,7 @@ use futures::StreamExt as _;
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use crate::design::{Form, Shaped};
 
 /// Key in `meters` for this computer's own readings.
 pub(super) const THIS_MAC_KEY: &str = "__this_mac__";
@@ -1299,7 +1300,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .text_size(px(12.5))
                     .text_color(if disabled { theme.text_faint } else { theme.text })
                     .when(!disabled, |row| {
@@ -1338,7 +1339,7 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .rounded(px(design::R_SMALL))
+                    .shaped(Form::Chip)
                     .tooltip(widgets::tip(
                         tr!("Watch this computer"),
                         Some(tr!("Keeps its agents on the rail even when no tab is open")),
@@ -1692,9 +1693,9 @@ impl SettingsView {
                         div()
                             .h(px(controls::XS))
                             .w_full()
-                            .rounded_full()
+                            .shaped(Form::Round)
                             .tone(&theme, Tone::Sunken)
-                            .child(div().h_full().rounded_full().bg(theme.text_dim).w(gpui_kit::relative(fraction))),
+                            .child(div().h_full().shaped(Form::Round).bg(theme.text_dim).w(gpui_kit::relative(fraction))),
                     )
                     .child(div().flex().child(cancel(tr!("Cancel"), cx)))
             }
@@ -1849,11 +1850,11 @@ impl SettingsView {
                     div()
                         .w(px(2.5))
                         .h(px(10.0))
-                        .rounded_full()
+                        .shaped(Form::Round)
                         .tone(&theme, Tone::Sunken)
                         .flex()
                         .items_end()
-                        .child(div().w_full().h(px(bar_h)).rounded_full().bg(bar_color))
+                        .child(div().w_full().h(px(bar_h)).shaped(Form::Round).bg(bar_color))
                 }));
             div()
                 .flex_none()
@@ -2833,7 +2834,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .shaped(Form::Round)
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .map(|badge| match mark {

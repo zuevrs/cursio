@@ -18,6 +18,7 @@ use gpui_kit::{
     App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, ParentElement, Render, SharedString, Styled, Subscription, Window, div, px,
 };
+use crate::design::{Form, Shaped};
 
 /// What the card asks of the window.
 pub enum AskEvent {
@@ -160,7 +161,7 @@ impl Render for AskView {
                 .max_h(px(240.0))
                 .overflow_hidden()
                 .p(px(10.0))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .bg(theme.chip)
                 .font_family(self.mono.clone())
                 .text_size(px(12.0))

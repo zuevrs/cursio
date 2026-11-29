@@ -10,6 +10,7 @@
 use super::*;
 use std::cell::Cell;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// How a branch stands, as the colour of a dot: waiting for something (amber), done (green), failing (red), or nothing worth a colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -357,7 +358,7 @@ impl ChatView {
             .items_center()
             .gap(px(S1))
             // A chip of the line under the field is 20 high: the control's corner (10) on that is half the height, a capsule, and the ladder gives what is up to 26 points tall the small one (6).
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             // The words of every chip of the line are `field::foot_words`, set on the words themselves (the kit's Button sets its own size over any given to it, and a plain box says
             // the same number), so that the line reads as one size (the owner's A948d: the block with `Supervised` did not fit the row with the folder and the branch, a point larger than they were).
             .text_xs()
@@ -420,7 +421,7 @@ impl ChatView {
             .items_center()
             .gap(px(S1))
             // The small corner of the ladder, as the chain's chips have it (the chip is 20 high).
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             // The one size of the words of the line is set on the words (`field::foot_words`), as the chain has them.
             .text_xs()
             .text_color(foot.rest)

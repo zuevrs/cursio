@@ -16,6 +16,7 @@ use gpui_kit::component::text::{InlineElement, InlineRenderContext, MarkdownExte
 use gpui_kit::px as exact;
 use gpui_kit::{Bounds, Corners, Element, ElementId, Font, FontStyle, GlobalElementId, Hsla, InspectorElementId, LayoutId, PathBuilder, Pixels, Point, ShapedLine, Style, TextAlign, TextRun, fill, point};
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// How much larger than the words round it a display formula is set. The letters of a formula are the italic of the same font, which has no more room than the words
 /// have, and a formula that stands alone in a card has the room to be read.
@@ -300,7 +301,7 @@ fn tex_button(id: usize, source: bool, theme: Theme, view: &WeakEntity<ChatView>
             .px(px(S2))
             .flex()
             .items_center()
-            .rounded(px(crate::controls::RADIUS))
+            .shaped(Form::Chip)
             .text_size(px(THREAD_META))
             .font_weight(if source { FontWeight::MEDIUM } else { FontWeight::NORMAL })
             .text_color(if source { theme.text } else { theme.text_faint })
@@ -345,7 +346,7 @@ pub(super) fn card(code: &str, id: usize, theme: Theme, mono: &SharedString, vie
             .w_full()
             .flex()
             .flex_col()
-            .rounded(px(CARD))
+            .shaped(Form::Card)
             .bg(inside.ground)
             .border_1()
             .border_color(theme.outline_of(inside.ground))
@@ -362,14 +363,14 @@ pub(super) fn card(code: &str, id: usize, theme: Theme, mono: &SharedString, vie
     let card = div()
         .relative()
         .w_full()
-        .rounded(px(CARD))
+        .shaped(Form::Card)
         .bg(ground)
         .border_1()
         .border_color(theme.outline_of(ground))
         .overflow_hidden()
         .child(code_fade::SideScroll::new(id, lines, ground).into_any_element())
         // The button has the card's own ground, so that a formula that is taken sideways under it does not run through its word.
-        .child(div().absolute().top(px(S1)).right(px(S1)).rounded(px(crate::controls::RADIUS)).bg(ground).child(toggle));
+        .child(div().absolute().top(px(S1)).right(px(S1)).shaped(Form::Chip).bg(ground).child(toggle));
     named(card, move || format!("chat-math-{id}")).into_any_element()
 }
 

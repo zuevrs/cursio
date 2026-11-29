@@ -44,7 +44,7 @@ fn count(picture: &image::RgbaImage, want: [u8; 3]) -> usize {
 
 /// The plate that the rail would paint under this look's logo.
 fn plate_of(look: &Look) -> [u8; 3] {
-    bytes_of(widgets::card_painted(Place::square(128.0, widgets::tile_corner(128.0)), look.tint, &look.face, true, look.theme).plate)
+    bytes_of(widgets::card_painted(Place::square(128.0), look.tint, &look.face, true, look.theme).plate)
 }
 
 fn notification(tag: &str) -> SystemNotification {
@@ -90,7 +90,7 @@ fn the_dot_of_a_picture_is_the_colour_of_how_the_agent_stands_and_a_picture_that
     let look = look_of(VendorId::Claude, theme);
     let bare = picture_of(&look, None);
     for status in [Status::Needs, Status::Failed, Status::Limit, Status::Unseen, Status::Working] {
-        let want = bytes_of(dot_colour(status, theme, widgets::card_painted(Place::square(128.0, widgets::tile_corner(128.0)), look.tint, &look.face, true, theme).plate));
+        let want = bytes_of(dot_colour(status, theme, widgets::card_painted(Place::square(128.0), look.tint, &look.face, true, theme).plate));
         // The tile itself may have pixels near the colour of a state (48 pixels of the bare picture of the Claude tile are within three parts of Working's), so what the dot is is
         // what the picture has MORE of that colour with it than without it, and the picture that says nothing is the one that lacks them.
         let (with, without) = (count(&picture_of(&look, Some(status)), want), count(&bare, want));

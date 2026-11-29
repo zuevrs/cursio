@@ -14,6 +14,7 @@ use gpui_kit::component::text::{MarkdownExtensions, MarkdownNode, MarkdownParseC
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
+use crate::design::{Form, Shaped};
 
 /// The most links of one look that are asked of GitHub (the newest): a long session that is loaded again does not send a hundred reads.
 pub const MOST_ASKED: usize = 8;
@@ -370,7 +371,7 @@ fn drawn(chip: &Chip, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
             .flex()
             .items_center()
             .gap(px(S2))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(design::hover(&theme, Tone::Raised))
             .hover_tone(&theme, Tone::Raised)
             .pressed_tone(&theme, Tone::Raised)

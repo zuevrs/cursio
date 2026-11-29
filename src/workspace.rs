@@ -1,5 +1,6 @@
 //! The window's content: a bar of tabs along the top and, under it, the
 //! panes of the current tab as cards on the glass.
+use crate::design::Shaped;
 
 // The modules that are added to the window from now on go into `workspace/more_mods.in`, one line each: git merges that file by union, so two changes that each add a module do not stop at a
 // conflict in the long list below.
@@ -1841,7 +1842,6 @@ const SCANNED_EVERY: Duration = Duration::from_secs(60);
 /// How long the files that the search looks through are taken to be what the
 /// project has, before they are read again.
 const INDEX_FRESH: Duration = Duration::from_secs(10);
-pub(crate) const CARD_RADIUS: f32 = controls::RADIUS_CARD;
 /// Where the bar's content starts, clear of the traffic lights.
 pub(crate) const BAR_LEFT: f32 = 88.0;
 /// The least room (in unscaled window points) that the traffic lights need on the left.
@@ -1948,6 +1948,7 @@ fn note_foot(note: &PaneNote, chat: Option<&Entity<crate::chat_ui::ChatView>>, c
 /// that cannot be told in one line of that room (the refusal of a choice is sixty letters) goes on a second line, whole, and never stands out of the
 /// pane; a short one is the one line of 24 points it always was.
 fn pane_note(note: &PaneNote, theme: Theme, still: bool, foot: f32, room: f32) -> impl IntoElement {
+    use crate::design::Surface as _;
     let (copy, said, bad, lasts) = (note.id, note.text.clone(), note.bad, note.lasts);
     // About six points to a letter at this size, and the picture, the gap and the padding beside the words.
     let lines = said.chars().count() as f32 * NOTE_LETTER > room.min(NOTE_MAX) - NOTE_BESIDE;
@@ -1961,10 +1962,9 @@ fn pane_note(note: &PaneNote, theme: Theme, still: bool, foot: f32, room: f32) -
         .flex()
         .items_center()
         .gap(px(6.0))
-        .rounded(px(crate::controls::RADIUS))
+        .shaped(crate::design::Form::Chip)
         .bg(theme.overlay)
-        .border_1()
-        .border_color(crate::design::edge(&theme, crate::design::Tone::Floating))
+        .edge(&theme, crate::design::Tone::Floating)
         .max_w(px(room.min(NOTE_MAX)))
         .text_size(px(11.5))
         .text_color(theme.text_dim)
@@ -3220,7 +3220,7 @@ impl Workspace {
         let path = divider.path.clone();
         let parent = divider.parent;
         let handle = div()
-            .rounded_full()
+            .shaped(crate::design::Form::Round)
             .bg(gpui_kit::transparent_black())
             .group_hover(group.clone(), |style| style.bg(theme.text_faint));
         let handle = match axis {

@@ -11,6 +11,7 @@ use crate::theme::custom::pick::{CHROMA_TOP, Pick};
 use gpui_kit::{Bounds, DragMoveEvent, Hsla, Pixels, Point, point, size};
 use std::cell::Cell;
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// The side of the plane, in points.
 const PLANE: f32 = 140.0;
@@ -78,7 +79,7 @@ impl Render for Ghost {
                 .left(px(self.grab.0 + 14.0))
                 .top(px(self.grab.1 + 12.0))
                 .size(px(SWATCH * 0.75))
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .bg(colour)
                 .edged(design::edge_on(&theme, colour)),
             || "theme-editor-ansi-ghost".to_string(),
@@ -205,7 +206,7 @@ impl ThemeEditorView {
             .relative()
             .size(px(PLANE))
             .flex_none()
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .overflow_hidden()
             // The rim of a box that is filled with colours: the edge of the colour that is picked, as the swatch of that colour has it.
             .edged(design::edge_on(&theme, to_hsla(held.rgb())))
@@ -222,7 +223,7 @@ impl ThemeEditorView {
         let painted = gpui_kit::canvas(move |bounds, _, _| seen.set(Some(bounds)), move |bounds, _, window, _| paint_bar(bounds, part, held, window))
             .absolute()
             .size_full();
-        let bar = div().id(name).relative().h(px(BAR)).w_full().flex_none().rounded(px(design::R_SMALL)).cursor_pointer().child(painted);
+        let bar = div().id(name).relative().h(px(BAR)).w_full().flex_none().shaped(Form::Chip).cursor_pointer().child(painted);
         div()
             .flex_none()
             .flex()

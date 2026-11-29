@@ -21,6 +21,7 @@
 use super::plan_steps::{Step, Steps};
 use super::*;
 use crate::chat_ui::rows::{Folded, fold_whole};
+use crate::design::{Form, Shaped};
 
 /// How many lines of the Thread's prose the first screenful of a plan is, as they are drawn (24 points each): twelve, a screen of a small window
 /// and not so many that the card's own buttons are a scroll away.
@@ -152,7 +153,7 @@ fn well_block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str, source: b
             .w_full()
             .py(px(design::SM))
             .px(px(design::MD))
-            .rounded(px(R_CONTROL))
+            .shaped(Form::Control)
             .overflow_hidden()
             .tone(&theme, Tone::Sunken)
             .text_size(px(PROSE))
@@ -215,7 +216,7 @@ pub(super) fn mode(id: u64, theme: Theme, source: bool, on: On) -> AnyElement {
         .px(px(design::XS))
         .flex()
         .items_center()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .cursor_pointer()
         .hover(move |style| style.bg(controls::hover_fill(&theme)))
         .text_size(px(THREAD_META))
@@ -228,7 +229,7 @@ pub(super) fn mode(id: u64, theme: Theme, source: bool, on: On) -> AnyElement {
 
 // ---- the plan as steps -------------------------------------------------------------------------------------------------
 
-/// The tile that the number of a step stands in: a key's size (`controls::CAP`), a rectangle of the ladder (`R_SMALL`), as the badge in the head of the card is.
+/// The tile that the number of a step stands in: a key's size (`controls::CAP`), a rectangle of the family (`Form::Mark`), as the badge in the head of the card is.
 const TILE: f32 = controls::CAP;
 
 /// How far the words of a step stand from the left edge of the block: the tile and the room after it.
@@ -318,7 +319,7 @@ fn step_row(id: u64, look: &Look<'_>, ix: usize, total: usize, step: &Step) -> A
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .bg(design::fill(&theme, Tone::Sunken))
         .text_size(px(11.0))
         .text_color(dim(theme))

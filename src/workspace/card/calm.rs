@@ -8,6 +8,7 @@ use super::*;
 use crate::design::{self, Tone};
 use gpui_kit::{AnyView, App, FontWeight, HighlightStyle, StyledText};
 use unicode_segmentation::UnicodeSegmentation;
+use crate::design::{Form, Shaped};
 
 /// What the slot at the end of a row keeps: the room of two icon buttons and the gap between them, whichever of them the row has.
 pub(super) const SLOT: f32 = 2.0 * controls::ICON_BUTTON + design::XS;
@@ -17,10 +18,9 @@ pub(super) const META_MOST: f32 = 76.0;
 pub(super) const TILE: f32 = 20.0;
 /// The room the list keeps at each side of its rows (Cursor's list: 8).
 pub(super) const LIST_EDGE: f32 = 8.0;
-/// The room between the tile and the title of a session's row (Cursor's: 6), the corner of that row (8), and the room kept between it and the next one (1 point). The room between two rows is taken from the row's
+/// The room between the tile and the title of a session's row (Cursor's: 6), and the room kept between it and the next one (1 point). The room between two rows is taken from the row's
 /// own height, so that a row still stands on the list's pitch (`scale::Row::Session`) and the counting of the rows that are out of sight is what it was.
 pub(super) const ROW_GAP: f32 = 6.0;
-pub(super) const ROW_RADIUS: f32 = 8.0;
 pub(in crate::workspace) const ROW_SPACE: f32 = 1.0;
 
 /// How tall a session is in the list at the left: one line, the tile and the meta, as tall as every row of a list (`scale::ROWS`).
@@ -61,7 +61,7 @@ fn row_frame(id: impl Into<ElementId>, height: f32) -> Stateful<gpui_kit::Div> {
         .flex()
         .items_center()
         .gap(px(gap))
-        .rounded(px(if session { ROW_RADIUS } else { design::R_SMALL }))
+        .shaped(if session { Form::Control } else { Form::Chip })
         .cursor_pointer()
 }
 
@@ -94,7 +94,7 @@ pub(in crate::workspace) fn primary_button(id: impl Into<ElementId>, label: impl
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(controls::RADIUS_CARD))
+        .shaped(Form::Control)
         .bg(primary.fill)
         .text_color(primary.ink)
         .text_size(px(12.5))

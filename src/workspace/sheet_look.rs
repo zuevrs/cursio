@@ -10,6 +10,7 @@ use super::*;
 use crate::design::continuous::Radii;
 use crate::design::sheet;
 use crate::design::skin::Skin;
+use crate::design::{Form, Shaped};
 
 /// How the card of one pane is made: the radius of each of its corners, and whether it has a line round it and a lift of its own (a card does; a pane of a sheet has neither, the sheet
 /// has them once for the whole).
@@ -21,7 +22,7 @@ pub(super) struct Shape {
 
 impl Shape {
     /// A card on its own: round at all four corners, with its line and its lift.
-    pub(super) const CARD: Shape = Shape { radii: Radii::all(CARD_RADIUS), alone: true };
+    pub(super) const CARD: Shape = Shape { radii: Radii::all(Form::Card.corner().points()), alone: true };
 
     /// The radii in the pixels that a skin takes: the points of the window made the window's own size (`scale::px`).
     pub(super) fn skin(self) -> Skin {
@@ -69,7 +70,7 @@ impl Workspace {
         let Some(rect) = self.layout.rect_of(id) else {
             return Shape::CARD;
         };
-        Shape { radii: sheet::corners(rect, self.sheet_area(), CARD_RADIUS), alone: false }
+        Shape { radii: sheet::corners(rect, self.sheet_area(), Form::Card.corner().points()), alone: false }
     }
 
     /// The corners of the box that a pane is in while it moves (`zoom`, `split_motion`): those of the place it is going to.
@@ -88,7 +89,7 @@ impl Workspace {
         if lift.is_empty() {
             return Vec::new();
         }
-        let lift = div().absolute().left(px(area.x)).top(px(area.y)).w(px(area.w)).h(px(area.h)).rounded(px(CARD_RADIUS)).shadow(lift);
+        let lift = div().absolute().left(px(area.x)).top(px(area.y)).w(px(area.w)).h(px(area.h)).shaped(Form::Card).shadow(lift);
         vec![probe::named(lift, || "sheet-lift".to_string()).into_any_element()]
     }
 
@@ -125,7 +126,7 @@ impl Workspace {
                 .top(px(area.y))
                 .w(px(area.w))
                 .h(px(area.h))
-                .child(Skin::new(px(CARD_RADIUS)).ring(crate::design::card_line(&self.theme), gpui_kit::px(1.0)).element());
+                .child(Skin::new(px(Form::Card.corner().points())).ring(crate::design::card_line(&self.theme), gpui_kit::px(1.0)).element());
             over.push(probe::named(ring, || "sheet-ring".to_string()).into_any_element());
         }
         over

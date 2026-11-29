@@ -9,6 +9,7 @@
 //! the tray of background work lists (`tray.rs`); it does not become a pane of the window.
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// What the action on the row says.
 pub(super) const MOVE_TO_BACKGROUND: &str = tr_const!("Move to background");
@@ -62,7 +63,7 @@ pub(super) fn offer(ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &A
         .flex()
         .items_center()
         .cursor_pointer()
-        .rounded(px(design::R_SMALL))
+        .shaped(Form::Chip)
         .text_size(px(THREAD_ROW))
         .text_color(dim(theme))
         .hover(move |style| style.text_color(theme.text))

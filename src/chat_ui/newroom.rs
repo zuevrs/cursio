@@ -24,6 +24,7 @@ use super::*;
 use gpui_kit::LayoutId;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use crate::design::{Form, Shaped};
 
 /// The glide of the field between its two stands: the move, the element that draws it and the state that it keeps.
 pub(super) mod slide;
@@ -821,7 +822,7 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(PART_GAP))
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .cursor_pointer()
             .text_size(px(ROW))
             .text_color(ink)
@@ -875,7 +876,7 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(PART_GAP))
-            .rounded(px(design::R_CONTROL))
+            .shaped(Form::Control)
             .bg(fill)
             .edged(design::edge_on(&theme, fill))
             .cursor_pointer()

@@ -11,6 +11,7 @@ use super::sidebar::{FOOT_SIDE, FUNNEL_COUNT_GAP, FUNNEL_COUNT_ROOM};
 use super::*;
 use crate::design::{self, Surface as _, Tone};
 use std::time::{Duration, Instant};
+use crate::design::{Form, Shaped};
 
 /// How high the capsule is while it is open.
 pub(super) const PILL: f32 = 30.0;
@@ -217,7 +218,7 @@ impl Workspace {
         // Thread's field has them), laid under what is in it and let in over the way, so that a capsule at rest has no frame and no fill. Rex's has no edge at all; his A1085e asks for the field's.
         let well = design::fill(&theme, Tone::Well);
         let edge = if focused { design::keyed_edge(&theme, well) } else { theme.outline_of(well) };
-        let frame = div().absolute().top_0().left_0().right_0().bottom_0().rounded(px(controls::RADIUS_CARD)).bg(well).edged(edge).opacity(share.clamp(0.0, 1.0));
+        let frame = div().absolute().top_0().left_0().right_0().bottom_0().shaped(Form::Control).bg(well).edged(edge).opacity(share.clamp(0.0, 1.0));
         let mut capsule = div()
             .id("side-filter")
             .relative()

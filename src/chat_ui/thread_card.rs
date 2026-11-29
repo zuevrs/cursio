@@ -1,14 +1,14 @@
 //! The one card of the Thread: what the card of the files that a turn changed, the queue of messages that wait, the plan and the questions
 //! (`build315_thread_cards_one_style`, his A914a and A914b: «чтобы все были качественно проработаны в едином стиле», with Cursor's `12 Files Changed`
 //! card as the picture) all draw their frame, their head, their rows and their foot from. Before it each of them had a frame, a pitch and a size of
-//! words of its own: a changes card of `R_CONTROL` over rows of 28 with the words at 14, 11 and 12, a queue of `R_PANEL` over rows of 28 with the words at 11,
-//! a plan of `R_PANEL` with a head at 11 and rows at 12, an ask card with rows of 32.
+//! words of its own: a changes card of a card's corner over rows of 28 with the words at 14, 11 and 12, a queue of a panel's corner over rows of 28 with the words at 11,
+//! a plan of a panel's corner with a head at 11 and rows at 12, an ask card with rows of 32.
 //!
 //! A card is a column of PARTS, each made here and put in the order it is asked for:
 //!
 //! - the FRAME (`Seat::frame`): one corner of the ladder, one fill, one edge, `ROOM` of room all round, and nothing else. There are two seats, because
-//!   there are two places a card stands: `Seat::Thread`, among the rows of the Thread, is the box of the user's own words (`R_CONTROL`, `card_ground`,
-//!   `user_box::edge`); `Seat::Field`, the card that a chip under the field opens (the queue, the plan), is the field's own surface (`R_PANEL`,
+//!   there are two places a card stands: `Seat::Thread`, among the rows of the Thread, is the box of the user's own words (`Form::Card`, `card_ground`,
+//!   `user_box::edge`); `Seat::Field`, the card that a chip under the field opens (the queue, the plan), is the field's own surface (`Form::Panel`,
 //!   `field_ground`, `design::edge_on`), so a card that sits on the field is of the field's family. The two seats share everything under the frame.
 //! - the HEAD (`Head`): the card's name in the quiet ink at the size of a row, what is counted beside it, and at the right the card's own quiet words
 //!   (`action`).
@@ -26,6 +26,7 @@
 use super::rich::{TOOL_BOX, TOOL_LINE};
 use super::*;
 use crate::controls;
+use crate::design::{Form, Shaped};
 
 /// The height of a row, of the head and of the foot: the box of a row of a tool (`rich::TOOL_BOX`, 26), so that the lines of a card keep the pitch of the
 /// Thread's own and the card is as tall as its lines say.
@@ -64,13 +65,13 @@ pub(super) enum Seat {
 }
 
 impl Seat {
-    /// The corner, a rung of the ladder: a card of the Thread is a control's box (`R_CONTROL`), a card on the field is a panel's (`R_PANEL`, the field's own). `frame` says the
-    /// same rung in each arm of its own `match`, which `look_rules` can read, so this is for the pins, which hold the frame to it.
+    /// The corner: a card of the Thread is a `Card`, a card on the field is a `Panel` (the field's own). `frame` says the same form in each arm of its own `match`, so this is for the
+    /// pins, which hold the frame to it.
     #[cfg(test)]
     pub(super) fn corner(self) -> f32 {
         match self {
-            Seat::Thread => design::R_CONTROL,
-            Seat::Field => design::R_PANEL,
+            Seat::Thread => crate::design::Form::Card.corner().points(),
+            Seat::Field => crate::design::Form::Panel.corner().points(),
         }
     }
 
@@ -94,10 +95,10 @@ impl Seat {
     /// shadow and no border are said after this (`look_rules`): a shadow said later replaces the edge.
     pub(super) fn frame(self, theme: Theme) -> Div {
         let frame = div().w_full().min_w_0().flex().flex_col().overflow_hidden().p(px(ROOM));
-        // Each arm names its rung, so that `look_rules` reads the corner (a radius that is handed on through `corner()` is one its grep cannot work out).
+        // Each arm names its form, so that the frame's corner is read at the place that draws it.
         let frame = match self {
-            Seat::Thread => frame.rounded(px(design::R_CONTROL)),
-            Seat::Field => frame.rounded(px(design::R_PANEL)),
+            Seat::Thread => frame.shaped(Form::Card),
+            Seat::Field => frame.shaped(Form::Panel),
         };
         frame.bg(self.ground(theme)).edged(self.edge(theme))
     }
@@ -325,7 +326,7 @@ impl Row {
             // A row that ends in the card's quiet words has no room of its own at its right: each word brings its own `SIDE`, so the words end `ROOM + SIDE` from the card's edge
             // where those of the head and of the foot end, and not `SIDE` further in (`shown`).
             .when(shown.is_empty(), |this| this.pr(px(SIDE)))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(NAME))
             .line_height(px(LINE))
             .text_color(ink)
@@ -544,7 +545,7 @@ impl Head {
             .gap(px(GAP))
             .pl(px(SIDE))
             .when(actions.is_empty(), |this| this.pr(px(SIDE)))
-            .rounded(px(design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(NAME))
             .line_height(px(LINE))
             .when(press.is_some(), move |this| this.cursor_pointer().hover(move |style| style.bg(wash)));

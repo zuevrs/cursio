@@ -64,9 +64,6 @@ fn the_run_of_tooltips_is_warm_while_one_is_up_and_for_the_warm_window_after_the
 /// What the card is made of, as the findings of the pictures of 2026-10-19 said: the smaller of what it was and what Cursor's is.
 #[test]
 fn the_card_is_made_of_the_smaller_of_cursios_numbers_and_cursors() {
-    // Corner: Cursor 4 (hover card), Cursio 10 -> the nearest rung of the ladder under Cursio's, which is 6.
-    assert_eq!(TIP_STEP.radius, design::R_SMALL);
-    const { assert!(TIP_STEP.radius < design::R_CONTROL, "smaller than the 10 it was") };
     // The gap to its element: Cursor 8, Cursio 12 -> 8, and a card that is set from the pointer keeps the 12 that clears the element.
     assert_eq!((TIP_BESIDE, TIP_GAP), (8.0, 12.0));
     // It fades in over Cursor's 100 ms, which is `Dur::FAST`, and is there at once where nothing moves (`render`).

@@ -3,6 +3,7 @@
 //! the words of its chip in a narrow window. A page with nothing to look at has none, and neither has a page while a search runs: the row says how many settings the search found there.
 
 use super::*;
+use crate::design::{Form, Shaped};
 
 /// The across of the badge, in points: it is as high as it is wide, and a number of two figures makes it a little wider.
 const ACROSS: f32 = 14.0;
@@ -27,7 +28,7 @@ pub(super) fn badge(count: usize, theme: &Theme) -> Div {
         .h(px(ACROSS))
         .min_w(px(ACROSS))
         .when(wide, |round| round.px(px(3.0)))
-        .rounded_full()
+        .shaped(Form::Round)
         .bg(theme.waiting)
         .text_color(theme.on_fill)
         .text_size(px(10.0))

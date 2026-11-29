@@ -264,7 +264,7 @@ impl Workspace {
             move || id.to_string(),
         )
         .into_any_element();
-        let button = self.card_stop_over(id, button, design::R_SMALL, window, cx, |this, _, cx| this.preview_show_as(Form::Text, cx)).flex_none();
+        let button = self.card_stop_over(id, button, crate::design::Form::Chip.corner(), window, cx, |this, _, cx| this.preview_show_as(Form::Text, cx)).flex_none();
         let words = told(table, read).map(|words| probe::named(div().child(SharedString::from(words)), || "preview-table-told".to_string()));
         probe::named(
             div()
@@ -297,7 +297,7 @@ impl Workspace {
             move || id.to_string(),
         )
         .into_any_element();
-        self.card_stop_over(id, button, design::R_SMALL, window, cx, |this, _, cx| this.preview_show_as(Form::Natural, cx)).flex_none().into_any_element()
+        self.card_stop_over(id, button, crate::design::Form::Chip.corner(), window, cx, |this, _, cx| this.preview_show_as(Form::Natural, cx)).flex_none().into_any_element()
     }
 }
 

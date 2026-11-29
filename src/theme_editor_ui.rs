@@ -37,6 +37,7 @@ mod picker;
 
 use crate::theme::custom::pick::Pick;
 use picker::{Carried, Ghost, Seen};
+use crate::design::{Form, Shaped};
 
 /// What the sheet asks of the window.
 pub enum ThemeEditorEvent {
@@ -541,7 +542,7 @@ impl ThemeEditorView {
                             .id(SharedString::from(swatch_name.clone()))
                             .size(px(SWATCH))
                             .flex_none()
-                            .rounded(px(design::R_SMALL))
+                            .shaped(Form::Mark)
                             .bg(colour)
                             .when(picked, |swatch| swatch.shadow(controls::focus_ring(&theme)))
                             .edged(design::edge_on(&theme, colour))
@@ -613,7 +614,7 @@ impl ThemeEditorView {
                 .id(SharedString::from(name.clone()))
                 .size(px(SWATCH))
                 .flex_none()
-                .rounded(px(design::R_SMALL))
+                .shaped(Form::Chip)
                 .bg(colour)
                 .when(picked, |swatch| swatch.shadow(controls::focus_ring(&theme)))
                 .edged(design::edge_on(&theme, colour))
@@ -681,7 +682,7 @@ impl ThemeEditorView {
                         .items_center()
                         .gap(px(controls::MD))
                         .child(div().w(px(LABEL)).flex_none().truncate().text_size(px(12.5)).text_color(theme.text).child(ansi_label(at)))
-                        .child(div().size(px(SWATCH)).flex_none().rounded(px(design::R_SMALL)).bg(colour).edged(design::edge_on(&theme, colour)))
+                        .child(div().size(px(SWATCH)).flex_none().shaped(Form::Mark).bg(colour).edged(design::edge_on(&theme, colour)))
                         .child(field)
                         .child(div().w(px(RIGHT)).flex_none()),
                 )

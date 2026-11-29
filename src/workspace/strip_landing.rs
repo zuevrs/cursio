@@ -134,8 +134,7 @@ impl Workspace {
             return None;
         };
         let theme = self.theme;
-        let corner = px(design::capsule_corner(rect.h));
-        let coat = |face: gpui_kit::Div, clearness: f32| face.absolute().top_0().left_0().size_full().rounded(corner).opacity(clearness);
+        let coat = |face: gpui_kit::Div, clearness: f32| face.absolute().top_0().left_0().size_full().shaped(design::Form::Press).opacity(clearness);
         Some(
             probe::named(
                 div()

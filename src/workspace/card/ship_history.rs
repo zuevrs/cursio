@@ -9,6 +9,7 @@ use crate::design::{self, Tone};
 use crate::gitops::{self, FileCommit};
 use crate::workspace::ship::{self, Do, ask, field};
 use serde_json::Value;
+use crate::design::{Form, Shaped};
 
 /// The history that the foot shows: of which file of which project, and what git said of it once it did.
 pub(in crate::workspace) struct History {
@@ -100,7 +101,7 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap(px(design::SM))
-                            .rounded(px(design::R_SMALL))
+                            .shaped(Form::Chip)
                             .cursor_pointer()
                             .hover_tone(&theme, Tone::Raised)
                             .tooltip(widgets::tip_with(commit.subject.clone(), hint, theme))

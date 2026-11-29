@@ -4,6 +4,7 @@
 use super::*;
 use crate::probe::named;
 use crate::runs_inbox::{MORE, MOST_ROWS, ROW, ROW_GAP, Row};
+use crate::design::{Form, Shaped};
 
 /// A small button for a row: the name it is known by to the scripts, what it shows, what it says.
 fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
@@ -17,7 +18,7 @@ fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, them
         .items_center()
         .justify_center()
         .gap(px(5.0))
-        .rounded(px(design::R_CONTROL))
+        .shaped(Form::Chip)
         .bg(quiet.fill)
         .cursor_pointer()
         .hover(move |style| style.bg(quiet.hover))
@@ -32,12 +33,12 @@ fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, them
 /// The ground of a run's row: a tray of the cards' anatomy, the sunken tone inside the card, with the corner that what stands in a card has
 /// (`CORNER_IN`, not the card's own), so that the row is one step in from the card and not a second card.
 pub(super) fn row_ground(theme: &Theme) -> gpui_kit::Div {
-    div().rounded(px(anatomy::CORNER_IN)).tone(theme, Tone::Sunken)
+    div().shaped(Form::Control).tone(theme, Tone::Sunken)
 }
 
 /// The small dot of a chip: a MARK, in the colour of the state's dot (`tone`, which is made to be seen at 3 to 1).
 fn state_dot(look: Look, theme: &Theme) -> gpui_kit::Div {
-    div().size(px(5.0)).rounded_full().bg(tone(look, theme))
+    div().size(px(5.0)).shaped(Form::Round).bg(tone(look, theme))
 }
 
 /// The chip that says how a run stands: a small dot and the word. The word is READ, at 4.5 to 1, and takes `word_tone` and not the dot's colour (`tone`):
@@ -50,7 +51,7 @@ fn state_chip(look: Look, said: &'static str, theme: &Theme) -> gpui_kit::Div {
         .flex()
         .items_center()
         .gap(px(4.0))
-        .rounded_full()
+        .shaped(Form::Press)
         .selected_tone(theme, Tone::Sunken)
         .text_size(px(10.0))
         .font_weight(FontWeight::SEMIBOLD)

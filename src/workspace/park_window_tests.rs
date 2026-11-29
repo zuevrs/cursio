@@ -370,7 +370,7 @@ fn the_tile_of_an_agent_on_a_card_is_the_one_tile_of_the_rail_at_the_sizes_the_c
     // Trap (c): the size of the mark on a card was not the size of the mark in the rail. `mark::tile` is the one drawing; the sizes are these two.
     assert_eq!((plan::CARD_TILE, plan::HAND_TILE), (24.0, 32.0));
     for size in [plan::CARD_TILE, plan::HAND_TILE] {
-        let corner = crate::widgets::tile_corner(size);
-        assert!(corner == crate::design::R_SMALL || corner == crate::design::R_CONTROL, "{size}: {corner}");
+        let form = crate::design::Form::of_side(size);
+        assert!(matches!(form, crate::design::Form::Mark | crate::design::Form::Tile), "{size}: {form:?}");
     }
 }

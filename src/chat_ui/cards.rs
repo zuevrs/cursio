@@ -2,6 +2,7 @@ use super::narrow::Class;
 use super::*;
 use crate::vendors::own_files::is_agents_own;
 use gpui_kit::RenderOnce;
+use crate::design::{Form, Shaped};
 
 /// What the conversation shows before anything is said: who it is with (its face, its name, the folder it works in), and the two
 /// things that are worth knowing about the field.
@@ -1094,7 +1095,7 @@ pub(super) fn switch_element(control: &chat_options::OtherControl, on: bool, liv
 /// deep accent with a white thumb at its right where it is on (`design` and `theme::library_colors`: what is on is the accent made deep).
 pub(super) fn switch_look(on: bool, theme: Theme) -> Div {
     let thumb = SWITCH_H - 2.0 * SWITCH_INSET;
-    let track = div().flex_none().w(px(SWITCH_W)).h(px(SWITCH_H)).rounded_full().p(px(SWITCH_INSET)).flex().items_center();
+    let track = div().flex_none().w(px(SWITCH_W)).h(px(SWITCH_H)).shaped(Form::Switch).p(px(SWITCH_INSET)).flex().items_center();
     if on {
         track.bg(theme.pick).justify_end().child(widgets::dot(theme.on_pick, thumb))
     } else {
@@ -1490,7 +1491,7 @@ pub(super) fn retry_button_as(primary: bool, theme: Theme, view: &WeakEntity<Cha
             .with_size(Size::XSmall)
             .h(px(PILL))
             .px(px(S3))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(THREAD_META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-retry"))
@@ -1533,7 +1534,7 @@ pub(super) fn continue_button_named(name: &'static str, theme: Theme, view: &Wea
             .with_size(Size::XSmall)
             .h(px(PILL))
             .px(px(S3))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .text_size(px(THREAD_META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context(name))
@@ -1575,7 +1576,7 @@ pub(super) fn error_button_as(button: Button, primary: bool, theme: Theme, cx: &
         .with_size(Size::XSmall)
         .h(px(PILL))
         .px(px(S3))
-        .rounded(px(crate::design::R_SMALL))
+        .shaped(Form::Chip)
         .text_size(px(THREAD_META))
         .tab_stop(true);
     if primary { button.bg(crate::design::primary(&theme).fill) } else { button }
@@ -1765,7 +1766,7 @@ pub(super) fn failure_more(ix: usize, name: &'static str, handle: FocusHandle, e
         .flex()
         .items_center()
         .cursor_pointer()
-        .rounded(px(crate::design::R_SMALL))
+        .shaped(Form::Chip)
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
         .hover(move |style| style.text_color(theme.text))
@@ -2235,7 +2236,7 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
             let mark = going.map(|_| {
                 div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().child(crate::work_motion::dots(crate::work_motion::Place::Review, true, theme, ("msg-review-mark", ix)))
             });
-            div().relative().flex_none().rounded_full().when(lit, |this| this.bg(theme.pill_active)).child(button).children(mark).into_any_element()
+            div().relative().flex_none().shaped(Form::Round).when(lit, |this| this.bg(theme.pill_active)).child(button).children(mark).into_any_element()
         })
         .collect();
     // The time is quiet words, and no button: it stands right after the last button, so that the strip is ONE cluster at the left (copy, the other buttons, the
@@ -2304,7 +2305,7 @@ pub(super) fn corner_button(id: (&'static str, usize), icon: &'static str, theme
         .icon(Icon::empty().path(icon))
         // The library draws the picture at three quarters of the size it is given: this makes it half of the button.
         .with_size(Size::Size(px(STRIP * 2.0 / 3.0)))
-        .rounded_full()
+        .shaped(Form::Press)
         .size(px(STRIP))
         .p_0()
         .cursor_pointer()
@@ -2316,7 +2317,7 @@ pub(super) fn corner_button(id: (&'static str, usize), icon: &'static str, theme
 pub(super) fn corner_stop_button(id: (&'static str, usize), theme: Theme, cx: &App) -> Button {
     let pointed = user_box::pointed(&theme);
     let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(dim(theme)).hover(pointed).active(pointed);
-    Button::new(id).rounded_full().size(px(STRIP)).p_0().cursor_pointer().tab_stop(true).custom(look).child(crate::controls::stop_mark(dim(theme)))
+    Button::new(id).shaped(Form::Press).size(px(STRIP)).p_0().cursor_pointer().tab_stop(true).custom(look).child(crate::controls::stop_mark(dim(theme)))
 }
 
 /// The corner of his message as the row sets it (`message_corner`): `line` is faded in with the pointer as the buttons under an answer are (`Pointed`), and `fades` says whether it is: a question under the
@@ -2369,7 +2370,7 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
         button.interactivity().tooltip(widgets::tip(label, about, None, theme));
         let button = named(button, move || format!("msg-{name}-{ix}"));
         let lit = action == Action::Copy && facts.copied;
-        div().flex_none().rounded_full().when(lit, |this| this.bg(pointed)).child(button).into_any_element()
+        div().flex_none().shaped(Form::Round).when(lit, |this| this.bg(pointed)).child(button).into_any_element()
     });
     let time = facts.stamp.clone().map(|stamp| {
         let at = div().flex_none().mr(px(S1)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(stamp));
@@ -2443,7 +2444,7 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
         .mt(px(S1))
         .px(px(S2))
         .py(px(S1))
-        .rounded(px(CARD))
+        .shaped(Form::Card)
         .bg(theme.warn.opacity(0.12))
         .border_1()
         .border_color(theme.warn.opacity(0.32))
@@ -2464,7 +2465,7 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
                         .id(("revert-confirm", ix))
                         .px(px(S2))
                         .py(px(2.0))
-                        .rounded(px(crate::design::R_SMALL))
+                        .shaped(Form::Chip)
                         .bg(theme.warn.opacity(0.22))
                         .text_color(theme.text)
                         .cursor_pointer()
@@ -2485,7 +2486,7 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
                         .id(("revert-cancel", ix))
                         .px(px(S2))
                         .py(px(2.0))
-                        .rounded(px(crate::design::R_SMALL))
+                        .shaped(Form::Chip)
                         .bg(theme.pill_hover)
                         .text_color(theme.text_dim)
                         .cursor_pointer()
@@ -2523,7 +2524,7 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
             .id((id, ix))
             .px(px(S2))
             .py(px(2.0))
-            .rounded(px(crate::design::R_SMALL))
+            .shaped(Form::Chip)
             .bg(fill)
             .text_color(ink)
             .when(!live, |this| this.opacity(0.45))
@@ -2565,7 +2566,7 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
         .mt(px(S1))
         .px(px(S2))
         .py(px(S1))
-        .rounded(px(CARD))
+        .shaped(Form::Card)
         .bg(theme.warn.opacity(0.12))
         .border_1()
         .border_color(theme.warn.opacity(0.32))
@@ -2619,7 +2620,7 @@ pub(super) fn icon_button(id: (&'static str, usize), icon: &'static str, theme: 
         .h(px(PILL))
         .w(px(PILL))
         .px(px(0.0))
-        .rounded_full()
+        .shaped(Form::Press)
         .tab_stop(true)
         .key_context(crate::controls::stop_context(format!("{}-{}", id.0, id.1)))
         .child(glyph(icon, crate::controls::ICON_SMALL, theme.text_faint))
@@ -3049,7 +3050,7 @@ pub(super) fn attachment_card(name: String, tip: String, media: AttachmentMedia,
             div()
                 .flex_none()
                 .px(px(S1 + 1.0))
-                .rounded(px(crate::design::R_SMALL))
+                .shaped(Form::Chip)
                 .bg(theme.pill_active)
                 .text_size(px(10.0))
                 .line_height(relative(1.5))

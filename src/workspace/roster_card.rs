@@ -14,6 +14,7 @@ use crate::design;
 use crate::design::card as anatomy;
 use crate::family::{self, Door};
 use crate::{agent_row, mark};
+use crate::design::{Form, Shaped};
 
 /// What the chip takes besides its letters: the padding of the pill (7 each side) and the gap before the number of what asks.
 pub(super) const ROSTER_BASE: f32 = 20.0;
@@ -106,7 +107,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(5.0))
-                .rounded(px(controls::RADIUS))
+                .shaped(Form::Chip)
                 .cursor_pointer()
                 .bg(if open { quiet.pressed } else { quiet.fill })
                 .hover(move |style| style.bg(quiet.hover))

@@ -31,6 +31,7 @@ use gpui_kit::{
     AnyElement, App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit,
     ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, StyledImage as _, Window, div, img,
 };
+use crate::design::{Form, Shaped};
 
 // ---- what a picture is made for --------------------------------------------------------------------------------
 
@@ -446,7 +447,7 @@ impl SceneCard {
             .relative()
             .w_full()
             .h(px(THUMB_HEIGHT))
-            .rounded(px(controls::RADIUS))
+            .shaped(Form::Mark)
             .when(pointed, |frame| frame.shadow(controls::focus_ring(&theme)))
             .child(thumbnail(entry, &theme))
             .when(worn == Some(at), |frame| {
@@ -525,7 +526,7 @@ fn made_of(scene: &SceneData, window: &mut Window, cx: &mut App) -> Option<Made>
 /// is a few of them; the plain ground is the ground. The line round it is laid over all, so that a scene as pale as the ground is found. A layer that cannot be read is left out, as the Thread
 /// leaves it out. The card, the row of Settings and the row of a plugin's card draw their pictures with this one function.
 pub fn thumbnail(entry: &Backdrop, theme: &Theme) -> AnyElement {
-    let edge = || div().absolute().inset_0().rounded(px(controls::RADIUS)).edged(design::edge(theme, Tone::Floating));
+    let edge = || div().absolute().inset_0().shaped(Form::Mark).edged(design::edge(theme, Tone::Floating));
     let inside: Vec<AnyElement> = match &entry.draw {
         Draw::Scene(scene) => scene
             .layers
@@ -535,7 +536,7 @@ pub fn thumbnail(entry: &Backdrop, theme: &Theme) -> AnyElement {
                     .absolute()
                     .inset_0()
                     .size_full()
-                    .rounded(px(controls::RADIUS))
+                    .shaped(Form::Mark)
                     .object_fit(ObjectFit::Cover)
                     .with_fallback(|| div().into_any_element())
                     .into_any_element()
@@ -545,7 +546,7 @@ pub fn thumbnail(entry: &Backdrop, theme: &Theme) -> AnyElement {
         Draw::Field => vec![letters(theme)],
         Draw::Nothing => Vec::new(),
     };
-    div().relative().size_full().overflow_hidden().rounded(px(controls::RADIUS)).bg(backdrops::ground(theme)).children(inside).child(edge()).into_any_element()
+    div().relative().size_full().overflow_hidden().shaped(Form::Mark).bg(backdrops::ground(theme)).children(inside).child(edge()).into_any_element()
 }
 
 /// What the thumbnail of the field of letters shows: a few letters and digits in the faint ink, as the field has them over the ground.
