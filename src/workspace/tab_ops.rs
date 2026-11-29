@@ -951,8 +951,18 @@ impl Workspace {
             return;
         }
         let name = self.config.project_label(root);
+        // The line names what moved: the page that was opened from the menu of a tab that is not in front, or for chosen tabs, never says which tab it is for.
+        let carried = self.block_of(id).len();
+        let said = if carried > 1 {
+            tr_n!(carried, "Moved {n} tab to {name}", "Moved {n} tabs to {name}", name = name)
+        } else {
+            let title = self.tabs.iter().position(|tab| tab.id == id).map(|ix| self.tab_label(ix, cx).0).unwrap_or_default();
+            let shown = crate::graphemes::head(&title, 28);
+            let tab = if shown.len() < title.len() { format!("{shown}\u{2026}") } else { title.clone() };
+            tr_f!("Moved {tab} to {name}", tab = tab, name = name)
+        };
         self.drop_tab_on_project(id, root, cx);
-        self.say_here(tr_f!("Moved to {name}", name = name), false, cx);
+        self.say_here(said, false, cx);
     }
 
     /// Keeps the tab in front with the project it is grouped under: it stays among that project's tabs when its
