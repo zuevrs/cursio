@@ -44,7 +44,9 @@ fn the_pictures_of_theme_and_tabs_end_inside_their_card_in_the_narrowest_windows
     for width in [350.0, 410.0, 560.0] {
         let boxes = narrow(cx, handle, width, 900.0);
         let card = boxes.at("settings-card-0");
-        for name in ["theme-dark", "theme-light", "theme-auto", "tabs-layout-horizontal", "tabs-layout-vertical"] {
+        // MENDED to the new fact (his A1163d): the pictures of the tabs are the four places of the row `Tab position`, which took the place of the row `Tabs` (and its two cards) in this first card.
+        let tabs = ["tabs-side-top", "tabs-side-bottom", "tabs-side-left", "tabs-side-right"];
+        for name in ["theme-dark", "theme-light", "theme-auto"].into_iter().chain(tabs) {
             let tile = boxes.at(name);
             assert!(
                 tile.x >= card.x - 0.5 && tile.right() <= card.right() + 0.5,
@@ -53,12 +55,15 @@ fn the_pictures_of_theme_and_tabs_end_inside_their_card_in_the_narrowest_windows
         }
         // They are still one size and still in the order of the words: left to right, and on to the next line where the room ends.
         let theme = ["theme-dark", "theme-light", "theme-auto"].map(|name| boxes.at(name));
-        assert!(
-            theme.windows(2).all(|pair| same(pair[0].w, pair[1].w)
-                && same(pair[0].h, pair[1].h)
-                && (pair[1].y >= pair[0].bottom() - 0.5 || (same(pair[0].y, pair[1].y) && pair[0].right() < pair[1].x))),
-            "{width}: {theme:?}"
-        );
+        let places = tabs.map(|name| boxes.at(name));
+        for (what, row) in [("theme", &theme[..]), ("tabs", &places[..])] {
+            assert!(
+                row.windows(2).all(|pair| same(pair[0].w, pair[1].w)
+                    && same(pair[0].h, pair[1].h)
+                    && (pair[1].y >= pair[0].bottom() - 0.5 || (same(pair[0].y, pair[1].y) && pair[0].right() < pair[1].x))),
+                "{width}: {what}: {row:?}"
+            );
+        }
     }
 }
 

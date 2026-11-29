@@ -1,7 +1,7 @@
 //! The row `Tab list` on the Appearance page (`tabs_hide`, build124 t2; named `Hide the tab list` until fix434, `Auto-hide the tab list` until his A980b): three choices, `Always`, `On hover` and `Hidden` (MENDED, his A1046b,
 //! rule 8: it was two, and the third word is pinned in `rex_shape_choices_rows.rs`), that are
 //! drawn as a track and write the word of the key (`never`, `auto`, `hidden`) and nothing else, the sentence under the title, the line `describe` gives a script, the place of the row (in the group of the tabs, after
-//! `Tab position`) and a search that finds it by the words a person has. MENDED to the new fact (his A980b, the form answer `tab_rows` = C): this was the switch of the row `Auto-hide the tab list` (probe
+//! `Tab details`; it was after `Tab position`, which is the second row of the page since his A1163d) and a search that finds it by the words a person has. MENDED to the new fact (his A980b, the form answer `tab_rows` = C): this was the switch of the row `Auto-hide the tab list` (probe
 //! `hide-tab-list`, a press turned it on and off); the one row `Tab list` took its place and the place of `Sidebar swipe` (`tab_list_row.rs` pins that the page has no row for the swipe), and each test below says
 //! what it was before. MENDED again to the new fact (his A1039f): the same two choices hide the strip along the top or the bottom as they hide the list, so they are `Always` and `On hover` for both, and the line
 //! for a script no longer says that there is no list to hide.
@@ -51,26 +51,25 @@ fn the_line_for_a_script_is_the_word_of_the_key_with_the_tabs_along_the_top_too_
     assert!(!line.contains("no list to hide"), "the strip is something to hide: {line}");
 }
 
-/// The row stands in the group of the tabs, after `Tab position`, and not straight under the `Tabs` pictures: a row there pushed Density 36
+/// The row stands in the group of the tabs, after `Tab details`, and not straight under the `Theme` pictures: a row there pushed Density 36
 /// points down, past the 543 that the scripts of the suite click without scrolling (`pages.rs` pins that), and this is the place that moves none of them.
+/// MENDED to the new fact (his A1163d): it followed `Tab position`, which is the second row of the page now (`tab_position_cards.rs`), so it follows `Tab details`.
 #[gpui_kit::test]
-fn the_row_stands_after_the_side_in_the_group_of_the_tabs_and_moves_no_row_that_a_script_clicks(cx: &mut TestAppContext) {
+fn the_row_stands_after_the_details_in_the_group_of_the_tabs_and_moves_no_row_that_a_script_clicks(cx: &mut TestAppContext) {
     let config = Config::parse("tabs = \"vertical\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
     let first = drawn(cx, handle);
     let (body, density) = (first.at("settings-body"), first.at("density-compact"));
     assert!(density.bottom() - body.y <= 543.0, "Density is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
     let boxes = into_view(cx, handle, &view, "tabs-hide-on-hover");
-    // MENDED (his A980b): `Sidebar swipe` is not a row of this page any more, so the row that stood after it, `Auto-hide the tab list`, is the one row `Tab list` and follows `Tab position` (A1039f: it was `Tab list side`)
-    // with nothing between.
+    // MENDED (his A980b): `Sidebar swipe` is not a row of this page any more, so the row that stood after it, `Auto-hide the tab list`, is the one row `Tab list`; with `Tab position` gone from this group
+    // (his A1163d) nothing stands between it and `Tab details`.
     assert!(!boxes.has("settings-row-sidebar-swipe"), "the swipe is not a row of this page");
-    let (details, side, list, import) =
-        (boxes.at("settings-row-tab-details"), boxes.at("settings-row-tab-position"), boxes.at("settings-row-tab-list"), boxes.at("import-terminal"));
-    assert!(side.y > details.bottom() - 1.0, "the place is under Tab details: {details:?} {side:?}");
-    assert!(list.y > side.bottom() - 1.0, "the row is under Tab position: {side:?} {list:?}");
-    // MENDED to the new fact (his A1119, `tab_position_cards.rs`): `Tab position` is four cards and taller than a line, so "next to it" is no distance: it is that no row stands between the two.
-    let between: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("settings-row-") && boxes.at(name).y > side.y + 1.0 && boxes.at(name).y < list.y - 1.0).collect();
-    assert!(between.is_empty(), "and the next row of the group, with nothing between: {side:?} {list:?} {between:?}");
+    let (details, list, import) = (boxes.at("settings-row-tab-details"), boxes.at("settings-row-tab-list"), boxes.at("import-terminal"));
+    assert!(list.y > details.bottom() - 1.0, "the row is under Tab details: {details:?} {list:?}");
+    // MENDED to the new fact (his A1119): a row can be taller than a line, so "next to it" is no distance: it is that no row stands between the two.
+    let between: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("settings-row-") && boxes.at(name).y > details.y + 1.0 && boxes.at(name).y < list.y - 1.0).collect();
+    assert!(between.is_empty(), "and the next row of the group, with nothing between: {details:?} {list:?} {between:?}");
     assert!(list.bottom() < import.y, "and before the import, which is last on the page: {list:?} {import:?}");
 }
 

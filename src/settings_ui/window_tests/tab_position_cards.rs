@@ -1,6 +1,6 @@
 //! Settings, Appearance: the row `Tab position` is four cards, a small window of the look in use for each place and its word under it (Rex Beta draws where its toolbar stands the same way, a picture
-//! and a word for each side), and the card that is under the file's place is the one that is chosen. The cards keep the names the words of the old list had (`tabs-side-top` ...). Under the
-//! card of the tab list stands one note that says `Tabs` and `Tab position` are one choice; it is no control and no search lists it.
+//! and a word for each side), and the card that is under the file's place is the one that is chosen. The cards keep the names the words of the old list had (`tabs-side-top` ...). It is the ONE row that says
+//! where the tabs stand (his A1163d): it stands under `Theme`, in the place of the row `Tabs` (Horizontal | Vertical), and no line under the card of the tab list says that two rows are one choice.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -47,8 +47,9 @@ fn the_four_cards_are_one_row_of_the_page_and_stand_in_the_order_of_the_words(cx
     // Where the window has the room they are on one line, and where it has not the last ones are on a second: in either case the order of reading is the order of the words.
     places.sort_by(|a, b| (a.1.y.round(), a.1.x).partial_cmp(&(b.1.y.round(), b.1.x)).unwrap());
     assert_eq!(places.iter().map(|(word, _)| *word).collect::<Vec<_>>(), ["top", "bottom", "left", "right"], "{places:?}");
-    // All four are in the one row, the row of the title `Tab position`: under the row of the tab details and over the row of the list, whatever the height of the cards is.
-    let (above, below) = (boxes.at("settings-row-tab-details"), boxes.at("settings-row-tab-list"));
+    // All four are in the one row, the row of the title `Tab position`: under the row of the theme and over the row of the interface size, whatever the height of the cards is (MENDED to the new fact, his A1163d: the
+    // row stood between `Tab details` and `Tab list`, in the card of the list, and is the second row of the page now).
+    let (above, below) = (boxes.at("settings-row-theme"), boxes.at("settings-row-interface-size"));
     let first = places[0].1;
     assert!(first.y >= above.bottom() - 1.0 && first.bottom() <= below.y + 1.0, "the cards are in the row of the place, between the rows around it: {above:?} {first:?} {below:?}");
     // The searchable table lists the row once and by its title.
@@ -56,23 +57,58 @@ fn the_four_cards_are_one_row_of_the_page_and_stand_in_the_order_of_the_words(cx
     assert_eq!(found, 1);
 }
 
-#[gpui_kit::test]
-fn one_note_stands_after_the_card_of_the_tab_list_and_no_search_lists_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let (notes, next_is_a_heading) = cx
-        .update_window(handle, |_, window, cx| {
-            view.update(cx, |view, cx| {
-                let items = view.items(Page::Appearance, window, cx);
-                let notes: Vec<(usize, &str)> = items.iter().enumerate().filter_map(|(at, item)| if let Item::Note(words) = item { Some((at, *words)) } else { None }).collect();
-                let next = notes.first().and_then(|(at, _)| items.get(at + 1)).is_some_and(|item| matches!(item, Item::Heading(_)));
-                (notes, next)
-            })
+/// The rows of the Appearance page under each heading, in the order of the page, and the words of its notes: a note is a line under a card.
+fn rows_under_the_headings(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> (Vec<(&'static str, Vec<&'static str>)>, Vec<&'static str>) {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let mut cards: Vec<(&'static str, Vec<&'static str>)> = Vec::new();
+            let mut notes = Vec::new();
+            for item in view.items(Page::Appearance, window, cx) {
+                match item {
+                    Item::Heading(head) => cards.push((head, Vec::new())),
+                    Item::Row(row) => {
+                        if let Some((_, rows)) = cards.last_mut() {
+                            rows.push(row.title);
+                        }
+                    }
+                    Item::Note(words) => notes.push(words),
+                    _ => {}
+                }
+            }
+            (cards, notes)
         })
-        .expect("the window is open");
-    assert_eq!(notes.len(), 1, "the page has one note: {notes:?}");
-    assert!(notes[0].1.contains("Tab position"), "it is about the row `Tab position`: {notes:?}");
-    assert!(next_is_a_heading, "it closes the card of the list: a heading comes after it, never a row (which would open a card of its own)");
-    // No search lists the note: the controls it is about are found where they are.
-    let listed = cx.update(|cx| view.read(cx).searchable_of(Page::Appearance).iter().any(|(title, detail, ..)| title.contains("one choice") || detail.contains("one choice")));
-    assert!(!listed, "a search never lists a note");
+    })
+    .expect("the window is open")
+}
+
+/// His A1163d (2026-11-29, «зачем нам несколько мест в настройках по расположению табов»): where the tabs stand is ONE choice, the row `Tab position` with a card for each of the four places, in the
+/// first card of the page under `Theme`. There is no row `Tabs` (Horizontal | Vertical) that says the same thing, no second pair of cards for the layout, and no line under the list's card that
+/// admits it; and a person who types what the old row was found by (`vertical`, `horizontal`, `sidebar`, `strip`, `layout`) is taken to the one row.
+#[gpui_kit::test]
+fn where_the_tabs_stand_is_one_row_of_four_cards_and_no_row_called_tabs_says_it_again(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (cards, notes) = rows_under_the_headings(cx, handle, &view);
+    let all_rows: Vec<&str> = cards.iter().flat_map(|(_, rows)| rows.iter().copied()).collect();
+    assert!(!all_rows.contains(&"Tabs"), "the row `Tabs` is gone: {cards:?}");
+    assert_eq!(all_rows.iter().filter(|title| title.contains("position")).count(), 1, "one row says where the tabs stand: {cards:?}");
+    let rows_of = |head: &str| cards.iter().find(|(name, _)| *name == head).map(|(_, rows)| rows.clone());
+    assert_eq!(rows_of("Theme and tabs"), Some(vec!["Theme", "Tab position"]), "the place stands under the theme in the first card, where the layout stood: {cards:?}");
+    assert!(rows_of("Tab list").is_some_and(|rows| !rows.contains(&"Tab position") && rows.first() == Some(&"Tab details")), "and not a second time in the card of the list: {cards:?}");
+    assert!(!notes.iter().any(|words| words.contains("Tab position") || words.contains("one choice")), "no line says that two rows are one choice: there is one row: {notes:?}");
+    // The four cards are on the page under their old names, and the cards of the layout are not.
+    let boxes = drawn(cx, handle);
+    for word in ["top", "bottom", "left", "right"] {
+        assert!(boxes.has(&format!("tabs-side-{word}")), "the card {word} is on the page");
+    }
+    assert!(!boxes.0.keys().any(|name| name.starts_with("tabs-layout")), "no card chooses the layout beside the places: {:?}", boxes.0.keys().filter(|name| name.starts_with("tabs-")).collect::<Vec<_>>());
+    // What the old row was found by finds this one, and nothing is called `Tabs` among the hits.
+    for query in ["vertical", "horizontal", "sidebar", "strip", "layout"] {
+        let found = cx.update(|cx| view.read(cx).found_rows(query));
+        assert!(
+            found.iter().any(|hit| hit.page == Page::Appearance && hit.title == "Tab position"),
+            "{query:?} finds the row `Tab position`: {:?}",
+            found.iter().map(|hit| format!("{}/{}", hit.page.name(), hit.title)).collect::<Vec<_>>()
+        );
+        assert!(!found.iter().any(|hit| hit.title == "Tabs"), "{query:?} finds no row `Tabs`");
+    }
 }

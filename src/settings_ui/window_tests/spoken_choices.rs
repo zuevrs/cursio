@@ -18,9 +18,11 @@ fn the_cards_of_the_theme_and_of_the_tabs_say_which_one_is_chosen(cx: &mut TestA
     controls::forget_spoken();
     drawn(cx, handle);
     let seen = heard();
-    // The window starts on Auto, and the tabs are where the file puts them.
-    let horizontal = config.tabs == crate::config::TabsLayout::Horizontal;
-    for (words, chosen) in [("Dark", false), ("Light", false), ("Auto", true), ("Horizontal", horizontal), ("Vertical", !horizontal)] {
+    // The window starts on Auto, and the tabs are where the file puts them: four cards, one for each place (MENDED to the new fact, his A1163d: the cards Horizontal and Vertical are gone).
+    use crate::config::TabsPlace::{Bottom, Left, Right, Top};
+    let place = crate::config::TabsPlace::of(&config);
+    let places = [("Top", Top), ("Bottom", Bottom), ("Left", Left), ("Right", Right)].map(|(words, at)| (words, place == at));
+    for (words, chosen) in [("Dark", false), ("Light", false), ("Auto", true)].into_iter().chain(places) {
         assert!(seen.contains(&(words.to_string(), chosen)), "{words} says {chosen}: {seen:?}");
     }
     // The theme is Dark now: the card that was chosen says it is not, and the one that is chosen says it is.

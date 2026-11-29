@@ -451,7 +451,7 @@ mod terminal_cards;
 mod scheme_editor_row;
 // The choice `Tab list side`: Left or Right, in the group of the list (`tabs_side`, build187, b673).
 mod tabs_side_row;
-// The four cards of `Tab position` (a small window for each place, a word under it) and the note under the card of the tab list.
+// The four cards of `Tab position` (a small window for each place, a word under it), the one row that says where the tabs stand: no row `Tabs` beside it, and no note under the card of the tab list.
 mod tab_position_cards;
 // The line over the list of pages that says how the server stands (his A1119): drawn for what the window was told, none in the strip of a narrow window.
 mod server_status_line;

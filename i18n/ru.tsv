@@ -482,7 +482,6 @@ Theme	Тема
 Theme and tabs	Тема и вкладки
 Color scheme	Цветовая схема
 Tabs	Вкладки
-Along the top, or in a list at the side	Сверху или списком сбоку
 Size and text	Размер и текст
 Interface size	Размер интерфейса
 Scales the whole window; panes keep their own text size	Масштабирует всё окно; панели сохраняют свой размер текста
@@ -3732,7 +3731,6 @@ The newest release; versions marked as pre-release are left out	Самый но�
 The newest release, and versions marked as pre-release too; none exists today	Самый новый выпуск и версии с пометкой пред-выпуска; сегодня их нет
 No other computers yet	Других компьютеров пока нет
 Add one that ssh can reach, and its tabs and panes open in this window	Добавьте компьютер, до которого дотягивается ssh: его вкладки и панели откроются в этом окне
-Tabs and Tab position are one choice, seen two ways	Вкладки и положение вкладок — один выбор, показанный двумя способами
 Older build	Старая сборка
 Other build	Другая сборка
 # The words that src/settings_ui/teach_page/language_tests.rs reads, one row for each kind of text the third slice of the Settings files asks for: a counted noun, a sentence with holes, the key of a const
@@ -4299,10 +4297,6 @@ Build	Сборка
 From	Откуда
 An agent can write a plugin, but Cursio’s own commands keep it from turning one on.	Агент может написать плагин, но собственные команды Cursio не дают ему включить его.
 Its manifest or its program changed since you turned it on (a new build changes the program). Turn it on again to approve the change.	Его манифест или программа изменились с тех пор, как вы его включили (новая сборка меняет программу). Включите его снова, чтобы одобрить изменение.
-
-# Settings: src/settings_ui/presets.rs
-Horizontal	Горизонтальные
-Vertical	Вертикальные
 
 # Settings: src/settings_ui/project_scope.rs
 Same for every project	Одинаково для всех проектов
