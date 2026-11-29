@@ -128,9 +128,11 @@ pub(super) fn lit_chip(chip: gpui_kit::Stateful<Div>, theme: Theme, open: bool) 
 
 /// The frame of a pill of the row, whatever it holds: `POD` high, `foot_row::SIDE` of room at each side of what it holds, the corner of a control (`design::R_CONTROL`, 10: what his picture of Cursor's pill measures,
 /// a rim-centre radius of 19 pixels at two to the point; the code of 3.31.11 says a capsule or 8, `rounded` of m03061:149 and m01992, and his picture is followed), the rim (`pill_rim`) and no fill. What is in it is
-/// one row, a leading dot first and the words after it a `S2` away (Cursor's 4 of `pillRoot` and 4 of `pillLeading`, m09032, together 8).
+/// one row, a leading dot first and the words after it a `S2` away (Cursor's 4 of `pillRoot` and 4 of `pillLeading`, m09032, together 8). The digits stand each in one width, as Cursor's `pillLabel` has them
+/// (`font-variant-numeric: tabular-nums`, m09032:476-481): the counts tick while the agent works, and `Queue 1` turning into `Queue 2` was a pill 2 points wider (the face's 1 is narrower) that moved
+/// every pill after it.
 pub(super) fn pill_frame(theme: Theme) -> Div {
-    div().flex_none().h(px(POD)).px(px(foot_row::SIDE)).flex().items_center().gap(px(S2)).rounded(px(design::R_CONTROL)).edged(pill_rim(theme))
+    div().flex_none().h(px(POD)).px(px(foot_row::SIDE)).flex().items_center().gap(px(S2)).font_features(super::motion::tabular()).rounded(px(design::R_CONTROL)).edged(pill_rim(theme))
 }
 
 /// What the chips were told to wear in the frames drawn since `forget_chips`, by their names: the ink of the words at rest, the ink under the pointer and the fill at rest. The test

@@ -1,4 +1,4 @@
-//! The line over the field that names the one step of git and GitHub that the folder of a Thread waits for, with ONE text button for it:
+//! The line over the field that names the one step of git and GitHub that the folder of a Thread waits for, as ONE pill that is the button for it:
 //! `Commit` once the agent has changed files that are not committed, `Push` when what was committed is not on the remote. What it needs is the window's to know (git is read for the folder of
 //! the pane, away from the window), so the window hands the Thread a source to ask, as it does for the chip of the branch (`branch_chip`);
 //! this file holds the rule that picks the step from what is known (`plan`), its words, and its drawing. A press goes back as
@@ -178,36 +178,33 @@ impl ChatView {
         self.pills.git.source.as_ref().map_or_else(GitView::default, |source| source(cx, self.pills.paths()))
     }
 
-    /// The line: what is waited for, in the dim ink of a note, and the one button in the ladder's 24 points, with no box round it until it
-    /// is pointed at. A press asks the window (`ChatEvent::GitBar`).
+    /// The pill of the line: what is waited for, in the quiet words of a pill, and the one step in the full ink after it, as ONE pill that is lit and pressed as a whole, the way every pill of the row is
+    /// (`foot_chips::lit_chip`) and the way Cursor's quick-action pill is one pressable that fills as a whole (commands_keys/m08751: the pill is the button, it has no box of its own inside). It was the words
+    /// and a library button in a frame: the button's wash was a box of its own, 24 high and flush against the rim at the end, its corners not the pill's. While the step is under way the words stand alone
+    /// in the frame and nothing is pressed. A press asks the window (`ChatEvent::GitBar`).
     pub(super) fn git_line(&self, bar: &GitBar, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         let step = bar.step;
-        // The words are set in the size of the words of the other pills of the row (`foot_row::LABEL`), as the button after them is.
-        let words = div().flex_none().whitespace_nowrap().text_size(px(super::foot_row::LABEL)).text_color(dim(theme)).child(SharedString::from(bar.words.clone()));
+        let rest = super::foot_chips::chip_ink(theme, false);
+        let words = div().flex_none().whitespace_nowrap().child(SharedString::from(bar.words.clone()));
         if bar.busy {
-            return named(div().flex_none().h(px(PILL)).flex().items_center().px(px(S2)).child(words), || "chat-git-bar".to_string()).into_any_element();
+            return named(super::foot_chips::pill_frame(theme).text_size(px(super::foot_row::LABEL)).text_color(rest).child(words), || "chat-git-bar".to_string()).into_any_element();
         }
-        let button = widgets::button((step.probe(), 0usize), step.label(), widgets::Kind::Quiet, theme)
-            .h(px(PILL))
-            .px(px(S2))
-            .text_size(px(META + 1.0))
-            .tab_stop(false)
+        let (title, hint) = step.tip();
+        // The step is in the full ink always, as it is what the pill is for; the words before it come up to it under the pointer, as the words of every pill do. The room between them is the one
+        // that stood between the words and the button's own side (4 and 8).
+        let verb = named(div().flex_none().whitespace_nowrap().text_color(theme.text).child(step.label()), move || step.probe().to_string());
+        let pill = super::foot_chips::lit_chip(super::foot_chips::pill_frame(theme).id("chat-git-pill"), theme, false)
+            .cursor_pointer()
+            .text_size(px(super::foot_row::LABEL))
+            .text_color(rest)
+            .tooltip(widgets::tip(title, hint, None, theme))
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |_, cx| cx.emit(ChatEvent::GitBar(step))).ok();
-            });
-        let button = named(button, move || step.probe().to_string());
-        let (title, hint) = step.tip();
-        let line = div()
-            .flex_none()
-            .h(px(PILL))
-            .flex()
-            .items_center()
-            .gap(px(S1))
-            .child(words)
-            .child(div().id("chat-git-tip").flex_none().tooltip(widgets::tip(title, hint, None, theme)).child(button));
-        named(line, || "chat-git-bar".to_string()).into_any_element()
+            })
+            .child(div().flex().items_center().gap(px(S3)).child(words).child(verb));
+        named(pill, || "chat-git-bar".to_string()).into_any_element()
     }
 }
 
