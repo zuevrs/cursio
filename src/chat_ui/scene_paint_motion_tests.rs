@@ -149,6 +149,7 @@ fn the_scenes_that_ship_all_move_and_ask_for_thirty_frames_a_second_at_the_most_
         eprintln!("frames in a minute {:<34} normal {normal:>5} calm {calm:>5} off {off} twice the pixels {twice:>5}", scene.key());
         assert!(scene.moves(), "{} has a layer that moves", scene.key());
         assert!(normal >= 1 && f64::from(normal) <= 60.0 * f64::from(MOST_FRAMES), "{}: {normal} frames a minute is within thirty a second", scene.key());
+        assert!(f64::from(normal) <= 60.0 * 15.0, "{}: {normal} frames a minute is more than fifteen a second, which an ambient scene costs the window more than a quiet one should (the pulses were 1353 and 1072 a minute at a step of a hundredth of the opacity)", scene.key());
         assert!(calm <= normal, "{}: a calm scene asks for no more ({calm} against {normal})", scene.key());
         assert!(twice >= normal && f64::from(twice) <= 60.0 * f64::from(MOST_FRAMES), "{}: on a screen of twice the pixels a drift is a step away sooner, and still not more than thirty frames a second ({twice})", scene.key());
         assert_eq!(off, 0, "{}: a scene whose motion is off asks for nothing", scene.key());

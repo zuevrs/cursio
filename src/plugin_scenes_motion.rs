@@ -11,7 +11,7 @@
 //! A layer that is not drawn at rest (`opacity = 0` in the manifest) is a picture that only a moving scene shows, such as the other phase of a pattern that breathes.
 //!
 //! WHEN A FRAME IS WANTED. A layer that glides by a share of a pixel between two frames needs no frame between them, so the window does not ask for thirty a second of a slow cloud: `wait` says
-//! how long the scene may go before some layer's pose is a step that the eye can see away from this one (a pixel of the screen, a hundredth of the opacity), looked for among the frames of thirty
+//! how long the scene may go before some layer's pose is a step that the eye can see away from this one (a pixel of the screen, three hundredths of the opacity), looked for among the frames of thirty
 //! a second at the most, and, for the jumps of a table of `steps`, right to the second of the jump.
 
 use crate::plugin_proto::{LayerMotion, MAX_MOTION_KEYS, MAX_MOTION_PERIOD, MAX_MOTION_REACH, MAX_MOTION_STEPS, MIN_MOTION_PERIOD, MotionEase};
@@ -38,14 +38,15 @@ pub struct Quantum {
     /// A device pixel across and down, in shares of the picture's width and height.
     pub x: f32,
     pub y: f32,
-    /// The least change of the opacity that shows: a hundredth.
+    /// The least change of the opacity that shows: three hundredths. A fade is a glow or a layer of dots whose own alpha is low, so a step of a hundredth was a frame for a change of a level or two of the
+    /// screen's own 255, and the pulses of the scenes asked for twice and three times the frames that the eye could tell from the next.
     pub opacity: f32,
 }
 
 impl Quantum {
     /// The pixel's share of a picture that is `width` by `height` pixels on the screen (a picture that has no size is looked at as one pixel).
     pub fn of_picture(width: f32, height: f32) -> Quantum {
-        Quantum { x: 1.0 / width.max(1.0), y: 1.0 / height.max(1.0), opacity: 0.01 }
+        Quantum { x: 1.0 / width.max(1.0), y: 1.0 / height.max(1.0), opacity: 0.03 }
     }
 }
 
