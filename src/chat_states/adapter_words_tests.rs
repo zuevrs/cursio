@@ -112,10 +112,55 @@ fn the_words_of_a_reason_name_the_agent_say_one_thing_to_do_and_say_nothing_of_n
     // An agent that is not named is `The agent`, as in every other line of the window that names one.
     assert!(adapter_words::line("", Reason::Certificate).starts_with(tr!("The agent")));
     assert!(adapter_words::line("  ", Reason::Certificate).starts_with(tr!("The agent")));
-    // A cause that no start ends for is the sentence of a start that was given up on, whichever way it is met.
-    for reason in Reason::ALL.into_iter().filter(|reason| !reason.npx_meets_it()) {
+    // A slow install and a start that did not end are the sentence of a start that was given up on, whichever way they are met; a folder that npm may not write to is told where the
+    // start went on through npx and met it as well (`ended_from_log`), and has words of its own.
+    for reason in Reason::ALL.into_iter().filter(|reason| !reason.npx_meets_it() && *reason != Reason::NoRight) {
         assert_eq!(adapter_words::line("Codex", reason), did_not_start_line("Codex"), "{reason:?}");
     }
+    let folder = adapter_words::line("Codex", Reason::NoRight);
+    assert!(folder.starts_with("Codex ") && folder.contains(". ") && !folder.ends_with('.') && !folder.contains('\n'), "{folder}");
+    assert_ne!(folder, did_not_start_line("Codex"));
+    assert!(!said.contains(&folder), "its words are its own: {folder}");
+}
+
+/// What `cursio acp` leaves in a Thread of Codex when the install could not be done for a cause that `npx` may not meet (a folder that npm may not write to) and the `npx` that the
+/// start went on to met it as well: the engine's words of an agent that ended, with the first line that it printed, and what it printed after.
+fn ended_through_npx(first: &str, rest: &str, ready: bool) -> ChatLog {
+    told(&[
+        Event::Reset,
+        Event::Hello { who: "Codex".into(), cwd: "/w".into(), ready, session: None },
+        Event::Note { text: format!("the agent ended (exit code 1); the first it printed was: {first}"), bad: true },
+        Event::Note { text: rest.to_string(), bad: false },
+        Event::Over,
+    ])
+}
+
+/// The line a pane of Codex was started with (`cursio acp` and the agent's own command after the `--`).
+const CODEX: &str = "\"$CURSIO_BIN\" acp --name Codex -- npx -y @agentclientprotocol/codex-acp";
+
+#[test]
+fn a_start_that_went_on_through_npx_and_ended_with_npms_own_code_is_told_by_the_code() {
+    let (first, rest) = ("npm error code EACCES", "npm error syscall mkdir\nnpm error path /Users/me/.npm/_cacache\nnpm error errno EACCES");
+    let log = ended_through_npx(first, rest, false);
+    assert_eq!(ended_from_log(&log, Some(CODEX)).why, Why::NotReady(Reason::NoRight));
+    let mut ended = ended_through_npx(first, rest, false);
+    assert_eq!(end_thread(&mut ended, None, true, Some(CODEX)).why, Why::NotReady(Reason::NoRight), "the same where the program's end is what tells it");
+    // Only an agent that starts through an npm adapter has npm's words to read: another program's, or one whose command is not known, is as it was.
+    assert_eq!(ended_from_log(&log, Some("\"$CURSIO_BIN\" acp --name omp -- omp acp")).why, Why::Stopped);
+    assert_eq!(ended_from_log(&log, Some("npx -y @agentclientprotocol/codex-acp")).why, Why::Stopped, "no `cursio acp` in it, so no agent's command to read");
+    assert_eq!(ended_from_log(&log, None).why, Why::Stopped);
+    // npm's words that carry no code, and a program's own error, are no reason.
+    let talking = ended_through_npx("npm error It is likely you do not have the permissions", "npm error to access this file as the current user", false);
+    assert_eq!(ended_from_log(&talking, Some(CODEX)).why, Why::Stopped);
+    let own = ended_through_npx("Error: connect ECONNREFUSED 127.0.0.1:8080", "at TCPConnectWrap.afterConnect", false);
+    assert_eq!(ended_from_log(&own, Some(CODEX)).why, Why::Stopped);
+    // A Thread that came up and then ended has a program that stopped, whatever npm said in it.
+    let up = ended_through_npx(first, rest, true);
+    assert_eq!(ended_from_log(&up, Some(CODEX)).why, Why::Stopped);
+    // The cause that npx met is told in the words of its reason, with `Try again`.
+    let why = ended_from_log(&log, Some(CODEX)).why;
+    assert!(why.is_a_start());
+    assert_eq!(ended_line("Codex", Some(1), why), adapter_words::line("Codex", Reason::NoRight));
 }
 
 #[test]

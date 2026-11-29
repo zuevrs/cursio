@@ -8,8 +8,9 @@ use super::*;
 use crate::adapters::Reason;
 
 /// The line that a Thread says for a reason: what could not be done for the agent and why, then the one thing to do about it, joined as every line of the window joins them
-/// (`io_words::with_next`). Only the causes that `npx` would meet again end a start (`Reason::npx_meets_it`); any other, which a start goes on past, is the line of a start that
-/// was given up on.
+/// (`io_words::with_next`). Only the causes that `npx` would meet again end a start (`Reason::npx_meets_it`); any other, which a start goes on past, is told only where the start then
+/// ended as well and npm's own words said why (`ended::not_ready_in`): a folder of npm's that may not be written. The install that was slow and the start that did not end are the line
+/// of a start that was given up on.
 pub fn line(who: &str, reason: Reason) -> String {
     let who = match who.trim() {
         "" => tr!("The agent"),
@@ -27,10 +28,15 @@ pub fn line(who: &str, reason: Reason) -> String {
         ),
         Reason::Registry => (
             tr_f!("{agent} could not be downloaded: the server did not give it", agent = who),
-            tr!("Try again in a few minutes; if it stays, ask whoever runs this network"),
+            tr!("Try again in a few minutes, or ask whoever runs this network"),
         ),
         Reason::DiskFull => (tr_f!("{agent} could not be installed: the disk is full", agent = who), tr!(super::errors_form::say::FREE_SPACE)),
-        Reason::NoRight | Reason::TooSlow | Reason::Busy => return did_not_start_line(who),
+        // The folder that npm may not write to: npm's own words say which one, and are under `Details`.
+        Reason::NoRight => (
+            tr_f!("{agent} could not be installed: npm may not write to its folder", agent = who),
+            tr!("Details name it; fix its permissions, then try again"),
+        ),
+        Reason::TooSlow | Reason::Busy => return did_not_start_line(who),
     };
     crate::io_words::with_next(&what, next)
 }

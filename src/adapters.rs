@@ -79,8 +79,13 @@ const LOOK_WITHIN: Duration = Duration::from_secs(30);
 /// A lock older than this is a crashed install's: the longest that an install is let to go on (`INSTALL_MOST`) and two minutes more.
 const LOCK_STALE_AFTER: Duration = Duration::from_secs(INSTALL_MOST.as_secs() + 120);
 
-/// How long a start waits for another start that is installing the same adapter: as long as that one may take, and a few seconds for its end to be seen.
+/// The most that a start waits for another start that is installing the same adapter: as long as that one may take, and a few seconds for its end to be seen.
 const LOCK_WAIT: Duration = Duration::from_secs(INSTALL_MOST.as_secs() + 10);
+
+/// How long a start waits for another one whose install shows no sign of life (nothing written to its folder, or no folder at all): as long as that one itself waits for a
+/// quiet install (`INSTALL_QUIET_FOR`), and a few seconds for its end to be seen. A holder that writes is waited for up to `LOCK_WAIT`; one that does not (a lock whose number a
+/// program that has nothing to do with it took over, an install that hangs before it writes) is not waited for a quarter of an hour.
+const LOCK_QUIET_FOR: Duration = Duration::from_secs(INSTALL_QUIET_FOR.as_secs() + 10);
 
 /// A folder of an install under way that is older than this was left by a crash.
 const LEFTOVER_AFTER: Duration = Duration::from_secs(3600);
@@ -341,6 +346,19 @@ pub(crate) fn reason_of(printed: &str) -> Option<Reason> {
     let lower = printed.to_ascii_lowercase();
     seen.extend(PHRASES.iter().filter(|(phrase, _)| lower.contains(phrase)).map(|(_, reason)| *reason));
     Reason::ALL.into_iter().find(|reason| seen.contains(reason))
+}
+
+/// The code that npm printed on a line where its prefix stands anywhere on it (`code_on` is for a line that begins with it).
+fn code_in(line: &str) -> Option<&str> {
+    let after = |prefix: &str| line.find(prefix).map(|at| &line[at + prefix.len()..]);
+    after("npm error ").or_else(|| after("npm ERR! "))?.trim_start().strip_prefix("code ")?.split_whitespace().next()
+}
+
+/// The cause that npm gave in a text that an agent's start left, where npm ran as the agent's start (the `npx` that a failed install leaves a start to): by the `code` of an npm error
+/// and by nothing else, wherever on its line it stands (the engine quotes the first line of what a program printed after its own words: `... the first it printed was: npm error code
+/// EACCES`). The words of an agent's own error, a trace, a code that stands alone are no npm's, and are no cause of its adapter.
+pub(crate) fn reason_npm_gave(text: &str) -> Option<Reason> {
+    text.lines().rev().find_map(code_in).and_then(reason_of_code)
 }
 
 /// The words of a failure, to be said as they are, and the cause where it is one that a person can do something about.
@@ -725,6 +743,12 @@ fn install_patience() -> Patience {
     given_by_a_test().unwrap_or(Patience { quiet: INSTALL_QUIET_FOR, most: INSTALL_MOST })
 }
 
+/// The patience of a start that waits for another start's install (`Lock::take`): the longest that one may take, and, where it shows no sign of life, the time that it itself waits
+/// for a quiet install.
+fn lock_patience() -> Patience {
+    Patience { quiet: LOCK_QUIET_FOR, most: LOCK_WAIT }
+}
+
 #[cfg(test)]
 thread_local! {
     /// The patience that a test gives the installs of its own thread (`install_patience`).
@@ -766,10 +790,10 @@ fn folder_bytes(dir: &Path) -> u64 {
     total
 }
 
-/// What the installs of this adapter that go on write, in all: the folders `.NAME-installing-PID-N` of a process that is there (one that is gone left it behind, `tidy_at`).
+/// What the installs of the adapter `name` that go on write, in all: the folders `.NAME-installing-PID-N` of a process that is there (one that is gone left it behind, `tidy_at`).
 /// None where no install goes on.
-pub(crate) fn installing_bytes(home: &Path, adapter: &Adapter) -> Option<u64> {
-    let prefix = format!(".{}-installing-", adapter.name);
+pub(crate) fn installing_bytes(home: &Path, name: &str) -> Option<u64> {
+    let prefix = format!(".{name}-installing-");
     let mut found: Option<u64> = None;
     for entry in fs::read_dir(home).ok()?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -808,7 +832,7 @@ fn fetched_for(who: &str) -> Option<u64> {
         *last = Some(Sized { who: who.to_string(), at, bytes, looking: true });
         let name = who.to_string();
         let walk = std::thread::Builder::new().name("adapters-size".into()).spawn(move || {
-            let bytes = installing_bytes(&home(), &adapter);
+            let bytes = installing_bytes(&home(), adapter.name);
             if let Ok(mut last) = LAST.lock() {
                 *last = Some(Sized { who: name, at: Instant::now(), bytes, looking: false });
             }
@@ -918,9 +942,10 @@ fn what_npm_said(text: &str) -> String {
     crate::graphemes::head(line, 160).to_string()
 }
 
-/// The most lines of what npm printed that a Thread keeps for `Details`, and the most of each.
+/// The most lines of what npm printed that a Thread keeps for `Details`, and the most of each: npm's longest line is the one of a certificate, which ends with its own hint
+/// (`try running Node.js with --use-system-ca`, about 220 characters), and a line that is cut there loses the part that tells what to do.
 const MOST_PRINTED: usize = 8;
-const PRINTED_LINE: usize = 200;
+const PRINTED_LINE: usize = 400;
 
 /// What npm printed of a failure, as it printed it, for a person who wants to read all of it (`Details`): its own lines one by one, without the blank ones, the stack and the
 /// pointer to its log, no line twice, the first `MOST_PRINTED` of them, each cut.
@@ -948,13 +973,21 @@ struct Lock {
 
 impl Lock {
     fn take(home: &Path, name: &str, progress: &mut dyn FnMut(Duration)) -> Result<Lock, Failed> {
-        Lock::take_within(home, name, progress, LOCK_WAIT)
+        Lock::take_with(home, name, progress, lock_patience())
     }
 
-    /// As `take`, and given up on after `wait` (a test gives a short one).
+    /// As `take`, and given up on after `wait` whatever the holder does (a test gives a short one).
     fn take_within(home: &Path, name: &str, progress: &mut dyn FnMut(Duration), wait: Duration) -> Result<Lock, Failed> {
+        Lock::take_with(home, name, progress, Patience::flat(wait))
+    }
+
+    /// As `take`, waiting as `patience` says: for the holder's install to end, while its folder grows (a slow line is waited for up to `patience.most`), and not for one that shows no
+    /// sign of life for `patience.quiet`.
+    fn take_with(home: &Path, name: &str, progress: &mut dyn FnMut(Duration), patience: Patience) -> Result<Lock, Failed> {
         let path = pointer(home, name, "lock");
         let (begun, mut told) = (Instant::now(), Instant::now());
+        // What the holder's install had written at the last look, when it was looked at, and when it was last seen to have written more.
+        let (mut written, mut looked, mut changed) = (installing_bytes(home, name), Instant::now(), Instant::now());
         loop {
             match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
                 Ok(mut file) => {
@@ -970,7 +1003,14 @@ impl Lock {
                             Err(_) => {}
                         }
                     }
-                    if begun.elapsed() > wait {
+                    if looked.elapsed() >= patience.look_every() {
+                        looked = Instant::now();
+                        let now = installing_bytes(home, name);
+                        if now != written {
+                            (written, changed) = (now, Instant::now());
+                        }
+                    }
+                    if patience.is_over(begun.elapsed(), changed.elapsed()) {
                         return Err(Failed::because(Reason::Busy, "another start is still installing it"));
                     }
                     if told.elapsed() >= TELL_EVERY {

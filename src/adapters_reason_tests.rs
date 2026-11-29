@@ -170,6 +170,29 @@ fn the_last_code_is_the_cause_and_the_words_alone_are_read_where_there_is_no_cod
 }
 
 #[test]
+fn the_cause_in_what_an_agents_start_left_is_npms_code_wherever_it_stands_and_nothing_else() {
+    // How the engine quotes the first line that a program printed after its own words, and the lines that follow it.
+    assert_eq!(reason_npm_gave("the agent ended (exit code 1); the first it printed was: npm error code EACCES"), Some(Reason::NoRight));
+    assert_eq!(reason_npm_gave("the agent ended (exit code 1); the first it printed was: npm ERR! code ENOTFOUND"), Some(Reason::Offline));
+    assert_eq!(reason_npm_gave("npm error code E403\nnpm error 403 Forbidden - GET https://registry.npmjs.org/x"), Some(Reason::Registry));
+    // As in `reason_of`, the last code is the cause.
+    assert_eq!(reason_npm_gave("npm error code ETIMEDOUT\nnpm error code E503"), Some(Reason::Registry));
+    // The words of an agent's own error, a code that stands alone, a path, npm's words that carry no code, and a code that is no cause of an install are none.
+    for text in [
+        "",
+        "the agent ended (exit code 1)",
+        "EACCES: permission denied, open '/x'",
+        "Error: connect ECONNREFUSED 127.0.0.1:8080",
+        "npm error It is likely you do not have the permissions to access this file",
+        "npm error code",
+        "npm error code lower_case_thing",
+        "npm error path /Users/me/enospc/eacces",
+    ] {
+        assert_eq!(reason_npm_gave(text), None, "{text:?}");
+    }
+}
+
+#[test]
 fn a_reason_has_a_key_that_is_read_back_and_a_note_that_a_window_reads() {
     for reason in Reason::ALL {
         assert_eq!(Reason::from_key(reason.key()), Some(reason));
@@ -199,6 +222,8 @@ fn what_a_failure_says_is_npms_first_line_of_words_and_never_the_pointer_to_its_
         let printed = printed_lines(&text);
         assert_eq!(printed.len(), 3, "{printed:?}: its lines, and not the pointer to its log");
         assert!(printed[0].ends_with("code UNABLE_TO_VERIFY_LEAF_SIGNATURE"), "{printed:?}");
+        // The longest line that npm prints ends with its own hint, and is kept to the end: a person who opens `Details` reads what npm says to do.
+        assert!(printed[2].chars().count() > 200 && printed[2].ends_with("try running Node.js with --use-system-ca"), "{printed:?}");
     }
     // A long error keeps its first lines, each cut, no blank one and no line twice.
     let long = &causes().into_iter().find(|(_, _, reason)| *reason == Some(Reason::NoRight)).unwrap();
@@ -243,6 +268,10 @@ fn the_deadline_moves_while_the_folder_grows_and_has_a_most_that_nothing_moves()
     // An install is given up on after the quiet, and a quarter of an hour at the most, and a lock outlasts it.
     assert_eq!((INSTALL_QUIET_FOR, INSTALL_MOST), (secs(180), secs(15 * 60)));
     assert!(LOCK_WAIT > INSTALL_MOST && LOCK_STALE_AFTER > INSTALL_MOST);
+    // A start that waits for another one's install waits for a holder that shows no sign of life as long as that holder itself waits for a quiet install, a few seconds more, and
+    // never longer than for one that writes.
+    assert!(LOCK_QUIET_FOR > INSTALL_QUIET_FOR && LOCK_QUIET_FOR < LOCK_WAIT);
+    assert_eq!(lock_patience(), Patience { quiet: LOCK_QUIET_FOR, most: LOCK_WAIT });
 }
 
 #[test]
@@ -265,13 +294,12 @@ fn the_size_of_an_install_is_told_from_a_megabyte_on_and_with_the_seconds() {
 fn what_an_install_has_written_is_what_its_own_folder_holds_and_no_other() {
     let scratch = Scratch::new("adapters-install-size");
     let home = scratch.create().to_path_buf();
-    let codex = known().into_iter().find(|adapter| adapter.name == "codex").unwrap();
-    assert_eq!(installing_bytes(&home, &codex), None, "no install goes on");
+    assert_eq!(installing_bytes(&home, "codex"), None, "no install goes on");
     let mine = home.join(format!(".codex-installing-{}-0", std::process::id()));
     fs::create_dir_all(mine.join("node_modules/a/b")).unwrap();
     fs::write(mine.join("node_modules/a/b/x"), vec![0u8; 3000]).unwrap();
     fs::write(mine.join("y"), vec![0u8; 500]).unwrap();
-    assert_eq!(installing_bytes(&home, &codex), Some(3500));
+    assert_eq!(installing_bytes(&home, "codex"), Some(3500));
     assert_eq!(folder_bytes(&mine), 3500);
     // A folder that a crash left (its process is gone), one of another adapter's install and a folder that is no install's are not what this one writes.
     let gone = home.join(".codex-installing-2000000000-0");
@@ -282,7 +310,7 @@ fn what_an_install_has_written_is_what_its_own_folder_holds_and_no_other() {
     fs::write(other.join("z"), vec![0u8; 9000]).unwrap();
     fs::create_dir_all(home.join("codex-1.0.0")).unwrap();
     fs::write(home.join("codex-1.0.0/z"), vec![0u8; 9000]).unwrap();
-    assert_eq!(installing_bytes(&home, &codex), Some(3500));
+    assert_eq!(installing_bytes(&home, "codex"), Some(3500));
     // A folder that is not there is nothing, and not a failure.
     assert_eq!(folder_bytes(&home.join("not-there")), 0);
 }
@@ -480,6 +508,69 @@ fn an_install_that_writes_is_not_given_up_on_and_one_that_writes_nothing_is() {
         other => panic!("{other:?}"),
     }
     PATIENCE.with(|patience| patience.set(None));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_start_waits_for_another_start_while_its_install_writes_and_not_for_one_that_shows_no_sign_of_life() {
+    let millis = Duration::from_millis;
+    // A lock that a process that is alive holds (this one): its number and the time are in it, so it is no stale lock.
+    fn held(name: &str) -> (Scratch, PathBuf) {
+        let scratch = Scratch::new(name);
+        let home = scratch.create().to_path_buf();
+        fs::write(home.join("codex.lock"), format!("{} {}", std::process::id(), unix_secs(SystemTime::now()))).unwrap();
+        (scratch, home)
+    }
+    fn taken(home: &Path, patience: Patience) -> Failed {
+        Lock::take_with(home, "codex", &mut |_| {}, patience).err().expect("the holder does not let go")
+    }
+    // No install folder at all (a lock whose number another program took over, an install that hangs before it writes): it is waited for the quiet and not for a quarter of an hour.
+    let (_scratch, home) = held("adapters-lock-no-life");
+    let begun = Instant::now();
+    let failed = taken(&home, Patience { quiet: millis(500), most: Duration::from_secs(60) });
+    assert_eq!(failed.reason, Some(Reason::Busy), "{failed:?}");
+    assert!(begun.elapsed() >= millis(500) && begun.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "{:?}", begun.elapsed());
+    // An install that writes for a second and a half is waited for through it, and given up on once it has written nothing for the quiet that is allowed.
+    let (_scratch, home) = held("adapters-lock-writes");
+    let folder = home.join(format!(".codex-installing-{}-0", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let writing = {
+        let folder = folder.clone();
+        std::thread::spawn(move || {
+            for piece in 0..15 {
+                fs::write(folder.join(format!("piece-{piece}")), vec![0u8; 100]).unwrap();
+                std::thread::sleep(millis(100));
+            }
+        })
+    };
+    let begun = Instant::now();
+    let failed = taken(&home, Patience { quiet: millis(700), most: Duration::from_secs(60) });
+    writing.join().unwrap();
+    assert_eq!(failed.reason, Some(Reason::Busy), "{failed:?}");
+    assert!(begun.elapsed() >= millis(2000), "it was waited for while it wrote, and then for the quiet: {:?}", begun.elapsed());
+    assert!(begun.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "{:?}", begun.elapsed());
+    // One that never stops writing is waited for no longer than the most.
+    let (_scratch, home) = held("adapters-lock-writes-for-ever");
+    let folder = home.join(format!(".codex-installing-{}-0", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writing = {
+        let (folder, stop) = (folder.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let mut piece = 0;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                fs::write(folder.join(format!("piece-{piece}")), vec![0u8; 100]).unwrap();
+                piece += 1;
+                std::thread::sleep(millis(50));
+            }
+        })
+    };
+    let begun = Instant::now();
+    let failed = taken(&home, Patience { quiet: Duration::from_secs(30), most: millis(1200) });
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    writing.join().unwrap();
+    assert_eq!(failed.reason, Some(Reason::Busy), "{failed:?}");
+    assert!(begun.elapsed() >= millis(1200) && begun.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "{:?}", begun.elapsed());
 }
 
 #[cfg(unix)]
