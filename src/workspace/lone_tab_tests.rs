@@ -93,7 +93,7 @@ fn a_chip_that_is_the_whole_of_its_capsule_fills_it(cx: &mut TestAppContext) {
 }
 
 // Deleted by the capsule-size pack (rule 8, a pin of LOOK): `a_capsule_of_several_tabs_leaves_room_round_each` said the chip of a capsule of several tabs was shorter than the capsule's inside, a
-// margin round each; the capsule is as thick as the row's chips now (Rex Beta's 34 and 32, his A1163b) and every chip is the whole of it, which the test above reads for one tab and for three.
+// margin round each; the capsule is as thick as the row's chips now (Rex Beta's 30 and 28, his A1163b) and every chip is the whole of it, which the test above reads for one tab and for three.
 
 /// The tab that is the whole of its capsule wears no plate, so it has to answer the pointer itself: the wash lies over its fill when the pointer is on it, as it does on the project's chip beside it. (A tab that is
 /// open among several is lit by its plate and takes no wash of its own; the lone tab was counted with them and stood dead under the pointer.) Logic: whether a fill is painted over the chip, never which colour.

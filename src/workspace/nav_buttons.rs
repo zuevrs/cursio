@@ -74,10 +74,10 @@ pub(super) struct Buttons {
     presses: u64,
 }
 
-/// How much room the capsule takes in the bar's row at the most: its two halves side by side in a plate as thick as the strip's chips along the top, the thickest plate there is (`bar_group`,
+/// How much room the capsule takes in the bar's row at the most: its two halves side by side in a plate as thick as the strip's capsules along the top, the thickest plate there is (`bar_group`,
 /// `rhythm::plate_width`).
 pub(super) fn room() -> f32 {
-    design::rhythm::plate_width(2, design::top_row().strip.chip)
+    design::rhythm::plate_width(2, design::top_row().strip.capsule)
 }
 
 impl Workspace {

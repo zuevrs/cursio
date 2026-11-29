@@ -39,7 +39,7 @@ fn everything_that_is_pressed_in_the_bar_is_one_height_on_one_centre_line(cx: &m
             assert!(drawn.contains_key(least), "at {width} the bar draws {least}: {:?}", drawn.keys().collect::<Vec<_>>());
         }
         // MENDED to the new fact (the strip stands in the bar and has a row of its own, 46 points in the comfortable look: `design::top_row().strip`): the bar's centre line is the middle of THAT row,
-        // not of the 44 that every place had, and a tab is a chip of the strip's height (34) where the buttons are `CONTROL` high (28); they all stand on the one centre line.
+        // not of the 44 that every place had, and a tab is a chip of the strip's height (30) where the buttons are `CONTROL` high (28); they all stand on the one centre line.
         let rows = crate::design::top_row();
         let centre = rows.strip.row / 2.0;
         // MENDED to the new fact (the capsule-size pack, his A1163b, rule 8): the buttons of the right end stand in capsules, where each is a disc of the plate (`rhythm::PLATE_DISC`) and not a
@@ -75,7 +75,7 @@ fn the_gaps_of_the_bar_are_the_tables(cx: &mut TestAppContext) {
         let near = |value: f32, want: f32| (value - want).abs() <= 0.5;
         // MENDED to the new fact (the capsule-size pack, his A1163b, rule 8): in a capsule the discs of a group touch (their pitch is their width, as Rex Beta's buttons') and the two groups meet
         // across what the capsules have beyond their discs (the end room and the hairline of each) and the gap between two capsules (`reveal::BETWEEN`); bare on the bar the table's gaps stand.
-        let thick = crate::design::top_row().strip.chip;
+        let thick = crate::design::top_row().strip.capsule;
         let plate_end = rhythm::room_in(thick, rhythm::PLATE_DISC) + rhythm::RIM;
         let (apart, groups) = if drawn_in_capsules(cx, &scene) {
             (0.0, 2.0 * plate_end + crate::sidebar::reveal::BETWEEN)

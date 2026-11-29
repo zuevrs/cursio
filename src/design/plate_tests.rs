@@ -1,17 +1,21 @@
 //! What a plate (`Surface::plate`: the capsule that holds round buttons or the chips of a strip) holds and how what it holds sits in it. These are the rules of the table in `rhythm`, not
-//! its sizes: a disc fits every plate and is as far from its end as from its top, a plate's width follows from its discs and its thickness, and no plate is thicker than the chips of its row.
+//! its sizes: a disc fits every plate and is as far from its end as from its top, a plate's width follows from its discs and its thickness, and no plate is thicker than the capsules of its row.
 
 use super::rhythm::{PLATE, PLATE_DISC, RIM, plate_width, room_in};
 use super::*;
 
-/// Every thickness a plate has: the plain one, and the chips of each row of tabs in each look (a floating strip's capsule is as thick as its chips).
-fn thicknesses() -> [(&'static str, f32); 5] {
+/// Every thickness a plate has: the plain one, and the capsules and the chips of each row of tabs in each look (a floating strip's capsule of tabs is as thick as its chips).
+fn thicknesses() -> [(&'static str, f32); 9] {
     [
         ("plain", PLATE),
-        ("strip, comfortable", TOP_ROW_COMFORTABLE.strip.chip),
-        ("strip, compact", TOP_ROW_COMPACT.strip.chip),
-        ("foot, comfortable", TOP_ROW_COMFORTABLE.foot.chip),
-        ("foot, compact", TOP_ROW_COMPACT.foot.chip),
+        ("strip capsules, comfortable", TOP_ROW_COMFORTABLE.strip.capsule),
+        ("strip capsules, compact", TOP_ROW_COMPACT.strip.capsule),
+        ("strip chips, comfortable", TOP_ROW_COMFORTABLE.strip.chip),
+        ("strip chips, compact", TOP_ROW_COMPACT.strip.chip),
+        ("foot capsules, comfortable", TOP_ROW_COMFORTABLE.foot.capsule),
+        ("foot capsules, compact", TOP_ROW_COMPACT.foot.capsule),
+        ("foot chips, comfortable", TOP_ROW_COMFORTABLE.foot.chip),
+        ("foot chips, compact", TOP_ROW_COMPACT.foot.chip),
     ]
 }
 
@@ -40,7 +44,7 @@ fn a_plate_is_as_wide_as_its_discs_side_by_side_and_what_its_thickness_has_over_
 }
 
 #[test]
-fn no_plate_is_thicker_than_the_chips_of_its_row_and_the_plain_one_is_the_least_of_them() {
+fn no_plate_is_thicker_than_the_capsules_of_its_row_and_the_plain_one_is_the_least_of_them() {
     for (place, thick) in thicknesses() {
         assert!(thick >= PLATE, "{place}: {thick} is under the plain plate");
     }
@@ -51,6 +55,8 @@ fn no_plate_is_thicker_than_the_chips_of_its_row_and_the_plain_one_is_the_least_
         ("foot, compact", TOP_ROW_COMPACT.foot),
     ] {
         assert!(PLATE <= row.chip, "{place}: a chip of {} is under the plain plate of {PLATE}, which would stand taller than the chips of its row", row.chip);
+        assert!(row.chip <= row.capsule, "{place}: a chip of {} is thicker than the capsules of its row, {}", row.chip, row.capsule);
+        assert!(row.capsule < row.row, "{place}: a capsule of {} fills a row of {}", row.capsule, row.row);
     }
 }
 

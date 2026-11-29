@@ -1,11 +1,12 @@
 //! The capsules of a bar whose strip floats (b3314). Rex Beta lays its toolbar in three capsules, the row of the tabs, the picker of the
 //! project and the buttons, and only while the toolbar hides (`floatsItemsInCapsules` is set from `autoHidesToolbar`); with the toolbar always there it is a flat bar. The window
 //! does the same: a strip that hides (`tabs_hide`) comes as one capsule of tabs, with the chip of the project and the buttons each in a capsule beside it, and a strip that stays
-//! is flat on the bar as it was. The three have one thickness, one shape (a pill) and one fill, so that the chips inside keep their corner (`inner_radius`) and the capsules read as one set.
+//! is flat on the bar as it was. The three have one shape (a pill) and one fill, so that the chips inside keep their corner (`inner_radius`) and the capsules read as one set.
 //!
-//! How thick they are is the thickness of the row they stand in (`Workspace::capsule_height`): the chips' own, 34 or 32 along the top and 26 at the foot, which is the single number that Rex Beta
-//! keeps for its chips and its capsules in a row (0x1000a218c, 0x1000c0740, 0x1000c0894). A chip in one of them is the whole of what lies inside its hairline (`whole_chip`) and a disc of a button
-//! is `rhythm::PLATE_DISC` with the room that is left (`rhythm::room_in`) at its ends and above and below it.
+//! How thick they are is the thickness of the row they stand in: the picker and the buttons are as thick as the capsules of the row (`Workspace::capsule_height`, 34 or 32 along the top and 26
+//! at the foot, Rex Beta's own numbers: 0x1000a218c, 0x1000c0740, 0x1000c0894) and the capsule of the tabs as thick as the row's chips (`Workspace::chip_thickness`), which along the top are two
+//! points less at each side: in a picture of Rex Beta's bar its lights, its project and its buttons are 34 across and its tab 30. A chip in one of them is the whole of what lies inside its
+//! hairline (`whole_chip`) and a disc of a button is `rhythm::PLATE_DISC` with the room that is left (`rhythm::room_in`) at its ends and above and below it.
 
 use super::*;
 use crate::design::{self, Surface, Tone, rhythm};
@@ -25,7 +26,7 @@ pub(super) fn in_capsules(strip_hides: bool) -> bool {
 
 /// How tall a chip is that is the whole of its capsule `thick` across: it fills what lies inside the hairline, so that when it lights the capsule lights and no ring of the capsule's own fill is
 /// left round a lit fill (a ring inside the ring, his A1151b and A1158a). Every chip of a strip that floats is this one, the only tab and the project's chip as much as the tabs of a row of
-/// them: the capsule is as thick as the row's chips are, so its chips are what its hairline leaves.
+/// them: the capsule is as thick as its own chips are, so its chips are what its hairline leaves.
 pub(super) fn whole_chip(thick: f32) -> f32 {
     thick - 2.0 * rhythm::RIM
 }
@@ -36,8 +37,8 @@ pub(super) fn capsule_fill(theme: &Theme) -> Hsla {
     Hsla { a: 1.0, ..design::fill(theme, Tone::Floating) }
 }
 
-/// A capsule `thick` across that holds a group of things of the bar, the thickest `inside` across: what floats (`Surface::plate`: its fill, its rim and its shadow), as thick as the row's chips
-/// are and a pill whatever that is. Its width is what it holds, and where it stands is the caller's.
+/// A capsule `thick` across that holds a group of things of the bar, the thickest `inside` across: what floats (`Surface::plate`: its fill, its rim and its shadow), as thick as the caller says
+/// and a pill whatever that is. Its width is what it holds, and where it stands is the caller's.
 pub(super) fn capsule(theme: &Theme, thick: f32, inside: f32) -> gpui_kit::Div {
     div().plate(theme).h(px(thick)).shaped(Form::Plate).flex().items_center().px(px(rhythm::room_in(thick, inside)))
 }

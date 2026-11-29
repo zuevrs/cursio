@@ -123,7 +123,7 @@ fn the_strip_at_the_bottom_is_the_last_row_of_the_window_under_the_panes_and_the
         let at = spot(cx, handle, name);
         assert!(inside(at, foot), "{name} {at:?} is in the row at the foot {foot:?}");
     }
-    // The chips in it are the foot's own (26, centred in the row: 8 above and below), not the 34 of the bar's strip.
+    // The chips in it are the foot's own (26, centred in the row: 8 above and below), not the 30 of the bar's strip.
     let chip = crate::design::top_row().foot.chip;
     for name in ["tab-0", "tab-1", "tab-2"] {
         let at = spot(cx, handle, name);
@@ -155,7 +155,7 @@ fn the_strip_at_the_bottom_is_the_last_row_of_the_window_under_the_panes_and_the
     let (top_at_top, bottom_at_top) = panes_span(cx, &workspace);
     assert!((bottom_at_top - bottom - row).abs() <= ROUNDING, "the panes are {row} taller without the row at the foot: {bottom_at_top} against {bottom}");
     assert!((top_at_top - top - (strip_row() - bar)).abs() <= ROUNDING, "and begin {} lower, under the taller bar: {top_at_top} against {top}", strip_row() - bar);
-    // The chips are the bar's strip's own (34, 6 above and below in the 46).
+    // The chips are the bar's strip's own (30, 8 above and below in the 46).
     let chip = crate::design::top_row().strip.chip;
     let tab = spot(cx, handle, "tab-0");
     assert!((tab[3] - chip).abs() <= ROUNDING && (tab[1] - (strip_row() - chip) / 2.0).abs() <= ROUNDING, "a chip of {chip} in the middle of the bar's row of {}: {tab:?}", strip_row());
