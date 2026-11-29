@@ -1088,6 +1088,18 @@ pub fn chosen_lift(theme: &Theme, at: usize, chosen: Option<usize>) -> Option<Di
     Some(div().absolute().top_0().left_0().size_full().rounded_by(lit_corner(LIBRARY_INSET)).bg(colour))
 }
 
+/// What the page that is open in the list of the Settings window is filled with (`SettingsView::sidebar`), `on` being the tone of the card of the list. A dark look lights it as everything that
+/// is picked is lit (`design::selected`: the tone taken a step towards the text). A light look lays the text's own ink over the card instead, as a wash at the same step (`wash_of`, `SELECTED_STEP`):
+/// the lit tone keeps the alpha of the panel where the Glass lets the desktop show through, and over a desktop that has the shade of that tone the plate and the card came to one grey (1.03 : 1
+/// on Cursio Light in a picture of the window). Ink laid over a card is darker than the card whatever is behind it, so the plate reads the same over every desktop; on the solid card of Classic
+/// the wash and the lit tone are one colour, so nothing changes there.
+pub(crate) fn picked_page_fill(theme: &Theme, on: Tone) -> Hsla {
+    match theme.appearance {
+        crate::theme::Appearance::Light => crate::theme::wash_of(theme.text, crate::theme::SELECTED_STEP),
+        crate::theme::Appearance::Dark => design::selected(theme, on),
+    }
+}
+
 /// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. Its corner
 /// is the track's less the gap (`HAIR`): 10 - 2 = 8 (`lit_corner`), as the library's own chosen tab is.
 ///

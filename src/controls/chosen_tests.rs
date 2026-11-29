@@ -34,6 +34,11 @@ const FLOOR: f32 = 1.15;
 /// say `KEPT`, and a light look on the Glass that gets worse than it is today fails.
 const LIGHT_GLASS_TODAY: f32 = 1.05;
 
+/// What the page that is open in the Settings reads in a dark look on the glass of macOS 26 over a grey or a white desktop, and is KEPT at (1.02 to 1.13): the plate is the card's own tone
+/// taken a tenth of the way to the text, and the glass shows the desktop through the plate and the card alike, so over a desktop of their shade the two come near to one grey. Only the light
+/// looks lift their page (`picked_page_fill`), the dark looks were left as they are; the rows say `KEPT`, and a dark page that gets worse than it is today fails.
+const DARK_TINTED_PAGE_TODAY: f32 = 1.01;
+
 /// What words are asked on a fill, and a ring that says "this one" on what it stands on (WCAG 1.4.11's 3 : 1).
 const WORDS: f32 = 4.5;
 const RING: f32 = 3.0;
@@ -58,7 +63,8 @@ enum Kind {
     Was,
     /// The row of a menu or of a list that the keys are on and the pointer was last on (`select`, the palette).
     MenuRow,
-    /// The page that is open in the list of the Settings (`selected_tone(Tone::Ground)`), and its chip in a narrow window.
+    /// The page that is open in the list of the Settings window (`picked_page_fill`), on the card of the list: the window's panel, which the Glass lets the desktop show through. The chip
+    /// of a page in a narrow window is a `Chip` and is not read here.
     Page,
     /// The ring round the colour that is picked (`mark-tint-*`, `project-colour-*`, `tab-menu-color-*`) on the menu it is in.
     Swatch,
@@ -110,13 +116,14 @@ impl Row {
         self.ratios.iter().map(|(_, ratio)| *ratio).fold(f32::MAX, f32::min)
     }
 
-    /// A light look on the Glass, a track and its chosen choice, at what it is today: under `FLOOR` and not changed.
+    /// A light look on the Glass, a track and its chosen choice, or the open page of a dark look on the glass of macOS 26, at what it is today: under `FLOOR` and not changed.
     fn kept(&self) -> bool {
-        self.light
+        let light_track = self.light
             && self.style != "Classic"
             && matches!(self.kind, Kind::Segment | Kind::Picture | Kind::Library)
-            && self.worst() >= LIGHT_GLASS_TODAY - SLACK
-            && self.worst() < self.kind.least() - SLACK
+            && self.worst() >= LIGHT_GLASS_TODAY - SLACK;
+        let dark_page = !self.light && self.style == "Glass macOS 26" && self.kind == Kind::Page && self.worst() >= DARK_TINTED_PAGE_TODAY - SLACK;
+        (light_track || dark_page) && self.worst() < self.kind.least() - SLACK
     }
 
     fn red(&self) -> bool {
@@ -240,6 +247,27 @@ fn lit_row(kind: Kind, theme: &Theme, style: &'static str, scheme: &'static str,
     }
 }
 
+/// The page that is open in the list of the Settings window, as that window paints it (`SettingsView::sidebar`): the fill of `picked_page_fill` over the card of the list (`Tone::Panel`),
+/// which stands on the ground of the window, which stands on the desktop. The Settings were a sheet of the first window once, with a solid ground under the list, and this row read the page over
+/// that ground; in a window of its own the card is the window's panel, and on the Glass the desktop shows through it, so what the plate reads is worked out over each desktop as the track's are.
+fn page_row(theme: &Theme, style: &'static str, desktop: (&'static str, f32), scheme: &'static str, light: bool) -> Row {
+    let desk = hsla(0.0, 0.0, desktop.1, 1.0);
+    let desk = if theme.glass { theme.held_desktop(desk) } else { desk };
+    let ground = over(design::fill(theme, Tone::Ground), desk);
+    let card = over(design::fill(theme, Tone::Panel), ground);
+    let plate = over(picked_page_fill(theme, Tone::Panel), card);
+    Row {
+        kind: Kind::Page,
+        scheme,
+        style,
+        desktop: desktop.0,
+        light,
+        ratios: vec![("card", contrast(plate, card))],
+        words_on: contrast(over(ink(State::Active, theme), plate), plate),
+        words_off: contrast(over(ink(State::Rest, theme), card), card),
+    }
+}
+
 /// Every row of the table that needs no application: each scheme in Classic and in the two Glasses, the five kinds that Cursio draws itself. With `was` the two tracks have the
 /// chosen choice they had before the fix (`painted`); the rest of the kinds is the same in both.
 fn rows(was: bool) -> Vec<Row> {
@@ -249,14 +277,12 @@ fn rows(was: bool) -> Vec<Row> {
         for (style, theme) in looks(Theme::from_scheme(scheme)) {
             for desktop in desktops(&theme) {
                 rows.extend(tracks(&theme, style, *desktop, scheme.name, light, was));
+                rows.push(page_row(&theme, style, *desktop, scheme.name, light));
             }
-            // A menu, a list and the page list are solid on the Glass as well (`Tone::Floating`, and the Ground of a sheet that nothing shows through).
+            // A menu and a list are solid on the Glass as well (`Tone::Floating`: nothing shows through it).
             let floating = Hsla { a: 1.0, ..design::fill(&theme, Tone::Floating) };
-            let ground = Hsla { a: 1.0, ..design::fill(&theme, Tone::Ground) };
             let mut menu = div().selected_tone(&theme, Tone::Floating);
-            let mut page = div().selected_tone(&theme, Tone::Ground);
             rows.push(lit_row(Kind::MenuRow, &theme, style, scheme.name, light, fill_of(menu.style()), floating));
-            rows.push(lit_row(Kind::Page, &theme, style, scheme.name, light, fill_of(page.style()), ground));
             // The ring of the colour that is picked is the text's colour, on the menu it is in.
             rows.push(Row {
                 kind: Kind::Swatch,
@@ -369,9 +395,9 @@ fn the_chosen_choice_reads_against_its_track_and_its_words_read_in_every_scheme_
     if let Some(path) = std::env::var_os("CURSIO_CHOSEN_TABLE_BEFORE") {
         std::fs::write(path, table(&self::rows(true))).expect("the table is written where it was asked");
     }
-    // A row for each scheme and kind in Classic, three desktops on each Glass for the two tracks, the one row of the rest.
+    // A row for each scheme and kind in Classic, three desktops on each Glass for the two tracks and the page, the one row of the rest.
     let count = schemes::all().len();
-    assert_eq!(rows.len(), count * (2 + 3 + 2 * (2 * 3 + 3)), "rows read: {}", rows.len());
+    assert_eq!(rows.len(), count * (2 + 3 + 2 * (3 * 3 + 2)), "rows read: {}", rows.len());
     let red = red(&rows);
     assert!(red.is_empty(), "{} of {} rows read under their number:\n{}", red.len(), rows.len(), red.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
 }
