@@ -209,10 +209,10 @@ impl SettingsView {
         if let Some((scene, kinds)) = self.scene_step_kinds() {
             for kind in kinds {
                 let line = match kind {
-                    StepRow::Motion => self.step_account(&scene, "motion", scene.answers.paces.as_ref()),
-                    StepRow::Effect => self.step_account(&scene, "effect", scene.answers.effects.as_ref()),
-                    StepRow::Strength => self.step_account(&scene, "effect strength", scene.answers.strengths.as_ref()),
-                    StepRow::Characters => self.step_account(&scene, "effect characters", scene.answers.densities.as_ref()),
+                    StepRow::Motion => self.step_account(&scene, scene.answers.paces.as_ref()),
+                    StepRow::Effect => self.step_account(&scene, scene.answers.effects.as_ref()),
+                    StepRow::Strength => self.step_account(&scene, scene.answers.strengths.as_ref()),
+                    StepRow::Characters => self.step_account(&scene, scene.answers.densities.as_ref()),
                 };
                 text.push_str(&line);
             }
@@ -261,10 +261,10 @@ impl SettingsView {
     }
 
     /// The line of the account for one of the other rows: the key of the scene, the step chosen and the steps offered, as `thread scene follows` says them.
-    fn step_account<T: Step>(&self, scene: &SceneData, name: &str, offer: Option<&Offer<T>>) -> String {
+    fn step_account<T: Step>(&self, scene: &SceneData, offer: Option<&Offer<T>>) -> String {
         let Some(offer) = offer else { return String::new() };
         let steps: Vec<&str> = offer.steps.iter().map(|step| step.word()).collect();
-        format!("  thread scene {name}: {} {} of [{}]\n", scene.key(), self.step_chosen(scene, offer).word(), steps.join(", "))
+        format!("  thread scene {}: {} {} of [{}]\n", T::SETTING, scene.key(), self.step_chosen(scene, offer).word(), steps.join(", "))
     }
 }
 

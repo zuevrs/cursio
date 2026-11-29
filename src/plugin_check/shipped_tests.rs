@@ -103,7 +103,11 @@ fn every_scene_of_a_plugin_that_comes_with_the_app_has_its_layers_and_each_pictu
             assert!(ids.insert(scene.id.clone()), "{name}: the scene {} is named twice", scene.id);
             assert!(scene.layers.len() >= 2, "{name}/{}: a scene of one layer has no depth", scene.id);
             let depths: Vec<f32> = scene.layers.iter().map(|layer| layer.depth).collect();
-            assert!(depths.windows(2).all(|pair| pair[0] < pair[1]), "{name}/{}: each layer lies deeper than the one behind it: {depths:?}", scene.id);
+            // MENDED to the new fact (rule 8): the layers of a scene are the cuts of one drawing now, so the parts of one plane share a depth, and a far part that nothing covers (the stars of Honu Lagoon) is drawn
+            // last and keeps the depth of the back layer. Each layer lies at least as deep as the one behind it, or no deeper than the back layer, and the scene has more than one depth.
+            let back = depths[0];
+            assert!(depths.windows(2).all(|pair| pair[0] <= pair[1] || pair[1] <= back), "{name}/{}: each layer lies as deep as the one behind it or deeper: {depths:?}", scene.id);
+            assert!(depths.iter().any(|depth| *depth > back), "{name}/{}: every layer lies as deep as the back one, so nothing moves against another: {depths:?}", scene.id);
             assert!(scene.travels(), "{name}/{}: a scene that cannot move with the pointer is no scene of this plugin", scene.id);
             for layer in &scene.layers {
                 let bytes = fs::read(&layer.file).unwrap_or_else(|why| panic!("{}: {why}", layer.file.display()));
