@@ -132,6 +132,7 @@ not now	сейчас нельзя
 # The card of omp's own side question (`/btw` in a Thread of omp: src/chat_ui/btw_panel/, src/acp/engine/btw.rs), asked for since b2395; the first six are the card of a side's words too
 Uses this Thread's context. Nothing is added to it.	Использует контекст этого Треда. В него ничего не добавляется.
 Waiting for the answer…	Ждём ответ…
+The first question is still being answered	Ответ на первый вопрос ещё идёт
 Commands are not run on the side. Ask in words.	Команды в побочном вопросе не выполняются. Спросите словами.
 Add to the Thread	Добавить в Тред
 Esc	Esc

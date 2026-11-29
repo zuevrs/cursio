@@ -5,7 +5,7 @@
 //! the answer, and omp does not add them to the session. Closing the card while an answer is on its way stops it (omp serves a side question in the line of its commands, so one left running would hold up the Thread's own next message).
 
 use super::model::{self, Body, Row, Shown, State, Ui};
-use super::side::{Hand, Handed, Kept, SideMemory, layout};
+use super::side::{Arrival, Hand, Handed, Held, Kept, STILL_ANSWERING, SideMemory, layout};
 use super::*;
 use crate::assets;
 use crate::controls;
@@ -50,7 +50,9 @@ pub(in crate::chat_ui) struct BtwCard {
     /// The stop of the Tab key that the close button is.
     close_focus: FocusHandle,
     ui: Ui,
-    /// What the card says of what was typed, when it was not sent.
+    /// The questions that were asked while an answer was on its way, and wait for it to be over (b4311).
+    held: Held,
+    /// What the card says of what was typed, when it was not sent, or of a question that waits.
     said: Option<SharedString>,
     /// What the field's placeholder says now: it is told to the field only when it changes.
     placeholder: &'static str,
@@ -114,7 +116,7 @@ impl BtwCard {
         let listening = vec![
             // The Thread's program tells something: the card is taken away with a Thread that ended or went to the agent's own screen, and takes in what the log was told of
             // side questions, which is drawn again only when it changed (the Thread's own words come all the time).
-            cx.observe(&terminal, |this, terminal, cx| {
+            cx.observe_in(&terminal, window, |this, terminal, window, cx| {
                 let (gone, changes) = {
                     let terminal = terminal.read(cx);
                     (terminal.chat().is_none() || terminal.ended().is_some(), terminal.chat().map(|log| log.btw.changes))
@@ -123,7 +125,7 @@ impl BtwCard {
                     cx.emit(Closed);
                 } else if let Some(changes) = changes.filter(|changes| *changes != this.seen) {
                     this.seen = changes;
-                    this.heard(cx);
+                    this.heard(window, cx);
                 }
             }),
             // What is typed lights the arrow.
@@ -143,6 +145,7 @@ impl BtwCard {
             field_focus,
             close_focus: cx.focus_handle(),
             ui: Ui::default(),
+            held: Held::default(),
             said: None,
             placeholder: tr!(ASK),
             room,
@@ -199,12 +202,22 @@ impl BtwCard {
     }
 
     /// What the log of the Thread was told of side questions changed: the question that went has its record, or was refused.
-    fn heard(&mut self, cx: &mut Context<Self>) {
+    fn heard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(log) = self.terminal.read(cx).chat() {
             self.ui.settle(&log.btw);
         }
-        if !self.body(cx).busy {
+        let busy = self.body(cx).busy;
+        if !busy {
             self.stopping = false;
+        }
+        // The answer that held a question is over (b4311): the question goes now, as one that begins a topic, and the line that said it waited goes with it. One at a time: the answer to
+        // it is on its way, which holds the next.
+        if let Some(question) = self.held.released(busy) {
+            self.ui.start_over();
+            if !self.go(question.clone(), None, cx) && self.field.read(cx).value().trim().is_empty() {
+                // It did not go (the link is down, or a sign-in goes on) and the card says so under its list: the words are in the field again, where Return asks them.
+                self.field.update(cx, |field, cx| field.set_value(question, window, cx));
+            }
         }
         cx.notify();
     }
@@ -236,6 +249,15 @@ impl BtwCard {
         let text = text.trim().to_string();
         if text.is_empty() {
             return false;
+        }
+        // A second question while an answer is on its way waits for it (b4311): omp serves a side question in the line of its commands and the panel keeps one topic in view, so a second
+        // sent now would begin another conversation under the first. The card says in one line that the first is still being answered, and the question goes when that answer is over
+        // (`heard`). The words are the card's now: the Thread's own field has let go of them.
+        if self.held.arrives(&text, self.body(cx).busy) == Arrival::Wait {
+            self.said = Some(tr!(STILL_ANSWERING).into());
+            window.focus(&self.field_focus, cx);
+            cx.notify();
+            return true;
         }
         self.ui.start_over();
         let sent = self.go(text.clone(), None, cx);
@@ -663,7 +685,7 @@ impl BtwCard {
         self.field.read(cx).value().to_string()
     }
 
-    /// What the card says under its list of what was typed and did not go.
+    /// What the card says under its list of what was typed and did not go, or of a question that waits for the answer on its way (b4311).
     pub(in crate::chat_ui) fn said_under(&self) -> Option<String> {
         self.said.as_ref().map(ToString::to_string)
     }
