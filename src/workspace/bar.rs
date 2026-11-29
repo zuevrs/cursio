@@ -36,7 +36,7 @@ pub(super) fn close_after_in(chip: f32) -> f32 {
 const SHADOW_ROOM: f32 = 10.0;
 
 /// How far in from the left of a chip the thin edge in the colour of its project stands: the chip is a pill (`design::capsule_corner`), and the edge, which keeps 9 points from the top
-/// and from the bottom of the row, has its ends outside of the curve at the chip's left by up to 2 points (34 high; less on the lower chips).
+/// and from the bottom of the row, has its ends outside of the curve at the chip's left by up to 2 points (30 high; less on the lower chips).
 const EDGE_IN: f32 = 2.0;
 
 #[cfg(test)]

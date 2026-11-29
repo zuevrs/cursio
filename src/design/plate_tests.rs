@@ -64,6 +64,6 @@ fn no_plate_is_thicker_than_the_capsules_of_its_row_and_the_plain_one_is_the_lea
 fn a_disc_of_a_plate_is_not_smaller_than_what_a_pointer_is_given_and_not_larger_than_a_control() {
     // The disc is the whole of the box that is hit (`controls::HIT`, the box of an icon button) and has a name of its own, smaller than the control that stands bare on the bar, in a
     // field or as a chip: the control is not changed by it.
-    assert!(PLATE_DISC >= crate::controls::HIT, "a button in a plate is hit in all of its disc and the disc is not under the least that is hit");
-    assert!(PLATE_DISC <= rhythm::CONTROL, "a disc of a plate is not larger than a control");
+    const { assert!(PLATE_DISC >= crate::controls::HIT, "a button in a plate is hit in all of its disc and the disc is not under the least that is hit") };
+    const { assert!(PLATE_DISC <= rhythm::CONTROL, "a disc of a plate is not larger than a control") };
 }

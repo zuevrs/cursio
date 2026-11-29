@@ -193,7 +193,7 @@ pub const GAP: f32 = crate::design::rhythm::BETWEEN_TABS;
 pub const CROWDED_WIDTH: f32 = 120.0;
 
 /// How high a control of the bar is (`design::rhythm::CONTROL`, 28; build133 t3): the list of all tabs, the project's chip and the icon buttons. A tab's chip, and the chip of folded tabs,
-/// is the height of its row's place (`design::top_row`: 34, or 32 in the compact look, in the bar's strip and 26 at the foot; `Workspace::chip_height`), and stands on the same centre line as these do.
+/// is the height of its row's place (`design::top_row`: 30, or 28 in the compact look, in the bar's strip and 26 at the foot; `Workspace::chip_height`), and stands on the same centre line as these do.
 pub const HEIGHT: f32 = crate::design::rhythm::CONTROL;
 /// The tile of a pane in a tab: the strip draws ONE for a tab (the pane in front), whole.
 pub const DISC: f32 = 20.0;
@@ -1456,7 +1456,7 @@ mod tests {
         // The bar has air above and below them, and a tab has some round its tile.
         assert!(crate::workspace::BAR_HEIGHT >= HEIGHT.max(crate::controls::ICON_BUTTON) + 12.0);
         const { assert!(HEIGHT - DISC >= 8.0, "a tile has no air in its tab") };
-        // A tab's chip is the row's own (`design::top_row`: 34 and 32 in the bar's strip, 26 at the foot), and not `HEIGHT`: the floor of a thing to click holds for each of them, a row leaves at
+        // A tab's chip is the row's own (`design::top_row`: 30 and 28 in the bar's strip, 26 at the foot), and not `HEIGHT`: the floor of a thing to click holds for each of them, a row leaves at
         // least 4 points above and below its chip, and the tile keeps 3 round it in the least chip (it kept 4 in the 28 of the chip that was the same everywhere).
         for (look, rows, _) in crate::design::DENSITY_METRICS {
             for (place, row) in [("strip in the bar", rows.strip), ("foot", rows.foot)] {
