@@ -2017,6 +2017,8 @@ pub(super) struct StripFacts {
     pub(super) focus: FocusHandle,
     pub(super) confirm: Option<Vec<String>>,
     pub(super) stamp: Option<String>,
+    /// The moment that the stamp says: the strip under an answer says it as how long ago (`Ago`, `rows::ago_words`) and its card says the date (`when::dated_words`).
+    pub(super) stamped_at: Option<SystemTime>,
     /// How long the turn that the stamp ends took, in seconds, for the title of the stamp (b2499: the closed lines say what was done and the time of the whole turn is
     /// here): the footer's, where the turn has one. A turn that was told again from a session's history has none, and its stamp has no title.
     pub(super) worked: Option<u64>,
@@ -2063,10 +2065,10 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         // The last row of a turn that was told again is no footer, so the file gave no time to its end: the answer has its own (never the moment that
         // the window loaded it, which only what is said in the window is stamped with).
         let told_answer = !by_user && end_of_turn.is_some() && ix < log.history.min(log.items.len());
-        let stamp = stamped
+        let stamped_at = stamped
             .and_then(|at| this.stamps.get(&at).copied().or_else(|| log.told_time(at)))
-            .or_else(|| if told_answer { log.told_time(ix) } else { None })
-            .map(|at| clock_words(at, when::wall(), &crate::sessions::utc_offset));
+            .or_else(|| if told_answer { log.told_time(ix) } else { None });
+        let stamp = stamped_at.map(|at| clock_words(at, when::wall(), &crate::sessions::utc_offset));
         let worked = if by_user {
             None
         } else {
@@ -2085,10 +2087,51 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         let over = !by_user && this.slots.get(ix).is_some_and(|slot| slot.over);
         let running = by_user && chat_msgs::turn_runs(log, ix);
         let reviewing = if actions.contains(&Action::Review) { this.review_going_at(ix, cx) } else { None };
-        Some(StripFacts { actions, copied, over, focus, confirm, stamp, worked, asking, then, can_edit, running, reviewing })
+        Some(StripFacts { actions, copied, over, focus, confirm, stamp, stamped_at, worked, asking, then, can_edit, running, reviewing })
     })
     .ok()
     .flatten()
+}
+
+/// The time under an answer, in Cursor's words: how long ago the answer was said (`Just now`, `5m ago`, `3h ago`, `2d ago`: `rows::ago_words`), quiet, right after the last
+/// button. The pointer at rest on it brings a card with the date, in the person's own clock (`when::dated_words`), and under it how long the turn took (`Worked for 6m 34s`)
+/// where that is known (b2499: the lines of the work say what was done, and the time of the whole turn is said here, where it is looked for). The label changes at a minute,
+/// an hour, a day, and a window at rest draws no frame then, so the one wake that the next change needs is asked for here, once for each change (`rows::ago_next`):
+/// the label is read from the clock again when that frame comes.
+#[derive(IntoElement)]
+struct Ago {
+    ix: usize,
+    at: SystemTime,
+    worked: Option<u64>,
+    theme: Theme,
+}
+
+impl RenderOnce for Ago {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Ago { ix, at, worked, theme } = self;
+        let gone = when::wall().duration_since(at).map_or(0, |gone| gone.as_secs());
+        // What was asked for is remembered with the moment it counts from, so that a frame that is drawn for another reason asks for nothing.
+        let asked = window.use_keyed_state(("msg-ago-wake", ix), cx, |_, _| (SystemTime::UNIX_EPOCH, 0_u64));
+        let next = rows::ago_next(gone);
+        if *asked.read(cx) != (at, next) {
+            asked.update(cx, |asked, _| *asked = (at, next));
+            // A little after the change, so that the clock has gone past it when the frame is drawn.
+            let (view, left) = (window.current_view(), Duration::from_secs(next.saturating_sub(gone)) + Duration::from_millis(50));
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(left).await;
+                cx.update(|cx| cx.notify(view));
+            })
+            .detach();
+        }
+        let ink = legible_on(theme.text_dim, pane(theme), theme);
+        let title = when::dated_words(at, &crate::sessions::utc_offset);
+        let words = div().id(("msg-stamp", ix)).flex_none().ml(px(S1)).text_size(px(THREAD_META)).text_color(ink).child(SharedString::from(rows::ago_words(gone)));
+        let words = match worked {
+            Some(secs) => words.tooltip(widgets::tip_with(title, rows::worked_words(secs), theme)),
+            None => words.tooltip(widgets::tip_of(title, None, theme)),
+        };
+        named(words, move || format!("msg-time-{ix}"))
+    }
 }
 
 /// The picture on the button of an action: Copy shows a tick for a moment after it copied.
@@ -2209,7 +2252,7 @@ pub(super) fn pointer_here(ix: usize, view: &WeakEntity<ChatView>) -> AnyElement
 /// the time that its turn ended is quiet, right after the last button (one cluster at the left, not a column away at the other edge). What the user
 /// said has its buttons in the corner of its box instead (`user_row`).
 pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
-    let StripFacts { actions, copied, over, focus, confirm, stamp, worked, asking, then, reviewing, .. } = strip_facts(ix, item, view, cx)?;
+    let StripFacts { actions, copied, over, focus, confirm, stamped_at, worked, asking, then, reviewing, .. } = strip_facts(ix, item, view, cx)?;
     if actions.is_empty() {
         return None;
     }
@@ -2241,12 +2284,8 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
         .collect();
     // The time is quiet words, and no button: it stands right after the last button, so that the strip is ONE cluster at the left (copy, the other buttons, the
     // time) and not the buttons at the left with the time a column away at the other edge (R07; Synara and MonoCode keep their icons and their time together).
-    // Its title says how long the turn took (`Worked for 6m 34s`): the lines of the work say what was done, and the time of the whole turn is said here, where it is looked for.
-    let time = stamp.map(|stamp| {
-        let at = div().id(("msg-stamp", ix)).flex_none().ml(px(S1)).text_size(px(THREAD_META)).text_color(theme.text_faint).child(SharedString::from(stamp));
-        let at = at.when_some(worked, |this, secs| this.tooltip(widgets::tip_of(rows::worked_words(secs), None, theme)));
-        named(at, move || format!("msg-time-{ix}")).into_any_element()
-    });
+    // It says how long ago the answer was said, and its card says the date and how long the turn took (`Ago`).
+    let time = stamped_at.map(|at| Ago { ix, at, worked, theme }.into_any_element());
     // While a question is under the message, its buttons stay in sight.
     let questions = revert_questions(ix, confirm, asking, then, theme, view);
     // An older answer has no room for a line that is not there: the line stands where the line of the last answer stands in flow, its top at
@@ -2719,19 +2758,19 @@ pub(super) fn queue_menu(
 const SHOW_EVERY_FILE: &str = tr_const!("Show the changes of every file");
 const HIDE_EVERY_FILE: &str = tr_const!("Hide the changes of every file");
 
-/// The card at the end of a turn that changed files, as Cursor draws it: a head that says `12 Files Changed`, with what was added and taken away beside it and `Review` at its
-/// right; the first four files with a row each at once (`turn::card_rows`: up to five files are all listed), each with the badge of its language, its name and its figures, and a
-/// press on a row shows what was changed in it; with more files than that the foot's row, `Show 8 more`, lists the rest where they are, the card growing from it (`motion::reveal`
-/// over `thread_card::EASE`, and where motion is not wanted the card is as it ends up), and a card opened up to `MOST_EDITED` ends with words that say where the others are. In the
-/// foot, at the right, `Undo all` takes the turn's changes back (what `Revert Turn` was and what the checkpoint line's `Undo` was, `turn::checkpoint_yields`: one way back, not two)
-/// and `Keep all` keeps them. It is the Thread's one card (`thread_card::ThreadCard` on its `Seat::Thread`): the frame, the pitch of the rows, the sizes of the words and the
-/// quiet words are the card's, and this function says only what is in them. The card does not fold: what the turn did is in sight. A press on its head opens the diff of every file that is
-/// listed, or puts them all away when each is open (`ChatView::toggle_all`, b3598).
+/// The card at the end of a turn that changed files, as Cursor draws it: a head that says `12 Files Changed` (nothing counted beside it: the fold line above the answer says how many lines
+/// were added and taken away), with `Undo all`, `Keep all` and `Review` at its right in the quiet ink; a row for each file (`turn::card_rows`: up to five files are all listed, and more than
+/// that the first four and a row, `Show 8 more`, that lists the rest where they are, the card growing from it (`motion::reveal` over `thread_card::EASE`, and where motion is not wanted the
+/// card is as it ends up); a card opened up to `MOST_EDITED` ends with words that say where the others are). A row is the file's own picture (`files_list::icon_of`, the one family of the
+/// Files tree and of the offers of the field), its name and the figures of what was added and taken away; a press on it shows what was changed in it, the whole path is said in a card at its
+/// side when it is rested on, and what `FileWays` has (`Open file`, `Copy path`) shows over the end of its name. `Undo all` takes the turn's changes back (what `Revert Turn` was and what the
+/// checkpoint line's `Undo` was, `turn::checkpoint_yields`: one way back, not two) and `Keep all` keeps them. It is the Thread's card of the answer's end (`thread_card::ThreadCard` on its
+/// `Seat::Turn`, whose measures are Cursor's own): the frame, the pitch of the rows, the sizes of the words and the quiet words are the card's, and this function says only what is in them. The
+/// card does not fold: what the turn did is in sight. A press on its head opens the diff of every file that is listed, or puts them all away when each is open (`ChatView::toggle_all`, b3598).
 pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    use thread_card::{Foot, Head, Row, Seat, ThreadCard};
-    let seat = Seat::Thread;
+    use thread_card::{Head, Row, Seat, ThreadCard};
+    let seat = Seat::Turn;
     let dim = dim(theme);
-    let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
     let more_key = format!("edits-more-{ix}");
     let (more_open, moving) = view.read_with(cx, |this, _| this.disclosure(&more_key, false, thread_card::EASE)).unwrap_or((false, None));
     let turn_state = view.read_with(cx, |this, _| this.turn_change_state(ix)).unwrap_or_default();
@@ -2739,6 +2778,8 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     let kept = turn_state == chat_tools::HunkState::Accepted;
     let reverted = turn_state == chat_tools::HunkState::Rejected || undo::footer_undone(ix, view, cx);
     let ground = seat.ground(theme);
+    // The mark of the row that says what is left unsaid, and its words, are a step under the quiet ink (`Row::faint`).
+    let faint = legible_on(theme.text_dim, ground, theme);
     // The rows of the card that a press opens are stops of the keyboard, each with a handle that is kept from frame to frame (`stops`).
     let stop_of = |name: &str| view.read_with(cx, |this, cx| this.stop_handle(name, cx)).unwrap_or_else(|_| cx.focus_handle());
     // What can be done is quiet words (`thread_card::action`, the card's one shape of them), each known by the name that a script presses it with and by the name that it was
@@ -2774,7 +2815,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     .into_any_element();
     let keep = named(
         named(
-            thread_card::action(("turn-keep", ix), format!("turn-keep-all-{ix}"), if kept { tr!("Kept") } else { tr!("Keep all") }, if kept { green(theme) } else { theme.text }).on_click(move |_: &ClickEvent, _, cx| {
+            thread_card::action(("turn-keep", ix), format!("turn-keep-all-{ix}"), if kept { tr!("Kept") } else { tr!("Keep all") }, if kept { green(theme) } else { dim }).on_click(move |_: &ClickEvent, _, cx| {
                 keep_view.update(cx, |this, cx| this.keep_turn_changes(ix, cx)).ok();
             }),
             move || format!("turn-keep-all-{ix}"),
@@ -2784,7 +2825,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     .into_any_element();
 
     let dirs = cursor::dirs_shown(&files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>());
-    // The first rows are there at once; the rest come when the foot's row is pressed, and go the same way (`glide`).
+    // The first rows are there at once; the rest come when the row that lists them is pressed, and go the same way (`glide`).
     let first = turn::card_rows(files.len(), false, MOST_EDITED);
     let listed = turn::card_rows(files.len(), true, MOST_EDITED);
     // The press on the head opens the diff of every file that is listed, or puts them all away when each is open.
@@ -2795,14 +2836,9 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         let file = &files[at];
         let key = format!("edit-{ix}-{at}");
         let diff = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
-        // A badge for the languages that have one; the others keep the picture of a file.
-        let sign: AnyElement = match cursor::kind_of(&file.path) {
-            Some(kind) => cursor::file_badge(kind, theme, ground).into_any_element(),
-            None => {
-                let icon = if highlight::Lang::from_path(std::path::Path::new(&file.path)).is_some() { assets::FILE_CODE } else { assets::FILE };
-                glyph(icon, crate::controls::ICON_SMALL, dim).into_any_element()
-            }
-        };
+        let name_of_file = crate::os_paths::last_part(&file.path).to_string();
+        // The picture that the Files tree gives the same name, in the quiet ink of the row.
+        let sign = glyph(crate::files_list::icon_of(&name_of_file, false, false), crate::controls::ICON_SMALL, dim);
         let toggle = view.clone();
         let name = format!("chat-edit-{ix}-{at}");
         // The two buttons at the row's right (his A959): they come with the pointer on the row and the keyboard on it or on them. The group is the one the row names itself by.
@@ -2820,9 +2856,11 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
             .sign(sign)
             // The name is always in sight; the folder, which is only there where two files have the same name, gives way to it.
             .folder(&dirs[at])
-            .name(crate::os_paths::last_part(&file.path).to_string())
+            .name(name_of_file)
             .figures(thread_card::figures((file.added, file.removed), seat, theme, mono))
-            .shown([ways.into_any_element()])
+            .over([ways.into_any_element()])
+            // The whole path of the file, as the agent said it, in a card at the row's side.
+            .path(file.path.clone())
             .lit(diff)
             .press(move |_: &ClickEvent, _, cx| {
                 let key = key.clone();
@@ -2839,20 +2877,21 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         }
     };
     let glided = if more_open || moving.is_some() { listed.shown.saturating_sub(first.shown) } else { 0 };
-    // The row that lists the rest, which has the look of a file's row (its height, its tone under the pointer, a quiet picture where the file's badge is); once the rest is
+    // The row that lists the rest is the last of the rows, with the look of a file's row (its height, its tone under the pointer, a quiet picture where the file's is); once the rest is
     // listed, what is left past the cap is words, since only `Review` has them.
     let more = if more_open { listed.more } else { first.more };
     let more_row = more.map(|more| {
         if more_open {
             // Words and no thing: no mark stands before them, but the room that a mark has does, so that they begin where the names of the files above them begin (b3795).
-            return Row::new(("edits-left", ix)).sign(div()).name(turn::more_words(more)).name_mark(format!("chat-edits-more-left-{ix}"));
+            return Row::new(("edits-left", ix)).sign(div()).name(turn::more_words(more)).faint().name_mark(format!("chat-edits-more-left-{ix}"));
         }
         let toggle = view.clone();
         let key = more_key.clone();
         let name = format!("chat-edits-more-{ix}");
         Row::new(("edits-more", ix))
-            .sign(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint))
+            .sign(glyph(assets::MORE, crate::controls::ICON_SMALL, faint))
             .name(turn::show_more_words(more))
+            .faint()
             .press(move |_: &ClickEvent, _, cx| {
                 let key = key.clone();
                 toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
@@ -2860,10 +2899,9 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
             .stop(stop_of(&name), name.clone())
             .mark(name)
     });
-    let undo_line = undo::footer_line(ix, theme, view, cx).map(|line| div().w_full().px(px(thread_card::SIDE)).pb(px(S1)).child(line));
+    let undo_line = undo::footer_line(ix, theme, view, cx).map(|line| div().w_full().px(px(seat.measures().side)).pb(px(S1)).child(line));
     let head = Head::new(("edits", ix), turn::changed_words(files.len()))
-        .count(named(thread_card::figures((added, removed), seat, theme, mono), move || format!("turn-counts-{ix}")))
-        .actions([review])
+        .actions([undo, keep, review])
         .press(
             move |_: &ClickEvent, _, cx| {
                 all_view.update(cx, |this, cx| this.toggle_all(&diff_keys, ix, cx)).ok();
@@ -2874,23 +2912,19 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         .title_mark(format!("turn-title-{ix}"))
         .lead_mark(format!("turn-changes-{ix}"))
         .mark(head_name);
-    let foot = Foot::new().actions([undo, keep]);
-    let foot = match more_row {
-        Some(row) => foot.more(row),
-        None => foot,
-    };
     ThreadCard::new(seat, theme)
         .named(format!("chat-turn-edits-{ix}"))
         .head(head)
         .parts(undo_line)
         .rows((0..first.shown).map(&row_of))
         .glide((first.shown..first.shown + glided).map(&row_of), moving, ("edits-more-reveal", ix))
-        .foot(foot)
+        .rows(more_row)
         .element()
 }
+
 /// The two buttons at the right of a changed file's row on the card at the end of a turn (his A959, `P7`): `Open file`, which shows the file as a press on a path of the Thread does (the
 /// window's Files, `ChatView::open_said_path`; none where the agent is on another computer, for the file is not on this one), and `Copy path`, the path from the folder the agent works
-/// in, which is a check for a moment once it is copied. They keep their boxes and their places in the Tab order all the time, and their pictures are drawn while the pointer is on the row,
+/// in, which is a check for a moment once it is copied. They stand over the end of the file's name and take no room of the row's (`thread_card::Row::over`), they keep their boxes and their places in the Tab order all the time, and their pictures are drawn while the pointer is on the row,
 /// the keyboard is on the row or on one of them, and while a copy that was done shows its check (`code_blocks::come_with`). A script knows them as `chat-changed-open-N-M` and
 /// `chat-changed-copy-N-M`, N being the place of the card among the items and M the file's place on it. There is no `Load Diff`: a press on the row shows what changed in it.
 #[derive(IntoElement)]
@@ -2919,6 +2953,10 @@ impl RenderOnce for FileWays {
             let stops: Vec<&FocusHandle> = [&row_stop].into_iter().chain(open_stop.iter()).chain([&copy_stop]).collect();
             code_blocks::come_with(&group, &stops, done, window)
         };
+        // The row's own wash stands under the buttons, so that the end of the name is not read through them: it comes with their pictures (the group's hover, or at once where the keyboard is on
+        // them or a copy that was done keeps its check in sight).
+        let wash = crate::design::hover_over(&theme, thread_card::Seat::Turn.ground(theme));
+        let wash_now = shown.as_ref() == crate::controls::NO_GROUP;
         let open = open_stop.as_ref().map(|stop| {
             let (asked, said) = (view.clone(), path.clone());
             let button = crate::controls::icon_button(("chat-changed-open", n), assets::OPEN, theme)
@@ -2943,13 +2981,16 @@ impl RenderOnce for FileWays {
         let relative = root.as_ref().and_then(|root| crate::os_paths::inside(&path, &root.to_string_lossy())).unwrap_or(&path).to_string();
         let copy = code_blocks::CopyButton { id: ("chat-changed-copy", n).into(), name: format!("chat-changed-copy-{ix}-{at}"), tip: tr!("Copy path"), text: relative, ink }
             .element(&copy_stop, shown, &copied, theme, cx);
-        // The row keeps no room at its right of its own where it has what it shows (`Row::shown`): the buttons bring theirs, so that the picture of the last one ends where the figures of a row end.
+        // The buttons stand over the end of the name (`Row::over`) and take no room of the row's: the figures stand at its end whether they show or not.
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(S1))
-            .pr(px(S1))
+            .pl(px(S1))
+            .shaped(Form::Chip)
+            .when(wash_now, move |this| this.bg(wash))
+            .when(!wash_now, move |this| this.group_hover(group, move |style| style.bg(wash)))
             .children(open)
             .child(named(div().flex_none().child(copy), move || format!("chat-changed-copy-{ix}-{at}")))
     }

@@ -42,12 +42,29 @@ fn the_two_seats_are_two_frames_of_one_family_in_every_scheme() {
     }
 }
 
+/// The card at the end of an answer (`Seat::Turn`) is a frame of the same family: a rung of the ladder for its corner, its own solid fill, the table's one edge (a ring inside the box, no border,
+/// no shadow of its own). Its room is Cursor's (`Measures`) and is no part of the family.
+#[test]
+fn the_card_at_the_end_of_an_answer_is_a_frame_of_the_same_family_in_every_scheme() {
+    assert_eq!(Seat::Turn.corner(), design::Form::Card.corner().points(), "a card's corner among the rows");
+    for (name, theme) in themes() {
+        let what = format!("{name}, {:?}", Seat::Turn);
+        let style = told(&mut Seat::Turn.frame(theme));
+        assert_corner(&style, Seat::Turn.corner(), &what);
+        assert_eq!(style.background, Some(gpui_kit::Fill::from(Seat::Turn.ground(theme))), "{what}: the card's own fill, solid");
+        assert_eq!(style.box_shadow, Some(vec![design::edge_ring(Seat::Turn.edge(theme))]), "{what}: the one ring and no shadow of the card's own");
+        let border = &style.border_widths;
+        assert!(border.top.is_none() && border.right.is_none() && border.bottom.is_none() && border.left.is_none(), "{what}: no border, which would take a point of the room");
+        assert_eq!(Seat::Turn.edge(theme), design::edge_on(&theme, Seat::Turn.ground(theme)), "{what}: the edge of the table, read on the card's own ground");
+    }
+}
+
 /// The figures are words: `ok` for what was added and `danger` for what was taken away, fitted to the ground of the card they stand on until they read 4.5 to 1, in every scheme and
-/// on both seats, and never the tokens of the dots (`waiting` and `done`).
+/// on every seat (the card at the end of an answer has its own ground), and never the tokens of the dots (`waiting` and `done`).
 #[test]
 fn the_figures_of_a_card_are_words_that_read_on_its_ground_in_every_scheme() {
     for (name, theme) in themes() {
-        for seat in [Seat::Thread, Seat::Field] {
+        for seat in [Seat::Thread, Seat::Field, Seat::Turn] {
             let ground = seat.ground(theme);
             for (words, token) in [("+26", theme.ok), ("\u{2212}3", theme.danger)] {
                 let ink = card::figure_ink(words, seat, theme);

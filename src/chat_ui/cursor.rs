@@ -1,8 +1,7 @@
-//! What the chat has taken from Cursor's: the card of the files a turn changed (a badge for each file's language, the bare name of the
-//! file, plain counts), the card that sticks to the top of the conversation with what the user asked and the to-dos docked under it,
+//! What the chat has taken from Cursor's: the card of the files a turn changed (the bare name of the file; the card itself is `cards::edits_card` on `thread_card::Seat::Turn`), the card that sticks to the top of the conversation with what the user asked and the to-dos docked under it,
 //! the pills over the field, what the Thread was given as chips of the foot row under it (and the quiet strip under that), and the menu that comes with a selection of what the agent said.
 //!
-//! What is decided (which message sticks, which hue a language has, what a changed file is called, what a tally of git says) is a plain
+//! What is decided (which message sticks, what a changed file is called, what a tally of git says) is a plain
 //! function with a test; what is drawn is thin. They live here so that `chat_ui.rs`, which is long enough, only names them.
 
 use super::*;
@@ -10,59 +9,6 @@ use crate::design::{self, Tone};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::{Pixels, Point, anchored, deferred, point};
 use crate::design::{Form, Shaped};
-
-// ---- the kind of a file ----------------------------------------------------------------------------------------------------
-
-/// A file's kind as a badge: the letters it carries, and the hue of the badge (none for the quiet kinds: data and settings).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Kind {
-    pub letters: &'static str,
-    pub hue: Option<u32>,
-}
-
-/// The kind of file at `path`, for the files that have a badge; none for the rest, which keep the picture of a file.
-pub(super) fn kind_of(path: &str) -> Option<Kind> {
-    let name = crate::os_paths::last_part(path);
-    let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
-    let (letters, hue) = match ext.as_str() {
-        "rs" => ("RS", Some(0xe8590c)),
-        "ts" | "tsx" => ("TS", Some(0x3178c6)),
-        "js" | "jsx" | "mjs" | "cjs" => ("JS", Some(0xf0b400)),
-        "py" => ("PY", Some(0x2f9e44)),
-        "md" | "mdx" | "markdown" => ("MD", Some(0x1098ad)),
-        "json" => ("{}", None),
-        "toml" => ("TM", None),
-        "yaml" | "yml" => ("YM", None),
-        _ => return None,
-    };
-    Some(Kind { letters, hue })
-}
-
-/// What a badge of this kind is filled with and what its letters are written in, on a card whose own colour is `card`: the hue
-/// tinted over the card, and the hue itself where it can be read on that tint (moved towards the text of the theme by as little as it
-/// takes where it cannot). The quiet kinds are in the quiet words' colour.
-pub(super) fn badge_colours(kind: Kind, theme: Theme, card: gpui_kit::Hsla) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
-    let tone: gpui_kit::Hsla = kind.hue.map_or(theme.text_dim, |hue| gpui_kit::rgb(hue).into());
-    let ground = over(tone.opacity(0.18), card);
-    (ground, legible_on(tone, ground, theme))
-}
-
-/// The badge of a kind of file: a small rounded square in the tint of its hue, with its letters.
-pub(super) fn file_badge(kind: Kind, theme: Theme, card: gpui_kit::Hsla) -> Div {
-    let (ground, ink) = badge_colours(kind, theme, card);
-    div()
-        .size(px(16.0))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .shaped(Form::Chip)
-        .bg(ground)
-        .text_size(px(9.0))
-        .font_weight(FontWeight::BOLD)
-        .text_color(ink)
-        .child(kind.letters)
-}
 
 #[cfg(test)]
 thread_local! {
@@ -2347,24 +2293,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_has_the_badge_of_its_language_and_the_unknown_have_none() {
-        let kind = |path: &str| kind_of(path).map(|kind| (kind.letters, kind.hue.is_some()));
-        assert_eq!(kind("src/actions.rs"), Some(("RS", true)));
-        assert_eq!(kind("web/app.tsx"), Some(("TS", true)));
-        assert_eq!(kind("web/app.ts"), Some(("TS", true)));
-        assert_eq!(kind("a.js"), Some(("JS", true)));
-        assert_eq!(kind("a.mjs"), Some(("JS", true)));
-        assert_eq!(kind("tool.PY"), Some(("PY", true)), "the case of the extension is not the language's");
-        assert_eq!(kind("docs/README.md"), Some(("MD", true)));
-        assert_eq!(kind("package.json"), Some(("{}", false)));
-        assert_eq!(kind("Cargo.toml"), Some(("TM", false)));
-        assert_eq!(kind("ci.yml"), Some(("YM", false)));
-        assert_eq!(kind("Makefile"), None);
-        assert_eq!(kind(".gitignore"), None);
-        assert_eq!(kind("a/b.d/rs"), None, "a folder with a dot in it is not an extension");
-    }
-
-    #[test]
     fn a_file_is_known_by_its_bare_name_and_by_its_folder_only_where_two_would_be_the_same() {
         assert_eq!(dirs_shown(&["src/actions.rs", "src/browser_view.rs"]), ["", ""]);
         assert_eq!(dirs_shown(&["src/a/mod.rs", "src/b/mod.rs", "src/lib.rs"]), ["src/a/", "src/b/", ""]);
@@ -2403,23 +2331,21 @@ mod tests {
     }
 
     #[test]
-    fn the_letters_of_a_badge_are_read_on_its_tint_in_every_scheme() {
+    fn the_words_of_the_card_of_a_turns_files_are_read_on_its_ground_in_every_scheme() {
+        use super::thread_card::{Seat, figure_ink};
         let mut wrong = Vec::new();
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
-            // The card of the changed files is the chip's fill over the pane.
-            let card = over(theme.chip, pane(theme));
-            for path in ["a.rs", "a.ts", "a.js", "a.py", "a.md", "a.json", "a.toml", "a.yaml"] {
-                let (ground, ink) = badge_colours(kind_of(path).unwrap(), theme, card);
-                let got = contrast(ink, ground);
-                if got < READABLE {
-                    wrong.push(format!("{}: {path} is {got:.2}", scheme.name));
-                }
-            }
-            for (what, ink) in [("+ counts", green(theme)), ("\u{2212} counts", red(theme))] {
+            let card = Seat::Turn.ground(theme);
+            for (what, ink) in [
+                ("the title, the names and the quiet words", dim(theme)),
+                ("+ counts", figure_ink("+3", Seat::Turn, theme)),
+                ("\u{2212} counts", figure_ink("\u{2212}2", Seat::Turn, theme)),
+                ("the words of the row that says what is left", legible_on(theme.text_dim, card, theme)),
+            ] {
                 let got = contrast(ink, card);
                 if got < READABLE {
-                    wrong.push(format!("{}: {what} on the card are {got:.2}", scheme.name));
+                    wrong.push(format!("{}: {what} are {got:.2}", scheme.name));
                 }
             }
         }

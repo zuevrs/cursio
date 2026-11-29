@@ -7394,8 +7394,6 @@ No network here: {n} request refused	Сети здесь нет: отклонё�
 # src/chat_ui/visual/inline.rs
 This window cannot show a web view	Это окно не может показать веб-просмотр
 # src/chat_ui/well.rs
-1 more line	Ещё 1 строка
-{n} more lines	Ещё строк: {n}
 # src/chat_ui/when.rs
 Jan	января
 Feb	февраля

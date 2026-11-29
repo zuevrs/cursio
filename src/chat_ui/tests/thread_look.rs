@@ -107,16 +107,6 @@ fn ran(id: &str, title: &str) -> Item {
 }
 
 #[test]
-fn the_words_of_a_command_are_the_quiet_text_of_the_scheme_and_are_read_on_the_pane_in_every_scheme() {
-    for scheme in crate::theme::schemes::all() {
-        let theme = Theme::from_scheme(scheme);
-        let ink = rich::command_ink(theme);
-        assert_eq!(ink, code_blocks::dim(theme), "the words of a command are in the colour of the words round them, none of their own ({})", scheme.id);
-        assert!(contrast(ink, code_blocks::pane(theme)) >= code_blocks::READABLE, "and they are read on the pane ({})", scheme.id);
-    }
-}
-
-#[test]
 fn a_run_is_a_lone_call_when_it_has_one_tool_and_no_other_row_of_work_and_nothing_that_the_agent_said() {
     // MENDED to the new fact (b2494, his A987a, Cursor 3.30): a thought beside the one call made it "one call" and left two rows for one; a thought with ONE call after it is a group
     // line now (`Ran 1 command`), so only a LONE call is a row and the cases that were one call with a thought are none.

@@ -1,6 +1,6 @@
-//! The two buttons of a changed file's row on the card at the end of a turn (the owner's A959, `P7`; Cursor's): `Open file` and `Copy path`, 24 points each, at the right of the row after the
-//! figures. They are in the layout and in the Tab order all the time, and their pictures are drawn while the pointer is on the row, the keyboard is on the row or on one of them, or a copy
-//! that was done shows its check. `Open file` shows the file as a press on a path of the Thread does, `Copy path` puts the path from the folder of the agent on the clipboard, and a press on
+//! The two buttons of a changed file's row on the card at the end of a turn (the owner's A959, `P7`; Cursor's): `Open file` and `Copy path`, 24 points each, over the end of the name (MENDED by
+//! `pack_thread_blocks_like_cursor_1129`: they stood at the right of the row after the figures, and the figures are at the row's edge now, as Cursor's are). They are in the layout and in the
+//! Tab order all the time, and their pictures are drawn while the pointer is on the row, the keyboard is on the row or on one of them, or a copy that was done shows its check. `Open file` shows the file as a press on a path of the Thread does, `Copy path` puts the path from the folder of the agent on the clipboard, and a press on
 //! either does not open or shut the diff under the row. There is no `Load Diff`. A window of GPUI's test platform with a stand-in conversation; no agent runs.
 
 use super::edit_and_revert::Boxes;
@@ -88,14 +88,16 @@ fn opening(cx: &mut TestAppContext, view: &Entity<ChatView>) -> std::rc::Rc<std:
 }
 
 #[gpui_kit::test]
-fn a_changed_files_row_has_two_buttons_of_24_at_its_right_after_the_figures_and_they_come_with_the_pointer_on_that_row(cx: &mut TestAppContext) {
+fn a_changed_files_row_has_two_buttons_of_24_in_the_order_open_then_copy_and_they_come_with_the_pointer_on_that_row(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, files(3));
     let boxes = drawn(cx, handle);
     let ix = card_at(&boxes);
     let (row, open, copy) = (boxes[&format!("chat-edit-{ix}-0")], boxes[&format!("chat-changed-open-{ix}-0")], boxes[&format!("chat-changed-copy-{ix}-0")]);
     assert!(near(open.2, 24.0) && near(open.3, 24.0) && near(copy.2, 24.0) && near(copy.3, 24.0), "two icon buttons of 24 points: {open:?} {copy:?}");
     assert!(open.0 + open.2 <= copy.0 + 0.5 && near(copy.0 - (open.0 + open.2), 4.0), "Open file first, then Copy path, 4 points between: {open:?} {copy:?}");
-    assert!(copy.0 + copy.2 <= row.0 + row.2 + 0.5 && copy.0 + copy.2 >= row.0 + row.2 - 12.0, "the last of them ends at the right edge of the row: {copy:?} in {row:?}");
+    // The pin that the last of them ends at the right edge of the row, after the figures, is deleted (pack_thread_blocks_like_cursor_1129, rule 8): the ways stand over the end of the name now, so that the figures keep the
+    // edge, and where they stand is a look. That they are in the row stays.
+    assert!(open.0 >= row.0 && copy.0 + copy.2 <= row.0 + row.2 + 0.5, "the two are inside the row: {open:?} {copy:?} in {row:?}");
     assert!(near(open.1 + open.3 / 2.0, row.1 + row.3 / 2.0) && near(copy.1 + copy.3 / 2.0, row.1 + row.3 / 2.0), "on the row's centre line: {open:?} {copy:?} in {row:?}");
     assert!(!boxes.keys().any(|name| name.to_lowercase().contains("load")), "there is no Load Diff: {:?}", names_with(&boxes, "chat-"));
 

@@ -226,7 +226,7 @@ fn the_buttons_of_an_ended_thread_are_in_the_walk_of_tab_in_the_order_they_are_r
 }
 
 #[gpui_kit::test]
-fn the_files_card_is_walked_by_tab_from_review_through_its_files_to_keep_all_and_enter_on_review_asks_for_the_list_of_changes(cx: &mut TestAppContext) {
+fn the_files_card_is_walked_by_tab_through_its_head_as_it_stands_and_then_its_files_and_enter_on_review_asks_for_the_list_of_changes(cx: &mut TestAppContext) {
     let said = vec![
         Event::User { text: "fix it".into(), queued: false, files: Vec::new() },
         Event::ToolBegan { id: "e1".into(), title: "Edit /w/src/a.rs".into(), kind: "edit".into(), parent: None, agent: None, args: None },
@@ -250,7 +250,8 @@ fn the_files_card_is_walked_by_tab_from_review_through_its_files_to_keep_all_and
         }
         to_the_field(window, cx, &view);
         let seen = tabbed(window, cx, &view);
-        assert!(in_order(&seen, &[&review, &file, &undo, &keep]), "the card is read from Review in its head, through its files, to Keep All in its foot: {seen:?}");
+        // Mended to the new fact (pack_thread_blocks_like_cursor_1129): Undo all and Keep all are in the head with Review, as Cursor's card has its words, and the walk goes along the head as it stands, then down the files.
+        assert!(in_order(&seen, &[&undo, &keep, &review, &file]), "the card is read along its head, Undo all, Keep all and Review, and then through its files: {seen:?}");
         tab_to(window, cx, &view, &review);
         press(window, cx, "enter");
     })

@@ -49,7 +49,9 @@ fn raw_height(cx: &mut TestAppContext, title: &str, over: bool) -> Option<f32> {
 #[gpui_kit::test]
 fn a_long_script_at_work_opens_to_its_last_lines_and_is_one_line_again_when_it_is_over(cx: &mut TestAppContext) {
     let followed = raw_height(cx, &script(), false).expect("the row of a script at work opens to its lines");
-    assert!(followed <= 6.0 * 24.0, "forty lines of a script at work are the last lines and a mark that the rest is over them: {followed}");
+    // Mended to the new fact (pack_thread_blocks_like_cursor_1129): the box holds `MOST_RAW` lines (it was six), so the last lines are many more, and still not the forty.
+    let line = well::line();
+    assert!(followed <= (rich::MOST_RAW as f32 + 1.0) * line + S2 && followed < 40.0 * line, "forty lines of a script at work are the last lines and a mark that the rest is over them: {followed}");
     assert_eq!(raw_height(cx, &script(), true), None, "a script that is over has no card of its own lines: its row is the first line and an ellipsis");
 }
 

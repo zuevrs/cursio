@@ -82,18 +82,6 @@ fn read(raw: &str, most: usize, following: bool) -> Vec<Row> {
     follow(&lines, most)
 }
 
-/// The lines of the card as they are drawn: the command's first line after the prompt `$ ` where it is shown, and a lone ellipsis for lines that are left out.
-pub(super) fn card_lines(raw: &str, most: usize, following: bool) -> Vec<String> {
-    rows(raw, most, following)
-        .into_iter()
-        .map(|row| match row {
-            Row::Line(0, text) => format!("$ {text}"),
-            Row::Line(_, text) => text,
-            Row::Gap => "\u{2026}".to_string(),
-        })
-        .collect()
-}
-
 /// The last line that has words, in the longest window of lines that fits with the pinned lines over it: the nearest blocks that stand open at that line and whose
 /// head is not among the lines of the window already. A gap marks the lines that are left out between the pinned ones (or the top) and the window.
 fn follow(lines: &[&str], most: usize) -> Vec<Row> {
@@ -288,7 +276,6 @@ mod tests {
         assert_eq!(shown[6], Row::Gap);
         assert_eq!(rows(&script(6), 6, false).len(), 6, "six lines are no more than six");
         assert_eq!(rows(&script(6), 6, true), rows(&script(6), 6, false), "and a short command is the same followed or not");
-        assert_eq!(card_lines(&script(2), 6, false), ["$ echo line 0", "echo line 1"], "the first line has the prompt");
     }
 
     #[test]
@@ -304,8 +291,6 @@ mod tests {
         // Blank lines at the end are no line that is being written.
         let trailing = format!("{long}\n\n   \n");
         assert_eq!(rows(&trailing, 6, true), shown);
-        // The prompt is the first line's, and it is not on a window that does not hold it.
-        assert!(card_lines(&long, 6, true).iter().all(|line| !line.starts_with("$ ")));
     }
 
     #[test]

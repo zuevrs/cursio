@@ -66,7 +66,8 @@ fn the_bytes_of_a_program_are_one_quiet_line_in_the_card_of_the_command(cx: &mut
             open.get("chat-binary-1").copied().unwrap_or_else(|| panic!("the card holds the line that says it was bytes: {:?}", names_with(&open, "chat-"))),
         );
         assert!(inside(line, body), "the line is inside the card: {line:?} in {body:?}");
-        assert!(body.3 <= 3.0 * 24.0, "and it is the one line, not the six lines of boxes that were printed: {body:?}");
+        // Mended to the new fact (pack_thread_blocks_like_cursor_1129): the card is ONE box, whose lines are the command and the one line, with the box's room over and under them (it was a line, a gap and a well).
+        assert!(body.3 <= 2.0 * well::line() + 5.0 * S2, "and it is the command and the one line, not the six lines of boxes that were printed: {body:?}");
         // A `head` only looks, so its row says what it looks at and the card keeps the command as it was worded, first; the one line stands under it.
         let raw = open.get("chat-raw-1").copied().unwrap_or_else(|| panic!("the card keeps the command that ran: {:?}", names_with(&open, "chat-")));
         assert!(inside(raw, body) && raw.1 < line.1, "the command stands over the one line: {raw:?} over {line:?}");

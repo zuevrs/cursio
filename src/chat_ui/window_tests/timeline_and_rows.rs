@@ -931,7 +931,7 @@ fn the_card_of_a_turn_has_its_places_and_names_and_the_commit_is_over_the_field_
             for gone in ["chat-above-changes", "chat-above-commit"] {
                 assert!(!boxes.contains_key(gone), "{gone} is not drawn while the card of the changes is on screen, at {width}px: {:?}", names_with(&boxes, "chat-above"));
             }
-            // The card of the turn: its names, the head (the title and its numbers at the left, Review at the right) over the rows, and the foot (Undo all, Keep all) under them.
+            // The card of the turn: its names, and the head (the title at the left; Undo all, Keep all and Review at the right) over the rows.
             let at = boxes.keys().find_map(|name| name.strip_prefix("chat-turn-edits-")).expect("the card of the turn").to_string();
             let card = boxes[&format!("chat-turn-edits-{at}")];
             for old in ["turn-changes", "turn-keep-all", "turn-revert", "turn-open-changes", "chat-review"] {
@@ -945,12 +945,11 @@ fn the_card_of_a_turn_has_its_places_and_names_and_the_commit_is_over_the_field_
             );
             assert_eq!(open, boxes[&format!("turn-open-changes-{at}")], "the two names of Review are one control");
             let rows: Vec<_> = (0..2).map(|row| boxes[&format!("chat-edit-{at}-{row}")]).collect();
-            // As Cursor draws it: the title and Review are the head, over the first row, Review at the right of the title; Undo all and Keep all are the foot, under the last row,
-            // from the left to the right.
-            assert!(title.1 + title.3 <= rows[0].1 + 0.5 && open.1 + open.3 <= rows[0].1 + 0.5, "the title and Review are the head, over the rows at {width}px: {title:?} {open:?} {:?}", rows[0]);
-            assert!(open.0 >= title.0 + title.2 - 1.0, "Review is at the right of the title at {width}px: {open:?} {title:?}");
-            assert!(revert.1 >= rows[1].1 + rows[1].3 - 0.5 && keep.1 >= rows[1].1 + rows[1].3 - 0.5, "Undo all and Keep all are the foot, under the last row at {width}px: {revert:?} {keep:?} {:?}", rows[1]);
-            assert!(revert.0 + revert.2 <= keep.0 + 1.0, "undo all and keep all run left to right at {width}px: {revert:?} {keep:?}");
+            // MENDED to the new fact (pack_thread_blocks_like_cursor_1129), as Cursor draws it: the title and the three quiet words are the head, over the first row, the words at the right of
+            // the title and from the left to the right, Undo all, Keep all, Review; there is no foot under the rows (Undo all and Keep all stood there).
+            assert!(title.1 + title.3 <= rows[0].1 + 0.5 && [revert, keep, open].iter().all(|control| control.1 + control.3 <= rows[0].1 + 0.5), "the title and the three words are the head, over the rows at {width}px: {title:?} {revert:?} {keep:?} {open:?} {:?}", rows[0]);
+            assert!(revert.0 >= title.0 + title.2 - 1.0, "the words are at the right of the title at {width}px: {revert:?} {title:?}");
+            assert!(revert.0 + revert.2 <= keep.0 + 1.0 && keep.0 + keep.2 <= open.0 + 1.0, "Undo all, Keep all and Review run left to right at {width}px: {revert:?} {keep:?} {open:?}");
             for (name, control) in [("keep", keep), ("revert", revert), ("review", open)] {
                 assert!(control.0 >= card.0 - 1.0 && control.0 + control.2 <= card.0 + card.2 + 1.0, "{name} is in the card at {width}px: {control:?} {card:?}");
                 assert!(control.3 <= 28.0, "{name} is a control of the ladder (20, 24, 28, 32) at {width}px: {control:?}");
@@ -1045,9 +1044,9 @@ fn a_card_of_more_than_five_files_lists_four_and_a_row_like_theirs_that_lists_th
         let (file, more) = (boxes[&format!("chat-edit-{at}-3")], boxes[&format!("chat-edits-more-{at}")]);
         let near = |a: f32, b: f32| (a - b).abs() < 0.5;
         assert!(near(more.3, file.3), "the row that shows more is as high as a file's row: {more:?} {file:?}");
-        assert!(near(more.3, crate::chat_ui::thread_card::ROW), "and it is a row of the card's height (26 points): {more:?}");
-        let undo = boxes[&format!("turn-revert-{at}")];
-        assert!(near(more.0, file.0) && more.0 + more.2 <= undo.0 + 1.0, "and it begins where a file's row does and ends where the quiet words of the card begin: {more:?} {file:?} {undo:?}");
+        assert!(near(more.3, crate::chat_ui::thread_card::Seat::Turn.measures().row), "and it is a row of the card's height, the height of its seat: {more:?}");
+        // MENDED (pack_thread_blocks_like_cursor_1129): Undo all and Keep all are in the head, so the row that shows more is a row of the list and ends where the files' rows end.
+        assert!(near(more.0, file.0) && near(more.0 + more.2, file.0 + file.2), "and it begins where a file's row does and ends where it ends: {more:?} {file:?}");
         assert!(more.1 >= file.1 + file.3 - 1.0, "and it comes after the four: {more:?} {file:?}");
         assert!(more.1 + more.3 <= card.1 + card.3 + 1.0, "and it is in the card: {more:?} {card:?}");
         // Pressed, the other three have a row and the row that showed them is gone.

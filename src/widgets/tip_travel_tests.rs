@@ -149,7 +149,7 @@ mod drawn {
     fn tip_for(label: &str, on: [f32; 4], cx: &mut gpui_kit::VisualTestContext) -> Entity<Tip> {
         let mut tip = Tip::new(label.to_string().into(), None, None, Theme::new(crate::theme::Appearance::Dark), false);
         let on_bounds = Bounds::new(point(px(on[0]), px(on[1])), size(px(on[2]), px(on[3])));
-        tip.beside = Some(Beside { on: on_bounds, corner: point(px(on[0] + on[2] / 2.0), px(on[1] + on[3] / 2.0)) });
+        tip.beside = Some(Beside { on: on_bounds, corner: point(px(on[0] + on[2] / 2.0), px(on[1] + on[3] / 2.0)), prefer: None });
         let tip = cx.new(|_| tip);
         tip.update(cx, |tip, _| tip_arrives(tip));
         tip

@@ -1,16 +1,16 @@
-//! The card of a command as Cursor's is (his A1038a): where the agent said what the command is for, the row says it (`Ran Build the binary the end to end run needs`, the verb in the
-//! quiet ink and the words in the faint one) and the card that the row opens to has the command itself, WHOLE, as its first line after a `$`, with what it printed under it in the
-//! quiet ink, in the SAME box and from the same left edge; a command whose agent said nothing is as it was: its row says its command and its card is what it printed alone.
+//! The card of a command as Cursor's is (his A1038a, and `pack_thread_blocks_like_cursor_1129`): where the agent said what the command is for, the row says it (`Ran Build the binary the end to end run needs`,
+//! the verb in the quiet ink and the words in the faint one) and the box that the row opens to has the command itself, WHOLE, as its first line after a `$`, with what it printed under it, in the SAME box and
+//! from the same left edge; a command whose agent said nothing is as it was: its row says its command and its box is what it printed alone.
 //!
 //! One Thread holds a command with its words (a line of more than three hundred letters through the shell, with a quoted string, a variable and a number in it, and twelve lines
 //! printed) and one without (`cargo build --release`, twelve lines too). The test platform draws no picture, so the words of a row and the runs of colour of a command are what
 //! the row and the card said they drew (`rich::command_rows_said`, `rich::command_runs_drawn`, `agent_row::inks_drawn`, the way `rows_two_levels` reads the inks), and the places
-//! are the boxes that the window drew.
+//! are the boxes that the window drew. What the box looks like (its fill, its rim, its paddings, the columns) is no test's: a look is looked at, and pinned by no number.
 
 use super::*;
 use crate::agent_row::inks_drawn;
 use crate::chat::{Detail, How};
-use crate::chat_ui::code_blocks::{dim, well_ground};
+use crate::chat_ui::code_blocks::dim;
 use crate::highlight::palette_on;
 
 /// What the agent said the first command is for.
@@ -127,28 +127,26 @@ fn the_two_cards(cx: &mut TestAppContext, width: f32, lines: f32) {
         assert!(the_command().chars().count() > 300, "the command is the long one");
         let taken = words.3 / well::line();
         assert!(taken >= lines, "a command of more than three hundred letters is set in lines, whole, and not cut to one {when}: {taken} lines of {}", well::line());
-        // The nine-line window of the output is the one it had: twelve lines are nine whole ones and the room over them, and the count stands under the card.
-        assert!((out.3 - well::cap()).abs() <= 1.5, "the output holds nine lines {when}: {out:?} against {}", well::cap());
-        assert!(open.contains_key("chat-well-fade-1") && open.contains_key("chat-tool-all-1"), "with its fade and its count {when}: {:?}", names_with(&open, "chat-"));
+        // The output is scrolled inside the box, at most 200 points tall, and the three dots of the row's menu are in the box.
+        assert!(out.3 <= 200.0 + WITHIN, "the output is 200 points tall at most {when}: {out:?}");
+        assert!(open.contains_key("chat-raw-menu-1") && inside(open["chat-raw-menu-1"], card), "the dots of the menu are in the box {when}: {:?}", names_with(&open, "chat-"));
+        // The old well is gone: no rule down the output's edge, no fade over its last line and no count of the lines under it.
+        for old in ["chat-well-rule-1-0", "chat-well-fade-1"] {
+            assert!(!open.contains_key(old), "{old} went with the well {when}: {:?}", names_with(&open, "chat-"));
+        }
+        assert!(!open.contains_key("chat-tool-all-1"), "twelve lines are all that the call has, so there is no way to more {when}: {:?}", names_with(&open, "chat-"));
+        // One left edge for the command and the output.
+        assert!(prompt.0 >= card.0 - WITHIN && (card.0 - raw.0).abs() <= WITHIN && (card.0 - out.0).abs() <= WITHIN, "the command and the output stand from the box's left edge {when}: {raw:?}, {out:?}, {card:?}");
 
-        // (d) One left edge, the mark and the words in the columns that the output has for its signs and its words, and the rule where the well had it.
-        assert!((card.0 - raw.0).abs() <= WITHIN && (card.0 - out.0).abs() <= WITHIN, "the command and the output stand from the card's left edge {when}: {raw:?}, {out:?}, {card:?}");
-        assert!((prompt.0 - (card.0 + S3)).abs() <= WITHIN, "the `$` stands where a sign of the output does {when}: {prompt:?} in {card:?}");
-        assert!((words.0 - (card.0 + S3 + S3 + S2)).abs() <= WITHIN, "the words of the command start where the words of the output do {when}: {words:?} in {card:?}");
-        let rules = names_with(&open, "chat-well-rule-1-");
-        assert_eq!(rules.len(), 1, "the output has its one rule {when}: {rules:?}");
-        assert!((open[&rules[0]].0 - (card.0 + S3 + S1)).abs() <= WITHIN, "where the well had it {when}: {:?} in {card:?}", open[&rules[0]]);
-
-        // (b) The card of the second is what it was: what it printed alone, with no command and no card of its own.
+        // (b) The card of the second: what it printed alone, in the same box, with no command and no `$` over it (its row says the command).
         let plain = opened(window, cx, "chat-tool-2");
         let plain_out = box_of(&plain, "chat-tool-out-2", &when);
-        for name in ["chat-raw-2", "chat-shell-card-2", "chat-raw-prompt-2"] {
+        let plain_card = box_of(&plain, "chat-shell-card-2", &when);
+        assert!(inside(plain_out, plain_card), "what it printed is in its box {when}: {plain_out:?} in {plain_card:?}");
+        for name in ["chat-raw-2", "chat-raw-prompt-2"] {
             assert!(!plain.contains_key(name), "{name} is not drawn for a command that has no words {when}");
         }
-        assert!((plain_out.3 - well::cap()).abs() <= 1.5, "its output is the same nine lines {when}: {plain_out:?}");
-        // (d) The card is not narrower than the well was.
-        let card = box_of(&plain, "chat-shell-card-1", &when);
-        assert!(card.2 >= plain_out.2 - WITHIN, "the card is as wide as the well of a command with no words {when}: {card:?} against {plain_out:?}");
+        assert!(plain_out.3 <= 200.0 + WITHIN, "its output is 200 points tall at most too {when}: {plain_out:?}");
     })
     .unwrap();
 }
@@ -164,19 +162,14 @@ fn the_same_two_cards_in_a_narrow_pane_where_the_command_takes_more_lines_and_is
 }
 
 #[gpui_kit::test]
-fn the_command_in_the_card_is_set_by_the_shell_lexer_in_the_palette_of_the_code_blocks_and_the_mark_is_faint(cx: &mut TestAppContext) {
+fn the_command_in_the_card_is_set_by_the_shell_lexer_in_the_palette_of_the_code_blocks_fitted_to_the_box(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, the_thread());
     cx.update_window(handle, |_, window, cx| {
         let theme = view.read(cx).theme;
         at_rest(window, cx, &view, 860.0);
         opened(window, cx, "chat-tool-1");
-        // The mark is the faint ink of the row's words, the command's own text the ink of text, and what it printed is in the same faint grey as the mark (Cursor's card has both so).
-        let inks = inks_drawn();
-        assert_eq!(inks.get("chat-raw-prompt-1").map(|ink| ink.0), Some(theme.text_faint), "the `$` is faint");
-        assert_eq!(inks.get("chat-raw-output-1").map(|ink| ink.0), Some(theme.text_faint), "what the command printed is in the grey of the `$`");
-        let palette = palette_on(&theme, well_ground(theme));
-        assert_eq!(inks.get("chat-raw-words-1").map(|ink| ink.0), Some(palette.text), "the command is in the ink of text where it has no colour of its own");
-        assert_eq!(palette.text, theme.text, "which on the card is the text of the scheme");
+        // The command is set in the palette of the code blocks, fitted to the ground of the box that holds it (`palette_on`, the one highlighter's own).
+        let palette = palette_on(&theme, crate::chat_ui::thread_card::Seat::Turn.ground(theme));
         // The runs: the lexer's strings, variables and numbers have their hues, and no run is the colour of the text.
         let command = the_command();
         let runs = rich::command_runs_drawn().remove("chat-raw-words-1").expect("the command is set in runs of colour");
@@ -214,14 +207,14 @@ fn the_verb_follows_the_state_of_the_call_and_a_command_at_work_opens_to_the_com
         let rest = drawn_at(window, cx, 860.0);
         let said = rich::command_rows_said();
         assert_eq!(said.get("chat-tool-1"), Some(&("Running".to_string(), "Wait for the build to settle".to_string())), "at work: {said:?}");
-        assert_eq!(said.get("chat-tool-2"), Some(&("Run".to_string(), "Run the tests".to_string())), "stopped: {said:?}");
+        assert_eq!(said.get("chat-tool-2"), Some(&("Run".to_string(), "The tests".to_string())), "stopped, and the agent's `Run` that the verb says already is cut: {said:?}");
         assert_eq!(said.get("chat-tool-3"), Some(&("Ran".to_string(), "Check the code for mistakes".to_string())), "failed: {said:?}");
         // A code that is not zero is still the quiet word at the end of the failed row.
         assert!(rest.contains_key("chat-line-chip-3-0"), "the failed row keeps its `exit 1`: {:?}", names_with(&rest, "chat-"));
         // The command at work has printed nothing: its card is the command alone.
         let open = opened(window, cx, "chat-tool-1");
         let (card, raw) = (box_of(&open, "chat-shell-card-1", "at work"), box_of(&open, "chat-raw-1", "at work"));
-        assert!(inside(raw, card) && (card.3 - raw.3).abs() <= WITHIN, "the card is the command alone: {card:?}, {raw:?}");
+        assert!(inside(raw, card), "the box is the command alone: {card:?}, {raw:?}");
         assert!(!open.contains_key("chat-tool-out-1"), "with no output under it: {:?}", names_with(&open, "chat-"));
     })
     .unwrap();
