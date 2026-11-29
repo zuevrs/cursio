@@ -45,6 +45,7 @@ fn hold(server: &Server, pane: u32, text: &str) {
 
 fn report(detail: &str) -> ChildReport {
     ChildReport {
+        background: 0,
         child_pane: 99,
         child_name: "codex".into(),
         state: AgentState::Done,

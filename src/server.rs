@@ -1081,6 +1081,20 @@ pub(crate) struct ChildReport {
     /// (`Pane::wait_kind`). None where that is not known (a wait that shows nothing and says nothing of what it is), and for a report that is not about
     /// a wait. The words that the Manager's agent is told say what it may do about each (`format_child_clause`).
     pub wait: Option<crate::waiting::Kind>,
+    /// How many background tasks of the helper still run, for a `Done` that its Thread's engine told with a roster that was not empty: the helper is done
+    /// for now and they will wake it, which is not the same as finished (`background_clause`). Zero for every other report, and for a `Done` with none.
+    pub background: u32,
+}
+
+/// What a report says of a helper that is done while background tasks of its own still run, in plain English as every clause of a report is (a
+/// report is read by the Manager's model): `done for now, 2 background tasks still run and will wake it`. The Thread's note says the same in the
+/// person's language (`manager::background_note`).
+pub(crate) fn background_clause(tasks: u32) -> String {
+    if tasks == 1 {
+        "done for now, 1 background task still runs and will wake it".to_string()
+    } else {
+        format!("done for now, {tasks} background tasks still run and will wake it")
+    }
 }
 
 /// Puts at the end of a report what a box of reports let go: nothing for none, `(+1 earlier report dropped)`, `(+N earlier reports dropped)`. A
@@ -1104,6 +1118,15 @@ fn format_child_clause(r: &ChildReport) -> String {
     let dur = format_report_duration(r.duration);
     let detail = clean_report_excerpt(&r.detail);
     match r.state {
+        // Its turn ended while background tasks of its own still run: it has not finished, they will wake it and it will report again. A Manager that
+        // read `finished` and the answer of the turn that ended would take that answer for the last one.
+        AgentState::Done if r.background > 0 => {
+            let folder = r.folder.as_deref().map(|folder| format!(" (in {folder})")).unwrap_or_default();
+            format!(
+                "pane {pane} ({who}) is {}{folder}; its turn took {dur}. Its last answer so far: \"{detail}\" (read all of it: cursio read {pane})",
+                background_clause(r.background)
+            )
+        }
         AgentState::Done => {
             let folder = r.folder.as_deref().map(|folder| format!(" (in {folder})")).unwrap_or_default();
             format!("pane {pane} ({who}) finished{folder} in {dur}. Its last answer: \"{detail}\" (read all of it: cursio read {pane})")
@@ -1137,6 +1160,9 @@ pub(crate) fn format_merged_child_reports(reports: &[ChildReport], dropped: usiz
     // A quiet helper has not finished: its clause stands as it is when one is told with others.
     let base = if reports.iter().any(|r| r.state == AgentState::Working) {
         format!("[cursio] {}", clauses.join("; "))
+    } else if reports.iter().any(|r| r.state == AgentState::Done && r.background > 0) {
+        // A helper that is done for now has not finished either: the count does not say that all of them did.
+        format!("[cursio] {count} agents reported: {}", clauses.join("; "))
     } else {
         format!("[cursio] {count} agents finished: {}", clauses.join("; "))
     };
@@ -1169,6 +1195,7 @@ pub(crate) fn format_wake_fallback(wake: &wire::SubagentWake) -> String {
             folder: None,
             said: None,
             wait: None,
+            background: wake.background,
         },
         0,
     )
@@ -1301,6 +1328,9 @@ impl ParentReportBox {
         {
             existing.detail = report.detail;
             existing.state = report.state;
+            // Only a Thread's engine knows of background tasks, so a report that comes from another way of hearing the end has none to say: the count
+            // that was told stays.
+            existing.background = existing.background.max(report.background);
         }
     }
 
@@ -1740,12 +1770,14 @@ struct Said {
     session: Option<String>,
     /// What it did or asks, typed (`activity::Note`).
     act: Option<Note>,
+    /// How many background tasks of the agent still run at the end of its turn, for an agent that keeps a roster of them (`hooks::Told::background`).
+    background: Option<u32>,
 }
 
 impl Said {
     /// Nothing said: the agent has nothing to tell, and what was is gone.
     fn nothing() -> Self {
-        Said { state: None, message: None, task: None, activity: None, agent: None, subagent: None, session: None, act: None }
+        Said { state: None, message: None, task: None, activity: None, agent: None, subagent: None, session: None, act: None, background: None }
     }
 
     fn of(state: AgentState, message: Option<&str>) -> Self {
@@ -2545,6 +2577,7 @@ impl Server {
             let send = parent.chat.is_some() && !lock(&parent.inner).chat_over;
             if send {
                 let ack = wire::SubagentWake {
+                    background: 0,
                     parent_pane: caller_pane,
                     child_pane: target_pane,
                     child_name: None,
@@ -3399,6 +3432,7 @@ impl Server {
                 agent: told.agent,
                 subagent: told.subagent,
                 session: told.session,
+                background: told.background,
             },
             Verdict::Clear => Said::nothing(),
             Verdict::Nothing => return,
@@ -3563,7 +3597,7 @@ impl Server {
                     activity: status.activity.clone(),
                 });
             }
-            self.propagate_to_parent_with(pane, inner, prev_own_state, upgraded_end);
+            self.propagate_to_parent_with(pane, inner, prev_own_state, upgraded_end, said.background.unwrap_or(0));
             if pane.chat.is_none() {
                 self.flush_parent_inbox_locked(pane, inner, Instant::now());
             }
@@ -3792,13 +3826,15 @@ impl Server {
 
     /// When a child pane with `parent_pane` transitions state, updates its parent's subagent roster and,
     /// on `Waiting` / `Done` / `Error`, surfaces the child's ask on the parent's `asked` entry and emits
-    /// a structured `SubagentWake` notification to the parent pane.
+    /// a structured `SubagentWake` notification to the parent pane. `background` is how many background tasks the child's engine said still run with its
+    /// `Done` (none for any other word): the report then says it is done for now and not that it finished.
     fn propagate_to_parent_with(
         &self,
         child: &Pane,
         child_inner: &PaneInner,
         prev_own_state: Option<AgentState>,
         upgraded_end: bool,
+        background: u32,
     ) {
         let Some(parent_id) = child.parent() else {
             return;
@@ -3871,6 +3907,8 @@ impl Server {
             said: None,
             // What it waits for says what the Manager may do about it (`wait_kind::wait_clause`).
             wait: if state == AgentState::Waiting { Pane::wait_kind(child_inner) } else { None },
+            // Only an end of a turn that left background tasks running is done for now.
+            background: if state == AgentState::Done { background } else { 0 },
         };
         let report_text = matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error)
             .then(|| format_single_child_report(&child_report, 0));
@@ -3901,6 +3939,7 @@ impl Server {
             ask,
             report: report_text,
             waited: waited || quiet,
+            background: child_report.background,
         };
         crate::asked::record_subagent_wake(&wake);
         if let Some(parent) = self.pane(parent_id) {
@@ -5514,8 +5553,8 @@ impl Server {
             Request::List => {
                 client.reply(&Reply::Panes(self.infos()));
             }
-            Request::Status { pane, state, message, task, activity, agent, subagent, session, act } => {
-                self.set_status(client, pane, Said { state, message, task, activity, agent, subagent, session, act });
+            Request::Status { pane, state, message, task, activity, agent, subagent, session, act, background } => {
+                self.set_status(client, pane, Said { state, message, task, activity, agent, subagent, session, act, background });
             }
             Request::Ran { pane, level } => self.set_ran(client, pane, level),
             // The person said `Done anyway` to the hold that a plugin put on the end of a turn: the Done that was kept is said now (`server_turn_check`).
@@ -7505,6 +7544,11 @@ mod unwaited_tests;
 #[path = "server_wake_mode_tests.rs"]
 mod wake_mode_tests;
 
+/// A helper that is done for now: its engine says how many background tasks still run with its Done, and its Manager is told so in words (b4277).
+#[cfg(test)]
+#[path = "server_background_tests.rs"]
+mod background_tests;
+
 /// The scrollback that is kept on disk against a folder that refuses it: no panic, no write every second, the next change is saved whole.
 #[cfg(test)]
 #[path = "server_disk_failure_tests.rs"]
@@ -8471,12 +8515,13 @@ mod tests {
     }
 
     fn says(pane: u32, state: Option<AgentState>, message: Option<String>) -> Request {
-        Request::Status { pane, state, message, task: None, activity: None, agent: None, subagent: None, session: None, act: None }
+        Request::Status { pane, state, message, task: None, activity: None, agent: None, subagent: None, session: None, act: None, background: None }
     }
 
     #[cfg(unix)]
     fn step(pane: u32, task: Option<&str>, activity: Option<&str>) -> Request {
         Request::Status {
+            background: None,
             pane,
             state: Some(AgentState::Working),
             message: None,
@@ -8494,6 +8539,7 @@ mod tests {
     #[cfg(unix)]
     fn helper(pane: u32, state: Option<AgentState>, id: &str, activity: Option<&str>, done: bool) -> Request {
         Request::Status {
+            background: None,
             pane,
             state,
             message: None,
@@ -8577,6 +8623,7 @@ mod tests {
         tell(
             &path,
             Request::Status {
+                background: None,
                 pane: 1,
                 state: Some(AgentState::Waiting),
                 message: Some("  needs\n a permission ".into()),
@@ -9672,7 +9719,7 @@ sleep 6
             _ => unreachable!(),
         };
         let (pane, _) = seated_without_pty(&server, &spec);
-        let said = |state, task: Option<&str>, act| Said { state, message: None, task: task.map(str::to_string), activity: None, agent: None, subagent: None, session: None, act };
+        let said = |state, task: Option<&str>, act| Said { state, message: None, task: task.map(str::to_string), activity: None, agent: None, subagent: None, session: None, act, background: None };
         let status = |pane: &Pane| lock(&pane.inner).status.clone();
         let read = Act::new(Verb::Read, "src/lib.rs");
         // A turn begins; then a call begins: what the agent does is told, and the serial of its word is the same.
@@ -10221,6 +10268,7 @@ sleep 6
 
         // Child transitions to Waiting with a question -> wakes parent 10.
         win.send(&Request::Status {
+            background: None,
             pane: 11,
             state: Some(AgentState::Waiting),
             agent: Some("claude".into()),
@@ -10264,6 +10312,7 @@ sleep 6
 
         // When child 11 resumes Working and then finishes Done, parent 10 transitions out of synthetic Waiting.
         win.send(&Request::Status {
+            background: None,
             pane: 11,
             state: Some(AgentState::Working),
             agent: Some("claude".into()),
@@ -10283,6 +10332,7 @@ sleep 6
         }
 
         win.send(&Request::Status {
+            background: None,
             pane: 11,
             state: Some(AgentState::Done),
             agent: Some("claude".into()),
@@ -10509,6 +10559,7 @@ sleep 6
         // Single Done, Waiting, Error formats match the exact specification.
         let done_report = format_single_child_report(
             &ChildReport {
+                background: 0,
                 child_pane: 7,
                 child_name: "codex".into(),
                 state: AgentState::Done,
@@ -10527,6 +10578,7 @@ sleep 6
         );
 
         let waiting = ChildReport {
+            background: 0,
             child_pane: 7,
             child_name: "codex".into(),
             state: AgentState::Waiting,
@@ -10561,6 +10613,7 @@ sleep 6
 
         let error_report = format_single_child_report(
             &ChildReport {
+                background: 0,
                 child_pane: 7,
                 child_name: "codex".into(),
                 state: AgentState::Error,
@@ -10607,6 +10660,7 @@ sleep 6
     #[test]
     fn a_child_that_finished_in_another_folder_says_where_and_one_in_the_same_folder_says_nothing_new() {
         let child = |state: AgentState, folder: Option<String>| ChildReport {
+            background: 0,
             child_pane: 7,
             child_name: "builder".into(),
             state,
@@ -10683,6 +10737,7 @@ sleep 6
     fn parent_report_inbox_enforces_15s_rate_limit_30_per_hour_cap_and_16_item_dropped_count() {
         let t0 = Instant::now();
         let make = |pane: u32, detail: &str, at: Instant| ChildReport {
+            background: 0,
             child_pane: pane,
             child_name: "codex".into(),
             state: AgentState::Done,
@@ -11031,6 +11086,7 @@ sleep 6
         let mut quiet = Window::open(&path);
         let status = |window: &mut Window, pane: u32, state: AgentState, message: Option<&str>| {
             window.send(&Request::Status {
+                background: None,
                 pane,
                 state: Some(state),
                 agent: Some("claude".into()),
@@ -11276,6 +11332,7 @@ sleep 6
     /// What a test of the feed does to a status: `quiet` says it to the server and is answered.
     fn said_by(window: &mut Window, pane: u32, state: AgentState, message: Option<&str>) {
         window.send(&Request::Status {
+            background: None,
             pane,
             state: Some(state),
             agent: Some("claude".into()),

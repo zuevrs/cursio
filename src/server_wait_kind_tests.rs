@@ -16,6 +16,7 @@ fn clause(kind: Option<Kind>) -> String {
 
 fn waiting(kind: Option<Kind>) -> ChildReport {
     ChildReport {
+        background: 0,
         child_pane: 7,
         child_name: "codex".into(),
         state: AgentState::Waiting,
@@ -30,6 +31,7 @@ fn waiting(kind: Option<Kind>) -> ChildReport {
 
 fn done() -> ChildReport {
     ChildReport {
+        background: 0,
         child_pane: 9,
         child_name: "pi".into(),
         state: AgentState::Done,
@@ -109,6 +111,7 @@ fn a_report_says_what_it_waits_for_and_a_report_with_no_kind_says_all_of_it() {
 #[test]
 fn a_wake_that_carries_no_report_is_worded_as_a_wait_of_which_the_kind_is_not_known() {
     let wake = wire::SubagentWake {
+        background: 0,
         parent_pane: 1,
         child_pane: 7,
         child_name: Some("codex".into()),
@@ -140,6 +143,7 @@ fn every_sentence_the_server_writes_of_a_wait_is_one_a_saved_session_knows_and_a
     }
     // A wake that carries no report is worded by the fallback, and that is a report too.
     let wake = wire::SubagentWake {
+        background: 0,
         parent_pane: 1,
         child_pane: 7,
         child_name: Some("codex".into()),

@@ -26,6 +26,7 @@ const ROUNDS: usize = 300;
 /// A hook's report as `hooks::tell` sends it: a state and the step that goes with it.
 fn report(state: AgentState, step: Option<&str>) -> Request {
     Request::Status {
+        background: None,
         pane: PANE,
         state: Some(state),
         message: None,

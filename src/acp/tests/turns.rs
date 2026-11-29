@@ -1307,6 +1307,7 @@ fn manager_wait_start_wait_prompt_wait_and_gap_before_pane_wait_start_one_turn()
 fn three_queued_wakes_coalesce_into_one_turn_and_stop_at_a_user_message() {
     let wake_cmd = |child_pane: u32, name: &str, msg: &str| {
         chat::input_command(&chat::Input::SubagentWake(crate::wire::SubagentWake {
+            background: 0,
             parent_pane: 1,
             child_pane,
             child_name: Some(name.into()),
@@ -1422,6 +1423,7 @@ fn duplicate_child_done_wakes_produce_one_note_upgrade_queued_report_and_allow_s
             _ => None,
         };
         chat::input_command(&chat::Input::SubagentWake(crate::wire::SubagentWake {
+            background: 0,
             parent_pane: 1,
             child_pane,
             child_name: Some("opencode".into()),

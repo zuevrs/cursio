@@ -50,6 +50,7 @@ fn request_of(report: &Value) -> Option<Request> {
         Verdict::Nothing => return None,
     };
     Some(Request::Status {
+        background: None,
         pane: PANE,
         state: told.state,
         message: told.message.as_deref().and_then(wire::tidy_message),

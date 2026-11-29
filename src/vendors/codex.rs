@@ -881,6 +881,7 @@ pub fn codex(report: &Value) -> Verdict {
             subagent: None,
             session: None,
             act: None,
+            background: None,
         }),
         Some(other) if other.contains("approval") || other.contains("input") => {
             Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string))
@@ -1366,6 +1367,7 @@ mod tests {
                 subagent: None,
                 session: None,
                 act: None,
+                background: None,
             })
         );
         assert_eq!(

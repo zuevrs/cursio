@@ -6,6 +6,7 @@ use super::*;
 
 fn wake(state: AgentState, message: Option<&str>, report: Option<&str>, waited: bool) -> chat::Input {
     chat::Input::SubagentWake(crate::wire::SubagentWake {
+        background: 0,
         parent_pane: 1,
         child_pane: 2,
         child_name: Some("builder".into()),

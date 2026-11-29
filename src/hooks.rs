@@ -57,6 +57,9 @@ pub struct Told {
     /// What it did or asks, typed (`note_of`): a call that began or ended, a question, a request to be allowed. Made where a report
     /// is told, from the report, and not by the adapters that make the words of it.
     pub act: Option<Note>,
+    /// How many background tasks of the agent still run, said with the end of a turn by an agent that keeps a roster of them (a Thread's engine): its
+    /// Manager is told that it is done for now and that they will wake it. None where the agent says nothing of them, and for a turn that left none.
+    pub background: Option<u32>,
 }
 
 /// What an agent's report comes to. A short-lived value, passed on at once.
@@ -286,6 +289,7 @@ pub fn warp(report: &Value) -> Verdict {
             subagent: None,
             session: None,
             act: None,
+            background: None,
         })
     };
     match event {
@@ -344,6 +348,7 @@ pub fn warp(report: &Value) -> Verdict {
             };
             let ended = event == "subagent_stop";
             Verdict::Say(Told {
+                background: None,
                 agent: agent.clone(),
                 subagent: Some(SubagentNote {
                     id: id.to_string(),
@@ -675,6 +680,7 @@ pub(crate) fn status_request(pane: u32, told: Told) -> Request {
         subagent: told.subagent,
         session: told.session,
         act: told.act,
+        background: told.background,
     }
 }
 
@@ -1874,6 +1880,7 @@ mod tests {
                 "query": "find the parser",
             })),
             Verdict::Say(Told {
+                background: None,
                 agent: Some("OpenCode".into()),
                 subagent: Some(SubagentNote {
                     id: "ses_child".into(),
@@ -2001,6 +2008,7 @@ mod tests {
         };
         let told = |state: AgentState, message: Option<&str>, task: Option<&str>, activity: Option<&str>| {
             Verdict::Say(Told {
+                background: None,
                 state: Some(state),
                 message: message.map(str::to_string),
                 task: task.map(str::to_string),

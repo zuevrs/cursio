@@ -406,7 +406,9 @@ impl Engine {
         self.begin(out, Block::Footer, true);
         let footer = format!("{mark} {}", self.look.dim(&format!("{words} \u{b7} {}", crate::elapsed::took(took))));
         self.put(out, &format!("{footer}\n"));
-        self.tell(Told { state: Some(state), message: Some(said), ..Told::default() }, out);
+        // A turn that ends while background tasks of the agent still run is done for now: they will wake it, and the Manager is told so with the Done.
+        let background = (state == AgentState::Done).then(|| self.background_tasks()).filter(|count| *count > 0);
+        self.tell(Told { state: Some(state), message: Some(said), background, ..Told::default() }, out);
         self.doing = None;
         self.cancelling = None;
         self.stop_left_command = false;
@@ -889,6 +891,13 @@ impl Engine {
             self.look.dim(&format!("  {note}"))
         };
         self.note(out, &shown);
+        // A helper that is done for now says so under its row: its turn ended, and background tasks of its own still run and will wake it.
+        if wake.state == AgentState::Done && wake.background > 0 {
+            let words = crate::manager::background_note(who, wake.background);
+            self.window(out, chat::Event::Note { text: words.clone(), bad: false });
+            let shown = self.look.dim(&format!("  {words}"));
+            self.note(out, &shown);
+        }
         let report = crate::server::format_wake_fallback(&wake);
         if wake.state == AgentState::Waiting && self.phase == Phase::Idle {
             self.tell(
@@ -903,6 +912,14 @@ impl Engine {
         if !wake.waited {
             self.deliver_wake_report(report, out);
         }
+    }
+
+    /// How many background tasks of the agent still run: the ones that it began apart from a call (`detached`) and that have not ended. When they end
+    /// they wake the agent by themselves, so a turn that ends with some left is done for now and not finished (`hooks::Told::background`). The roster is
+    /// the engine's own account of them (`async_task_spawned` and the updates after it), and what `at_work` says of the agent does not look at it.
+    pub(super) fn background_tasks(&self) -> u32 {
+        let live = self.chat.roster.agents().iter().filter(|agent| agent.detached && !agent.status.is_over()).count();
+        u32::try_from(live).unwrap_or(u32::MAX)
     }
 
     fn upgrade_wake_for_child(&mut self, child_pane: u32, report: String) {
@@ -1743,6 +1760,7 @@ mod tests {
         let mut out = Vec::new();
         engine.on_subagent_wake(
             crate::wire::SubagentWake {
+                background: 0,
                 parent_pane: 901,
                 child_pane: 902,
                 child_name: Some("worker-a".into()),
@@ -1838,6 +1856,7 @@ mod tests {
         let report1 = "[cursio] pane 7 (codex) finished in 12s. Its last answer: \"Done 1\" (read all of it: cursio read 7)";
         engine.on_subagent_wake(
             crate::wire::SubagentWake {
+                background: 0,
                 parent_pane: 1,
                 child_pane: 7,
                 child_name: Some("codex".into()),
@@ -1869,6 +1888,7 @@ mod tests {
         let report2 = "[cursio] pane 8 (claude) finished in 20s. Its last answer: \"Done\" (read all of it: cursio read 8)";
         engine.on_subagent_wake(
             crate::wire::SubagentWake {
+                background: 0,
                 parent_pane: 1,
                 child_pane: 8,
                 child_name: Some("claude".into()),
@@ -1920,6 +1940,7 @@ mod tests {
         let report3 = "[cursio] pane 9 (pi) failed in 5s: \"exit 1\" (read all of it: cursio read 9)";
         engine.on_subagent_wake(
             crate::wire::SubagentWake {
+                background: 0,
                 parent_pane: 1,
                 child_pane: 9,
                 child_name: Some("pi".into()),
@@ -2149,6 +2170,7 @@ mod tests {
         let mut out = Vec::new();
         engine.on_subagent_wake(
             crate::wire::SubagentWake {
+                background: 0,
                 parent_pane: 50,
                 child_pane: 51,
                 child_name: Some("worker-w".into()),
@@ -2171,6 +2193,7 @@ mod tests {
         out.clear();
         engine.on_subagent_wake(
             crate::wire::SubagentWake {
+                background: 0,
                 parent_pane: 50,
                 child_pane: 51,
                 child_name: Some("worker-w".into()),
@@ -2189,6 +2212,7 @@ mod tests {
         out.clear();
         engine.on_subagent_wake(
             crate::wire::SubagentWake {
+                background: 0,
                 parent_pane: 50,
                 child_pane: 52,
                 child_name: Some("worker-u".into()),

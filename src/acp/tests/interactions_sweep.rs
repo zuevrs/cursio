@@ -429,6 +429,7 @@ fn tell_again(talk: &mut Talk) {
 
 fn a_helper_reports(talk: &mut Talk) {
     talk.says(chat::Input::SubagentWake(crate::wire::SubagentWake {
+        background: 0,
         parent_pane: 1,
         child_pane: 5,
         child_name: Some("helper-5".into()),

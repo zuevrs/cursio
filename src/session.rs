@@ -4871,6 +4871,7 @@ sleep 30
         assert_eq!(session.subtree_panes(110), vec![110, 111, 112]);
 
         let wake = wire::SubagentWake {
+            background: 0,
             parent_pane: 110,
             child_pane: 111,
             child_name: Some("worker-111".into()),

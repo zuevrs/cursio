@@ -135,6 +135,7 @@ fn a_report_of_a_helper_that_comes_while_the_agent_compacts_waits_for_its_end_to
     let mut talk = idle(STAND_INS[0].1, true);
     talk.update(compaction("in_progress"));
     let wake = chat::input_command(&chat::Input::SubagentWake(crate::wire::SubagentWake {
+        background: 0,
         parent_pane: 1,
         child_pane: 2,
         child_name: Some("alpha".into()),

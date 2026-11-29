@@ -169,6 +169,7 @@ impl Server {
             None => note_words(&who, silence, spell.step.as_deref()),
         };
         let report = ChildReport {
+            background: 0,
             child_pane: child,
             said: not_up.map(|(stage, ago)| not_up_clause(child, &who, silence, stage, ago)),
             child_name: who,
@@ -195,6 +196,7 @@ impl Server {
                 return;
             }
             let wake = wire::SubagentWake {
+                background: 0,
                 parent_pane: parent_id,
                 child_pane: report.child_pane,
                 child_name: Some(report.child_name.clone()),

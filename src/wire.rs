@@ -536,6 +536,10 @@ pub enum Request {
         /// that does not know of it does not mind it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         act: Option<crate::activity::Note>,
+        /// How many background tasks of the agent still run at the end of its turn (`hooks::Told::background`): said by an agent that keeps a roster of
+        /// them, with its `Done`, so that its Manager is told it is done for now. A server that does not know of it does not mind it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        background: Option<u32>,
     },
     /// End the server and everything it runs.
     Shutdown,
@@ -1133,6 +1137,15 @@ pub struct SubagentWake {
     pub report: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waited: bool,
+    /// How many background tasks of the child still run, when this is its `Done`: it is done for now, and they will wake it. Zero for the usual `Done` and
+    /// for every other state, which is also all that a server from before says, so a wake with no count is read as the plain one.
+    #[serde(default, skip_serializing_if = "no_tasks")]
+    pub background: u32,
+}
+
+/// Whether a count of background tasks is none, so that it is left out of what is sent.
+fn no_tasks(count: &u32) -> bool {
+    *count == 0
 }
 
 /// What became of a pane that another pane started, as a line of the manager's feed says it.
@@ -2211,6 +2224,7 @@ mod tests {
         assert_eq!(read.session, None, "a server of the build before this one says no session");
         // And one that has no such thing is not sent with them.
         let bytes = control(&Request::Status {
+            background: None,
             pane: 1,
             state: Some(AgentState::Working),
             message: None,
@@ -2228,6 +2242,7 @@ mod tests {
         assert!(!String::from_utf8_lossy(&bytes).contains("subagent"));
 
         let request = Request::Status {
+            background: None,
             pane: 3,
             state: Some(AgentState::Done),
             message: None,
@@ -2251,6 +2266,7 @@ mod tests {
         // A word of a hook is a typed note, which the server's tracker turns into what the agent does.
         let begin = Note::Begin(Act::new(Verb::Read, "src/lib.rs"));
         let request = Request::Status {
+            background: None,
             pane: 3,
             state: Some(AgentState::Working),
             message: None,
