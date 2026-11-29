@@ -543,6 +543,8 @@ fn give(library: &Library, folders: &Folders, opts: &Opts, remove: bool, said: &
         }
     }
     let mut told: Vec<Told> = Vec::new();
+    // The agents that run now, asked of the session server once and only when a write has been made (b4281).
+    let mut running: Option<Vec<Agent>> = None;
     for agent in agents_of(opts)? {
         match kind {
             Kind::Skill => {
@@ -555,7 +557,13 @@ fn give(library: &Library, folders: &Folders, opts: &Opts, remove: bool, said: &
                 Err(why) => return failed(why),
                 Ok(plan) => {
                     let files = plan.touches();
-                    let lines = if dry { plan.text(false) } else { library_mcp::apply(library, &plan) };
+                    let mut lines = if dry { plan.text(false) } else { library_mcp::apply(library, &plan) };
+                    // An agent reads its list of servers when it starts, so one that runs now has not heard of what was just written: one quiet line, after the
+                    // write that was made, and none where nothing was written, where the write failed, or where the agent does not run.
+                    let wrote = !dry && plan.changes() && plan.acts.iter().any(|act| matches!(act, library_mcp::Act::Put { .. })) && !lines.iter().any(|line| line.bad);
+                    if wrote && running.get_or_insert_with(library_mcp::agents_running).contains(&agent) {
+                        lines.push(library_mcp::start_line(agent));
+                    }
                     told.push(Told { agent, lines, files });
                 }
             },

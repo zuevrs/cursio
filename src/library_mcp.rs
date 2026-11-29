@@ -43,6 +43,62 @@ pub fn list_key(agent: Agent) -> &'static str {
     agent.spec().mcp_top_key()
 }
 
+// ---- an agent that runs now ---------------------------------------------------------------------
+
+/// The agents that a pane of the session server has running in it (b4281): a pane whose program has not ended, and in which the agent called itself by a name that a card knows or
+/// the program is one of a card's binaries. Each agent once, in the order of the panes; an agent that the Library writes no list for is left out.
+pub fn running_in(panes: &[crate::wire::PaneInfo]) -> Vec<Agent> {
+    let mut agents: Vec<Agent> = Vec::new();
+    for pane in panes.iter().filter(|pane| pane.exited.is_none()) {
+        let said = pane.status.as_ref().and_then(|status| status.agent.as_deref()).and_then(crate::vendors::by_name);
+        let found = said.or_else(|| crate::vendors::by_binary(&pane.process));
+        if let Some(agent) = found.and_then(|vendor| Agent::try_from(vendor).ok())
+            && !agents.contains(&agent)
+        {
+            agents.push(agent);
+        }
+    }
+    agents
+}
+
+/// The quiet line after servers were put in the list of `agent`, which is running (b4281): an agent reads its list when it starts, so what was written counts from its next session, and the
+/// line says so in the agent's own name and the word that it has for its list (`list_key`), in the voice of the line that follows a plugin (`plugins::put`).
+pub fn start_line(agent: Agent) -> Line {
+    Line::said(format!("({} is running: it reads its `{}` when it starts, so this counts from its next session)", agent.title(), list_key(agent)))
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// The agents that a test says run now (none: none does). The session server of the person who runs the tests is never asked from one.
+    static RUNNING_IN_TEST: std::cell::RefCell<Vec<Agent>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Runs `body` with `agents` saying they run, on this test thread alone, and puts back what was said before when it ends, also when it panics.
+#[cfg(test)]
+pub(crate) fn as_running<R>(agents: &[Agent], body: impl FnOnce() -> R) -> R {
+    struct Put(Vec<Agent>);
+    impl Drop for Put {
+        fn drop(&mut self) {
+            let before = std::mem::take(&mut self.0);
+            RUNNING_IN_TEST.with(|slot| *slot.borrow_mut() = before);
+        }
+    }
+    let _put = Put(RUNNING_IN_TEST.with(|slot| std::mem::replace(&mut *slot.borrow_mut(), agents.to_vec())));
+    body()
+}
+
+/// The agents that run now, as this computer's session server says them. None where no server answers: what is not known is not said.
+pub fn agents_running() -> Vec<Agent> {
+    #[cfg(test)]
+    {
+        RUNNING_IN_TEST.with(|slot| slot.borrow().clone())
+    }
+    #[cfg(not(test))]
+    {
+        crate::control::connect_to(None, false).and_then(|mut line| crate::control::panes_of(&mut line)).map(|panes| running_in(&panes)).unwrap_or_default()
+    }
+}
+
 /// How the agent's file is written, or why the library does not read or write it. A card that names a file and no shape (an agent whose file was seen and no reader of it was built) is
 /// never taken for JSON under `mcpServers`: its file would be called unreadable, or worse, written again as JSON. A file of YAML (Hermes) is not the library's to write: Cursio's own entry in it is
 /// `mcp_setup`'s, one block of lines, and the names in it are read by `customize`.
@@ -929,6 +985,9 @@ mod grok_enabled_tests;
 // A server that Grok's own `mcp disable` switched off is switched on again when the Library gives it (b4019).
 #[cfg(test)]
 mod grok_switched_off_tests;
+// The quiet line that says a running agent reads its list when it starts, after servers were put in it (b4281).
+#[cfg(test)]
+mod running_line_tests;
 
 #[cfg(test)]
 mod tests {
