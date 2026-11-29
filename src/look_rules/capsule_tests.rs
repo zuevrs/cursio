@@ -38,7 +38,6 @@ const LATER_FILES: &[&str] = &[];
 
 /// Every file that draws a capsule: its path, how many of each kind ("dot 7, bar 4"), and why they stay round (or wait).
 const CAPSULES: &[(&str, &str, &str)] = &[
-    ("src/caption.rs", "icon 1", "the window's own buttons stand in a plate, round with an icon only, and take the corner that the plate's room leaves them"),
     // Mended to the new fact (the ramp of the shimmer says its form once at each end, where it said `R_FULL` once for both): two bars and the two ends of the ramp.
     ("src/chat_states.rs", "bar 3", "the bars of the loading skeleton and the two ends of their shimmer ramp"),
     ("src/chat_ui/scroller.rs", "bar 1", "the thumb of the scroll bar, a bar a few points thick"),
