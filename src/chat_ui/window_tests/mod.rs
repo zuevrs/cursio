@@ -535,6 +535,7 @@ mod restart_cut;
 mod turn_hold;
 mod composer_row_window;
 mod model_agent_tabs;
+mod agent_strip_fits_card;
 mod model_tabs_read;
 mod composer_one_row;
 mod slow_frames_told;

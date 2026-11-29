@@ -8,18 +8,14 @@
 //! (`side_row`, `switch_element`), drawn here in a line of their own, because the library's menu frames itself and a frame inside the frame would be a second one.
 
 use super::*;
-use crate::chat_ui::agent_tabs::{self, Door, Entry, Facts, LEAST_ROWS, ROW_PITCH, TAB_BOX, Tab, Tabs, Who};
+use crate::chat_ui::agent_tabs::{self, Door, Entry, Facts, LEAST_ROWS, ROW_PITCH, TAB_BOX, TAB_GAP, TAB_MARK, Tab, Tabs, Who};
 use gpui_kit::ScrollHandle;
 use gpui_kit::component::scroll::ScrollableElement as _;
 
-/// The mark an agent's tab is drawn with, and the agent's mark in front of a row of the star tab.
-const TAB_MARK: f32 = 16.0;
+/// The agent's mark in front of a row of the star tab.
 const ROW_MARK: f32 = 14.0;
 /// What the rest of the menu and the window's bar take of the height, so that the list is made shorter in a window that is not tall (`list_rows`).
 const REST_OF_MENU: f32 = 420.0;
-/// The gap between two tabs, and the narrowest a tab is made where many agents are ready (the mark is 16 inside it).
-const TAB_GAP: f32 = 2.0;
-const LEAST_TAB: f32 = 20.0;
 /// How many draws a list waits for its own layout before it gives up scrolling to the model in use (`AgentTabs::to_in_use`): a menu that has just opened lays its list out a few
 /// draws after the first (three to five in a window that draws only when it is told to), and a list that is not laid out by then is not going to be.
 const DRAWS_TO_IN_USE: u8 = 12;
@@ -42,6 +38,9 @@ pub(in crate::chat_ui) enum TabsEvent {
 }
 
 pub(in crate::chat_ui) struct AgentTabs {
+    /// The plan with a tab for every ready agent (`agent_tabs::tabs`): what `tabs` is made from again whenever the panel gets another width.
+    full: Tabs,
+    /// The tabs as they are drawn: what of `full` the row has room for at the width of the panel (`Tabs::fitted`), the agents left out being rows of the `+`.
     tabs: Tabs,
     /// The lit tab.
     at: usize,
@@ -83,8 +82,11 @@ impl AgentTabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let at = tabs.own;
-        let field = cx.new(|cx| Field::new(tabs.placeholder(at), live.get(), 12.5, window, cx));
+        // The panel is 264 wide until the menu says otherwise (`set_width`): the row is fitted to that at first and again when the width is told.
+        let width = 264.0;
+        let own = tabs.items[tabs.own].clone();
+        let (shown, at) = tabs.fitted(width - 2.0 * PAD, &own);
+        let field = cx.new(|cx| Field::new(shown.placeholder(at), live.get(), 12.5, window, cx));
         let query = cx.subscribe_in(&field, window, |this: &mut Self, field, _: &FieldEvent, _, cx| {
             let text = field.read(cx).text().to_string();
             this.queried(text, cx);
@@ -113,7 +115,7 @@ impl AgentTabs {
             focus.focus(window, cx);
             told.update(cx, |chat, _| chat.model_search = Some(known)).ok();
         });
-        AgentTabs { tabs, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), to_in_use: DRAWS_TO_IN_USE, width: 264.0, cap, foot: 0.0, opened_with: std::cell::OnceCell::new(), live, view, _field: query, _keys: keys }
+        AgentTabs { full: tabs, tabs: shown, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), to_in_use: DRAWS_TO_IN_USE, width, cap, foot: 0.0, opened_with: std::cell::OnceCell::new(), live, view, _field: query, _keys: keys }
     }
 
     /// Where the keyboard is while it is in the head: in the field.
@@ -121,9 +123,20 @@ impl AgentTabs {
         self.field.read(cx).focus.clone()
     }
 
-    /// How wide the menu's panel is now.
+    /// How wide the menu's panel is now. The row of tabs is fitted to it again when it is not the width it was: a window that gets narrower holds fewer tabs and a menu that gets wider more, and the
+    /// tab that is lit stays a tab through it.
     pub(in crate::chat_ui) fn set_width(&mut self, panel: f32) {
+        if panel == self.width {
+            return;
+        }
         self.width = panel;
+        let lit = self.tabs.items.get(self.at).unwrap_or(&self.full.items[self.full.own]).clone();
+        let (shown, at) = self.full.fitted(panel - 2.0 * PAD, &lit);
+        // The lines of the `+` tab are other lines when agents went to it or came back from it: the one that was lit is not what is in its place.
+        if shown.more != self.tabs.more && matches!(shown.items.get(at), Some(Tab::More)) {
+            self.lit = None;
+        }
+        (self.tabs, self.at) = (shown, at);
     }
 
     /// How much height the list has besides its rows, while the rows under the head are not drawn.
@@ -349,6 +362,8 @@ impl AgentTabs {
             }
             Some(Entry::Model(pick)) => cx.emit(TabsEvent::Switch { who: pick.who.clone(), model: Some(pick.value.clone()), alt }),
             Some(Entry::Continue(who)) => cx.emit(TabsEvent::Switch { who: who.clone(), model: None, alt }),
+            // An agent that is ready and has no tab for want of room is gone on with as the row of its tab is, and not as a door that waits for a sign-in is.
+            Some(Entry::Door(Door::Ready(who))) => cx.emit(TabsEvent::Switch { who: who.clone(), model: None, alt }),
             Some(Entry::Door(door)) => cx.emit(TabsEvent::Door { id: door.id(), alt }),
             Some(Entry::Fast) => {
                 let Some(fast) = self.control.fast.as_ref() else { return };
@@ -381,9 +396,9 @@ impl AgentTabs {
     /// The row of tabs.
     fn tab_row(&self, theme: &Theme, wash: gpui_kit::Hsla, cx: &mut Context<Self>) -> AnyElement {
         let mut row = div().id("chat-model-tabs").w_full().h(px(TAB_BOX)).flex().items_center().gap(px(TAB_GAP));
-        // A tab is as wide as it is tall where the row has the room, and narrower where many agents are ready (nine of them and the star): the row never reaches past the panel.
-        let count = self.tabs.items.len().max(1) as f32;
-        let each = ((self.width - 2.0 * PAD - TAB_GAP * (count - 1.0)) / count).clamp(LEAST_TAB, TAB_BOX);
+        // A tab is as wide as it is tall where the row has the room, and narrower where many agents are ready, down to its mark with a point of air at each side: `Tabs::fitted` keeps the number
+        // of tabs to what the row holds at that width, so the row never reaches past the panel, and the agents that do not fit are rows of the `+`.
+        let each = agent_tabs::tab_width(self.width - 2.0 * PAD, self.tabs.items.len());
         for (ix, tab) in self.tabs.items.iter().enumerate() {
             let lit = ix == self.at;
             let (name, slug, mark) = match tab {
@@ -638,8 +653,8 @@ impl AgentTabs {
     }
 }
 
-/// A row of the `+` tab, as a row of the old list of agents was (`agent_list`, whose names a script keeps): an agent's mark and name with the quiet word at the right, the shell's mark
-/// and `Terminal` with what it is, a plus and `Add an agent`.
+/// A row of the `+` tab, as a row of the old list of agents was (`agent_list`, whose names a script keeps): an agent's mark and name with the quiet word at the right (an agent that is ready
+/// and has no tab has none), the shell's mark and `Terminal` with what it is, a plus and `Add an agent`.
 fn door_row(door: &Door, theme: &Theme) -> AnyElement {
     let quiet = |words: SharedString| div().flex_none().text_size(px(META)).text_color(theme.text_faint).child(words);
     let words = |text: SharedString| div().flex_1().min_w_0().truncate().text_size(px(MENU_WORDS)).text_color(theme.text).child(text);
@@ -649,6 +664,12 @@ fn door_row(door: &Door, theme: &Theme) -> AnyElement {
             let tile = widgets::disc(ROW_MARK, crate::mark::auto_rgb(&who.name), agent_list::face_of(&who.name), None, *theme);
             let slug = who.slug();
             named(row.child(tile).child(words(SharedString::from(who.name.clone()))).child(quiet(SharedString::from(word.clone()))), move || format!("agent-list-{slug}")).into_any_element()
+        }
+        // An agent that is ready and has no tab for want of room: its mark and name, and no word at the right, for nothing is the matter with it.
+        Door::Ready(who) => {
+            let tile = widgets::disc(ROW_MARK, crate::mark::auto_rgb(&who.name), agent_list::face_of(&who.name), None, *theme);
+            let slug = who.slug();
+            named(row.child(tile).child(words(SharedString::from(who.name.clone()))), move || format!("agent-list-{slug}")).into_any_element()
         }
         Door::Terminal => {
             let shell = crate::mark::head_tile(None, None);
