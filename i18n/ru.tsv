@@ -4683,6 +4683,8 @@ APPEARANCE	ОФОРМЛЕНИЕ
 Edit this scheme	Изменить эту схему
 New scheme	Новая схема
 Revert	Отменить правки
+Discard unsaved theme changes?	Отбросить несохранённые изменения схемы?
+Keep editing	Продолжить редактирование
 
 # Settings: src/settings_ui/catalogue_page/health.rs
 Hooks are installed	Установка хуков завершена
