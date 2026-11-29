@@ -229,7 +229,7 @@ pub fn ended_from_log(log: &ChatLog, command: Option<&str>) -> Ended {
             || (code.is_none() && command.is_some_and(program_missing)));
     if missing {
         Ended { code, why: Why::NotInstalled }
-    } else if let Some(reason) = not_ready_in(log) {
+    } else if let Some(reason) = not_ready_in(log, command) {
         Ended { code, why: Why::NotReady(reason) }
     } else if timed_out_in(log) {
         Ended { code, why: Why::TimedOut }
@@ -243,15 +243,25 @@ fn timed_out_in(log: &ChatLog) -> bool {
     !log.ready && log.items.iter().any(|item| matches!(item, Item::Note { text, bad: true } if super::is_start_timeout(text)))
 }
 
-/// Why the adapter of this Thread's agent could not be put on the computer, when the start ended for that: it was never up, and the last such note (`adapters::not_put_in_place_note`)
-/// names the reason.
-fn not_ready_in(log: &ChatLog) -> Option<Reason> {
+/// Why the adapter of this Thread's agent could not be put on the computer, when the start ended for that: it was never up, and either the last such note (`adapters::not_put_in_place_note`)
+/// names the reason, or the agent starts through an npm adapter and the start went on through `npx` (the install had left it to it, for a cause that `npx` may not meet) and ended with the words
+/// of npm's own error, read by their code (`adapters::reason_npm_gave`): a folder of npm's that may not be written, which `npx` met as the install did.
+fn not_ready_in(log: &ChatLog, command: Option<&str>) -> Option<Reason> {
     if log.ready {
         return None;
     }
-    log.items.iter().rev().find_map(|item| match item {
+    let named = log.items.iter().rev().find_map(|item| match item {
         Item::Note { text, bad: true } => crate::adapters::reason_in_note(text),
         _ => None,
+    });
+    named.or_else(|| {
+        // Only an agent that starts through an npm adapter has npm's words to read: the words of any other program that ended are its own.
+        let agent: Vec<String> = crate::agents::acp_command_of(command?)?.split_whitespace().map(str::to_string).collect();
+        crate::adapters::adapter_for(&agent)?;
+        log.items.iter().rev().find_map(|item| match item {
+            Item::Note { text, .. } => crate::adapters::reason_npm_gave(text),
+            _ => None,
+        })
     })
 }
 
@@ -271,7 +281,7 @@ pub fn end_thread(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, comma
     }
     if missing {
         Ended { code, why: Why::NotInstalled }
-    } else if let Some(reason) = not_ready_in(log) {
+    } else if let Some(reason) = not_ready_in(log, command) {
         Ended { code, why: Why::NotReady(reason) }
     } else if timed_out_in(log) {
         Ended { code, why: Why::TimedOut }

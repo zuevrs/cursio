@@ -8557,5 +8557,7 @@ Check the connection, then try again	Проверьте соединение и 
 {agent} could not be downloaded: the proxy on your network wants a sign-in first	{agent} не удалось скачать: прокси в вашей сети требует сначала войти
 Sign in to it in a browser, then try again	Войдите в него в браузере и повторите
 {agent} could not be downloaded: the server did not give it	{agent} не удалось скачать: сервер не отдал файл
-Try again in a few minutes; if it stays, ask whoever runs this network	Повторите через несколько минут; если не поможет, спросите того, кто настраивает сеть
+Try again in a few minutes, or ask whoever runs this network	Повторите через несколько минут или спросите того, кто настраивает сеть
 {agent} could not be installed: the disk is full	{agent} не удалось установить: диск заполнен
+{agent} could not be installed: npm may not write to its folder	{agent} не удалось установить: npm не может записывать в свою папку
+Details name it; fix its permissions, then try again	Какая это папка, сказано в «Подробностях»; поправьте права на неё и повторите
