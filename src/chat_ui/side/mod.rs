@@ -29,6 +29,8 @@ mod body;
 mod card;
 // What Control and C does in the card: the copy of what is selected on a PC, the stop of the answer where nothing is (b4310).
 mod copy_key;
+// The questions of omp's panel that wait for the answer that is on its way (b4311).
+mod held;
 // What a Thread remembers of its side's earlier questions, listed in the card that is asked for again (b2432).
 mod earlier;
 // The person's hand on the card: its head carries it, its left and bottom edges and the corner size it (`build279_side_card_moves_and_resizes`). The panel of omp's own
@@ -58,6 +60,7 @@ pub(crate) use phase::sentence;
 pub(crate) use slot::{Made, Maker, PANE_NAME, SideMemory, Start};
 use card::{Again, Closed, Hidden, SideCard};
 pub(in crate::chat_ui) use grips::{Hand, Handed, Kept};
+pub(in crate::chat_ui) use held::{Arrival, Held, STILL_ANSWERING};
 pub(in crate::chat_ui) use slot::Slot;
 
 #[cfg(test)]
@@ -77,6 +80,8 @@ mod flags_tests;
 mod says_tests;
 #[cfg(test)]
 mod copy_key_tests;
+#[cfg(test)]
+mod held_tests;
 #[cfg(test)]
 mod grips_tests;
 // How a side is answered: by a fork, or by the agent itself over its own protocol (b2428).

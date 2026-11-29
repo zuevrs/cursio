@@ -136,6 +136,65 @@ fn the_answer_is_drawn_as_the_log_is_told_it_and_the_button_is_the_stop_until_it
     assert!(boxes.contains_key("btw-copy") && boxes.contains_key("btw-new"), "and the answer can be copied and another asked: {:?}", names(&boxes));
 }
 
+/// The questions of the panel that were told to omp, in order.
+fn asked_of_omp() -> Vec<Input> {
+    said_so().into_iter().filter(|input| matches!(input, Input::Btw { .. })).collect()
+}
+
+/// What the card says under its list of what was typed and did not go.
+fn said_under(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<String> {
+    cx.update(|cx| view.read(cx).btw_card_entity().and_then(|card| card.read(cx).said_under()))
+}
+
+/// A second `/btw` typed while an answer is on its way waits for it (b4311): omp serves a side question in the line of its commands and the panel keeps one topic in view, so the question is
+/// not sent at once, the card says in one line that the first is still being answered, and the question is asked, as a topic of its own, when that answer is over. Never twice, and never
+/// a second conversation begun under the first.
+#[gpui_kit::test]
+fn a_second_btw_while_an_answer_is_on_its_way_waits_for_it_and_is_asked_when_it_is_over(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts ", Status::Running)]);
+    forget_told();
+    send(cx, handle, &view, "/btw and the other one?");
+    assert!(asked_of_omp().is_empty(), "the second question is not sent while the first is being answered: {:?}", said_so());
+    assert_eq!(draft(cx, &view), "", "the words left the Thread's field: they are held, not lost");
+    assert!(said_under(cx, &view).is_some(), "the card says in a line that the first question is still being answered");
+    let now = shown(cx, &view);
+    assert_eq!((now.len(), now[0].0.as_str()), (1, QUESTION), "the answer that is on its way stays in view, and no second topic is begun");
+    // The log is told more of the answer: still nothing goes.
+    hear(cx, &terminal, vec![Event::BtwDelta { topic: "t1".into(), text: "in main.rs.".into() }]);
+    assert!(asked_of_omp().is_empty(), "{:?}", said_so());
+    assert!(said_under(cx, &view).is_some(), "and the line stays while it waits");
+    // The answer is over: the question goes, as one that begins a topic, and the line is gone.
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete)]);
+    assert_eq!(asked_of_omp(), [Input::Btw { question: "and the other one?".into(), topic: None }], "it goes once the answer is over, with no topic to go on from");
+    assert!(said_under(cx, &view).is_none(), "the line is gone");
+    let now = shown(cx, &view);
+    assert_eq!((now.len(), now[0].0.as_str()), (1, "and the other one?"), "the question that waited begins a topic of its own and is shown");
+    // Once: what the log is told after that does not send it again.
+    hear(cx, &terminal, vec![turn("t2", 0, "and the other one?", "", Status::Running)]);
+    assert_eq!(asked_of_omp().len(), 1, "{:?}", said_so());
+}
+
+/// Questions that wait go one at a time, each when the answer before it is over, in the order they were typed.
+#[gpui_kit::test]
+fn two_questions_that_wait_go_one_after_the_other_each_when_the_answer_before_it_is_over(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "", Status::Running)]);
+    forget_told();
+    send(cx, handle, &view, "/btw second?");
+    send(cx, handle, &view, "/btw third?");
+    assert!(asked_of_omp().is_empty(), "{:?}", said_so());
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "done.", Status::Complete)]);
+    assert_eq!(asked_of_omp(), [Input::Btw { question: "second?".into(), topic: None }], "the second goes first, and the answer to it holds the third");
+    hear(cx, &terminal, vec![turn("t2", 0, "second?", "", Status::Running)]);
+    assert_eq!(asked_of_omp().len(), 1, "{:?}", said_so());
+    hear(cx, &terminal, vec![turn("t2", 0, "second?", "done.", Status::Complete)]);
+    assert_eq!(asked_of_omp().len(), 2, "{:?}", said_so());
+    assert_eq!(asked_of_omp()[1], Input::Btw { question: "third?".into(), topic: None });
+}
+
 fn names(boxes: &Boxes) -> Vec<&String> {
     boxes.keys().filter(|name| name.starts_with("chat-btw") || name.starts_with("btw-")).collect()
 }
@@ -242,11 +301,14 @@ fn side_in_a_thread_of_omp_is_the_panel_too_and_nothing_is_forked_or_copied_for_
     // MENDED to the new fact (b2428): `/side` kept the card of a fork in omp's Thread (a copy of the session's file, a second program), and a `/btw` over it put that card out of sight.
     // omp answers a side question itself, so `/side`, `/btw` and the key are the one panel and there is no card of a fork to put out of sight (`side/omp_side.rs` has the fork
     // card that is open when the Thread's agent turns out to be omp).
-    let (_guard, handle, _terminal, view, standing) = omp_thread(cx);
+    let (_guard, handle, terminal, view, standing) = omp_thread(cx);
     forget_told();
     send(cx, handle, &view, "/side which file starts it?");
     assert!(is_open(cx, &view), "`/side` is the panel");
     assert!(cx.update(|cx| view.read(cx).side_phase(cx)).is_none(), "and no card of a fork");
+    // MENDED to the new fact (b4311): a `/btw` typed while an answer is on its way waits for it (`a_second_btw_while_an_answer_is_on_its_way_waits_for_it_and_is_asked_when_it_is_over`), so
+    // the answer to the first is over before the other is typed; this test is about the panel being the one door of both words, and no longer sends the second under a running answer.
+    hear(cx, &terminal, vec![turn("t1", 0, "which file starts it?", "It starts in main.rs.", Status::Complete)]);
     send(cx, handle, &view, "/btw and the other one?");
     assert!(is_open(cx, &view));
     let asked: Vec<(String, Option<String>)> = said_so().into_iter().filter_map(|input| if let Input::Btw { question, topic } = input { Some((question, topic)) } else { None }).collect();
