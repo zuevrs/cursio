@@ -131,10 +131,10 @@ impl LayerMotion {
             if !key.x.is_finite() || !key.y.is_finite() || key.x.abs() > MAX_MOTION_REACH || key.y.abs() > MAX_MOTION_REACH {
                 return Some(format!("has a key that takes the picture further than {MAX_MOTION_REACH} of its own size"));
             }
-            if let Some(opacity) = key.opacity {
-                if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
-                    return Some(format!("has an opacity of {opacity}, which must be from 0 to 1"));
-                }
+            if let Some(opacity) = key.opacity
+                && (!opacity.is_finite() || !(0.0..=1.0).contains(&opacity))
+            {
+                return Some(format!("has an opacity of {opacity}, which must be from 0 to 1"));
             }
         }
         let alike = |a: f32, b: f32| (a - b).abs() <= 1.0e-5;
