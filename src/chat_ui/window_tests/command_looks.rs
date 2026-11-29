@@ -106,7 +106,9 @@ fn the_command_in_a_card_is_set_as_lines_and_a_long_script_is_cut(cx: &mut TestA
         at_rest(window, cx, &view, 860.0);
         let open = opened(window, cx, "chat-tool-1");
         let raw = open.get("chat-raw-1").copied().unwrap_or_else(|| panic!("the card holds the command: {:?}", names_with(&open, "chat-")));
-        assert!(raw.3 <= 7.0 * 24.0, "forty lines of a script are six lines and a mark that there is more: {raw:?}");
+        // Mended to the new fact (pack_thread_blocks_like_cursor_1129): the box of a command holds a script to `MOST_RAW` lines (his picture of Cursor's card has nine), and was six.
+        let line = well::line();
+        assert!(raw.3 > 7.0 * line && raw.3 <= (rich::MOST_RAW as f32 + 2.0) * line, "forty lines of a script are `MOST_RAW` lines and a mark that there is more: {raw:?}");
     })
     .unwrap();
 }

@@ -140,7 +140,7 @@ mod math_typeset;
 mod plan_door;
 mod run_block;
 mod git_mention;
-mod well_lines;
+mod ago_words;
 mod end_words;
 mod closed_words;
 mod stream_mend;

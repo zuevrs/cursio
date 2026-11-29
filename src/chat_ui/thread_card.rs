@@ -6,10 +6,11 @@
 //!
 //! A card is a column of PARTS, each made here and put in the order it is asked for:
 //!
-//! - the FRAME (`Seat::frame`): one corner of the ladder, one fill, one edge, `ROOM` of room all round, and nothing else. There are two seats, because
-//!   there are two places a card stands: `Seat::Thread`, among the rows of the Thread, is the box of the user's own words (`Form::Card`, `card_ground`,
+//! - the FRAME (`Seat::frame`): one corner of the ladder, one fill, one edge, the seat's room all round (`Measures::room`), and nothing else. There are three seats, because
+//!   there are three places a card stands: `Seat::Thread`, among the rows of the Thread, is the box of the user's own words (`Form::Card`, `card_ground`,
 //!   `user_box::edge`); `Seat::Field`, the card that a chip under the field opens (the queue, the plan), is the field's own surface (`Form::Panel`,
-//!   `field_ground`, `design::edge_on`), so a card that sits on the field is of the field's family. The two seats share everything under the frame.
+//!   `field_ground`, `design::edge_on`), so a card that sits on the field is of the field's family; `Seat::Turn`, at the end of an answer, is Cursor's own card of the files
+//!   that the turn changed: quieter than the box of the user's words, and measured by its own `Measures` (`TURN_MEASURES`). The seats share everything under the frame.
 //! - the HEAD (`Head`): the card's name in the quiet ink at the size of a row, what is counted beside it, and at the right the card's own quiet words
 //!   (`action`).
 //! - the ROWS (`Row`): a mark, the name (with its folder before it, cut by `graphemes` from the left, never in the name), the figures at the right
@@ -18,7 +19,8 @@
 //! - the FOOT (`Foot`): the row that opens the rest in place (`Show 8 more`, with the glide of `ThreadCard::glide` where motion is wanted and none where
 //!   it is not) and the card's own quiet words at the right, the main one last.
 //!
-//! Every number is the Thread's own (`THREAD_ROW`, `THREAD_META`, `rich::TOOL_BOX`, the S scale and the ladder of `design`) and every colour comes
+//! Every number is the Thread's own (`THREAD_ROW`, `THREAD_META`, `rich::TOOL_BOX`, the S scale and the ladder of `design`; the card of `Seat::Turn` has Cursor's, which
+//! `Measures` holds) and every colour comes
 //! from the `Theme`: the figures are words, so they are `ok` and `danger` fitted to the card's ground (`legible_on`), never the dots' tokens.
 //! `tests/thread_cards.rs` pins how they hang together. The key that does what a row does is a cap (`key_hint`), the one the ask rows draw
 //! their letter with, and it is a row's mark (`Row::sign`) where a row has a key.
@@ -58,19 +60,112 @@ pub(super) const MORE_MIN: f32 = 120.0;
 /// Where a card stands, which is what its frame is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Seat {
-    /// Among the rows of the Thread: the box of what the user said and the card of the files that a turn changed.
+    /// Among the rows of the Thread: the box of what the user said, and the cards that answer it (the plan, a question that was answered, the brief of a helper).
     Thread,
     /// Over the field, the card that a chip under it opens (what waits for the agent, the plan of its work): the field's own surface, in the family of the box it stands over.
     Field,
+    /// At the end of an answer: the card of the files that the turn changed, which is Cursor's own (its `Files Changed` card, `.par/ref/cursor_3_31_11_glass/readable/`): quieter than
+    /// the box of the user's words, which is one of the two things a person reads first. Its measures are Cursor's (`Measures`), its fill is the pane's own tone with a hair of the
+    /// text over it, and its rows are 28 high in the quiet ink.
+    Turn,
 }
 
+/// What a seat's parts are measured by: what the frame leaves round them, how tall a row and the head are, the size of the words and the room between the parts. Every seat but `Turn` has
+/// the Thread's own (the consts of this file: the lines of a card keep the pitch of the Thread's lines); `Turn` has Cursor's, which are the ones of a card that is read at a glance
+/// under an answer and not looked at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Measures {
+    /// The room between the frame and the parts, at the sides and under them.
+    pub room: f32,
+    /// The room over the head: none where the head is a row of its own that starts at the frame's top edge.
+    pub top: f32,
+    /// The room inside a row and inside the head, between the edge and what it holds.
+    pub side: f32,
+    /// The room between the parts of a row.
+    pub gap: f32,
+    /// How tall a row is.
+    pub row: f32,
+    /// The line that the words of a row stand on.
+    pub line: f32,
+    /// How wide the box of a row's mark is.
+    pub sign: f32,
+    /// The size of the name of a row and of the title of the head.
+    pub name: f32,
+    /// The size of the figures and of the ways of a row.
+    pub figure: f32,
+    /// How tall the head is.
+    pub head: f32,
+    /// The room between the head and the first row.
+    pub under_head: f32,
+    /// The room between the pieces of the figures (`+3`, `-2`).
+    pub apart: f32,
+    /// The figures are set in the window's own face, in figures of one width, and not in the mono face: a card that is read, not a column of a table.
+    pub plain_figures: bool,
+    /// The rows are in the quiet ink, and the hover and a state lift one of them: a card where every row is a thing of the same weight.
+    pub quiet_rows: bool,
+    /// What a row has for ways is drawn over the end of its name while the pointer is on it, and takes no room at rest.
+    pub ways_over: bool,
+}
+
+/// The measures of the Thread's cards (every seat but `Turn`).
+const THREAD_MEASURES: Measures = Measures {
+    room: ROOM,
+    top: ROOM,
+    side: SIDE,
+    gap: GAP,
+    row: ROW,
+    line: LINE,
+    sign: SIGN,
+    name: NAME,
+    figure: FIGURE,
+    head: ROW,
+    under_head: 0.0,
+    apart: CLOSE,
+    plain_figures: false,
+    quiet_rows: false,
+    ways_over: false,
+};
+
+/// Cursor's own measures for the card at the end of an answer (`m02655 Root`, `m02643 Header`, `m02657 Rows`, `m02656 Row` of its glass build): a head of 36 that starts at the card's top
+/// edge with its words 12 from the side, rows of 28 (4 over and under a line of 20) in a box that is 6 from the sides and the bottom and 4 under the head, 4 between a row's mark and
+/// its name, 13 point words, and figures 8 apart in the window's own face.
+const TURN_MEASURES: Measures = Measures {
+    room: 6.0,
+    top: 0.0,
+    side: 6.0,
+    gap: 4.0,
+    row: 28.0,
+    line: 20.0,
+    sign: 20.0,
+    name: THREAD_META,
+    figure: THREAD_META,
+    head: 36.0,
+    under_head: 4.0,
+    apart: S2,
+    plain_figures: true,
+    quiet_rows: true,
+    ways_over: true,
+};
+
+/// How far the pane's tone is taken towards the text for the fill of the card at the end of an answer in a dark look: 2 per cent, which is Cursor's 25 on a pane of 21 (measured in its
+/// window). The box of the user's words is 7 per cent (`Tone::Card`); the files that a turn changed are what that box answers, so they are the quieter of the two.
+const TURN_STEP: f32 = 0.02;
+
 impl Seat {
+    /// The measures of this seat's parts.
+    pub(super) fn measures(self) -> Measures {
+        match self {
+            Seat::Thread | Seat::Field => THREAD_MEASURES,
+            Seat::Turn => TURN_MEASURES,
+        }
+    }
+
     /// The corner: a card of the Thread is a `Card`, a card on the field is a `Panel` (the field's own). `frame` says the same form in each arm of its own `match`, so this is for the
     /// pins, which hold the frame to it.
     #[cfg(test)]
     pub(super) fn corner(self) -> f32 {
         match self {
-            Seat::Thread => crate::design::Form::Card.corner().points(),
+            Seat::Thread | Seat::Turn => crate::design::Form::Card.corner().points(),
             Seat::Field => crate::design::Form::Panel.corner().points(),
         }
     }
@@ -80,6 +175,9 @@ impl Seat {
         match self {
             Seat::Thread => card_ground(theme),
             Seat::Field => field_ground(theme),
+            // The pane's own tone with a hair of the text over it in a dark look; in a light one the paper, which is a step off the pane already.
+            Seat::Turn if theme.appearance == crate::theme::Appearance::Dark => mix(pane(theme), theme.text, TURN_STEP),
+            Seat::Turn => card_ground(theme),
         }
     }
 
@@ -88,16 +186,18 @@ impl Seat {
         match self {
             Seat::Thread => user_box::edge(&theme),
             Seat::Field => design::edge_on(&theme, field_ground(theme)),
+            Seat::Turn => design::edge_on(&theme, self.ground(theme)),
         }
     }
 
-    /// The frame: a column as wide as its place, its corner, its fill and its edge, with `ROOM` all round and what overflows cut at the corner. No
+    /// The frame: a column as wide as its place, its corner, its fill and its edge, with the seat's room all round and what overflows cut at the corner. No
     /// shadow and no border are said after this (`look_rules`): a shadow said later replaces the edge.
     pub(super) fn frame(self, theme: Theme) -> Div {
-        let frame = div().w_full().min_w_0().flex().flex_col().overflow_hidden().p(px(ROOM));
+        let m = self.measures();
+        let frame = div().w_full().min_w_0().flex().flex_col().overflow_hidden().p(px(m.room)).pt(px(m.top));
         // Each arm names its form, so that the frame's corner is read at the place that draws it.
         let frame = match self {
-            Seat::Thread => frame.shaped(Form::Card),
+            Seat::Thread | Seat::Turn => frame.shaped(Form::Card),
             Seat::Field => frame.shaped(Form::Panel),
         };
         frame.bg(self.ground(theme)).edged(self.edge(theme))
@@ -145,12 +245,14 @@ pub(super) fn key_hint(text: impl Into<SharedString>, ink: gpui_kit::Hsla, fill:
     controls::key_cap_over(text, ink, fill)
 }
 
-/// `+3 −2` for the right edge of a row or of a head: the words of `rows::count_pieces` in the mono font, so that the numbers of the rows stand in a
-/// column, each fitted to the card's ground as a word is (`figure_ink`). A count of nothing is no piece at all.
+/// `+3 −2` for the right edge of a row or of a head: the words of `rows::count_pieces`, each fitted to the card's ground as a word is (`figure_ink`). A count of nothing is no piece at all.
+/// They are in the mono font, so that the numbers of the rows stand in a column, on a seat that is a table of rows; on the seat of the card at the end of an answer they are in the
+/// window's own face in figures of one width (`Measures::plain_figures`), as a sentence is.
 pub(super) fn figures(counts: (usize, usize), seat: Seat, theme: Theme, mono: &SharedString) -> Div {
-    div().flex_none().flex().gap(px(CLOSE)).text_size(px(FIGURE)).line_height(px(LINE)).font_family(mono.clone()).children(
-        rows::count_pieces(counts, theme).into_iter().map(move |(words, _)| div().text_color(figure_ink(&words, seat, theme)).child(SharedString::from(words))),
-    )
+    let m = seat.measures();
+    let counted = div().flex_none().flex().gap(px(m.apart)).text_size(px(m.figure)).line_height(px(m.line));
+    let counted = if m.plain_figures { counted.font_features(motion::tabular()) } else { counted.font_family(mono.clone()) };
+    counted.children(rows::count_pieces(counts, theme).into_iter().map(move |(words, _)| div().text_color(figure_ink(&words, seat, theme)).child(SharedString::from(words))))
 }
 
 /// The ink of one piece of the figures: `ok` for what was added (`+3`) and `danger` for what was taken away (`−2`), moved towards the text by as little as makes
@@ -179,6 +281,9 @@ pub(super) struct Row {
     name_mark: Option<String>,
     under: Option<AnyElement>,
     whole: Vec<String>,
+    over: Vec<AnyElement>,
+    faint: bool,
+    path: Option<String>,
 }
 
 impl Row {
@@ -203,6 +308,9 @@ impl Row {
             name_mark: None,
             under: None,
             whole: Vec::new(),
+            over: Vec::new(),
+            faint: false,
+            path: None,
         }
     }
 
@@ -227,6 +335,25 @@ impl Row {
     /// The name in the quiet ink: a row that is words and not a thing (`Show 8 more`, a step that is done).
     pub(super) fn quiet(mut self) -> Self {
         self.quiet = true;
+        self
+    }
+
+    /// The name in the third ink, under the quiet one, which the pointer lifts to the quiet one: the row that says what is left unsaid (`Show 8 more`) on a card whose rows are quiet.
+    pub(super) fn faint(mut self) -> Self {
+        self.faint = true;
+        self
+    }
+
+    /// What the row is when it is rested on, in a card that stands beside the row where there is room: the whole path of the file (`widgets::TipSide::Right`).
+    pub(super) fn path(mut self, path: impl Into<String>) -> Self {
+        self.path = Some(path.into());
+        self
+    }
+
+    /// What the row has for ways, drawn over the end of its name, on the row's own wash, while the pointer or the keyboard is on the row. At rest they take no room, and the figures stand
+    /// at the row's end. The ways keep their boxes and their places in the Tab order all the time, and say themselves when they show (`code_blocks::come_with`).
+    pub(super) fn over(mut self, ways: impl IntoIterator<Item = AnyElement>) -> Self {
+        self.over = ways.into_iter().collect();
         self
     }
 
@@ -309,38 +436,47 @@ impl Row {
 
     /// The row, drawn on a card of this seat. `grow` makes it take the room that is left in a row of its parent and not the whole width, and never less than `MORE_MIN`.
     pub(super) fn element(self, seat: Seat, theme: Theme, grow: bool) -> AnyElement {
-        let Row { id, sign, folder, name, quiet, wraps, medium, lit, figures, shown, ways, kept_by, press, stop, marks, name_mark, under, whole } = self;
+        let Row { id, sign, folder, name, quiet, wraps, medium, lit, figures, shown, ways, kept_by, press, stop, marks, name_mark, under, whole, over, faint, path } = self;
+        let m = seat.measures();
         let wash = design::hover_over(&theme, seat.ground(theme));
         let group: SharedString = format!("{}-{}-row", id.0, id.1).into();
-        let ink = if quiet { dim(theme) } else { theme.text };
+        // The rows of a card that is quiet are in the quiet ink, the row that says what is left unsaid is a step under it, and the pointer lifts it to the quiet ink.
+        let quiet_ink = if quiet || m.quiet_rows { dim(theme) } else { theme.text };
+        let ink = if faint { legible_on(theme.text_dim, seat.ground(theme), theme) } else { quiet_ink };
         // A row that does something when it is pressed, and a row that has ways to show, is lit under the pointer: the ways are what the pointer is there for.
-        let pressable = press.is_some() || stop.is_some() || !ways.is_empty() || !shown.is_empty();
+        let pressable = press.is_some() || stop.is_some() || !ways.is_empty() || !shown.is_empty() || !over.is_empty();
         let mut row = div()
             .id(id)
             .group(group.clone())
             .min_w_0()
             .flex()
             .items_center()
-            .gap(px(GAP))
-            .pl(px(SIDE))
+            .gap(px(m.gap))
+            .pl(px(m.side))
             // A row that ends in the card's quiet words has no room of its own at its right: each word brings its own `SIDE`, so the words end `ROOM + SIDE` from the card's edge
             // where those of the head and of the foot end, and not `SIDE` further in (`shown`).
-            .when(shown.is_empty(), |this| this.pr(px(SIDE)))
+            .when(shown.is_empty(), |this| this.pr(px(m.side)))
             .shaped(Form::Chip)
-            .text_size(px(NAME))
-            .line_height(px(LINE))
+            .text_size(px(m.name))
+            .line_height(px(m.line))
             .text_color(ink)
             .when(grow, |this| this.flex_1().min_w(px(MORE_MIN)))
             .when(!grow, |this| this.w_full())
-            .when(wraps, |this| this.min_h(px(ROW)).py(px((ROW - LINE) / 2.0)).items_start())
-            .when(!wraps, |this| this.h(px(ROW)))
-            .when(pressable, move |this| this.hover(move |style| style.bg(wash)))
+            .when(wraps, |this| this.min_h(px(m.row)).py(px((m.row - m.line) / 2.0)).items_start())
+            .when(!wraps, |this| this.h(px(m.row)))
+            .when(pressable, move |this| this.hover(move |style| style.bg(wash).text_color(quiet_ink)))
             .when(lit, move |this| this.bg(wash));
         if let Some(press) = press {
             row = row.cursor_pointer().on_click(move |event, window, cx| press(event, window, cx));
         }
         if let Some((handle, stop_name)) = stop {
             row = controls::key_stop(row, &handle, stop_name, &theme);
+        }
+        // The whole path of the file stands in a card of its own beside the row where there is room for it, and where there is none where every card of the window stands (`Anchor::beside`).
+        if let Some(path) = path {
+            let anchor = widgets::Anchor::default().beside(widgets::TipSide::Right);
+            anchor.hang(row.interactivity(), widgets::tip_of(path, None, theme));
+            row = row.child(anchor.mark());
         }
         let name_part = div()
             .flex_1()
@@ -370,9 +506,12 @@ impl Row {
                 .in_focus(|style| style.opacity(1.0))
                 .children(ways)
         });
+        // A box with no width, at the place where the figures begin: what is in it stands from its right edge towards the name and takes no room of the row's (`over`).
+        let over_part = (!over.is_empty()).then(|| div().relative().flex_none().size_0().h(px(m.line)).child(div().absolute().top_0().right_0().h_full().flex().items_center().children(over)));
         row = row
-            .children(sign.map(|sign| div().flex_none().w(px(SIGN)).h(px(LINE)).flex().items_center().justify_center().child(sign)))
+            .children(sign.map(|sign| div().flex_none().w(px(m.sign)).h(px(m.line)).flex().items_center().justify_center().child(sign)))
             .child(name_part)
+            .children(over_part)
             .children(figures)
             .children(ways_part)
             .children(shown_part);
@@ -533,21 +672,23 @@ impl Head {
 
     fn element(self, seat: Seat, theme: Theme) -> AnyElement {
         let Head { id, title, sign, count, before, chips, note, actions, press, tip, stop, marks, title_marks, lead_marks, note_marks, title_ink, wraps } = self;
+        let m = seat.measures();
         let wash = design::hover_over(&theme, seat.ground(theme));
         let mut head = div()
             .id(id)
             .w_full()
             .min_w_0()
-            .when(!wraps, |this| this.h(px(ROW)).items_center())
+            .when(!wraps, |this| this.h(px(m.head)).items_center())
             // A head that wraps is as tall as its lines, and never less than a row: the room above and under one line is what makes a row of it.
-            .when(wraps, |this| this.min_h(px(ROW)).py(px((ROW - LINE) / 2.0)).items_start())
+            .when(wraps, |this| this.min_h(px(m.head)).py(px((m.head - m.line) / 2.0)).items_start())
             .flex()
             .gap(px(GAP))
-            .pl(px(SIDE))
-            .when(actions.is_empty(), |this| this.pr(px(SIDE)))
+            .pl(px(m.side))
+            .when(actions.is_empty(), |this| this.pr(px(m.side)))
+            .mb(px(m.under_head))
             .shaped(Form::Chip)
-            .text_size(px(NAME))
-            .line_height(px(LINE))
+            .text_size(px(m.name))
+            .line_height(px(m.line))
             .when(press.is_some(), move |this| this.cursor_pointer().hover(move |style| style.bg(wash)));
         if let Some(press) = press {
             head = head.on_click(move |event, window, cx| press(event, window, cx));
@@ -592,7 +733,7 @@ impl Head {
             .children(count.map(|count| div().flex_none().child(count)))
             .children(chips)
             .children(note.map(|note| {
-                let mut note = div().flex_1().min_w_0().truncate().text_size(px(FIGURE)).text_color(dim(theme)).child(note);
+                let mut note = div().flex_1().min_w_0().truncate().text_size(px(m.figure)).text_color(dim(theme)).child(note);
                 for mark in note_marks {
                     note = named(note, move || mark);
                 }
@@ -602,9 +743,11 @@ impl Head {
             lead = named(lead, move || mark);
         }
         let mut head = head
-            .children(sign.map(|sign| div().flex_none().w(px(SIGN)).h(px(LINE)).flex().items_center().justify_center().child(sign)))
+            .children(sign.map(|sign| div().flex_none().w(px(m.sign)).h(px(m.line)).flex().items_center().justify_center().child(sign)))
             .child(lead)
-            .when(!actions.is_empty(), |this| this.child(div().flex_none().flex().items_center().gap(px(CLOSE)).children(actions)));
+            // The quiet words of a button have a room of `S2` of their own at each side, so they end `ROOM + S2` from the card's edge where the frame's room is `ROOM`; a card whose frame
+            // leaves more than that has them take the difference back, so that the last word ends 12 points from the edge, where the title begins.
+            .when(!actions.is_empty(), |this| this.child(div().flex_none().flex().items_center().gap(px(CLOSE)).mr(px(ROOM - m.room)).children(actions)));
         for mark in marks {
             head = named(head, move || mark);
         }
@@ -649,7 +792,7 @@ impl Foot {
         div()
             .w_full()
             .min_w_0()
-            .min_h(px(ROW))
+            .min_h(px(seat.measures().row))
             .flex()
             .flex_wrap()
             .items_center()

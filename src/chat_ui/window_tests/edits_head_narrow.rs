@@ -1,8 +1,8 @@
 //! The head of the card of a turn's changes in a Thread pane of about 480 points (`fix429`, the look review's b1861): `6 Files Changed +9 −3` took more than the room that the head gave its
-//! title, and the buttons at its right, which stand beside the title down to a card of 392 points, were painted over the end of the numbers and cut the `−3`. The numbers keep their whole width
-//! now and it is the title that gives way (`6 Files`, one line of it seen); where even that is not enough the buttons go under the title, as they did.
-//! MENDED to the new fact (`build315`): Undo all and Keep all are in the foot of the card now and the head holds the title, the numbers and Review only, so in this range the
-//! title no longer gives way: it is as wide at 360 points as at 860, and the numbers still keep their whole width.
+//! title, and the buttons at its right were painted over the end of the numbers and cut the `−3`.
+//! MENDED to the new fact (`pack_thread_blocks_like_cursor_1129`): the card is Cursor's, whose head says only `6 Files Changed` and has `Undo all`, `Keep all` and `Review` at its right, so there are no
+//! numbers to keep whole any more; what stays is the rule that fix429 was for: the buttons keep their whole words, in order, none painted over another or over the title, none past the card's edge, and where
+//! the head is narrower than all of them it is the title that gives way (one line of it seen).
 
 use super::*;
 use crate::chat::{Detail, How};
@@ -28,7 +28,7 @@ fn six_files() -> Vec<Event> {
 }
 
 #[gpui_kit::test]
-fn the_numbers_in_the_head_of_the_card_of_the_changes_keep_their_whole_width_and_so_does_the_title(cx: &mut TestAppContext) {
+fn the_buttons_in_the_head_of_the_card_of_the_changes_keep_their_whole_width_and_it_is_the_title_that_gives_way(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, six_files());
     // The head at each width from a narrow pane to a wide one, 480 among them: what the window drew, by the names that a script knows it by.
     let mut seen: Vec<(u32, Boxes)> = Vec::new();
@@ -37,28 +37,22 @@ fn the_numbers_in_the_head_of_the_card_of_the_changes_keep_their_whole_width_and
     }
     cx.update_window(handle, |_, window, cx| seen.push((860, drawn_at(window, cx, 860.0)))).unwrap();
     let at = |boxes: &Boxes| boxes.keys().find_map(|name| name.strip_prefix("chat-turn-edits-")).expect("the card of the turn").to_string();
-    // The numbers are whole at every width: the block of the title holds them, and where Review is on their line it begins after them.
-    for (width, boxes) in &seen {
-        let at = at(boxes);
-        let get = |name: &str| *boxes.get(&format!("{name}-{at}")).unwrap_or_else(|| panic!("{name}-{at} is drawn at {width}px: {:?}", boxes.keys().collect::<Vec<_>>()));
-        let (block, counts, review) = (get("turn-changes"), get("turn-counts"), get("turn-edits-open"));
-        assert!(counts.2 >= 20.0, "the numbers have a box at {width}px: {counts:?}");
-        assert!(counts.0 + counts.2 <= block.0 + block.2 + 0.5, "the numbers end inside the title's block at {width}px: {counts:?} in {block:?}");
-        let one_line = counts.1 < review.1 + review.3 && review.1 < counts.1 + counts.3;
-        assert!(!one_line || counts.0 + counts.2 <= review.0 + 0.5, "Review is over the end of the numbers at {width}px: numbers {counts:?}, Review {review:?}");
-    }
-    // The title is one line before the numbers, and it is whole from 360 points: it was the part that gave way when the three buttons stood in the head with it.
     let wide = {
         let (_, boxes) = seen.last().expect("the wide head");
         boxes[&format!("turn-title-{}", at(boxes))]
     };
-    let mut shortest = wide.2;
     for (width, boxes) in &seen {
         let at = at(boxes);
-        let (title, counts) = (boxes[&format!("turn-title-{at}")], boxes[&format!("turn-counts-{at}")]);
-        assert!(title.3 <= 26.0, "the title is one line high at {width}px: {title:?}");
-        assert!(title.0 + title.2 <= counts.0 + 0.5, "the title ends before the numbers at {width}px: {title:?} {counts:?}");
-        shortest = shortest.min(title.2);
+        let get = |name: &str| *boxes.get(&format!("{name}-{at}")).unwrap_or_else(|| panic!("{name}-{at} is drawn at {width}px: {:?}", boxes.keys().collect::<Vec<_>>()));
+        let (card, title, undo, keep, review) = (get("chat-turn-edits"), get("turn-title"), get("turn-edits-revert"), get("turn-edits-keep"), get("turn-edits-open"));
+        // The words of the three buttons are whole, in the order they are read, none over another, and the last is inside the card.
+        for (name, button) in [("Undo all", undo), ("Keep all", keep), ("Review", review)] {
+            assert!(button.2 >= 40.0, "{name} has the room of its words at {width}px: {button:?}");
+        }
+        assert!(undo.0 + undo.2 <= keep.0 + 0.5 && keep.0 + keep.2 <= review.0 + 0.5, "Undo all, Keep all and Review stand in that order, none over another at {width}px: {undo:?} {keep:?} {review:?}");
+        assert!(review.0 + review.2 <= card.0 + card.2 + 0.5, "the last of them is inside the card at {width}px: {review:?} in {card:?}");
+        // The title gives way: it ends before the buttons begin, and what is seen of it is one line, as high as it is where the head is wide.
+        assert!(title.0 + title.2 <= undo.0 + 0.5, "the title ends before the buttons at {width}px: {title:?} {undo:?}");
+        assert!(title.3 <= wide.3 + 0.5, "one line of the title is seen at {width}px: {title:?} against {wide:?}");
     }
-    assert!(shortest >= wide.2 - 0.5, "the title is whole at every width from 360 to 640 points: the widest it is {}, the narrowest {shortest}", wide.2);
 }

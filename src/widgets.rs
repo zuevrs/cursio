@@ -1058,17 +1058,18 @@ impl Render for Tip {
         // by the layout in passes of its own, and a word that cannot be cut short ran out of the box made for it, and the
         // box was made as high as the lines that were not there: so what wraps is given the width that it wraps at.
         let key_room = |key: &Option<SharedString>| if key.is_some() { TIP_KEY } else { 0.0 };
-        let mut wraps = tip_wraps(
-            tip_measure(window, &label, 12.0, FontWeight::MEDIUM),
-            hint.as_ref().map_or(0.0, |hint| tip_measure(window, hint, TIP_HINT_SIZE, FontWeight::NORMAL)),
-            key_room(&self.key),
-            most,
-        );
+        let (label_wide, hint_wide) = (tip_measure(window, &label, 12.0, FontWeight::MEDIUM), hint.as_ref().map_or(0.0, |hint| tip_measure(window, hint, TIP_HINT_SIZE, FontWeight::NORMAL)));
+        let mut wraps = tip_wraps(label_wide, hint_wide, key_room(&self.key), most);
+        // How wide the card is, for an element that asked for a side of it (`Anchor::beside`) and has it where the card fits: what it said on one line and the room round it, or the width it wraps at.
+        let mut wide = label_wide + key_room(&self.key);
         // The rows after the first are said as the first is: on one line each, and a row that is too wide for the card wraps them all.
         let more: Vec<TipRow> = self.more.iter().map(|(words, key)| (SharedString::from(tip_words(words, TIP_LINE_CHARS)), key.clone())).collect();
         for (words, key) in &more {
-            wraps |= tip_wraps(tip_measure(window, words, 12.0, FontWeight::MEDIUM), 0.0, key_room(key), most);
+            let row_wide = tip_measure(window, words, 12.0, FontWeight::MEDIUM);
+            wraps |= tip_wraps(row_wide, 0.0, key_room(key), most);
+            wide = wide.max(row_wide + key_room(key));
         }
+        let wide = if wraps { most } else { (wide.max(hint_wide) + TIP_AROUND).min(most) };
         let rows: Vec<TipRow> = std::iter::once((label, self.key.clone())).chain(more).collect();
         let card = tip_box_rows(theme, &rows, hint, wraps, most);
         // The picture of a tooltip that has one stands under its words and its line (`tip_picture`).
@@ -1078,7 +1079,7 @@ impl Render for Tip {
         };
         if !moves() {
             self.comes_into_sight();
-            return tip_stand(card, self.beside, window, most).into_any_element();
+            return tip_stand(card, self.beside, window, most, wide).into_any_element();
         }
         let elapsed = now().saturating_duration_since(self.started);
         if elapsed < self.held {
@@ -1101,7 +1102,7 @@ impl Render for Tip {
             Some((wide, high)) => card.w(raw(wide)).h(raw(high)).overflow_hidden(),
             None => card,
         };
-        let placed = tip_stand(tip_travel::Travelling::new(self.voyage.clone(), window_id, card), self.beside, window, most);
+        let placed = tip_stand(tip_travel::Travelling::new(self.voyage.clone(), window_id, card), self.beside, window, most, wide);
         let in_elapsed = elapsed.saturating_sub(self.held);
         let in_secs = crate::design::motion::TIP_IN.time.as_secs_f32();
         let done = if in_secs <= 0.0 {
@@ -2146,7 +2147,7 @@ struct Spot {
 fn tip_spot(on: (f32, f32, f32, f32), window: (f32, f32), gap: f32, most: f32, top_zone: f32) -> Spot {
     let (left, top, width, height) = on;
     let (right, bottom) = (left + width, top + height);
-    let (across, down) = ((left + right) / 2.0, (top + bottom) / 2.0);
+    let across = (left + right) / 2.0;
     let side = if top < top_zone {
         TipSide::Below
     } else if across < window.0 * 0.25 {
@@ -2167,20 +2168,38 @@ fn tip_spot(on: (f32, f32, f32, f32), window: (f32, f32), gap: f32, most: f32, t
         }
     };
     // Beside the element the card lines up along its height.
-    let beside = || {
-        if down + TIP_ROOM > window.1 {
-            Along::End(bottom)
-        } else if down - TIP_ROOM < 0.0 {
-            Along::Start(top)
-        } else {
-            Along::Middle(down)
-        }
-    };
+    let beside = || beside_along(top, bottom, window.1);
     match side {
         TipSide::Above => Spot { side, line: top - gap, along: along() },
         TipSide::Below => Spot { side, line: bottom + gap, along: along() },
         TipSide::Right => Spot { side, line: right + gap, along: beside() },
         TipSide::Left => Spot { side, line: left - gap, along: beside() },
+    }
+}
+
+/// How a card that stands at the side of an element lines up along its height: centred on the element's middle, from its bottom edge up near the foot of the window and from its top edge down
+/// near the top (`TIP_ROOM`).
+fn beside_along(top: f32, bottom: f32, window_height: f32) -> Along {
+    let down = (top + bottom) / 2.0;
+    if down + TIP_ROOM > window_height {
+        Along::End(bottom)
+    } else if down - TIP_ROOM < 0.0 {
+        Along::Start(top)
+    } else {
+        Along::Middle(down)
+    }
+}
+
+/// Where the card stands when its element asked for `side` (`Anchor::beside`): at that side, `gap` from the element, when a card `wide` points across is all in the window there with the margin
+/// that a card keeps from its edge, and nowhere when it would run out of it. Only the two sides of an element can be asked for; a card above or below is `tip_spot`'s.
+fn tip_spot_at(side: TipSide, on: (f32, f32, f32, f32), window: (f32, f32), gap: f32, wide: f32) -> Option<Spot> {
+    let (left, top, width, height) = on;
+    let right = left + width;
+    let along = beside_along(top, top + height, window.1);
+    match side {
+        TipSide::Right if right + gap + wide + TIP_MARGIN <= window.0 => Some(Spot { side, line: right + gap, along }),
+        TipSide::Left if left - gap - wide - TIP_MARGIN >= 0.0 => Some(Spot { side, line: left - gap, along }),
+        _ => None,
     }
 }
 
@@ -2190,6 +2209,8 @@ fn tip_spot(on: (f32, f32, f32, f32), window: (f32, f32), gap: f32, most: f32, t
 struct Beside {
     on: Bounds<Pixels>,
     corner: Point<Pixels>,
+    /// The side that the element asked for (`Anchor::beside`), when it did.
+    prefer: Option<TipSide>,
 }
 
 /// What an element tells its tooltip of itself: where it was drawn the last time, and the words it shows. GPUI builds a tooltip
@@ -2204,9 +2225,18 @@ pub struct Anchor {
     /// The gate of the element when it opens a list, put here each time it is drawn (`gated`): the anchor is made again with the
     /// element, and the gate is not.
     gate: Rc<RefCell<Option<Rc<Cell<TipGate>>>>>,
+    /// The side the element would have its card on (`beside`).
+    prefer: Option<TipSide>,
 }
 
 impl Anchor {
+    /// The element has its card stand on `side` of it where the card is as wide as it is and the window has that room, and where it has not, where `tip_spot` puts every card. A row in the
+    /// middle of the Thread has its card at its side, where the eye is, and not over the row above it; in a window that is narrow the card is where it has always been.
+    pub fn beside(mut self, side: TipSide) -> Self {
+        self.prefer = Some(side);
+        self
+    }
+
     /// The element opens a list and `gate` (from `gate_of`) is what it has learnt of it: a tooltip hung on it keeps to `TipGate`.
     pub fn gated(&self, gate: &Rc<Cell<TipGate>>) {
         *self.gate.borrow_mut() = Some(gate.clone());
@@ -2234,7 +2264,7 @@ impl Anchor {
     /// what it shows. GPUI builds a tooltip at the moment that it reads where the pointer is, so the pointer is where the tooltip
     /// is set from.
     pub fn hang(&self, element: &mut Interactivity, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) {
-        let (seen, shown, gate) = (self.seen.clone(), self.shown.clone(), self.gate.clone());
+        let (seen, shown, gate, prefer) = (self.seen.clone(), self.shown.clone(), self.gate.clone(), self.prefer);
         // GPUI waits nothing and builds the tooltip as soon as the pointer is on the element: the wait is the tooltip's own
         // (`tip_arrives`), so that the next of a run (`TIP_WARM`) can have none. A tooltip that was built a hair after the pointer came
         // is the same card as one built after 350 ms, because it is kept out of sight for what GPUI no longer waits.
@@ -2252,7 +2282,7 @@ impl Anchor {
                 });
                 tip.update(cx, |tip, _| {
                     tip_arrives(tip);
-                    tip.beside = seen.get().map(|on| Beside { on, corner });
+                    tip.beside = seen.get().map(|on| Beside { on, corner, prefer });
                     tip.shown = shown.clone();
                     tip.gate = told;
                 });
@@ -2279,9 +2309,9 @@ pub trait TipBeside: InteractiveElement + ParentElement + Sized {
 impl TipBeside for Stateful<Div> {}
 
 /// The card where its tooltip puts it: beside the element it is for where that is known, and a point from the pointer where it is not.
-fn tip_stand(card: impl IntoElement, beside: Option<Beside>, window: &Window, most: f32) -> Div {
+fn tip_stand(card: impl IntoElement, beside: Option<Beside>, window: &Window, most: f32, wide: f32) -> Div {
     match beside {
-        Some(beside) => tip_beside(card, beside, window, most),
+        Some(beside) => tip_beside(card, beside, window, most, wide),
         // GPUI puts what it is given a point from the pointer and flips it at the window's edge: the gap is part of what it is
         // given, so the card is TIP_GAP from the pointer on whichever side it falls.
         None => div().p(px(TIP_GAP)).child(card),
@@ -2289,15 +2319,12 @@ fn tip_stand(card: impl IntoElement, beside: Option<Beside>, window: &Window, mo
 }
 
 /// The card standing where `tip_spot` puts it for the element it is for.
-fn tip_beside(card: impl IntoElement, beside: Beside, window: &Window, most: f32) -> Div {
+fn tip_beside(card: impl IntoElement, beside: Beside, window: &Window, most: f32, wide: f32) -> Div {
     let (on, real) = (beside.on, window.viewport_size());
-    let spot = tip_spot(
-        (f32::from(on.origin.x), f32::from(on.origin.y), f32::from(on.size.width), f32::from(on.size.height)),
-        (f32::from(real.width), f32::from(real.height)),
-        lens(TIP_BESIDE),
-        lens(most),
-        lens(TIP_TOP),
-    );
+    let (on, real) = ((f32::from(on.origin.x), f32::from(on.origin.y), f32::from(on.size.width), f32::from(on.size.height)), (f32::from(real.width), f32::from(real.height)));
+    // A side that the element asked for is its card's where the card fits there; where it does not the card stands where it does for every other element.
+    let asked = beside.prefer.and_then(|side| tip_spot_at(side, on, real, lens(TIP_BESIDE), lens(wide)));
+    let spot = asked.unwrap_or_else(|| tip_spot(on, real, lens(TIP_BESIDE), lens(most), lens(TIP_TOP)));
     tip_placed(card, spot, (f32::from(beside.corner.x), f32::from(beside.corner.y)))
 }
 
@@ -3062,6 +3089,27 @@ mod tests {
         assert!(matches!(spot((20.0, 700.0 - TIP_ROOM - 11.0, 24.0, 24.0)).along, Along::End(_)));
     }
 
+    #[test]
+    fn a_tooltip_stands_at_the_side_that_its_element_asked_for_where_the_card_fits_there_and_nowhere_when_it_does_not() {
+        // A row in the middle of the Thread asks for its right (`Anchor::beside`): the card is `gap` from the row's edge, centred on its height, where it fits with the margin that a card
+        // keeps from the window's edge.
+        let window = (1100.0, 800.0);
+        let row = (200.0, 400.0, 500.0, 28.0);
+        let at = |side, line, along| Some(Spot { side, line, along });
+        assert_eq!(tip_spot_at(TipSide::Right, row, window, 8.0, 300.0), at(TipSide::Right, 708.0, Along::Middle(414.0)));
+        // It fits to the last point and not one more.
+        assert!(tip_spot_at(TipSide::Right, row, window, 8.0, 1100.0 - 708.0 - TIP_MARGIN).is_some());
+        assert!(tip_spot_at(TipSide::Right, row, window, 8.0, 1100.0 - 708.0 - TIP_MARGIN + 1.0).is_none(), "a card that would run out of the window is not put there");
+        // At the left of the element where it asked for that, by the same rule.
+        assert_eq!(tip_spot_at(TipSide::Left, row, window, 8.0, 150.0), at(TipSide::Left, 192.0, Along::Middle(414.0)));
+        assert!(tip_spot_at(TipSide::Left, row, window, 8.0, 200.0).is_none());
+        // Only a side can be asked for: a card above or below an element is `tip_spot`'s.
+        assert!(tip_spot_at(TipSide::Above, row, window, 8.0, 100.0).is_none() && tip_spot_at(TipSide::Below, row, window, 8.0, 100.0).is_none());
+        // Near the foot of the window it lines up with the row's bottom edge, as every card beside an element does.
+        let low = (200.0, 760.0, 500.0, 28.0);
+        assert_eq!(tip_spot_at(TipSide::Right, low, window, 8.0, 300.0), at(TipSide::Right, 708.0, Along::End(788.0)));
+    }
+
     /// The tooltip in GPUI's test context, laid out as the window lays one out: as a root that is given no width to go by.
     #[cfg(feature = "offscreen")]
     mod laid_out {
@@ -3167,6 +3215,7 @@ mod tests {
             let beside = Beside {
                 on: Bounds::new(point(gpui_kit::px(left), gpui_kit::px(top)), gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height))),
                 corner,
+                prefer: None,
             };
             let tip = Tip {
                 label: label.to_string().into(),

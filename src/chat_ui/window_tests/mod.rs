@@ -566,7 +566,6 @@ mod strip_cluster;
 mod strip_fade;
 mod pointed_corner;
 mod well_rule;
-mod well_cap;
 mod turn_end_lines;
 mod failed_command_press;
 mod closed_line_words;

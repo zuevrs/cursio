@@ -10,8 +10,7 @@ use crate::design::card as anatomy;
 use crate::design::{self, Tone};
 use crate::design::{Form, Shaped};
 
-/// How tall a command card is at most (what is more is scrolled, as Cursor's shell card does). A well that holds more than `well::LINES` lines is
-/// not as tall as this but a whole number of lines (`well::cap`, a little under it): a box of 200 cut a line in half.
+/// How tall what a command printed is at most in its card (what is more is scrolled inside the box, as Cursor's shell card does): `printed_scroll`, and the reply of a slash command (`scrolled`).
 const SHELL_MOST: f32 = 200.0;
 /// How many lines of a file a read shows, from its first, before the way to all of them.
 const HEAD: usize = 12;
@@ -238,7 +237,7 @@ pub(super) fn attempted_words(kind: &str, state: ToolState) -> Option<&'static s
 }
 
 /// A name: the server and the tool of a call of a tool of a server, as words in the font of code (the first of them, `strong`, in the
-/// medium weight and the other in the regular one; both in the ink of what follows the verb, which they take from the line they stand in, `frame_with`). It was a
+/// medium weight and the other in the regular one; both in the ink of what follows the verb, which they take from the line they stand in, `frame`). It was a
 /// pill with a frame and a tint of the accent; the words say it as well. It is a point under the verb before it (`CODE` is 14 and `THREAD_ROW` 15, the
 /// size of the prose), and the line gives every piece the one height, so that they stand in one box.
 fn name_el(words: &str, strong: bool, mono: &SharedString) -> Div {
@@ -253,7 +252,7 @@ fn name_el(words: &str, strong: bool, mono: &SharedString) -> Div {
 }
 
 /// A path: the folder it is in and the name of the file are in the one ink of the line (the ink of what follows the verb, which they take from the line they
-/// stand in, `frame_with`), and the name is told from the folder by its medium weight. The name is what stays when there is no room. The row has no picture:
+/// stand in, `frame`), and the name is told from the folder by its medium weight. The name is what stays when there is no room. The row has no picture:
 /// its words begin at the edge of the prose.
 fn path_el(path: &str) -> AnyElement {
     let (folder, name) = tools::split_path(path);
@@ -350,7 +349,7 @@ pub(super) fn object_of(said: &str, file: Option<&str>) -> Object {
 /// The object of a row as an element. A path is `path_link` with what is said after it in the same size and ink; words are one run. Every piece of
 /// the line of a row (the verb, the object, what follows it, the chips and the time) is of the one size `THREAD_ROW`, in two inks as Cursor's line has
 /// them: the verb is the quiet ink of the words (`dim`) and what follows it, the object, its chips and the time, is the quieter one (`thing_ink`), which the
-/// object takes from the line it stands in (`frame_with`). The medium weight of a name and the font of code tell the names apart, and not a size, because
+/// object takes from the line it stands in (`frame`). The medium weight of a name and the font of code tell the names apart, and not a size, because
 /// pieces of two sizes in a flex row stand on two baselines (the smaller one higher when the row is not centred, a point off when it is). The words of code are the one exception
 /// since the row went to the size of the prose: they keep `CODE`, a point under it (`name_el`, `code_el`, `shell_el`), and stand in the box of the line like every piece.
 fn object_el(object: &Object, look: &Look) -> AnyElement {
@@ -371,7 +370,7 @@ fn object_el(object: &Object, look: &Look) -> AnyElement {
     }
 }
 
-/// Words that stand for something that was done to a thing: code in the font of code, in the ink of what follows the verb (the line it stands in gives it, `frame_with`).
+/// Words that stand for something that was done to a thing: code in the font of code, in the ink of what follows the verb (the line it stands in gives it, `frame`).
 fn code_el(words: &str, mono: &SharedString) -> AnyElement {
     div()
         .min_w_0()
@@ -380,14 +379,6 @@ fn code_el(words: &str, mono: &SharedString) -> AnyElement {
         .text_size(px(CODE))
         .child(SharedString::from(words.to_string()))
         .into_any_element()
-}
-
-/// The colour of the words of a command in the card that its row opens to where the row says the command line (`raw_el`): the quiet text of the verb, the same in every scheme, and
-/// not a colour more (Cursor's way, `fix7_thread_look`: a command is read as words, not as code that has its own colours, and none of its quotes, numbers or flags shouts). The words
-/// of its row are one step quieter, as every object of a row is (`thing_ink`). Where the row says the agent's own words the command is the first line of the card and has its
-/// colours (`shell_card`, as Cursor's card has: the owner chose it), so this ink is for the card of a command whose agent said nothing of what it is for.
-pub(super) fn command_ink(theme: Theme) -> gpui_kit::Hsla {
-    dim(theme)
 }
 
 /// The ink of what follows the verb in the line of a row of work, as Cursor sets it in two levels: the verb is `dim` (`verb_el`) and what it was done to, the words of a
@@ -399,7 +390,7 @@ pub(super) fn thing_ink(theme: Theme) -> gpui_kit::Hsla {
     if contrast(theme.text_faint, on) < contrast(verb, on) { theme.text_faint } else { verb }
 }
 
-/// The first line of a shell command, in the font of code, in the ink that the line it stands in gives it (`frame_with`: `thing_ink` for a row that has a verb, the
+/// The first line of a shell command, in the font of code, in the ink that the line it stands in gives it (`frame`: `thing_ink` for a row that has a verb, the
 /// verb's own for one that has none). A command that failed is set as the others are: what it printed is in the card that the row opens to.
 fn shell_el(words: &str, mono: &SharedString) -> AnyElement {
     div()
@@ -558,11 +549,6 @@ pub(super) fn keyboard_on(stop: &FocusHandle, window: &Window) -> bool {
     stop.is_focused(window) && window.last_input_was_keyboard()
 }
 
-/// The header, the card, and the way to all of it: what every row of a tool is, as `tool_row` sets them.
-fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String, usize)>, cx: &App) -> AnyElement {
-    frame_with(look, parts, body, all, false, cx)
-}
-
 /// Whether the way that the Thread sets its calls in opens this row at rest (`ThreadCalls::opens_diffs`, `opens_output`; b3269): an edit to its diff with `diff-focus` and `detailed`, and a command to what
 /// it printed with `detailed`. A row that has nothing to open to is none of this (`Parts::usual` is none for it).
 fn opens_by_the_way(look: &Look, cx: &App) -> bool {
@@ -574,9 +560,8 @@ fn opens_by_the_way(look: &Look, cx: &App) -> bool {
     }
 }
 
-/// `frame`, where the way to all of the lines may be the quiet count of a well (`quiet`: `12 more lines`, `well::more_words`) and not the accent word that
-/// the other rows have.
-fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String, usize)>, quiet: bool, cx: &App) -> AnyElement {
+/// The header, the card, and the way to all of it: what every row of a tool is, as `tool_row` sets them.
+fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String, usize)>, cx: &App) -> AnyElement {
     let mut parts = parts;
     if let Some(words) = attempted_words(&look.tool.kind, look.state) {
         parts.verb = words.to_string();
@@ -703,37 +688,24 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
         forget_named(&format!("chat-tool-body-{ix}"));
     }
     let words = if all_open { tr!("Show less").to_string() } else { words };
-    card.children(all_control(ix, root, open && can, all_open, words, quiet, theme, look.view)).into_any_element()
+    card.children(all_control(ix, root, open && can, all_open, words, theme, look.view)).into_any_element()
 }
 
 /// The lines of a card, as the code view sets them, bounded. A line that is a picture the tool sent (`pictures::picture_line`) is not
 /// a line of text: the picture is drawn under the others, in the same well, and the address is not read out.
 fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>) -> AnyElement {
-    lit_ink(lines, most, look, lang, &[], None)
-}
-
-/// `lit`, where the lines that the call printed in colour (`ink`: `ChatLog::inks` for the call) are drawn in them, and where `quiet` is the grey that what the well says quietly is
-/// drawn in when it is not the theme's dim text (the output of a command, which is in the faint ink of the `$` above it where the card has the command, and in that same grey where it has
-/// not, so that the two commands of a Thread have one grey for what they printed, b3196).
-fn lit_ink(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>, ink: &[Inked], quiet: Option<gpui_kit::Hsla>) -> AnyElement {
-    // A call of any card that printed bytes and no text is the one line that says so (`binary_el`), as the card of a command has it.
+    // A call of any card that printed bytes and no text is the one line that says so (`binary_el`).
     if let Some(words) = tools::binary_words(lines) {
         return binary_el(words, look);
     }
-    // The well reads its quiet ink from the `text_dim` of the theme it is given (`details_ink`), so a card that wants another grey hands it a theme that has that grey there, as the
-    // box of what the user said does for its own words.
-    let theme = quiet.map_or(look.theme, |grey| Theme { text_dim: grey, ..look.theme });
-    #[cfg(test)]
-    if let Some(grey) = quiet {
-        agent_row::note_inks(&format!("chat-raw-output-{}", look.ix), grey, None);
-    }
     // The row is given also where no line was printed in colour: the rule of the lines (`chat-well-rule-ROW-N`) is named by it.
-    let ink = Some((look.ix, ink));
+    let none: &[Inked] = &[];
+    let ink = Some((look.ix, none));
     if !pictures::carries(lines) {
-        return details_ink(lines, most.min(MOST_CARD), theme, look.mono, lang, ink).into_any_element();
+        return details_ink(lines, most.min(MOST_CARD), look.theme, look.mono, lang, ink).into_any_element();
     }
     let (addresses, words) = pictures::split_pictures(lines);
-    details_ink(&words, most.min(MOST_CARD), theme, look.mono, lang, ink)
+    details_ink(&words, most.min(MOST_CARD), look.theme, look.mono, lang, ink)
         .child(pictures::tool_pictures(&addresses, look.ix, look.theme, !words.is_empty(), look.view))
         .into_any_element()
 }
@@ -827,10 +799,10 @@ pub(super) fn command_runs_drawn() -> std::collections::BTreeMap<String, Vec<(us
 
 /// A command: its words as code, how it ended and how long it took. It is one line at rest, with none of what it printed under it, also when
 /// it did not go well (Cursor's way: nothing is red); a code that is not zero is the quiet word `exit 101` at the end of the line (`exit_words`,
-/// the one word of a failure that is given back, a word of state in the ink of the verb and never red); it opens to what it
-/// printed, the code that it ended with among it, in a box of at most 200 that is scrolled, and to all of it.
-/// Where the agent said what the command is for (`Tool::purpose`) the row says those words (`Ran Count the lines of the Rust files`) and no longer the command line, and the card
-/// that it opens to is `shell_card`: the command itself, whole, and under it what it printed, in one box.
+/// the one word of a failure that is given back, a word of state in the ink of the verb and never red); it opens to the box of `shell_card`: what it printed, the code that it ended with among
+/// it, scrolled in at most 200 points, and the way to all of it where the card holds more.
+/// Where the agent said what the command is for (`Tool::purpose`) the row says those words (`Ran Count the lines of the Rust files`, as `chat_tools::purpose_words` reads them) and no longer the command
+/// line, and the box holds the command itself, whole, over what it printed.
 fn command(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
     let purposed = tools::purposed(tool, look.state);
@@ -853,12 +825,8 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     // marks that nobody reads, and they stay in the call (`binary_el`). It is read from the lines as they came, which `plain` takes the control marks out of.
     let binary = tools::binary_words(if tool.whole.is_empty() { lines } else { &tool.whole });
     let (kept, left) = counted(tool, lines);
-    // A well that holds more lines than stand in it at rest says how many are left, quietly, under its edge, and a press on that opens it to all of
-    // them (`well`, b2031): the way to all of the lines is that count, where the other rows have the accent word that says `Show all`.
-    let rows = lines.len().min(MOST_DETAIL);
-    let capped = binary.is_none() && well::capped(rows);
-    let words = if capped { well::more_words(well::lines_below(lines, kept)) } else { all_words(kept, left) };
-    let all = binary.is_none().then(|| (opens_to_more(lines, &tool.whole, MOST_DETAIL) || capped, words, MOST_DETAIL));
+    // The box scrolls what it holds, so it has no count of the lines under its edge: the way to all of the lines is the accent word that the other rows have, where the call holds more than the card shows.
+    let all = binary.is_none().then(|| (opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL));
     let (details, whole) = (plain(lines), plain(&tool.whole));
     let mut chips: Vec<AnyElement> = exit_words(&tool.details, look.state).map(|words| chip(words, dim(look.theme), None)).into_iter().collect();
     // A command at work may be sent to the background where the agent's steer does that (b1699): the one action of its row.
@@ -870,110 +838,143 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let raw = said.raw;
     let parts = Parts { verb: said.verb, object, chips, usual: (turn::opens(&tool.details) || raw.is_some()).then_some(false), line: tail_under(look) };
     let ix = look.ix;
-    frame_with(
+    frame(
         look,
         parts,
         |all_open| {
             let source = if all_open && !whole.is_empty() { &whole } else { &details };
             // What the command printed in colour, read only for a card that is open.
             let ink = inks_of(look, cx);
-            let well = || match &binary {
-                Some(words) => binary_el(words.clone(), look),
-                None => scrolled(lit_ink(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None, &ink, Some(thing_ink(look.theme))), ix, rows, all_open, look.theme, look.view, cx),
-            };
-            Some(match &raw {
-                // The row says the agent's words, so the command is said here, whole, in one box with what it printed.
-                Some(raw) if described => shell_card(raw, (!source.is_empty()).then(well), look),
-                Some(raw) if source.is_empty() => raw_el(raw, look),
-                Some(raw) => div().w_full().flex().flex_col().gap(px(S1)).child(raw_el(raw, look)).child(well()).into_any_element(),
-                None => well(),
-            })
+            let output = (!source.is_empty()).then(|| match &binary {
+                Some(words) => binary_line(words.clone(), look),
+                None => scrolled(printed(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, &ink), ix, all_open, look.view, cx),
+            });
+            // The box holds the command, whole, where the row says it in other words than its own (the agent's words, or the shell and the folder taken away); a row that says the line itself has the box of
+            // what it printed alone.
+            (raw.is_some() || output.is_some()).then(|| shell_card(raw.as_deref(), output, look, cx))
         },
         all,
-        capped,
         cx,
     )
 }
 
-/// How many lines of the command as it was worded its card holds before it says there are more: a script of a hundred lines is not what the
-/// card is for, and the row has always said the first line of it.
-const MOST_RAW: usize = 6;
+/// How many lines of the command as it was worded its box holds before it says there are more: a script of a hundred lines is not what the card is for, and the row has always said the first line of
+/// it. The box shows a script whole to this many lines (a here-doc of ten is read as it was written), then its head and a gap.
+pub(super) const MOST_RAW: usize = 24;
 
-/// The command as the agent worded it, in the font of code and the quiet colour of a command, the first of the card that its row opens to: what
-/// ran, where the row says it in fewer words. It is set in lines, so that a script is read as one. Named `chat-raw-…` and not `chat-tool-…`: what
-/// counts the boxes of that prefix counts the rows. A command that is at work and has more lines than the card holds shows the line that is being written, with
-/// the loops and conditions it stands in pinned over it (`command_follow`), and not its head, which is known by then.
-fn raw_el(raw: &str, look: &Look) -> AnyElement {
-    let ix = look.ix;
-    let (theme, mono) = (look.theme, look.mono);
-    let lines = super::command_follow::card_lines(raw, MOST_RAW, look.state == ToolState::Running);
-    let body = div().w_full().min_w_0().flex().flex_col().font_family(mono.clone()).text_size(px(code_text_size())).text_color(command_ink(theme));
-    named(body.children(lines.into_iter().map(|line| div().w_full().child(SharedString::from(line)))), move || format!("chat-raw-{ix}")).into_any_element()
+/// What the box of a command's card is filled with: the fill of the card that closes an answer (`thread_card::Seat::Turn`), so that the two are one family.
+fn box_ground(theme: Theme) -> gpui_kit::Hsla {
+    super::thread_card::Seat::Turn.ground(theme)
 }
 
-/// The card that a command opens to where its row says the agent's words (`chat_tools::purposed`): ONE box, in the ground and with the rounding of a well, whose first lines are the
-/// command itself, whole, and under them, in the same box and from the same left edge, what it printed (`output`: the well of a command as it has always been, with its rule, its nine
-/// lines, its fade and its count, its words in the faint grey of the `$` as the row's words are; none where nothing was printed, and the card is the command alone). The command is after a `$`, a mark of its own in the quiet ink of the row's
-/// words and no part of the text (what is found or copied is the command), and it is set by the lexer of the shell in the colours of the Thread's code blocks: that palette, fitted
-/// to the ground that the card is filled with (`palette_on` on `well_ground`, as `code_palette` is on a block's), so that each hue reads 4.5 to 1 on the card in every scheme. The
-/// lexer's classes are few: the names of the programs, the operators and the flags stay in the colour of the text, and its strings, variables, numbers and keywords have the hues. Its words start where the
-/// words of the output start, `S3 + S3 + S2` from the edge (the mark stands in the column that the output has for its signs), and they wrap at the card's edge: a long command is never
-/// cut. A script of more lines than `MOST_RAW` is cut as the card of a command has always cut it (its head and a gap, or the line that is being written where it is at work). Named
-/// `chat-shell-card-…`, its lines `chat-raw-…` (the mark `chat-raw-prompt-…`, the first line's words `chat-raw-words-…`), none of them `chat-tool-…`, which counts the rows.
-fn shell_card(command: &str, output: Option<AnyElement>, look: &Look) -> AnyElement {
+/// The quiet ink of what stands in that box, the `$` and what the command printed: the row's third grey (`thing_ink`), lifted where it would not read on the box.
+fn quiet_on(theme: Theme, ground: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    legible_on(thing_ink(theme), ground, theme)
+}
+
+/// What a command printed, set for its box (`rows::printed_ink`): the lines, in the colours that the command said them in where it did, with the pictures that the call sent under them. The
+/// quiet ink is the box's own (`quiet_on`), the same for the `$` above them.
+fn printed(lines: &[Detail], most: usize, look: &Look, ink: &[Inked]) -> AnyElement {
+    let (theme, ground) = (look.theme, box_ground(look.theme));
+    let quiet = quiet_on(theme, ground);
+    #[cfg(test)]
+    agent_row::note_inks(&format!("chat-raw-output-{}", look.ix), quiet, None);
+    let row = Some((look.ix, ink));
+    if !pictures::carries(lines) {
+        return printed_ink(lines, most.min(MOST_CARD), theme, quiet, ground, row).into_any_element();
+    }
+    let (addresses, words) = pictures::split_pictures(lines);
+    printed_ink(&words, most.min(MOST_CARD), theme, quiet, ground, row)
+        .child(pictures::tool_pictures(&addresses, look.ix, look.theme, !words.is_empty(), look.view))
+        .into_any_element()
+}
+
+/// `binary_el` for the box of a command: the one quiet line that says that bytes were printed and no text, with no well round it. Named `chat-binary-…` as it is there.
+fn binary_line(words: String, look: &Look) -> AnyElement {
+    let (ix, theme) = (look.ix, look.theme);
+    let ground = box_ground(theme);
+    named(printed_ink(&[Detail::Output(words)], 1, theme, quiet_on(theme, ground), ground, None), move || format!("chat-binary-{ix}")).into_any_element()
+}
+
+/// The three dots at the top right of the box of a command: they open the menu that the right button opens on its row (`row_menu`: `Copy Command` and `Open in Terminal Pane`, which Cursor keeps behind
+/// the same dots), where the row has one. None where it has none, so that the dots are never drawn for nothing.
+fn menu_button(look: &Look, cx: &App) -> Option<AnyElement> {
+    let press = row_menu::of(look.tool, (look.ix, look.root), look.view)?;
+    let (ix, theme) = (look.ix, look.theme);
+    let dots = icon_button(("chat-raw-more", ix), assets::MORE, theme, cx).on_click(move |event: &ClickEvent, window, cx| press(event.position(), window, cx));
+    let dots = div().id(("chat-raw-dots", ix)).flex_none().tooltip(widgets::tip(tr!("More"), None, None, theme)).child(dots);
+    Some(named(div().absolute().top(px(S1)).right(px(S1)).child(dots), move || format!("chat-raw-menu-{ix}")).into_any_element())
+}
+
+/// The card that a command opens to: ONE box, in the fill, the rim and the corners of the card that closes an answer (`thread_card::Seat::Turn`), whose first lines are the command itself, whole, after a `$`, and
+/// under them, from the same left edge, what it printed (`output`, scrolled inside, at most 200 points tall; none where nothing was printed, and the box is the command alone). Where the row says the command
+/// line itself (`command` is none) the box is what it printed alone. The `$` is a mark of its own in the quiet ink of the row's words and no part of the text (what is found or copied is the command), and the
+/// command is set by the lexer of the shell in the colours of the Thread's code blocks: that palette, fitted to the ground that the box is filled with (`palette_on` on `box_ground`, as `code_palette` is on a
+/// block's), so that each hue reads 4.5 to 1 on the box in every scheme. The lexer's classes are few: the names of the programs, the operators and the flags stay in the colour of the text, and its strings,
+/// variables, numbers and keywords have the hues. The words wrap at the box's edge: a long command is never cut, and a script of more lines than `MOST_RAW` is cut as the card of a command has always cut it
+/// (its head and a gap, or the line that is being written where it is at work). At the top right the three dots open the menu of the row where it has one (`menu_button`). Named `chat-shell-card-…`, its lines
+/// `chat-raw-…` (the mark `chat-raw-prompt-…`, the first line's words `chat-raw-words-…`, the dots `chat-raw-menu-…`), none of them `chat-tool-…`, which counts the rows.
+fn shell_card(command: Option<&str>, output: Option<AnyElement>, look: &Look, cx: &App) -> AnyElement {
     let ix = look.ix;
     let theme = look.theme;
-    let (palette, faint) = (highlight::palette_on(&theme, well_ground(theme)), thing_ink(theme));
+    let ground = box_ground(theme);
+    let (palette, faint) = (highlight::palette_on(&theme, ground), quiet_on(theme, ground));
     #[cfg(test)]
     {
         agent_row::note_inks(&format!("chat-raw-prompt-{ix}"), faint, None);
         agent_row::note_inks(&format!("chat-raw-words-{ix}"), palette.text, None);
     }
-    // One lexer goes through the lines that are shown in order, so that a quote that goes on over a line is still one.
-    let mut lexer = highlight::Highlighter::new(highlight::Lang::Shell);
-    let rows = super::command_follow::rows(command, MOST_RAW, look.state == ToolState::Running);
-    let lines = rows.into_iter().map(|row| {
-        let (first, words) = match row {
-            super::command_follow::Row::Line(at, words) => {
-                let runs: Vec<_> = lexer
-                    .line(&words)
-                    .iter()
-                    .filter(|span| !palette.is_text(span.kind))
-                    .map(|span| (span.range.clone(), HighlightStyle { color: Some(palette.color(span.kind)), ..Default::default() }))
-                    .collect();
-                #[cfg(test)]
-                if at == 0 {
-                    note_command_runs(ix, &runs);
+    let has_output = output.is_some();
+    let block = command.map(|command| {
+        // One lexer goes through the lines that are shown in order, so that a quote that goes on over a line is still one.
+        let mut lexer = highlight::Highlighter::new(highlight::Lang::Shell);
+        let rows = super::command_follow::rows(command, MOST_RAW, look.state == ToolState::Running);
+        let lines = rows.into_iter().map(|row| {
+            let (first, words) = match row {
+                super::command_follow::Row::Line(at, words) => {
+                    let runs: Vec<_> = lexer
+                        .line(&words)
+                        .iter()
+                        .filter(|span| !palette.is_text(span.kind))
+                        .map(|span| (span.range.clone(), HighlightStyle { color: Some(palette.color(span.kind)), ..Default::default() }))
+                        .collect();
+                    #[cfg(test)]
+                    if at == 0 {
+                        note_command_runs(ix, &runs);
+                    }
+                    (at == 0, StyledText::new(SharedString::from(words)).with_highlights(runs).into_any_element())
                 }
-                (at == 0, StyledText::new(SharedString::from(words)).with_highlights(runs).into_any_element())
+                super::command_follow::Row::Gap => (false, SharedString::from("\u{2026}").into_any_element()),
+            };
+            // A line that is empty in a script is still a line high.
+            let words = div().flex_1().min_w_0().min_h(px(well::line())).text_color(palette.text).child(words);
+            let mark = div().w(px(S2)).flex_none().text_color(faint);
+            let line = div().w_full().flex().gap(px(S2)).px(px(S3));
+            if first {
+                line.child(named(mark.child("$"), move || format!("chat-raw-prompt-{ix}"))).child(named(words, move || format!("chat-raw-words-{ix}"))).into_any_element()
+            } else {
+                line.child(mark).child(words).into_any_element()
             }
-            super::command_follow::Row::Gap => (false, SharedString::from("\u{2026}").into_any_element()),
-        };
-        // A line that is empty in a script is still a line high.
-        let words = div().flex_1().min_w_0().min_h(px(well::line())).text_color(palette.text).child(words);
-        let mark = div().w(px(S3)).flex_none().text_color(faint);
-        let line = div().w_full().flex().gap(px(S2)).px(px(S3));
-        if first {
-            line.child(named(mark.child("$"), move || format!("chat-raw-prompt-{ix}"))).child(named(words, move || format!("chat-raw-words-{ix}"))).into_any_element()
-        } else {
-            line.child(mark).child(words).into_any_element()
-        }
+        });
+        // The words leave room at the right for the dots (Cursor's box does), and the room of a line under them where the output follows.
+        named(div().w_full().flex().flex_col().pr(px(MENU_ROOM)).when(has_output, |this| this.pb(px(S2))).children(lines), move || format!("chat-raw-{ix}"))
     });
-    let block = named(div().w_full().flex().flex_col().pt(px(S2)).when(output.is_none(), |this| this.pb(px(S2))).children(lines), move || format!("chat-raw-{ix}"));
-    let card = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .shaped(Form::Card)
-        .overflow_hidden()
-        .bg(well_ground(theme))
+    let card = super::thread_card::Seat::Turn
+        .frame(theme)
+        .p(px(0.0))
+        .py(px(S2))
+        .relative()
         .font_family(look.mono.clone())
         .text_size(px(code_text_size()))
         .line_height(relative(well::LINE_RATIO))
-        .child(block)
-        .children(output);
+        .children(block)
+        .children(output)
+        .children(menu_button(look, cx));
     named(card, move || format!("chat-shell-card-{ix}")).into_any_element()
 }
+
+/// How much room the words of the command leave at the right of the box, for the three dots: they are 22 points wide and stand 4 from the edge, and a line of words ends well before them.
+const MENU_ROOM: f32 = S3 + S3 + S2;
 
 /// The last lines of what a command that is at work has printed, which its row shows under its line while it is shut (`fix186` t3, b765; Cursor's row shows
 /// five lines or two thousand characters): a long build is seen to move without a press. What the engine tells while the call is at work is kept where what it
@@ -997,38 +998,18 @@ fn tail_under(look: &Look) -> Option<AnyElement> {
     Some(named(div().w_full().pt(px(S1)).child(details_lit(&lines, lines.len(), look.theme, look.mono, None)), move || format!("chat-tail-{ix}")).into_any_element())
 }
 
-/// What a well holds, in a box that is as tall as its lines and no taller than a whole number of them (`well::cap`) at rest: what is more is scrolled
-/// until the card is opened to all of its lines. The box keeps its place in the Thread's own state, and the wheel reaches it where the Thread's list
-/// cannot move (`nested_scroll`). `rows` is how many rows the well holds at rest. Where lines lie under its edge the last of them fades into the ground
-/// of the well (b2031; not on a see-through window, which ends on the whole line and draws no gradient), and the fade goes when the box is at its end.
-fn scrolled(well: AnyElement, ix: usize, rows: usize, all_open: bool, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+/// What a box holds of the lines of a call, as tall as its lines and no taller than `SHELL_MOST`: what is more is scrolled until the card is opened to all of its lines. The box keeps its place in the
+/// Thread's own state, and the wheel reaches it where the Thread's list cannot move (`nested_scroll`). It is the output of a command in the box of its card (`shell_card`) and the reply of a slash command.
+fn scrolled(well: AnyElement, ix: usize, all_open: bool, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let card = div().id(("tool-out", ix)).w_full().shaped(Form::Card).child(well);
     if all_open {
         return card.into_any_element();
     }
-    // A well of more than nine lines is nine whole lines tall and the line after them is not in the box at all; a shorter one is as tall as its lines.
-    let most = if well::capped(rows) { well::cap() } else { SHELL_MOST };
-    let card = card.max_h(px(most)).overflow_y_scroll();
+    let card = card.max_h(px(SHELL_MOST)).overflow_y_scroll();
     match view.read_with(cx, |this, _| this.nested.handle(ix)) {
         Ok(handle) => {
-            let more = well::capped(rows) && well::more_below(f32::from(handle.max_offset().y), f32::from(handle.offset().y));
             let scroller = nested_scroll::listen(card.track_scroll(&handle).into_any_element(), handle, view.clone(), format!("chat-tool-out-{ix}"));
-            let fade = (more && !theme.glass).then(|| {
-                let ground = well_ground(theme);
-                // Named `chat-well-fade-…` and not `chat-tool-…`: what counts the boxes of that prefix counts the rows.
-                named(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .h(px(well::fade_height()))
-                        .shaped_bottom(Form::Card)
-                        .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(crate::design::fade(ground, 0.0), 0.0), gpui_kit::linear_color_stop(ground, 1.0))),
-                    move || format!("chat-well-fade-{ix}"),
-                )
-            });
-            div().relative().w_full().child(scroller).children(fade).into_any_element()
+            div().relative().w_full().child(scroller).into_any_element()
         }
         Err(_) => card.into_any_element(),
     }
@@ -1044,8 +1025,8 @@ fn slash(look: &Look, cx: &App) -> AnyElement {
     let lines = lines_of(&look.tool.details);
     let parts = Parts { verb: String::new(), object: shell_el(look.tool.title.trim(), look.mono), chips: Vec::new(), usual: Some(true), line: None };
     let ix = look.ix;
-    // A reply is no output of a command with a count of lines under its edge: no rows to cap, so its box is `SHELL_MOST` tall as it was (b1813).
-    frame(look, parts, |all_open| Some(scrolled(lit(lines, MOST_CARD, look, None), ix, 0, all_open, look.theme, look.view, cx)), None, cx)
+    // A reply is `SHELL_MOST` tall at most, as it was (b1813).
+    frame(look, parts, |all_open| Some(scrolled(lit(lines, MOST_CARD, look, None), ix, all_open, look.view, cx)), None, cx)
 }
 
 // ---- a file read --------------------------------------------------------------------------------------------------------------
@@ -1578,7 +1559,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     let lines = lines_of(&tool.details);
     let ix = look.ix;
     // What it was given, after its names, in the size of the line (the quiet ink tells it from them, not a smaller size): the ink of what follows the verb,
-    // which the line gives it (`frame_with`).
+    // which the line gives it (`frame`).
     let args = |args: String| named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).child(SharedString::from(args)), move || format!("chat-line-args-{ix}"));
     // The words of what it was given are off the row when the person took them off in the row's menu (`row_menu`: `Hide input`).
     let given = if look.view.read_with(cx, |this, _| this.is_open(&row_menu::input_key(ix), false)).unwrap_or(false) { None } else { tool.args.clone() };
@@ -1774,7 +1755,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
             .min_w_0()
             .truncate()
             .text_size(px(THREAD_ROW))
-            // What it was sent to do is the ink that the line gives to what follows the verb (`frame_with`), and the red of a failure where it failed.
+            // What it was sent to do is the ink that the line gives to what follows the verb (`frame`), and the red of a failure where it failed.
             .when(failed, |this| this.text_color(red(theme)))
             .child(SharedString::from(words.object.clone())),
         move || format!("chat-subagent-object-{ix}-{said_name}"),

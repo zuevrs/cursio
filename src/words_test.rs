@@ -1603,7 +1603,9 @@ mod translations {
         // Lowered by 107 with group D of the same slice (the end of a turn and its hold, `Undo All`, the Thread that could not be drawn, the methods of the view by zone, the drawings of a fence and the
         // dates of a row: 15 files of `src/chat_ui`): the texts are asked for through the layer now; what stays bare there is the words of the dumps that scripts read, an ARIA key name and the name
         // of an environment variable; the row is 752 to 645 (the scanner of this file said so).
-        ("Thread", 161),
+        // Lowered by 7 with `pack_thread_blocks_like_cursor_1129` (his A1161c): the text badge of a changed file's row (`chat_ui/cursor.rs`, `file_badge`: its letters were bare English) and the old well of a
+        // command's output went, and what takes their place says nothing bare (the file's own picture, and one box); 161 to 154 (the scanner of this file said so).
+        ("Thread", 154),
         // Lowered by 1 where the sheet of an agent's settings left (`agent_page_retire`): one bare text of a window file that is not Settings, Thread or Workspace went with it (the scanner of this file
         // said so); 941 to 940.
         // Lowered by 20 with the group B of `i18n_other_a` (his A1033, the editor's lines and the dictation's `Heard nothing`): 21 texts went behind `tr!`, `tr_f!` and `tr_const!` and one

@@ -1061,6 +1061,42 @@ pub(super) fn clock_words(at: SystemTime, now: SystemTime, offset_of: &dyn Fn(Sy
     if day < today { format!("{}, {clock}", when::date_words(day, today)) } else { clock }
 }
 
+/// The steps of the window's one ladder of times (`elapsed::span`), in seconds, which `ago_next` reads to say when the label under an answer changes.
+const AGO_MINUTE: u64 = 60;
+const AGO_HOUR: u64 = 60 * AGO_MINUTE;
+const AGO_DAY: u64 = 24 * AGO_HOUR;
+const AGO_WEEK: u64 = 7 * AGO_DAY;
+const AGO_TWO_WEEKS: u64 = 2 * AGO_WEEK;
+const AGO_MONTH: u64 = 30 * AGO_DAY;
+const AGO_TWO_MONTHS: u64 = 2 * AGO_MONTH;
+const AGO_YEAR: u64 = 365 * AGO_DAY;
+
+/// How long ago an answer was said, as the strip under it says it: the window's one spelling of a time (`elapsed::ago`: `just now` under a minute, `5m ago`, `3h ago`, `yesterday`, `3d ago`,
+/// `3w ago`, `4mo ago`, `1y ago`, so that the same moment reads the same here as in the Sessions panel and the search) with a capital first letter, since the strip is set as a sentence is, as
+/// Cursor's label is. `secs` is how many seconds went by since; a moment that is not yet (a clock that is behind) is `Just now` too.
+pub(super) fn ago_words(secs: u64) -> String {
+    let words = crate::elapsed::ago(secs);
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// How many seconds after the moment the answer was said the words of `ago_words` next change, for the wake that draws them again then (nothing else draws a frame at that moment: a window
+/// that is at rest does not move). Always after `secs`.
+pub(super) fn ago_next(secs: u64) -> u64 {
+    // The words are the same until the next whole unit that they count in, or until the ladder changes its unit where that comes first: the weeks end where the months begin and the months
+    // where the years do, which are not whole weeks and whole months from the start.
+    let unit = match secs {
+        0..AGO_HOUR => AGO_MINUTE,
+        AGO_HOUR..AGO_DAY => AGO_HOUR,
+        AGO_DAY..AGO_TWO_WEEKS => AGO_DAY,
+        AGO_TWO_WEEKS..AGO_TWO_MONTHS => AGO_WEEK,
+        AGO_TWO_MONTHS..AGO_YEAR => AGO_MONTH,
+        _ => AGO_YEAR,
+    };
+    let after = (secs / unit).saturating_add(1).saturating_mul(unit);
+    [AGO_TWO_MONTHS, AGO_YEAR].into_iter().find(|step| *step > secs).map_or(after, |step| after.min(step))
+}
+
 /// His words with the room at their end that the corner of his box needs (`user_box::with_corner_room`): as wide as the stamp that the message wears
 /// (`stamp`, which `message_corner` draws in `THREAD_META`: the words of its day add their width to the room that a clock has), counted in the width that
 /// this window sets an em space at, in the prose's size. Both are measured with the window's own text system, as the corner and the words are laid out
@@ -2504,6 +2540,36 @@ fn ruled(rows: Vec<AnyElement>, row: usize, run: usize, ink: gpui_kit::Hsla) -> 
     div().relative().w_full().flex().flex_col().child(rule).children(rows).into_any_element()
 }
 
+/// What a command printed, as the box of its card (`rich::shell_card`) holds it, the way Cursor's card does: the lines one under the other in the quiet ink `quiet`, in the font of code that the box sets,
+/// wrapped where the settings say so (`wrap_code`) and cut at their end where not, with no ground of their own, no rule down their edge and no column for signs (the box has the ground, and a
+/// line stands at its left edge, under the `$`). A line that is no output, the code that a command ended with or the lines that a print left out, is a line of the same ink. `ink` is the row of the
+/// card and the table of the lines that the command said in colour (`ChatLog::inks`): a line that says the same words as one of the table is drawn in the runs of that line, read on `ground`, and is
+/// named `chat-ink-ROW-N` as `details_ink` names it, which is how a test or a script knows that the colours are drawn.
+pub(super) fn printed_ink(lines: &[Detail], most: usize, theme: Theme, quiet: gpui_kit::Hsla, ground: gpui_kit::Hsla, ink: Option<(usize, &[Inked])>) -> Div {
+    let wrap = wrap_lines();
+    let (row, coloured): (usize, HashMap<&str, &Inked>) = ink.map_or_else(|| (0, HashMap::new()), |(row, table)| (row, table.iter().map(|line| (line.text.as_str(), line)).collect()));
+    let shown = lines.iter().filter(|line| !matches!(line, Detail::At(_))).take(most);
+    let rows = shown.enumerate().map(|(place, line)| {
+        let text = match line {
+            Detail::Output(text) | Detail::Added(text) | Detail::Removed(text) | Detail::Same(text) => text.clone(),
+            Detail::File(path) => path.clone(),
+            Detail::Exit(code) => tr_f!("exit {code}", code = code),
+            Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => gap_words(line).unwrap_or_default(),
+            Detail::At(_) => String::new(),
+        };
+        let body: AnyElement = match line {
+            Detail::Output(words) if coloured.contains_key(words.as_str()) => {
+                let runs = super::ink::highlights(coloured[words.as_str()], &theme, ground);
+                named(div().child(StyledText::new(SharedString::from(text)).with_highlights(runs)), move || format!("chat-ink-{row}-{place}")).into_any_element()
+            }
+            _ => SharedString::from(text).into_any_element(),
+        };
+        // An empty line is a line high all the same.
+        div().w_full().min_h(px(well::line())).px(px(S3)).when(!wrap, |this| this.truncate()).child(body).into_any_element()
+    });
+    div().w_full().flex().flex_col().text_color(quiet).children(rows)
+}
+
 /// Whether the full view of a tool card (`whole` when told, else `shown`) has at least one line that the card at rest
 /// (the first `cut` entries of `shown`) does not already show.
 pub(super) fn opens_to_more(shown: &[Detail], whole: &[Detail], cut: usize) -> bool {
@@ -2539,10 +2605,8 @@ pub(super) fn all_words(kept: usize, left: usize) -> String {
 }
 
 /// The way to the whole of what a tool printed or changed, under the lines that its card shows of it, and the way back. A script
-/// finds it by a name that says which way it goes, so that the name of the way that is not offered is not there. `quiet` is the way of a command's
-/// well, which says how many lines are left (`12 more lines`) in the quiet colour of the lines; the other rows have the accent word.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words: String, quiet: bool, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
+/// finds it by a name that says which way it goes, so that the name of the way that is not offered is not there.
+pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words: String, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
     let (way, other) = if all { ("less", "all") } else { ("all", "less") };
     forget_named(&format!("chat-tool-{other}-{ix}"));
     if !shown {
@@ -2560,7 +2624,7 @@ pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words:
         .cursor_pointer()
         .text_size(px(THREAD_META))
         // accent: press — the word button that shows all the lines of a tool
-        .text_color(if quiet { dim(theme) } else { legible(theme.accent, theme) })
+        .text_color(legible(theme.accent, theme))
         .eased_hover_tone(&theme, Tone::Raised)
         .child(SharedString::from(words))
         .on_click(move |_: &ClickEvent, _, cx| {

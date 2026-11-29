@@ -103,6 +103,16 @@ pub(super) fn date_words(day: i64, today: i64) -> String {
     if year == zone::civil_from_days(today).0 { tr_f!("{month} {date}", month = month, date = date) } else { tr_f!("{month} {date}, {year}", month = month, date = date, year = year) }
 }
 
+/// The moment `at` as the card of the time under an answer says it: the date with its year and the clock of that day, `Nov 29, 2026, 10:46` (by the 24-hour clock of the person, as every time of
+/// the window is set), where the label itself says how long ago (`rows::ago_words`). `offset_of` says how far ahead of UTC the clock stands at a moment, as in `local_secs`.
+pub(super) fn dated_words(at: SystemTime, offset_of: &dyn Fn(SystemTime) -> i64) -> String {
+    let local = local_secs(at, offset_of);
+    let (year, month, date) = zone::civil_from_days(local.div_euclid(zone::DAY));
+    let month = tr!(MONTHS[usize::try_from(month.clamp(1, 12) - 1).unwrap_or(0)]);
+    let into_day = local.rem_euclid(zone::DAY);
+    format!("{}, {:02}:{:02}", tr_f!("{month} {date}, {year}", month = month, date = date, year = year), into_day / 3600, into_day % 3600 / 60)
+}
+
 /// What the line between two days says: `Today`, `Yesterday`, or the date.
 pub(super) fn day_words(at: SystemTime, now: SystemTime, offset_of: &dyn Fn(SystemTime) -> i64) -> String {
     let (day, today) = (day_of(at, offset_of), day_of(now, offset_of));

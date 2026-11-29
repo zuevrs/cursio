@@ -343,7 +343,23 @@ pub fn described_words(tool: &Tool, purpose: Option<&str>) -> Option<String> {
     if row.looks.is_some() || row.verb != tr!(RUNNING) || !says_little_or_much(&row.object) {
         return None;
     }
-    Some(format!("{} {purpose}", row.verb))
+    Some(format!("{} {}", row.verb, purpose_words(purpose)))
+}
+
+/// The agent's words for what a command is for, as the row of the command says them after its verb (`Ran` and these), read the way Cursor's row reads a description: a leading `Run` is
+/// cut, since the verb of the row says it already (`Ran Run the tests` is not a thing to read), and the first letter is a capital, so that the words of a row stand alike whether the agent
+/// began its sentence with one or not. Nothing else is changed and nothing is added: the words are the agent's own.
+pub fn purpose_words(purpose: &str) -> String {
+    let purpose = purpose.trim();
+    let rest = match purpose.split_once(char::is_whitespace) {
+        Some((first, rest)) if first.eq_ignore_ascii_case("run") && !rest.trim().is_empty() => rest.trim(),
+        _ => purpose,
+    };
+    let mut chars = rest.chars();
+    match chars.next() {
+        Some(first) if first.is_lowercase() => first.to_uppercase().chain(chars).collect(),
+        _ => rest.to_string(),
+    }
 }
 
 /// The command of a call of the `execute` kind as the agent worded it: the command it gave beside its title where the title is no command line (`given_command`), and else the
@@ -377,7 +393,7 @@ fn command_of_title(tool: &Tool) -> &str {
     command.trim().trim_matches('`').trim()
 }
 
-/// What the row of a command says where the agent said what it is for (`Tool::purpose`): the verb of a command (`Running`, `Ran`, `Run`) and the agent's words in the place of
+/// What the row of a command says where the agent said what it is for (`Tool::purpose`): the verb of a command (`Running`, `Ran`, `Run`) and the agent's words (`purpose_words`) in the place of
 /// the command line, which the card that the row opens holds, whole, as its first line (`Said::raw`). The agent's own words win over what a command that only looks would say
 /// (`Listing src`), for they are about this very call; the Thread groups such a call by what `said` says of it, as it always did. None for a call that is no command and where the
 /// agent said nothing or only space: the row then says what `said` says.
@@ -390,7 +406,7 @@ pub fn purposed(tool: &Tool, state: ToolState) -> Option<Said> {
         return None;
     }
     let command = written(tool);
-    Some(Said { verb: command_verb(state).to_string(), object: purpose.to_string(), looks: None, raw: Some(command.to_string()).filter(|command| !command.is_empty()) })
+    Some(Said { verb: command_verb(state).to_string(), object: purpose_words(purpose), looks: None, raw: Some(command.to_string()).filter(|command| !command.is_empty()) })
 }
 
 /// When an `execute` tool's title is a natural-language description that already begins with a capitalised verb or

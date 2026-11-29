@@ -70,3 +70,26 @@ fn the_live_line_says_the_words_of_a_command_at_work_only_where_the_row_does_not
     tool.state = ToolState::Done;
     assert_eq!(described_words(&tool, tool.purpose.as_deref()), None, "a command that is over is not at work");
 }
+
+#[test]
+fn the_agents_run_that_the_verb_says_already_is_cut_and_the_first_letter_is_a_capital() {
+    // Cursor's line is `Ran` and the agent's words after it, with a `Run` at their start (which the verb says already) cut and a capital letter where they begin.
+    for (said, row) in [
+        ("Run the four scripts", "The four scripts"),
+        ("run the tests", "The tests"),
+        ("RUN the tests", "The tests"),
+        ("  Run  two spaces  ", "Two spaces"),
+        ("count the lines", "Count the lines"),
+        ("Build the binary", "Build the binary"),
+        ("Run", "Run"),
+        ("Running the build", "Running the build"),
+        ("\u{e9}cho the words", "\u{c9}cho the words"),
+    ] {
+        assert_eq!(purpose_words(said), row, "{said:?}");
+    }
+    let tool = call("Run cargo test", "execute", Some("Run the tests"));
+    for (state, verb) in [(ToolState::Running, "Running"), (ToolState::Stopped, "Run"), (ToolState::Done, "Ran")] {
+        let row = purposed(&tool, state).unwrap();
+        assert_eq!((row.verb.as_str(), row.object.as_str()), (verb, "The tests"), "the row says the words so ({state:?})");
+    }
+}

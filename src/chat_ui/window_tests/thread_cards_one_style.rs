@@ -44,48 +44,49 @@ fn the_card(boxes: &Boxes) -> (String, (f32, f32, f32, f32)) {
     (at, card)
 }
 
+/// MENDED to the new fact (`pack_thread_blocks_like_cursor_1129`): the card at the end of a turn is Cursor's, a head with the title at the left and `Undo all`, `Keep all` and `Review` at the right, on one
+/// line over the first row, then the rows, the last of them the one that opens the rest, and no foot. The sizes of the rows are the seat's (`thread_card::Seat::Turn`, pinned in `tests/thread_cards.rs`);
+/// what is read here is how the parts hang together, one under the other and inside the card. The old test pinned a row of 26 points, the figures' column, a foot and the glide of the foot.
 #[gpui_kit::test]
-fn twelve_files_are_one_card_of_a_head_four_rows_and_a_foot_that_opens_the_rest_where_it_is(cx: &mut TestAppContext) {
+fn twelve_files_are_one_card_of_a_head_four_rows_and_a_row_that_opens_the_rest_where_it_is(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, files(12));
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx, 860.0, 1500.0);
         let (at, frame) = the_card(&boxes);
         let ix: usize = at.parse().expect("the card is named by the place of its end of turn");
         let get = |name: &str| *boxes.get(&format!("{name}-{at}")).unwrap_or_else(|| panic!("{name}-{at} is drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
-        // The head: the title and its numbers at the left, Review at the right, on one line over the first row.
-        let (lead, review) = (get("turn-changes"), get("chat-review"));
+        // The head: the title at the left, the card's three quiet words at the right in the order that they are read, all on one line over the first row.
+        let (lead, undo, keep, review) = (get("turn-changes"), get("turn-revert"), get("turn-keep-all"), get("chat-review"));
         let row = |k: usize| *boxes.get(&format!("chat-edit-{at}-{k}")).unwrap_or_else(|| panic!("file {k} has a row"));
-        assert!(review.0 >= lead.0 + lead.2 - 1.0, "Review stands at the right of the title and its numbers: {review:?} {lead:?}");
-        assert!(near(review.1 + review.3 / 2.0, lead.1 + lead.3 / 2.0), "and on their line: {review:?} {lead:?}");
+        assert!(lead.0 + lead.2 <= undo.0 + 1.0 && undo.0 + undo.2 <= keep.0 + 1.0 && keep.0 + keep.2 <= review.0 + 1.0, "the title, then Undo all, Keep all and Review along the head: {lead:?} {undo:?} {keep:?} {review:?}");
+        for (name, button) in [("Undo all", undo), ("Keep all", keep), ("Review", review)] {
+            assert!(near(button.1 + button.3 / 2.0, lead.1 + lead.3 / 2.0), "{name} is on the title's line: {button:?} {lead:?}");
+            assert!(button.1 + button.3 <= row(0).1 + 0.5, "{name} is in the head, over the first row: {button:?} {:?}", row(0));
+        }
         assert!(lead.1 + lead.3 <= row(0).1 + 0.5 && lead.1 >= frame.1, "the head is in the card, over the first row: {lead:?} {:?}", row(0));
-        // Four rows, each as high as the card's row is and one pitch under the one before it, in the card's padding, and not a fifth.
+        // Four rows, each as high as the card's row is, one pitch under the one before it, inside the card, and not a fifth.
+        assert!(near(row(0).3, card::Seat::Turn.measures().row), "a file's row has the height that the seat of the card says: {:?}", row(0));
+        let pitch = row(1).1 - row(0).1;
         for k in 0..4 {
-            assert!(near(row(k).3, card::ROW), "file {k} has the card's row height: {:?}", row(k));
-            assert!(near(row(k).0, frame.0 + card::ROOM) && near(row(k).2, frame.2 - 2.0 * card::ROOM), "and its width, inside the card's padding: {:?} {frame:?}", row(k));
+            assert!(near(row(k).3, row(0).3), "file {k} is as high as the first: {:?}", row(k));
+            assert!(row(k).0 >= frame.0 && row(k).0 + row(k).2 <= frame.0 + frame.2 + 0.5, "and is inside the card: {:?} {frame:?}", row(k));
             if k > 0 {
-                assert!(near(row(k).1 - row(k - 1).1, card::ROW), "and stands one row under the one before it: {:?} {:?}", row(k - 1), row(k));
+                assert!(near(row(k).1 - row(k - 1).1, pitch), "and stands one pitch under the one before it: {:?} {:?}", row(k - 1), row(k));
             }
         }
         assert!(!boxes.contains_key(&format!("chat-edit-{at}-4")), "the fifth place is the row that shows more, not a file");
-        // The foot: the row that shows more, of the same measures, and the quiet words of the card at its right on its line.
-        let (more, undo, keep) = (get("chat-edits-more"), get("turn-revert"), get("turn-keep-all"));
-        assert!(near(more.3, card::ROW) && near(more.0, row(3).0) && near(more.1 - row(3).1, card::ROW), "Show 8 more is a row of the card's height that begins where theirs begin, one pitch under them: {more:?} {:?}", row(3));
-        assert!(more.0 + more.2 <= undo.0 + 1.0 && more.2 >= card::MORE_MIN, "it ends where the quiet words of the card begin and keeps its own room: {more:?} {undo:?}");
-        assert!(near(undo.1 + undo.3 / 2.0, more.1 + more.3 / 2.0) && near(keep.1 + keep.3 / 2.0, more.1 + more.3 / 2.0), "Undo all and Keep all are on the line of the foot: {undo:?} {keep:?} {more:?}");
-        assert!(undo.0 + undo.2 <= keep.0 + 1.0, "Undo all and then Keep all: {undo:?} {keep:?}");
-        // The ends of the quiet words are one place: Review in the head and Keep all in the foot end where the rows end, the card's room and the row's side (`S3`) in from the edge.
-        assert!(near(keep.0 + keep.2, frame.0 + frame.2 - card::ROOM - card::SIDE) && near(review.0 + review.2, keep.0 + keep.2), "Review and Keep all end at one place, S3 in from the card's edge: {review:?} {keep:?} {frame:?}");
+        // The row that shows more is the last of the rows: as high as they are, beginning where theirs begin, one pitch under the fourth, and in the card.
+        let more = get("chat-edits-more");
+        assert!(near(more.3, row(0).3) && near(more.0, row(3).0) && near(more.1 - row(3).1, pitch), "Show 8 more is a row like the files': {more:?} {:?}", row(3));
+        assert!(more.1 + more.3 <= frame.1 + frame.3 + 0.5, "and it is in the card: {more:?} {frame:?}");
         let before: Vec<_> = (0..4).map(row).collect();
 
-        // Pressed, the rest is listed where it is: the four rows stay where they stood, the other eight come under them, and the row is gone.
+        // Pressed, the rest is listed where it is: the four rows stay where they stood, the other eight come under them, and the row is gone. They come in with the glide of the drawer
+        // (`card::EASE`) where motion is wanted, and the card is as it ends once the move has run (the clock of a test stands still until it is told).
         view.update(cx, |view, cx| view.toggle(&format!("edits-more-{ix}"), ix, cx));
-        // They come in with the glide of the drawer (`card::EASE`) where motion is wanted: in the first frame the foot has not yet come down to where it ends, and the card is as
-        // it ends once the move has run (the clock of a test stands still until it is told).
-        let coming = drawn(window, cx, 860.0, 1500.0);
+        drawn(window, cx, 860.0, 1500.0);
         crate::widgets::advance_clock(std::time::Duration::from_millis(600));
         let boxes = drawn(window, cx, 860.0, 1500.0);
-        let foot = format!("turn-keep-all-{at}");
-        assert!(coming[&foot].1 < boxes[&foot].1 - 1.0, "the foot comes down with the rest and is not at its end in the first frame: {:?} then {:?}", coming[&foot], boxes[&foot]);
         for k in 0..12 {
             assert!(boxes.contains_key(&format!("chat-edit-{at}-{k}")), "file {k} has a row once the rest is listed");
         }
@@ -93,17 +94,15 @@ fn twelve_files_are_one_card_of_a_head_four_rows_and_a_foot_that_opens_the_rest_
         for (k, was) in before.iter().enumerate() {
             assert_eq!(boxes[&format!("chat-edit-{at}-{k}")], *was, "row {k} did not move when the rest came");
         }
-        assert!(near(boxes[&format!("chat-edit-{at}-11")].1 - boxes[&format!("chat-edit-{at}-10")].1, card::ROW), "the new rows are as the first are");
-        // The card is the one, so Undo all and Keep all are still in its foot, under the last of the rows.
-        let last = boxes[&format!("chat-edit-{at}-11")];
-        let (undo, keep) = (boxes[&format!("turn-revert-{at}")], boxes[&format!("turn-keep-all-{at}")]);
-        assert!(undo.1 >= last.1 + last.3 - 1.0 && keep.1 >= last.1 + last.3 - 1.0, "Undo all and Keep all stand under the last row: {undo:?} {keep:?} {last:?}");
+        assert!(near(boxes[&format!("chat-edit-{at}-11")].1 - boxes[&format!("chat-edit-{at}-10")].1, pitch), "the new rows are as the first are");
+        // The words of the head stay where they were: the card grows under them.
+        assert_eq!([boxes[&format!("turn-revert-{at}")], boxes[&format!("turn-keep-all-{at}")], boxes[&format!("chat-review-{at}")]], [undo, keep, review], "the head did not move when the rest came");
     })
     .unwrap();
 }
 
 #[gpui_kit::test]
-fn three_files_are_listed_whole_with_no_row_that_shows_more_and_the_foot_is_only_the_quiet_words(cx: &mut TestAppContext) {
+fn three_files_are_listed_whole_with_no_row_that_shows_more_and_the_quiet_words_are_in_the_head(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, files(3));
     cx.update_window(handle, |_, window, cx| {
         for width in [700.0f32, 400.0] {
@@ -113,9 +112,11 @@ fn three_files_are_listed_whole_with_no_row_that_shows_more_and_the_foot_is_only
                 assert!(boxes.contains_key(&format!("chat-edit-{at}-{k}")), "file {k} has a row at {width}px");
             }
             assert!(!boxes.contains_key(&format!("chat-edits-more-{at}")), "three files have no row that shows more at {width}px");
-            let (last, undo, keep) = (boxes[&format!("chat-edit-{at}-2")], boxes[&format!("turn-revert-{at}")], boxes[&format!("turn-keep-all-{at}")]);
-            assert!(near(undo.1 + undo.3 / 2.0, last.1 + last.3 + card::ROW / 2.0) && near(keep.1 + keep.3 / 2.0, undo.1 + undo.3 / 2.0), "the foot is one row of the card's height under the last file at {width}px: {undo:?} {keep:?} {last:?}");
-            assert!(keep.0 + keep.2 <= frame.0 + frame.2 && undo.0 >= frame.0, "and its words are inside the card at {width}px: {undo:?} {keep:?} {frame:?}");
+            // MENDED (pack_thread_blocks_like_cursor_1129): there is no foot; Undo all and Keep all are in the head over the first row, inside the card, from the left to the right.
+            let (first, undo, keep) = (boxes[&format!("chat-edit-{at}-0")], boxes[&format!("turn-revert-{at}")], boxes[&format!("turn-keep-all-{at}")]);
+            assert!(undo.1 + undo.3 <= first.1 + 0.5 && keep.1 + keep.3 <= first.1 + 0.5, "Undo all and Keep all are in the head, over the first row at {width}px: {undo:?} {keep:?} {first:?}");
+            assert!(undo.0 + undo.2 <= keep.0 + 1.0, "Undo all and then Keep all at {width}px: {undo:?} {keep:?}");
+            assert!(keep.0 + keep.2 <= frame.0 + frame.2 && undo.0 >= frame.0, "and their words are inside the card at {width}px: {undo:?} {keep:?} {frame:?}");
         }
     })
     .unwrap();
