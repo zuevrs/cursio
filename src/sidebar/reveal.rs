@@ -88,9 +88,6 @@ impl LightsSize {
 /// (`design::rhythm::PLATE`, 26: the capsule of Rex Beta's row of its sidebar layout, 0x1000c0740).
 pub const CAPSULE: f32 = crate::design::rhythm::PLATE;
 
-/// The space between two capsules, in design points.
-pub const BETWEEN: f32 = 6.0;
-
 /// The band that brings the pill, in design points from the window's top left corner (from its top right one on Windows): `width` across and `height` down, and `margin` more below it that
 /// keeps a pill that is up and brings none.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -261,7 +258,7 @@ pub fn shape(scale: f32, buttons: usize, lights: Option<f32>) -> Shape {
     });
     let second = (buttons > 0).then(|| {
         if first.is_some() {
-            right += BETWEEN;
+            right += crate::design::rhythm::BETWEEN_PILL;
         }
         let left = right;
         let width = crate::design::rhythm::plate_width(buttons, CAPSULE);
