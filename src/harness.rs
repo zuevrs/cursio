@@ -2249,6 +2249,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let (what, tail) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
                     match what {
                         "open" => {
+                            // The command is not there on a PC (`summon::Command::ToggleQuickTerminal` is `any(not(windows), test)`).
+                            #[cfg(any(not(windows), test))]
                             let _ = window.update(cx, |_, window, cx| {
                                 let _ = shell.update(cx, |shell, cx| shell.command(Command::ToggleQuickTerminal, window, cx));
                             });

@@ -8,7 +8,10 @@
 
 use super::*;
 use crate::config::QuickEdge;
-use crate::quick_entry::{self, Hands, WantedKey};
+use crate::quick_entry::{self, Hands};
+// The key that is wanted is read only where the key is put with the system (the Mac); `quick_entry::WantedKey` is not there on a PC.
+#[cfg(target_os = "macos")]
+use crate::quick_entry::WantedKey;
 use crate::quick_terminal::host::{QuickEvent, QuickTerminalView};
 use crate::quick_terminal::{self, Display, Grip, Press};
 use crate::terminal::{Terminal, TerminalEvent};
