@@ -16,20 +16,20 @@ What Cursio keeps of your files: Undo all takes a turn back from checkpoints, th
 
 ## Will I be banned?
 
-Nobody can promise you that, and this page does not. A ban is the decision of the company whose agent you use. This page says what Cursio does with your logins, what it never does, and what those companies have said.
+Nobody can promise you that, and this page does not. A ban is the decision of the company whose agent you use. This page says what Cursio does with your logins, what it never does, what those companies have said, and what is still open.
 
 What Cursio never does with an agent's login, for any agent below:
 
 - It never calls a company's service, or an internal address of one, with your login.
 - It never reads, copies, refreshes or sends what is inside a token, a keychain entry or a sign-in file. At most it asks whether such a file is there.
-- It never says it is another program. To an agent it says `cursio`, and when it fetches a page it says `Cursio`.
+- It never says it is another program to an agent or to a company's service. To an agent it says `cursio`, and when it fetches a page it says `Cursio`. The browser in a tab is a browser: it tells the sites you open what a browser tells them. On a Mac that is Safari's words with `Cursio/` and the version of this build after them, and on Windows the web runtime's own.
 - It never signs in for you. Each agent is your own program, run as you, and you sign in inside its own screen.
 
 A test keeps these true. It reads Cursio's source and fails on a name, an address, a keychain call or a file that breaks one of them.
 
 What Cursio does for each agent:
 
-- **Claude Code.** Runs your own `claude`. A Thread reaches it through an adapter, `@agentclientprotocol/claude-agent-acp`, which uses your login. Cursio runs `claude auth status`, asks whether `~/.claude/.credentials.json` is there and whether `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` is set, and opens no file of it.
+- **Claude Code.** A Thread reaches it through an adapter, `@agentclientprotocol/claude-agent-acp`, which uses your login. The adapter runs your own `claude` where Cursio finds one, and otherwise the copy of Claude Code that comes with Anthropic's SDK in the adapter's package. Cursio runs `claude auth status`, asks whether `~/.claude/.credentials.json` is there and whether `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` is set, and opens no file of it.
 - **Codex.** Runs your own `codex`, or its adapter `codex-acp`. It runs `codex login status` and asks whether `auth.json` is there, and opens no file of it. When you press refresh on the usage line, Cursio asks your own `codex app-server` for your limits, as `cursio`.
 - **omp.** Runs your own `omp`. Sign-in stays in omp's own screen, and Cursio checks nothing of it.
 - **Pi.** Runs `pi` through a third party's adapter, `pi-acp`, which Cursio pins to one version. It asks whether `~/.pi/agent/auth.json` is there and never opens it.
@@ -47,16 +47,17 @@ To tell you that a newer version is out, Cursio fetches one public file for an a
 
 What the companies have said:
 
-- **Google, for Antigravity.** In November 2026 the makers of another app, T3 Code, wrote what Google had told them. Calling Antigravity's internal APIs can get an account flagged. Programs other than Google's own should use `agy` over ACP, as themselves ([pull request 43026](https://github.com/pingdotgg/t3code/pull/43026), [pull request 43087](https://github.com/pingdotgg/t3code/pull/43087)). Version 1.5.0 of `agy` offers Claude and GPT models only to editors on Google's list, and Cursio does not say it is one. Update with `agy update`.
-- **Anthropic, for Claude Code.** Anthropic's [terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance) say that products built on its Agent SDK should use API keys, and that signing in to Claude Code itself with your own plan is allowed. Whether the adapter that a Thread runs counts as such a product is Anthropic's to say.
-- **The other agents.** We know of no statement of that kind from their companies. That is not a promise that there is none, so read the terms of each company whose agent you use.
+- **Google, in its terms.** The terms page of Gemini CLI ([geminicli.com/docs/resources/tos-privacy](https://geminicli.com/docs/resources/tos-privacy)) calls reaching Google's service through third-party software a violation, and the terms of Antigravity ([antigravity.google/terms](https://antigravity.google/terms)) call it a breach. Cursio runs Google's own `gemini` and `agy`, and calls no Google service with your login. Whether a program that drives them counts as third-party software is Google's to say.
+- **Google, for Antigravity, as another app told it.** In November 2026 the makers of another app, T3 Code, wrote what Google had told them. Calling Antigravity's internal APIs can get an account flagged. Programs other than Google's own should use `agy` over ACP, as themselves ([pull request 43026](https://github.com/pingdotgg/t3code/pull/43026), [pull request 43087](https://github.com/pingdotgg/t3code/pull/43087)). They also wrote that version 1.5.0 of `agy` offers Claude and GPT models only to editors on Google's list. Google's own changelog for 1.5.1 and its page on ACP do not agree with that, so what is true of 1.5.0 is not settled. Cursio says its own name to `agy`. `agy update` moves to a newer version.
+- **Anthropic, for Claude Code.** Anthropic's [terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance) say that products built on its Agent SDK should use API keys, and that a third party may not offer a Claude.ai login or route requests through your plan. They say that signing in to the unmodified Claude Code program with your own plan is not restricted. Whether the adapter that a Thread runs counts as such a product, and whether Cursio around it does, is Anthropic's to say.
+- **The other agents**, all but Claude Code, Gemini CLI and Antigravity. For these we know of no statement of that kind from their companies. That is not a promise that there is none, so read the terms of each company whose agent you use.
 
 What you can do:
 
 - Sign in inside the agent's own screen, not through another app.
 - Keep each agent up to date. The Agents page tells you when a newer version is out.
 - Use one login for one person, and do not share a login.
-- Leave the switch that moves to the next account at a limit off, unless the company's terms allow it.
+- Leave the switch that moves to the next account at a limit off, unless you have read the company's terms and they allow it. Cursio does not check that for you.
 
 ## Known limits
 
