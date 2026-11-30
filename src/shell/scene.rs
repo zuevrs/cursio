@@ -7,8 +7,8 @@
 //! is open: it is not drawn (the Thread behind is what the card is for) and it is not closed.
 
 use super::*;
-use crate::chat_ui::backdrops;
-use crate::chat_ui::scene_card::{Front, SceneCard, SceneCardEvent};
+use crate::chat_ui::backdrops::{self, thread_scene};
+use crate::chat_ui::scene_card::{Front, SceneCard, SceneCardEvent, ThreadFront};
 
 /// The card while it is open: the view, and what it is listened to by.
 pub(super) struct OpenCard {
@@ -29,7 +29,8 @@ impl Shell {
         let theme = workspace.read(cx).theme;
         let general = self.config.thread_background.clone();
         let front = self.front_of_card(cx);
-        let view = cx.new(|cx| SceneCard::new(theme, general, front, cx));
+        let thread = self.thread_of_card(cx);
+        let view = cx.new(|cx| SceneCard::new(theme, general, front, cx).with_thread(thread));
         view.update(cx, |card, cx| card.take_keyboard(window, cx));
         let events = cx.subscribe_in(&view, window, Self::on_scene_card);
         self.scene_card = Some(OpenCard { view, from_settings: false, _events: events });
@@ -73,6 +74,19 @@ impl Shell {
                 self.close_scene_card(window, cx);
             }
             SceneCardEvent::Close => self.close_scene_card(window, cx),
+            SceneCardEvent::SaveThread { thread, setting } => {
+                // The Thread wears it from now on, whether or not the file could be written: there is no line of the card or of Settings to say a failure on, as the file of the settings has.
+                if let Err(error) = thread_scene::choose(thread, setting) {
+                    eprintln!("cursio: could not keep the scene of this Thread: {}", crate::io_words::why(&error));
+                }
+                self.close_scene_card(window, cx);
+            }
+            SceneCardEvent::FollowProject { thread } => {
+                if let Err(error) = thread_scene::forget(thread) {
+                    eprintln!("cursio: could not take the scene of this Thread away: {}", crate::io_words::why(&error));
+                }
+                self.close_scene_card(window, cx);
+            }
         }
     }
 
@@ -82,10 +96,12 @@ impl Shell {
         let theme = self.local().read(cx).theme;
         let general = self.config.thread_background.clone();
         let front = self.front_of_card(cx);
+        let thread = self.thread_of_card(cx);
         open.view.update(cx, |card, cx| {
             card.set_look(theme, cx);
             card.set_general(general, cx);
             card.set_front(front, cx);
+            card.set_thread(thread, cx);
         });
     }
 
@@ -100,6 +116,13 @@ impl Shell {
             folder: view.project_key().map_or_else(|| root.to_string_lossy().into_owned(), str::to_string),
             own: view.is_set(crate::config::project::Key::ThreadBackground).then(|| view.thread_background.clone()),
         })
+    }
+
+    /// The Thread of the front tab, for the choice `This Thread` of the card: its id (the session its agent told) and the scene it chose for itself, where it did. None where the front tab shows no
+    /// Thread, or its agent has not told the session yet.
+    fn thread_of_card(&self, cx: &App) -> Option<ThreadFront> {
+        let id = self.workspace()?.read(cx).front_thread_id(cx)?;
+        Some(ThreadFront { own: thread_scene::of(&id), id })
     }
 
     /// The card, while it is open, for the tests.

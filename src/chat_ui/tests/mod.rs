@@ -206,6 +206,8 @@ mod thread_scene_stands;
 mod scene_card_logic;
 // A project's own scene: what a Thread wears in a project whose table says a background, in one that does not, and while the card tries one (A1145)
 mod thread_scene_projects;
+// A Thread's own scene: the one it chose for itself over its project's and the setting, a Thread that chose none following its project, and what the card tries over both.
+mod thread_scene_thread;
 // The faint ink as the thing of a row: quieter than the verb's in every scheme, in the ways a window wears one, and the numbers of Cursio's two looks (his A1038a).
 mod thing_inks;
 // Two calls that differ only in the words of what they are for are two rows (b3193).

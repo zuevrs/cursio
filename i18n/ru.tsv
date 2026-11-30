@@ -8679,3 +8679,6 @@ the new Cursio could not be put in place ({why}), so the old one stays	новы�
 the new Cursio could not be put in place ({why}); the old one is in {place}	новый Cursio не удалось поставить на место ({why}); старый лежит в {place}
 the old Cursio could not be put back ({why}); it is in {place}	старый Cursio не удалось вернуть ({why}); он лежит в {place}
 the new build did not start, so the old one was put back	новая сборка не запустилась, поэтому возвращена старая
+# The card that chooses the scene behind the Threads, where the front Thread has a choice of its own (src/chat_ui/scene_card.rs)
+This Thread	Этот Тред
+Follow the project	Как в проекте

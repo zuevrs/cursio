@@ -645,6 +645,35 @@ pub struct PluginBackgroundSpec {
     /// What the scene does for a window that asks for less motion: `still` (the layers at rest, the default) or `off` (nothing is drawn).
     #[serde(default)]
     pub reduced_motion: crate::plugin_scenes::ReducedMotion,
+    /// How the scene answers a hand in the margins beside the reading column: nothing by default (only the spring of the layers that follow the pointer). The window draws it itself (`PointerAnswer`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointer: Option<PointerAnswer>,
+}
+
+/// What the window draws over a scene where the hand is in the margins beside the reading column (`pointer = "ripples"`): a press or a drag raises rings that spread, cross and fade (`ripples`), a press
+/// drops a morsel that the layers that say `lure` lean towards (`lure`), a press pours grains that fall and settle (`grains`), or the pointer wakes points of light near it that fade (`sparkle`).
+/// A scene names the one that suits its picture; the code is the window's, so the plugin stays data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PointerAnswer {
+    Ripples,
+    Lure,
+    Grains,
+    Sparkle,
+}
+
+/// How a layer answers the session behind the scene (`answer = { busy = 1.2, waiting = 0.3 }` in the layer's table): the window tells every scene how the agent stands (at work, how busy, waited for, failed)
+/// and each layer says how much of that it shows. `busy` is how much quicker the layer's own motion goes at the full pace of work (a number below nothing is slower; no layer stands still, the window keeps a floor),
+/// `waiting` how much more of the layer shows, in a slow breath, while the person is waited for (below nothing, how much less: a hill over a lit sky lets the sky through), and `lure` how far, in shares of its
+/// own width, the layer leans towards a morsel that was dropped (`PointerAnswer::Lure`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LayerAnswer {
+    #[serde(default)]
+    pub busy: f32,
+    #[serde(default)]
+    pub waiting: f32,
+    #[serde(default)]
+    pub lure: f32,
 }
 
 /// One layer of a scene: a picture of the plugin's folder (a PNG, JPEG or WebP path below it) and how deep it lies, from 0 (it stands still) up.
@@ -665,6 +694,9 @@ pub struct PluginBackgroundLayer {
     /// the edge of its picture. From 0 to `MAX_BLEED`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bleed: Option<f32>,
+    /// How the layer answers the session behind the scene (`LayerAnswer`): none by default, a layer that shows nothing of how the agent stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<LayerAnswer>,
 }
 
 /// What one layer does while its scene moves, as a loop of `period` seconds over a few KEYS: `at` runs from 0 to 1 along the loop, and each key says where the layer's picture is shifted to (`x`, `y`: shares

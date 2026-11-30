@@ -54,10 +54,17 @@ choices = ["sparse", "medium", "dense"]
 # The far and the near layer also drift by their own `motion`: a slow loop of a few minutes back and forth across the scene, a few tens of pixels in all. Each holds a `bleed` of a twentieth of the window more
 # picture on each side (the edge of the picture carried outward), so that the drift never shows an edge; the sky stands.
 
+# What a scene says of the hand and of the work. A scene may name how it answers the hand in the margins beside the reading column, `pointer`: `ripples` (rings that spread, cross and fade), `lure` (a press drops a morsel
+# that the creatures of the scene lean to), `grains` (a press pours sand that falls and heaps) or `sparkle` (points of light that fade). A layer may say how it goes with the session, `answer = { busy, waiting, lure }`:
+# `busy` is how much quicker (below zero, slower) it moves at the full pace of work, as a share of its speed; `waiting` is how much more of it shows in the slow breath while the person is waited for; `lure` is how far
+# it leans to a morsel, as a share of its own width (a creature only). The window does the rest for every scene alike: it opens a little while the person is waited for and dims and cools when something failed, and it
+# never shows more than the words bear. `../open-scenes/tools/scene_answers.py` writes these lines.
+
 [[backgrounds]]
 id = "dawn"
 name = "Dawn"
 parallax = { x = -26, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/dawn-sky.webp"
@@ -68,17 +75,20 @@ picture = "img/dawn-far.png"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/dawn-near.png"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }
 
 [[backgrounds]]
 id = "dusk"
 name = "Dusk"
 parallax = { x = -26, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/dusk-sky.webp"
@@ -89,17 +99,20 @@ picture = "img/dusk-far.png"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/dusk-near.png"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }
 
 [[backgrounds]]
 id = "night"
 name = "Night"
 parallax = { x = -24, y = -11 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/night-sky.webp"
@@ -110,17 +123,20 @@ picture = "img/night-far.png"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/night-near.png"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }
 
 [[backgrounds]]
 id = "paper"
 name = "Paper"
 parallax = { x = -16, y = -8 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/paper-sky.webp"
@@ -131,17 +147,20 @@ picture = "img/paper-far.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/paper-near.webp"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }
 
 [[backgrounds]]
 id = "fjord"
 name = "Fjord"
 parallax = { x = -28, y = -12 }
+pointer = "ripples"
 
 [[backgrounds.layers]]
 picture = "img/fjord-sky.webp"
@@ -152,17 +171,20 @@ picture = "img/fjord-far.png"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/fjord-near.png"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }
 
 [[backgrounds]]
 id = "dunes"
 name = "Dunes"
 parallax = { x = -24, y = -11 }
+pointer = "grains"
 
 [[backgrounds.layers]]
 picture = "img/dunes-sky.webp"
@@ -173,17 +195,20 @@ picture = "img/dunes-far.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/dunes-near.webp"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }
 
 [[backgrounds]]
 id = "harbor"
 name = "Harbor"
 parallax = { x = -22, y = -10 }
+pointer = "ripples"
 
 [[backgrounds.layers]]
 picture = "img/harbor-sky.webp"
@@ -194,17 +219,20 @@ picture = "img/harbor-far.png"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/harbor-near.png"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }
 
 [[backgrounds]]
 id = "forest"
 name = "Forest"
 parallax = { x = -28, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/forest-sky.webp"
@@ -215,17 +243,20 @@ picture = "img/forest-far.png"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/forest-near.png"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }
 
 [[backgrounds]]
 id = "inkwash"
 name = "Ink Wash"
 parallax = { x = -16, y = -8 }
+pointer = "ripples"
 
 [[backgrounds.layers]]
 picture = "img/inkwash-sky.webp"
@@ -236,17 +267,20 @@ picture = "img/inkwash-far.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/inkwash-near.webp"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }
 
 [[backgrounds]]
 id = "cloudsea"
 name = "Cloud Sea"
 parallax = { x = -24, y = -11 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/cloudsea-sky.webp"
@@ -257,17 +291,20 @@ picture = "img/cloudsea-far.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/cloudsea-near.webp"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }
 
 [[backgrounds]]
 id = "lanterns"
 name = "Lanterns"
 parallax = { x = -26, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/lanterns-sky.webp"
@@ -278,17 +315,20 @@ picture = "img/lanterns-far.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/lanterns-near.webp"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }
 
 [[backgrounds]]
 id = "city"
 name = "City"
 parallax = { x = -22, y = -10 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/city-sky.webp"
@@ -299,9 +339,11 @@ picture = "img/city-far.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 280, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0170 }, { at = 1, x = 0.0170 } ] }
+answer = { busy = 1.5, waiting = -0.3 }
 
 [[backgrounds.layers]]
 picture = "img/city-near.webp"
 depth = 0.8
 bleed = 0.05
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.0256 }, { at = 1, x = 0.0256 } ] }
+answer = { busy = 2.0, waiting = -0.25 }

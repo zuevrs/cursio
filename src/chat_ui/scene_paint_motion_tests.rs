@@ -17,7 +17,7 @@ fn drift(period: f32, x: f32) -> LayerMotion {
 }
 
 fn layer(rest: f32, motion: Option<LayerMotion>) -> SceneLayer {
-    SceneLayer { file: PathBuf::from("/nowhere/layer.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest, motion, bleed: 0.0 }
+    SceneLayer { file: PathBuf::from("/nowhere/layer.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest, motion, bleed: 0.0, answer: Default::default() }
 }
 
 fn scene_of(layers: Vec<SceneLayer>) -> SceneData {
@@ -31,6 +31,11 @@ fn clouds() -> SceneData {
 
 fn seconds(n: u64) -> Duration {
     Duration::from_secs(n)
+}
+
+/// What `next_wait` is given for a scene whose layers say nothing of the work: every layer at the scene's own seconds, at the scene's own rate.
+fn times(scene: &SceneData, at: f64) -> Vec<(f64, f32)> {
+    vec![(at, 1.0); scene.layers.len()]
 }
 
 #[test]
@@ -85,28 +90,86 @@ fn a_scene_asks_for_frames_only_where_its_clock_runs_and_a_calm_one_less_often()
         (nothing, everything, Some(1.0), false),
         (nothing, everything, None, false),
     ] {
-        assert_eq!(clock_runs(&scene, still, keyed, calm), runs, "still {still}, keyed {keyed}, calm {calm:?}");
+        assert_eq!(clock_runs(&scene, still, keyed, calm, false), runs, "still {still}, keyed {keyed}, calm {calm:?}");
     }
     let mut off = clouds();
     off.answers.pace = Pace::Off;
-    assert!(!clock_runs(&off, false, true, Some(0.0)), "a scene whose motion is off asks for nothing");
+    assert!(!clock_runs(&off, false, true, Some(0.0), false), "a scene whose motion is off asks for nothing");
     let bare = scene_of(vec![layer(1.0, None)]);
-    assert!(!clock_runs(&bare, false, true, Some(0.0)), "a scene with no table asks for nothing");
+    assert!(!clock_runs(&bare, false, true, Some(0.0), false), "a scene with no table asks for nothing");
     let held = scene_of(vec![layer(1.0, Some(LayerMotion { keys: vec![MotionKey::default(), MotionKey { at: 1.0, ..MotionKey::default() }], ..drift(40.0, 0.0) }))]);
-    assert!(!held.moves() && !clock_runs(&held, false, true, Some(0.0)), "a table whose keys are all alike moves nothing");
+    assert!(!held.moves() && !clock_runs(&held, false, true, Some(0.0), false), "a table whose keys are all alike moves nothing");
 
     let sizes = [Some((1920.0, 1080.0)), Some((1920.0, 1080.0))];
-    assert_eq!(next_wait(&scene, 3.0, false, &sizes), None, "where the clock does not run, nothing is asked");
-    let wait = next_wait(&scene, 3.0, true, &sizes).expect("a drift is due a frame");
+    assert_eq!(next_wait(&scene, &times(&scene, 3.0), false, &sizes), None, "where the clock does not run, nothing is asked");
+    let wait = next_wait(&scene, &times(&scene, 3.0), true, &sizes).expect("a drift is due a frame");
     assert!((1.0 / MOST_FRAMES..=LONGEST_WAIT).contains(&wait), "{wait}");
     let mut calm = clouds();
     calm.answers.pace = Pace::Calm;
-    let slow = next_wait(&calm, 3.0, true, &sizes).expect("a calm one too");
+    let slow = next_wait(&calm, &times(&calm, 3.0), true, &sizes).expect("a calm one too");
     assert!(slow > wait * 1.5, "half the speed is twice the wait: {slow} against {wait}");
-    assert_eq!(next_wait(&off, 3.0, true, &sizes), None, "a pace of nothing asks for nothing");
-    assert_eq!(next_wait(&scene, 3.0, true, &[None, None]), Some(LONGEST_WAIT), "a layer that was not placed (its picture is being read) asks for nothing, and the scene looks again later");
+    assert_eq!(next_wait(&off, &times(&off, 3.0), true, &sizes), None, "a pace of nothing asks for nothing");
+    assert_eq!(next_wait(&scene, &times(&scene, 3.0), true, &[None, None]), Some(LONGEST_WAIT), "a layer that was not placed (its picture is being read) asks for nothing, and the scene looks again later");
     let long = scene_of(vec![layer(1.0, Some(drift(3600.0, 0.001)))]);
-    assert_eq!(next_wait(&long, 3.0, true, &sizes[..1]), Some(LONGEST_WAIT), "a drift of a hundredth of a pixel a second looks again after the longest wait and not sooner");
+    assert_eq!(next_wait(&long, &times(&long, 3.0), true, &sizes[..1]), Some(LONGEST_WAIT), "a drift of a hundredth of a pixel a second looks again after the longest wait and not sooner");
+}
+
+#[test]
+fn a_layer_that_goes_with_the_work_is_a_step_away_sooner_and_a_slow_one_later() {
+    let scene = clouds();
+    let sizes = [Some((1920.0, 1080.0)), Some((1920.0, 1080.0))];
+    let plain = next_wait(&scene, &times(&scene, 3.0), true, &sizes).expect("a drift is due a frame");
+    let quick = next_wait(&scene, &[(3.0, 3.0); 2], true, &sizes).expect("and a quicker one");
+    let slow = next_wait(&scene, &[(3.0, 0.15); 2], true, &sizes).expect("and a slower one");
+    assert!(quick <= plain && plain <= slow, "{quick} {plain} {slow}");
+    assert!((1.0 / MOST_FRAMES..=LONGEST_WAIT).contains(&quick) && (1.0 / MOST_FRAMES..=LONGEST_WAIT).contains(&slow), "and neither is outside the frames a scene may ask for");
+}
+
+#[test]
+fn behind_a_conversation_the_clock_runs_only_while_the_agent_is_at_work() {
+    let scene = clouds();
+    assert!(clock_runs(&scene, false, true, Some(1.0), true), "the agent is at work: the scene's clock goes behind the conversation");
+    assert!(!clock_runs(&scene, false, true, Some(1.0), false), "and it stands when it is not");
+    assert!(!clock_runs(&scene, true, true, Some(1.0), true), "a window that asked for less motion has none, work or not");
+    assert!(!clock_runs(&scene, false, false, Some(1.0), true), "nor one behind another window");
+    assert!(!clock_runs(&scene, false, true, None, true), "nor a scene that is behind no Thread");
+    let bare = scene_of(vec![layer(1.0, None)]);
+    assert!(!clock_runs(&bare, false, true, Some(1.0), true), "nor a scene that has nothing that moves");
+}
+
+#[test]
+fn a_layer_that_answers_the_work_runs_ahead_of_the_scene_while_it_goes_and_never_back_after_and_one_that_does_not_is_the_scenes_own() {
+    use crate::plugin_proto::LayerAnswer;
+    let mut scene = clouds();
+    scene.layers[1].answer = LayerAnswer { busy: 2.0, ..LayerAnswer::default() };
+    scene.layers.push(SceneLayer { answer: LayerAnswer { busy: -0.8, ..LayerAnswer::default() }, ..layer(1.0, Some(drift(40.0, 0.04))) });
+    scene.layers.push(layer(1.0, Some(drift(40.0, 0.04))));
+    let t0 = Instant::now();
+    let mut state = State::default();
+    state.poses(&scene, true, true, t0);
+    let mut last = [0.0f64; 3];
+    for tick in 1..=300u64 {
+        // Thirty seconds, the agent at work for the first twenty, the levels easing home after, and the clock running through the ease.
+        let session = if tick <= 200 { answer::Session { busy: true, pace: 4, ..Default::default() } } else { answer::Session::default() };
+        state.step_levels(&scene, session, t0 + Duration::from_millis(tick * 100));
+        let runs = tick <= 200 || state.levels.busy > 0.0;
+        let poses = state.poses(&scene, true, runs, t0 + Duration::from_millis(tick * 100));
+        for (index, layer) in [1usize, 2, 3].into_iter().enumerate() {
+            // The drift goes up and down (it alternates), so the phase is what is compared: the pose's x is a triangle of the layer's seconds, which only grows or stays.
+            let own = state.clock.seconds + state.extra[layer];
+            assert!(own >= last[index], "layer {layer}'s clock went back: {own} after {}", last[index]);
+            last[index] = own;
+            assert!(poses[layer].x.is_finite());
+        }
+    }
+    assert!(state.extra[1] > 0.0 && state.extra[2] < 0.0, "the layer that answers goes ahead, and the slow one behind: {:?}", state.extra);
+    assert_eq!(state.extra[0], 0.0, "a layer with no table has no seconds of its own");
+    assert_eq!(state.extra[3], 0.0, "a layer with no answer is the scene's own clock");
+    assert!(state.clock.seconds + state.extra[2] > 0.0);
+    let held = state.extra.clone();
+    state.step_levels(&scene, answer::Session::default(), t0 + Duration::from_millis(40_000));
+    state.poses(&scene, true, false, t0 + Duration::from_millis(40_000));
+    assert_eq!(state.extra, held, "the work is long over: nothing of it changes the layers now, and the scene's clock stands");
 }
 
 /// Every scene the two plugins ship, read the way the window reads them (the plugin folders as the app's own), and the frames each asks for in a minute of the window's clock at each pace. A frame is the window's
@@ -138,7 +201,7 @@ fn the_scenes_that_ship_all_move_and_ask_for_thirty_frames_a_second_at_the_most_
         let sizes: Vec<_> = scene.layers.iter().map(|_| Some((across, across * 0.5625))).collect();
         let (mut now, mut frames) = (0.0_f64, 0_u32);
         while now < 60.0 {
-            let Some(wait) = next_wait(&scene, now * f64::from(pace.factor()), true, &sizes) else { break };
+            let Some(wait) = next_wait(&scene, &times(&scene, now * f64::from(pace.factor())), true, &sizes) else { break };
             frames += 1;
             now += f64::from(wait);
         }

@@ -6,7 +6,8 @@
 //! Threads of every window wear it at once (`backdrops::set_preview`). Return or a click chooses it and writes it; Escape or the close button puts the old one back. The card is a card
 //! at the right of the window with no scrim, as the editor of a colour scheme is (`theme_editor_ui`): a card that stood over the middle would hide what it is for.
 //!
-//! The card does no writing itself: it hands the changes of the file to the window in an event (`SceneCardEvent::Save`), which is how Settings hands its picks on.
+//! The card does no writing itself: it hands the changes of the file to the window in an event (`SceneCardEvent::Save`), which is how Settings hands its picks on, and a choice for one Thread
+//! (`This Thread`, kept by the Thread's id: `backdrops::thread_scene`) in `SaveThread`.
 //!
 //! What is decided here is plain functions with tests (the kind of a picture, the lines of the card, the arrow keys); the drawing is thin.
 
@@ -153,6 +154,8 @@ pub enum Scope {
     All,
     /// The front project: its own table (`config::project::Key::ThreadBackground`).
     This,
+    /// The front Thread alone: its choice is kept with its id (`backdrops::thread_scene`), and a Thread that has none follows its project.
+    Thread,
 }
 
 /// The project of the front tab, as the window gives it when it opens the card (the same project that Settings puts its choice of `This project` on).
@@ -163,6 +166,15 @@ pub struct Front {
     /// The folder its table is written under: the table that speaks for it already, as the file spells that, else its root.
     pub folder: String,
     /// The background its table says, where it says one.
+    pub own: Option<ThreadBackground>,
+}
+
+/// The Thread of the front tab, where its agent has told the session that its own choice is kept by.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThreadFront {
+    /// The id the choice is kept by (`backdrops::thread_scene::valid`).
+    pub id: String,
+    /// The background the Thread chose for itself, where it did.
     pub own: Option<ThreadBackground>,
 }
 
@@ -178,6 +190,8 @@ pub fn forget(front: &Front) -> Vec<Change> {
 pub fn changes(setting: ThreadBackground, scope: Scope, front: Option<&Front>) -> Vec<Change> {
     let pick = Pick::ThreadBackground(setting);
     match front {
+        // A Thread's own choice is not in the file: the window keeps it by the Thread's id (`SceneCardEvent::SaveThread`).
+        _ if scope == Scope::Thread => Vec::new(),
         Some(front) if scope == Scope::This => pick.changes_for(&front.folder),
         Some(front) if front.own.is_some() => {
             let mut changes = pick.changes();
@@ -188,9 +202,10 @@ pub fn changes(setting: ThreadBackground, scope: Scope, front: Option<&Front>) -
     }
 }
 
-/// The words of the choice `This project: NAME`: the name is cut at 22 letters (to the last whole one) with an ellipsis, as the choice on the pages of Settings cuts it.
-fn this_label(name: &str) -> String {
-    let shown = crate::graphemes::head(name, 22);
+/// The words of the choice `This project: NAME`: the name is cut at `cut` letters (to the last whole one) with an ellipsis, as the choice on the pages of Settings cuts it at 22. The card cuts it
+/// at 14 where the Thread has a choice of its own too, so that three choices fit its width in a narrow window.
+fn this_label(name: &str, cut: usize) -> String {
+    let shown = crate::graphemes::head(name, cut);
     let ellipsis = if shown.len() < name.len() { "\u{2026}" } else { "" };
     tr_f!("This project: {shown}{ellipsis}", shown = shown, ellipsis = ellipsis)
 }
@@ -205,6 +220,10 @@ pub enum SceneCardEvent {
     Save(Vec<Change>),
     /// The card is put away and the old background stands.
     Close,
+    /// Chosen for the Thread alone: its id and what it chose, to be kept by the window (`backdrops::thread_scene`).
+    SaveThread { thread: String, setting: ThreadBackground },
+    /// The Thread follows its project again: its own choice is taken away.
+    FollowProject { thread: String },
 }
 
 impl EventEmitter<SceneCardEvent> for SceneCard {}
@@ -234,6 +253,8 @@ pub struct SceneCard {
     general: ThreadBackground,
     /// The project of the front tab, where it is in a project folder of this Mac: the card then has two choices at its head, and `scope` says which one is on.
     front: Option<Front>,
+    /// The Thread of the front tab, where it has an id to keep a choice by: the card then has `This Thread` among its choices too.
+    thread: Option<ThreadFront>,
     scope: Scope,
     /// The entry the pointer or a key is on.
     at: usize,
@@ -246,10 +267,38 @@ impl SceneCard {
         let list = backdrops::all();
         let names = backdrops::labels(&list);
         let made = list.iter().map(|entry| if matches!(entry.draw, Draw::Scene(_)) { None } else { Some(Made::Anywhere) }).collect();
-        let scope = if front.as_ref().is_some_and(|front| front.own.is_some()) { Scope::This } else { Scope::All };
-        let mut card = SceneCard { focus: cx.focus_handle(), scroll: ScrollHandle::new(), theme, list, names, made, general, front, scope, at: 0 };
+        let mut card = SceneCard { focus: cx.focus_handle(), scroll: ScrollHandle::new(), theme, list, names, made, general, front, thread: None, scope: Scope::All, at: 0 };
+        card.scope = card.opening_scope();
         card.at = card.worn_at().unwrap_or(0);
         card
+    }
+
+    /// The card for the front Thread too, where it has an id: the card then opens on `This Thread` where that Thread chose a background for itself.
+    pub fn with_thread(mut self, thread: Option<ThreadFront>) -> Self {
+        self.thread = thread;
+        self.scope = self.opening_scope();
+        self.at = self.worn_at().unwrap_or(0);
+        self
+    }
+
+    /// The choice the card opens on: the narrowest that already has a background of its own, else all projects.
+    fn opening_scope(&self) -> Scope {
+        if self.thread.as_ref().is_some_and(|thread| thread.own.is_some()) {
+            Scope::Thread
+        } else if self.front.as_ref().is_some_and(|front| front.own.is_some()) {
+            Scope::This
+        } else {
+            Scope::All
+        }
+    }
+
+    /// Whether the card has this choice now: all projects always, the project where the front tab is in one, the Thread where it has an id.
+    fn offers(&self, scope: Scope) -> bool {
+        match scope {
+            Scope::All => true,
+            Scope::This => self.front.is_some(),
+            Scope::Thread => self.thread.is_some(),
+        }
     }
 
     /// The keyboard goes to the card, where the arrows, Return and Escape are heard.
@@ -284,10 +333,22 @@ impl SceneCard {
         }
     }
 
-    /// The choice at the head: all projects or this one. The one that stands is the other's then, so the tick and the pointer move to it and nothing that was tried stays worn (the Threads wear what
+    /// The front tab is another Thread, or this one chose a background or let it go: the choice at the head and the one that stands are the Thread's now.
+    pub fn set_thread(&mut self, thread: Option<ThreadFront>, cx: &mut Context<Self>) {
+        if self.thread != thread {
+            if thread.is_none() && self.scope == Scope::Thread {
+                self.scope = Scope::All;
+                self.at = self.worn_at().unwrap_or(0);
+            }
+            self.thread = thread;
+            cx.notify();
+        }
+    }
+
+    /// The choice at the head: all projects, this one or this Thread. The one that stands is the other's then, so the tick and the pointer move to it and nothing that was tried stays worn (the Threads wear what
     /// they have in the file); nothing is written.
     pub fn choose_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
-        if self.front.is_none() || self.scope == scope {
+        if !self.offers(scope) || self.scope == scope {
             return;
         }
         self.scope = scope;
@@ -296,18 +357,27 @@ impl SceneCard {
         cx.notify();
     }
 
-    /// The project goes back to the general background: its own key is taken out of its table.
+    /// The project goes back to the general background: its own key is taken out of its table. Where the choice is the Thread's, the Thread follows its project again.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
+        if self.scope == Scope::Thread {
+            if let Some(thread) = self.thread.as_ref().filter(|thread| thread.own.is_some()) {
+                cx.emit(SceneCardEvent::FollowProject { thread: thread.id.clone() });
+            }
+            return;
+        }
         if let Some(front) = self.front.as_ref().filter(|front| front.own.is_some()) {
             cx.emit(SceneCardEvent::Save(forget(front)));
         }
     }
 
-    /// The setting that stands for whom the card chooses for: the project's own where it is the project and its table says one, else the general setting.
+    /// The setting that stands for whom the card chooses for: the Thread's own where it is the Thread and it chose one, else (a Thread follows its project) the project's own where its table says one,
+    /// else the general setting.
     fn standing(&self) -> ThreadBackground {
-        match (&self.front, self.scope) {
-            (Some(Front { own: Some(own), .. }), Scope::This) => own.clone(),
-            _ => self.general.clone(),
+        let project = || self.front.as_ref().and_then(|front| front.own.clone());
+        match self.scope {
+            Scope::Thread => self.thread.as_ref().and_then(|thread| thread.own.clone()).or_else(project).unwrap_or_else(|| self.general.clone()),
+            Scope::This => project().unwrap_or_else(|| self.general.clone()),
+            Scope::All => self.general.clone(),
         }
     }
 
@@ -327,13 +397,20 @@ impl SceneCard {
         }
     }
 
-    /// The entry `at` is chosen: the changes go to the window, and where it is what already stands the card is only put away. The one exception is a choice for a project whose table says nothing yet:
-    /// what stands for it is the general background, and choosing that very one is still a choice, written in the project's table, so that the project keeps it when the general one changes.
+    /// The entry `at` is chosen: the changes go to the window, and where it is what already stands the card is only put away. The one exception is a choice for a project whose table says nothing yet,
+    /// or for a Thread that chose nothing: what stands for it is what the project or the setting says, and choosing that very one is still a choice, written in the project's table or kept with the
+    /// Thread, so that it keeps it when the general one changes.
     pub fn choose(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(entry) = self.list.get(at) else { return };
-        let pins = self.scope == Scope::This && self.front.as_ref().is_some_and(|front| front.own.is_none());
+        let pins = match self.scope {
+            Scope::This => self.front.as_ref().is_some_and(|front| front.own.is_none()),
+            Scope::Thread => self.thread.as_ref().is_some_and(|thread| thread.own.is_none()),
+            Scope::All => false,
+        };
         if self.worn_at() == Some(at) && !pins {
             cx.emit(SceneCardEvent::Close);
+        } else if let (Scope::Thread, Some(thread)) = (self.scope, &self.thread) {
+            cx.emit(SceneCardEvent::SaveThread { thread: thread.id.clone(), setting: entry.setting() });
         } else {
             cx.emit(SceneCardEvent::Save(changes(entry.setting(), self.scope, self.front.as_ref())));
         }
@@ -386,10 +463,19 @@ impl SceneCard {
         let captions = self.captions();
         let names: Vec<&str> = captions.iter().map(SharedString::as_ref).collect();
         // Where the front tab is in a project: which choice is on, whose name it is, and what the project's table says (`nothing` where it says no background).
+        let on = match self.scope {
+            Scope::All => "all",
+            Scope::This => "this",
+            Scope::Thread => "thread",
+        };
         let scope = self.front.as_ref().map_or_else(String::new, |front| {
-            let on = if self.scope == Scope::This { "this" } else { "all" };
             let says = front.own.as_ref().map_or("nothing", ThreadBackground::word);
             format!("  scene card scope: {on} project {}, the project says {says}\n", front.name)
+        });
+        // Where the front Thread has an id: which choice is on, and what the Thread says (`nothing` where it follows its project).
+        let thread = self.thread.as_ref().map_or_else(String::new, |thread| {
+            let says = thread.own.as_ref().map_or("nothing", ThreadBackground::word);
+            format!("  scene card thread: scope {on}, the thread says {says}\n")
         });
         let mut said = format!(
             "  scene card: stands {}, pointed {}, tiles {}\n  scene card names: {}\n",
@@ -399,6 +485,7 @@ impl SceneCard {
             names.join(" | ")
         );
         said.push_str(&scope);
+        said.push_str(&thread);
         said
     }
 
@@ -470,8 +557,9 @@ impl SceneCard {
         named(tile, move || name).into_any_element()
     }
 
-    /// The two choices at the head, where a project is there: `All projects` and `This project: NAME`, one track, as the pages of Settings have them.
-    fn scope_track(&self, front: &Front, cx: &mut Context<Self>) -> AnyElement {
+    /// The choices at the head: `All projects`, `This project: NAME` where a project is there and `This Thread` where the Thread has an id, one track, as the pages of Settings have them. The
+    /// widest first, as Settings has two of them.
+    fn scope_track(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let on = self.scope;
         let choice = |slug: &'static str, label: String, scope: Scope, cx: &mut Context<Self>| {
@@ -482,15 +570,23 @@ impl SceneCard {
                 move || name,
             )
         };
-        let all = choice("all", tr!("All projects").to_string(), Scope::All, cx);
-        let this = choice("this", this_label(&front.name), Scope::This, cx);
-        controls::segmented(theme).child(all).child(this).into_any_element()
+        let mut track = controls::segmented(theme).child(choice("all", tr!("All projects").to_string(), Scope::All, cx));
+        if let Some(front) = &self.front {
+            let cut = if self.thread.is_some() { 14 } else { 22 };
+            track = track.child(choice("this", this_label(&front.name, cut), Scope::This, cx));
+        }
+        if self.thread.is_some() {
+            track = track.child(choice("thread", tr!("This Thread").to_string(), Scope::Thread, cx));
+        }
+        track.into_any_element()
     }
 
-    /// The way back for a project that has a background of its own: `Reset to general`, a quiet link beside the choices.
+    /// The way back for a project that has a background of its own: `Reset to general`, a quiet link beside the choices. For a Thread that chose one it is `Follow the project` (`Reset to general`
+    /// where the Thread is in no project).
     fn reset_link(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let ink = theme.text;
+        let words = if self.scope == Scope::Thread && self.front.is_some() { tr!("Follow the project") } else { tr!("Reset to general") };
         named(
             div()
                 .id("scene-card-reset")
@@ -499,7 +595,7 @@ impl SceneCard {
                 .text_size(px(11.5))
                 .text_color(theme.text_dim)
                 .hover(move |style| style.text_color(ink))
-                .child(SharedString::from(tr!("Reset to general")))
+                .child(SharedString::from(words))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reset(cx))),
             || "scene-card-reset".to_string(),
         )
@@ -579,7 +675,7 @@ impl Render for SceneCard {
         let captions = self.captions();
         let viewport = window.viewport_size();
         let top = BAR_HEIGHT + MARGIN;
-        let chrome = CHROME + if self.front.is_some() { SCOPE_ROW } else { 0.0 };
+        let chrome = CHROME + if self.front.is_some() || self.thread.is_some() { SCOPE_ROW } else { 0.0 };
         let list_most = (f32::from(viewport.height) - top - MARGIN - chrome).max(120.0);
         let body: Vec<AnyElement> = lines
             .iter()
@@ -606,9 +702,14 @@ impl Render for SceneCard {
             widgets::round_button("scene-card-x", assets::CLOSE, theme, 28.0).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SceneCardEvent::Close))),
             || "scene-card-x".to_string(),
         ));
-        let scope_row = self.front.clone().map(|front| {
-            let reset = (self.scope == Scope::This && front.own.is_some()).then(|| self.reset_link(cx));
-            div().flex().items_center().justify_between().gap(px(10.0)).child(self.scope_track(&front, cx)).children(reset)
+        let scope_row = (self.front.is_some() || self.thread.is_some()).then(|| {
+            let has_own = match self.scope {
+                Scope::This => self.front.as_ref().is_some_and(|front| front.own.is_some()),
+                Scope::Thread => self.thread.as_ref().is_some_and(|thread| thread.own.is_some()),
+                Scope::All => false,
+            };
+            let reset = has_own.then(|| self.reset_link(cx));
+            div().flex().items_center().justify_between().gap(px(10.0)).child(self.scope_track(cx)).children(reset)
         });
         let hint = div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(tr!("Point at one to see it behind the Thread. Return chooses it, Escape puts the old one back")));
         let list = div().id("scene-card-list").flex().flex_col().gap(px(GAP)).max_h(gpui_kit::px(list_most)).overflow_y_scroll().track_scroll(&self.scroll).children(body);

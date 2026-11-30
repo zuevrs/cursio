@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::chat_ui::backdrops;
-use crate::chat_ui::scene_card::{Front, Scope, SceneCard, SceneCardEvent, changes, forget};
+use crate::chat_ui::scene_card::{Front, Scope, SceneCard, SceneCardEvent, ThreadFront, changes, forget};
 use crate::config::ThreadBackground;
 use crate::config_edit::{Change, Setting};
 use crate::plugin_scenes::{SceneData, key_of};
@@ -18,6 +18,8 @@ enum Heard {
     Try(Option<ThreadBackground>),
     Save(Vec<Change>),
     Close,
+    SaveThread(String, ThreadBackground),
+    Follow(String),
 }
 
 type Told = Rc<RefCell<Vec<Heard>>>;
@@ -49,12 +51,17 @@ fn card_window(cx: &mut TestAppContext, general: ThreadBackground) -> (WindowGua
 
 /// The same, where the front tab is in the project `front`.
 fn card_window_in(cx: &mut TestAppContext, general: ThreadBackground, front: Option<Front>) -> (WindowGuard, AnyWindowHandle, Entity<SceneCard>) {
+    card_window_for(cx, general, front, None)
+}
+
+/// The same, where the front Thread has an id that a choice of its own can be kept by.
+fn card_window_for(cx: &mut TestAppContext, general: ThreadBackground, front: Option<Front>, thread: Option<ThreadFront>) -> (WindowGuard, AnyWindowHandle, Entity<SceneCard>) {
     let guard = lock_window();
     backdrops::set_preview(None);
     let theme = Theme::new(Appearance::Dark);
     let (handle, card) = cx.update(|cx| {
         gpui_kit::init(cx);
-        gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| cx.new(|cx| SceneCard::new(theme, general, front, cx))).expect("a window")
+        gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| cx.new(|cx| SceneCard::new(theme, general, front, cx).with_thread(thread))).expect("a window")
     });
     cx.update_window(handle, |_, window, cx| card.update(cx, |card, cx| card.take_keyboard(window, cx))).expect("the window is open");
     (guard, handle, card)
@@ -79,6 +86,8 @@ fn listening(cx: &mut TestAppContext, card: &Entity<SceneCard>) -> (Told, gpui_k
                 SceneCardEvent::Try(setting) => Heard::Try(setting.clone()),
                 SceneCardEvent::Save(changes) => Heard::Save(changes.clone()),
                 SceneCardEvent::Close => Heard::Close,
+                SceneCardEvent::SaveThread { thread, setting } => Heard::SaveThread(thread.clone(), setting.clone()),
+                SceneCardEvent::FollowProject { thread } => Heard::Follow(thread.clone()),
             })
         })
     });
@@ -347,4 +356,79 @@ fn the_choice_of_what_already_stands_for_this_project_is_written_in_its_table_an
         [Change::SetForProject { folder: "/work/alpha".to_string(), table: "", key: "thread_background", value: Setting::Text("glyphs".to_string()) }],
         "this project: the same background is still its own choice, kept when the general one changes"
     );
+}
+
+/// The front Thread as the window gives it to the card: the id its choice is kept by, and what it chose for itself.
+fn mine(own: Option<ThreadBackground>) -> ThreadFront {
+    ThreadFront { id: "session-one".to_string(), own }
+}
+
+#[gpui_kit::test]
+fn where_the_front_thread_has_an_id_the_card_has_a_third_choice_after_the_project_s_and_opens_on_all_projects_while_the_thread_chose_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window_for(cx, ThreadBackground::Dusk, Some(alpha(None)), Some(mine(None)));
+    let boxes = settle(cx, handle);
+    let (all, this, thread) = (boxes.at("scene-card-scope-all"), boxes.at("scene-card-scope-this"), boxes.at("scene-card-scope-thread"));
+    assert!(same(all.y, this.y) && same(this.y, thread.y) && all.x < this.x && this.x < thread.x, "one track, the widest first: {all:?} {this:?} {thread:?}");
+    assert!(!boxes.has("scene-card-reset"), "a Thread that chose nothing has nothing to go back from");
+    let told = said(cx, &card);
+    assert!(told.contains("scene card scope: all project alpha, the project says nothing"), "the line of the project is as it was: {told}");
+    assert!(told.contains("scene card thread: scope all, the thread says nothing"), "{told}");
+    assert!(told.contains("stands dusk"), "the general background stands: {told}");
+}
+
+#[gpui_kit::test]
+fn a_thread_in_no_project_has_two_choices_all_projects_and_this_thread(cx: &mut TestAppContext) {
+    let (_guard, handle, _card) = card_window_for(cx, ThreadBackground::Glyphs, None, Some(mine(None)));
+    let boxes = settle(cx, handle);
+    assert!(boxes.has("scene-card-scope-all") && boxes.has("scene-card-scope-thread"), "All projects and This Thread");
+    assert!(!boxes.has("scene-card-scope-this"), "there is no project to choose for");
+}
+
+#[gpui_kit::test]
+fn a_choice_for_this_thread_is_told_with_its_id_and_changes_nothing_in_the_file(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window_for(cx, ThreadBackground::Glyphs, Some(alpha(None)), Some(mine(None)));
+    let (told, _listening) = listening(cx, &card);
+    settle(cx, handle);
+    click(cx, handle, "scene-card-scope-thread");
+    assert_eq!(told.borrow().last(), Some(&Heard::Try(None)), "the choice puts the pointer on what stands for the Thread and tries nothing");
+    click(cx, handle, &tile("dusk"));
+    assert_eq!(told.borrow().last(), Some(&Heard::SaveThread("session-one".to_string(), ThreadBackground::Dusk)));
+    assert!(told.borrow().iter().all(|heard| !matches!(heard, Heard::Save(_))), "nothing of the file is written for a Thread: {:?}", told.borrow());
+}
+
+#[gpui_kit::test]
+fn what_a_thread_that_chose_nothing_shows_as_the_one_that_stands_is_its_project_s_and_choosing_that_very_one_is_still_a_choice(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window_for(cx, ThreadBackground::Glyphs, Some(alpha(Some(ThreadBackground::Aurora))), Some(mine(None)));
+    let (told, _listening) = listening(cx, &card);
+    settle(cx, handle);
+    assert!(said(cx, &card).contains("scene card scope: this project alpha"), "the project has one of its own, so the card opens on it");
+    click(cx, handle, "scene-card-scope-thread");
+    assert!(said(cx, &card).contains("stands aurora"), "a Thread follows its project: {}", said(cx, &card));
+    click(cx, handle, &tile("aurora"));
+    assert_eq!(told.borrow().last(), Some(&Heard::SaveThread("session-one".to_string(), ThreadBackground::Aurora)), "kept for the Thread, so it stays when the project's changes");
+}
+
+#[gpui_kit::test]
+fn a_thread_with_a_background_of_its_own_opens_on_this_thread_with_its_tick_and_a_way_back_to_its_project(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window_for(cx, ThreadBackground::Glyphs, Some(alpha(Some(ThreadBackground::Aurora))), Some(mine(Some(ThreadBackground::Dusk))));
+    let (told, _listening) = listening(cx, &card);
+    let boxes = settle(cx, handle);
+    let now = said(cx, &card);
+    assert!(now.contains("stands dusk") && now.contains("scene card thread: scope thread, the thread says dusk"), "{now}");
+    assert!(boxes.has("scene-card-reset"), "the way back is there");
+    click(cx, handle, "scene-card-reset");
+    assert_eq!(told.borrow().last(), Some(&Heard::Follow("session-one".to_string())), "it takes the Thread's own choice away: it follows its project");
+    click(cx, handle, "scene-card-scope-this");
+    assert!(said(cx, &card).contains("stands aurora"), "for the project the one of its table stands: {}", said(cx, &card));
+}
+
+#[gpui_kit::test]
+fn the_choice_of_the_front_thread_goes_away_with_it_and_the_card_goes_back_to_all_projects(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window_for(cx, ThreadBackground::Glyphs, None, Some(mine(Some(ThreadBackground::Dusk))));
+    settle(cx, handle);
+    assert!(said(cx, &card).contains("scene card thread: scope thread"));
+    cx.update(|cx| card.update(cx, |card, cx| card.set_thread(None, cx)));
+    let told = said(cx, &card);
+    assert!(!told.contains("scene card thread") && told.contains("stands glyphs"), "the tab that was in front has no Thread now: all projects, and the general background stands: {told}");
+    assert!(!drawn(cx, handle).has("scene-card-scope-thread"));
 }

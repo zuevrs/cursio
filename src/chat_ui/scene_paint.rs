@@ -75,6 +75,9 @@ const FOLLOW_RISE: f32 = 3.0;
 const SWING: f32 = 1.03;
 /// The least alpha that is worth a quad: a veil that has less is not painted.
 const MIN_ALPHA: f32 = 0.0025;
+/// How long a scene waits for its next frame while the breath of waiting shows, in seconds, and how much of the scene's colour the cool tint of trouble is at its whole.
+const BREATH_WAIT: f32 = 1.0 / 12.0;
+const COOL: f32 = 0.30;
 /// The most seconds one frame moves the scene's own clock by: a window that was not drawn for a minute while the scene ran (it was asked for nothing) does not jump a minute of its loops.
 const LONGEST_GAP: f32 = 30.0;
 /// How many blocks across and down a picture is looked at in (a picture with fewer pixels than that is looked at in the pixels it has), and how many points of each block are read.
@@ -229,6 +232,15 @@ pub struct State {
     drawn: Option<Rc<Drawn>>,
     /// The picture of the effect the scene wears, with what it was made from; it stays when the scene changes, so that the next frame can give it up to the window's atlas.
     effect: Option<Held>,
+    /// How the session behind the scene stands and how far the scene shows it (`answer`): they belong to the Thread, so a change of the scene does not start them over.
+    session: answer::Session,
+    levels: answer::Levels,
+    levels_at: Option<Instant>,
+    /// How far each layer's own clock is ahead of (or behind) the scene's, in seconds, for the layers that go quicker or slower with the work (`answer::extra_of`): it changes only as the scene's clock does.
+    extra: Vec<f64>,
+    /// What the ears of the hand heard, and what the hand has raised in the scene (`answer::Field`): the first is shared with the listeners of each frame.
+    touches: Rc<RefCell<answer::Touches>>,
+    field: Rc<RefCell<answer::Field>>,
 }
 
 /// The scene's own clock: how many seconds of its motion have gone (at the pace the person chose: a calm scene's clock runs at half the window's) and when it was last moved on. A clock that did not run in
@@ -350,6 +362,9 @@ struct Output {
     settled: bool,
     /// How long, in seconds of the window's clock, the scene's own motion may go before a frame shows it (`next_wait`); none where its clock does not run.
     wait: Option<f32>,
+    /// How much more (positive) or less (negative) of the scene shows for the session (`answer::Levels::lift`), and how far it is cooled by trouble, 0 to 1.
+    lift: f32,
+    trouble: f32,
 }
 
 fn since(from: Instant, to: Instant) -> f32 {
@@ -381,7 +396,7 @@ impl State {
         let calm = self.calm.step(input.calm, input.now, input.still);
         let ready = *self.ready.get_or_insert(input.now);
         let arrived = if input.still { 1.0 } else { rhythm::arrival(since(ready, input.now)) };
-        let target = if input.still || !input.follows { [0.0; 2] } else { pull(input.pointer, input.room, (input.awake * FOLLOW_RISE).min(1.0)) };
+        let target = if input.still || !input.follows || !input.scene.travels() { [0.0; 2] } else { pull(input.pointer, input.room, (input.awake * FOLLOW_RISE).min(1.0)) };
         if input.still {
             self.spring = Spring::default();
             self.stepped = None;
@@ -413,7 +428,13 @@ impl State {
                 image: image.clone(),
             });
         }
-        let wait = next_wait(input.scene, self.clock.seconds, input.runs, &sizes);
+        let times: Vec<(f64, f32)> = layers.iter().enumerate().map(|(index, layer)| (self.clock.seconds + self.extra.get(index).copied().unwrap_or(0.0), answer::rate_of(layer.answer, &self.levels))).collect();
+        let mut wait = next_wait(input.scene, &times, input.runs, &sizes);
+        // The breath of waiting changes as the seconds go, and is drawn at a slow pace of its own.
+        if !input.still && self.levels.breathes() {
+            wait = Some(wait.map_or(BREATH_WAIT, |least| least.min(BREATH_WAIT)));
+        }
+        let (lift, trouble) = if input.still { (0.0, 0.0) } else { (self.levels.lift(), self.levels.trouble) };
         Some(Output {
             placed,
             share,
@@ -423,8 +444,10 @@ impl State {
             pull: target,
             #[cfg(test)]
             spring: self.spring.at(),
-            settled: self.spring.is_at(target) && arrived >= 1.0 && self.calm.is_at(input.now),
+            settled: self.spring.is_at(target) && arrived >= 1.0 && self.calm.is_at(input.now) && (input.still || self.levels.is_at(self.session)),
             wait,
+            lift,
+            trouble,
         })
     }
 
@@ -432,8 +455,27 @@ impl State {
     /// belongs to the Thread.
     fn keep_for(&mut self, scene: &SceneData) {
         if !self.pictures.as_ref().is_some_and(|held| held.is_of(scene)) {
-            *self = State { pictures: Some(Kept::of(scene)), calm: self.calm, effect: self.effect.take(), ..State::default() };
+            *self = State {
+                pictures: Some(Kept::of(scene)),
+                calm: self.calm,
+                effect: self.effect.take(),
+                session: self.session,
+                levels: self.levels,
+                levels_at: self.levels_at,
+                touches: self.touches.clone(),
+                field: self.field.clone(),
+                ..State::default()
+            };
         }
+    }
+
+    /// Lets the levels of the session go by to `now` with the session as it stands (`answer::Levels`): they ease, so a state that came or cleared is shown over some seconds and never jumps.
+    fn step_levels(&mut self, scene: &SceneData, session: answer::Session, now: Instant) {
+        self.keep_for(scene);
+        let seconds = self.levels_at.map_or(0.0, |last| since(last, now));
+        self.levels_at = Some(now);
+        self.session = session;
+        self.levels.step(session, seconds);
     }
 
     /// Where each layer of `scene` is at `now`, with the scene's clock moved on to it: a layer whose table says how it moves takes the pose of the clock where the scene `animated` (it has such a layer,
@@ -441,13 +483,23 @@ impl State {
     /// person chose. What is worked out here is what the frame is drawn from, and the opacity of each layer's own element is the pose's.
     fn poses(&mut self, scene: &SceneData, animated: bool, runs: bool, now: Instant) -> Vec<Pose> {
         self.keep_for(scene);
+        let before = self.clock.seconds;
         let seconds = self.clock.advance(runs, scene.answers.pace.factor(), now);
+        self.extra.resize(scene.layers.len(), 0.0);
+        for (extra, layer) in self.extra.iter_mut().zip(&scene.layers) {
+            *extra += answer::extra_of(layer.answer, seconds - before, &self.levels);
+        }
+        let lean = if animated { self.field.borrow().lean() } else { [0.0; 2] };
         let poses: Vec<Pose> = scene
             .layers
             .iter()
-            .map(|layer| match &layer.motion {
-                Some(motion) if animated => motion.pose(seconds, layer.rest),
-                _ => Pose::at_rest(layer.rest),
+            .enumerate()
+            .map(|(index, layer)| {
+                let pose = match &layer.motion {
+                    Some(motion) if animated => motion.pose(seconds + self.extra[index], layer.rest),
+                    _ => Pose::at_rest(layer.rest),
+                };
+                if animated { answer::answered(layer, pose, &self.levels, lean) } else { pose }
             })
             .collect();
         self.poses.clone_from(&poses);
@@ -528,16 +580,17 @@ impl State {
 /// How long, in seconds of the window's clock, the scene may go before some layer's pose is a step away that shows (`LayerMotion::wait`, in the pixels each picture has on this screen: `sizes`): the least over
 /// the layers, never less than a frame of thirty a second and never more than `LONGEST_WAIT`, which is when the scene looks again though nothing is due, since a layer at a still part of its loop starts on
 /// its own time. The scene's clock runs at the person's pace, so a calm scene is waited for twice as long. None where the clock does not run (`runs`), and the scene then asks for nothing.
-fn next_wait(scene: &SceneData, seconds: f64, runs: bool, sizes: &[Option<(f32, f32)>]) -> Option<f32> {
+fn next_wait(scene: &SceneData, times: &[(f64, f32)], runs: bool, sizes: &[Option<(f32, f32)>]) -> Option<f32> {
     let factor = scene.answers.pace.factor();
     if !runs || factor <= 0.0 {
         return None;
     }
     let mut least = LONGEST_WAIT;
-    for (layer, size) in scene.layers.iter().zip(sizes) {
+    for ((layer, size), (seconds, rate)) in scene.layers.iter().zip(sizes).zip(times) {
         let (Some(motion), Some((width, height))) = (&layer.motion, size) else { continue };
-        if let Some(gap) = motion.wait(seconds, layer.rest, Quantum::of_picture(*width, *height)) {
-            least = least.min(gap / factor);
+        // A layer that goes quicker with the work is a step away that much sooner: its own seconds are the scene's and the work's.
+        if let Some(gap) = motion.wait(*seconds, layer.rest, Quantum::of_picture(*width, *height)) {
+            least = least.min(gap / (factor * rate));
         }
     }
     // The letters of the ascii look change at the field's own rate, so a scene that wears them is looked at as often.
@@ -551,7 +604,9 @@ fn next_wait(scene: &SceneData, seconds: f64, runs: bool, sizes: &[Option<(f32, 
 
 /// How much of the scene a frame shows: what the words bear of it, what the calm leaves of that, and how far the clock has brought it in.
 fn shown_of(output: &Output) -> f32 {
-    output.share * backdrops::calmed(output.calm) * output.fade
+    let base = output.share * backdrops::calmed(output.calm) * output.fade;
+    // The session lifts or dims it, and a lift never goes past what the words bear (the share, as the clock has brought it in).
+    (base * (1.0 + output.lift)).clamp(0.0, (output.share * output.fade).max(base))
 }
 
 /// Where a rectangle of the room lies in the window, from the bounds of the canvas that stands over the room.
@@ -572,6 +627,12 @@ fn paint_veil(output: &Output, card: Rect, radius: f32, theme: &Theme, bounds: B
     let shown = shown_of(output);
     if shown < MIN_ALPHA {
         return;
+    }
+    // Trouble cools the scene a little: a thin blue-grey over the pictures, under the veil, as much as the scene shows. In a dark window the grey is a dark one: a lighter one added light to a scene that
+    // is nearly black and read as a haze, where trouble is meant to read as a scene that has lost its colour.
+    if output.trouble > 0.0 {
+        let lightness = if theme.appearance == crate::theme::Appearance::Dark { 0.16 } else { 0.55 };
+        window.paint_quad(fill(area_of(bounds, card), Hsla { h: 0.58, s: 0.42, l: lightness, a: (COOL * output.trouble * shown).min(1.0) }).corner_radii(Corners::all(px(radius * scale::factor()))));
     }
     let veil = 1.0 - shown;
     if veil >= MIN_ALPHA {
@@ -644,16 +705,21 @@ struct Frame {
     runs: bool,
     /// Whether the scene is painted by a canvas for each layer (it has a layer that moves or shows only part of itself, which needs an element of its own) and not by this one.
     split: bool,
+    /// Whether the hand is heard in the margins (the pane may move and the scene names an answer to it).
+    hand: bool,
 }
 
 /// The layer: a canvas over the whole room that reads its pictures through the picture cache, works the spring, and paints the layers and the veil over the card the room stands in as far as the card lets
 /// it be seen, if the room is wide enough (`MIN_WIDTH`, as the field's is); it puts up the listeners of the pointer, the clicks and the wheel (`rhythm::listen`) for the frame. It takes no room, and it is first
 /// in the Thread's root, so the room is painted over it.
-fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, view: WeakEntity<ChatView>) -> AnyElement {
+fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, touches: Rc<RefCell<answer::Touches>>, view: WeakEntity<ChatView>) -> AnyElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, cx| {
             rhythm::listen(window, bounds, &heard, &view);
+            if frame.hand {
+                answer::listen(window, bounds, &touches, &view);
+            }
             let room = (scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)));
             let wide = room.0 >= MIN_WIDTH;
             heard.set_drawn(wide);
@@ -819,8 +885,8 @@ fn veil(state: Rc<RefCell<State>>) -> AnyElement {
 /// Whether the scene's own clock runs in a frame, and so whether the scene asks for frames at all: the window may move (`still` is false), the scene has a layer that moves and the person has not turned it
 /// off, the pane may move (`keyed`: the window in front, the keyboard here) and the room is the empty Thread (`calm` is 0: a conversation, a state or a sheet over the pane, and a background on its way out stand
 /// the scene still). Where it does not run the scene is drawn as it was composed and nothing is asked of the window.
-pub fn clock_runs(scene: &SceneData, still: bool, keyed: bool, calm: Option<f32>) -> bool {
-    !still && keyed && scene.moves() && matches!(calm, Some(at) if at <= 0.0)
+pub fn clock_runs(scene: &SceneData, still: bool, keyed: bool, calm: Option<f32>, lively: bool) -> bool {
+    !still && keyed && scene.moves() && matches!(calm, Some(at) if at <= 0.0 || lively)
 }
 
 /// The layers of a plugin's scene for the frame the room's clock gave `shown` (none: the window may not move, so the picture is the still one, if the room is one that has it). `on` is whether this frame
@@ -834,18 +900,32 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
         return Vec::new();
     }
     let Some((fade, moment)) = backdrops::clock_of(view, on, keyed, shown) else { return Vec::new() };
-    let follows = keyed && !still && scene.travels();
+    let follows = keyed && !still && (scene.travels() || scene.pointer.is_some());
     // The scene's own motion: it runs where the window may move and the scene has a layer that does; its clock runs in the empty room while the pane may move (a conversation, or a window behind another,
     // stands the scene still), and where it does not run nothing asks for a frame.
-    let animated = !still && scene.moves();
-    let runs = clock_runs(&scene, still, keyed, calm);
+    let animated = !still && (scene.moves() || scene.reacts());
+    // The session behind the scene, from what the pane knows of it: the scene's own motion goes on behind a conversation while the agent works, and rests when it does not.
+    let session = if still { answer::Session::default() } else { view.terminal.read(cx).chat().map(|log| answer::Session::of(&log.items, log.working.is_some())).unwrap_or_default() };
+    let state = view.glyphs.scene();
+    let now = rhythm::clock(cx);
+    if !still {
+        state.borrow_mut().step_levels(&scene, session, now);
+    }
+    let lively = session.lively() || state.borrow().levels.busy > 0.0;
+    let runs = clock_runs(&scene, still, keyed, calm, lively);
     let wears = scene.answers.wears_effect();
     let split = scene.blends() || wears;
     let worn = scene.clone();
-    let state = view.glyphs.scene();
-    let poses = if split { state.borrow_mut().poses(&scene, animated, runs, rhythm::clock(cx)) } else { Vec::new() };
-    let frame = Frame { scene, theme: view.theme, awake: moment.lit, fade, calm, follows, still, runs, split };
-    let mut elements = vec![layer(frame, view.glyphs.heard(), state.clone(), cx.entity().downgrade())];
+    let hand = follows && scene.pointer.is_some();
+    state.borrow().field.borrow_mut().keep_for(if hand { scene.pointer } else { None });
+    let poses = if split { state.borrow_mut().poses(&scene, animated, runs, now) } else { Vec::new() };
+    let theme = view.theme;
+    let frame = Frame { scene, theme, awake: moment.lit, fade, calm, follows, still, runs, split, hand };
+    let (touches, field) = {
+        let kept = state.borrow();
+        (kept.touches.clone(), kept.field.clone())
+    };
+    let mut elements = vec![layer(frame, view.glyphs.heard(), state.clone(), touches.clone(), cx.entity().downgrade())];
     if split {
         elements.extend(poses.iter().enumerate().filter(|(_, pose)| pose.opacity >= MIN_ALPHA).map(|(index, pose)| moving_layer(index, pose.opacity, state.clone())));
         elements.push(veil(state.clone()));
@@ -853,11 +933,41 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
             elements.push(effect_layer(worn, state));
         }
     }
+    if hand {
+        elements.push(hand_layer(field, touches, view.glyphs.heard(), theme, cx.entity().downgrade()));
+    }
     elements
+}
+
+/// What the hand raised, painted over the scene and under the Thread, in the margins only: the field takes what the listeners heard and the time since the last frame, and paints; while any of it is still going
+/// the next frame is asked for, a thirtieth of a second on, and when none is nothing is asked for and nothing is painted.
+fn hand_layer(field: Rc<RefCell<answer::Field>>, touches: Rc<RefCell<answer::Touches>>, heard: Rc<Heard>, theme: Theme, view: WeakEntity<ChatView>) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, cx| {
+            let room = (scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)));
+            if room.0 < MIN_WIDTH {
+                return;
+            }
+            let mut field = field.borrow_mut();
+            field.advance(rhythm::clock(cx), room, &mut touches.borrow_mut());
+            field.paint(bounds, room, &theme, window, cx);
+            if field.is_alive() {
+                heard.settle(&view, cx);
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
 }
 
 #[path = "scene_effect.rs"]
 mod effect;
+#[path = "scene_answer.rs"]
+mod answer;
 
 #[cfg(test)]
 #[path = "scene_paint_motion_tests.rs"]
