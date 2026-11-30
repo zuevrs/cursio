@@ -153,11 +153,12 @@ impl Workspace {
     /// The edge of the panes that the Files and Changes panel stands at in a window this wide (build314, his A914e: one sidebar for each edge of the window): the one the list does NOT
     /// stand at. With the list at the left the panel is at the right, as it always was; with the list at the right it is at the LEFT of the panes. It follows the
     /// SETTING and not what is drawn at the moment, so that it does not jump to the other edge each time the list's drawer comes or goes: a window of Windows, whose bar stays whatever the
-    /// list does, leaves the panel at the left with the list put away or hiding. Two windows keep it at the right: one that has no room for the list (under `WINDOW_LEAST` the strip has the tabs
-    /// and there is no list at any edge), and a window of a Mac in one row (`one_row`: the list is put away by a hand or hides at either edge, nothing is at the left to take the panel's head, and the
-    /// first card at the left wears the window's buttons, which the head of a pane is made to do and the head of this panel is not).
+    /// list does, leaves the panel at the left with the list put away or hiding. A window of a Mac in one row is the same (his A1181a, `files_left_always`: the panel that jumped to the right edge
+    /// and back as the list came and went made the two buttons open the wrong one): the first card at the left wears the window's buttons, and that is this panel's head while it is open
+    /// (`one_row::corner_of_files`), the first pane's otherwise. One window keeps it at the right: one that has no room for the list (under `WINDOW_LEAST` the strip has the tabs and there is
+    /// no list at any edge).
     pub(super) fn files_edge(&self, window_width: f32) -> FilesAt {
-        if self.list_at_right() && self.list_room(window_width) > 0.0 && !self.one_row(window_width) { FilesAt::Left } else { FilesAt::Right }
+        if self.list_at_right() && self.list_room(window_width) > 0.0 { FilesAt::Left } else { FilesAt::Right }
     }
 
     /// Whether the list stands at the right edge, shown or in its drawer (the bar keeps the lights at the left then, and the head of the

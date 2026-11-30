@@ -134,8 +134,9 @@ fn the_door_of_a_list_put_away_by_a_hand_still_brings_it_back_into_the_layout(cx
 #[gpui_kit::test]
 fn a_list_at_the_right_edge_is_one_row_too_and_a_narrow_window_and_a_window_of_windows_keep_the_bar_they_had(cx: &mut TestAppContext) {
     // Mended to the new fact (his A1163a, rule 8: the third time he saw a bar row over a list that is put away): this test said that a list that hides at the RIGHT edge keeps the bar, because the panel
-    // of Files stands at the left of the panes only while a bar is drawn (`files_edge`). A window whose list is put away has no row that looks like the horizontal layout at either edge: the panel
-    // stands at the right of the panes then, as it does for a list that a hand put away there, and the drawer comes over it. What a hand put away before the list began to hide changes nothing.
+    // of Files stands at the left of the panes only while a bar is drawn (`files_edge`). A window whose list is put away has no row that looks like the horizontal layout at either edge, and the drawer
+    // comes over it. What a hand put away before the list began to hide changes nothing. MENDED again (his A1181a, rule 8): the panel of Files is at the LEFT of the panes in that window too, as it is
+    // with the list shown, and its head wears the window's buttons (`one_row::corner_of_files`).
     for left_by_a_hand in [false, true] {
         let (guard, handle, workspace) = out(cx, 1000.0, Out::Auto, move |ws| {
             ws.config.tabs_side = TabsSide::Right;
@@ -149,7 +150,7 @@ fn a_list_at_the_right_edge_is_one_row_too_and_a_narrow_window_and_a_window_of_w
         assert!(one_row && put_away, "a hiding list at the right edge is the one answer too (put away before: {left_by_a_hand})");
         assert!(seen.contains_key("tabs-list") && !seen.contains_key("palette") && names_a_tab(&seen).is_empty(), "the door of the drawer is in the head and no bar is over it: {:?}", names(&seen));
         assert!((top - crate::design::GLASS_GUTTER).abs() < 0.5, "the cards begin the gutter under the window's top, as they do with the list at the left");
-        assert!(!files_at_the_left, "the panel of Files stands at the right of the panes: nothing is at the right edge to take it, and the head at the left wears the window's buttons");
+        assert!(files_at_the_left, "the panel of Files stands at the left of the panes, the other edge than the list, as it does while the list is shown");
         drop(guard);
     }
     // A list that a hand put away at the right edge is one row as it was.

@@ -1802,6 +1802,8 @@ impl Workspace {
             }
         });
         let files_door = files_door.then(|| self.files_door(id, buttons.clone(), menu_open, cx));
+        // A list at the right edge that is out of the layout has its door at the right end of the head at the window's right end, after the head's own buttons (`list_door_in_the_head`).
+        let list_door = self.list_door_in_the_head(id, buttons.clone(), menu_open, cx);
         let controls = div()
             .flex_none()
             .flex()
@@ -1936,7 +1938,9 @@ impl Workspace {
                     move || format!("pane-close-{id}"),
                 )
                 .into_any_element()
-            });
+            })
+            // The list's door, where this head is the one at the window's right end and the list at the right is out of the layout: the last button of the window, after the cross (`list_door_in_the_head`).
+            .children(list_door);
         // The chip of a chat that ended badly has no more to say of it than its word: the feed has the rest.
         let told = if keeps_line {
             line.clone()

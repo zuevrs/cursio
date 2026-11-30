@@ -334,8 +334,10 @@ impl Workspace {
         if self.zen_locked() {
             return 0;
         }
+        // The first button is the list's door, and with the list at the right the door to Files and Changes, which the person may have hidden (`corner_files_door`).
+        let first = if self.corner_files_door() { usize::from(!self.config.bar_buttons().has("files")) } else { 1 };
         // Zen mode keeps the way out and nothing else in the corner (`zen.rs`).
-        1 + usize::from(!self.zen_on() && !self.config.bar_buttons().has("new-tab"))
+        first + usize::from(!self.zen_on() && !self.config.bar_buttons().has("new-tab"))
     }
 
     /// Where the capsules stand, at the interface scale there is now. The capsule of the window's own buttons is as wide as the size the system draws them (`lights_fit`), so that they
