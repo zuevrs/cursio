@@ -299,13 +299,7 @@ fn a_window_that_cannot_replace_its_app_keeps_the_button_that_opens_the_page_and
 #[test]
 fn a_start_that_did_not_come_up_is_told_on_the_row_of_its_version_once_and_a_note_of_another_version_is_dropped() {
     let learn = |notice: &mut Notice, newest: &str| notice.learn(Record { answered: update_check::now(), newest: newest.to_string(), ..Record::default() });
-    let new_notice = || {
-        let mut notice = Notice::default();
-        notice.installed = INSTALLED.to_string();
-        notice.repo = Some(REPO.to_string());
-        notice.mac = Some(PathBuf::from("/Applications/Cursio.app"));
-        notice
-    };
+    let new_notice = || Notice { installed: INSTALLED.to_string(), repo: Some(REPO.to_string()), mac: Some(PathBuf::from("/Applications/Cursio.app")), ..Notice::default() };
     let said = "the new build did not start, so the old one was put back".to_string();
     // A row for the version that was tried: the update stopped, with the words that the old build was left with, and the card comes up with them.
     let mut notice = new_notice();
@@ -333,9 +327,7 @@ fn a_start_that_did_not_come_up_is_told_on_the_row_of_its_version_once_and_a_not
 #[test]
 fn the_new_build_takes_the_marker_away_at_its_start_and_the_old_one_reads_the_note_only_on_a_mac() {
     let dir = fresh("mac-window-see");
-    let mut notice = Notice::default();
-    notice.path = dir.join("update.json");
-    notice.installed = INSTALLED.to_string();
+    let mut notice = Notice { path: dir.join("update.json"), installed: INSTALLED.to_string(), ..Notice::default() };
     let root = notice.root();
     let (pending, note) = (mac_install::pending_file(&root), mac_install::note_file(&root));
     std::fs::create_dir_all(pending.parent().unwrap()).unwrap();
