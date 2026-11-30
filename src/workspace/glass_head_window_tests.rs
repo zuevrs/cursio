@@ -167,15 +167,19 @@ fn with_files_open_the_buttons_are_over_the_head_of_the_files_card_and_the_pane_
                 let group = group_of(&seen);
                 let want = dock.right() - design::pane_head().right - one_row::PANE_EDGE;
                 // Mended to the new fact (the capsule-size pack, rule 8): over the head of the card of Files the groups stand in capsules, and a capsule takes the width of its discs and its hairline in the
-                // row (it stood out round its buttons by a negative margin before), so it is the capsule that ends where a head's last button ends, and its last button is the hairline inside it.
-                let ends = ["bar-capsule-actions", "bar-capsule-window"].iter().filter_map(|name| seen.get(*name)).map(|spot| spot[0] + spot[2]).fold(f32::MIN, f32::max);
-                match group.last() {
-                    Some((name, last)) if ends > f32::MIN => {
-                        assert!((ends - want).abs() <= SAME, "{look}: the last capsule ends at {ends}; the last button of a head ends at {want}");
-                        assert!((ends - (last[0] + last[2]) - design::rhythm::RIM).abs() <= SAME, "{look}: the last button {name} ends at {}, the hairline inside the capsule that ends at {ends}", last[0] + last[2]);
+                // row (it stood out round its buttons by a negative margin before), so it is the capsule that is drawn to where a head's last button ends, and its last button stands inside it by the room
+                // that its plate keeps at its end. The mark of a capsule (`probe::mark`) is an absolute child of the plate and fills what lies inside its hairline, so the capsule is drawn one hairline
+                // past the box that the mark reports, and it is as thick as that box and the hairline on each side.
+                let last_capsule = ["bar-capsule-actions", "bar-capsule-window"].iter().filter_map(|name| seen.get(*name)).max_by(|a, b| (a[0] + a[2]).total_cmp(&(b[0] + b[2])));
+                match (group.last(), last_capsule) {
+                    (Some((name, last)), Some(capsule)) => {
+                        let (inside, thick) = (capsule[0] + capsule[2], capsule[3] + 2.0 * design::rhythm::RIM);
+                        assert!((inside + design::rhythm::RIM - want).abs() <= SAME, "{look}: the last capsule is drawn to {}; the last button of a head ends at {want}", inside + design::rhythm::RIM);
+                        let room = design::rhythm::room_in(thick, design::rhythm::PLATE_DISC);
+                        assert!((inside - (last[0] + last[2]) - room).abs() <= SAME, "{look}: the last button {name} ends at {}, {room} from the inside of the capsule that ends at {inside}", last[0] + last[2]);
                     }
-                    Some((name, last)) => assert!((last[0] + last[2] - want).abs() <= SAME, "{look}: the last button {name} ends at {}; the last button of a head ends at {want}", last[0] + last[2]),
-                    None => assert!(away.contains(&"files"), "{look}: no button of the bar is over the head, and Files has its line in the one menu: {away:?}"),
+                    (Some((name, last)), None) => assert!((last[0] + last[2] - want).abs() <= SAME, "{look}: the last button {name} ends at {}; the last button of a head ends at {want}", last[0] + last[2]),
+                    (None, _) => assert!(away.contains(&"files"), "{look}: no button of the bar is over the head, and Files has its line in the one menu: {away:?}"),
                 }
                 let (first, _) = span(&group);
                 for name in ["card-files", "card-changes", "files-search", "files-more", "files-close"] {
