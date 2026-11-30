@@ -5,7 +5,7 @@
 use super::cursor_rows::{how_clear, into_view};
 use super::select::choose;
 use super::*;
-use crate::config::{CursorBlinkSpeed, FontWeight, OptionKey, TabTitle};
+use crate::config::{FontWeight, OptionKey, TabTitle};
 
 /// A config that says what the text says and nothing else.
 fn said(text: &str) -> Config {
@@ -73,27 +73,17 @@ fn the_weight_row_has_three_steps_and_a_fourth_only_while_the_file_says_a_number
     assert_eq!(picked.borrow().last(), Some(&Pick::FontWeight(FontWeight::Regular)), "a press on font-weight-regular");
 }
 
-// Mended to the new fact (`build169`, k2): the four speeds are a select, so the page draws the chip `select-cursor-blink-speed` and the four stand in its list.
+// MENDED to the new fact (his A1163d, "the same thing twice"): the row of four speeds is gone (a chip and a list that said what the time below it said); the blink has ONE row, the time, which moves from the rate in force.
 #[gpui_kit::test]
-fn the_blink_has_a_speed_row_of_four_and_an_interval_that_moves_from_the_rate_in_force(cx: &mut TestAppContext) {
+fn the_blink_has_one_row_for_its_time_that_moves_from_the_rate_in_force_and_no_row_of_speeds(cx: &mut TestAppContext) {
     let (guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let boxes = into_view(cx, handle, &view, "select-cursor-blink-speed");
-    for name in ["select-cursor-blink-speed", "cursor-blink-interval-down", "cursor-blink-interval-up"] {
+    let boxes = into_view(cx, handle, &view, "cursor-blink-interval-up");
+    for name in ["cursor-blink-interval-down", "cursor-blink-interval-up"] {
         assert!(boxes.has(name), "{name} is on the Terminal page");
     }
-    click(cx, handle, "select-cursor-blink-speed");
-    let list = drawn(cx, handle);
-    for name in ["cursor-blink-speed-slow", "cursor-blink-speed-normal", "cursor-blink-speed-fast", "cursor-blink-speed-custom"] {
-        assert!(list.has(name), "{name} is in the list of the speed");
-    }
-    click(cx, handle, "cursor-blink-speed-slow");
-    assert_eq!(picked.borrow().last(), Some(&Pick::CursorBlinkSpeed(CursorBlinkSpeed::Slow)), "a press on cursor-blink-speed-slow");
-    for (name, speed) in [("cursor-blink-speed-fast", CursorBlinkSpeed::Fast), ("cursor-blink-speed-custom", CursorBlinkSpeed::Custom)] {
-        into_view(cx, handle, &view, "select-cursor-blink-speed");
-        choose(cx, handle, "select-cursor-blink-speed", name);
-        assert_eq!(picked.borrow().last(), Some(&Pick::CursorBlinkSpeed(speed)), "a press on {name}");
-    }
+    assert!(!boxes.0.keys().any(|name| name.contains("cursor-blink-speed")), "no row of speeds: {:?}", boxes.0.keys().filter(|name| name.contains("blink")).collect::<Vec<_>>());
+    assert!(!boxes.has("cursor-blink-interval-reset"), "the usual time has no Reset");
     let presses = [
         // The usual blink is 530 ms, and a press moves it by 50 from there.
         ("cursor-blink-interval-up", Pick::CursorBlinkInterval(580)),
@@ -114,9 +104,12 @@ fn the_blink_has_a_speed_row_of_four_and_an_interval_that_moves_from_the_rate_in
         click(cx, handle, name);
         assert_eq!(picked.borrow().last(), Some(&Pick::CursorBlinkInterval(want)), "slow, a press on {name}");
     }
+    // A word of the older speed that is still in the file is not the usual time: the row has its Reset, which takes both keys out.
+    assert!(drawn(cx, handle).has("cursor-blink-interval-reset"), "a file that says slow is not at the usual time");
     // One window at a time: the guard is the lock of the window tests, and a second window opened while it is held waits for it for ever.
     drop(guard);
-    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\ncursor_blink_speed = \"custom\"\ncursor_blink_interval = 2000\n"));
+    // MENDED (his A1163d): the time alone is the fact, so the file says no `custom` beside it.
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\ncursor_blink_interval = 2000\n"));
     let (picked, _listening) = listen(cx, &view);
     into_view(cx, handle, &view, "cursor-blink-interval-up");
     click(cx, handle, "cursor-blink-interval-up");

@@ -889,13 +889,10 @@ Blink	Мигание
 Auto	Авто
 Auto is what the program asks for	«Авто» — то, что просит программа
 Auto blinks when the program asks for it	«Авто» мигает, когда этого просит программа
-Blink speed	Скорость мигания
 Slow	Медленно
-Fast	Быстро
 Custom	Своя
-Normal is about half a second lit and half a second dark	«Нормально» — около полсекунды светит и полсекунды темно
 Blink interval	Интервал мигания
-The time between blinks in milliseconds, used when Blink speed is Custom; a press makes it so	Время между миганиями в миллисекундах; используется, когда скорость мигания — «Своя»; нажатие делает её такой
+How long the cursor is lit, and then dark, in milliseconds; about half a second is the usual	Сколько миллисекунд курсор светит и сколько он тёмный; обычно около полсекунды
 Fade	Затухание
 A blinking cursor fades in and out and does not switch	Мигающий курсор плавно гаснет и загорается, а не переключается
 Does nothing while Blink is off	Ничего не меняет, пока мигание выключено

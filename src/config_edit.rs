@@ -520,10 +520,8 @@ pub enum Pick {
     /// Which Option key sends Alt (`terminal.option_as_meta`): `alt` and `special` are written as the yes and no that every Cursio reads, the
     /// others as their word.
     OptionKey(config::OptionKey),
-    /// How fast a blinking cursor blinks: slow, normal, fast or custom (`terminal.cursor_blink_speed`).
-    CursorBlinkSpeed(config::CursorBlinkSpeed),
-    /// The time, in milliseconds, that a blinking cursor is lit and then dark (`terminal.cursor_blink_interval`); it also makes the speed `custom`,
-    /// or the number would change nothing.
+    /// The time, in milliseconds, that a blinking cursor is lit and then dark (`terminal.cursor_blink_interval`): the one fact of the blink's speed. The older word of the speed
+    /// (`terminal.cursor_blink_speed`) is taken out of the file with it, or the number would change nothing (his A1163d, "the same thing twice").
     CursorBlinkInterval(u32),
     /// Whether the cells that were copied light up for a moment (`terminal.copy_flash`: on unless the file says not).
     CopyFlash(bool),
@@ -1281,10 +1279,9 @@ impl Pick {
             Pick::ForcePalette(on) => one("terminal", "force_palette", Setting::Bool(*on)),
             Pick::TabTitle(title) => one("terminal", "tab_title", Setting::Text(title.word().to_string())),
             Pick::CopyFlash(on) => one("terminal", "copy_flash", Setting::Bool(*on)),
-            Pick::CursorBlinkSpeed(speed) => one("terminal", "cursor_blink_speed", Setting::Text(speed.word().to_string())),
             Pick::CursorBlinkInterval(ms) => vec![
                 Change::Set { table: "terminal", key: "cursor_blink_interval", value: Setting::Int(i64::from(*ms)) },
-                Change::Set { table: "terminal", key: "cursor_blink_speed", value: Setting::Text(config::CursorBlinkSpeed::Custom.word().to_string()) },
+                Change::Unset { table: "terminal", key: "cursor_blink_speed" },
             ],
             Pick::AutobalancePanes(on) => one("", "autobalance_panes", Setting::Bool(*on)),
             Pick::FadeInactive(mode) => one("", "fade_inactive", Setting::Text(mode.word().to_string())),

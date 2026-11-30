@@ -185,7 +185,6 @@ terminal	-	Fallback fonts
 terminal	-	Font preview
 terminal	-	Shape
 terminal	-	Blink
-terminal	-	Blink speed
 terminal	-	Blink interval
 terminal	-	Fade
 terminal	-	Cursor trail

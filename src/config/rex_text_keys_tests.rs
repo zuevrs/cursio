@@ -225,11 +225,13 @@ fn the_reference_says_the_weight_as_a_number_and_the_template_too() {
 // ---- t5 ----------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_blink_has_the_speed_it_always_had_until_the_file_says_another() {
+fn the_blink_has_the_time_it_always_had_until_the_file_says_another() {
     let table = terminal("");
-    assert_eq!((table.cursor_blink_speed, table.cursor_blink_interval, table.blink_half_ms()), (CursorBlinkSpeed::Normal, 530, 530));
-    // The interval of a file is not looked at unless the speed is custom.
-    assert_eq!(terminal("[terminal]\ncursor_blink_interval = 1500\n").blink_half_ms(), 530);
+    // MENDED to the new fact (his A1163d, "the same thing twice"): a file with no speed reads `custom`, which is the time of `cursor_blink_interval` (530 ms until the file says another), so a time that is
+    // said alone counts; it was `normal`, and the interval of a file was not looked at unless the speed said `custom`.
+    assert_eq!((table.cursor_blink_speed, table.cursor_blink_interval, table.blink_half_ms()), (CursorBlinkSpeed::Custom, 530, 530));
+    assert_eq!(terminal("[terminal]\ncursor_blink_interval = 1500\n").blink_half_ms(), 1500, "a time said alone counts");
+    assert_eq!(terminal("[terminal]\ncursor_blink_speed = \"normal\"\ncursor_blink_interval = 1500\n").blink_half_ms(), 530, "the older word of the speed is read as it always was");
     assert_eq!(terminal("[terminal]\ncursor_blink_speed = \"slow\"\ncursor_blink_interval = 1500\n").blink_half_ms(), 800);
     assert_eq!(terminal("[terminal]\ncursor_blink_speed = \"Fast\"\n").blink_half_ms(), 300);
     assert_eq!(terminal("[terminal]\ncursor_blink_speed = \"custom\"\ncursor_blink_interval = 1500\n").blink_half_ms(), 1500);
@@ -260,17 +262,18 @@ fn a_wrong_blink_value_costs_that_key_and_not_the_file() {
 }
 
 #[test]
-fn the_speed_and_the_interval_the_settings_write_are_read_back_and_a_press_of_the_interval_makes_the_speed_custom() {
+// MENDED to the new fact (his A1163d, "the same thing twice"): Settings writes the time alone and takes the older word of the speed out of the file; the words are still read.
+fn the_time_the_settings_write_is_read_back_and_a_press_of_it_takes_the_older_word_of_the_speed_out_of_the_file() {
     for speed in [CursorBlinkSpeed::Slow, CursorBlinkSpeed::Normal, CursorBlinkSpeed::Fast, CursorBlinkSpeed::Custom] {
         assert_eq!(CursorBlinkSpeed::from_word(speed.word()), Some(speed));
-        let text = config_edit::apply("", &Pick::CursorBlinkSpeed(speed).changes()).unwrap();
-        assert_eq!(terminal(&text).cursor_blink_speed, speed, "{text}");
     }
     let text = config_edit::apply("[terminal]\ncursor_blink_speed = \"slow\"\ncopy_on_select = true\n", &Pick::CursorBlinkInterval(650).changes()).unwrap();
     let table = terminal(&text);
     assert_eq!((table.cursor_blink_speed, table.cursor_blink_interval, table.blink_half_ms()), (CursorBlinkSpeed::Custom, 650, 650), "{text}");
     assert!(table.copy_on_select, "the key beside it is kept: {text}");
-    assert_eq!(text.matches("cursor_blink_speed").count(), 1, "{text}");
+    assert_eq!(text.matches("cursor_blink_speed").count(), 0, "the older word is gone: {text}");
+    let alone = config_edit::apply("", &Pick::CursorBlinkInterval(650).changes()).unwrap();
+    assert_eq!((terminal(&alone).blink_half_ms(), alone.matches("cursor_blink_speed").count()), (650, 0), "{alone}");
 }
 
 #[test]
@@ -279,11 +282,11 @@ fn the_reference_and_the_template_say_the_two_blink_keys_and_their_defaults() {
     for word in ["`cursor_blink_speed`", "`cursor_blink_interval`", "100 to 2000", "530 ms lit", "slow is 800 ms and fast 300 ms", "stays lit"] {
         assert!(row.contains(word), "the row of [terminal] does not say {word}");
     }
-    for line in ["# cursor_blink_speed = \"normal\"", "# cursor_blink_interval = 530"] {
-        assert!(TEMPLATE.contains(line), "the template does not say {line}");
-    }
+    // MENDED to the new fact (his A1163d): the template has the time as a line of its own and speaks of the older word in a comment, not as a line that a person would copy.
+    assert!(TEMPLATE.contains("# cursor_blink_interval = 530"), "the template does not say the time");
+    assert!(!TEMPLATE.contains("# cursor_blink_speed =") && TEMPLATE.contains("the word cursor_blink_speed"), "the older word is told in a comment and is no line of the template");
     let empty = Config::parse("").unwrap();
-    assert_eq!((empty.terminal.cursor_blink_speed, empty.terminal.cursor_blink_interval), (CursorBlinkSpeed::Normal, 530));
+    assert_eq!((empty.terminal.cursor_blink_speed, empty.terminal.cursor_blink_interval), (CursorBlinkSpeed::Custom, 530));
 }
 
 // ---- t6 ----------------------------------------------------------------------------------------------------

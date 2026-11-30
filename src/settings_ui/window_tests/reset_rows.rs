@@ -90,12 +90,12 @@ fn a_press_on_the_reset_of_a_track_names_its_key_and_only_its_key(cx: &mut TestA
 
 #[gpui_kit::test]
 fn a_list_under_a_chip_has_one_too(cx: &mut TestAppContext) {
-    // `Blink speed` is four words, so a chip and a list; Normal is the default.
-    for (word, moved) in [("normal", false), ("fast", true)] {
+    // MENDED (his A1163d, "the same thing twice"): `Blink speed` was the example, and its row is gone with the one fact it shared with the time. `Shape` is four words too, so a chip and a list; Block is not its default.
+    for (word, moved) in [("auto", false), ("underline", true)] {
         let _lock = lock_window();
-        let config = Config::parse(&format!("[terminal]\ncursor_blink_speed = \"{word}\"\n")).unwrap();
+        let config = Config::parse(&format!("[terminal]\ncursor_shape = \"{word}\"\n")).unwrap();
         let names = resets(cx, Page::Terminal, &config);
-        assert_eq!(names.iter().any(|name| name == "cursor-blink-speed-reset"), moved, "cursor_blink_speed = {word}: {names:?}");
+        assert_eq!(names.iter().any(|name| name == "cursor-shape-reset"), moved, "cursor_shape = {word}: {names:?}");
     }
 }
 

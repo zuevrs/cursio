@@ -5142,7 +5142,6 @@ impl SettingsView {
                 (tr!("Code size"), tr!(terminal_page::CODE_SIZE.0).to_string(), terminal_page::CODE_SIZE.1, None),
                 (tr!("Shape"), tr!(terminal_page::CURSOR_SHAPE.0).to_string(), terminal_page::CURSOR_SHAPE.1, None),
                 (tr!("Blink"), tr!(terminal_page::CURSOR_BLINK.0).to_string(), terminal_page::CURSOR_BLINK.1, None),
-                (tr!("Blink speed"), tr!(terminal_page::CURSOR_BLINK_SPEED.0).to_string(), terminal_page::CURSOR_BLINK_SPEED.1, None),
                 (tr!("Blink interval"), tr!(terminal_page::CURSOR_BLINK_INTERVAL.0).to_string(), terminal_page::CURSOR_BLINK_INTERVAL.1, None),
                 (tr!("Fade"), self.fade_words().to_string(), terminal_page::CURSOR_FADE.1, None),
                 (tr!("Cursor trail"), tr!(terminal_page::CURSOR_TRAIL.0).to_string(), terminal_page::CURSOR_TRAIL.1, None),
