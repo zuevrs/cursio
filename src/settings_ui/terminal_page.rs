@@ -262,20 +262,13 @@ pub(super) const SCROLLBAR: (&str, &str) = (
     "scrollbar scroll bar thumb history track always never hide show automatic fade overlay terminal pane scrolling",
 );
 
-/// What the three rows of the output lenses say under their titles, and the words a search for them goes by. Each says what the switch is for, the door of
-/// the lens (its command in the palette), and that a lens starts only when it is asked for: off hides the door and does nothing more.
-pub(super) const LENS_JSON: (&str, &str) = (
-    tr_const!("Its palette command; a lens starts only when asked"),
-    "output lens json format formatting pretty print raw object array api response command block more list line palette command hide show terminal",
-);
-pub(super) const LENS_FRAMES: (&str, &str) = (
-    tr_const!("Its palette command; a lens starts only when asked"),
-    "output lens stack trace stacktrace frames fold unfold panic exception error backtrace library runtime command block more list line palette command hide show terminal",
-);
-pub(super) const LENS_LONG: (&str, &str) = (
-    tr_const!("Its palette command; a lens starts only when asked"),
-    "output lens long output fold unfold flood lines screens command block more list line palette command hide show terminal",
-);
+/// What the card of the output lenses says ONCE, under its heading, for its three rows: the door of a lens is its command in the palette, a lens starts only when it is asked for,
+/// and off hides the door and does nothing more. The three rows said it one by one, the same sentence under each title (his A1163d, "the same thing twice"); they have their titles only now.
+pub(super) const LENSES_ABOUT: &str = tr_const!("Each lens has a command in the palette and starts only when asked; off only takes the command away");
+/// The words a search for each of the three rows of the output lenses goes by. The card's line is not searched, so the words of the sentence it replaced (palette, command, hide, show) stay with each row.
+pub(super) const LENS_JSON: &str = "output lens json format formatting pretty print raw object array api response command block more list line palette command hide show terminal";
+pub(super) const LENS_FRAMES: &str = "output lens stack trace stacktrace frames fold unfold panic exception error backtrace library runtime command block more list line palette command hide show terminal";
+pub(super) const LENS_LONG: &str = "output lens long output fold unfold flood lines screens command block more list line palette command hide show terminal";
 /// What the search is matched against for the row `Interface style`, beside its title: the page's row and the search's table share it.
 pub(super) const INTERFACE_STYLE_WORDS: &str = "interface style glass classic translucent window blur transparent frosted vibrancy desktop see through contrast text solid look panels sidebar controls";
 /// What the search is matched against for the row `Tab list` (`tabs_hide`), beside its title. The row took the place of two, `Sidebar swipe` (build118 t4) and `Auto-hide the tab list` (build124 t2, fix434), so the
@@ -1382,9 +1375,10 @@ impl SettingsView {
             ),
             self.row(tr!("Echo at once on remote panes"), tr!(REMOTE_ECHO.0), REMOTE_ECHO.1, echo),
             Item::Heading(tr!("Output lenses")),
-            self.row(tr!("Format JSON"), tr!(LENS_JSON.0), LENS_JSON.1, lens_json),
-            self.row(tr!("Fold stack frames"), tr!(LENS_FRAMES.0), LENS_FRAMES.1, lens_frames),
-            self.row(tr!("Fold long output"), tr!(LENS_LONG.0), LENS_LONG.1, lens_long),
+            Item::About(tr!(LENSES_ABOUT)),
+            self.row(tr!("Format JSON"), "", LENS_JSON, lens_json),
+            self.row(tr!("Fold stack frames"), "", LENS_FRAMES, lens_frames),
+            self.row(tr!("Fold long output"), "", LENS_LONG, lens_long),
             // A command that ends is told of where the notifications are set: the time it has to run and how it is told are there, once.
             self.pointer(
                 tr!("When a command ends"),

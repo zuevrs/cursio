@@ -1,5 +1,5 @@
-//! The Output lenses section of the Terminal page: a switch for each of the three lenses over a command block's output, a sentence under each title
-//! that says what the switch is for and that a lens starts only when asked, a press that picks the key, a line that says which doors there are, and
+//! The Output lenses section of the Terminal page: a switch for each of the three lenses over a command block's output, one line under the heading
+//! that says what the switches are for and that a lens starts only when asked, a press that picks the key, a line that says which doors there are, and
 //! a search that finds the rows.
 
 use super::cursor_rows::into_view;
@@ -40,16 +40,20 @@ fn a_switch_that_is_off_in_the_file_is_turned_on_by_its_press(cx: &mut TestAppCo
     }
 }
 
+/// MENDED to the new fact (his A1163d, "the same thing twice"): the three rows said ONE sentence under their titles, word for word, and a test held the words of it (a pin of the old look: taken out
+/// with this commit, as the words of a row are a look). The card says it once, right under its heading, and each row has its title only. What stays is that it is one line and not three.
 #[gpui_kit::test]
-fn the_sentences_say_what_the_switch_is_for_and_that_a_lens_starts_only_when_asked(cx: &mut TestAppContext) {
-    let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+fn the_card_says_once_what_a_lens_is_and_none_of_its_three_rows_says_it_again(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     assert!(said(cx, &view).contains("output lenses: json on, stack frames on, long output on"), "{}", said(cx, &view));
-    use super::super::terminal_page::{LENS_FRAMES, LENS_JSON, LENS_LONG};
-    for sentence in [LENS_JSON.0, LENS_FRAMES.0, LENS_LONG.0] {
-        assert!(sentence.contains("only when asked"), "the row says that a lens starts only when asked: {sentence:?}");
-        assert!(!sentence.ends_with('.') && sentence.chars().count() <= 72, "a sentence that does not wrap in the page: {sentence:?}");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Terminal, window, cx))).expect("the window is open");
+    let heading = items.iter().position(|item| matches!(item, Item::Heading(word) if *word == "Output lenses")).expect("the card has its heading");
+    assert!(matches!(items.get(heading + 1), Some(Item::About(line)) if *line == tr!(super::super::terminal_page::LENSES_ABOUT)), "the line of the card stands right under its heading");
+    for (offset, title) in ["Format JSON", "Fold stack frames", "Fold long output"].into_iter().enumerate() {
+        let Some(Item::Row(row)) = items.get(heading + 2 + offset) else { panic!("{title} follows the line of the card") };
+        assert_eq!(row.title, title, "the three rows follow the line, in order");
+        assert!(row.detail.is_none(), "{title} has its title only, the card says the rest once: {:?}", row.detail.as_ref().map(|(words, _)| words.to_string()));
     }
-    assert!(LENS_LONG.0.contains("palette command"), "the long output's row says that the palette's command goes too: {}", LENS_LONG.0);
 }
 
 #[gpui_kit::test]
