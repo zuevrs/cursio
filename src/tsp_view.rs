@@ -1021,7 +1021,7 @@ impl Ctx<'_> {
         let text = text_of(node, "text").unwrap_or("");
         let (shown, left) = cut(text, MOST_LINES);
         let ground = design::fill(&theme, well);
-        let (added, removed) = (mix(ground, theme.diff_add(), theme.diff_wash(0.16)), mix(ground, theme.diff_del(), theme.diff_wash(0.16)));
+        let (added, removed) = (theme.diff_fill(ground, true, 0.16), theme.diff_fill(ground, false, 0.16));
         div()
             .w_full()
             .min_w_0()

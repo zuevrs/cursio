@@ -70,6 +70,22 @@ fn caret(theme: Theme, ground: gpui_kit::Hsla, share: f32, floor: f32) -> gpui_k
     mix(ground, full(theme), (way / CARET_OPACITY).min(1.0))
 }
 
+/// The most that the chevron of the chip is asked to read on the fill the chip has while the pointer is on it or its menu is open (`Theme::pill_hover`, the text's own ink at `HOVER_STEP` over the field, which
+/// is what `model_chip` hands the button): the floor of a sign that is no word with a hair of margin. The quiet words' ink at three quarters read 2.96 to 1 there in Cursio Light (and 2.93 in Cursio Dark:
+/// a dark look is not touched here).
+pub(in crate::chat_ui) const CHEVRON_PRESSED_LEAST: f32 = 3.3;
+
+/// The foreground of the chip's button at rest: the quiet words' ink, and in a light look no weaker than what makes the chevron (three quarters of it) read `CHEVRON_PRESSED_LEAST` on the pressed fill.
+fn rest_caret(theme: Theme) -> gpui_kit::Hsla {
+    let quiet = dim(theme);
+    if theme.appearance == crate::theme::Appearance::Dark {
+        return quiet;
+    }
+    let pressed = over(theme.pill_hover, field_ground(theme));
+    let seen = |foreground: gpui_kit::Hsla| contrast(over(foreground.opacity(CARET_OPACITY), pressed), pressed);
+    if seen(quiet) >= CHEVRON_PRESSED_LEAST { quiet } else { caret(theme, pressed, 0.0, CHEVRON_PRESSED_LEAST) }
+}
+
 /// The inks of the model's chip: the name, how much it thinks, and the foreground of its button, from which the chevron is drawn (at `CARET_OPACITY` of it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::chat_ui) struct ChipInks {
@@ -82,7 +98,7 @@ pub(in crate::chat_ui) struct ChipInks {
 /// their shares of the way from the field's fill to the full ink.
 pub(in crate::chat_ui) fn chip_inks(theme: Theme, working: bool) -> ChipInks {
     if !working {
-        return ChipInks { name: theme.text, effort: theme.text_dim, caret: dim(theme) };
+        return ChipInks { name: theme.text, effort: theme.text_dim, caret: rest_caret(theme) };
     }
     let ground = field_ground(theme);
     ChipInks { name: ink(theme, ground, NAME, WORDS_FLOOR), effort: ink(theme, ground, EFFORT, WORDS_FLOOR), caret: caret(theme, ground, CHEVRON, SIGN_FLOOR) }

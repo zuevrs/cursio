@@ -1192,8 +1192,11 @@ fn hunk_cards(
             // said the agent's whole path and cut it at its end.
             let (head_front, head_name) = head_parts(&look.folder, hunk.path.as_deref(), hunk.skipped_before, h);
             let (head_probe, front_probe, name_probe) = (id_prefix.clone(), id_prefix.clone(), id_prefix.clone());
-            // What came of a hunk is a word with a little of its colour in the well (solid, no tint laid over it).
-            let (well, bar_fill) = (well_ground(theme), mix(well_ground(theme), theme.text, 0.04));
+            // What came of a hunk is a word with a little of its colour in the well (solid, no tint laid over it). In a light look the head is the pane's own ground with a hairline under it:
+            // a head that is a grey step from the well is the one flat strip of the card, and the rows under it are the only part that has a hue.
+            let light = theme.appearance == crate::theme::Appearance::Light;
+            let well = well_ground(theme);
+            let bar_fill = if light { pane(theme) } else { mix(well, theme.text, 0.04) };
             let status_badge = match state {
                 tools::HunkState::Pending => None,
                 tools::HunkState::Accepted => {
@@ -1253,6 +1256,7 @@ fn hunk_cards(
                 .items_center()
                 .gap(px(S2))
                 .bg(bar_fill)
+                .relative()
                 .text_size(px(THREAD_META))
                 .text_color(dim)
                 .child(glyph(assets::FILE_CODE, 12.0, dim))
@@ -1286,7 +1290,9 @@ fn hunk_cards(
                     )
                 })
                 // The two buttons are one group with no gap of their own: the words at the head's right end stand 16 apart (the head's gap and a button's own 8), the counts from Accept as Accept from Reject.
-                .child(div().flex_none().flex().items_center().child(accept_btn).child(reject_btn));
+                .child(div().flex_none().flex().items_center().child(accept_btn).child(reject_btn))
+                // The hairline under a light look's head lies over its last point and moves nothing (it is not a border: the head keeps its 28).
+                .when(light, |bar| bar.child(div().absolute().left_0().right_0().bottom_0().h(px(1.0)).bg(design::line(&theme, Tone::Sunken))));
             // A change that came with an exact patch has the line of each row beside it (`hunk.starts`); one that came as text has no place in its file and is as it was.
             let body = details_placed(&hunk.lines, take, theme, &mono, None, None, hunk.starts);
             div().w_full().flex().flex_col().shaped(Form::Card).overflow_hidden().bg(well).child(bar).child(body)

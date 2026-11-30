@@ -1717,13 +1717,13 @@ impl Workspace {
                     .into_any_element();
             };
             let (sign, tint, ground) = match line.side {
-                diff::Side::Added => ("+", Some(theme.diff_add()), Some(theme.diff_add().opacity(theme.diff_wash(0.13)))),
-                diff::Side::Removed => ("\u{2212}", Some(theme.diff_del()), Some(theme.diff_del().opacity(theme.diff_wash(0.13)))),
+                diff::Side::Added => ("+", Some(theme.diff_add()), Some(theme.diff_tint(true).opacity(theme.diff_wash(0.13)))),
+                diff::Side::Removed => ("\u{2212}", Some(theme.diff_del()), Some(theme.diff_tint(false).opacity(theme.diff_wash(0.13)))),
                 diff::Side::Context | diff::Side::Note => (" ", None, None),
             };
             let hovered = match line.side {
-                diff::Side::Added => theme.diff_add().opacity(theme.diff_wash(0.24)),
-                diff::Side::Removed => theme.diff_del().opacity(theme.diff_wash(0.24)),
+                diff::Side::Added => theme.diff_tint(true).opacity(theme.diff_wash(0.24)),
+                diff::Side::Removed => theme.diff_tint(false).opacity(theme.diff_wash(0.24)),
                 diff::Side::Context | diff::Side::Note => theme.pill_hover,
             };
             let num = if is_right { line.new } else { line.old };
@@ -1813,13 +1813,13 @@ impl Workspace {
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
         let theme = self.theme;
         let (sign, tint, ground) = match line.side {
-            diff::Side::Added => ("+", Some(theme.diff_add()), Some(theme.diff_add().opacity(theme.diff_wash(0.13)))),
-            diff::Side::Removed => ("\u{2212}", Some(theme.diff_del()), Some(theme.diff_del().opacity(theme.diff_wash(0.13)))),
+            diff::Side::Added => ("+", Some(theme.diff_add()), Some(theme.diff_tint(true).opacity(theme.diff_wash(0.13)))),
+            diff::Side::Removed => ("\u{2212}", Some(theme.diff_del()), Some(theme.diff_tint(false).opacity(theme.diff_wash(0.13)))),
             diff::Side::Context | diff::Side::Note => (" ", None, None),
         };
         let hovered = match line.side {
-            diff::Side::Added => theme.diff_add().opacity(theme.diff_wash(0.24)),
-            diff::Side::Removed => theme.diff_del().opacity(theme.diff_wash(0.24)),
+            diff::Side::Added => theme.diff_tint(true).opacity(theme.diff_wash(0.24)),
+            diff::Side::Removed => theme.diff_tint(false).opacity(theme.diff_wash(0.24)),
             diff::Side::Context | diff::Side::Note => theme.pill_hover,
         };
         let number = |at: Option<usize>| {

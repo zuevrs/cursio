@@ -66,7 +66,7 @@ impl Theme {
         let dim = firm(text, &every, if dark { 0.62 } else { 0.60 }, HIGHER_DIM_LEAST);
         self.text_dim = apart(dim, faint, &every);
         self.text_faint = faint;
-        self.chrome_rest = chrome_rest_of(self.text_dim, &self.chrome_grounds());
+        self.chrome_rest = self.rest_of(self.text_dim);
         self
     }
 }

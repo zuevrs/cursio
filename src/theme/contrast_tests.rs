@@ -180,11 +180,12 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
     // A diff: the line's own words in the text's colour and its sign in the colour of the change, on the fill of the change.
     // `chat_ui/rows.rs` (the tool row, 0.16 of the colour over the well), `chat_ui/ask_card.rs` (the ask card, 0.18), `workspace/peek.rs`
     // (the Changes panel, 13 per cent of the colour over the pane, 24 under the pointer).
+    // The fill is made of `diff_tint` (the Light look pack: the mark's own colour in a dark look, and in a light one the same hue at a middle tone), as the places that draw it make it.
     let changes = [
-        ("a tool row", mix(well, theme.ok, 0.16), mix(well, theme.danger, 0.16)),
-        ("an ask card", mix(well, theme.ok, 0.18), mix(well, theme.danger, 0.18)),
-        ("the Changes panel", over(theme.ok.opacity(0.13), pane), over(theme.danger.opacity(0.13), pane)),
-        ("the Changes panel, pointed at", over(theme.ok.opacity(0.24), pane), over(theme.danger.opacity(0.24), pane)),
+        ("a tool row", theme.diff_fill(well, true, 0.16), theme.diff_fill(well, false, 0.16)),
+        ("an ask card", theme.diff_fill(well, true, 0.18), theme.diff_fill(well, false, 0.18)),
+        ("the Changes panel", over(theme.diff_tint(true).opacity(0.13), pane), over(theme.diff_tint(false).opacity(0.13), pane)),
+        ("the Changes panel, pointed at", over(theme.diff_tint(true).opacity(0.24), pane), over(theme.diff_tint(false).opacity(0.24), pane)),
     ];
     for (name, added, removed) in changes {
         add("diff", format!("text on an added line of {name}"), theme.text, added, WORDS);

@@ -79,11 +79,22 @@ fn while_it_works_each_part_is_its_share_of_the_way_from_the_fill_to_the_full_in
 
 #[test]
 fn at_rest_nothing_is_other_than_it_was() {
-    for scheme in schemes::all() {
-        let theme = Theme::from_scheme(scheme);
+    // The plain look and the Glass of each scheme (the Glass makes its own quiet ink and its own fill for the pressed chip: the chevron that the first mend of this was read on only in the plain one stayed 2.96 to 1 in a picture of the Glass).
+    for (scheme, glass) in schemes::all().iter().flat_map(|scheme| [(scheme, false), (scheme, true)]) {
+        let theme = if glass { Theme::from_scheme(scheme).glassy_on(crate::glass_style::Platform::Mac, crate::glass_style::Strength::Calm) } else { Theme::from_scheme(scheme) };
         assert_eq!(work::signs(theme, false), (theme.text_dim, theme.text_dim), "{}: the `+` and the voice are in the ink they always had", scheme.name);
         let chip = work::chip_inks(theme, false);
-        assert_eq!((chip.name, chip.effort, chip.caret), (theme.text, theme.text_dim, dim(theme)), "{}: the chip has its own three inks", scheme.name);
+        assert_eq!((chip.name, chip.effort), (theme.text, theme.text_dim), "{}: the chip has its own two inks", scheme.name);
+        if theme.appearance == Appearance::Dark {
+            assert_eq!(chip.caret, dim(theme), "{}: and the button's the quiet words' ink", scheme.name);
+            continue;
+        }
+        // Mended to the new fact (the Light look pack): in a light look the foreground of the button is the quiet words' ink or, where the chevron (three quarters of it) would read less than a sign is asked on the fill
+        // that the chip has while the pointer is on it or its menu is open, the ink that makes it read that.
+        let pressed = over(theme.pill_hover, field_ground(theme));
+        let seen = |foreground| contrast(caret_seen(foreground, pressed), pressed);
+        assert!(seen(chip.caret) >= work::CHEVRON_PRESSED_LEAST - 0.02 || chip.caret == gpui_kit::Hsla { a: 1.0, ..theme.text }, "{}: the chevron reads {:.2} to 1 on the pressed chip", scheme.name, seen(chip.caret));
+        assert!(seen(chip.caret) >= seen(dim(theme)) - 1e-4, "{}: and no less than the quiet words' ink makes it read", scheme.name);
     }
 }
 

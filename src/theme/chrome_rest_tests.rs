@@ -102,6 +102,10 @@ fn the_picture_at_rest_is_70_per_cent_of_the_quiet_ink_or_the_least_that_reads_3
     let mut wrong = Vec::new();
     let (mut raised, mut equal) = (Vec::new(), Vec::new());
     for (name, theme) in looks() {
+        // A LIGHT look's picture is lifted further (the Light look pack, `light_inks::rest_of`): what it is and that it never is more than the quiet ink are read in `light_inks_tests`, which also keeps its 70 per cent.
+        if theme.appearance == Appearance::Light {
+            continue;
+        }
         let (rest, full) = (theme.chrome_rest, theme.text_dim);
         let seventy = full.a * CHROME_REST_SHARE;
         if (rest.a - seventy).abs() < 1e-5 {
@@ -133,7 +137,7 @@ fn the_picture_at_rest_is_70_per_cent_of_the_quiet_ink_or_the_least_that_reads_3
 fn a_look_that_is_not_the_glass_wears_the_same_rest_ink_from_its_surfaces_alone() {
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
-        assert_eq!(theme.chrome_rest, chrome_rest_of(theme.text_dim, &theme.chrome_grounds()), "{}", scheme.name);
+        assert_eq!(theme.chrome_rest, theme.rest_of(theme.text_dim), "{}", scheme.name);
         assert!(theme.chrome_rest.a > 0.0 && theme.chrome_rest.a <= 1.0, "{}", scheme.name);
     }
 }

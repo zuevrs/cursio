@@ -31,6 +31,8 @@ mod text_contrast;
 mod neutral_chrome;
 // The colours of a change for the setting `diff_colours`: a blue and an orange, or marks that read 7 to 1, in place of the green and the red of a look that is made.
 mod diff_colours;
+// What a light look makes of the inks that a dark look gets for free: a state that is a colour, the glyphs at rest, the fade of a pane that is not in front.
+mod light_inks;
 // A made-up name for a new look: the dice of the scheme editor's name field.
 pub mod names;
 
@@ -726,15 +728,23 @@ impl Theme {
         }
         theme.text_faint = faint;
         theme.text_dim = apart(dim, faint, &both);
-        theme.chrome_rest = chrome_rest_of(theme.text_dim, &grounds);
+        theme.chrome_rest = theme.rest_of(theme.text_dim);
         // The ring of the keyboard is held to its 3 : 1 on the worst desktop as well: it is the one cue of which field has the keyboard.
         theme.focus = fit(self.focus, &surfaces, FOCUS_LEAST);
-        // How an agent stands is told by the same colours as on a solid look, moved only as far as the glass needs: words to 4.5 : 1, dots to 3 : 1.
-        theme.danger = readable(self.danger, &held, 4.5);
-        theme.warn = readable(self.warn, &held, 4.5);
-        theme.ok = readable(self.ok, &held, 4.5);
-        theme.waiting = readable(self.waiting, &held, 3.0);
-        theme.done = readable(self.done, &held, 3.0);
+        // How an agent stands is told by the same colours as on a solid look, moved only as far as the glass needs: words to 4.5 : 1, dots to 3 : 1, over the worst desktop. A LIGHT look reads them on a typical
+        // desktop at those numbers instead and keeps only `MARK_WORST_LEAST` and `DOT_WORST_LEAST` over the worst one, which for a light pane is a black desktop: held to it the green of `+9` was
+        // #0c371e and the needs-you dot #753803, two near-blacks that read as body text (the Light look pack, `light_inks`). The owner's A1024 hold of the marks stays for a dark look, which moves not at all.
+        let mark = |colour: Hsla, least: f32, worst_least: f32| {
+            if dark {
+                return readable(colour, &held, least);
+            }
+            light_inks::keep_chroma(colour, readable(readable(colour, &calm, least), &held, worst_least))
+        };
+        theme.danger = mark(self.danger, 4.5, light_inks::MARK_WORST_LEAST);
+        theme.warn = mark(self.warn, 4.5, light_inks::MARK_WORST_LEAST);
+        theme.ok = mark(self.ok, 4.5, light_inks::MARK_WORST_LEAST);
+        theme.waiting = mark(self.waiting, 3.0, light_inks::DOT_WORST_LEAST);
+        theme.done = mark(self.done, 3.0, light_inks::DOT_WORST_LEAST);
         // The lighter line along the top of a raised control is a light that is not asked to read (the line round a well is the edge of the design, `design::edge`).
         theme.glass_fills.top = if dark { Hsla { a: crate::glass_style::TOP_DARK, ..text } } else { Hsla { a: crate::glass_style::TOP_LIGHT, ..white() } };
         theme
@@ -1187,7 +1197,7 @@ impl Theme {
         let dim = firm(ink, &every, if dark { 0.62 } else { 0.60 }, DIM_LEAST);
         self.text_dim = apart(dim, faint, &every);
         self.text_faint = faint;
-        self.chrome_rest = chrome_rest_of(self.text_dim, &self.chrome_grounds());
+        self.chrome_rest = self.rest_of(self.text_dim);
         // A Project's colour is a mark on the chip, in the list and in the menu that picks it: it is held to the same surfaces as the words, and to the
         // pill of the picked tab, the row of the sidebar that is pointed at and the quiet button's three states: the fills of `contrast_tests::lit_fills` that
         // a mark stands on (not the Board's chips, where it is never drawn).
@@ -1651,6 +1661,10 @@ pub(crate) mod ink_ladder_tests;
 // `diff_colours`: the colours of a change in every scheme, solid and as the Glass.
 #[cfg(test)]
 mod diff_colours_tests;
+
+// `light_inks`, `diff_tint`: the marks of a state on the Glass of a light look, the rows of a patch, the picture of a button at rest and the unlit tab, as relations (the Light look pack).
+#[cfg(test)]
+mod light_inks_tests;
 
 // `glass_amount`: the glass at each step along its table, on every platform's table.
 #[cfg(test)]

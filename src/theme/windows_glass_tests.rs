@@ -27,6 +27,9 @@ fn the_glass_of_windows_reads_on_every_surface_over_both_desktops_in_every_schem
         assert!(glass.glass, "{}", scheme.name);
         let dark = scheme.family == Appearance::Dark;
         assert_eq!(glass.card.a, Strength::Calm.alphas_on(Platform::Windows, dark).pane, "{}: the pane is the Windows table's", scheme.name);
+        // Mended to the new fact (the Light look pack, `theme::light_inks`): a light look's marks of a state keep a mark's 3 to 1 (words) and 2 to 1 (dots) over the worst desktops; their own numbers are read over a
+        // typical desktop in `light_inks_tests` and in `glass_contrast_tests`. A dark look keeps what it had.
+        let (words, dots) = if dark { (4.5, 3.0) } else { (light_inks::MARK_WORST_LEAST, light_inks::DOT_WORST_LEAST) };
         for (desktop_name, desktop) in [("white", white()), ("black", black())] {
             let end = if dark { white() } else { black() };
             for (n, surface) in glass.glass_surfaces(desktop).into_iter().enumerate() {
@@ -36,11 +39,11 @@ fn the_glass_of_windows_reads_on_every_surface_over_both_desktops_in_every_schem
                     // Mended to the new fact (b2898, the owner's A1024, W1): over the worst two desktops the quiet words keep a mark's 3 to 1; their own floors are read over a typical one, below.
                     ("dim words", glass.text_dim, QUIET_WORST_LEAST),
                     ("faint words", glass.text_faint, QUIET_WORST_LEAST),
-                    ("warn words", glass.warn, 4.5),
-                    ("ok words", glass.ok, 4.5),
-                    ("danger words", glass.danger, 4.5),
-                    ("waiting dot", glass.waiting, 3.0),
-                    ("done dot", glass.done, 3.0),
+                    ("warn words", glass.warn, words),
+                    ("ok words", glass.ok, words),
+                    ("danger words", glass.danger, words),
+                    ("waiting dot", glass.waiting, dots),
+                    ("done dot", glass.done, dots),
                     ("keyboard ring", glass.focus, FOCUS_LEAST),
                 ] {
                     let read = contrast(over(colour, surface), surface);

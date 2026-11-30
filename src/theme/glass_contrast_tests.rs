@@ -9,6 +9,10 @@
 //! Mended to the new fact (b2898, the owner's A1024, W1): the QUIET words (`text_dim`, `text_faint`) are read on a typical desktop (`TYPICAL_DESKTOP`) at their own floors (4.6 and 4.5 to 1) and over the two worst
 //! desktops only at a mark's 3 to 1 (`QUIET_WORST_LEAST`); every other colour is asked what it was asked.
 //!
+//! Mended to the new fact (the Light look pack, 2026-11-30, `theme::light_inks`): the marks of a state of a LIGHT look are read the way the quiet words are: the words that say how an agent stands 4.5 to 1 and the dots 3 to 1
+//! over a typical desktop, and over the worst ones only `MARK_WORST_LEAST` (3 to 1) and `DOT_WORST_LEAST` (2 to 1). Held to a black desktop behind a light pane they were two near-blacks (green #0c371e, needs-you #753803).
+//! A dark look is asked what it was asked over the worst desktop, and now over a typical one as well, which it only reads better.
+//!
 //! Increase contrast is read as the two functions that it changes (`design::edge_step`, `line_step`): the hairline of a panel is firmer than it was.
 
 use super::*;
@@ -16,17 +20,18 @@ use crate::design;
 use crate::glass_style::{Alphas, Platform, Strength};
 
 /// The colours that a surface of the Glass is read with over a WORST desktop, each with the least it must read: the words, the quiet and the quieter words (a mark's 3 to 1 there, `QUIET_WORST_LEAST`), the three
-/// words of a state, the two dots of one and the ring of the keyboard (the line round a control was one more until his A1085c took the rim of the glass away).
+/// words of a state, the two dots of one and the ring of the keyboard (the line round a control was one more until his A1085c took the rim of the glass away). A light look's marks of a state keep less there (see the head).
 fn asked(glass: &Theme, pane: bool) -> [(&'static str, Hsla, f32); 9] {
+    let (words, dots) = if glass.appearance == Appearance::Light { (light_inks::MARK_WORST_LEAST, light_inks::DOT_WORST_LEAST) } else { (4.5, 3.0) };
     [
         ("text", glass.text, if pane { 7.0 } else { 4.5 }),
         ("dim words", glass.text_dim, QUIET_WORST_LEAST),
         ("faint words", glass.text_faint, QUIET_WORST_LEAST),
-        ("warn words", glass.warn, 4.5),
-        ("ok words", glass.ok, 4.5),
-        ("danger words", glass.danger, 4.5),
-        ("waiting dot", glass.waiting, 3.0),
-        ("done dot", glass.done, 3.0),
+        ("warn words", glass.warn, words),
+        ("ok words", glass.ok, words),
+        ("danger words", glass.danger, words),
+        ("waiting dot", glass.waiting, dots),
+        ("done dot", glass.done, dots),
         ("keyboard ring", glass.focus, FOCUS_LEAST),
     ]
 }
@@ -35,12 +40,12 @@ fn asked(glass: &Theme, pane: bool) -> [(&'static str, Hsla, f32); 9] {
 const SLACK: f32 = 0.01;
 
 /// How many pairs are read for one scheme: two strengths; over each of two worst desktops the surfaces of `glass_surfaces` and the nine colours of `asked` on each, and over a typical desktop the same surfaces and the two
-/// quiet words (`quiet_over_a_typical_desktop`).
+/// quiet words and the five marks of a state (`quiet_over_a_typical_desktop`).
 /// The surfaces are the pane, the sidebar, a panel, a well on the pane, a well on a panel, the chosen choice in either track, and the four steps
 /// of a panel and of a well on the pane and on the panel (hover, picked, pressed and the quiet button's own press).
 const SURFACES: usize = 7 + 2 * 2 * 4;
 // Mended to the new fact (his A1085c): nine colours are asked, not ten; the rim of a control that was the tenth is gone.
-const PAIRS_PER_SCHEME: usize = 2 * (2 * SURFACES * 9 + SURFACES * 2);
+const PAIRS_PER_SCHEME: usize = 2 * (2 * SURFACES * 9 + SURFACES * 7);
 
 /// Reads every pair of one glass, a colour on a surface of `glass_surfaces`, over the two worst desktops as the hold reads them (`Theme::held_desktop`: a dark look's under the tint that the system lays
 /// over the blur, where the glass has `tint_counted`), and puts a line in `under` for each that reads under its number. `name` is the look and the strength, for the lines. Returns how many pairs it read.
@@ -64,9 +69,17 @@ fn read_the_pairs(glass: &Theme, name: &str, under: &mut Vec<String>) -> usize {
             }
         }
     }
-    // The quiet words are read at their own floors over a typical desktop, on every surface of the glass as the hold reads it there.
+    // The quiet words are read at their own floors over a typical desktop, on every surface of the glass as the hold reads it there, and the marks of a state at the numbers that words and dots are asked.
     for (n, surface) in glass.glass_surfaces(glass.held_desktop(typical_desktop())).into_iter().enumerate() {
-        for (what, colour, least) in [("dim words", glass.text_dim, DIM_LEAST), ("faint words", glass.text_faint, FAINT_LEAST)] {
+        for (what, colour, least) in [
+            ("dim words", glass.text_dim, DIM_LEAST),
+            ("faint words", glass.text_faint, FAINT_LEAST),
+            ("warn words", glass.warn, 4.5),
+            ("ok words", glass.ok, 4.5),
+            ("danger words", glass.danger, 4.5),
+            ("waiting dot", glass.waiting, 3.0),
+            ("done dot", glass.done, 3.0),
+        ] {
             let read = contrast(over(colour, surface), surface);
             if read < least - SLACK {
                 under.push(format!("{name}: {what} on surface {n} over a typical desktop reads {read:.2} to 1, under the {least}"));
