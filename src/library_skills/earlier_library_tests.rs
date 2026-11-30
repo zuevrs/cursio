@@ -39,7 +39,7 @@ fn copy_in(library_of_another: &Path) -> PathBuf {
 fn a_link_to_the_library_of_a_window_that_is_gone_is_made_again_to_this_one_and_says_so() {
     let (root, library, folders, dir) = world("earlier-gone");
     // The window's folder was thrown away: nothing is at the end of the link.
-    let old = root.join("gone-window/home/library/skills/cursio");
+    let old = root.join("gone-cursio-window/home/library/skills/cursio");
     std::os::unix::fs::symlink(&old, dir.join("cursio")).unwrap();
     assert_eq!(state_in(&library, &dir, "cursio"), State::Not, "the agent has nothing from a link that leads nowhere");
 
@@ -65,11 +65,11 @@ fn a_link_to_the_library_of_a_window_that_is_gone_is_made_again_to_this_one_and_
 #[test]
 fn a_link_with_a_relative_target_is_read_as_the_agent_would_follow_it() {
     let (root, library, folders, dir) = world("earlier-relative");
-    // `<home>/.claude/skills/cursio` -> `../../old-window/library/skills/cursio`: shaped like a library's skill, and nothing there.
-    std::os::unix::fs::symlink("../../old-window/library/skills/cursio", dir.join("cursio")).unwrap();
+    // `<home>/.claude/skills/cursio` -> `../../old-cursio-window/library/skills/cursio`: shaped like a library's skill, and nothing there.
+    std::os::unix::fs::symlink("../../old-cursio-window/library/skills/cursio", dir.join("cursio")).unwrap();
     assert!(matches!(&install(&library, &folders).steps[..], [Step::Relink { .. }]));
     // The same link where the copy is: it is another Cursio's and stays.
-    copy_in(&root.join("old-window/library"));
+    copy_in(&root.join("old-cursio-window/library"));
     let plan = install(&library, &folders);
     assert!(matches!(&plan.steps[..], [Step::Refuse { cause: Refusal::LeftAlone, .. }]), "{:?}", plan.steps);
 }
@@ -156,7 +156,7 @@ fn a_name_that_no_skill_can_have_and_a_skill_the_library_does_not_have_are_fault
 #[test]
 fn the_old_link_is_taken_away_only_while_it_still_leads_to_a_library_that_is_gone() {
     let (root, library, folders, dir) = world("earlier-recheck");
-    std::os::unix::fs::symlink(root.join("gone-window/library/skills/cursio"), dir.join("cursio")).unwrap();
+    std::os::unix::fs::symlink(root.join("gone-cursio-window/library/skills/cursio"), dir.join("cursio")).unwrap();
     let plan = install(&library, &folders);
     assert!(matches!(&plan.steps[..], [Step::Relink { .. }]));
     // Before its turn comes the person puts a folder of their own where the link was.
@@ -166,4 +166,26 @@ fn the_old_link_is_taken_away_only_while_it_still_leads_to_a_library_that_is_gon
     let lines = apply(&plan);
     assert!(lines.iter().any(|line| line.bad), "{lines:?}");
     assert_eq!(std::fs::read_to_string(dir.join("cursio/SKILL.md")).unwrap(), "mine", "what the person put there is not taken away");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_into_a_library_shaped_folder_that_no_cursio_is_named_for_is_the_persons_own_even_when_nothing_is_at_its_end() {
+    let (root, library, folders, dir) = world("earlier-unnamed");
+    // `~/.claude/skills/cursio` -> `<a place of the person's>/library/skills/cursio`: shaped like a library's skill, nothing there, and Cursio in none of the two names above `library`.
+    let own = root.join("x/mine/library/skills/cursio");
+    std::os::unix::fs::symlink(&own, dir.join("cursio")).unwrap();
+    let State::Different(_) = state_in(&library, &dir, "cursio") else { panic!("a link of the person's own is not how a skill stands here") };
+    let plan = install(&library, &folders);
+    assert!(matches!(&plan.steps[..], [Step::Refuse { cause: Refusal::LeftAlone, .. }]), "{:?}", plan.steps);
+    assert!(plan.left_alone() && !plan.changes());
+    assert!(apply(&plan).iter().all(|line| line.bad));
+    assert_eq!(std::fs::read_link(dir.join("cursio")).unwrap(), own, "the link is left as it is");
+    // The folders that a window keeps its data in are named for Cursio: the data folder (`Cursio` on a Mac, `cursio` elsewhere), and a trial window's `home` in a folder that is.
+    for named in [".cursio-trial-r12/home", "Library/Application Support/Cursio", ".local/state/cursio", "elsewhere/CURSIO-copy"] {
+        let link = dir.join("cursio");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(root.join("y").join(named).join("library/skills/cursio"), &link).unwrap();
+        assert!(matches!(&install(&library, &folders).steps[..], [Step::Relink { .. }]), "{named}: a leftover of a window of Cursio's is made again");
+    }
 }

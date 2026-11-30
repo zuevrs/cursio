@@ -122,7 +122,7 @@ fn a_skills_folder_that_cannot_be_written_still_fails_that_agent_with_its_line(c
 #[gpui_kit::test]
 fn links_of_earlier_windows_are_made_again_when_their_library_is_gone_and_stay_when_it_is_there_or_is_not_a_library(cx: &mut TestAppContext) {
     let (home, places) = home_of("left-alone-earlier");
-    let gone = home.join("trial-window/home/library/skills/cursio");
+    let gone = home.join("cursio-trial-window/home/library/skills/cursio");
     let there = home.join("other-cursio/library/skills/cursio");
     std::fs::create_dir_all(&there).unwrap();
     std::fs::write(there.join("SKILL.md"), "another Cursio's").unwrap();

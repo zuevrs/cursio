@@ -117,10 +117,18 @@ pub(super) fn archive_risky(state: &worktree::State, merged_pr: Option<u64>) -> 
 }
 
 /// How the task is taken away. `Mode::Remove` is the one that never loses work, and it refuses commits that no remote has; for a merged pull
-/// request they are not a loss, and the removal that passes them is `Mode::Force`, which is only given when nothing is uncommitted and the status
-/// was read (the caller looks again at the moment of the removal). The branch is kept either way unless git finds it merged.
+/// request they are not a loss, and the removal that passes them is `Mode::Merged`, which is only given when nothing is uncommitted and the status
+/// was read (the caller looks again at the moment of the removal) and which asks git without `--force`: the look at the question is older than the
+/// command that the person gave to run before the removal, so git is the one that says no to what came after it. `Mode::Force` is the person's own
+/// word, the button that says anyway. The branch is kept either way unless git finds it merged.
 pub(super) fn archive_mode(force: bool, state: &worktree::State, merged_pr: Option<u64>) -> Mode {
-    if force || (state.alone > 0 && state.changed == 0 && !state.unread && merged_pr.is_some()) { Mode::Force } else { Mode::Remove }
+    if force {
+        Mode::Force
+    } else if state.alone > 0 && state.changed == 0 && !state.unread && merged_pr.is_some() {
+        Mode::Merged
+    } else {
+        Mode::Remove
+    }
 }
 
 /// The words on the way on of the question (S3-9 of the third audit, the owner's call): taking a task away removes its Worktree, which the
@@ -247,8 +255,9 @@ mod tests {
         // What `state_of` says of a Task with one commit that no remote has, once git could not give its status.
         let read = state(0, 1, 1, false);
         let unread = worktree::State { unread: true, ..state(0, 1, 1, false) };
-        assert_eq!(archive_mode(false, &read, Some(12)), Mode::Force, "what goes on working: GitHub merged it, and the commit is on the branch");
-        assert_eq!(archive_mode(false, &unread, Some(12)), Mode::Remove, "Force takes what is not committed, and nobody knows what that is");
+        // (Merged was Force: b4546, the removal is asked of git without --force.)
+        assert_eq!(archive_mode(false, &read, Some(12)), Mode::Merged, "what goes on working: GitHub merged it, and the commit is on the branch");
+        assert_eq!(archive_mode(false, &unread, Some(12)), Mode::Remove, "Merged takes what is not committed to be nothing, and nobody knows what that is");
         assert_eq!(archive_mode(true, &unread, Some(12)), Mode::Force, "unless the person pressed the button that says anyway");
         assert!(!archive_risky(&read, Some(12)) && archive_risky(&unread, Some(12)) && archive_risky(&unread, None));
         let nothing = worktree::State { unread: true, ..state(0, 0, 0, true) };

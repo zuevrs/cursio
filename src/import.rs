@@ -1176,12 +1176,15 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_s
         None => None,
     };
     let mut scheme_file = None;
+    let mut scheme_after = None;
     if let Some(scheme) = &plan.scheme {
         let dir = schemes_dir_of(config_file);
         std::fs::create_dir_all(&dir).map_err(|error| crate::io_words::cannot("make", dir.display(), &crate::atomic_file::folder_cause(&dir, error)))?;
         let path = dir.join(format!("{}.toml", scheme.id));
-        crate::atomic_file::write(&path, scheme.render().as_bytes(), crate::atomic_file::Mode::Usual)
+        let text = scheme.render();
+        crate::atomic_file::write(&path, text.as_bytes(), crate::atomic_file::Mode::Usual)
             .map_err(|error| crate::io_words::cannot("write", path.display(), &error))?;
+        scheme_after = Some(crate::sha256::hex(text.as_bytes()));
         scheme_file = Some(path);
     }
     config_edit::save_in(config_file, &plan.changes)?;
@@ -1190,6 +1193,7 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_s
         "config": config_file,
         "backup": backup,
         "scheme_file": scheme_file,
+        "scheme_after": scheme_after,
         "after": crate::sha256::hex(&after),
     });
     std::fs::create_dir_all(undo_dir).map_err(|error| crate::io_words::cannot("make", undo_dir.display(), &crate::atomic_file::folder_cause(undo_dir, error)))?;
@@ -1229,27 +1233,36 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
         .and_then(|text| serde_json::from_str(&text).map_err(|error| format!("what was kept for the undo cannot be read ({})", crate::io_words::json_place(&error))))?;
     let path_of = |key: &str| record.get(key).and_then(|value| value.as_str()).map(PathBuf::from);
     let config = path_of("config").ok_or("what was kept for the undo has no config")?;
-    let now = match std::fs::read(&config) {
-        Ok(bytes) => Some(bytes),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(crate::io_words::cannot("read", config.display(), &error)),
-    };
-    let unchanged = now.as_deref().map(crate::sha256::hex) == record.get("after").and_then(|value| value.as_str()).map(str::to_string);
+    let after = record.get("after").and_then(|value| value.as_str()).map(str::to_string);
     let mut said = Vec::new();
     match path_of("backup") {
         Some(backup) => {
             let text = std::fs::read_to_string(&backup).map_err(|error| crate::io_words::cannot("read", backup.display(), &error))?;
-            if !unchanged
-                && let Some(now) = &now
-            {
-                let kept = backup_of(&config, now, unix_seconds + 1)?;
+            // Whether the config was changed since the import is decided on the text that is replaced, inside the write: `install::rewrite` reads it under its turn and refuses
+            // the write if it moves again. A look that was made before the copy was read could be older than the file by as long as that read took (b4550).
+            let mut kept = None;
+            crate::install::rewrite(&config, |current| {
+                if let Some(current) = current
+                    && !is_what_the_import_left(current, after.as_deref())
+                {
+                    kept = Some(backup_of(&config, current.as_bytes(), unix_seconds + 1)?);
+                }
+                Ok(Some(text))
+            })
+            .map_err(|problem| format!("cannot put the config back: {problem}"))?;
+            if let Some(kept) = kept {
                 said.push(format!("The config had been changed since, and is kept in {}.", crate::install::shown(&kept)));
             }
-            crate::install::rewrite(&config, |_| Ok(Some(text))).map_err(|problem| format!("cannot put the config back: {problem}"))?;
             said.push(format!("{} is as it was.", crate::install::shown(&config)));
         }
         None => {
             // There was no config before: the one the import made goes, unless it has been used since.
+            let now = match std::fs::read(&config) {
+                Ok(bytes) => Some(bytes),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(crate::io_words::cannot("read", config.display(), &error)),
+            };
+            let unchanged = now.as_deref().map(crate::sha256::hex) == after;
             if unchanged {
                 std::fs::remove_file(&config).map_err(|error| crate::io_words::cannot("remove", config.display(), &error))?;
                 said.push(format!("{} was made by the import, and is taken away.", crate::install::shown(&config)));
@@ -1259,11 +1272,30 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
         }
     }
     if let Some(file) = path_of("scheme_file") {
-        let _ = std::fs::remove_file(&file);
-        said.push(format!("The look {} is taken away.", crate::install::shown(&file)));
+        // The look is the import's own file, and a person may have changed it since: it goes as it was written, which the record has the hash of (one from before that has none, and its
+        // look goes as it did). A look that cannot be read is one that is not known, and it stays.
+        let changed = match record.get("scheme_after").and_then(|value| value.as_str()) {
+            None => false,
+            Some(wrote) => match std::fs::read(&file) {
+                Ok(bytes) => crate::sha256::hex(&bytes) != wrote,
+                Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+            },
+        };
+        if changed {
+            said.push(format!("The look {} was changed since the import, so it is left as it is.", crate::install::shown(&file)));
+        } else {
+            let _ = std::fs::remove_file(&file);
+            said.push(format!("The look {} is taken away.", crate::install::shown(&file)));
+        }
     }
     let _ = std::fs::remove_file(&record_path);
     Ok(said.join(" "))
+}
+
+/// Whether `text` is the config exactly as the import left it, which `hash` (the record's `after`) is of. A Windows reads past the mark of UTF-8 that an editor puts in front
+/// (`os_fs::read_text`), and the hash was made of the bytes with it.
+fn is_what_the_import_left(text: &str, hash: Option<&str>) -> bool {
+    hash.is_some_and(|hash| crate::sha256::hex(text.as_bytes()) == hash || crate::sha256::hex(format!("\u{feff}{text}").as_bytes()) == hash)
 }
 
 /// Whether there is an import to undo (the dialog asks; the command line just tries).
@@ -1835,6 +1867,10 @@ mod windows_boundary_tests;
 mod own_files_tests;
 #[cfg(test)]
 mod disk_failure_tests;
+#[cfg(test)]
+mod undo_look_tests;
+#[cfg(test)]
+mod scheme_undo_tests;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]

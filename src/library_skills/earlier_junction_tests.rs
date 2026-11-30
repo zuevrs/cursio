@@ -48,7 +48,7 @@ fn a_link_to_the_library_of_a_window_that_is_gone_is_made_again_to_this_one_and_
     let (root, library, folders, dir) = world("earlier-junction-gone");
     let link = dir.join("cursio");
     // The window's folder was thrown away: nothing is at the end of the link.
-    link_to(&root.join("gone-window/home/library/skills/cursio"), &link, false);
+    link_to(&root.join("gone-cursio-window/home/library/skills/cursio"), &link, false);
     assert!(is_a_link(&link) && !link.exists(), "a link that leads nowhere");
     assert_eq!(state_in(&library, &dir, "cursio"), State::Not, "the agent has nothing from a link that leads nowhere");
 
@@ -160,7 +160,7 @@ fn a_link_that_leads_into_the_library_is_taken_away_and_the_skill_in_the_library
 fn the_old_link_is_taken_away_only_while_it_still_leads_to_a_library_that_is_gone() {
     let (root, library, folders, dir) = world("earlier-junction-recheck");
     let link = dir.join("cursio");
-    link_to(&root.join("gone-window/library/skills/cursio"), &link, false);
+    link_to(&root.join("gone-cursio-window/library/skills/cursio"), &link, false);
     let plan = install(&library, &folders);
     assert!(matches!(&plan.steps[..], [Step::Relink { .. }]));
     // Before its turn comes the person puts a folder of their own where the link was.

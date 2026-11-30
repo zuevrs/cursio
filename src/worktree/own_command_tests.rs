@@ -16,7 +16,7 @@ fn git_of(dir: &Path, args: &[&str]) -> std::process::Output {
     crate::testkit::git::hermetic(&mut command).output().unwrap()
 }
 
-fn git_ok(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git_ok(dir: &Path, args: &[&str]) -> String {
     let said = git_of(dir, args);
     assert!(said.status.success(), "{args:?}: {}", String::from_utf8_lossy(&said.stderr));
     String::from_utf8_lossy(&said.stdout).trim().to_string()
@@ -24,7 +24,7 @@ fn git_ok(dir: &Path, args: &[&str]) -> String {
 
 /// A project `app` of one commit, in a folder of the test's own: its tasks are made beside it, in that folder (`<folder>/app-worktrees/<name>`), and the folder is where a command
 /// that is told to write two folders up from a task writes. Where there is no git, or it is refused its hooks folder (the sandbox of an agent), the test is told so, as `SKIPPED`.
-fn project(name: &str) -> Option<(Scratch, Project)> {
+pub(super) fn project(name: &str) -> Option<(Scratch, Project)> {
     if disk::git().is_none() {
         println!("SKIPPED: {name}: there is no git here");
         return None;
@@ -53,7 +53,7 @@ fn project(name: &str) -> Option<(Scratch, Project)> {
 }
 
 /// A task called `name`, planned and made (its files; no command of any kind has run).
-fn a_task(project: &Project, name: &str) -> (Plan, Made) {
+pub(super) fn a_task(project: &Project, name: &str) -> (Plan, Made) {
     let planned = plan(project, name, None, &Options::default()).unwrap();
     let made = make_files(&planned).unwrap();
     (planned, made)
@@ -61,7 +61,7 @@ fn a_task(project: &Project, name: &str) -> (Plan, Made) {
 
 /// A command that writes the word `ran` to `file`: said in one way by `sh`, PowerShell and cmd. The blank before the `>` is what makes it a redirection to Windows PowerShell: it
 /// reads `ran>` as a word of its own.
-fn writes(file: &Path) -> String {
+pub(super) fn writes(file: &Path) -> String {
     format!("echo ran > \"{}\"", file.display())
 }
 

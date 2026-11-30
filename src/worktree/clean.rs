@@ -125,8 +125,8 @@ pub struct Outcome {
 pub enum Verdict {
     /// The days are not over: nothing is looked at and nothing is said. How many seconds are left.
     Waiting { left: i64 },
-    /// Clean it with this mode of Archive: `Remove` where git itself has no commit that no remote has, `Force` where the pull request that
-    /// GitHub merged is why those are no loss (the branch keeps them) and nothing is uncommitted (which is looked at again at the removal).
+    /// Clean it with this mode of Archive: `Remove` where git itself has no commit that no remote has, `Merged` where the pull request that
+    /// GitHub merged is why those are no loss (the branch keeps them) and nothing is uncommitted (which is looked at again at the removal, and git is asked without `--force`).
     Clean(Mode),
     Stays(Why),
 }
@@ -151,7 +151,7 @@ pub fn verdict(now: i64, days: u32, merged_at: i64, state: &State, locked: bool,
     if state.changed > 0 {
         return Verdict::Stays(Why::Changed(state.changed));
     }
-    // A status that was not read says no files, which is not none: nothing is taken away on it, and `Force` least of all.
+    // A status that was not read says no files, which is not none: nothing is taken away on it, and a merged pull request does not change that.
     if state.unread {
         return Verdict::Stays(Why::Unread);
     }
@@ -160,8 +160,8 @@ pub fn verdict(now: i64, days: u32, merged_at: i64, state: &State, locked: bool,
         other => return Verdict::Stays(Why::AfterTheMerge(other)),
     }
     // Everything on the branch is what the pull request took. Commits that no remote has are then the branch that GitHub deleted (and that git
-    // forgot), which Archive Task passes for a merged pull request too: `Force` is how it lets the folder go, with `changed` looked at again.
-    Verdict::Clean(if state.alone > 0 { Mode::Force } else { Mode::Remove })
+    // forgot), which Archive Task passes for a merged pull request too: `Merged` is how it lets the folder go, with `changed` looked at again and git not forced (b4546).
+    Verdict::Clean(if state.alone > 0 { Mode::Merged } else { Mode::Remove })
 }
 
 /// The commits that `branch` has and the pull request's last commit `sha` has not; `None` when git cannot say (the commit is not in this
@@ -224,11 +224,11 @@ pub(super) fn gone(why: &str) -> bool {
     why.contains("is not a worktree of this project")
 }
 
-/// The removal itself, which is Archive Task's: with `Force` (the commits are the merged pull request's) what is not committed is looked at
-/// AGAIN first, since `Force` would take it too. `before` is what the person gave to run in the Worktree just before it goes (`worktree_removed_command`), which `archive_with` runs
+/// The removal itself, which is Archive Task's: with `Merged` (the commits are the merged pull request's) what is not committed is looked at
+/// AGAIN first, so that the words are the verdict's own; `archive_with` then keeps it on a look of its own and asks git without `--force`. `before` is what the person gave to run in the Worktree just before it goes (`worktree_removed_command`), which `archive_with` runs
 /// as Archive Task does, after the last of its checks. `None` is a Worktree that was taken away meanwhile.
 pub(super) fn remove(project: &Path, entry: &Entry, mode: Mode, before: Option<&str>) -> Option<What> {
-    if mode == Mode::Force {
+    if mode == Mode::Merged {
         match archive(project, &entry.path, Mode::Check) {
             // The same question as the first look, and a status that fails twice is not a clean folder twice.
             Ok(again) if again.state.unread => return Some(What::Stays(Why::Unread)),

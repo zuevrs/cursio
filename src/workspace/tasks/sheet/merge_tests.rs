@@ -205,8 +205,27 @@ fn only_uncommitted_files_are_a_risk_for_a_merged_pull_request_and_only_it_lets_
     assert!(archive_risky(&state(1, 0, 0), None));
     assert!(!archive_risky(&state(0, 0, 3), None));
     assert_eq!(archive_mode(false, &state(0, 0, 3), None), Mode::Remove);
-    assert_eq!(archive_mode(false, &state(0, 2, 2), Some(12)), Mode::Force, "Remove refuses commits that no remote has; the merge says they are in");
+    assert_eq!(archive_mode(false, &state(0, 2, 2), Some(12)), Mode::Merged, "Remove refuses commits that no remote has; the merge says they are in (it was Force, b4546)");
     assert_eq!(archive_mode(false, &state(0, 2, 2), None), Mode::Remove, "without GitHub's word git is left to refuse");
     assert_eq!(archive_mode(false, &state(1, 2, 2), Some(12)), Mode::Remove, "never Force over files that are not committed, unless the person pressed it");
     assert_eq!(archive_mode(true, &state(1, 0, 0), None), Mode::Force);
+}
+
+/// What the window asks of git when the person presses the plain button on a task whose pull request GitHub merged. The look at the question is older than the command that the person gave to run before
+/// the removal and than whatever an agent writes meanwhile, and `Force` takes everything that is in the folder at that moment: it is the person's own word (the red button, `force`) and nothing else's.
+/// What the merge forgives is `Mode::Merged`, which asks git without `--force` (b4546).
+#[test]
+fn only_the_button_that_says_anyway_is_force_and_what_a_merged_pull_request_forgives_is_the_mode_that_git_checks() {
+    for changed in 0..2 {
+        for alone in 0..3 {
+            for unread in [false, true] {
+                for merged_pr in [None, Some(12)] {
+                    let state = worktree::State { unread, ..state(changed, alone, alone) };
+                    assert_ne!(archive_mode(false, &state, merged_pr), Mode::Force, "{state:?} {merged_pr:?}");
+                    assert_eq!(archive_mode(true, &state, merged_pr), Mode::Force, "the person's word is Force, whatever the look said: {state:?} {merged_pr:?}");
+                }
+            }
+        }
+    }
+    assert_eq!(archive_mode(false, &state(0, 2, 2), Some(12)), Mode::Merged);
 }
