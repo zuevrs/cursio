@@ -73,12 +73,11 @@ fn library(rows: &[f32]) -> f32 {
     (LIBRARY_AROUND + rows.iter().sum::<f32>() + BETWEEN * rows.len().saturating_sub(1) as f32).min(MENU_HIGH)
 }
 
-/// How tall the menu of the mode is (`cards::mode_menu`): each value is a row of the kit of cards (`card_kit::row_height`) of its name, which is one line, and under it what it
-/// means on as many lines as that takes at the width of a note (`mode_rows::NOTE_MAX`: the note stands under the picture, so it has the width of the row; or what is left of the
-/// pane's `room` for a menu where it is less than the menu's widest: a pane under 300 points, `model_menu::room_of`, b973).
-pub(in crate::chat_ui) fn mode(control: &ModeControl, room: Option<f32>) -> f32 {
-    let note = model_menu::within(MODE_MENU_MAX, room) - MENU_ROW_AROUND;
-    let rows: Vec<f32> = control.rows.iter().map(|row| card_kit::row_height(lines(&row.note, note), false)).collect();
+/// How tall the menu of the mode is (`cards::mode_menu`): each value is a row of `mode_rows::menu_row` (`mode_rows::row_height`): its name on one line and, where the agent has words for it,
+/// ONE line of them under the name, cut with an ellipsis where they are longer, so that the height is the same at every width of the pane (`room` is kept for the callers, which all ask
+/// with it).
+pub(in crate::chat_ui) fn mode(control: &ModeControl, _room: Option<f32>) -> f32 {
+    let rows: Vec<f32> = control.rows.iter().map(|row| mode_rows::row_height(&row.note)).collect();
     library(&rows)
 }
 
@@ -140,13 +139,6 @@ pub(in crate::chat_ui) fn first(control: &ModelControl, extras: usize, agent_row
 /// `agent_tabs::LEAST_ROWS`: `newroom::menu_fit`), with a hairline under it, and the row `Model` is the head's list and is not counted, for omp as for every agent.
 pub(in crate::chat_ui) fn first_tabbed(control: &ModelControl, extras: usize, list_rows: usize) -> f32 {
     first_plan(control, extras, false, true, list_rows)
-}
-
-/// How tall everything under the head of a menu with the row of tabs is: the rows, the hairlines, the block of the levels and the lines under it, with the gaps between them and the one
-/// that follows the head. A tab that is not the Thread's own agent's has none of it, and its list is that much taller, so the menu keeps its height while the tabs are walked.
-pub(in crate::chat_ui) fn below_head(control: &ModelControl, extras: usize) -> f32 {
-    let least = agent_tabs::LEAST_ROWS;
-    first_plan(control, extras, false, true, least) - FIRST_AROUND - agent_tabs::head_height(least)
 }
 
 /// `first` and `first_tabbed`: `tabbed` is whether the menu has the row of tabs at its head, and `list_rows` the rows of the head's list then.

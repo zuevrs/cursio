@@ -2,7 +2,8 @@
 //! build160 item 8 and `model_menu_under_300`). The model's menu, its levels and the lists beside its rows are as wide as the pane's room there
 //! (`model_menu::room_of`); these asked for 260 to 352 points wherever they were, so in a Thread of 226 the right of each row was cut off by the pane's edge. They are
 //! held to the same room now (`cards::menu_room`), their notes follow the width of the list, their plans count a note at what is left of the room (`newroom::menus`),
-//! and from 300 up they are as they were. The pane is the window here, as in `model_menu_under_300`, so its edges are the window's.
+//! and from 300 up they are as they were, except that the mode's list, which a note on one line makes as wide as 376, is held to the window (`cards::menu_room_in`). The pane is the window
+//! here, as in `model_menu_under_300`, so its edges are the window's.
 //!
 //! The agent of these windows has a model with a name of one letter and a Thread that is not on this computer (no button to attach files), so that a chip stands in the
 //! bar of a pane this narrow: with the attach button the bar of a pane under 253 keeps every chip but the model's behind the overflow, whose lists are the model menu's
@@ -38,7 +39,7 @@ const MODE: Chip = Chip { chip: "chat-setting-mode", rows: "chat-setting-mode-",
 const SANDBOX: Chip = Chip { chip: "chat-setting-sandbox", rows: "chat-setting-sandbox-", widest: OTHER_MENU_MAX, reached: 253.0 };
 const SWITCH: Chip = Chip { chip: "chat-setting-web", rows: "chat-setting-web-", widest: OTHER_MENU_MAX, reached: 253.0 };
 
-/// A note that is longer than the widest list holds on a line, so that the list of the mode and of a switch is as wide as it may be at every width and its note wraps in it.
+/// A note that is longer than the widest list holds on a line, so that the list of the mode and of a switch is as wide as it may be at every width; its note wraps in a switch's and is cut on one line in the mode's.
 const LONG: &str = "Does what it is asked to do without stopping to ask about each step on the way, and says what it did at the end of it";
 
 fn hello() -> Event {
@@ -50,7 +51,7 @@ fn hello() -> Event {
 fn agent_with(chip: &Chip) -> Vec<Event> {
     let model = setting("model", "Model", "model", "a", &[("a", "A", ""), ("b", "B", "")], "");
     let item = if chip.chip == MODE.chip {
-        // None of these values is a level of the table, so the chip opens the agent's own list of its modes, whose notes wrap in a pane this narrow.
+        // None of these values is a level of the table, so the chip opens the agent's own list of its modes, whose notes are cut on one line in a pane this narrow.
         setting("mode", "Mode", "mode", "plan", &[("ask", "Ask", "Asks before it edits"), ("auto", "Auto", LONG), ("plan", "Plan", "Drafts a plan first")], "")
     } else if chip.chip == SWITCH.chip {
         setting("web", "Web", "other", "on", &[("on", "On", ""), ("off", "Off", "")], LONG)
@@ -145,8 +146,14 @@ fn the_list_of_a_chip_stands_inside_the_panes_room_in_a_thread_under_300_and_is_
         assert!((200.0..=chip.widest - 20.0).contains(&was), "{}: the list may be {} wide and is as wide as its words at 520: the rows are {was}", chip.chip, chip.widest);
         for width in AS_IT_WAS {
             let (boxes, _) = opened_in_a_window_of(cx, chip, width).unwrap_or_else(|| panic!("{} is in the bar of a Thread of {width}", chip.chip));
-            let now = rows_of(&boxes, chip.rows).wide;
-            assert!((now - was).abs() <= 0.5, "{} at {width}: the rows are {now} wide, and {was} at 520", chip.chip);
+            let rows = rows_of(&boxes, chip.rows);
+            if chip.chip == MODE.chip && width < chip.widest + 2.0 * crate::controls::SM {
+                // Mended for the one line of a mode's note: a long note makes the list as wide as its widest, which is more than a window of this width leaves, so the list is held to the window
+                // (`cards::menu_room_in`: the window here is the pane) and ends inside it; it is never wider than it was.
+                assert!(rows.right <= width + 0.5 && rows.wide <= was + 0.5, "{} at {width}: the rows end at {} and are {} wide ({was} at 520)", chip.chip, rows.right, rows.wide);
+            } else {
+                assert!((rows.wide - was).abs() <= 0.5, "{} at {width}: the rows are {} wide, and {was} at 520", chip.chip, rows.wide);
+            }
         }
         // Under 300 the rows end inside the pane's room (the pane less an edge at each side), and are never wider than they were.
         let mut stood = Vec::new();
@@ -172,10 +179,11 @@ fn the_list_of_a_chip_stands_inside_the_panes_room_in_a_thread_under_300_and_is_
 }
 
 #[gpui_kit::test]
-fn the_plan_of_the_height_of_the_modes_list_counts_the_notes_that_wrap_in_a_thread_under_300(cx: &mut TestAppContext) {
-    // The mode's list is its rows and nothing else, so its drawn height is measured by them. The plan of the option's list has a head (a label and a note) that no probe
-    // names, and is held to its notes by `new_room_menu` (`a_menu_that_is_as_wide_as_a_narrow_panes_room_counts_its_notes_in_more_lines`). The window's font is wider than
-    // the one the plan is made for (every letter is 0.6 of its size), so the plan is compared with the plan and the list with the list, not with each other.
+fn the_height_of_the_modes_list_is_the_same_in_a_thread_under_300_because_a_note_is_one_line(cx: &mut TestAppContext) {
+    // Mended for the one column of the mode's rows: the note of a mode is ONE line, cut with an ellipsis (`mode_rows::menu_row`), so a narrow Thread cuts it sooner and never makes the
+    // list taller, where the note wrapped and the plan counted the lines that it took there. The mode's list is its rows and nothing else, so its drawn height is measured by them, and the
+    // plan, which counts one line for a note, is the list's height at every width. (The plan of the option's list has a head that no probe names, and is held to its notes by
+    // `new_room_menu`.)
     let chip = &MODE;
     let (wide, plan_wide) = opened_in_a_window_of(cx, chip, 520.0).expect("the mode is in the bar of a Thread of 520");
     let (plan_wide, rows) = (plan_wide.expect("a menu is open"), rows_of(&wide, chip.rows));
@@ -185,9 +193,8 @@ fn the_plan_of_the_height_of_the_modes_list_counts_the_notes_that_wrap_in_a_thre
         let (boxes, plan) = opened_in_a_window_of(cx, chip, width).unwrap_or_else(|| panic!("the mode is in the bar of a Thread of {width}"));
         let (plan, rows) = (plan.expect("a menu is open"), rows_of(&boxes, chip.rows));
         let tall = (rows.foot - rows.top + 10.0).min(MENU_HIGH);
-        // The note wraps in the room of a Thread this narrow: the list is taller than it is in a wide one, and the plan counts the lines that it takes there.
-        assert!(tall > tall_wide + 1.0, "the mode's list at {width} is {tall} tall, and {tall_wide} in a wide Thread");
-        assert!(plan > plan_wide + 1.0, "the plan of the mode's list at {width} says {plan}, and {plan_wide} for a wide Thread: the notes that wrap are counted");
+        assert!((tall - tall_wide).abs() <= 0.5, "the mode's list at {width} is {tall} tall, and {tall_wide} in a wide Thread: a note is one line, cut, and makes no row taller");
+        assert!((plan - plan_wide).abs() <= 0.5 && (plan - tall).abs() <= 0.5, "the plan of the mode's list at {width} says {plan}: {plan_wide} for a wide Thread, {tall} drawn");
     }
 }
 

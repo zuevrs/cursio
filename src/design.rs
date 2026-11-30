@@ -37,9 +37,24 @@
 //! Tile      10             over 24       none or the token        the tile's own               a thumbnail, a picture to choose by, the tile of an icon
 //! Card      10             any           the token                Card (Raised)                a block that stands in a surface: a card of the Thread (in its rows and over its field: the changes, a question, a queue, a plan, a failed turn, the helpers) or the Board, a code block, a box of a message
 //! Panel     14             any           the token                Panel or Floating            what holds rows or cards or comes over the window as a card: a group of rows of Settings, a sheet, the palette, a tray
-//! Popup     16             any           the token, 12 per cent   Floating                     a menu or a list of ours, a popover, a toast; the rows in it are Controls `within` it (the library's own
-//!                                                                                              context menus are drawn by it from one corner, the Control's 10, and stay that)
+//! Popup     16             any           the token, 12 per cent   Floating                     a menu or a list of ours, a popover, a banner; the rows in it are Controls `within` it (the library's own
+//!                                                                                              menus are filled with it too: `controls::PopupCorner`)
 //! ```
+//!
+//! THE CARDS THAT FLOAT OVER THE WINDOW (his zone rule of 2026-11-30: every card that floats has ONE corner for its kind). Two families and a tip, each a form of the table above and no
+//! corner of its own; a new floating card names its kind here and takes the form, and no drawing function writes a number:
+//!
+//! ```text
+//! kind                                                       form    step           why it is of that family
+//! menu, list, popover (the model's, the usage card)          Popup   POP            comes up BESIDE what asked for it and is gone when it has been used; the library's menus (mode, pane,
+//!                                                                                   agents, sidebar, the usage card) are filled with the same corner (`controls::PopupCorner`)
+//! palette, search, sheet, dialog, the rail's card            Panel   SHEET, CARD    stands ALONE as a card of the window, over a scrim or at its edge
+//! tip, the note in the corner of a pane (`pane_note`)        Chip    POP.small()    a label of one line, not a card
+//! ```
+//!
+//! Two families because the two stand differently: what comes up beside its trigger is read against the trigger and wears the roundest corner of the table; what stands alone is read as a
+//! page. (Two things are not in the table: the spell-check menu of the composer, `context_menu`, whose frame the library draws and cannot be told, and the banner of a tab that carries a Go
+//! button (`workspace::pill`), which is a Popup too and is a capsule only because it is 28 points high, the corner being more than half of that.)
 //!
 //! A frame that stands inside another one is concentric with it (`Form::within`): where the room between them is under 4 points it takes the holder's corner less that room, which is what keeps the
 //! line between them one width all the way round (a lit choice in the well of its track); from 4 up it takes the rung that `inner_radius` finds, and never below 6. A capsule in a capsule is a capsule.

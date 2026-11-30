@@ -14,10 +14,37 @@
 use super::*;
 use std::cell::Cell;
 use std::rc::Rc;
-use crate::design::{Form, Shaped};
 
-/// How high the well of the field is. Its corners are the small ones of the ladder, as every field inside a menu's own corner of 10.
+/// How high the row of the field is: a row of the card that holds it, as high as a row of its list is without the room between rows.
 pub(super) const FIELD: f32 = 28.0;
+
+/// The field of a list of models, said once for the list that opens in the menu's own frame and for the one under the row of tabs: a ROW of the card with the magnifier before the words and
+/// a hairline under it, not a hole in it. A well of the darkest tone in a card that is the lightest of the window was the one black place of every floating card (the palette's field has
+/// no well either); Cursor's header of a menu is a row of the menu, `menuHeaderRow` of 30 with no fill (`components.tsv:399-400`, `m2492 menu-input-header.tsx`).
+pub(super) fn field_row(theme: &Theme, field: &Entity<Field>, cx: &App) -> Div {
+    div()
+        .w_full()
+        .h(px(FIELD))
+        .px(px(S2))
+        .flex()
+        .items_center()
+        .gap(px(S2 - 2.0))
+        .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
+        .child(div().flex_1().min_w_0().child(field.clone()))
+        .children(clear_button(field, theme, cx))
+}
+
+/// The hairline under the row of the field, drawn at the foot of the room the row has (`room` points high, the row and the room round it), so that the list's height is the same with it.
+pub(super) fn under_field(theme: &Theme, room: f32, row: AnyElement) -> Div {
+    div()
+        .w_full()
+        .h(px(room))
+        .relative()
+        .flex()
+        .items_center()
+        .child(row)
+        .child(div().absolute().left_0().right_0().bottom_0().h(px(1.0)).bg(crate::design::line(theme, crate::design::Tone::Floating)))
+}
 
 /// How many rows of a list that opens at its top are surely in sight, whatever stands between them (a label of a group, the field): a model in use among them is seen as the list opens,
 /// and nothing needs to move for it.
@@ -173,8 +200,7 @@ fn press_down(times: usize, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// The row of the field: a well that the words go into, with the magnifier before them. It cannot be chosen and is not lit when it is
-/// pointed at; it is `chat-model-search` to a script.
+/// The row of the field (`field_row`), with a hairline under it. It cannot be chosen and is not lit when it is pointed at; it is `chat-model-search` to a script.
 fn field_item(field: &Entity<Field>, live: LiveTheme, walk: Rc<Cell<Option<usize>>>) -> PopupMenuItem {
     let field = field.clone();
     PopupMenuItem::element(move |window, cx| {
@@ -183,21 +209,8 @@ fn field_item(field: &Entity<Field>, live: LiveTheme, walk: Rc<Cell<Option<usize
             window.defer(cx, move |window, cx| press_down(presses, window, cx));
         }
         let theme = live.get();
-        let well = div()
-            .w_full()
-            .h(px(FIELD))
-            .mb(px(S1))
-            .px(px(S2))
-            .flex()
-            .items_center()
-            .gap(px(S2 - 2.0))
-            .shaped(Form::Chip)
-            .bg(theme.sunken)
-            .edged(design::edge_on(&theme, theme.sunken))
-            .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
-            .child(div().flex_1().min_w_0().child(field.clone()))
-            .children(clear_button(&field, &theme, cx));
-        named(well, || "chat-model-search".to_string())
+        let row = named(field_row(&theme, &field, cx), || "chat-model-search".to_string());
+        under_field(&theme, FIELD + S1, row.into_any_element())
     })
     .disabled(true)
     // An icon that shows nothing: a menu keeps the place before its words that a check takes only while some row is checked, and the
@@ -205,8 +218,8 @@ fn field_item(field: &Entity<Field>, live: LiveTheme, walk: Rc<Cell<Option<usize
     .icon(gpui_kit::component::Icon::empty())
 }
 
-/// The button that empties the search, at the end of its well while there are words in it (`chat-model-search-clear` to a script): a press empties the field, so the list comes
-/// back whole, and the keyboard stays in the field for the next words. The well of the menu's own list and the one under the row of tabs have the one button.
+/// The button that empties the search, at the end of its row while there are words in it (`chat-model-search-clear` to a script): a press empties the field, so the list comes
+/// back whole, and the keyboard stays in the field for the next words. The field of the menu's own list and the one under the row of tabs have the one button.
 pub(super) fn clear_button(field: &Entity<Field>, theme: &Theme, cx: &App) -> Option<AnyElement> {
     if field.read(cx).text().is_empty() {
         return None;

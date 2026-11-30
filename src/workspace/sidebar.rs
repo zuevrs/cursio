@@ -508,7 +508,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Beside | TabDo::MergeIntoFront => assets::SPLIT_RIGHT,
         TabDo::MoveBack => assets::ARROW_LEFT,
         TabDo::MoveForward => assets::ARROW_RIGHT,
-        TabDo::MoveToWindow => assets::MAXIMIZE,
+        TabDo::MoveToWindow => super::menus::picture::TO_WINDOW,
         TabDo::MarkUnread => assets::BELL_DOT,
         TabDo::MarkRead => assets::BELL,
     }

@@ -6,7 +6,8 @@ use crate::chat_options::{self, OtherControl, OtherKind, ValueRow};
 #[cfg(unix)]
 use crate::chat_options::{ModeControl, ModeRow};
 use crate::chat_ui::field::{self, Shape};
-use crate::chat_ui::newroom::{covers_head, menu_list_for, menu_place, menus, MenuPlace, MENU_HIGH, MENU_OVER_CHIP, MENU_UNDER_CHIP};
+use crate::chat_ui::newroom::{covers_head, menu_list_for, menu_place, model_menu_gap, menus, MenuPlace, MENU_HIGH, MENU_OVER_CHIP, MENU_UNDER_CHIP};
+use crate::chat_ui::slots;
 use gpui_kit::Anchor;
 
 /// How far under the top of the card the chips of the foot line stand in a shape of the card: the card and the gap under it that the line stands after (the model's chip is in the card:
@@ -147,6 +148,29 @@ fn the_corner_that_is_held_at_the_chip_is_the_foot_over_it_and_the_top_under_it(
     assert_eq!(MenuPlace::Glide.anchor(), Anchor::BottomLeft);
 }
 
+/// The model's chip stands inside the card of the field, and its menu is held from the CARD: over it the menu's foot is `MENU_OVER_CHIP` over the card's top and under it the menu's top is
+/// `MENU_UNDER_CHIP` under the card's foot, in both shapes and at every height of the card, since the chip of a stacked card follows its text down. A menu held from the chip lay over the
+/// card's rim by the room between the chip and the rim (`g_model_many`).
+#[test]
+fn the_models_menu_clears_the_card_its_chip_stands_in_whatever_the_card_is() {
+    for shape in [Shape::Stacked, Shape::OneRow] {
+        for grown in [0.0, 17.0, 80.0] {
+            let card = field::rest_height(shape) + grown;
+            let chip_top = field::model_under_in(shape, card);
+            assert!(chip_top >= 0.0 && chip_top + slots::HEIGHT <= card, "{shape:?} at {card}: the chip is inside the card");
+            // Over: the library holds the menu's foot `gap` over the chip's top, which is `chip_top` under the card's top.
+            let over = chip_top - model_menu_gap(MenuPlace::Above, shape, card);
+            assert!((over + MENU_OVER_CHIP).abs() < 1e-3, "{shape:?} at {card}: the menu's foot is {MENU_OVER_CHIP} over the card's top, not over the chip: {over}");
+            assert_eq!(model_menu_gap(MenuPlace::Glide, shape, card), model_menu_gap(MenuPlace::Above, shape, card), "a menu that glides is held over its chip as one that opens over it");
+            // Under: the menu's top is `gap` under the chip's foot.
+            let under = chip_top + slots::HEIGHT + model_menu_gap(MenuPlace::Below, shape, card);
+            assert!((under - (card + MENU_UNDER_CHIP)).abs() < 1e-3, "{shape:?} at {card}: the menu's top is {MENU_UNDER_CHIP} under the card's foot: {under}");
+        }
+    }
+    // The taller stacked card holds its chip lower, and the menu that opens over it is held that much farther from the chip.
+    assert!(model_menu_gap(MenuPlace::Above, Shape::Stacked, 120.0) > model_menu_gap(MenuPlace::Above, Shape::Stacked, 72.0));
+}
+
 #[cfg(unix)]
 fn mode_of(rows: &[(&str, &str)]) -> ModeControl {
     ModeControl {
@@ -171,45 +195,36 @@ fn values_of(rows: usize, note: Option<&str>) -> OtherControl {
     }
 }
 
-/// The arithmetic of the plan of the mode's menu: the library's air (10), a row of 30 where the value has no note and one of 30 and the lines of its
-/// note (14 each) where it has, two between rows. Mended for design39: a row of the menu is a row of the kit of cards, which has 6 points above and under its
-/// words where it had 4, so a note of one line makes a row of 44 and not 41.
+/// The arithmetic of the plan of the mode's menu: the library's air (10), a row of 30 where the value has no note and one of 30 and ONE line of its
+/// note (14) where it has, two between rows. A row of the menu is a row of the kit of cards, which has 6 points above and under its words, so a note makes a row of 44. Mended for the
+/// one column of the menu's rows: the note is one line however long it is (it is cut with an ellipsis), where it was counted in as many lines as its words came to.
 #[cfg(unix)]
 #[test]
-fn the_mode_menu_is_the_air_of_the_library_and_a_row_for_each_value_and_a_note_adds_its_lines() {
+fn the_mode_menu_is_the_air_of_the_library_and_a_row_for_each_value_and_a_note_adds_one_line() {
     assert_eq!(menus::mode(&mode_of(&[("Default", ""), ("Plan", ""), ("Auto", "")]), None), 10.0 + 3.0 * 30.0 + 2.0 * 2.0);
     // A note of one short line: 12 of padding, 18 for the name and 14.
     let one = menus::mode(&mode_of(&[("Plan", "Drafts a plan first")]), None);
     assert_eq!(one, 10.0 + 12.0 + 18.0 + 14.0);
-    // A long note is counted in more lines, never fewer: 140 letters in 46 a line (the note stands under the picture and has the width of the row).
+    // A long note is still one line: it is cut, never a second line of the row.
     let long = "x".repeat(140);
     let many = menus::mode(&mode_of(&[("Plan", long.as_str())]), None);
-    assert_eq!(many, 10.0 + 12.0 + 18.0 + 4.0 * 14.0);
-    assert!(many > one);
-    // Eight rows with two lines each are more than a menu is let be: the menu scrolls past 360 and is taken as 360.
-    let two_lines = "y".repeat(60);
-    let tall = mode_of(&[("A", two_lines.as_str()); 8]);
-    assert_eq!(menus::mode(&tall, None), MENU_HIGH);
+    assert_eq!(many, one);
+    // Nine rows with a note each (44 and the gap) are more than a menu is let be: the menu scrolls past 360 and is taken as 360.
+    let noted = mode_of(&[("A", "y"); 9]);
+    assert_eq!(menus::mode(&noted, None), MENU_HIGH);
 }
 
-/// b973: in a pane under 300 points the menu of a chip is as wide as the pane's room (`model_menu::room_of`), so its notes wrap sooner and the plan counts them in
-/// more lines, at what is left of the room (the room less the padding, the dot and the gap), never at the width of a menu that is not drawn.
+/// b973: in a pane under 300 points the menu of a chip is as wide as the pane's room (`model_menu::room_of`), so the note of a MODE is cut sooner and its row is as tall as ever: the
+/// plan of the mode's menu is one height at every room (a note is one line, `mode_rows::menu_row`), and the notes of the other menus, which wrap, are counted at what is left of the room
+/// (the room less the padding), never at the width of a menu that is not drawn.
 #[cfg(unix)]
 #[test]
 fn a_menu_that_is_as_wide_as_a_narrow_panes_room_counts_its_notes_in_more_lines() {
     let note = "z".repeat(60);
-    // A note of the mode is 308 points wide in the widest menu: 46 letters of the small print (6.6 points each) a line, two lines for sixty; in a room of 218
-    // points it is 174, 26 letters a line, three lines.
     let plan = mode_of(&[("Plan", note.as_str())]);
-    assert_eq!(menus::mode(&plan, None), 10.0 + 12.0 + 18.0 + 2.0 * 14.0);
-    assert_eq!(menus::mode(&plan, Some(218.0)), 10.0 + 12.0 + 18.0 + 3.0 * 14.0);
-    // A room that the widest menu fits in changes nothing, and a room that is smaller never makes a plan shorter.
-    assert_eq!(menus::mode(&plan, Some(352.0)), menus::mode(&plan, None));
-    let mut last = menus::mode(&plan, Some(1200.0));
-    for room in (120..400).rev().map(|room| room as f32) {
-        let now = menus::mode(&plan, Some(room));
-        assert!(now >= last, "a room of {room} points has a plan of {now}, which a room of {} did not: {last}", room + 1.0);
-        last = now;
+    assert_eq!(menus::mode(&plan, None), 10.0 + 12.0 + 18.0 + 14.0);
+    for room in (120..1200).map(|room| room as f32) {
+        assert_eq!(menus::mode(&plan, Some(room)), menus::mode(&plan, None), "a room of {room} points does not make the mode's note a second line: it is cut");
     }
     // An option's menu says the same: the note of a choice is 276 points wide (320 less the padding) and 174 in a room of 218, a switch's note 240 and 138.
     let long = "q".repeat(120);
@@ -233,11 +248,11 @@ fn a_plan_that_is_empty_or_odd_has_a_height_that_is_a_number_between_the_air_and
         let other = menus::other(&values_of(2, Some(note)), None);
         assert!((10.0..=MENU_HIGH).contains(&other) && other.is_finite(), "{note:?}: {other}");
     }
-    assert!(menus::mode(&mode_of(&[("Plan", "a\nb\nc")]), None) > menus::mode(&mode_of(&[("Plan", "a")]), None), "a line break is a line");
+    assert_eq!(menus::mode(&mode_of(&[("Plan", "a\nb\nc")]), None), menus::mode(&mode_of(&[("Plan", "a")]), None), "a line break in a note of the mode is no second line: the note is one line, cut");
 }
 
-/// Chinese, Japanese, Korean and emoji are as wide as two letters of the small print: a note in them takes more lines than as many letters of
-/// Latin, and never fewer than it takes when it is drawn (one em a letter, about twice the width the count takes a Latin letter to be).
+/// Chinese, Japanese, Korean and emoji are as wide as two letters of the small print: a note that wraps (an option's menu) takes more lines in them than as many letters of
+/// Latin, and never fewer than it takes when it is drawn (one em a letter, about twice the width the count takes a Latin letter to be). The note of a mode is one line either way.
 #[cfg(unix)]
 #[test]
 fn a_note_in_wide_letters_is_counted_in_more_lines_than_the_same_number_of_narrow_ones() {
@@ -245,7 +260,8 @@ fn a_note_in_wide_letters_is_counted_in_more_lines_than_the_same_number_of_narro
     let wide = "漢".repeat(40);
     let narrow = menus::mode(&mode_of(&[("Plan", latin.as_str())]), None);
     let broad = menus::mode(&mode_of(&[("Plan", wide.as_str())]), None);
-    assert!(broad > narrow, "forty wide letters ({broad}) take more lines than forty narrow ones ({narrow})");
+    // The note of the mode is one line whatever its letters are (it is cut with an ellipsis), so wide letters change nothing in its row; the notes that wrap are counted by `other`.
+    assert_eq!(broad, narrow, "forty wide letters ({broad}) and forty narrow ones ({narrow}) are one line each in the mode's row");
     assert!(broad <= MENU_HIGH && broad.is_finite());
     let kana = menus::other(&values_of(2, Some("これは、設定の説明です。長い文章でも、行の数は少なく数えません。")), None);
     assert!(kana > menus::other(&values_of(2, None), None), "{kana}");

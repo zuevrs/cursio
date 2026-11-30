@@ -44,6 +44,10 @@ mod key_recorder;
 #[cfg(test)]
 mod language_tests;
 
+// The mode of the one search said once, by the chip and not by the character too, and the list that ends on a whole row.
+#[cfg(test)]
+mod mode_chip_tests;
+
 #[cfg(test)]
 #[path = "palette/titles_tests.rs"]
 mod titles_tests;
@@ -93,8 +97,10 @@ mod lens_commands_tests;
 
 use goto::{Kind, Narrow};
 
-/// Rows shown at once.
+/// Rows that a page of the list moves over (`walk_page`) and that `describe` tells of a list that is not the one search.
 const ROWS: usize = 8;
+/// Rows in sight at the top of a long list, whole ones: Rex's palette ends on its ninth row, and a list of more rows than this is scrolled.
+const IN_SIGHT: usize = 9;
 fn row_height() -> f32 {
     crate::scale::row_height(crate::scale::Row::Palette)
 }
@@ -3603,8 +3609,14 @@ pub struct Palette {
     narrow: Narrow,
     /// What the list offers when it has nothing at all to list (`with_way`).
     way: Option<EmptyWay>,
-    /// How many headings the rows have under them.
-    groups: usize,
+    /// Where each row of the list ends, counted from the top of its rows with the headings that stand among them (`row_stops`): the list is cut at one of these, so that it ends on a whole row.
+    stops: Vec<f32>,
+    /// The character that the search was narrowed by (`>`, `@`, `#`, `/`, `!`, `"` or `%`, and `?` while nothing follows it), taken out of the field as soon as it was typed: the chip
+    /// at the left of the field says the mode, and the field holds only the words, so that the mode is said once. It is still the first character of what is searched for
+    /// (`query`) and of what a script reads back (`describe`, `typed`); Backspace in an empty field takes it off (`mode_left`).
+    prefix: Option<char>,
+    /// What the field says while it is empty and no mode is shown.
+    placeholder: SharedString,
     /// What the rows of some agents say when the pointer rests on them (`with_tips`).
     tips: Vec<RowTip>,
     /// Set when the entries are the two interface styles (`Palette::styles`): the one worn is ticked by its row's own `Show::On`.
@@ -3691,7 +3703,9 @@ impl Palette {
         palette.one = Some(One { sources, recent });
         palette.list.update(cx, |list, _| list.delegate_mut().mono = Some(mono));
         if !query.is_empty() {
-            palette.field.update(cx, |field, cx| field.preset(&query, window, cx));
+            let (mark, words) = palette.mode_split(&query);
+            palette.show_mode(mark, window, cx);
+            palette.field.update(cx, |field, cx| field.preset(words, window, cx));
         }
         // Opened on `%` and words, the files are looked through for them at once.
         palette.look_in_text(cx);
@@ -3731,7 +3745,9 @@ impl Palette {
 
     /// What the field says while it is empty, in place of the words of its kind of palette: a plugin's question puts its own words there.
     pub fn say_placeholder(&mut self, text: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
-        self.field.update(cx, |field, cx| field.set_placeholder(text, window, cx));
+        self.placeholder = text.into();
+        let words = if self.prefix.is_some() { SharedString::default() } else { self.placeholder.clone() };
+        self.field.update(cx, |field, cx| field.set_placeholder(words, window, cx));
     }
 
     /// A palette of the tabs, and nothing else: a way to go to one by its name.
@@ -3924,8 +3940,8 @@ impl Palette {
         cx: &mut Context<Self>,
     ) -> Self {
         let field = cx.new(|cx| Field::new(placeholder, theme, 16.0, window, cx));
-        let subscription = cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
-            this.refilter(cx);
+        let subscription = cx.subscribe_in(&field, window, |this, _, _: &FieldEvent, window, cx| {
+            this.field_changed(window, cx);
         });
         let rows = Rows {
             lines: Vec::new(),
@@ -3954,6 +3970,14 @@ impl Palette {
                 return;
             }
             let held = &key.modifiers;
+            // A mode is a chip and not a character of the field: Backspace in a field with nothing in it takes the mode off, and the key that takes a whole line takes the words and the mode with it.
+            if key.key == "backspace" && (command_key::alone(held) || !held.modified()) {
+                let whole = held.modified();
+                if this.update(cx, |palette, cx| palette.mode_left(whole, window, cx)).unwrap_or(false) {
+                    cx.stop_propagation();
+                    return;
+                }
+            }
             if key.key == "backspace" && command_key::alone(held) {
                 if this.update(cx, |palette, cx| palette.look_taken(window, cx)).unwrap_or(false) {
                     cx.stop_propagation();
@@ -3995,7 +4019,9 @@ impl Palette {
             look: None,
             narrow: Narrow::All,
             way: None,
-            groups: 0,
+            stops: Vec::new(),
+            prefix: None,
+            placeholder: SharedString::from(placeholder),
             tips: Vec::new(),
             styles: false,
             picking: None,
@@ -4248,16 +4274,76 @@ impl Palette {
         }
     }
 
+    /// What is searched for: the character of the mode (the chip says it, the field does not) and the words in the field.
     fn query(&self, cx: &gpui_kit::App) -> String {
-        self.field.read(cx).text().to_string()
+        let words = self.field.read(cx).text();
+        match self.prefix {
+            Some(mark) => format!("{mark}{words}"),
+            None => words.to_string(),
+        }
+    }
+
+    /// A query cut into the character of its mode, where the one search takes the mode out of its field (`mode_of`), and the words that stay in it.
+    fn mode_split<'a>(&self, text: &'a str) -> (Option<char>, &'a str) {
+        match mode_of(text).filter(|_| self.one.is_some() && self.ask.is_none()) {
+            Some((mark, words)) => (Some(mark), words),
+            None => (None, text),
+        }
+    }
+
+    /// The mode is `mark` now, or there is none: the field says what to look for only where no chip says what it looks in.
+    fn show_mode(&mut self, mark: Option<char>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.prefix == mark {
+            return;
+        }
+        self.prefix = mark;
+        let said = if mark.is_some() { SharedString::default() } else { self.placeholder.clone() };
+        self.field.update(cx, |field, cx| field.set_placeholder(said, window, cx));
     }
 
     /// What is typed is replaced, and the list follows.
     fn set_query(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.field.update(cx, |field, cx| field.preset(text, window, cx));
+        let (mark, words) = self.mode_split(text);
+        self.show_mode(mark, window, cx);
+        self.field.update(cx, |field, cx| field.preset(words, window, cx));
         // A click on a row that narrows the list leaves the palette open: the keyboard goes back to what is typed.
         self.focus_handle(cx).focus(window, cx);
         self.refilter(cx);
+    }
+
+    /// The field changed by a key or by the input method. A character that names a mode, typed first, leaves the field for the chip; the help (`?`) is a mode only while nothing follows
+    /// it, so a word typed after it puts it back among the words and the search goes on as for any query that begins with `?`.
+    fn field_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.one.is_some() && self.ask.is_none() {
+            let text = self.field.read(cx).text().to_string();
+            match (self.prefix, mode_of(&text)) {
+                (None, Some((mark, words))) => {
+                    self.show_mode(Some(mark), window, cx);
+                    self.field.update(cx, |field, cx| field.preset(words, window, cx));
+                }
+                (Some('?'), _) if !text.is_empty() => {
+                    self.show_mode(None, window, cx);
+                    self.field.update(cx, |field, cx| field.preset(&format!("?{text}"), window, cx));
+                }
+                _ => {}
+            }
+        }
+        self.refilter(cx);
+    }
+
+    /// Backspace in a field that has nothing in it takes the mode off, as it took the character of it before the chip said it; `whole` is the key that takes the whole line (⌘⌫), which
+    /// takes the words and the mode together. True when the key is used up.
+    fn mode_left(&mut self, whole: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.prefix.is_none() || self.ask.is_some() || !self.focus_handle(cx).contains_focused(window, cx) {
+            return false;
+        }
+        if !whole && !self.field.read(cx).text().is_empty() {
+            return false;
+        }
+        self.show_mode(None, window, cx);
+        self.field.update(cx, |field, cx| field.preset("", window, cx));
+        self.refilter(cx);
+        true
     }
 
     /// Command-] and Command-[ (`forward` or not): the one search goes to the next narrowing that has a chip, or back to the one before it, with the words that were typed kept (`goto::stepped_query`;
@@ -4383,7 +4469,6 @@ impl Palette {
                     icon: icon_of(entry),
                     urgent: entry.urgent,
                     tint: entry.tint.map(|rgb| gpui_kit::rgb(rgb).into()),
-                    agent: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Words(_)),
                     standing: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Tab(_) | Choice::Pane(_) | Choice::Words(_)),
                     words: matches!(entry.choice, Choice::Words(_)),
                     mono: matches!(entry.choice, Choice::History(_)),
@@ -5163,12 +5248,40 @@ fn sections(lines: &[Line]) -> (Vec<usize>, Vec<&'static str>) {
     (starts, heads)
 }
 
-/// How tall the list is for `rows` rows under `heads` headings: all of it, up to `ROWS` rows and a half one, and two headings,
-/// and the padding. The half row is what says there is more to scroll to; a sliver of one would look like a mistake.
-fn list_height(rows: usize, heads: usize) -> f32 {
-    let content = rows as f32 * row_height() + heads as f32 * HEAD_HEIGHT;
-    let most = (ROWS as f32 + 0.5) * row_height() + if heads > 0 { 2.0 * HEAD_HEIGHT } else { 0.0 };
-    content.min(most) + 2.0 * controls::SM
+/// Where each row of the list ends, counted from the top of its rows: a heading is `HEAD_HEIGHT` tall and a row is `row_height()`. The list is cut at one of these (`list_height`), so that
+/// what is in sight at the top ends on a whole row and never in the middle of one.
+fn row_stops(lines: &[Line]) -> Vec<f32> {
+    let mut at = 0.0;
+    lines
+        .iter()
+        .map(|line| {
+            if line.group.is_some_and(|head| !head.is_empty()) {
+                at += HEAD_HEIGHT;
+            }
+            at += row_height();
+            at
+        })
+        .collect()
+}
+
+/// A query cut into the character that names its mode and the words after it, for the modes that a chip says (`Palette::prefix`): the seven prefixes, and `?` while nothing follows it. Spaces
+/// before the character are not kept, as `goto::split` does not count them.
+fn mode_of(text: &str) -> Option<(char, &str)> {
+    let text = text.trim_start();
+    let mut chars = text.chars();
+    let first = chars.next()?;
+    let words = chars.as_str();
+    let named = Narrow::PREFIXED.iter().any(|narrow| narrow.prefix() == Some(first));
+    (named || (first == '?' && words.trim().is_empty())).then_some((first, words))
+}
+
+/// How tall the list is for rows that end at `stops`: all of them and the room round them when they are `IN_SIGHT` or fewer, and else the first `IN_SIGHT` of them and the room above, so that
+/// the last row in sight ends where the list does. The rows that come after are a scroll away; a row is cut only in the middle of one.
+fn list_height(stops: &[f32]) -> f32 {
+    match stops.get(IN_SIGHT) {
+        Some(_) => controls::SM + stops[IN_SIGHT - 1],
+        None => stops.last().copied().unwrap_or(0.0) + 2.0 * controls::SM,
+    }
 }
 
 /// How far under the top of the window the card begins: a seventh of the window, and 56 points at the least.
@@ -5185,10 +5298,15 @@ fn card_apart(prefixes: bool) -> f32 {
 }
 
 /// How tall the list is in a window `window_height` high: as `list_height` says, but never so tall that the card's foot stands under the window's edge, with a gap of one `LG`
-/// where the card ends. A window too low for that still gives the list a row and a half, the least that says there is more to scroll to.
-fn list_shown(rows: usize, heads: usize, window_height: f32, prefixes: bool) -> f32 {
+/// where the card ends. Where that is less, it is the rows that end inside the room, and a window too low for two of them still gives the list two.
+fn list_shown(stops: &[f32], window_height: f32, prefixes: bool) -> f32 {
     let room = window_height - card_top(window_height) - controls::LG - card_apart(prefixes);
-    list_height(rows, heads).min(room.max(1.5 * row_height() + 2.0 * controls::SM))
+    let whole = list_height(stops);
+    if whole <= room {
+        return whole;
+    }
+    let fit = stops.iter().take_while(|stop| controls::SM + **stop <= room).count().max(2).min(stops.len());
+    fit.checked_sub(1).and_then(|last| stops.get(last)).map_or(whole, |stop| controls::SM + stop)
 }
 
 /// The picture of a row: the one it was given, else its kind's.
@@ -5279,7 +5397,6 @@ struct Line {
     urgent: bool,
     /// The colour of its project.
     tint: Option<Hsla>,
-    agent: bool,
     /// The second line says how it stands (`Needs you`, `working 5m`): a row of an agent, a session or a live tab. A long title gives way
     /// to it, and it is never cut.
     standing: bool,
@@ -5493,9 +5610,10 @@ impl ListDelegate for Rows {
         let line = self.lines.get(row)?;
         let theme = self.theme;
         let chosen = row == self.selected;
-        // The chosen row is one tone up from the sheet, and what stands on it (its key caps, its icon) is one tone up from that.
+        // The chosen row is filled with the theme's pick and written in its light words (`on_pick`), as Rex's palette picks its row in the accent: the grey one tone up from the sheet that it had was
+        // read at 1.33 to 1. Every word on it is the one colour, which is held to 4.5 to 1 on the pick (`theme` tests), and what stands on it (its key caps, the tile of its icon) is a wash of it.
         let (ink, quiet, cap_ink, cap_fill) = if chosen {
-            (theme.text, theme.text_dim, theme.text, design::pressed(&theme, Tone::Floating))
+            (theme.on_pick, theme.on_pick, theme.on_pick, theme.on_pick.opacity(0.2))
         } else {
             (theme.text, theme.text_faint, theme.text_dim, design::hover(&theme, Tone::Floating))
         };
@@ -5540,7 +5658,7 @@ impl ListDelegate for Rows {
                     .items_center()
                     .gap(px(controls::SM))
                     .when(*show == Show::On, |cell| {
-                        cell.child(svg().path(assets::CHECK).size(px(controls::ICON)).flex_none().text_color(theme.text))
+                        cell.child(svg().path(assets::CHECK).size(px(controls::ICON)).flex_none().text_color(ink))
                     })
                     .when_some(
                         match show {
@@ -5586,7 +5704,7 @@ impl ListDelegate for Rows {
                     .child(*family)
                     // The tick has its place whether it is shown or not, so that the family words line up.
                     .child(div().size(px(controls::ICON)).flex().items_center().justify_center().when(*current, |tick| {
-                        tick.child(svg().path(assets::CHECK).size(px(controls::ICON)).text_color(theme.text))
+                        tick.child(svg().path(assets::CHECK).size(px(controls::ICON)).text_color(ink))
                     }))
                     // A look of the folder of looks has a bin at the end of its row (build118 t1); a look of Cursio's own has none.
                     .when_some(*custom, |cell, id| {
@@ -5604,7 +5722,7 @@ impl ListDelegate for Rows {
                                 .pressed_tone(&theme, Tone::Floating)
                                 .tooltip(crate::widgets::tip_of(tr!("Delete this look").to_string(), None, theme))
                                 // The colour is the svg's own: an svg takes no colour from its parent, and one with none draws nothing (the bin was not seen in r146's picture).
-                                .child(svg().path(assets::TRASH).size(px(controls::ICON)).flex_none().text_color(if chosen { theme.text_dim } else { theme.text_faint }))
+                                .child(svg().path(assets::TRASH).size(px(controls::ICON)).flex_none().text_color(if chosen { quiet } else { theme.text_faint }))
                                 // The press is the bin's and not the row's: the row would keep the look.
                                 .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .on_click(move |_, _, cx| {
@@ -5632,8 +5750,14 @@ impl ListDelegate for Rows {
             }
             _ => trailing,
         };
-        // What it asks of the user, or the colour of its project, tints its icon.
-        let hue: Option<Hsla> = if line.urgent { Some(theme.waiting) } else { line.tint };
+        // What it asks of the user, or the colour of its project, tints its icon; on the picked row it does not, as a tint would be a colour on the pick.
+        let hue: Option<Hsla> = if chosen {
+            None
+        } else if line.urgent {
+            Some(theme.waiting)
+        } else {
+            line.tint
+        };
         let palette = self.palette.clone();
         // A title keeps its room before the second line gets any.
         let title_most = (self.width * 0.62).max(160.0);
@@ -5645,7 +5769,7 @@ impl ListDelegate for Rows {
             .items_center()
             .gap(px(controls::MD))
             .shaped(crate::design::Form::Chip)
-            .when(chosen, |content| content.bg(design::selected(&theme, Tone::Floating)))
+            .when(chosen, |content| content.bg(theme.pick))
             .child(match line.swatch {
                 Some(swatch) => swatch.tile(),
                 // A line of a file stands under the name of its file: the place of the tile is kept and nothing is drawn in it.
@@ -5663,13 +5787,7 @@ impl ListDelegate for Rows {
                             .path(line.icon)
                             .size(px(controls::ICON))
                             .flex_none()
-                            .text_color(hue.unwrap_or(if line.agent {
-                                theme.text_dim
-                            } else if chosen {
-                                theme.text
-                            } else {
-                                theme.text_dim
-                            })),
+                            .text_color(hue.unwrap_or(if chosen { ink } else { theme.text_dim })),
                     ),
             })
             .child(
@@ -5747,9 +5865,11 @@ impl ListDelegate for Rows {
 }
 
 impl Palette {
-    /// The field is emptied, and the rows are all of them again.
+    /// The field is emptied and the mode is taken off, and the rows are all of them again.
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.field.update(cx, |field, cx| field.clear(window, cx));
+        self.show_mode(None, window, cx);
+        self.field.update(cx, |field, cx| field.preset("", window, cx));
+        self.refilter(cx);
     }
 }
 
@@ -5854,7 +5974,7 @@ impl Render for Palette {
         // The list of the library is given the rows when they are not the ones it has, and told which is chosen.
         if std::mem::take(&mut self.remake) {
             let lines = self.lines();
-            self.groups = lines.iter().filter(|line| line.group.is_some()).count();
+            self.stops = row_stops(&lines);
             self.list.update(cx, |list, cx| {
                 let rows = list.delegate_mut();
                 (rows.starts, rows.heads) = sections(&lines);
@@ -5966,7 +6086,7 @@ impl Render for Palette {
         let list = probe::named(
             div()
                 .id("palette-list")
-                .h(px(list_shown(self.rows.len(), self.groups, f32::from(viewport.height), prefixes.is_some())))
+                .h(px(list_shown(&self.stops, f32::from(viewport.height), prefixes.is_some())))
                 .child(List::new(&self.list).scroll_bounce(false).py(px(controls::SM))),
             || "palette-list".to_string(),
         );
@@ -6596,7 +6716,6 @@ mod tests {
             icon: assets::ZAP,
             urgent: false,
             tint: None,
-            agent: false,
             standing: false,
             words: false,
             mono: false,
@@ -7171,41 +7290,6 @@ mod tests {
         // Every command is read in full by the card at the least.
         let longest = Command::ALL.iter().map(|command| command.title().chars().count()).max().unwrap_or(0);
         assert!(fit_width(longest, false) >= MIN_WIDTH);
-    }
-
-    #[test]
-    fn the_list_is_as_tall_as_its_rows_up_to_a_few_and_all_rows_are_the_height_of_a_row() {
-        assert_eq!(row_height(), controls::ROW);
-        // Three rows, no headings: the rows and the padding round them.
-        assert_eq!(list_height(3, 0), 3.0 * row_height() + 2.0 * controls::SM);
-        // Never taller than eight rows and a half, and two headings when there are headings.
-        assert_eq!(list_height(100, 0), (ROWS as f32 + 0.5) * row_height() + 2.0 * controls::SM);
-        assert_eq!(list_height(100, 6), (ROWS as f32 + 0.5) * row_height() + 2.0 * HEAD_HEIGHT + 2.0 * controls::SM);
-        // Eight rows are all there is room for without the half one; nine already show it.
-        assert!(list_height(8, 0) < list_height(9, 0));
-        assert_eq!(list_height(9, 0), list_height(100, 0));
-        // Headings add to a short list.
-        assert!(list_height(3, 2) > list_height(3, 0));
-    }
-
-    #[test]
-    fn a_low_window_keeps_the_foot_of_the_card_inside_it_and_a_roomy_one_keeps_the_whole_list() {
-        let least = 1.5 * row_height() + 2.0 * controls::SM;
-        // The heights where the foot of the card stood under the window's edge (700 x 500 by 20 points, 1200 x 420 by 89, 800 x 290 by 216), with the prefixes under the field and without.
-        for height in [290.0_f32, 420.0, 500.0, 541.0, 560.0, 700.0, 800.0, 1080.0] {
-            for prefixes in [false, true] {
-                let list = list_shown(100, 6, height, prefixes);
-                let bottom = card_top(height) + card_apart(prefixes) + list;
-                assert!(bottom + controls::LG <= height + 0.01, "at {height} high (prefixes {prefixes}) the card ends at {bottom}");
-                assert!(list >= least && list <= list_height(100, 6), "at {height} high the list is {list}");
-            }
-        }
-        // With room it is the list that `list_height` says, so a window of the usual size does not change, and a short list is as short as it was.
-        assert_eq!(list_shown(100, 6, 1080.0, true), list_height(100, 6));
-        assert_eq!(list_shown(100, 0, 800.0, false), list_height(100, 0));
-        assert_eq!(list_shown(2, 0, 290.0, true), list_height(2, 0));
-        // A window too low for any of this still gives the list the row and a half that says there is more.
-        assert_eq!(list_shown(100, 0, 100.0, true), least);
     }
 
     // ---- the picker of schemes in GPUI's test context: what using it tells the window ---------------------------------------

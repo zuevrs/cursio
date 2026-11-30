@@ -612,12 +612,8 @@ pub(super) struct ModelMenu {
     in_head: bool,
     _head_events: Option<Subscription>,
     /// Whether the rows under the head are drawn: they are the Thread's own agent's (its access, its levels, its window), so they stand under its tab only; under the tab of another
-    /// agent, the star or the plus the head's list has their height (`AgentTabs::set_foot`) and the menu is as tall as it was.
+    /// agent, the star or the plus the menu is as tall as the head's list is (it follows its rows, `AgentTabs::list`) and the plan of the menu is its tallest state.
     foot_shown: bool,
-    /// How tall everything under the head was when it was drawn, in design points: the height that the head's list takes over under another tab. It is MEASURED, never planned
-    /// (`newroom::menus::below_head` is the guess for the first frame only, which has no rows drawn yet): a plan counts a note in the lines it can come to and is never short,
-    /// so a menu that took it would stand a few points taller under another tab, and the row of tabs, which is its top, would move under the pointer.
-    foot_drawn: std::rc::Rc<std::cell::Cell<Option<f32>>>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     /// The row that the pointer or the arrows are on. The list that is open is always the lit row's.
@@ -730,7 +726,6 @@ impl ModelMenu {
             head,
             _head_events,
             foot_shown: true,
-            foot_drawn: Default::default(),
             live,
             view,
             lit: None,
@@ -1239,7 +1234,7 @@ impl Render for ModelMenu {
             rule: bool,
         }
         let mut shown: Vec<Shown> = Vec::with_capacity(self.count());
-        // The rows under the head are the Thread's own agent's: another tab has none of them (`foot_shown`), and the head's list is as much taller as they were.
+        // The rows under the head are the Thread's own agent's: another tab has none of them (`foot_shown`), and its menu is that much shorter.
         let foot = self.foot_shown;
         for (ix, row) in self.rows.iter().enumerate().filter(|_| foot) {
             shown.push(Shown {
@@ -1270,12 +1265,7 @@ impl Render for ModelMenu {
         let mut items: Vec<AnyElement> = Vec::with_capacity(shown.len() + 3);
         // The head: the row of tabs, the field and the lit tab's models, as one place that the arrows walk to first.
         if let Some(head) = &self.head {
-            let (control, extras) = (self.control.clone(), self.extras.len());
-            let drawn = self.foot_drawn.get();
-            head.update(cx, |head, _| {
-                head.set_width(panel);
-                head.set_foot(if foot { 0.0 } else { drawn.unwrap_or_else(|| newroom::menus::below_head(&control, extras)) });
-            });
+            head.update(cx, |head, _| head.set_width(panel));
             items.push(head.clone().into_any_element());
             if !shown.is_empty() || (foot && self.block.is_some()) {
                 items.push(named(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)), || "chat-model-head-rule".to_string()).into_any_element());
@@ -1288,7 +1278,7 @@ impl Render for ModelMenu {
                 items.push(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)).into_any_element());
             }
             let Shown { key, also, label, value, mark, chevron, door, .. } = row;
-            let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| side.menu.clone().into_any_element());
+            let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| crate::controls::PopupCorner::new(side.menu.clone()).into_any_element());
             let lit = self.lit == Some(ix);
             // A row with no value (the door) draws no empty box, which would take a gap of the row's own.
             let value = (!value.is_empty()).then(|| div().min_w_0().truncate().text_color(theme.text_dim).child(value));
@@ -1429,19 +1419,12 @@ impl Render for ModelMenu {
                 .relative()
                 .occlude()
                 .child({
-                    // Where the rows stand is read here, from the boxes the layout gave them: everything after the head is what the head's list takes over under another tab.
-                    let drawn = self.foot_drawn.clone();
                     div()
                         .flex()
                         .flex_col()
                         .gap_y(gpui_kit::px(2.0))
                         .w_full()
                         .children(items)
-                        .on_children_prepainted(move |boxes, _, _| {
-                            if foot && boxes.len() > 1 && let (Some(head), Some(last)) = (boxes.first(), boxes.last()) {
-                                drawn.set(Some(crate::scale::design(f32::from(last.bottom() - head.bottom())).max(0.0)));
-                            }
-                        })
                         .id("chat-model-items")
                         // The panel's padding (4) and its edge (1) at both ends are not the items' room.
                         .when_some(limit, |this, limit| this.max_h(px((limit - 10.0).max(0.0))).overflow_y_scroll())
@@ -1496,6 +1479,8 @@ pub(super) struct ModelMenuButton {
     wish: Option<(Rc<std::cell::Cell<agent_tabs::Wish>>, bool)>,
     /// How many rows tall the head's list is made, where the plan of the menu gave it fewer than the agent lists (`newroom::menu_fit`).
     list_rows: Option<usize>,
+    /// How far from the chip the menu is held, where it is not the library's own four: the chip stands inside the card of the field and the menu clears the card's edge (`newroom::model_menu_gap`).
+    gap: Option<f32>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     on_open_change: Option<OpenChange>,
@@ -1511,7 +1496,13 @@ impl ModelMenuButton {
         live: LiveTheme,
         view: &WeakEntity<ChatView>,
     ) -> Self {
-        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, agents: None, tabbed: None, wish: None, list_rows: None, live, view: view.clone(), on_open_change: None }
+        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, agents: None, tabbed: None, wish: None, list_rows: None, gap: None, live, view: view.clone(), on_open_change: None }
+    }
+
+    /// How far from the chip the menu is held, in points of the design (`newroom::model_menu_gap`).
+    pub(super) fn gap(mut self, gap: f32) -> Self {
+        self.gap = Some(gap);
+        self
     }
 
     /// Where the list of agents comes from, for a Thread that the window can switch to another agent: the menu has the row `Agent` first, or the row of tabs.
@@ -1571,6 +1562,7 @@ impl RenderOnce for ModelMenuButton {
             .overlay_closable(false)
             .trigger(self.button)
             .anchor(self.anchor)
+            .when_some(self.gap, |this, gap| this.offset(px(gap)))
             .when(held, |this| this.open(true))
             .on_open_change(move |open, window, cx| {
                 // Shut, by a press, a key or the menu's own choice: it is not held open any more.

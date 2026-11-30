@@ -653,11 +653,10 @@ fn what_a_script_types_is_for_the_search_while_the_menu_has_the_keyboard_and_for
 }
 
 #[gpui_kit::test]
-fn each_mode_is_a_dot_and_its_name_on_one_line_with_its_note_under_it_on_two_lines_at_most_and_none_cut(cx: &mut TestAppContext) {
+fn each_mode_is_a_picture_and_one_column_of_its_name_and_its_note_each_on_one_line(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
-    // The notes by length: the longest one of all the seven is omp's Plan, which is two lines in this menu and was cut in the old one.
-    let mut longest: Option<(usize, f32, String)> = None;
-    let mut widest = 0.0f32;
+    // Mended for the one column of the menu's rows (`mode_rows::menu_row`): the note begins where the NAME begins, not under the picture, and is ONE line, cut with an ellipsis where it
+    // is longer, where it stood under the picture on as many as two lines and was never cut.
     for (agent, who, items) in the_seven() {
         let footer = crate::chat_options::footer(who, &items);
         let Some(mode) = footer.mode.as_ref() else {
@@ -679,28 +678,22 @@ fn each_mode_is_a_dot_and_its_name_on_one_line_with_its_note_under_it_on_two_lin
             assert!(dot.0 + dot.2 <= title.0 + 0.5, "{agent}: {}: the dot is before the name: {dot:?} {title:?}", row.value);
             assert!(((dot.1 + dot.3 / 2.0) - (title.1 + title.3 / 2.0)).abs() <= 1.5, "{agent}: {}: the dot is in the middle of the line of the name: {dot:?} {title:?}", row.value);
             assert!(title.3 <= 22.0, "{agent}: {}: the name is one line: {title:?}", row.value);
-            widest = widest.max(line.2);
             let note = boxes.get(&format!("chat-menu-{}-{slug}-note", mode.id)).copied();
             assert_eq!(note.is_some(), !row.note.is_empty(), "{agent}: {}: a note is under the name where the agent has words for it: {boxes:?}", row.value);
             let Some(note) = note else { continue };
             assert!(note.1 >= title.1 + title.3 - 0.5, "{agent}: {}: the note is under the name: {note:?} {title:?}", row.value);
-            // Mended for design39 (the owner's picture of a mode menu with icons, b03): the note stands under the picture, flush with its left edge, and no longer under the name.
-            assert!((note.0 - dot.0).abs() <= 0.5, "{agent}: {}: and begins where the picture does: {note:?} {dot:?}", row.value);
+            // One column: the note begins where the name does, and the picture is beside both.
+            assert!((note.0 - title.0).abs() <= 0.5, "{agent}: {}: the note begins where the name does: {note:?} {title:?}", row.value);
+            assert!(note.0 >= dot.0 + dot.2 - 0.5, "{agent}: {}: and so it is never under the picture: {note:?} {dot:?}", row.value);
             assert!(
-                note.3 >= NOTE_LINE - 0.5 && note.3 <= 2.0 * NOTE_LINE + 0.5,
-                "{agent}: {}: the note of {} characters is one or two lines of small print, none cut: note {note:?} row {line:?} title {title:?}",
+                note.3 >= NOTE_LINE - 0.5 && note.3 <= NOTE_LINE + 0.5,
+                "{agent}: {}: the note of {} characters is ONE line of small print, cut where it is long: note {note:?} row {line:?} title {title:?}",
                 row.value,
                 row.note.chars().count()
             );
             assert!(note.0 + note.2 <= line.0 + line.2 + 0.5, "{agent}: {}: the note stays in its row: {note:?} {line:?}", row.value);
-            if longest.as_ref().is_none_or(|(chars, ..)| row.note.chars().count() > *chars) {
-                longest = Some((row.note.chars().count(), note.3, format!("{agent}: {}", row.value)));
-            }
         }
     }
-    let (chars, height, which) = longest.expect("the seven have notes");
-    assert!(height > NOTE_LINE + 0.5 && height <= 2.0 * NOTE_LINE + 0.5, "the longest note ({which}, {chars} characters) is whole on two lines: {height} high");
-    assert!((200.0..=360.0).contains(&widest), "the menu is as wide as its rows need, between 260 and 360 with its padding: a row is {widest} wide");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }
 

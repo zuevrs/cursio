@@ -12,7 +12,7 @@ use super::menus_and_slash::{claude_settings, slash_window};
 use super::*;
 use crate::chat_options::fixtures;
 use crate::chat_ui::field;
-use crate::chat_ui::newroom::{menu_clamp, menu_place, menu_place_of, MenuPlace};
+use crate::chat_ui::newroom::{menu_clamp, menu_place, menu_place_of, MenuPlace, MENU_OVER_CHIP, MENU_UNDER_CHIP};
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -108,14 +108,15 @@ pub(super) fn claude_with_modes(rows: usize) -> Event {
 /// the name that their values are known by.
 const MENUS: [(&str, &str); 3] = [("chat-setting-model", "chat-model-menu"), ("chat-setting-mode", "chat-setting-mode-"), ("chat-setting-sandbox", "chat-setting-sandbox-")];
 
-/// What the rule says of the menu of `chip` that is `tall`, for a card whose top is `field_top` in a pane `height` high, and the room that the menu is held to where it has no place and is clamped
-/// to the room there is (`menu_clamp`): the model's chip is a control of the CARD (`field::model_under`, 28 high: the owner's A910, way C), every other chip is a chip of the foot line under it
-/// (`field::chip_under`, 24 high), and only the model's menu is clamped, so the field stays for it where the room is a row or two short.
-fn rule(chip: &str, field_top: f32, height: f32, tall: f32, shape: field::Shape) -> (MenuPlace, Option<f32>) {
+/// What the rule says of the menu of `chip` that is `tall`, for a card whose top is `field_top` and that is `card` high, in a pane `height` high, and the room that the menu is held to where it has no
+/// place and is clamped to the room there is (`menu_clamp`): the model's chip is a control INSIDE the card (`field::model_under`) and its menu clears the CARD (`ChatView::chip_geometry`: the card is
+/// the thing the menu is held from), every other chip is a chip of the foot line under it (`field::chip_under`, 24 high), and only the model's menu is clamped, so the field stays for it where the
+/// room is a row or two short. (Mended: the model's menu was held from the chip, which is eight points inside the card, and lay over the card's rim by that much.)
+fn rule(chip: &str, field_top: f32, height: f32, tall: f32, shape: field::Shape, card: f32) -> (MenuPlace, Option<f32>) {
     if chip != "chat-setting-model" {
         return (menu_place(field_top, height - field_top, tall, field::chip_under(shape)), None);
     }
-    let (under, high) = (field::model_under(shape), slots::HEIGHT);
+    let (under, high) = (0.0, card);
     match menu_place_of(field_top, height - field_top, tall, under, high) {
         MenuPlace::Glide => menu_clamp(field_top, height - field_top, tall, under, high).map_or((MenuPlace::Glide, None), |(place, room)| (place, Some(room))),
         place => (place, None),
@@ -154,7 +155,7 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
                 })
                 .unwrap();
             // Where the menu has its place is the rule's own, from the measures of the frame before it opened.
-            let (wanted, limit) = rule(chip, field.1, height, tall, shape);
+            let (wanted, limit) = rule(chip, field.1, height, tall, shape, field.3);
             assert_eq!(way, wanted, "{chip} at {height}: the place is what the rule says of the room");
             match way {
                 MenuPlace::Glide => {
@@ -169,6 +170,9 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
                     assert!(open.contains_key("chat-state-room"), "{chip} at {height}: and the room stands in the middle");
                     let (top, foot) = reach(&open, shown);
                     assert!(top >= bottom(chip_box) - 0.5, "{chip} at {height}: a menu that opens down begins under its chip: {top} {chip_box:?}");
+                    if chip == "chat-setting-model" {
+                        assert!(top >= bottom(field) + MENU_UNDER_CHIP - 0.5, "{chip} at {height}: and the model's clears the card, whose chip is inside it: {top} {field:?}");
+                    }
                     assert!(foot <= height + 0.5, "{chip} at {height}: and ends inside the pane: {foot}");
                     assert!(foot - top <= limit.unwrap_or(tall) + 0.5, "{chip} at {height}: it is as tall as its plan says or the room that it is clamped to, or less: {} of {tall} {limit:?}", foot - top);
                 }
@@ -180,6 +184,9 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
                     let (top, foot) = reach(&open, shown);
                     assert!(top >= -0.5, "{chip} at {height}: the menu does not reach over the head of the pane: {top}");
                     assert!(foot <= chip_box.1 + 0.5, "{chip} at {height}: it ends over its chip: {foot} {chip_box:?}");
+                    if chip == "chat-setting-model" {
+                        assert!(foot <= field.1 - MENU_OVER_CHIP + 0.5, "{chip} at {height}: and the model's ends over the CARD, whose chip is eight points inside it: {foot} {field:?}");
+                    }
                     assert!(foot - top <= limit.unwrap_or(tall) + 0.5, "{chip} at {height}: it is as tall as its plan says or the room that it is clamped to, or less: {} of {tall} {limit:?}", foot - top);
                 }
             }

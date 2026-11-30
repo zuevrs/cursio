@@ -968,6 +968,12 @@ fn menu_room(view: &WeakEntity<ChatView>, cx: &App) -> Option<f32> {
     model_menu::room_of(view.upgrade().and_then(|chat| chat.read(cx).rest.marks.pane_span()))
 }
 
+/// `menu_room`, and where the pane is wide enough not to give one (300 points and more) the window less the margin that a menu keeps from each of its sides. A note on ONE line makes a menu
+/// as wide as its words up to the widest it may be, so in a window narrower than that (a pane of 300 points in a window of 350) the menu would stand out of it where a note that wrapped never did.
+fn menu_room_in(view: &WeakEntity<ChatView>, window: &Window, cx: &App) -> Option<f32> {
+    menu_room(view, cx).or_else(|| Some(f32::from(window.bounds().size.width) - 2.0 * crate::controls::SM))
+}
+
 /// The menu of an option that has none of its own (the sandbox, how the agent asks, Fast mode, what an agent adds), which says each thing
 /// once. A choice among values has its name at the head and, under it, what the option is for in the agent's words (`OtherControl::note`,
 /// the one head note); then its values, the one that is in use checked, each with a note of its own only where the agent gave it one that
@@ -1104,9 +1110,9 @@ pub(super) fn switch_look(on: bool, theme: Theme) -> Div {
 }
 
 /// The menu of the mode. Each value is a row of the kit of cards (`mode_rows`): the picture of its kind (the agent's card says which mode is which kind, `vendors::mode_look`; a
-/// mode it does not name is a quiet dot) and its name on one line, and under the name, as far as the agent has words for it, what it means, in small print on as many lines as it
-/// takes, which are two for the longest of the notes that the agents have: the menu is as wide as that takes (`MODE_MENU_MIN` to `MODE_MENU_MAX`, and as wide as the pane's room
-/// at most in a pane under 300 points: `menu_room`) and a note is never cut with an ellipsis.
+/// mode it does not name is a quiet dot) and its name on one line, and under the name, in the same column, as far as the agent has words for it, what it means in small print on
+/// ONE line, cut with an ellipsis where it is longer than the menu has room for: the menu is as wide as its longest note takes (`MODE_MENU_MIN` to `MODE_MENU_MAX`, and as wide as
+/// the pane's room at most in a pane under 300 points, and as the window leaves it: `menu_room_in`).
 /// It has no title: the chip says what it is. A value is named `chat-setting-{id}-{value}`, as it is in every menu of a setting.
 pub(super) fn mode_menu(
     control: &chat_options::ModeControl,
@@ -1115,13 +1121,13 @@ pub(super) fn mode_menu(
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let control = control.clone();
     let view = view.clone();
-    move |mut menu, _, cx| {
-        let room = menu_room(&view, cx);
+    move |mut menu, window, cx| {
+        let room = menu_room_in(&view, window, cx);
         menu = menu.min_w(px(model_menu::within(MODE_MENU_MIN, room))).max_w(px(model_menu::within(MODE_MENU_MAX, room))).max_h(px(360.0)).scrollable(true);
         // What kind each mode is comes from the agent's card (`mode_rows::look_for`), read once when the menu opens.
         let look = mode_rows::look_for(&view, cx);
         for row in &control.rows {
-            menu = menu.item(mode_item(&view, &control.id, row, look, live.clone()));
+            menu = menu.item(mode_item(&view, &control.id, row, look, room, live.clone()));
         }
         menu
     }
@@ -1143,12 +1149,12 @@ pub(super) fn mode_dot(value: &str, name: &str, theme: Theme) -> gpui_kit::Hsla 
 /// lets it be (it is told how wide, as the note under the levels is: see `note_item`). The parts are `chat-menu-{id}-{value}-dot` (the lead), `-title` and `-note`: under
 /// `chat-menu-`, which the chat forgets when it is drawn (see `render`), so that a shut menu leaves no box of its parts, and not under `chat-setting-`, which is the
 /// rows' (a script counts the rows of a menu by that beginning).
-pub(super) fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_options::ModeRow, look: crate::vendors::ModeLook, live: LiveTheme) -> PopupMenuItem {
+pub(super) fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_options::ModeRow, look: crate::vendors::ModeLook, room: Option<f32>, live: LiveTheme) -> PopupMenuItem {
     let (view, id) = (view.clone(), id.to_string());
     let current = row.current;
     let value = row.value.clone();
     let called = chat::setting_notes::Called { what: chat::setting_notes::WHAT_MODE, title: row.title.clone() };
-    let elem = mode_rows::mode_row_element(&id, row, look, live);
+    let elem = mode_rows::mode_row_element(&id, row, look, room, live);
     PopupMenuItem::element(elem)
         .checked(current)
         .on_click(move |_, _, cx| {
@@ -1168,7 +1174,7 @@ pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, tit
     // A note that says what the title says is no note; the one that is, is cut once here and not at every frame.
     let note = (!note.is_empty() && note != title).then(|| value_note(note, room));
     if mode_rows::says_how_far(&id) {
-        let element = mode_rows::value_row_element(&id, &value, title, note, look, live);
+        let element = mode_rows::value_row_element(&id, &value, title, note, look, room, live);
         return PopupMenuItem::element(element).checked(current).on_click(move |_, _, cx| {
             view.update(cx, |this, cx| this.set(id.clone(), value.clone(), None, cx)).ok();
         });

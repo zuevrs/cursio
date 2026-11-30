@@ -58,9 +58,6 @@ pub(in crate::chat_ui) struct AgentTabs {
     width: f32,
     /// How many rows tall the list is at most, where the menu was planned for fewer than the agent lists (`newroom::menu_fit`: the list gives rows to keep the menu over its chip).
     cap: Option<usize>,
-    /// How much of the height of the menu the rows under the head have, while they are not drawn (a tab that is not the Thread's own agent's has none of them): the list is taller
-    /// by it, so that the menu keeps its height while the tabs are walked.
-    foot: f32,
     /// What each agent of the tabs had starred when the menu was first drawn, by the key of its card (taken at the first plan, not in `new`, where the Thread may be being updated and cannot be read). The lists of
     /// the agents' tabs stand their starred models first in THIS order, and not in the order of the stars now, so that a press on a star moves no row of the open list (`model_stars`: where the list is made, and not
     /// while it is open). The star tab and the fill of each star ask for what is starred now.
@@ -116,7 +113,7 @@ impl AgentTabs {
             focus.focus(window, cx);
             told.update(cx, |chat, _| chat.model_search = Some(known)).ok();
         });
-        AgentTabs { full: tabs, tabs: shown, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), to_in_use: DRAWS_TO_IN_USE, width, cap, foot: 0.0, opened_with: std::cell::OnceCell::new(), live, view, _field: query, _keys: keys }
+        AgentTabs { full: tabs, tabs: shown, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), to_in_use: DRAWS_TO_IN_USE, width, cap, opened_with: std::cell::OnceCell::new(), live, view, _field: query, _keys: keys }
     }
 
     /// Where the keyboard is while it is in the head: in the field.
@@ -140,11 +137,6 @@ impl AgentTabs {
         (self.tabs, self.at) = (shown, at);
     }
 
-    /// How much height the list has besides its rows, while the rows under the head are not drawn.
-    pub(in crate::chat_ui) fn set_foot(&mut self, foot: f32) {
-        self.foot = foot;
-    }
-
     /// Whether the lit tab is the Thread's own agent's.
     pub(in crate::chat_ui) fn lit_is_own(&self) -> bool {
         matches!(self.tabs.items.get(self.at), Some(Tab::Agent(who)) if who.own)
@@ -160,6 +152,12 @@ impl AgentTabs {
 
     /// What the lit tab lists now, for the query as it stands.
     fn plan(&self, cx: &App) -> Vec<Entry> {
+        self.plan_for(&self.query, cx)
+    }
+
+    /// What the lit tab lists for `query`: with none it is all of the tab's list, which is what the height of the list follows (`list`), so that typing in the field narrows the rows and
+    /// never moves the field.
+    fn plan_for(&self, query: &str, cx: &App) -> Vec<Entry> {
         let chat = self.view.upgrade();
         // What another agent listed, less the models that the person left out of its list (`[model_hidden]`).
         let seen = |key: &str| {
@@ -188,7 +186,7 @@ impl AgentTabs {
         let reading = |key: &str| crate::models_probe::reading(key);
         // The list of the Thread's own agent was cut to what a window takes: the engine told how many models there were and how many it kept (`ChatLog::models_cut`).
         let cut = chat.as_ref().and_then(|chat| chat.read(cx).terminal.read(cx).chat().and_then(|log| log.models_cut));
-        agent_tabs::entries(&self.tabs, self.at, &self.query, &Facts { own: &self.control, seen: &seen, starred: &starred, when: &when, reading: &reading, cut })
+        agent_tabs::entries(&self.tabs, self.at, query, &Facts { own: &self.control, seen: &seen, starred: &starred, when: &when, reading: &reading, cut })
     }
 
     /// The words in the field are different: the list is the one for the new words, and with words typed the first row that is left is lit, so that Return takes it.
@@ -442,24 +440,10 @@ impl AgentTabs {
         named(row, || "chat-model-tabs".to_string()).into_any_element()
     }
 
-    /// The field's well: the same one the list's own field had, with the magnifier before the words and the button that empties them.
+    /// The field's row: the same one the list's own field has (`model_search::field_row`), with the room of `WELL` round it and its hairline at the foot of that room.
     fn well(&self, theme: &Theme, cx: &App) -> AnyElement {
-        let well = div()
-            .w_full()
-            .h(px(model_search::FIELD))
-            .mt(px(S1))
-            .mb(px(S1))
-            .px(px(S2))
-            .flex()
-            .items_center()
-            .gap(px(S2 - 2.0))
-            .shaped(Form::Chip)
-            .bg(theme.sunken)
-            .edged(design::edge_on(theme, theme.sunken))
-            .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
-            .child(div().flex_1().min_w_0().child(self.field.clone()))
-            .children(model_search::clear_button(&self.field, theme, cx));
-        named(well, || "chat-model-search".to_string()).into_any_element()
+        let row = named(model_search::field_row(theme, &self.field, cx), || "chat-model-search".to_string());
+        model_search::under_field(theme, agent_tabs::WELL, row.into_any_element()).into_any_element()
     }
 }
 
@@ -477,7 +461,8 @@ impl Render for AgentTabs {
         // The tab that says it has no list has no field: there is nothing to search.
         let field = agent_tabs::shows_field(&plan);
         let well = field.then(|| self.well(&theme, cx));
-        let list = self.list(&plan, field, &theme, wash, window, cx);
+        let entries = if self.query.is_empty() { plan.len() } else { self.plan_for("", cx).len() };
+        let list = self.list(&plan, entries, &theme, wash, window, cx);
         let keyboard = self.field.read(cx).focus.clone();
         div()
             .id("chat-model-head")
@@ -504,8 +489,8 @@ impl Render for AgentTabs {
 }
 
 impl AgentTabs {
-    /// The lit tab's list: a line for each entry of the plan, as a scrolling column. `field` is whether the head draws its field over it: where it does not, the list has the field's room too.
-    fn list(&self, plan: &[Entry], field: bool, theme: &Theme, wash: gpui_kit::Hsla, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The lit tab's list: a line for each entry of the plan, as a scrolling column. `entries` is how many lines the tab lists with nothing typed (the height follows them, never the words typed).
+    fn list(&self, plan: &[Entry], entries: usize, theme: &Theme, wash: gpui_kit::Hsla, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // What a name has the room for: the row of the library's list and this one lose the same to the edges, the check's place and the gap after it.
         let most = self.width;
         // The Thread's own agent's own rows are drawn with what its list always had (the company's mark, the second text of a name that two rows share, the card's words).
@@ -646,10 +631,14 @@ impl AgentTabs {
                 .child(div().flex_1().min_w_0().child(content));
             lines.push(line.into_any_element());
         }
-        // The list is as tall for every tab (a tab with fewer rows leaves room): the menu keeps its height while the tabs are walked, and a tab with no field gives the field's room to its list.
-        let shown = self.list_rows(window) as f32;
-        let room = if field { 0.0 } else { agent_tabs::WELL };
-        let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0)).h(px(shown * ROW_PITCH - 2.0 + self.foot + room)).overflow_y_scroll().track_scroll(&self.scroll).children(lines);
+        // The list is as tall as the rows the tab lists with nothing typed and at most the rows of the Thread's own agent's list (`list_rows`): the card follows its rows, and the plan of the menu,
+        // which is the Thread's own tab with the rows under its head, is the tallest state it can have. A tab that draws its field lists models and keeps at least `LEAST_ROWS` of them in sight,
+        // as the plan counts; a tab with no field (the one line that says there is no list, and the row that goes on with the agent) is as tall as its rows, with no blank at its foot and no
+        // room for a field either.
+        let most = self.list_rows(window);
+        let floor = if agent_tabs::shows_field(plan) { LEAST_ROWS.min(most) } else { 1 };
+        let shown = entries.clamp(floor, most) as f32;
+        let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0)).h(px(shown * ROW_PITCH - 2.0)).overflow_y_scroll().track_scroll(&self.scroll).children(lines);
         named(div().relative().w_full().child(area).vertical_scrollbar(&self.scroll), || "chat-model-inline-list".to_string()).into_any_element()
     }
 }

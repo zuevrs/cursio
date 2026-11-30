@@ -252,7 +252,7 @@ fn close_line(alone: bool) -> MenuLine {
 /// "Close other panes" (b1618, Rex Beta's `pane.close_others`): every other pane of the tab, the floats among them, is closed, with the asks that closing one pane has
 /// (`Workspace::close_other_panes`). It has no key of its own, and it is not red: the pane the menu is of stays.
 fn close_others_line() -> MenuLine {
-    MenuLine::pane(tr!("Close other panes"), "close-others", "", PaneDo::CloseOthers).with_icon(assets::CLOSE)
+    MenuLine::pane(tr!("Close other panes"), "close-others", "", PaneDo::CloseOthers).with_icon(assets::MINUS)
 }
 
 /// "Open scrollback in editor", the screen of a Terminal read as a file. Where this Mac has no editor (`listed` is false) the line is there,
@@ -303,10 +303,12 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
     if kind == PaneMenuKind::Head {
         let shown: Vec<String> = groups.iter().flatten().map(|line| line.key.clone()).collect();
         let mut pane_group: Vec<MenuLine> = break_out.into_iter().chain(window).collect();
-        // A Thread whose last turn has work that was looked at has its own Mark as unread in the head's lines (`thread_unread.rs`); it rings the pane too (`line_do`), so the menu has the one line.
-        let thread_marks = head.iter().any(|line| matches!(line.what, LineDo::Head(HeaderMenuDo::MarkThreadUnread)));
+        // ONE line says what the mark of a pane can be made now. A pane that rings has `Mark as read` and nothing offers `Mark as unread` over it (it is unread). One that does not ring has
+        // `Mark as unread`: the Thread's own line where the Thread has one (`thread_unread.rs`: it brings the `New` line back and rings the pane too, `line_do`), else the pane's.
+        let rings = read.as_ref().is_some_and(|line| line.key == "mark-read");
+        let thread_marks = !rings && head.iter().any(is_thread_mark);
         let mut session_group: Vec<MenuLine> = read.into_iter().filter(|line| !(thread_marks && line.key == "mark-unread")).collect();
-        for line in head.into_iter().filter(|line| !shown.contains(&line.key)).map(pictured) {
+        for line in head.into_iter().filter(|line| !shown.contains(&line.key) && !(rings && is_thread_mark(line))).map(pictured) {
             if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown | HeaderMenuDo::MarkThreadUnread | HeaderMenuDo::OmpSettings)) {
                 session_group.push(line);
             } else {
@@ -322,16 +324,49 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
     PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect() }
 }
 
+/// Whether a line of the head is the Thread's own `Mark as unread`.
+fn is_thread_mark(line: &MenuLine) -> bool {
+    matches!(line.what, LineDo::Head(HeaderMenuDo::MarkThreadUnread))
+}
+
+/// The line of a menu for the mark that a pane can be given (`Workspace::read_line`): `Mark as read` with the bell where the pane rings (`rings`: the ring is put out), `Mark as unread` with the
+/// bell and its dot where it does not (the ring is lit again). The Thread's own `Mark as unread` (`thread_unread.rs`) is the same act for a pane that shows a Thread and has the same dot.
+pub(super) fn mark_line(rings: bool) -> MenuLine {
+    let (label, key, what, icon) =
+        if rings { (tr!("Mark as read"), "mark-read", PaneDo::MarkRead, assets::BELL) } else { (tr!("Mark as unread"), "mark-unread", PaneDo::MarkUnread, assets::BELL_DOT) };
+    MenuLine::new(label, key, "", LineDo::Pane(what)).with_icon(icon)
+}
+
+/// The pictures of the lines that are made where the pane is known (`move_pane`, `float`, the menu's own `window` line) and so are not given by `head_line_icon`. Said here beside it, so that
+/// the one test (`no_two_lines_of_a_panes_menu_share_a_picture`) holds the whole list: a line has a picture of its own, and a pair that did the same thing (Zoom and Move to window, Picture in
+/// picture and New floating pane) is told apart by it.
+pub(super) mod picture {
+    use crate::assets;
+    pub(crate) const ZOOM: &str = assets::MAXIMIZE;
+    pub(crate) const UNZOOM: &str = assets::MINIMIZE;
+    pub(crate) const FLOAT: &str = assets::PIP;
+    pub(crate) const FLOAT_BACK: &str = assets::PIP_BACK;
+    pub(crate) const NEW_FLOAT: &str = assets::PLUS;
+    pub(crate) const BREAK_OUT: &str = assets::ARROW_RIGHT;
+    pub(crate) const TO_WINDOW: &str = assets::OPEN;
+}
+
 /// The picture of a line that only the head has. `pane_view`, `managers` and the carry lines make these rows and know no pictures; the menu gives
 /// the ones that are an act a picture of the window's own set, so that a line that is not of the screen's menu is not the one without it. What is a
 /// fact (a branch, a status, a count of subagents) and what has no settled picture has none, and the menu keeps its place free. `Stop task run` is of the second kind on purpose: a stop is
-/// the one square of `controls::stop_mark`, which a button draws, and no menu row draws another.
+/// the one square of `controls::stop_mark`, which a button draws, and no menu row draws another. No two lines of one menu have the same picture: the three that copy, the two that
+/// export and the one that opens the list of notices each have their own, and the bell is the mark's alone (`read_marks`).
 fn head_line_icon(key: &str) -> Option<&'static str> {
     Some(match key {
         "find-in-thread" => assets::SEARCH,
-        "copy-session-id" | "copy-pane-number" | "copy-thread-markdown" => assets::COPY,
-        "export-thread" | "export-thread-markdown" => assets::FILE_TEXT,
-        "notices" => assets::BELL,
+        "copy-pane-number" => assets::LIST_ORDERED,
+        "copy-session-id" => assets::LINK,
+        "copy-thread-markdown" => assets::CODE_BLOCK,
+        "export-thread" => assets::ARROW_DOWN,
+        "export-thread-markdown" => assets::FILE_TEXT,
+        "mark-thread-unread" => assets::BELL_DOT,
+        // The list of what the window said is information, not a warning: the triangle is for what needs the person (a failed turn, an ask) everywhere else in the window.
+        "notices" => assets::INFORMATION_CIRCLE,
         "services" => assets::PLUG,
         "task-run" => assets::PLAY,
         "task-test" => assets::CHECK,
@@ -446,7 +481,7 @@ impl Workspace {
             tabs: moves.tabs,
             break_out: moves.break_out,
             window: (kind == PaneMenuKind::Head && self.can_move_to_window(id, cx))
-                .then(|| MenuLine::pane(tr!("Move to window"), "move-to-window", crate::keymap::live::shown("move-to-window"), PaneDo::MoveToWindow).with_icon(assets::MAXIMIZE)),
+                .then(|| MenuLine::pane(tr!("Move to window"), "move-to-window", crate::keymap::live::shown("move-to-window"), PaneDo::MoveToWindow).with_icon(picture::TO_WINDOW)),
             head: if kind == PaneMenuKind::Head {
                 self.header_menu_rows(id, cx)
                     .into_iter()
@@ -1633,7 +1668,7 @@ mod tests {
         let menu = pane_menu_lines(PaneMenuKind::Head, thread_pane());
         let icon_of = |key: &str| menu.groups.iter().flatten().find(|line| line.key == key).unwrap_or_else(|| panic!("{key} is a line")).icon;
         assert_eq!(icon_of("form-screen"), Some(assets::TERMINAL));
-        assert_eq!(icon_of("copy-session-id"), Some(assets::COPY));
+        assert!(icon_of("copy-session-id").is_some(), "the line that copies the session's number has a picture");
         assert_eq!(icon_of("processes"), Some(assets::LIST));
         assert_eq!(icon_of("manager-make"), Some(assets::CROWN));
         // What has no settled picture stays without one, and the menu keeps its place free.
@@ -1643,6 +1678,73 @@ mod tests {
         assert_eq!((head_line_icon("branch"), head_line_icon("status"), head_line_icon("subagents")), (None, None, None));
         let own = MenuLine::new("x", "copy-session-id", "", LineDo::Tabs).with_icon(assets::BLANK);
         assert_eq!(pictured(own).icon, Some(assets::BLANK));
+    }
+
+    /// The Thread's head menu with every line that it can have at once, the ones that the window makes where it has the pane given by `picture` as the window gives them, and a mark that rings.
+    fn full_thread_menu() -> PaneFacts {
+        let made = |key: &str, icon: &'static str| line(key).with_icon(icon);
+        let mut facts = thread_pane();
+        // Words are selected in it, so that Copy and Ask agent are in the menu too.
+        (facts.selected, facts.taker) = (true, Some(Taker::Pick));
+        facts.zoom = Some(made("zoom", picture::ZOOM));
+        facts.float = Some(made("float", picture::FLOAT));
+        facts.new_float = Some(made("float-new", picture::NEW_FLOAT));
+        facts.break_out = Some(made("break-out", picture::BREAK_OUT));
+        facts.window = Some(made("move-to-window", picture::TO_WINDOW));
+        facts.rename = Some(rename_line());
+        facts.close_others = Some(close_others_line());
+        facts.read = Some(mark_line(true));
+        facts.head = lines(&[
+            "form-screen", "find-in-thread", "copy-pane-number", "copy-session-id", "copy-thread-markdown", "export-thread", "export-thread-markdown", "notices", "services", "agent-settings", "processes",
+            "task-run", "task-test", "task-build",
+        ]);
+        facts
+    }
+
+    #[test]
+    fn no_two_lines_of_a_panes_menu_share_a_picture() {
+        // The head's menu of a Thread, and of a Terminal that has its screen's lines too: two lines with one picture would be read as one act.
+        let mut terminal = terminal_pane(true, Taker::Pick);
+        terminal.rename = Some(rename_line());
+        terminal.close_others = Some(close_others_line());
+        terminal.reset = Some(reset_line());
+        terminal.read = Some(mark_line(false));
+        terminal.head = lines(&["copy-pane-number", "notices", "services", "processes", "task-run"]);
+        for (who, facts) in [("Thread", full_thread_menu()), ("Terminal", terminal)] {
+            let menu = pane_menu_lines(PaneMenuKind::Head, facts);
+            let mut seen: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+            for line in menu.groups.iter().flatten() {
+                let Some(icon) = line.icon else { continue };
+                if let Some(other) = seen.insert(icon, line.key.as_str()) {
+                    panic!("{who}: {} and {other} have the one picture {icon}", line.key);
+                }
+            }
+            assert!(seen.len() >= 12, "{who}: the menu has its pictures: {seen:?}");
+        }
+        // The two that ring a pane say it the same way: the Thread's own `Mark as unread` has the dot that the pane's has.
+        assert_eq!(head_line_icon("mark-thread-unread"), mark_line(false).icon);
+        assert_ne!(mark_line(true).icon, mark_line(false).icon, "the bell that is put out and the one that is lit again are two");
+    }
+
+    #[test]
+    fn a_thread_head_has_the_one_mark_line_that_applies() {
+        // The pane rings or not (`read`), and the Thread has work that was looked at or not (`thread`): the marks that the head shows.
+        let marks = |read: Option<MenuLine>, thread: bool| -> Vec<(String, Option<&'static str>)> {
+            let mut facts = thread_pane();
+            facts.read = read;
+            if thread {
+                facts.head.push(MenuLine::new("Mark as unread", "mark-thread-unread", "", LineDo::Head(HeaderMenuDo::MarkThreadUnread)));
+            }
+            let menu = pane_menu_lines(PaneMenuKind::Head, facts);
+            menu.groups.iter().flatten().filter(|line| line.key.starts_with("mark-")).map(|line| (line.key.clone(), line.icon)).collect()
+        };
+        let one = |key: &str, icon: &'static str| vec![(key.to_string(), Some(icon))];
+        assert_eq!(marks(Some(mark_line(true)), true), one("mark-read", assets::BELL), "it rings: it is read and not offered as unread, whatever the Thread says");
+        assert_eq!(marks(Some(mark_line(true)), false), one("mark-read", assets::BELL));
+        assert_eq!(marks(Some(mark_line(false)), true), one("mark-thread-unread", assets::BELL_DOT), "it does not ring: the Thread's own line, with the dot of the pane's");
+        assert_eq!(marks(Some(mark_line(false)), false), one("mark-unread", assets::BELL_DOT), "no work to bring back: the pane's own line");
+        assert_eq!(marks(None, true), one("mark-thread-unread", assets::BELL_DOT), "an agent at work with a turn that was looked at keeps the Thread's line");
+        assert!(marks(None, false).is_empty(), "an agent at work, with nothing looked at, has neither");
     }
 
     #[test]

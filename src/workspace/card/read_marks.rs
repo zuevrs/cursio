@@ -40,13 +40,9 @@ impl Workspace {
         self.read_mark_of(pane, cx) == Some(Mark::Unread)
     }
 
-    /// The line of the menu of the pane's head for the mark that it can be given.
+    /// The line of the menu of the pane's head for the mark that it can be given (`menus::mark_line`: the bell for the ring that is put out, the bell with its dot for the one that is lit again).
     pub(in crate::workspace) fn read_line(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<crate::workspace::menus::MenuLine> {
-        let (label, key, what, icon) = match self.read_mark_of(pane, cx)? {
-            Mark::Read => (tr!("Mark as read"), "mark-read", crate::workspace::PaneDo::MarkRead, assets::BELL),
-            Mark::Unread => (tr!("Mark as unread"), "mark-unread", crate::workspace::PaneDo::MarkUnread, assets::BELL_DOT),
-        };
-        Some(crate::workspace::menus::MenuLine::new(label, key, "", crate::workspace::menus::LineDo::Pane(what)).with_icon(icon))
+        self.read_mark_of(pane, cx).map(|mark| crate::workspace::menus::mark_line(mark == Mark::Read))
     }
 
     /// Mark as read: the window does not ring for the pane any more, and the file does not keep a mark for it. What it said of how it ended is let go of, as it is when the pane is
