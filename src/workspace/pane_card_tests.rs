@@ -18,7 +18,7 @@ const OTHER_SHELL: u32 = 162;
 const WORKER: u32 = 500;
 
 /// One tab of two panes: the first has an agent with a server under its shell (`thread_with_a_server`), the second a worker of its own.
-fn two_panes(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn two_panes(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let worker = proc(WORKER, OTHER_SHELL, 30, &["node", "worker.js"]);
     let mut procs = thread_with_a_server();
     procs.push(worker.clone());
@@ -65,7 +65,7 @@ fn rows_of_its_card(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane
 }
 
 /// The pointer, put on this point of the window, and the frame drawn for it.
-fn point_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
+pub(super) fn point_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
     cx.update_window(handle, |_, window, cx| {
         let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
         window.dispatch_event(
@@ -77,7 +77,7 @@ fn point_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)
     .expect("the window is open");
 }
 
-fn pass(cx: &mut TestAppContext, by: Duration) {
+pub(super) fn pass(cx: &mut TestAppContext, by: Duration) {
     cx.executor().advance_clock(by);
     crate::widgets::advance_clock(by);
     cx.run_until_parked();

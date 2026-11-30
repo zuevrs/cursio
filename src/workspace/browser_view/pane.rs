@@ -588,22 +588,29 @@ impl Workspace {
                     .tooltip(widgets::tip(tr!("More"), None, None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.open_head_menu(id, event.position(), window, cx);
+                        // Under the button and clear of it, as every menu of a head's own button is (`opens_from.rs`), and not at the pointer, which is on the button.
+                        let at = this.head_menu_at(id, event.position());
+                        this.open_head_menu(id, at, window, cx);
                     })),
                 move || if holds { "browser-menu".to_string() } else { format!("browser-menu-{id}") },
             ))
-            // The close button is drawn at every width, as every pane's is.
-            .child(probe::named(
-                controls::icon_button(("pane-close", id), assets::CLOSE, theme)
-                    .chrome()
-                    .shown_with(buttons.clone())
-                    .tip(tr!("Close pane"), crate::keymap::live::keys_or("close-pane", "\u{2318}W"))
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.request_close_pane(id, event.click_count() > 1, window, cx);
-                    })),
-                move || format!("pane-close-{id}"),
-            ));
+            // The close button is drawn at every width, as every pane's is; the Board's, in its place, where this is the head at the right end of the row while the Board is in front.
+            .child(if self.board_closes_here(id) {
+                self.board_close(cx)
+            } else {
+                probe::named(
+                    controls::icon_button(("pane-close", id), assets::CLOSE, theme)
+                        .chrome()
+                        .shown_with(buttons.clone())
+                        .tip(tr!("Close pane"), crate::keymap::live::keys_or("close-pane", "\u{2318}W"))
+                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.request_close_pane(id, event.click_count() > 1, window, cx);
+                        })),
+                    move || format!("pane-close-{id}"),
+                )
+                .into_any_element()
+            });
         let header = div()
             .group(head_group.clone())
             .h(px(height))

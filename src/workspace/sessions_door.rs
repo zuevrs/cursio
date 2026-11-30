@@ -16,7 +16,7 @@
 
 use super::*;
 use crate::chrome_buttons::Column;
-use crate::design::{self, Tone, card as anatomy};
+use crate::design::{Tone, card as anatomy};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -237,7 +237,7 @@ impl Workspace {
         let wide = wide_in(size.0);
         // The clock is the card's place where the bar draws it; a clock that the person hid is a line of the one menu, which has no button to hang from.
         let clock = (self.sessions_clock_room(size.0) > 0.0).then(|| self.files.pop.clock.get()).flatten();
-        let (left, top) = opens_at(clock, size.0, self.bar_height() + design::SM);
+        let (left, top) = opens_at(clock, size.0, self.bar_menu_top());
         // Where the bar stands at the foot the card rises from the clock, with the room over the bar's row that it has under it along the top (`card_rises_from`).
         let rise = self.card_rises_from();
         let room = (size.1 - rise.unwrap_or(top) - INSET - 2.0 * anatomy::PAD).clamp(ROOM_LEAST, ROOM);

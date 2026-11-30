@@ -139,6 +139,8 @@ impl Workspace {
     fn nav_hold_passed(&mut self, press: u64, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.nav.buttons.held.as_mut().filter(|held| held.press == press && !held.listed) else { return };
         let forward = held.forward;
+        // The hold menu stands under its button and clear of it, where every menu of the bar does, and not at the pointer, which is on the button (Rex Beta's is 4 under it, 0x1000bf9f0).
+        let at = gpui_kit::point(at.x, self.bar_menu_y(window));
         let listed = self.open_nav_menu(forward, at, window, cx);
         if let Some(held) = self.nav.buttons.held.as_mut().filter(|_| listed) {
             held.listed = true;

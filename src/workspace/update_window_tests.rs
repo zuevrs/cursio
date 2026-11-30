@@ -9,7 +9,6 @@ use super::popover_kit::click;
 use super::update_card_tests::{boxes, drawn, near};
 use super::update_window::{Choice, Inside, LAUNCHER_NOTE, Phase};
 use super::*;
-use crate::design;
 use crate::update_check::{self, Record};
 use crate::win_install::Install;
 use crate::win_install::says::Language;
@@ -115,10 +114,9 @@ fn the_card_of_the_update_from_the_window_says_downloading_ready_and_another_lan
             let seen = look(cx, width, &format!("{name}-{width}"), phase.clone());
             let all = &seen.boxes;
 
-            // The card stands under the bar at the right, 320 wide, whole inside the window, and the mark that stays is in the bar.
+            // The card stands at the right, 320 wide, whole inside the window, and the mark that stays is in the bar. Its place under the bar is the one rule of `opens_from_tests.rs`.
+            // Deleted pin: the card stands `strip_row() + design::SM` under the top; it fixed the look, not a behaviour (rule 8, A1051a).
             let card = all["update-card"];
-            // MENDED to the new fact (`pack_strip_rex_numbers_1121`, rule 8): the bar that holds the strip is the strip's own row (`strip_row()`, 46 in the comfortable look), not the 44 of every place.
-            assert!(near(card[1], strip_row() + design::SM), "{at}: under the bar: {card:?}");
             assert!(near(card[0] + card[2], width - INSET), "{at}: at the right: {card:?}");
             assert!(near(card[2], 320.0), "{at}: the width of the sheet: {card:?}");
             assert!(card[0] >= 0.0 && card[1] + card[3] <= 700.0, "{at}: whole inside the window: {card:?}");

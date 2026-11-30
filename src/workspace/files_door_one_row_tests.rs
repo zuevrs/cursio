@@ -412,3 +412,67 @@ fn with_the_list_in_the_layout_the_bar_has_the_only_files_button_and_the_head_dr
     }
     assert!(window_lines(cx, &workspace, 100).is_empty(), "the head carries none of the window's lines");
 }
+
+/// How much of two boxes (left, top, width, height) lies over each other, in square points.
+fn overlap(a: [f32; 4], b: [f32; 4]) -> f32 {
+    let (w, h) = ((a[0] + a[2]).min(b[0] + b[2]) - a[0].max(b[0]), (a[1] + a[3]).min(b[1] + b[3]) - a[1].max(b[1]));
+    if w > 0.0 && h > 0.0 { w * h } else { 0.0 }
+}
+
+/// What a head carries of its pane, by probe name, where it is drawn: its tile, its name with its caret (the name's door), its `...` and its cross.
+fn pieces_of(seen: &BTreeMap<String, [f32; 4]>, id: PaneId) -> Vec<(String, [f32; 4])> {
+    [format!("pane-head-tile-{id}"), format!("pane-head-name-{id}"), format!("pane-head-door-{id}"), format!("pane-move-{id}"), format!("pane-close-{id}")]
+        .into_iter()
+        .filter_map(|name| seen.get(&name).map(|spot| (name, *spot)))
+        .collect()
+}
+
+/// No piece of a head stands twice (b4482, `pack_head_and_bar_leftovers_1130`, row 2): the single head of his window is pinned above; here are a split of two panes and one of three, with the
+/// card of Files and Changes shut and open. Each head is a place of its own, every piece of a pane stands inside the head that has its number, the window's signs that the first head carries are
+/// among them, and no two pieces are drawn over each other. The card's own cross at the right end covers none of them. What is read is where things stand, never how they look.
+#[gpui_kit::test]
+fn in_a_split_each_head_has_its_pieces_once_inside_itself_and_none_is_drawn_over_another_with_the_card_of_files_shut_or_open(cx: &mut TestAppContext) {
+    for panes in [vec![100, 101], vec![100, 101, 102]] {
+        for card in [false, true] {
+            let (_guard, handle, workspace) = open(cx, 1180.0, &panes, &HIS_HIDDEN, true);
+            if card {
+                cx.update(|cx| workspace.update(cx, |ws, _| ws.files.open = true));
+            }
+            let seen = boxes(cx, handle);
+            let says = format!("{} panes, the card of Files {}", panes.len(), if card { "open" } else { "shut" });
+            let heads: Vec<(PaneId, [f32; 4])> = panes.iter().map(|id| (*id, seen[&format!("pane-head-{id}")])).collect();
+            for (at, (id, head)) in heads.iter().enumerate() {
+                for (other, other_head) in &heads[at + 1..] {
+                    assert!(overlap(*head, *other_head) <= 1.0, "{says}: the heads of {id} and {other} are two places: {head:?} {other_head:?}");
+                }
+            }
+            let mut drawn: Vec<(String, [f32; 4])> = Vec::new();
+            for (id, head) in &heads {
+                let pieces = pieces_of(&seen, *id);
+                assert!(pieces.iter().any(|(name, _)| name.starts_with("pane-close-")), "{says}: the head of {id} has its cross: {pieces:?}");
+                for (name, spot) in &pieces {
+                    let within = spot[0] >= head[0] - 0.5 && spot[0] + spot[2] <= head[0] + head[2] + 0.5 && spot[1] >= head[1] - 0.5 && spot[1] + spot[3] <= head[1] + head[3] + 0.5;
+                    assert!(within, "{says}: {name} stands inside the head of its own pane: {spot:?} {head:?}");
+                }
+                // The name's door is its caret, drawn inside the name's own box (`pane-head-door-N` in `pane-head-name-N`), so it lies over the name by design.
+                drawn.extend(pieces.into_iter().filter(|(name, _)| !name.starts_with("pane-head-door-")));
+            }
+            for name in ["files", "bar-more", "chat-find-open"] {
+                if let Some(spot) = seen.get(name) {
+                    drawn.push((name.to_string(), *spot));
+                }
+            }
+            for (at, (a, spot_a)) in drawn.iter().enumerate() {
+                for (b, spot_b) in &drawn[at + 1..] {
+                    assert!(overlap(*spot_a, *spot_b) <= 1.0, "{says}: {a} and {b} are drawn over each other: {spot_a:?} {spot_b:?}");
+                }
+            }
+            if card {
+                let close = *seen.get("files-close").unwrap_or_else(|| panic!("{says}: the card has its cross: {:?}", seen.keys().collect::<Vec<_>>()));
+                for (name, spot) in &drawn {
+                    assert!(overlap(close, *spot) <= 1.0, "{says}: the card's cross covers {name}: {close:?} {spot:?}");
+                }
+            }
+        }
+    }
+}

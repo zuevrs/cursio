@@ -64,18 +64,18 @@ impl Workspace {
     }
 
     /// How far over the window's bottom edge the lower edge of a card stands that hangs from one of the bar's buttons (the Sessions from the clock, the eye's card), in design points, when the bar is at the foot:
-    /// the row, and the room under it that the same card has at the top (`design::SM`). None for a bar along the top, whose cards hang under it.
+    /// `OPENS_CLEAR` over the top of the capsules, as a menu of the bar is (`opens_from.rs`; the cards stood 16 over them and the menus 3). None for a bar along the top, whose cards hang under it (`bar_menu_top`).
     pub(super) fn card_rises_from(&self) -> Option<f32> {
-        self.bar_at_foot().then(|| foot_row() + design::SM)
+        self.bar_at_foot().then(|| opens_from::rise_from_foot(foot_row(), self.capsule_height()))
     }
 
-    /// How far over the window's bottom edge a menu that hangs from one of the bar's buttons rises from, in design points, when the bar is at the foot: two points over the button, as it hangs two points under it at the
-    /// top (`bar_menu_top`). The button stands in the middle of the row. None for a bar along the top.
+    /// How far over the window's bottom edge a menu that hangs from one of the bar's buttons rises from, in design points, when the bar is at the foot: the same as a card's (`card_rises_from`), `OPENS_CLEAR`
+    /// over the capsule, as it hangs that far under it at the top (`bar_menu_top`). None for a bar along the top.
     pub(super) fn menu_rises_from(&self) -> Option<f32> {
-        self.bar_at_foot().then(|| foot_row() / 2.0 + design::rhythm::CONTROL / 2.0 + 2.0)
+        self.card_rises_from()
     }
 
-    /// Where a menu of the bar's buttons begins, in REAL points from the window's top (a menu layer takes them as they are): two points under the button along the top (`bar_menu_top`), and in the middle of the
+    /// Where a menu of the bar's buttons begins, in REAL points from the window's top (a menu layer takes them as they are): `OPENS_CLEAR` under the capsule along the top (`bar_menu_top`), and in the middle of the
     /// row where the bar stands at the foot, which is a place in the row that `menu_stands` makes rise.
     pub(super) fn bar_menu_y(&self, window: &Window) -> gpui_kit::Pixels {
         if self.bar_at_foot() {

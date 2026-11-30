@@ -6,7 +6,6 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, spots};
 use super::*;
-use crate::design;
 use crate::update_check::Record;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
@@ -93,9 +92,8 @@ fn the_first_start_of_a_newer_version_draws_the_card_where_the_update_card_is_an
     let (_guard, handle, workspace, path) = open(cx, 1440.0, "card", File::Ran(BEFORE), Way::default());
     let all = boxes(cx, handle);
     let (card, close, open) = (all["whats-new-card"], all["whats-new-close"], all["whats-new-open"]);
-    // The place and the frame of the update card: under the bar, one step of room from it, at the right, one margin from the edge, 320 wide.
-    // MENDED to the new fact (`pack_strip_rex_numbers_1121`, rule 8): the bar that holds the strip is the strip's own row (`strip_row()`, 46 in the comfortable look), not the 44 of every place.
-    assert!(near(card[1], strip_row() + design::SM), "under the bar: {card:?}");
+    // The place and the frame of the update card: at the right, one margin from the edge, 320 wide; how far under the bar it hangs is the one rule of `opens_from_tests.rs`.
+    // Deleted pin: the card stands `strip_row() + design::SM` under the top; it fixed the look, not a behaviour (rule 8, A1051a).
     assert!(near(card[0] + card[2], 1440.0 - INSET), "at the right: {card:?}");
     assert!(near(card[2], 320.0), "the width of the update card: {card:?}");
     // Its two buttons stand in one row at its bottom right, the main one last, and inside it.

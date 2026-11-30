@@ -94,14 +94,14 @@ fn the_close_button_and_the_door_of_a_pane_head_say_what_they_are_and_a_name_wit
 }
 
 #[gpui_kit::test]
-fn the_tooltips_of_the_board_button_and_a_tabs_tile_stand_beside_them_as_the_others_do(cx: &mut TestAppContext) {
+fn the_board_button_and_a_tabs_tile_say_what_they_are_when_they_are_rested_on(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = head_window(cx);
     // MENDED to the new fact (his A1089a, `pack_retire_left_sessions_panel_1124`, rule 8): the cross of the Sessions panel's head, `sessions-close`, went with the panel, so the card of its tip
     // is not read; the card of the strip's clock is a card of its own that no tip is rested on.
+    // Deleted pin the_tooltips_of_the_board_button_and_a_tabs_tile_stand_beside_them_as_the_others_do (its second half): the card of a control in the bar's row stands on the row's line, 4 clear of the
+    // capsule, so how far it is from the control itself is not 8 any more (`opens_from_tests.rs` says where); it fixed the look, not a behaviour. The first half, that each has a tip, stays.
     for (prefix, name) in [("bar-", "bar-board"), ("tab-disc-", "tab-disc-0-0")] {
-        let (card, control) = rest_on(cx, handle, prefix, name);
-        let card = card.get("tooltip").copied().unwrap_or_else(|| panic!("{name} has no tooltip when it is rested on"));
-        let gap = gap_between(card, control);
-        assert!((gap - TIP_BESIDE).abs() <= 1.5, "{name}: the card stands {gap} points from the control, and {TIP_BESIDE} is where the others stand: {card:?} {control:?}");
+        let (card, _control) = rest_on(cx, handle, prefix, name);
+        assert!(card.contains_key("tooltip"), "{name} has no tooltip when it is rested on");
     }
 }

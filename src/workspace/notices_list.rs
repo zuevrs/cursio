@@ -167,7 +167,6 @@ impl Workspace {
         let focus = self.notices_list.focus.clone()?;
         let (width, _) = size;
         let wide = (width - 2.0 * INSET).max(0.0);
-        let top = self.bar_height() + design::SM;
         let now = crate::update_check::now();
         let rows: Vec<Notice> = self.notices_list.list.newest_first().cloned().collect();
         let mut head = div().flex().items_center().justify_between().child(anatomy::head(&theme, tr!(NOTICES), std::iter::empty()));
@@ -182,9 +181,8 @@ impl Workspace {
                 || "notices-clear".to_string(),
             ));
         }
-        let mut list = anatomy::frame(&theme, Tone::Floating)
-            .absolute()
-            .top(px(top))
+        let mut list = self
+            .hung_from_the_bar(anatomy::frame(&theme, Tone::Floating).absolute())
             .right(px(INSET))
             .w(px(wide.min(LIST_WIDTH)))
             .p(px(anatomy::PAD))

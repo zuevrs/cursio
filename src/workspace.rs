@@ -1138,6 +1138,13 @@ mod strip_bottom_tests;
 mod strip_hide;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_hide_tests;
+// Where whatever opens from the bar's controls or from a head's tools stands: four clear of the control's holder, on the side of the panes (`pack_head_and_bar_leftovers_1130`).
+mod opens_from;
+#[cfg(all(test, feature = "offscreen"))]
+mod opens_from_tests;
+// The Board's one cross in a window whose heads are the row (b4485).
+#[cfg(all(test, feature = "offscreen"))]
+mod board_close_tests;
 // The card of a tab of the strip hangs from the chip and not from the pointer, so its edge is not across the labels of the chips beside (b3989).
 mod strip_card;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3576,6 +3583,8 @@ impl Render for Workspace {
         // begin under it (`head_row.rs`): one row, not two.
         let over = self.bar_goes_over_the_heads(f32::from(viewport.width));
         self.note_head_row(!one_row && self.heads_in_the_bar(f32::from(viewport.width)), over, &self.layout.panes, cards.files, top);
+        // The rows that the tips of the bar's buttons and of the heads' tools stand clear of, on the panes' side (`opens_from.rs`).
+        self.note_bar_rows(window);
         // A tab that went by a way that does not know of the choice (parked, moved into another tab) is let go of.
         self.forget_gone_chosen();
         // Where the plate of a pane that landed on the strip is in this frame, before the strip is drawn (`strip_landing.rs`).

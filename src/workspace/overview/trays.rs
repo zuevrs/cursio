@@ -1127,6 +1127,20 @@ impl Workspace {
             .child(probe::named(nothing, move || format!("overview-nothing-{slug}")))
     }
 
+    /// The Board's own way out: Escape and a press on the empty ground do the same, and the tip says the key. It is the cross at the end of the Board's line, or, where the head at the top is the
+    /// row (`board_close_in_the_row`), the cross of the head at the window's right end, in the place of the pane's own. It is always drawn, and in the quiet ink that the line's cross had, not in
+    /// the frame's rest ink of the head's other buttons: with the pointer elsewhere it is the one thing in that row, and a way out of what is in front that is paler than it was is one to look for.
+    pub(in crate::workspace) fn board_close(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let button = controls::icon_button("overview-close", assets::CLOSE, theme)
+            .tooltip(widgets::tip(tr!("Close the Board"), None, Some(tr!("Esc").to_string()), theme))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.close_overview(window, cx);
+            }));
+        probe::named(button, || "overview-close".to_string()).into_any_element()
+    }
+
     /// The line over the trays: the blue button (`New Thread`, or `New Terminal` where a new tab is one: `board_new_word`) and what waits for the
     /// person in a few words, in a window `width` wide.
     /// What waits is said in the first of its forms that the room after the button is wide enough for, and it is not said where that room
@@ -1141,20 +1155,15 @@ impl Workspace {
                 this.board_new_tab(window, cx);
             }));
         let hint = div().flex_1().min_w_0().flex().items_center().child(fit::Forms::new(&forms, 12.5, gpui_kit::FontWeight::NORMAL, theme.text_dim, inbox.hint.clone()));
-        // The Board's own way out, at the end of the line: Escape and a press on the empty ground do the same, and the tip says the key.
-        let close = controls::icon_button("overview-close", assets::CLOSE, theme)
-            .tooltip(widgets::tip(tr!("Close the Board"), None, Some(tr!("Esc").to_string()), theme))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                cx.stop_propagation();
-                this.close_overview(window, cx);
-            }));
+        // The Board's own way out is at the end of the line, unless the head at the top is the row: the cross of that head is the Board's then (`board_close`), and there is one.
+        let own_close = !self.board_close_in_the_row();
         head_line(
             width,
             div()
                 .gap(px(design::MD))
                 .child(probe::named(new_task, || "overview-new-task".to_string()))
                 .child(probe::named(hint, || "overview-hint".to_string()))
-                .child(div().flex_none().child(probe::named(close, || "overview-close".to_string()))),
+                .when(own_close, |line| line.child(div().flex_none().child(self.board_close(cx)))),
         )
         // The header is a strip of its own and not the ground: a press on its words does not put the Board away.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
