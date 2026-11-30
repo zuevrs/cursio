@@ -1,0 +1,110 @@
+//! The last step of an update on a Mac: the new app is started once this window has ended, and if it does not come up the old one is put back.
+//!
+//! WHY after the end. A second Cursio that is started while this one runs would meet its door (`railstatus::serve_at` serves nothing when a window of this person already answers at `window.sock`) and
+//! its place in the server, and the open-door handover that Windows has (`open_door::leaving`) does not exist on a Mac. So the new app is started by a small detached `sh` that waits for this process to
+//! end (`kill -0`), and the window ends as `Quit` ends it, which leaves the session server and its panes where they are.
+//!
+//! The script is the whole of the helper: it is given every place as a parameter (`$1` and on), never spliced into its text, so a path with a space or a quote in it is what it is. It runs with the
+//! system's own folders for its PATH. It waits at most two minutes for this process to end (and then does nothing: the new app is in place, and the next start of Cursio is it), runs `open -n APP`, and waits for
+//! the new build to take away the marker `pending` that `start` made (`came_up`, which the new build calls at its start). A start that fails, or a marker that stays, means the new build did not come up: the
+//! new app goes back to its stage, the old one back to its place, a note with a sentence is left (`take_note`, which the old build reads at its next start and tells on the card), and the old app is opened.
+
+use super::{Programs, Replaced, note_file, pending_file, staged};
+use crate::atomic_file::{self, Mode};
+use crate::io_words;
+use std::path::Path;
+use std::process::Stdio;
+
+/// How long the new build has to say that it came up: it takes a marker away when it starts, which is within seconds.
+const UP_WITHIN_SECONDS: u64 = 60;
+
+/// The helper. Parameters: this window's process, the program that opens an app, the app, the marker, the old app that was kept, the note, the version, where the new app goes back to, how many seconds the
+/// new build has, and the sentence of the note.
+const SCRIPT: &str = r#"pid=$1; open=$2; app=$3; pending=$4; backup=$5; note=$6; version=$7; aside=$8; up=$9; why=${10}
+n=0
+while kill -0 "$pid" 2>/dev/null; do
+  n=$((n + 1))
+  if [ "$n" -gt 600 ]; then exit 0; fi
+  sleep 0.2
+done
+if "$open" -n "$app" >/dev/null 2>&1; then
+  n=0
+  while [ -e "$pending" ]; do
+    n=$((n + 1))
+    if [ "$n" -gt "$up" ]; then break; fi
+    sleep 1
+  done
+  if [ ! -e "$pending" ]; then exit 0; fi
+fi
+rm -f "$pending"
+mv "$app" "$aside" || exit 1
+if ! mv "$backup" "$app"; then mv "$aside" "$app"; exit 1; fi
+printf '%s\n%s\n' "$version" "$why" > "$note"
+"$open" -n "$app" >/dev/null 2>&1
+exit 0
+"#;
+
+/// Starts the helper for the new app at `app`, which `replace` has put in place (`replaced` says where the old one is kept), for this process to end first. The marker that says a start is under way is
+/// made first, and a note of a start that failed before is taken away. Words where the helper could not be started: the new app is then in place and the caller puts it back (`undo`).
+pub fn start(programs: &Programs, root: &Path, app: &Path, version: &str, replaced: &Replaced) -> Result<(), String> {
+    spawn(programs, std::process::id(), root, app, version, replaced, UP_WITHIN_SECONDS)
+}
+
+/// `start` for another process than this one to wait for, and another time for the new build to say it came up.
+pub(super) fn spawn(programs: &Programs, pid: u32, root: &Path, app: &Path, version: &str, replaced: &Replaced, up_within: u64) -> Result<(), String> {
+    let (pending, note) = (pending_file(root), note_file(root));
+    let aside = staged(root, app, version).ok_or_else(|| tr!("the version of the new Cursio is not one that can be put in a folder").to_string())?;
+    if let Some(folder) = aside.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| io_words::why(&error))?;
+    }
+    let _ = std::fs::remove_file(&note);
+    atomic_file::write(&pending, format!("{version}\n").as_bytes(), Mode::Usual).map_err(|error| io_words::why(&error))?;
+    let mut command = crate::os_exec::command(&programs.sh);
+    command
+        .arg("-c")
+        .arg(SCRIPT)
+        .arg("cursio-restart")
+        .arg(pid.to_string())
+        .arg(&programs.open)
+        .arg(app)
+        .arg(&pending)
+        .arg(&replaced.previous)
+        .arg(&note)
+        .arg(version)
+        .arg(&aside)
+        .arg(up_within.to_string())
+        .arg(tr!("the new build did not start, so the old one was put back"))
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        // A group of its own, so that what ends this process (a signal to its group) does not end the helper with it.
+        use std::os::unix::process::CommandExt as _;
+        command.process_group(0);
+    }
+    command.spawn().map(drop).map_err(|error| {
+        let _ = std::fs::remove_file(&pending);
+        io_words::not_started("sh", &error)
+    })
+}
+
+/// The new build says it came up: where the marker names this build's own version, it is taken away, which is what the helper waits for. True where it was there. A marker that names another version is
+/// none of this build's and is left.
+pub fn came_up(root: &Path, own: &str) -> bool {
+    let pending = pending_file(root);
+    let Some(text) = crate::os_fs::read_text_up_to(&pending, 256) else { return false };
+    !own.is_empty() && text.lines().next().is_some_and(|line| line.trim() == own) && std::fs::remove_file(&pending).is_ok()
+}
+
+/// The note that a start which did not come up left, taken away as it is read: the version that was tried and the sentence that tells it. None where there is none, or where it is not a note.
+pub fn take_note(root: &Path) -> Option<(String, String)> {
+    let path = note_file(root);
+    let text = crate::os_fs::read_text_up_to(&path, 2048)?;
+    let _ = std::fs::remove_file(&path);
+    let mut lines = text.lines();
+    let version = lines.next()?.trim();
+    let words = lines.next()?.trim();
+    (super::valid_version(version) && !words.is_empty()).then(|| (version.to_string(), crate::graphemes::head(words, 300).to_string()))
+}

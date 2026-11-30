@@ -1,10 +1,11 @@
-//! The download of a newer Cursio: one file, fetched in the background, checked, and never installed here (`build135_updates_download`, t2).
+//! The download of a newer Cursio: one file, fetched in the background, checked, and never installed here (`build135_updates_download`, t2; what the window does with it is `win_install` and `mac_install`).
 //!
 //! When the check (the daily one, or a press of `Check for Updates`) has found a version that is newer than the one that runs, and `download_updates`
 //! is on, ONE file is fetched: the dmg that the release carries for this Mac's processor (`Cursio-VERSION-arm64.dmg`, or `Cursio-VERSION-x86_64.dmg` on a Mac with an Intel
 //! processor) and its `.sha256`, from the same repository's release page, into `updates/TAG/` of Cursio's own folder. The dmg comes in under a name that ends in `.part` and takes its real name only when its SHA-256 is the
 //! one in the `.sha256`; a file that is short, too big, damaged or from the wrong place is removed and says so in a sentence (`Failure::words`), and the
-//! next day asks again. This file never opens, mounts, installs or replaces anything: the end of the line is a file that a button shows in Finder.
+//! next day asks again. This file never opens, mounts, installs or replaces anything: the end of the line is a file in `updates/TAG/`. What a press of `Update` does with it is the window's:
+//! on a Mac the dmg is opened and its app copied out (`mac_install`), and where the window cannot install (a build run from `target/`, a disk image, a folder that cannot be written) a button shows the file.
 //!
 //! On Windows the release's file is the zip that `release/windows/package.ps1` makes (`cursio-VERSION-windows-x64.zip`, and its `.sha256` in the same line as the
 //! dmg's): it is picked by NAME (`System`, `asset_name`) and fetched and checked in the same way, by the `curl.exe` that Windows 10 and later carry (a PC has no
@@ -426,13 +427,17 @@ fn take(updates: &Path) -> std::io::Result<Option<Lock>> {
     Ok(None)
 }
 
-/// Takes away everything in `updates` that is not the download of `keep` (and not the lock): the folder keeps the newest download only. With `keep` none,
+/// The folder of `updates` that an install of the window keeps what it makes in (`mac_install`): the copy that is ready to be put in place, the app that was replaced (the way back), a marker and a note.
+/// It is not a download, and `tidy` leaves it alone: it is emptied as soon as the build that runs is the newest, which is the moment after a good update, and the way back must outlive that.
+pub const INSTALL_DIR: &str = "install";
+
+/// Takes away everything in `updates` that is not the download of `keep` (and not the lock, and not the folder of an install, `INSTALL_DIR`): the folder keeps the newest download only. With `keep` none,
 /// everything goes. Only what is inside `updates` is touched, and a link is taken away, never followed.
 pub fn tidy(updates: &Path, keep: Option<&str>) {
     let Ok(entries) = std::fs::read_dir(updates) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if name == ".lock" || keep.is_some_and(|keep| name == keep) {
+        if name == ".lock" || name == INSTALL_DIR || keep.is_some_and(|keep| name == keep) {
             continue;
         }
         let path = entry.path();
@@ -653,4 +658,13 @@ pub fn clear(root: &Path) {
         return;
     }
     tidy(&updates, None);
+    // The copy that was made ready to be put in place is of no use either, and the folders that an image was opened at are empty (a folder with an image still on it cannot be removed, and is left); what
+    // the install keeps for a way back, and the note of a start that did not come up, stay.
+    let install = updates.join(INSTALL_DIR);
+    let _ = std::fs::remove_dir_all(install.join("stage"));
+    if let Ok(entries) = std::fs::read_dir(&install) {
+        for entry in entries.flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with("mount-")) {
+            let _ = std::fs::remove_dir(entry.path());
+        }
+    }
 }
