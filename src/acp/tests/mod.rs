@@ -1127,3 +1127,9 @@ mod hermes_fork;
 mod omp_btw;
 // What a tool of a server that answers with JSON on one line shows: the text set out over lines, and a text that is not JSON left as it was said (b1695).
 mod server_json;
+// The turn that Codex's `turn/steer` names is the one that this session last gave: an update of another session, or of a sub-agent of this one, does not change it.
+mod own_turn_id;
+// The answers kept for held questions of `ask_user_question` are each kept three minutes from when they were given: the older one is dropped and said, and the newer one stays for the agent.
+mod kept_answers_expire;
+// A session whose first message has the note many times over is titled by the words after the last one, with no frame of the stack for each note.
+mod title_repeated_notes;

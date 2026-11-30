@@ -51,8 +51,9 @@ pub struct Calendar {
     days: u32,
     /// A bit for each day of the week, 0 (Sunday) to 6.
     weekdays: u8,
-    /// Whether the field was a star. Cron's way: when neither the day of the month nor the day of the week is, a day
-    /// that is either one runs.
+    /// Whether the field BEGAN with a star: `*`, and `*/2` as well, for cron looks at the first character and not at
+    /// what follows it. Cron's way: when either the day of the month or the day of the week did, a day must be in both
+    /// fields, and when neither did, a day that is in either one runs.
     any_day: bool,
     any_weekday: bool,
 }
@@ -65,12 +66,9 @@ impl Calendar {
         }
         let of_month = self.days & (1 << day) != 0;
         let of_week = self.weekdays & (1 << weekday(days)) != 0;
-        match (self.any_day, self.any_weekday) {
-            (true, true) => true,
-            (true, false) => of_week,
-            (false, true) => of_month,
-            (false, false) => of_month || of_week,
-        }
+        // A plain star names every day, so the other field alone decides; a star with a step names the days of the
+        // step, and the day must be one of them as well as one of the other field's.
+        if self.any_day || self.any_weekday { of_month && of_week } else { of_month || of_week }
     }
 
     /// The first time after `after`. The days are looked at as the wall clock of the zone counts them, and each time
@@ -630,6 +628,8 @@ mod step_tests;
 #[cfg(test)]
 mod once_tests;
 #[cfg(test)]
+mod cron_day_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::zone::{DAY, days_from_civil};
@@ -795,10 +795,12 @@ mod tests {
         assert_eq!(next(either, at(0, 2026, 10, 13, 9, 0), &utc), Some(at(0, 2026, 10, 16, 9, 0)));
         // The 13th of November is a Friday too; the Friday before it is the 6th.
         assert_eq!(next(either, at(0, 2026, 10, 31, 0, 0), &utc), Some(at(0, 2026, 11, 6, 9, 0)));
-        // With a star for one of them, only the other counts.
+        // With a plain star for one of them, only the other counts.
         assert_eq!(next("0 9 * * fri", at(0, 2026, 10, 13, 8, 0), &utc), Some(at(0, 2026, 10, 16, 9, 0)));
         assert_eq!(next("0 9 13 * *", at(0, 2026, 10, 13, 9, 0), &utc), Some(at(0, 2026, 11, 13, 9, 0)));
-        assert_eq!(next("0 9 */2 * fri", at(0, 2026, 10, 13, 9, 0), &utc), Some(at(0, 2026, 10, 16, 9, 0)), "a star with a step is a star");
+        // A field that begins with a star, a step or not, makes a day have to be in both: the Fridays that are odd days of the month, so not
+        // the 16th, which is a Friday and an even day, but the 23rd. `cron_day_tests` has the rest.
+        assert_eq!(next("0 9 */2 * fri", at(0, 2026, 10, 13, 9, 0), &utc), Some(at(0, 2026, 10, 23, 9, 0)));
     }
 
     #[test]

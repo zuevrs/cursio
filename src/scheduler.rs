@@ -402,10 +402,11 @@ impl Engine {
         self.slots = slots;
     }
 
-    /// Arms every schedule from `now`.
+    /// Arms every schedule from `now`, as a new config arms them: a moment that has run (`once_ran`) is not armed again, for the clock that is put back
+    /// across it would otherwise find it ahead and start it a second time.
     fn rearm(&mut self, now: Unix) {
         for slot in &mut self.slots {
-            slot.due = schedule::next_after(&slot.spec, now, &slot.zone);
+            slot.due = first_due(&self.runs, &slot.spec, &slot.zone, &slot.schedule, now, false);
             slot.changed = None;
         }
         self.looked = now - LOOK_EVERY;
@@ -735,7 +736,7 @@ impl Engine {
 pub struct Live {
     config: Config,
     socket: PathBuf,
-    lines: HashMap<String, Line>,
+    lines: Lines<Line>,
     listed: HashMap<String, Vec<PaneInfo>>,
     serials: HashMap<u32, u64>,
     turned: Vec<String>,
@@ -767,12 +768,82 @@ fn typed_line(job: &Job) -> String {
     job.command.clone()
 }
 
+/// What a job asks of the server: a pane of its own with the line typed into it. The key is the run's own (the name of its pane has the run's number in
+/// it), so that a start that is made again because its answer was lost is answered with the pane that the first one made, and is not made twice.
+fn launch_of(job: &Job) -> Launch {
+    Launch {
+        cwd: job.cwd.clone(),
+        name: Some(job.name.clone()),
+        input: Some(format!("{}\r", typed_line(job))),
+        parent_pane: None,
+        idem: Some(format!("schedule {}", job.name)),
+    }
+}
+
+/// A new line to the session server of `machine`: the server of this computer over its socket, or the one of the computer that the config names, over ssh.
+fn connect_line(socket: &Path, config: &Config, machine: Option<&str>) -> Result<Line, String> {
+    match machine {
+        None => crate::os_socket::Stream::connect(socket)
+            .and_then(Line::over)
+            .map_err(|error| format!("the session server: {}", crate::io_words::why(&error))),
+        Some(name) => {
+            let found = control::find_machine(config, name)?;
+            control::connect_to(Some(&found), false)
+        }
+    }
+}
+
+/// The lines that are open to session servers, one for each machine (`""` is the server of this computer).
+struct Lines<L> {
+    open: HashMap<String, L>,
+}
+
+impl<L> Lines<L> {
+    fn new() -> Lines<L> {
+        Lines { open: HashMap::new() }
+    }
+
+    /// The line of `machine`, opened with `connect` when there is none.
+    fn get(&mut self, machine: &str, connect: impl FnOnce() -> Result<L, String>) -> Result<&mut L, String> {
+        match self.open.entry(machine.to_string()) {
+            std::collections::hash_map::Entry::Occupied(line) => Ok(line.into_mut()),
+            std::collections::hash_map::Entry::Vacant(room) => Ok(room.insert(connect()?)),
+        }
+    }
+
+    /// The line of `machine` is let go, and the next one is opened from the start.
+    fn forget(&mut self, machine: &str) {
+        self.open.remove(machine);
+    }
+
+    /// Lets go of the lines of every machine but the ones that are asked about: a line that nothing is waiting on would only be kept open, and kept
+    /// dead when its connection has dropped.
+    fn keep_only(&mut self, machines: &[Option<String>]) {
+        self.open.retain(|key, _| machines.iter().any(|machine| machine.as_deref().unwrap_or_default() == key.as_str()));
+    }
+
+    /// Sends over the line of `machine`, which is opened with `connect` when there is none. A send that fails may have failed because the line is dead (a
+    /// connection that dropped while it was held says so only when it is used), so the line is let go of and the send is made once more over a new one. When
+    /// that fails too no line is kept, and the next send opens one again.
+    fn send<T>(&mut self, machine: &str, mut connect: impl FnMut() -> Result<L, String>, mut attempt: impl FnMut(&mut L) -> Result<T, String>) -> Result<T, String> {
+        if let Ok(done) = attempt(self.get(machine, &mut connect)?) {
+            return Ok(done);
+        }
+        self.forget(machine);
+        let outcome = attempt(self.get(machine, &mut connect)?);
+        if outcome.is_err() {
+            self.forget(machine);
+        }
+        outcome
+    }
+}
+
 impl Live {
     pub fn new(config: Config, socket: PathBuf) -> Live {
         Live {
             config,
             socket,
-            lines: HashMap::new(),
+            lines: Lines::new(),
             listed: HashMap::new(),
             serials: HashMap::new(),
             turned: Vec::new(),
@@ -787,27 +858,15 @@ impl Live {
     }
 
     fn line(&mut self, machine: Option<&str>) -> Result<&mut Line, String> {
-        let key = machine.unwrap_or_default().to_string();
-        if !self.lines.contains_key(&key) {
-            let line = match machine {
-                None => crate::os_socket::Stream::connect(&self.socket)
-                    .and_then(Line::over)
-                    .map_err(|error| format!("the session server: {}", crate::io_words::why(&error)))?,
-                Some(name) => {
-                    let found = control::find_machine(&self.config, name)?;
-                    control::connect_to(Some(&found), false)?
-                }
-            };
-            self.lines.insert(key.clone(), line);
-        }
-        self.lines.get_mut(&key).ok_or_else(|| "no line".to_string())
+        let (socket, config) = (&self.socket, &self.config);
+        self.lines.get(machine.unwrap_or_default(), || connect_line(socket, config, machine))
     }
 
     fn panes_of(&mut self, machine: Option<&str>) -> Result<Vec<PaneInfo>, String> {
         let panes = self.line(machine).and_then(control::panes_of);
         if panes.is_err() {
             // Asked again from the start next time.
-            self.lines.remove(machine.unwrap_or_default());
+            self.lines.forget(machine.unwrap_or_default());
         }
         panes
     }
@@ -817,9 +876,7 @@ impl Host for Live {
     fn refresh(&mut self, machines: &[Option<String>]) {
         self.listed.clear();
         // A server with nothing to wait for must not be kept up by the connection that looks at it.
-        if machines.is_empty() {
-            self.lines.clear();
-        }
+        self.lines.keep_only(machines);
         for machine in machines {
             if let Ok(panes) = self.panes_of(machine.as_deref()) {
                 self.listed.insert(machine.clone().unwrap_or_default(), panes);
@@ -877,16 +934,12 @@ impl Host for Live {
         {
             return Err(format!("{}: {cwd} is not a folder", job.name));
         }
-        let line = self.line(job.machine.as_deref())?;
-        let pane = control::launch(
-            line,
-            Launch {
-                cwd: job.cwd.clone(),
-                name: Some(job.name.clone()),
-                input: Some(format!("{}\r", typed_line(job))),
-                parent_pane: None,
-                idem: None,
-            },
+        let launch = launch_of(job);
+        let socket = &self.socket;
+        let pane = self.lines.send(
+            job.machine.as_deref().unwrap_or_default(),
+            || connect_line(socket, &config, job.machine.as_deref()),
+            |line| control::launch(line, launch.clone()),
         )?;
         let seat = Seat {
             pane,
@@ -899,18 +952,7 @@ impl Host for Live {
             let (seat_name, machine) = (job.name.clone(), job.machine.clone());
             lock(&pending).insert(run);
             let spawned = std::thread::Builder::new().name("schedule prompts".into()).spawn(move || {
-                let connect = || -> Result<Line, String> {
-                    match machine.as_deref() {
-                        None => crate::os_socket::Stream::connect(&socket)
-                            .and_then(Line::over)
-                            .map_err(|error| format!("the session server: {}", crate::io_words::why(&error))),
-                        Some(name) => {
-                            let found = control::find_machine(&config, name)?;
-                            control::connect_to(Some(&found), false)
-                        }
-                    }
-                };
-                let outcome = connect().and_then(|mut line| {
+                let outcome = connect_line(&socket, &config, machine.as_deref()).and_then(|mut line| {
                     control::wait_until_up(&mut line, pane)?;
                     control::say(&mut line, pane, &prompt, true)
                 });
@@ -1148,6 +1190,12 @@ mod once_tests;
 
 #[cfg(test)]
 mod windows_globs_tests;
+
+#[cfg(test)]
+mod clock_back_tests;
+
+#[cfg(test)]
+mod lines_tests;
 
 #[cfg(test)]
 mod tests {
