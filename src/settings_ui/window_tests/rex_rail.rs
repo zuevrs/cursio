@@ -15,8 +15,7 @@ pub(super) fn card_holding(boxes: &Drawn, name: &str) -> Spot {
     let at = boxes.at(name);
     (0..24)
         .filter_map(|n| boxes.0.get(&format!("settings-card-{n}")).copied())
-        .filter(|card| card.y <= at.y + 1.0 && card.bottom() + 1.0 >= at.bottom())
-        .next_back()
+        .rfind(|card| card.y <= at.y + 1.0 && card.bottom() + 1.0 >= at.bottom())
         .unwrap_or_else(|| panic!("no card holds {name}: {at:?}"))
 }
 
