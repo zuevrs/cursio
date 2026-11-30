@@ -260,7 +260,7 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The palette command: the other of the two, saved like the switch of Settings, Rail.
+    /// The palette command: the other of the two, saved like the switch of Settings, Appearance.
     pub(super) fn toggle_each_process(&mut self, cx: &mut Context<Self>) {
         cx.emit(WorkspaceEvent::Setting(Pick::ActivityEachProcess(!self.config.activity_each_process)));
     }

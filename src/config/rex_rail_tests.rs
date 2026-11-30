@@ -90,7 +90,7 @@ fn a_wrong_word_for_activity_idle_costs_that_key_and_not_the_file() {
 fn the_reference_tells_activity_idle() {
     let row = reference_row("activity_idle");
     // Mended to the new fact by design36 (his A762, rule 8): the row said "the eye at the top of the vertical tabs"; the button is a funnel at the foot of them now.
-    for word in ["`false`", "the funnel at the foot", "no agent", "3 seconds", "however quiet", "until you have seen the tab", "clicked its row", "not when it closes", "Settings, Rail", "`Enable idle processes in activity`"] {
+    for word in ["`false`", "the funnel at the foot", "no agent", "3 seconds", "however quiet", "until you have seen the tab", "clicked its row", "not when it closes", "Settings, Appearance", "`Enable idle processes in activity`"] {
         assert!(row.contains(word), "the row of activity_idle does not say {word}: {row}");
     }
 }
@@ -132,7 +132,7 @@ fn the_reference_tells_activity_each_process() {
     // Mended to the new fact by design36 (his A762, rule 8): "the eye at the top of the vertical tabs" is the funnel at the foot of them, and "the eye off" is "the funnel not lit".
     // And to the new default (his b4160): the cell is `true`, the word of a person's own window, and the row still says the `false` that a file or a script's window has.
     assert!(row.starts_with("| `activity_each_process` | `true` |"), "{row}");
-    for word in ["`false`", "the funnel at the foot", "more than one pane is busy", "one quiet line under it for each busy pane", "gives that pane the keyboard", "one row as ever", "the full list", "Settings, Rail", "`Enable each process in tabs`"] {
+    for word in ["`false`", "the funnel at the foot", "more than one pane is busy", "one quiet line under it for each busy pane", "gives that pane the keyboard", "one row as ever", "the full list", "Settings, Appearance", "`Enable each process in tabs`"] {
         assert!(row.contains(word), "the row of activity_each_process does not say {word}: {row}");
     }
 }
@@ -209,7 +209,7 @@ fn a_wrong_word_for_tabs_fill_costs_that_key_and_not_the_file() {
 #[test]
 fn the_reference_tells_tabs_fill() {
     let row = reference_row("tabs_fill");
-    for word in ["`false`", "stretch", "all of one width", "120 points", "200 points", "24 points are kept free", "the plus stays after the last tab", "no close button is taken away", "being renamed", "in cells as it always was", "gap as wide as the others", "not changed by it", "Settings, Rail", "`Fill the strip`"] {
+    for word in ["`false`", "stretch", "all of one width", "120 points", "200 points", "24 points are kept free", "the plus stays after the last tab", "no close button is taken away", "being renamed", "in cells as it always was", "gap as wide as the others", "not changed by it", "Settings, Appearance", "`Fill the strip`"] {
         assert!(row.contains(word), "the row of tabs_fill does not say {word}: {row}");
     }
 }
@@ -300,7 +300,7 @@ fn a_wrong_word_for_tab_numbers_costs_that_key_and_not_the_file() {
 #[test]
 fn the_reference_tells_tab_numbers() {
     let row = reference_row("tab_numbers");
-    for word in ["`true`", "Cmd", "0.7 seconds", "the first nine tabs", "in the strip and in the list at the side", "Cmd 1 to Cmd 9", "the last tab has 9", "when Cmd is let go of", "loses the keyboard", "where motion is wanted", "no close button", "Settings, Rail", "`Tab numbers`"] {
+    for word in ["`true`", "Cmd", "0.7 seconds", "the first nine tabs", "in the strip and in the list at the side", "Cmd 1 to Cmd 9", "the last tab has 9", "when Cmd is let go of", "loses the keyboard", "where motion is wanted", "no close button", "Settings, Appearance", "`Tab numbers`"] {
         assert!(row.contains(word), "the row of tab_numbers does not say {word}: {row}");
     }
 }
@@ -325,7 +325,7 @@ fn a_wrong_word_for_tab_bounce_costs_that_key_and_not_the_file() {
 #[test]
 fn the_reference_tells_tab_bounce() {
     let row = reference_row("tab_bounce");
-    for word in ["`false`", "not in front", "3 points", "never hops", "not the one you are working in", "motion is not wanted", "A turn that fails does not hop", "strip along the top and the list at the side", "Settings, Rail", "`Tab icon bounce`"] {
+    for word in ["`false`", "not in front", "3 points", "never hops", "not the one you are working in", "motion is not wanted", "A turn that fails does not hop", "strip along the top and the list at the side", "Settings, Appearance", "`Tab icon bounce`"] {
         assert!(row.contains(word), "the row of tab_bounce does not say {word}: {row}");
     }
 }

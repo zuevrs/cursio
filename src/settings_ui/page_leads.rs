@@ -28,7 +28,7 @@ pub(super) fn lead_of(page: Page) -> &'static str {
         Page::Projects => first_sentence(roots::what_it_is()),
         Page::Terminal => tr!("How a Terminal pane works: copy and paste, scrolling, commands, history, the cursor, colours and the font."),
         Page::Agents => tr!(catalogue_page::rows::SENTENCE),
-        Page::Rail => tr!("The rail of agents at the edge of the window: when it shows, where it sits, and how tabs show activity."),
+        Page::Rail => tr!("The rail of agents at the edge of the window: when it shows, where it sits, and what it tells you."),
         Page::Subscriptions => first_sentence(subscriptions_page::WHAT_IT_IS),
         Page::Tools => first_sentence(tools_page::WHAT_IT_IS),
         Page::Computers => tr!("Computers you reach over ssh: add one, check that Cursio is there, and open tabs and agents on it."),

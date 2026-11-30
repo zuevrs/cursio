@@ -77,9 +77,11 @@ fn the_tabs_of_a_strip_that_shares_its_room_are_one_width(cx: &mut TestAppContex
     assert!(same(sharing[0].w, sharing[1].w) && same(sharing[1].w, sharing[2].w), "equal parts of the room: {sharing:?}");
 }
 
+// MENDED to the new fact (his A1163d, "the same thing twice"): the four rows of the group are in the card `Tab behaviour` of the Appearance page now, which has ONE strip, under `Icons`, over them; the Rail page drew
+// the strip a second time over these rows and draws none.
 #[gpui_kit::test]
-fn the_rail_page_has_the_strip_over_its_rows_of_tabs(cx: &mut TestAppContext) {
-    let boxes = page(cx, Page::Rail, &Config::default());
+fn the_appearance_page_has_the_strip_once_over_its_rows_of_tabs_and_the_rail_page_has_none(cx: &mut TestAppContext) {
+    let boxes = page(cx, Page::Appearance, &Config::default());
     assert!(boxes.has("tab-icons-preview") && boxes.has("tab-icons-preview-tab-2"), "the page has the strip");
     let strip = boxes.at("tab-icons-preview");
     for name in ["tabs-fill", "tab-numbers", "tab-bounce", "tab-words"] {
@@ -87,4 +89,5 @@ fn the_rail_page_has_the_strip_over_its_rows_of_tabs(cx: &mut TestAppContext) {
     }
     let first = boxes.at("tabs-fill");
     assert!(strip.bottom() <= first.y + 0.5, "the strip ends at {} and the first switch of the group begins at {}", strip.bottom(), first.y);
+    assert!(!page(cx, Page::Rail, &Config::default()).has("tab-icons-preview"), "the rail's page does not draw the strip");
 }
