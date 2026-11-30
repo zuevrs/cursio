@@ -641,7 +641,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     known_bad: &[super::first_hour::KnownBad {
         from: "0.0.0",
         before: "1.5.1",
-        words: tr_const!("Antigravity before 1.5.1 may offer Claude and GPT models only to editors on Google's list. That is what another app wrote, and Google's own notes do not agree. Cursio says its own name to it. Update to 1.5.1 or newer."),
+        words: tr_const!("Antigravity before 1.5.1 may offer Claude and GPT models only to editors on Google's list: another app wrote so, and Google's own notes do not agree. Update to 1.5.1 or newer."),
         fix_line: "agy update",
     }],
     // Its hooks tell Cursio when it works, when it is done and when a turn failed, and none of the six events SEEN says that it asks for a permission (the first ask of the run came from an
