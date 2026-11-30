@@ -2362,10 +2362,11 @@ impl Workspace {
         let hook = self.hook_now(cx);
         let mut says = tab_hook::Says::of(hook.as_ref());
         // A heading that is lit under a carried tab takes the drop and no row is under the pointer, so the pill says where the tab goes, as it says `Move here` over a row (b4266).
-        if says.words.is_none() && self.sidebar.carry.is_some() {
-            if let Some(root) = self.sidebar.project_over.as_deref() {
-                says.words = Some(tr_f!("Move to {name}", name = self.config.project_label(root)).into());
-            }
+        if says.words.is_none()
+            && self.sidebar.carry.is_some()
+            && let Some(root) = self.sidebar.project_over.as_deref()
+        {
+            says.words = Some(tr_f!("Move to {name}", name = self.config.project_label(root)).into());
         }
         *self.sidebar.says.borrow_mut() = says;
         let mut looks = self.hook_looks(hook.as_ref(), cx);

@@ -250,6 +250,9 @@ fn click_beside(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32
     super::popover_kit::click_at(cx, handle, x, y);
 }
 
+/// The bar at one width of the sample: the width, the buttons it kept, and the state of the strip there (its plus, the chip of all its tabs and its tab drawn or not).
+type BarAt = (f32, Vec<String>, (bool, bool, bool));
+
 #[gpui_kit::test]
 fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_kept(cx: &mut TestAppContext) {
     // The first window has no mark (a version that has had its card and the switch of the settings is not what is tested here): the buttons
@@ -277,7 +280,7 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
     // What the dot costs the bar at each width of the sample, read after the loop (a window of 479 points tells nothing about one of 460, so the whole table is in the message).
     let mut costs: Vec<(f32, Vec<String>)> = Vec::new();
     // What the bar keeps at the width before (the sample is in falling order): a narrower window never keeps a button that the wider one took away, while the mark is the dot alone.
-    let mut wider: Option<(f32, Vec<String>, (bool, bool, bool))> = None;
+    let mut wider: Option<BarAt> = None;
     for (&width, kept) in widths.iter().zip(&without) {
         resize_to(cx, handle, width);
         let all = boxes(cx, handle);
