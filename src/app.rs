@@ -1252,14 +1252,12 @@ mod tests {
             assert!(window.is_action_available(minimize.as_ref(), cx));
             assert!(window.is_action_available(zoom.as_ref(), cx));
             assert!(window.is_action_available(close_pane.as_ref(), cx));
-            window.dispatch_action(minimize.boxed_clone(), cx);
-            window.dispatch_action(zoom.boxed_clone(), cx);
+            // Mended to a deliberate change (his A1148c: Settings is a window of its own): the sheet answers Minimize and Zoom itself, with the window's own calls, and GPUI's test window has
+            // none of them (`unimplemented!()`), so the two are dispatched below, with Welcome open, where the host counts them; the sheet is only asked to close here.
             window.dispatch_action(close_pane.boxed_clone(), cx);
         })
         .unwrap();
 
-        assert_eq!(minimized.get(), 1);
-        assert_eq!(zoomed.get(), 1);
         assert!(cx.read(|cx| host.read(cx).settings.is_none()), "ClosePane closes Settings");
 
         // Open Welcome and verify Minimize, Zoom, and ClosePane work there too.
@@ -1280,10 +1278,13 @@ mod tests {
             assert!(window.is_action_available(minimize.as_ref(), cx));
             assert!(window.is_action_available(zoom.as_ref(), cx));
             assert!(window.is_action_available(close_pane.as_ref(), cx));
+            window.dispatch_action(minimize.boxed_clone(), cx);
+            window.dispatch_action(zoom.boxed_clone(), cx);
             window.dispatch_action(close_pane.boxed_clone(), cx);
         })
         .unwrap();
 
+        assert_eq!((minimized.get(), zoomed.get()), (1, 1), "Minimize and Zoom reach the window's handlers while Welcome is open");
         assert!(cx.read(|cx| host.read(cx).welcome.is_none()), "ClosePane closes Welcome");
 
         // Open QuickEntryView in a window and verify ClosePane emits QuickEvent::Close.
