@@ -734,7 +734,7 @@ mod project_order_row;
 mod trail_style_row;
 // The row `Bold and italic` after `Thinner text`: which of the two faces a program's text is drawn in (b3496).
 mod font_bold_italic_row;
-// The row `Words on tabs` of the Rail page (b3318): a press picks `tab_words`, the readout says how it stands, and the search finds the row.
+// The row `Words on tabs` of the Appearance page (b3318; the Rail page's until his A1163d): a press picks `tab_words`, the readout says how it stands, and the search finds the row.
 mod tab_words;
 // The form of a profile has the menus of the page of one agent for its model, effort and mode (b2925, design69 item 10, d69_place = B): a pick is a word that Add writes, and another agent has other words.
 mod agents_profile_menus;

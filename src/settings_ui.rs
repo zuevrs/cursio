@@ -4839,6 +4839,17 @@ impl SettingsView {
                     let at = rows.iter().position(|(title, ..)| *title == tr!("Text contrast")).map_or(rows.len(), |row| row + 1);
                     rows.insert(at, (tr!("Text smoothing"), tr!(terminal_page::TEXT_SMOOTHING_ABOUT).to_string(), terminal_page::TEXT_SMOOTHING_WORDS, None));
                 }
+                // The card `Tab behaviour` (his A1163d: six rows that stood on the Rail page) stands after `Sidebar text size`, the last row of the list's card (the page's order, `terminal_page.rs`).
+                let at = rows.iter().position(|(title, ..)| *title == tr!("Sidebar text size")).map_or(rows.len(), |row| row + 1);
+                let behaviour = [
+                    rail_page::IDLE_ROW,
+                    rail_page::EACH_ROW,
+                    rail_page::FILL_ROW,
+                    rail_page::numbers_row(),
+                    rail_page::BOUNCE_ROW,
+                    (rail_page::WORDS_TITLE, rail_page::WORDS_ABOUT, rail_page::WORDS_WORDS),
+                ];
+                rows.splice(at..at, Self::pack_searchable(&behaviour));
                 // The row `Scene parallax` stands right under `Empty Thread background` while the background is the scene of a plugin that offers steps (`scene_rows.rs`).
                 let at = rows.iter().position(|(title, ..)| *title == tr!("Thread background")).map_or(rows.len(), |row| row + 1);
                 rows.splice(at..at, self.scene_follow_searchable());
@@ -5315,14 +5326,7 @@ impl SettingsView {
                 (rail_page::TILE_KEYS_ROW.0, rail_page::TILE_KEYS_ROW.1.to_string(), rail_page::TILE_KEYS_ROW.2, None),
                 (rail_page::HAPTICS_ROW.0, rail_page::HAPTICS_ROW.1.to_string(), rail_page::HAPTICS_ROW.2, None),
                 (rail_page::PEEKS_ROW.0, rail_page::PEEKS_ROW.1.to_string(), rail_page::PEEKS_ROW.2, None),
-            ]
-            .into_iter()
-            .chain(Self::pack_searchable(&[rail_page::IDLE_ROW, rail_page::EACH_ROW]))
-            .chain(Self::pack_searchable(&[rail_page::FILL_ROW]))
-            .chain(Self::pack_searchable(&[rail_page::numbers_row()]))
-            .chain(Self::pack_searchable(&[rail_page::BOUNCE_ROW]))
-            .chain(std::iter::once((tr!(rail_page::WORDS_TITLE), tr!(rail_page::WORDS_ABOUT).to_string(), rail_page::WORDS_WORDS, None)))
-            .collect(),
+            ],
             Page::Customize => self.customize_searchable(),
             Page::Tools => self.tools_searchable(),
             Page::Computers => {

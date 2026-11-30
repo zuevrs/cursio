@@ -840,6 +840,13 @@ impl SettingsView {
                 })
                 .collect::<Vec<_>>(),
         );
+        let activity_idle = self.switch("activity-idle", config.activity_idle, Pick::ActivityIdle, cx);
+        let activity_each = self.switch("activity-each-process", config.activity_each_process, Pick::ActivityEachProcess, cx);
+        let tabs_fill = self.switch("tabs-fill", config.tabs_fill, Pick::TabsFill, cx);
+        let tab_numbers = self.switch("tab-numbers", config.tab_numbers, Pick::TabNumbers, cx);
+        let tab_bounce = self.switch("tab-bounce", config.tab_bounce, Pick::TabBounce, cx);
+        let tab_words = self.switch("tab-words", config.tab_words(), Pick::TabWords, cx);
+        let numbers = super::rail_page::numbers_row();
         let mut items = vec![
             Item::Heading(tr!(FIRST_CARD)),
             self.row_tall(
@@ -912,6 +919,16 @@ impl SettingsView {
             self.row(tr!("Button order"), tr!(LIST_BUTTONS_ABOUT), LIST_BUTTONS_WORDS, list_buttons),
             // How big the text of the rows is (`sidebar_text_size`): after the rows about what the list shows and where it stands, so no row that a script clicks without scrolling moves.
             self.row(tr!("Sidebar text size"), tr!(SIDEBAR_TEXT_ABOUT), SIDEBAR_TEXT_WORDS, sidebar_text),
+            // What counts as activity in the list and how a tab shows it (his A1163d): six rows that stood on the Rail page, which is for the rail's own answers, and are about tabs. They stand after the list's rows and
+            // before the two interface styles, which are after every row that a script clicks without scrolling. The strip of sample tabs is the one under `Icons`: the page does not draw it twice.
+            Item::Heading(tr!("Tab behaviour")),
+            Item::About(tr!("The funnel at the foot of the list shows only the tabs where something goes on. These say what counts as that, and how a tab shows it.")),
+            self.row(tr!(super::rail_page::IDLE_ROW.0), tr!(super::rail_page::IDLE_ROW.1), super::rail_page::IDLE_ROW.2, activity_idle),
+            self.row(tr!(super::rail_page::EACH_ROW.0), tr!(super::rail_page::EACH_ROW.1), super::rail_page::EACH_ROW.2, activity_each),
+            self.row(tr!(super::rail_page::FILL_ROW.0), tr!(super::rail_page::FILL_ROW.1), super::rail_page::FILL_ROW.2, tabs_fill),
+            self.row(numbers.0, numbers.1, numbers.2, tab_numbers),
+            self.row(tr!(super::rail_page::BOUNCE_ROW.0), tr!(super::rail_page::BOUNCE_ROW.1), super::rail_page::BOUNCE_ROW.2, tab_bounce),
+            self.row(tr!(super::rail_page::WORDS_TITLE), tr!(super::rail_page::WORDS_ABOUT), super::rail_page::WORDS_WORDS, tab_words),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
             Item::Heading(tr!("Window style")),

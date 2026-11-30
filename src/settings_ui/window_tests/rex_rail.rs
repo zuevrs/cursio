@@ -1,20 +1,34 @@
-//! The switches of the pack "the rail and the tabs" (`build117`) on the Rail page: each is off until the file says otherwise, stands under the
-//! heading of the vertical tabs in a card of its own after the eight rows of the rail, says in its row what it does, and a press picks its own
-//! key. The walk of the whole pack is one script (`$RUN/rail_and_tabs_gui.sh`).
+//! The switches of the pack "the rail and the tabs" (`build117`) on the Appearance page: each is off until the file says otherwise, stands in the card `Tab behaviour` after the rows of the tab list,
+//! says in its row what it does, and a press picks its own key. (They stood on the Rail page in two cards of their own until his A1163d, "the same thing twice": they are about tabs, and the Rail page is
+//! the rail's own eight rows.) The walk of the whole pack is one script (`$RUN/rail_and_tabs_gui.sh`).
 
 use super::agent_list::found;
 use super::cursor_rows::into_view;
 use super::select::choose;
 use super::*;
 
-/// The rows that the rail page has under its heading of the vertical tabs, as the page lists them.
+/// The six switches of the card `Tab behaviour`, by the names that a script clicks them by, in the order the card has them.
+const SIX_SWITCHES: [&str; 6] = ["activity-idle", "activity-each-process", "tabs-fill", "tab-numbers", "tab-bounce", "tab-words"];
+
+/// The card (`settings-card-N`) that holds the control `name`: the last card that begins over it and ends under it.
+pub(super) fn card_holding(boxes: &Drawn, name: &str) -> Spot {
+    let at = boxes.at(name);
+    (0..24)
+        .filter_map(|n| boxes.0.get(&format!("settings-card-{n}")).copied())
+        .filter(|card| card.y <= at.y + 1.0 && card.bottom() + 1.0 >= at.bottom())
+        .last()
+        .unwrap_or_else(|| panic!("no card holds {name}: {at:?}"))
+}
+
+/// The rows that the appearance page has under its heading `Tab behaviour`, as the page lists them: up to the next heading.
 fn rows_under_the_heading(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(&'static str, Option<String>)> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            let items = view.items(Page::Rail, window, cx);
-            let at = items.iter().position(|item| matches!(item, Item::Heading("Vertical tabs"))).expect("the page has the heading of the vertical tabs");
-            items[at..]
+            let items = view.items(Page::Appearance, window, cx);
+            let at = items.iter().position(|item| matches!(item, Item::Heading("Tab behaviour"))).expect("the page has the heading of the tab behaviour");
+            items[at + 1..]
                 .iter()
+                .take_while(|item| !matches!(item, Item::Heading(_)))
                 .filter_map(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
                 .collect()
         })
@@ -24,8 +38,9 @@ fn rows_under_the_heading(cx: &mut TestAppContext, handle: AnyWindowHandle, view
 
 #[gpui_kit::test]
 fn the_switch_for_idle_processes_is_off_to_begin_with_and_a_press_picks_its_key(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
+    // Mended to the new fact (his A1163d, "the same thing twice"): the switch is on the Appearance page now, in the card `Tab behaviour` far down a long page, so the page is taken down to it as the walk does.
     // Mended to the new facts (design51, his A835: the head of the page has its lead now and the switch stands just under the first screen of the page; build276, the peeks: the card of the rail has an
     // eighth row, which puts this switch under the fold of the window that the test opens, as the seventh put the one under it). The page is taken down first, as a script does with `ctlinto`, before the
     // switch is looked at and pressed, and the page's window and the switch are then read from the same frame.
@@ -46,42 +61,64 @@ fn the_switch_for_idle_processes_is_off_to_begin_with_and_a_press_picks_its_key(
     assert_eq!(*picked.borrow(), [Pick::ActivityIdle(true), Pick::ActivityIdle(false)]);
 }
 
+/// The Rail page is the rail's own eight rows in ONE card, and has none of the switches of the tabs (his A1163d, "the same thing twice": the six rows that stood under it in two more cards are about tabs).
 #[gpui_kit::test]
-fn the_row_stands_under_the_note_of_the_eye_in_a_card_after_the_eight_rows_of_the_rail(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+fn the_rail_page_is_the_eight_rows_of_the_rail_in_one_card_and_has_none_of_the_switches_of_the_tabs(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::Rail, &Config::default());
     let boxes = drawn(cx, handle);
-    let (first, second) = (boxes.at("settings-card-0"), boxes.at("settings-card-1"));
-    assert!(boxes.has("settings-card-2") && !boxes.has("settings-card-3"), "three cards: the rail's eight rows, the vertical tabs' rows and the tabs' rows");
-    let (outside, switch) = (boxes.at("rail-outside"), boxes.at("activity-idle"));
-    assert!(outside.bottom() <= first.bottom() + 1.0 && first.bottom() <= second.y + 1.0, "the eight rows of the rail are in the first card: {outside:?} {first:?} {second:?}");
-    assert!(switch.y >= second.y && switch.bottom() <= second.bottom() + 1.0, "the switch is in the second: {switch:?} {second:?}");
-    assert!(boxes.has("settings-header-vertical-tabs"), "the heading is drawn");
-    assert!(boxes.at("settings-header-vertical-tabs").bottom() <= second.y + 1.0, "the heading is over the card of its rows");
+    assert!(boxes.has("settings-card-0") && !boxes.has("settings-card-1"), "one card: the rail's eight rows");
+    assert!(boxes.has("rail-show-smart") && boxes.has("rail-outside") && boxes.has("rail-peeks-briefly"), "the eight rows are there");
+    for name in SIX_SWITCHES {
+        assert!(!boxes.has(name), "{name} is a row of the Appearance page");
+    }
+    assert!(!boxes.has("settings-header-vertical-tabs") && !boxes.has("settings-header-tabs") && !boxes.has("tab-icons-preview"), "no heading of the tabs and no strip of sample tabs");
+}
+
+/// The six switches stand in ONE card of the Appearance page, `Tab behaviour`: after the rows of the tab list, before the interface styles, under a heading of their own, and the strip of sample tabs is the page's one,
+/// over the icons, which are over them.
+#[gpui_kit::test]
+fn the_six_switches_of_the_tabs_stand_in_one_card_after_the_tab_list_and_the_idle_one_says_what_the_eye_keeps(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let rows = rows_under_the_heading(cx, handle, &view);
-    let (title, detail) = rows.first().cloned().expect("a row under the heading");
-    assert_eq!(title, "Idle processes in activity");
+    let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
+    assert_eq!(titles, ["Idle processes in activity", "Each process in a tab", "Fill the strip", "Tab numbers", "Tab icon bounce", "Words on tabs"], "the rows of the card, in order");
+    let all = appearance_rows(cx, handle, &view);
+    let all_titles: Vec<&str> = all.iter().map(|(title, _)| *title).collect();
+    let first = all_titles.iter().position(|title| *title == "Idle processes in activity").expect("the page has the row");
+    assert_eq!(all_titles[first - 1], "Sidebar text size", "the card follows the rows of the tab list");
+    assert_eq!(all_titles[first + 6], "Interface style", "and the interface styles follow the card");
+    let (_, detail) = rows.first().cloned().expect("a row under the heading");
     let detail = detail.expect("the row says what it does");
     assert!(detail.contains("program running") && detail.contains("ended") && detail.contains("see it"), "{detail}");
+    let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tab-words");
+    let card = card_holding(&boxes, "activity-idle");
+    for name in SIX_SWITCHES {
+        let switch = boxes.at(name);
+        assert!(switch.y >= card.y && switch.bottom() <= card.bottom() + 1.0, "{name} is in the one card: {switch:?} {card:?}");
+    }
+    assert!(boxes.has("settings-header-tab-behaviour"), "the heading is drawn");
+    assert!(boxes.at("settings-header-tab-behaviour").bottom() <= card.y + 1.0, "the heading is over the card of its rows");
+    assert!(boxes.has("tab-icons-preview") && boxes.at("tab-icons-preview").bottom() <= card.y, "the page draws its strip of sample tabs once, over the icons, which are over these rows");
 }
 
 #[gpui_kit::test]
-fn a_search_for_the_words_of_the_switch_finds_its_row_on_the_rail_page(cx: &mut TestAppContext) {
+fn a_search_for_the_words_of_the_switch_finds_its_row_on_the_appearance_page(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["idle processes", "program ended", "vertical tabs"] {
         let rows = found(cx, handle, &view, typed);
-        assert!(rows.contains(&"rail/Idle processes in activity".to_string()), "{typed:?} finds the row: {rows:?}");
+        assert!(rows.contains(&"appearance/Idle processes in activity".to_string()), "{typed:?} finds the row: {rows:?}");
     }
     let rows = found(cx, handle, &view, "idle processes");
-    assert_eq!(rows.first().map(String::as_str), Some("rail/Idle processes in activity"), "{rows:?}");
+    assert_eq!(rows.first().map(String::as_str), Some("appearance/Idle processes in activity"), "{rows:?}");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(0, window, cx))).unwrap();
-    assert!(said(cx, &view).contains("page: rail\n"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("page: appearance\n"), "{}", said(cx, &view));
 }
 
 // ---- t2: the lines of the busy panes -----------------------------------------------------------------------------------------------------------
 
 #[gpui_kit::test]
 fn the_switch_for_each_process_is_off_to_begin_with_stands_under_the_first_and_a_press_picks_its_key(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
     let (idle, each) = (boxes.at("activity-idle"), boxes.at("activity-each-process"));
@@ -107,7 +144,7 @@ fn a_search_for_the_words_of_each_process_finds_its_row(cx: &mut TestAppContext)
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["each process", "busy panes", "line for each pane"] {
         let rows = found(cx, handle, &view, typed);
-        assert!(rows.contains(&"rail/Each process in a tab".to_string()), "{typed:?} finds the row: {rows:?}");
+        assert!(rows.contains(&"appearance/Each process in a tab".to_string()), "{typed:?} finds the row: {rows:?}");
     }
 }
 
@@ -168,8 +205,8 @@ fn a_search_for_the_words_of_the_icon_colour_finds_its_row(cx: &mut TestAppConte
 // ---- t4: the strip that fills ---------------------------------------------------------------------------------------------------------------
 
 #[gpui_kit::test]
-fn the_switch_for_the_strip_is_off_to_begin_with_stands_in_a_card_of_its_own_says_what_it_leaves_and_a_press_picks_its_key(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+fn the_switch_for_the_strip_is_off_to_begin_with_stands_in_the_card_of_the_six_says_what_it_leaves_and_a_press_picks_its_key(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let rows = rows_under_the_heading(cx, handle, &view);
     let (title, detail) = rows.iter().find(|(title, _)| *title == "Fill the strip").cloned().expect("the page has the row");
@@ -177,10 +214,10 @@ fn the_switch_for_the_strip_is_off_to_begin_with_stands_in_a_card_of_its_own_say
     let detail = detail.expect("the row says what it does");
     assert!(detail.contains("along the top") && detail.contains("list at the side is not changed"), "the row says that the vertical list is left alone: {detail}");
     let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tabs-fill");
-    let (each, fill, card) = (boxes.at("activity-each-process"), boxes.at("tabs-fill"), boxes.at("settings-card-2"));
-    assert!(boxes.has("settings-header-tabs"), "the heading of the tabs is drawn");
+    let (each, fill, card) = (boxes.at("activity-each-process"), boxes.at("tabs-fill"), card_holding(&boxes, "tabs-fill"));
+    assert!(boxes.has("settings-header-tab-behaviour"), "the heading of the card is drawn");
     assert!(each.bottom() <= fill.y, "the switch is under the rows of the vertical tabs: {each:?} {fill:?}");
-    assert!(fill.y >= card.y && fill.bottom() <= card.bottom() + 1.0, "the switch is in the card of its own: {fill:?} {card:?}");
+    assert!(fill.y >= card.y && fill.bottom() <= card.bottom() + 1.0, "the switch is in the card of the six: {fill:?} {card:?}");
     assert!(said(cx, &view).contains("tabs fill: off"), "{}", said(cx, &view));
     click(cx, handle, "tabs-fill");
     assert_eq!(*picked.borrow(), [Pick::TabsFill(true)], "a press says only its own key");
@@ -199,7 +236,7 @@ fn a_search_for_the_words_of_the_strip_finds_its_row(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["fill the strip", "tabs stretch", "equal width"] {
         let rows = found(cx, handle, &view, typed);
-        assert!(rows.contains(&"rail/Fill the strip".to_string()), "{typed:?} finds the row: {rows:?}");
+        assert!(rows.contains(&"appearance/Fill the strip".to_string()), "{typed:?} finds the row: {rows:?}");
     }
 }
 
@@ -244,7 +281,7 @@ fn a_search_for_the_words_of_the_shell_icons_finds_their_row(cx: &mut TestAppCon
 // Mended to the NEW fact (b3335): the numbers are on to begin with (Rex Beta has no switch), so the first press turns them OFF; this test said off to begin with and a first press picked on.
 #[gpui_kit::test]
 fn the_switch_for_the_numbers_is_on_to_begin_with_stands_after_the_strips_and_a_press_picks_its_key(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let rows = rows_under_the_heading(cx, handle, &view);
     let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
@@ -253,7 +290,7 @@ fn the_switch_for_the_numbers_is_on_to_begin_with_stands_after_the_strips_and_a_
     let detail = rows.iter().find(|(title, _)| *title == "Tab numbers").and_then(|(_, detail)| detail.clone()).expect("the row says what it does");
     assert!(detail.contains("Hold") && detail.contains("first nine tabs") && detail.contains("key that goes to them"), "{detail}");
     let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tab-numbers");
-    let (fill, numbers, card) = (boxes.at("tabs-fill"), boxes.at("tab-numbers"), boxes.at("settings-card-2"));
+    let (fill, numbers, card) = (boxes.at("tabs-fill"), boxes.at("tab-numbers"), card_holding(&boxes, "tab-numbers"));
     assert!(fill.bottom() <= numbers.y, "the switch is under the strip's: {fill:?} {numbers:?}");
     assert!(numbers.y >= card.y && numbers.bottom() <= card.bottom() + 1.0, "in the same card: {numbers:?} {card:?}");
     assert!(said(cx, &view).contains("tab numbers: on"), "{}", said(cx, &view));
@@ -274,7 +311,7 @@ fn a_search_for_the_words_of_the_numbers_finds_their_row(cx: &mut TestAppContext
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["tab numbers", "hold command", "go to tab"] {
         let rows = found(cx, handle, &view, typed);
-        assert!(rows.contains(&"rail/Tab numbers".to_string()), "{typed:?} finds the row: {rows:?}");
+        assert!(rows.contains(&"appearance/Tab numbers".to_string()), "{typed:?} finds the row: {rows:?}");
     }
 }
 
@@ -282,7 +319,7 @@ fn a_search_for_the_words_of_the_numbers_finds_their_row(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn the_switch_for_the_hop_is_off_to_begin_with_stands_after_the_numbers_and_a_press_picks_its_key(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let rows = rows_under_the_heading(cx, handle, &view);
     let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
@@ -291,7 +328,7 @@ fn the_switch_for_the_hop_is_off_to_begin_with_stands_after_the_numbers_and_a_pr
     let detail = rows.iter().find(|(title, _)| *title == "Tab icon bounce").and_then(|(_, detail)| detail.clone()).expect("the row says what it does");
     assert!(detail.contains("not in front") && detail.contains("finishes or asks"), "{detail}");
     let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tab-bounce");
-    let (numbers, bounce, card) = (boxes.at("tab-numbers"), boxes.at("tab-bounce"), boxes.at("settings-card-2"));
+    let (numbers, bounce, card) = (boxes.at("tab-numbers"), boxes.at("tab-bounce"), card_holding(&boxes, "tab-bounce"));
     assert!(numbers.bottom() <= bounce.y, "the switch is under the numbers': {numbers:?} {bounce:?}");
     assert!(bounce.y >= card.y && bounce.bottom() <= card.bottom() + 1.0, "in the same card: {bounce:?} {card:?}");
     assert!(said(cx, &view).contains("tab bounce: off"), "{}", said(cx, &view));
@@ -313,6 +350,6 @@ fn a_search_for_the_words_of_the_hop_finds_its_row(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["tab icon bounce", "icon hop", "agent finished"] {
         let rows = found(cx, handle, &view, typed);
-        assert!(rows.contains(&"rail/Tab icon bounce".to_string()), "{typed:?} finds the row: {rows:?}");
+        assert!(rows.contains(&"appearance/Tab icon bounce".to_string()), "{typed:?} finds the row: {rows:?}");
     }
 }

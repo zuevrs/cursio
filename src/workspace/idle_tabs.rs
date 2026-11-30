@@ -224,7 +224,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The palette command: the other of the two, saved like the switch of Settings, Rail.
+    /// The palette command: the other of the two, saved like the switch of Settings, Appearance.
     pub(super) fn toggle_activity_idle(&mut self, cx: &mut Context<Self>) {
         cx.emit(WorkspaceEvent::Setting(Pick::ActivityIdle(!self.config.activity_idle)));
     }

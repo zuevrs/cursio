@@ -6885,7 +6885,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Needs you, Done), and, when the agent of a tab that is not in front starts to wait for you, the line it waits with in the
 # place of the tab's name for five seconds, in the window you are in (a line the same pane told less than thirty seconds
 # ago is not told again). true (the default in a window of your own) or false: the tabs show their names and their marks. A window that a script drives has it
-# off. Settings, Rail, Words on tabs.
+# off. Settings, Appearance, Words on tabs.
 # tab_words = true
 
 # "vertical" or "horizontal": where the tabs are. "vertical" is the list down the left side of the window, where each tab

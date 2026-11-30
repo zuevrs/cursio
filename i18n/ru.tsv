@@ -482,6 +482,7 @@ Theme	Тема
 Theme and tabs	Тема и вкладки
 Color scheme	Цветовая схема
 Tabs	Вкладки
+Tab behaviour	Поведение вкладок
 Size and text	Размер и текст
 Interface size	Размер интерфейса
 Scales the whole window; panes keep their own text size	Масштабирует всё окно; панели сохраняют свой размер текста
@@ -4242,7 +4243,7 @@ When Cursio tells you that an agent has finished or needs you.	Когда Cursio
 The keys that work from any app and the key of each command in the window.	Клавиши, которые работают из любого приложения, и клавиша каждой команды в окне.
 Dictation types what you say into the pane that has the keyboard.	Диктовка вводит то, что вы говорите, в панель, у которой клавиатура.
 How a Terminal pane works: copy and paste, scrolling, commands, history, the cursor, colours and the font.	Как работает панель Терминала: копирование и вставка, прокрутка, команды, история, курсор, цвета и шрифт.
-The rail of agents at the edge of the window: when it shows, where it sits, and how tabs show activity.	Боковая полоса агентов у края окна: когда она показывается, где стоит и как вкладки показывают активность.
+The rail of agents at the edge of the window: when it shows, where it sits, and what it tells you.	Боковая полоса агентов у края окна: когда она показывается, где стоит и что она сообщает.
 Computers you reach over ssh: add one, check that Cursio is there, and open tabs and agents on it.	Компьютеры, к которым вы подключаетесь по ssh: добавьте один, проверьте, что там есть Cursio, и открывайте на нём вкладки и агентов.
 Automations start an agent for you at set times, and keep a record of what each run did.	Автоматизации запускают для вас агента в заданное время и хранят запись о том, что сделал каждый запуск.
 The version of Cursio you run, what holds its panes, and where its settings file is.	Версия Cursio, которую вы запускаете, что держит его панели и где лежит его файл настроек.

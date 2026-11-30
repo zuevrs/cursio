@@ -485,10 +485,10 @@ pub enum Command {
     /// `Extended palette in light themes`, of Settings, Terminal (`extended_palette`, build118 t3; `extended_palette_dark` and `_light`, b3499).
     ToggleExtendedPalette,
     /// The list of what goes on (the funnel at the foot of the vertical tabs) also keeps a tab where a program runs and one where a program ended until it
-    /// is seen, or goes back to the agents and what rang: the switch of Settings, Rail, saved the same way (`activity_idle`, `build117`, t1).
+    /// is seen, or goes back to the agents and what rang: the switch of Settings, Appearance, saved the same way (`activity_idle`, `build117`, t1).
     ToggleActivityIdle,
     /// A tab of the list of what goes on with several busy panes has a line for each of them, or is one row again: the switch of Settings,
-    /// Rail, saved the same way (`activity_each_process`, `build117`, t2).
+    /// Appearance, saved the same way (`activity_each_process`, `build117`, t2).
     ToggleEachProcess,
     /// The two interface styles, Glass and Classic, as a page of two names with the one in use marked (`interface_style`, build119).
     ChangeInterfaceStyle,

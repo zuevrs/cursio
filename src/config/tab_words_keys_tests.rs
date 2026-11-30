@@ -65,7 +65,7 @@ fn the_template_has_one_line_for_the_key_before_its_first_table_and_it_is_the_de
 fn the_reference_tells_what_the_words_on_tabs_are() {
     let start = "| `tab_words` |";
     let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for tab_words");
-    for word in ["`true`", "not in front", "starts to wait", "five seconds", "in the place of", "thirty seconds", "a window that a script drives", "Settings, Rail", "`Words on tabs`"] {
+    for word in ["`true`", "not in front", "starts to wait", "five seconds", "in the place of", "thirty seconds", "a window that a script drives", "Settings, Appearance", "`Words on tabs`"] {
         assert!(row.contains(word), "the row of tab_words does not say {word}: {row}");
     }
 }

@@ -49,6 +49,12 @@ appearance	-	Import theme
 appearance	-	Import from another terminal
 appearance	-	Button order
 appearance	-	Sidebar text size
+appearance	-	Idle processes in activity
+appearance	-	Each process in a tab
+appearance	-	Fill the strip
+appearance	-	Tab numbers
+appearance	-	Tab icon bounce
+appearance	-	Words on tabs
 appearance	-	Diff colours
 appearance	-	Glass amount
 appearance	-	Interface font
@@ -285,12 +291,6 @@ rail	-	Show agents that run outside Cursio
 rail	-	Keys for the tiles
 rail	-	Taps for the pull
 rail	-	Peeks
-rail	-	Idle processes in activity
-rail	-	Each process in a tab
-rail	-	Fill the strip
-rail	-	Tab numbers
-rail	-	Tab icon bounce
-rail	-	Words on tabs
 tools	-	What agents may do
 tools	-	Threads in Cursio and each agent
 tools	tools	Try it now

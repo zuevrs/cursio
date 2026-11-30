@@ -2,7 +2,9 @@
 //! (when it shows, which edge, where along the edge, how long an answer can be taken back, whether the agents that were not
 //! started in Cursio are on it, whether Ctrl-Opt-1 to 9 open the cards of the tiles, whether the trackpad taps for a pull of the rail,
 //! and whether a small plate peeks out of the rail when an agent finishes or asks). They were the first section of the Agents page; that page is for the agents themselves, and the
-//! rail has a page of its own.
+//! rail has a page of its own. The six rows about what a TAB shows (what counts as activity, a line for each process, the strip that fills, the numbers, the hop of the icon, the words) were
+//! here too until his A1163d ("the same thing twice"): they are in the card `Tab behaviour` of the Appearance page, with the rest of the rows about tabs. Their words stay here, beside
+//! the ones of the icons (`COLOUR_ROW`, `SHELL_ROW`), which the Appearance page draws as well.
 
 use super::*;
 
@@ -145,13 +147,6 @@ impl SettingsView {
             Pick::RailPeeks,
             cx,
         );
-        let activity_idle = self.switch("activity-idle", config.activity_idle, Pick::ActivityIdle, cx);
-        let activity_each = self.switch("activity-each-process", config.activity_each_process, Pick::ActivityEachProcess, cx);
-        let tabs_fill = self.switch("tabs-fill", config.tabs_fill, Pick::TabsFill, cx);
-        let tab_numbers = self.switch("tab-numbers", config.tab_numbers, Pick::TabNumbers, cx);
-        let tab_bounce = self.switch("tab-bounce", config.tab_bounce, Pick::TabBounce, cx);
-        let tab_words = self.switch("tab-words", config.tab_words(), Pick::TabWords, cx);
-        let numbers = numbers_row();
         let middle = named(
             widgets::button("rail-position-middle", tr!("Middle"), Kind::Secondary, self.theme)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RailMiddle))),
@@ -181,17 +176,6 @@ impl SettingsView {
             self.row(tr!(TILE_KEYS_ROW.0), tr!(TILE_KEYS_ROW.1), TILE_KEYS_ROW.2, tile_keys),
             self.row(tr!(HAPTICS_ROW.0), tr!(HAPTICS_ROW.1), HAPTICS_ROW.2, haptics),
             self.row(tr!(PEEKS_ROW.0), tr!(PEEKS_ROW.1), PEEKS_ROW.2, peeks),
-            Item::Heading(tr!("Vertical tabs")),
-            Item::About(tr!("The funnel at the foot of the list shows only the tabs where something goes on. These say what counts as that, and how a tab shows it.")),
-            self.row(tr!(IDLE_ROW.0), tr!(IDLE_ROW.1), IDLE_ROW.2, activity_idle),
-            self.row(tr!(EACH_ROW.0), tr!(EACH_ROW.1), EACH_ROW.2, activity_each),
-            Item::Heading(tr!("Tabs")),
-            // The strip of three sample tabs that follows these switches and the ones of the Appearance page (b4156): between the head and the rows, as it stands under `Icons`.
-            Item::Block { label: "", words: "", body: self.tab_icons_preview() },
-            self.row(tr!(FILL_ROW.0), tr!(FILL_ROW.1), FILL_ROW.2, tabs_fill),
-            self.row(numbers.0, numbers.1, numbers.2, tab_numbers),
-            self.row(tr!(BOUNCE_ROW.0), tr!(BOUNCE_ROW.1), BOUNCE_ROW.2, tab_bounce),
-            self.row(tr!(WORDS_TITLE), tr!(WORDS_ABOUT), WORDS_WORDS, tab_words),
         ]
     }
 }
