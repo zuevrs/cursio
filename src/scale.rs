@@ -170,11 +170,11 @@ const PANEL_ROW: f32 = 26.0;
 const PANEL_CUT: f32 = 2.0;
 
 /// The comfortable height of each row and its compact one, in design points. A row of one line of a list or a menu is `controls::ROW` (32, compact 28) and a row of two lines
-/// `controls::ROW_TWO` (36, compact 32); the exceptions are the tab of the sidebar's list (`TAB_ROW`, 30, compact 26), the row of the list of what goes on, which has room for a
+/// `controls::ROW_TWO` (36, compact 32); the exceptions are the tab of the sidebar's list and the session in the same list, which are ONE row (`TAB_ROW`, 30, compact 26), the row of the list of what goes on, which has room for a
 /// name and a state at 11 points and an age (`AGENT_ROW`, 44, compact 38), and the two rows of the panel at the right (`PANEL_ROW`, 26, compact 24). A page's own rows (`Setting`,
 /// `Listed`) are as tall as their words and the room round them make them, and these are the least they are.
 const ROWS: [(Row, f32, f32); 9] = [
-    (Row::Session, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
+    (Row::Session, TAB_ROW, TAB_ROW - COMPACT_CUT),
     (Row::Change, PANEL_ROW, PANEL_ROW - PANEL_CUT),
     (Row::File, PANEL_ROW, PANEL_ROW - PANEL_CUT),
     (Row::Tab, TAB_ROW, TAB_ROW - COMPACT_CUT),
@@ -275,9 +275,12 @@ mod tests {
 
     #[test]
     fn a_row_of_one_line_is_32_points_and_one_of_two_lines_36_and_compact_takes_4_off_both_in_both_densities() {
-        for row in [Row::Session, Row::Palette] {
+        for row in [Row::Palette] {
             assert_eq!((Density::Comfortable.row_height(row), Density::Compact.row_height(row)), (32.0, 28.0), "{row:?} has one line");
         }
+        // A session's row and a tab's are one row of the list, one height (the old 32 of the session's pin is gone with the second recipe of the list).
+        assert_eq!(Density::Comfortable.row_height(Row::Session), Density::Comfortable.row_height(Row::Tab));
+        assert_eq!(Density::Compact.row_height(Row::Session), Density::Compact.row_height(Row::Tab));
         // design65 (his A949j, the table over `HEAD_EDGE` in `workspace/card.rs`): the panel at the right has its own height, 26 and 24 compact, for
         // its two lists, the files and the changed files; between the explorer of Cursor (22) and the tree of its Glass (28), and the two are one height.
         for row in [Row::Change, Row::File] {

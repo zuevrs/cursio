@@ -35,8 +35,8 @@
 //! Composer  20             40 and more   the token                Raised or Sunken             the writing field of a Thread, a capsule at its one row; its foot's chips are `within` it
 //! Mark      6              up to 24      none                     the mark's own               an agent's tile in a row, a tab or a head, a key, a swatch; inside a capsule it is `within` it
 //! Tile      10             over 24       none or the token        the tile's own               a thumbnail, a picture to choose by, the tile of an icon
-//! Card      10             any           the token                Card (Raised)                a block that stands in a surface: a card of the Thread or the Board, a code block, a box of a message
-//! Panel     14             any           the token                Panel or Floating            what holds rows or cards or comes over the window as a card: a group of rows of Settings, a sheet, the palette, a tray, an ask card
+//! Card      10             any           the token                Card (Raised)                a block that stands in a surface: a card of the Thread (in its rows and over its field: the changes, a question, a queue, a plan, a failed turn, the helpers) or the Board, a code block, a box of a message
+//! Panel     14             any           the token                Panel or Floating            what holds rows or cards or comes over the window as a card: a group of rows of Settings, a sheet, the palette, a tray
 //! Popup     16             any           the token, 12 per cent   Floating                     a menu or a list of ours, a popover, a toast; the rows in it are Controls `within` it (the library's own
 //!                                                                                              context menus are drawn by it from one corner, the Control's 10, and stay that)
 //! ```

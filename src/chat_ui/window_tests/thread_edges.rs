@@ -117,9 +117,9 @@ fn the_boxes_of_the_thread_stand_at_the_edges_of_the_column_and_the_words_of_its
             let place = drawn(&all, name, width);
             assert!((place.0 - text).abs() <= 0.5, "{name} begins at the text edge ({text}) at {width}: {place:?}");
         }
-        // The line that the work is folded into has the box that lights when the pointer is on it, which hangs out to the left of its words by `S2`.
+        // The line that the work is folded into has the box that lights when the pointer is on it: it stands at the column's left edge, and its words are the one outdent in.
         let fold = drawn(&all, "chat-fold-1", width);
-        assert!((fold.0 + S2 - text).abs() <= 0.5, "the words of the fold line begin at the text edge ({text}) at {width}: {fold:?}");
+        assert!((fold.0 + user_box::OUTDENT - text).abs() <= 0.5, "the words of the fold line begin at the text edge ({text}) at {width}: {fold:?}");
     }
 }
 

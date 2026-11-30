@@ -140,7 +140,7 @@ impl Workspace {
             .relative()
             .mx(px(SIDE))
             // The name starts where the marks of the rows do.
-            .px(px(controls::MD))
+            .px(px(super::card::calm::ROW_INSET))
             .h(px(HEADING))
             .pt(px(if renaming { 2.0 } else { HEADING_TOP }))
             .flex_none()

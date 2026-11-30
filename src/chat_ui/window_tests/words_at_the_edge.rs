@@ -68,12 +68,12 @@ fn the_words_of_a_row_of_a_group_that_is_open_begin_at_the_edge_of_the_prose_the
     let edge = at(&found, "msg-box-0").0 + user_box::TEXT_IN;
     near(at(&found, "chat-said-1").0, edge, "the answer above the group");
     // The line of the group hangs out to the left by the room round its words, and its words begin at the edge.
-    near(at(&found, "chat-fold-2").0 + S2, edge, "the line of the group");
+    near(at(&found, "chat-fold-2").0 + user_box::OUTDENT, edge, "the line of the group");
     // The thought under the line, and the three calls under it: no picture and no inset, in a group that is open.
     near(at(&found, "chat-thinking-label-2").0, edge, "the thought");
     for (item, what) in [(3, "the read"), (4, "the command"), (5, "the edit")] {
         near(at(&found, &format!("chat-verb-{item}")).0, edge, what);
-        near(at(&found, &format!("chat-tool-{item}")).0 + S2, edge, &format!("the line of {what}"));
+        near(at(&found, &format!("chat-tool-{item}")).0 + user_box::OUTDENT, edge, &format!("the line of {what}"));
     }
     // The first row is `STEP` under the line, and the rows are `S1` from one another, the room of a row being 24 of its box of 26 (the margins of -1).
     let row = rich::TOOL_BOX - 2.0;
@@ -100,9 +100,9 @@ fn the_words_of_a_call_and_of_a_thought_that_stand_alone_begin_at_the_edge_of_th
     for (item, what) in [(3, "the read"), (4, "the command"), (5, "the edit")] {
         near(at(&found, &format!("chat-verb-{item}")).0, edge, what);
     }
-    // The pictures are gone: nothing stands before the verb in its line but the room that the line hangs out by.
+    // The pictures are gone: nothing stands before the verb in its line but the room of the one outdent.
     let line = at(&found, "chat-tool-3");
-    assert!((at(&found, "chat-verb-3").0 - line.0 - S2).abs() <= 0.5, "no picture stands before the verb: the line is at {line:?}");
+    assert!((at(&found, "chat-verb-3").0 - line.0 - user_box::OUTDENT).abs() <= 0.5, "no picture stands before the verb: the line is at {line:?}");
 }
 
 /// What the chevron of the line `line` does as the pointer comes onto it and goes: the room is where it was, the mark is clear before, whole in the frame in which the pointer comes,

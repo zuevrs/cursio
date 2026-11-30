@@ -4,9 +4,11 @@
 //!
 //! The card is read from Cursor's own (names and numbers, never its text): a mark in a slot of 20 points, the title, and under it ONE status line that says what the
 //! subagent does now; a model label after the title with a hover; the actions that show when the pointer is on the card (`Stop`, `Transcript`); the subagents that this
-//! one started as rows under it; and the card opens to the steps of the subagent. The mark is the dots that turn while it works (`work_motion::dots`), a dot for the rest:
+//! one started as rows under it; and the card opens to the steps of the subagent. The mark is a dot of 6 points for every state, in the ink of the words while it works and for the rest:
 //! one that is done and was not opened yet is the colour of the `done` token (Cursor's `doneUnread`), a failure is the `danger` one, a wait for an answer the `waiting` one.
-//! The status line is held for `Dur::HOLD` before it rolls to the next words (`motion::Rolling`) and shimmers while the subagent works.
+//! The status line is held for `Dur::HOLD` before it rolls to the next words (`motion::Rolling`) and shimmers while the subagent works. A subagent that is done has none: its
+//! mark says it, and a word that repeats the mark (`Completed` under each of six) is a second way of saying one thing. The mark is ONE size for every state, the dot, and the kind
+//! of subagent after the title is said only where the cards of the turn are not all of one kind (`shows_kind`).
 //!
 //! What it says is read, not guessed. How a subagent stands is its call's state as the tree reads it (`Phase::of`); the line says, in the order of Cursor's chain, what
 //! the agent itself said it was at (omp's `stage` and `intent` in the roster), else the step of the subagent that is at work, else `Planning next moves`; the words of an
@@ -18,7 +20,6 @@ use super::thread_card;
 use super::*;
 use crate::chat_tools as tools;
 use crate::design::Tone;
-use crate::work_motion::{self, Place};
 use crate::design::{Form, Shaped};
 
 /// The width of the room of the mark, before the title: Cursor's slot of the indicator, 20 points.
@@ -141,7 +142,8 @@ pub(super) fn phase_words(phase: Phase) -> &'static str {
     match phase {
         Phase::Working => nothing_yet(),
         Phase::Waiting => tr!("Waiting for approval"),
-        Phase::Done => tr!("Completed"),
+        // The mark says it (the dot of a card that is done), and the card has no line for it: `status_of` leaves the words empty.
+        Phase::Done => "",
         Phase::Failed => tr!("Stopped with error"),
         Phase::Stopped => tr!("Stopped"),
         Phase::Unreadable => tr!("Status unavailable"),
@@ -165,10 +167,104 @@ pub(super) fn status_of(phase: Phase, says: Option<&str>, doing: Option<&str>, w
     Status { words, ink: if phase == Phase::Waiting { Ink::Warn } else { Ink::Quiet }, moving: phase == Phase::Working }
 }
 
+/// How the subagents of one run stand, counted: at work (one that waits for an answer is at work), done, failed and stopped (what was never told to end is not at work either).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Standing {
+    pub working: u32,
+    pub done: u32,
+    pub failed: u32,
+    pub stopped: u32,
+}
+
+impl Standing {
+    /// One more subagent that stands as `phase` says.
+    pub(super) fn note(&mut self, phase: Phase) {
+        let count = match phase {
+            Phase::Working | Phase::Waiting => &mut self.working,
+            Phase::Done => &mut self.done,
+            Phase::Failed => &mut self.failed,
+            Phase::Stopped | Phase::Unreadable => &mut self.stopped,
+        };
+        *count = count.saturating_add(1);
+    }
+
+    /// How many there are.
+    pub(super) fn total(self) -> u32 {
+        [self.working, self.done, self.failed, self.stopped].iter().fold(0u32, |sum, n| sum.saturating_add(*n))
+    }
+
+    /// What the head of a run of subagents says where the words of the line (`Starting 6 agents`, `Started 6 agents`) would not be true: how many stand each way where they
+    /// differ (`2 working, 3 done, 1 failed`), and that all of them failed or were stopped where they did (`6 agents failed`). None where they are all at work or all done, which the
+    /// verb of the line says, and for none at all.
+    pub(super) fn words(self) -> Option<String> {
+        let kinds: Vec<(u32, Phase)> = [(self.working, Phase::Working), (self.done, Phase::Done), (self.failed, Phase::Failed), (self.stopped, Phase::Stopped)]
+            .into_iter()
+            .filter(|(count, _)| *count > 0)
+            .collect();
+        match kinds.as_slice() {
+            [] | [(_, Phase::Working | Phase::Done)] => None,
+            [(count, Phase::Failed)] => Some(tr_n!(*count, "{n} agent failed", "{n} agents failed")),
+            [(count, _)] => Some(tr_n!(*count, "{n} agent stopped", "{n} agents stopped")),
+            many => Some(many.iter().map(|(count, phase)| part_words(*count, *phase)).collect::<Vec<_>>().join(", ")),
+        }
+    }
+}
+
+/// One part of the head's count: `2 working`, `3 done`, `1 failed`, `1 stopped`.
+fn part_words(count: u32, phase: Phase) -> String {
+    match phase {
+        Phase::Working | Phase::Waiting => tr_f!("{n} working", n = count),
+        Phase::Done => tr_f!("{n} done", n = count),
+        Phase::Failed => tr_n!(count, "{n} failed", "{n} failed"),
+        Phase::Stopped | Phase::Unreadable => tr_n!(count, "{n} stopped", "{n} stopped"),
+    }
+}
+
 /// What a subagent was sent to do, as its title: the words of its call, else the first line of what it was given to do (`assigned`), else `Subagent`. Cut to `TITLE_MOST`.
 pub(super) fn title_of(call_title: &str, assigned: Option<&str>) -> String {
     let words = rich::delegated_title(call_title).or_else(|| one_line(assigned)).unwrap_or_else(|| tr!("Subagent").to_string());
     crate::graphemes::head(&words, TITLE_MOST).to_string()
+}
+
+/// Whether the kind of subagent (`Explore`, `general-purpose`) is worth saying after the title of the card at `ix`: it is where the cards of its turn are not all of one kind (it tells them
+/// apart) and where the card is the only one (it is all that is known of what the card is). Six cards that all say `general-purpose` say nothing by it.
+pub(super) fn shows_kind(items: &[Item], ix: usize, kind: Option<&str>) -> bool {
+    let key = |kind: Option<&str>| kind.map(|kind| kind.trim().to_lowercase());
+    let from = items[..ix.min(items.len())].iter().rposition(|item| matches!(item, Item::User { .. })).map_or(0, |at| at + 1);
+    let to = items.iter().skip(ix + 1).position(|item| matches!(item, Item::User { .. })).map_or(items.len(), |at| ix + 1 + at);
+    let (mut cards, mut differs) = (0usize, false);
+    for item in items.get(from..to).unwrap_or(&[]) {
+        if let Item::Tool(tool) = item
+            && is_a_card_call(tool)
+        {
+            cards += 1;
+            differs |= key(tool.agent.as_deref()) != key(kind);
+        }
+    }
+    cards < 2 || differs
+}
+
+impl ChatView {
+    /// How the subagents that the run `ix..ix + count` began stand, as the words of the run's head where `phrase` (`Starting 6 agents`) would not be true of them: three that are done,
+    /// one that failed and two at work are `2 working, 3 done, 1 failed` (`Standing::words`). None for a line that is not led by the agents, and where the count of the line is not the
+    /// count of the cards (a call that the line does not count).
+    pub(super) fn helpers_standing(&self, log: &crate::chat::ChatLog, ix: usize, count: usize, phrase: &crate::activity::Phrase, counted_out: impl Fn(usize) -> bool) -> Option<String> {
+        if phrase.agents == 0 {
+            return None;
+        }
+        let mut standing = Standing::default();
+        for at in ix..(ix + count).min(log.items.len()) {
+            let Item::Tool(tool) = &log.items[at] else { continue };
+            if counted_out(at) || !is_a_card_call(tool) {
+                continue;
+            }
+            let state = lifecycle_state(&log.items, &self.tree, at, self.tree.state(&log.items, at));
+            let sub = tool.id.rsplit_once(':').map_or(tool.id.as_str(), |(_, sub)| sub);
+            let asking = state == ToolState::Running && asks_here(&log.items, &self.tree, at);
+            standing.note(Phase::of(state, at < log.history, self.cancelled_subagents.contains(sub), asking));
+        }
+        standing.words().filter(|_| standing.total() == phrase.agents)
+    }
 }
 
 /// What the hover over the model label of a card says.
@@ -344,7 +440,8 @@ fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolState, cx: &App
     let doing = matches!(phase, Phase::Working).then(|| doing_now(&log.items, &this.tree, ix, own)).flatten();
     let why = (phase == Phase::Failed).then(|| rich::why_of(&tool.details)).flatten();
     let title = title_of(&tool.title, log.assigned.get(&tool.id).map(String::as_str));
-    let model = model_line(tool.agent.as_deref(), glance.and_then(|glance| glance.model.as_deref()), own, &title);
+    let model = model_line(tool.agent.as_deref(), glance.and_then(|glance| glance.model.as_deref()), own, &title)
+        .filter(|line| line.hover.is_some() || shows_kind(&log.items, ix, tool.agent.as_deref()));
     // The chip reads a file that the agent keeps of a helper that is over (omp's, or Claude Code's: `Event::ReadsHelpers`), so it needs an agent that has the file, a card with
     // none of those words, and the roster's word for how the helper is.
     let can_read = ((log.can_steer_subagents || log.reads_helpers) && !rich::has_words(&log.items, all_steps))
@@ -375,8 +472,9 @@ fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolState, cx: &App
 // ---- the card --------------------------------------------------------------------------------------------------------------
 
 fn mark_el(mark: Mark, ix: usize, theme: Theme) -> AnyElement {
+    // One size for every state (`DOT`): at work the dot is in the ink of the words, and the status line under the title moves.
     let inner = match mark {
-        Mark::Running => work_motion::dots(Place::Elsewhere, false, theme, ("subagent-mark", ix)),
+        Mark::Running => widgets::dot(theme.text, DOT).into_any_element(),
         Mark::Waiting => widgets::dot(theme.waiting, DOT).into_any_element(),
         Mark::Done | Mark::Stopped | Mark::Unknown => widgets::dot(theme.text_faint, DOT).into_any_element(),
         Mark::Unread => widgets::dot(theme.done, DOT).into_any_element(),
@@ -437,7 +535,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
     let says_slug = crate::probe::slug(&read.status.words, || "says".to_string());
     let rolling = motion::Rolling::new(("subagent-says", ix), read.status.words.clone(), THREAD_ROW, status_ink).probe(format!("chat-subagent-says-{ix}-{says_slug}"));
     let rolling = if read.status.moving { rolling.shimmered(("subagent-shimmer", ix)) } else { rolling };
-    let status = div().w_full().min_w_0().h(px(line)).line_height(px(line)).child(rolling);
+    let status = (!read.status.words.is_empty()).then(|| div().w_full().min_w_0().h(px(line)).line_height(px(line)).child(rolling));
 
     // The actions of the card show when the pointer is on it or the keyboard is among them, as the ways of a row of the Thread's one card do.
     let group: SharedString = format!("subagent-{ix}-card").into();
@@ -496,7 +594,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         .flex()
         .items_start()
         .gap(px(S2))
-        .px(px(S2))
+        .px(px(user_box::OUTDENT))
         .py(px(1.0))
         .shaped(Form::Chip)
         .when(has_body, |this| {
@@ -514,7 +612,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
             crate::controls::key_stop(line, &stop, format!("tool-open-{ix}"), &theme)
         })
         .child(mark_el(read.mark, ix, theme))
-        .child(div().flex_1().min_w_0().flex().flex_col().child(title_row).child(status))
+        .child(div().flex_1().min_w_0().flex().flex_col().child(title_row).children(status))
         .children(ways_part);
     // What the subagent was sent to do is a card of its own when the pointer has rested on the header (`assign_card`).
     let header = match assign {
@@ -535,9 +633,9 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         })
         .collect();
 
-    let mut body_card = div().relative().flex().flex_col().when(!nested, |this| this.ml(px(-S2))).child(named(header, move || format!("chat-tool-{ix}")));
+    let mut body_card = div().relative().flex().flex_col().when(!nested, |this| this.ml(px(-user_box::OUTDENT))).child(named(header, move || format!("chat-tool-{ix}")));
     if !rows.is_empty() {
-        body_card = body_card.child(div().w_full().flex().flex_col().pl(px(SLOT + S2)).children(rows));
+        body_card = body_card.child(div().w_full().flex().flex_col().pl(px(SLOT + user_box::OUTDENT)).children(rows));
     }
     if open || moving.is_some() {
         let facts = read.facts.clone().map(|facts| {
@@ -545,7 +643,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
             named(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(facts)), move || format!("chat-subagent-facts-{ix}-{slug}")).into_any_element()
         });
         let steps = rich::steps_body(&read.steps, read.cut, &read.lines, &read.family, state, root, depth, theme, mono, view, cx);
-        let content = named(div().w_full().px(px(S2)).py(px(S1)).flex().flex_col().gap(px(S1)).children(facts).children(steps), move || format!("chat-tool-body-{ix}"));
+        let content = named(div().w_full().px(px(user_box::OUTDENT)).py(px(S1)).flex().flex_col().gap(px(S1)).children(facts).children(steps), move || format!("chat-tool-body-{ix}"));
         // What opens grows from its header and comes clear as it grows, and goes back the same way.
         body_card = body_card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
     } else {

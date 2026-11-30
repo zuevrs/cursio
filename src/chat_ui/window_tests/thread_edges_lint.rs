@@ -5,7 +5,8 @@
 //! the field drew, so that the field is held to them as the rest are.
 //!
 //! What each kind of thing is expected to be is `EXPECT`: his box, the card of a question and the field stand at the edge (`box`), the words of a row begin
-//! `TEXT_IN` in (`words`), and the box of a row of work hangs out of its words (`hang`, a step deeper inside a run). Every edge that is not where its kind
+//! `TEXT_IN` in (`words`), and every box or plate of the column (a row of work, the block of code, a card at the end of a turn) stands at the same edge as
+//! his box (`box`, a step deeper inside a run). Every edge that is not where its kind
 //! says is printed with the state, the width and the thing; the lint is red while there is one that `KNOWN` does not name.
 
 use super::strip_narrow::Boxes;
@@ -39,26 +40,26 @@ const EXPECT: &[Expect] = &[
     expect("chat-list-", &["words"], true),
     expect("chat-bullet-", &["words"], true),
     expect("chat-rule-", &["words"], true),
-    expect("chat-code-", &["words"], true),
-    expect("chat-call-", &["words"], true),
-    expect("chat-details-", &["words"], true),
-    expect("chat-visual-preview-", &["words"], true),
-    expect("chat-visual-source-", &["words"], true),
+    expect("chat-code-", &["box"], true),
+    expect("chat-call-", &["box"], true),
+    expect("chat-details-", &["box"], true),
+    expect("chat-visual-preview-", &["box"], true),
+    expect("chat-visual-source-", &["box"], true),
     expect("chat-plan-", &["words"], true),
     expect("chat-footer-", &["words"], true),
     // The words of a note that is cut stop short of the button that opens the rest.
     expect("chat-note-", &["words"], false),
     // A row of work is as long as its words, or fills the column when it has a body or a path to show.
-    expect("chat-thought-", &["hang"], false),
-    expect("chat-fold-", &["hang"], false),
-    expect("chat-tool-", &["hang", "hang in a run"], true),
-    // What a row of work opens to hangs where the row does: a step deeper inside a run (a search of the web and a page that was fetched, one after the other).
-    expect("chat-tool-body-", &["hang", "hang in a run"], true),
+    expect("chat-thought-", &["box"], false),
+    expect("chat-fold-", &["box"], false),
+    expect("chat-tool-", &["box", "in a run"], true),
+    // What a row of work opens to stands where the row does: a step deeper inside a run (a search of the web and a page that was fetched, one after the other).
+    expect("chat-tool-body-", &["box", "in a run"], true),
     expect("chat-input", &["words"], false),
-    // The line that says New and the line of a new day run across the column, the rule at its edge; the card of a review stands under the words of the answer.
+    // The line that says New and the line of a new day run across the column, the rule at its edge; the card of a review is a plate under the words of the answer.
     expect("chat-new-line", &["box"], true),
     expect("chat-day-line-", &["box"], true),
-    expect("chat-review-card-", &["words"], true),
+    expect("chat-review-card-", &["box"], true),
     expect("chat-new-folder", &["box"], false),
 ];
 
@@ -150,7 +151,7 @@ fn every_kind_that_is_measured_is_expected_somewhere_and_expects_places_that_the
 }
 
 /// A drawing that is made by hand, in a pane of 700 (the column is 16 to 684): an edge that stands where the type puts it is not told, and one that is a
-/// point in from it is, at its left and at its right; a row of work is a step out of its words, a row inside a run of work a step in, and what a row of a run opens to as far in as the row.
+/// point in from it is, at its left and at its right; a row of work stands at the column's edge, out of its words, a row inside a run of work a step in, and what a row of a run opens to as far in as the row.
 #[test]
 fn an_edge_that_is_a_point_off_is_told_and_one_that_stands_where_the_type_puts_it_is_not() {
     let drawn: &[(&str, f32, f32, f32, f32)] = &[
@@ -158,10 +159,10 @@ fn an_edge_that_is_a_point_off_is_told_and_one_that_stands_where_the_type_puts_i
         ("chat-said-1", 28.0, 70.0, 656.0, 24.0),
         ("chat-said-2", 29.0, 118.0, 655.0, 24.0),
         ("chat-prose-17592186044416", 28.0, 70.0, 655.0, 24.0),
-        ("chat-tool-3", 20.0, 150.0, 664.0, 26.0),
-        ("chat-tool-4", 36.0, 178.0, 648.0, 26.0),
-        ("chat-tool-body-4", 36.0, 206.0, 648.0, 40.0),
-        ("chat-fold-5", 20.0, 250.0, 120.0, 26.0),
+        ("chat-tool-3", 16.0, 150.0, 668.0, 26.0),
+        ("chat-tool-4", 32.0, 178.0, 652.0, 26.0),
+        ("chat-tool-body-4", 32.0, 206.0, 652.0, 40.0),
+        ("chat-fold-5", 16.0, 250.0, 120.0, 26.0),
     ];
     let all: Boxes = drawn.iter().map(|&(name, x, y, w, h)| (name.to_string(), (x, y, w, h))).collect();
     // Mended to the new fact (his A1083a, b4001; rule 8): `marks: 0`, a pane with no message in it, is the one whose column is 16 to 684 as the hand drew it; with a message the strip's room is kept at the left (24 more).

@@ -699,6 +699,9 @@ impl ChatView {
                     // Clear of the strip that stands on the top edge of the field, which reaches up into the list by its whole height (`foot_chips::STRIP`): S2 over it, and with
                     // no strip as far over the foot as the scroller lifts it (one rem) and S2 more.
                     .mb(px(S2 + pill_reach.get()))
+                    // The scroller centres its button on the pane, and the column is centred on what the strip of the history leaves of it: a margin as wide as the gutter moves the button by half of it,
+                    // onto the column's middle.
+                    .ml(px(gutter))
                     .accessibility_label(tr!("Go to the end of the Thread"));
                 // It says what it is and the key that goes there (the table's own words and its key: `thread-end`), standing beside it as the other round buttons' tips do.
                 anchor.hang(button.interactivity(), widgets::tip(tr!("Go to the end of the Thread"), None, crate::keymap::live::hint("thread-end").map(str::to_string), theme));

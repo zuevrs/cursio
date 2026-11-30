@@ -329,15 +329,17 @@ fn open_as_thread_is_a_line_of_the_menu_in_its_own_words_and_it_goes_to_the_sess
 #[gpui_kit::test]
 fn a_title_that_fits_the_room_of_the_pointed_row_is_not_cut_at_the_width_the_panel_begins_at(cx: &mut TestAppContext) {
     let (_guard, handle, view) = panel(cx, 244.0, vec![past("fits-1", "x", 60)]);
-    // The longest title of these words that is 96 points wide or less: more than the 72 that four buttons left, less than the 100 that two
-    // and the dots leave.
+    // The longest title of these words that the pointed row leaves in view with its three buttons (the room that `session_buttons` says, less a point of the width of the letters that the
+    // reckoning does not keep): more than the four buttons leave. Mended to the new fact: the one row of the list (inset 10, gap 7, the time 8 from the title) leaves 93 where it was 100, and the
+    // four buttons 65 where they were 72, so the title was chosen to be 96 wide, which is more than the row now has.
+    let (three, four) = (session_buttons::title_room(244.0, 0.0, 0.0, 3), session_buttons::title_room(244.0, 0.0, 0.0, 4));
     let (title, text) = cx
         .update_window(handle, |_, window, _| {
             let width = |text: &str| calm::text_width(window, text, 13.0, gpui_kit::FontWeight::MEDIUM);
             let sentence = "Fix the flaky retry test in the loader now";
             let mut title = String::new();
             for (at, letter) in sentence.char_indices() {
-                if width(&sentence[..at + letter.len_utf8()]) > 96.0 {
+                if width(&sentence[..at + letter.len_utf8()]) > three - 1.0 {
                     break;
                 }
                 title = sentence[..at + letter.len_utf8()].trim_end().to_string();
@@ -346,7 +348,7 @@ fn a_title_that_fits_the_room_of_the_pointed_row_is_not_cut_at_the_width_the_pan
             (title, text)
         })
         .expect("the window is open");
-    assert!(text > 72.0 && text <= 96.0, "{title:?} is {text} points");
+    assert!(text > four && text <= three, "{title:?} is {text} points, between {four} and {three}");
     read_again(cx, &view, vec![past("fits-1", &title, 60)]);
     settle(cx, handle);
     point_at(cx, handle, "session-earlier-0");

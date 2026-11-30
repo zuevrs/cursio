@@ -1176,6 +1176,28 @@ pub(super) fn shared_block_view(
     }
 }
 
+/// A block that stands in the column itself, and not inside a fold: a plate (the block of code, a printed call, a fold, a diagram or a formula that is drawn as a
+/// box) stands out of the words' edge as every plate of the Thread does (`user_box::OUTDENT`), so that it has the column's one left edge and what is written in it
+/// begins where all the words do. The words, the headings, the lists and the rule are the words and keep their edge.
+#[allow(clippy::too_many_arguments)]
+fn column_block_view(
+    block: &SharedBlock,
+    ix: usize,
+    at: usize,
+    open_block: bool,
+    theme: Theme,
+    mono: &SharedString,
+    view: &WeakEntity<ChatView>,
+    cx: &App,
+    motion: Option<&TextViewMotion>,
+) -> AnyElement {
+    let one = shared_block_view(block, ix, at, open_block, theme, mono, view, cx, motion);
+    match block {
+        SharedBlock::Code { .. } | SharedBlock::Call(_) | SharedBlock::Fold { .. } => div().ml(px(-super::user_box::OUTDENT)).child(one).into_any_element(),
+        _ => one,
+    }
+}
+
 /// The room between a block of an answer and the one under it: `HEADING_AFTER` under a heading, whatever stands under it (a heading too), `HEADING_BEFORE` over a heading
 /// that has something over it, `LIST_BEFORE` between a paragraph and the list that it brings in, `LIST_AFTER` under a list (whatever follows it that is not a heading), and the
 /// block gap between every other pair. ONE rule, read by the answer that is
@@ -1235,7 +1257,7 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
         .children((0..parts.len()).map(|at| {
-            let block = shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx, motion.as_ref());
+            let block = column_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx, motion.as_ref());
             spaced(block, at.checked_sub(1).map(|up| gap_between(&parts[up], &parts[at])))
         }));
     let body = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
@@ -1301,7 +1323,7 @@ pub(super) fn said_part_row(
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
-        .child(shared_block_view(&block, ix, part, open_block, theme, mono, view, cx, motion.as_ref()));
+        .child(column_block_view(&block, ix, part, open_block, theme, mono, view, cx, motion.as_ref()));
     let one = if motion.is_some() { named(one, move || reveal::fade_mark(ix)) } else { one };
     let body = if part == 0 {
         let one = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {

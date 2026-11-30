@@ -53,6 +53,11 @@ pub(super) const FADE: f32 = PROSE_LINE_DRAWN + 2.0;
 /// his box was 32 points short of it at the left, which made the left edge of the Thread four edges (the head's, the rows', his box's and the field's).
 pub(super) const TEXT_IN: f32 = S3;
 
+/// How far a plate of the column stands out of the words' edge: the one number for every thing that has a ground or a tone of its own (his box, the field, the card of a turn's changes, the plate
+/// of a row of work and what it opens to, the hunks), so that they stand on ONE left edge and end on ONE right edge, and the words in each stand at the text edge because the plate pads
+/// them by the same number. It is the box's padding (`TEXT_IN`), which is the number that his box and the field have always had. (The row of chips over the field keeps its own 8, `foot_chips::STRIP_SIDE`.)
+pub(super) const OUTDENT: f32 = TEXT_IN;
+
 /// How much of the corner a clock takes: the time of day (`THREAD_META` words, `14:53` is about 34 points) with the 4 points that the corner
 /// keeps at its right and the 2 of the gap before the first button, 40 points. A stamp that says its day before its clock (`Nov 8, 14:53`,
 /// `Nov 8, 2025, 14:53`) takes the width of those words more, which `with_corner_room` is given.

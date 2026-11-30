@@ -654,7 +654,8 @@ impl Tally {
                 _ => words.clone(),
             });
         }
-        Phrase { head: None, action: lead.verb(open).to_string(), details: details.join(", "), added: self.added, removed: self.removed, took: None }
+        let agents = if lead == Part::Start { self.agents } else { 0 };
+        Phrase { head: None, action: lead.verb(open).to_string(), details: details.join(", "), added: self.added, removed: self.removed, took: None, agents }
     }
 
     /// What was done, in a line, in Cursor's words and the way it has settled: `Edited 4 files, explored 4 files, ran 95 commands +26`
@@ -725,6 +726,8 @@ pub struct Phrase {
     pub added: u32,
     pub removed: u32,
     pub took: Option<String>,
+    /// How many agents the line counts where it is led by them (`Starting 6 agents`), else 0: a place that knows how they stand can say it in the details instead.
+    pub agents: u32,
 }
 
 impl Phrase {

@@ -626,7 +626,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
             .flex()
             .flex_col()
             .gap(px(1.0))
-            .px(px(S2))
+            .px(px(user_box::OUTDENT))
             // The box that is pressed is `TOOL_BOX` high (the line and the point above and below it that this is) and the row takes 24 of the list's
             // room, a line of the prose: Cursor's row (`fix7_thread_look`).
             .py(px((TOOL_BOX - TOOL_LINE) / 2.0))
@@ -676,15 +676,15 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
         };
         named(header, move || format!("chat-tool-{ix}")).into_any_element()
     });
-    // The card hangs out to the left by the room that the header has round its words, so that what it opens to is in line with them.
-    let mut card = div().relative().flex().flex_col().ml(px(-S2)).child(header);
+    // The card hangs out to the left by the room that the header has round its words (`OUTDENT`, the column's one), so that what it opens to is in line with them.
+    let mut card = div().relative().flex().flex_col().ml(px(-user_box::OUTDENT)).child(header);
     // The way to all of the lines is open while the person has it so, and while the find looks at a match that only the lines past the cut say
     // (`found_deep`; the third word is how many lines the card shows at rest): a match that is counted and lit has to be seen.
     let (can, words, shown) = all.unwrap_or((false, String::new(), 0));
     let all_open = can && look.view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false) || this.found_deep(ix, look.tool, shown)).unwrap_or(false);
     if open || moving.is_some() {
         if let Some(body) = body(all_open) {
-            let content = named(div().w_full().px(px(S2)).py(px(S1)).child(body), move || format!("chat-tool-body-{ix}"));
+            let content = named(div().w_full().px(px(user_box::OUTDENT)).py(px(S1)).child(body), move || format!("chat-tool-body-{ix}"));
             // What opens grows from its header and comes clear as it grows, and goes back the same way.
             card = card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
         } else {
@@ -693,7 +693,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
     } else {
         forget_named(&format!("chat-tool-body-{ix}"));
         // What the shut row has to show under its line stands where its card does and is as wide as the card.
-        card = card.children(tail.map(|tail| div().w_full().px(px(S2)).py(px(S1)).child(tail)));
+        card = card.children(tail.map(|tail| div().w_full().px(px(user_box::OUTDENT)).py(px(S1)).child(tail)));
     }
     let words = if all_open { tr!("Show less").to_string() } else { words };
     card.children(all_control(ix, root, open && can, all_open, words, theme, look.view)).into_any_element()
@@ -976,9 +976,9 @@ fn shell_card(command: Option<&str>, output: Option<AnyElement>, look: &Look, cx
     let output = output.map(|output| if block.is_none() && menu.is_some() { div().w_full().pr(px(MENU_ROOM)).child(output).into_any_element() } else { output });
     let card = super::thread_card::Seat::Turn
         .frame(theme)
-        // As wide as the card of changed files that stands in the same column: the body that holds the box leaves `S2` at each side of it, and the right one is given back.
+        // As wide as the card of changed files that stands in the same column: the body that holds the box leaves `OUTDENT` at each side of it, and both are given back.
         .w_auto()
-        .mr(px(-S2))
+        .mx(px(-user_box::OUTDENT))
         .p(px(0.0))
         .py(px(S2))
         .relative()
@@ -1174,10 +1174,11 @@ fn hunk_cards(
     let mono = look.mono.clone();
     let id_prefix = if tool_id.is_empty() { look.ix.to_string() } else { tool_id.to_string() };
     let mut remaining = most.min(MOST_CARD);
+    // The cards of the hunks are plates of their own: they stand where the card that holds them does, from edge to edge, and not inside the room that it leaves round its words.
     div()
-        .w_full()
         .flex()
         .flex_col()
+        .mx(px(-user_box::OUTDENT))
         .gap(px(S2))
         .children(hunks.iter().map(|hunk| {
             let take = remaining;
@@ -1242,10 +1243,12 @@ fn hunk_cards(
                     }),
                 move || format!("chat-hunk-reject-{reject_probe}-{h}"),
             );
+            // The buttons keep their own 8 inside their box, so the last word of the head ends 12 from the card's edge, as the words of the Files card's head do.
             let bar = div()
                 .w_full()
                 .h(px(28.0))
-                .px(px(S3))
+                .pl(px(S3))
+                .pr(px(S1))
                 .flex()
                 .items_center()
                 .gap(px(S2))
@@ -1282,8 +1285,8 @@ fn hunk_cards(
                             .child(words),
                     )
                 })
-                .child(accept_btn)
-                .child(reject_btn);
+                // The two buttons are one group with no gap of their own: the words at the head's right end stand 16 apart (the head's gap and a button's own 8), the counts from Accept as Accept from Reject.
+                .child(div().flex_none().flex().items_center().child(accept_btn).child(reject_btn));
             // A change that came with an exact patch has the line of each row beside it (`hunk.starts`); one that came as text has no place in its file and is as it was.
             let body = details_placed(&hunk.lines, take, theme, &mono, None, None, hunk.starts);
             div().w_full().flex().flex_col().shaped(Form::Card).overflow_hidden().bg(well).child(bar).child(body)
@@ -2812,7 +2815,7 @@ pub(super) fn subagents_roster(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .shaped(Form::Panel)
+        .shaped(Form::Card)
         .bg(field_ground(theme))
         .gap(px(anatomy::GAP))
         .child(head)

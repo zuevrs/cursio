@@ -94,8 +94,8 @@ fn the_line_of_a_batch_at_work_has_its_action_its_details_and_its_stat_in_one_ro
     for (what, part) in [("details", words), ("plus", plus), ("minus", minus)] {
         assert!((part.1 + part.3 / 2.0 - row).abs() <= 2.0, "the {what} are in the row of the action: {part:?} against {verb:?}");
     }
-    // And the words begin where the words of the prose begin: the line has the room for its fill on both sides, of `S2` each.
-    assert!((verb.0 - (line.0 + S2)).abs() <= 0.5, "the action begins at the edge of the text: {verb:?} in {line:?}");
+    // And the words begin where the words of the prose begin: the line stands at the edge of the column and has the room of the one outdent on both sides.
+    assert!((verb.0 - (line.0 + crate::chat_ui::user_box::OUTDENT)).abs() <= 0.5, "the action begins at the edge of the text: {verb:?} in {line:?}");
     assert!(minus.0 + minus.2 <= line.0 + line.2 + 0.5, "and the stat is inside the line: {minus:?} in {line:?}");
 }
 

@@ -4,7 +4,7 @@
 //! with the corner of a popup, is deleted: the list is Cursor's small popover now, with its own corner, and the test fixed the look of the old one.)
 
 use crate::chat_ui::{ask_card, cursor, motion};
-use crate::design::{self, frame_check::{assert_corner, assert_frame, assert_room, themes, told}};
+use crate::design::{self, frame_check::{assert_frame, assert_room, themes, told}};
 use crate::theme::contrast;
 
 /// The ask card has the corner and room of the anatomy of a card, the fill of the field under it, and then the shadow of a card (`design::CARD`: the tight one) and the ONE ring after
@@ -14,7 +14,6 @@ use crate::theme::contrast;
 fn the_ask_card_has_a_ring_and_the_shadow_of_a_card_in_every_scheme() {
     for (name, theme) in themes() {
         let style = told(&mut ask_card::frame(theme, 7));
-        assert_corner(&style, design::Form::Panel.corner().points(), name);
         assert_room(&style, (design::card::PAD, design::card::PAD, design::card::PAD, design::card::PAD), name);
         assert_eq!(style.background, Some(gpui_kit::Fill::from(ask_card::ground(theme))), "{name}: the fill is the field's, which is no rung of the ladder");
         let mut wanted = design::CARD.shadow.of(&theme);

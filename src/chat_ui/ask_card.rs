@@ -142,7 +142,7 @@ pub(super) fn frame(theme: Theme, id: u64) -> Stateful<Div> {
         .flex_col()
         .gap(px(anatomy::GAP))
         .p(px(anatomy::PAD))
-        .shaped(Form::Panel)
+        .shaped(Form::Card)
         .bg(ground(theme))
         .shadow(design::CARD.shadow.of(&theme))
         .edged(ring(theme))
@@ -1160,7 +1160,7 @@ fn permit_ring(button: AnyElement, on: Option<u64>, theme: Theme) -> AnyElement 
         .flex_none()
         .child(button)
         .when_some(on, |wrap, id| {
-            let ring = div().absolute().top(-width).left(-width).right(-width).bottom(-width).shaped(Form::Panel).shadow(controls::focus_ring(&theme));
+            let ring = div().absolute().top(-width).left(-width).right(-width).bottom(-width).shaped(Form::Card).shadow(controls::focus_ring(&theme));
             wrap.child(named(ring, move || format!("chat-ask-{id}-ring")))
         })
         .into_any_element()
@@ -1684,7 +1684,7 @@ pub(crate) fn pill(spec: &Spec, look: &Look<'_>) -> AnyElement {
         .flex()
         .items_center()
         .gap(px(design::SM))
-        .shaped(Form::Panel)
+        .shaped(Form::Card)
         .bg(ground(theme))
         .edged(edge(theme))
         .hover(move |style| style.bg(lit(theme, HOVER_STEP)))

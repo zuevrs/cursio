@@ -21,7 +21,7 @@ use crate::sidebar::{self as model, Each, Row};
 use crate::design::{Form, Shaped};
 
 /// Where the lines start, from the left edge of the row: under the title, after the room that the mark of the row has.
-const INDENT: f32 = controls::MD + tabs::DISC + 10.0;
+const INDENT: f32 = super::card::calm::ROW_INSET + tabs::DISC + super::card::calm::ROW_GAP;
 /// The dot's own room, in which the ring that turns and the quiet dot both stand, so that the titles line up.
 const MARK_BOX: f32 = 12.0;
 /// The room of the x at the end of a line under the pointer, as the room of the x of a row is.
