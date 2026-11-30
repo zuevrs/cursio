@@ -3568,7 +3568,6 @@ Helpers	Помощники
 The agents it started. A press opens the list	Агенты, которых он запустил. Нажатие открывает список
 # src/workspace/strip_helpers.rs: the chip of a Manager's helpers in the strip of tabs, and the list that it opens
 Show quiet helpers in the strip	Показать спокойных помощников на полосе
-Put quiet helpers away	Убрать спокойных помощников с полосы
 # What the card of a dsh worker's session says before a press (src/workspace/card/session_rows.rs, b3972)
 A superagent that runs this worker waits while it is open here	Суперагент, который запустил этого воркера, ждёт, пока он открыт здесь
 # The row of `/exit` and `/quit` in the `/` menu (src/chat_ui/slash_doors.rs, b2399)

@@ -33,6 +33,12 @@ fn strip_with(cx: &mut TestAppContext, manager: PaneId, states: &[AgentState], l
 /// As `strip_with`, and a helper may be none: a pane that runs on and has said nothing, which is at rest. A helper that failed is one that nobody has looked at, which a failure that was seen is not
 /// (it is over, as far as a tab goes).
 fn strip_of(cx: &mut TestAppContext, manager: PaneId, states: Vec<Option<AgentState>>, layout: TabsLayout) -> Opened {
+    strip_named(cx, manager, states, &[], layout)
+}
+
+/// As `strip_of`, and the helper at `at` is called `names[at]` where `names` has one (`helper N` where it has not).
+fn strip_named(cx: &mut TestAppContext, manager: PaneId, states: Vec<Option<AgentState>>, names: &[&str], layout: TabsLayout) -> Opened {
+    let names: Vec<String> = (0..states.len()).map(|at| names.get(at).map_or_else(|| format!("helper {at}"), |name| name.to_string())).collect();
     let opened = popover_kit::window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.tabs = layout;
@@ -50,7 +56,7 @@ fn strip_of(cx: &mut TestAppContext, manager: PaneId, states: Vec<Option<AgentSt
                 status_of(state, words, "Run the tests", pane as u64)
             });
             let helper = pane_info(pane, "claude", status);
-            attach_seen_tab(&mut ws, &helper, Some(&format!("helper {at}")), window, cx);
+            attach_seen_tab(&mut ws, &helper, Some(&names[at]), window, cx);
             if matches!(state, Some(AgentState::Error))
                 && let Some(helper) = ws.panes.get_mut(&pane)
             {
@@ -271,4 +277,76 @@ fn a_chip_that_was_drawn_is_told_by_its_width_for_the_words_it_had_and_for_no_ot
     moves.chip_drawn(7, "3 helpers|1|0", 120.0);
     assert_eq!(moves.chip_width(7, "3 helpers|1|0"), Some(120.0));
     assert_eq!(moves.chip_width(7, "2 helpers|1|0"), None, "the last drawing is the one told");
+}
+
+// ---- the family and its list (his A1176c: «не нравится также как выглядит когда агент запускает агента») ----
+
+#[test]
+fn every_helper_has_one_word_for_how_it_stands_and_one_at_rest_or_over_has_one_too() {
+    use crate::mark::Status;
+    use crate::rail::Look;
+    // The first line of his list was a dot and a name and said nothing of what the helper did or whether it was quiet. The words are the tab's and the Sessions panel's own: what is read here is that
+    // every state has one, that the three that want a look are told apart from each other and from the one that has said nothing, and never what the words are.
+    let word = |status: Option<Status>, look: Look| crate::workspace::strip_helpers::helper_word(status, look);
+    let (asks, failed, works, rests) = (word(Some(Status::Needs), Look::Waiting), word(Some(Status::Failed), Look::Error), word(Some(Status::Working), Look::Working), word(None, Look::Idle));
+    for (name, words) in [("asks", asks), ("failed", failed), ("works", works), ("rests", rests), ("limit", word(Some(Status::Limit), Look::Error)), ("done", word(Some(Status::Unseen), Look::Done))] {
+        assert!(!words.trim().is_empty(), "{name} has a word");
+    }
+    let told = [asks, failed, works, rests];
+    for (at, one) in told.iter().enumerate() {
+        assert!(told.iter().skip(at + 1).all(|other| other != one), "{told:?}: the states that want a look, work and rest are each said by a word of their own");
+    }
+    assert_eq!(word(None, Look::Done), word(Some(Status::Unseen), Look::Done), "a helper that finished says one word whether it was seen or not");
+    assert_eq!(word(None, Look::Error), failed, "a failure that was seen is still a failure, not a helper at rest");
+}
+
+#[gpui_kit::test]
+fn the_line_that_shows_the_quiet_helpers_is_ticked_while_they_are_in_the_strip_and_is_no_chevron(cx: &mut TestAppContext) {
+    use AgentState::*;
+    // His A1176c: the last line of the list was the words and a chevron that turned over, which read as an open fold of the list above it when it is the very switch that puts the quiet helpers in
+    // the strip. It is a line of a menu that is a setting now: the same words either way, with a tick while the quiet helpers are in the strip.
+    let manager = 62210;
+    let opened = strip_with(cx, manager, &[Working, Working], TabsLayout::Horizontal);
+    click(cx, opened.1, "strip-helpers-", "strip-helpers-0");
+    settle(cx, opened.1);
+    assert!(spots(cx, opened.1, "strip-helpers-tick").is_empty(), "the quiet helpers are behind the chip: the line is not ticked");
+    click(cx, opened.1, "strip-helpers-fold", "strip-helpers-fold");
+    settle(cx, opened.1);
+    click(cx, opened.1, "strip-helpers-", "strip-helpers-0");
+    settle(cx, opened.1);
+    assert!(spots(cx, opened.1, "strip-helpers-tick").contains_key("strip-helpers-tick"), "the quiet helpers are in the strip: the line is ticked");
+}
+
+/// The width of the list of the helpers that a press on the chip of `manager` opens, when the helpers are called `names`: the width of its lines, which are the width of the list.
+fn list_width(cx: &mut TestAppContext, manager: PaneId, names: &[&str]) -> f32 {
+    let opened = strip_named(cx, manager, vec![Some(AgentState::Waiting); names.len()], names, TabsLayout::Horizontal);
+    click(cx, opened.1, "strip-helpers-", "strip-helpers-0");
+    settle(cx, opened.1);
+    let rows = spots(cx, opened.1, "strip-helpers-row-");
+    assert!(!rows.is_empty(), "the list is open: {:?}", spots(cx, opened.1, "strip-helpers-").keys().collect::<Vec<_>>());
+    let (least, widest) = rows.values().map(|row| row[2]).fold((f32::MAX, 0.0), |(least, widest), width| (least.min(width), f32::max(widest, width)));
+    assert!((widest - least).abs() <= 0.6, "the lines of one list are as wide as one another: {least} and {widest}");
+    widest
+}
+
+#[gpui_kit::test]
+fn the_list_is_as_wide_as_its_longest_line_and_not_padded_to_a_least_width(cx: &mut TestAppContext) {
+    // His A1176c, the fault he SAW: two lines in a list 530 pixels wide (265 points: `MENU_LEAST`, a least width that the list was padded to, so a short name and a short word left the right half
+    // of it empty). The width is what the longest line needs, so a list of short names is narrower than a list with a long one; with the old least both would have been the same.
+    let short = list_width(cx, 62220, &["fix", "docs"]);
+    let long = list_width(cx, 62221, &["review the whole of the settings page again and again", "docs"]);
+    assert!(short < long, "a list of short names is narrower than one with a long name, as the width is the longest line's: {short} and {long}");
+}
+
+#[gpui_kit::test]
+fn the_chip_of_a_family_is_quiet_while_the_helpers_work_and_has_a_dot_and_a_number_only_when_one_asks(cx: &mut TestAppContext) {
+    use AgentState::*;
+    // His A1176c: «ONE quiet chip»: the number of helpers, and a dot only when one asks. The loader that it wore while helpers worked and none asked is gone: what they do is in the list, one word a line.
+    let working = strip_with(cx, 62230, &[Working, Working], TabsLayout::Horizontal);
+    let chips = spots(cx, working.1, "strip-helpers-");
+    assert!(chips.contains_key("strip-helpers-0"), "the chip is there");
+    assert!(!chips.keys().any(|name| name.contains("asking") || name.contains("busy")), "nobody asks: the chip has no dot and no loader: {:?}", chips.keys().collect::<Vec<_>>());
+    drop(working);
+    let asking = strip_with(cx, 62240, &[Waiting, Working], TabsLayout::Horizontal);
+    assert!(spots(cx, asking.1, "strip-helpers-").contains_key("strip-helpers-asking-0"), "a helper asks: the chip has the dot and the number");
 }

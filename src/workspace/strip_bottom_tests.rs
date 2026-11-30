@@ -134,7 +134,7 @@ fn the_whole_bar_at_the_bottom_is_the_last_row_of_the_window_and_the_top_keeps_t
             assert!(inside(*at, foot), "{name} {at:?} is in the row at the foot {foot:?} or is not drawn");
         }
     }
-    // The chips in it are the foot's own (26, centred in the row: 8 above and below), not the 30 of the bar's strip.
+    // The chips in it are the table's foot chip, centred in the row; it is the chip of the bar's strip (`design::top_row`: the foot is the bar along the top turned over, his A1176b).
     let chip = crate::design::top_row().foot.chip;
     for name in ["tab-0", "tab-1", "tab-2"] {
         let at = spot(cx, handle, name);

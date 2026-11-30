@@ -44,7 +44,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/controls.rs", "icon 7", "the kit's round icon-only buttons (the disc, the round button and the one in a plate) say their form twice each, the box and the corner that its keyboard ring follows"),
     ("src/settings_ui/tab_icons_preview.rs", "tab 2", "the pictures of a tab chip that the Settings page shows beside its choices: the chip is a capsule, and a list row of the same picture is a control"),
     ("src/tabs.rs", "tab 1", "the chip that follows the pointer while a tab is carried is a capsule at the height of the tab it was"),
-    ("src/workspace/bar.rs", "tab 5, icon 1", "the chips of the tabs and their landing and ring are capsules (the bar's design), and the round buttons of the bar stand in a plate"),
+    ("src/workspace/bar.rs", "tab 7, icon 1", "the chips of the tabs and their landing and ring are capsules (the bar's design), the two fades at the ends of the strip in its capsule have the round end of that capsule (so that a square corner does not stand out of it), and the round buttons of the bar stand in a plate"),
     ("src/workspace/bar_capsules.rs", "plate 1", "the plate of a group of round things in the bar"),
     ("src/workspace/browser_view/native_pane.rs", "tab 1", "the chip of a tab of the browser's own strip is a capsule, as the window's tabs are"),
     ("src/workspace/browser_view/tab_chip.rs", "tab 1", "the chip of a tab of the browser is a capsule, as the window's tabs are"),

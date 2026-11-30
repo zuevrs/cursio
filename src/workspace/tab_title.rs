@@ -28,15 +28,16 @@ const FADE_SHARE: f32 = 1.0 / 3.0;
 /// What a width may be over the room by and still be said to fit: the half point that a layout rounds a box to.
 const SLACK: f32 = 0.5;
 
-/// How clear each letter of a line is, from where each stands (`stands`: the middle of each along the line), how wide the line is and how much room it has, all in points. A line that fits has
-/// every letter whole. A line that does not has its letters in the last `FADE` points of the room (a third of it at most) the less clear the nearer the end of the room they stand: whole
-/// where the fade begins and none at the end, and what stands beyond the end is not seen at all.
-pub(super) fn clearness(stands: &[f32], width: f32, room: f32) -> Vec<f32> {
+/// How clear each letter of a line is, from where each ENDS (`ends`: the right edge of each along the line), how wide the line is and how much room it has, all in points. A line that fits has
+/// every letter whole. A line that does not has its letters whole as long as they end `FADE` points (a third of the room at most) before the end of the room, and the less clear the nearer to
+/// the end they end: none by the time a letter's end is the end of the room. So a letter that the room cannot hold whole is not seen at all, and the line is never cut in the middle of one (his
+/// A1176a: «Russian Greeting And C», the last C cut in half by the edge and only grey, which the middle of a letter as its place let stand in the room).
+pub(super) fn clearness(ends: &[f32], width: f32, room: f32) -> Vec<f32> {
     if width <= room + SLACK {
-        return vec![1.0; stands.len()];
+        return vec![1.0; ends.len()];
     }
     let fade = FADE.min(room * FADE_SHARE);
-    stands.iter().map(|stand| if fade > 0.0 { ((room - stand) / fade).clamp(0.0, 1.0) } else { 0.0 }).collect()
+    ends.iter().map(|end| if fade > 0.0 { ((room - end) / fade).clamp(0.0, 1.0) } else { 0.0 }).collect()
 }
 
 /// The letters' lengths in bytes (`lens`) with how clear each is, as the stretches that a text is drawn in: neighbours that are alike are one stretch.
@@ -128,16 +129,12 @@ impl Element for FadedLine {
             return whole;
         }
         let letters: Vec<(usize, &str)> = crate::graphemes::clusters(&self.words).collect();
-        let stands: Vec<f32> = letters
-            .iter()
-            .enumerate()
-            .map(|(at, (from, _))| {
-                let to = letters.get(at + 1).map_or(whole.width, |(next, _)| whole.x_for_index(*next));
-                crate::scale::design(f32::from(whole.x_for_index(*from) + to) / 2.0)
-            })
+        // Where each whole letter (a cluster of `graphemes`: a letter with its accents, a flag, a family of emoji) ENDS: a letter is faded by its right edge, so none is cut by the edge of the room.
+        let ends: Vec<f32> = (0..letters.len())
+            .map(|at| crate::scale::design(f32::from(letters.get(at + 1).map_or(whole.width, |(next, _)| whole.x_for_index(*next)))))
             .collect();
         let lens: Vec<usize> = letters.iter().map(|(_, letter)| letter.len()).collect();
-        let runs: Vec<TextRun> = stretches(&lens, &clearness(&stands, width, room)).into_iter().map(|(len, clear)| self.run(window, len, clear)).collect();
+        let runs: Vec<TextRun> = stretches(&lens, &clearness(&ends, width, room)).into_iter().map(|(len, clear)| self.run(window, len, clear)).collect();
         self.shaped(window, &runs)
     }
 
@@ -258,40 +255,57 @@ pub(super) fn title(
 mod tests {
     use super::*;
 
-    /// The middles of letters that are `seven` points wide each, in a line of `count` of them.
-    fn stands(count: usize) -> Vec<f32> {
-        (0..count).map(|at| 7.0 * at as f32 + 3.5).collect()
+    /// Where letters that are `seven` points wide each END, in a line of `count` of them.
+    fn ends(count: usize) -> Vec<f32> {
+        (0..count).map(|at| 7.0 * (at + 1) as f32).collect()
     }
 
     #[test]
     fn a_line_that_fits_its_room_has_every_letter_whole() {
-        let stands = stands(10);
-        assert_eq!(clearness(&stands, 70.0, 70.0), vec![1.0; 10], "as wide as the room is fitting");
-        assert_eq!(clearness(&stands, 70.4, 70.0), vec![1.0; 10], "half a point over is the rounding of a layout, and no cut");
-        assert_eq!(clearness(&stands, 70.0, 200.0), vec![1.0; 10]);
+        let ends = ends(10);
+        assert_eq!(clearness(&ends, 70.0, 70.0), vec![1.0; 10], "as wide as the room is fitting");
+        assert_eq!(clearness(&ends, 70.4, 70.0), vec![1.0; 10], "half a point over is the rounding of a layout, and no cut");
+        assert_eq!(clearness(&ends, 70.0, 200.0), vec![1.0; 10]);
         assert_eq!(clearness(&[], 0.0, 0.0), Vec::<f32>::new());
     }
 
     #[test]
-    fn a_line_that_does_not_fit_fades_its_last_letters_to_nothing_at_the_end_of_the_room_and_keeps_the_others() {
-        let stands = stands(20);
-        let clear = clearness(&stands, 140.0, 100.0);
+    fn a_line_that_does_not_fit_fades_its_last_letters_to_nothing_by_the_end_of_the_room_and_keeps_the_others() {
+        let ends = ends(20);
+        let clear = clearness(&ends, 140.0, 100.0);
         assert_eq!(clear.len(), 20);
-        let end = clear.iter().position(|clear| *clear < 1.0).expect("some letter is faded");
-        assert!(end > 0 && clear[..end].iter().all(|clear| *clear == 1.0), "the first letters are whole: {clear:?}");
-        assert!(clear[end..].windows(2).all(|pair| pair[0] >= pair[1]), "the nearer the end of the room, the less clear: {clear:?}");
-        assert!(clear[end] > 0.0 && clear[end] < 1.0, "the fade is a ramp and no step: {clear:?}");
-        let beyond = stands.iter().position(|stand| *stand >= 100.0).expect("a letter is beyond the room");
-        assert!(clear[beyond..].iter().all(|clear| *clear == 0.0), "what stands beyond the room is not seen: {clear:?}");
-        assert!(clear[beyond - 1] > 0.0, "the last letter that stands in the room is still seen, faintly: {clear:?}");
+        let begins = clear.iter().position(|clear| *clear < 1.0).expect("some letter is faded");
+        assert!(begins > 0 && clear[..begins].iter().all(|clear| *clear == 1.0), "the first letters are whole: {clear:?}");
+        assert!(clear[begins..].windows(2).all(|pair| pair[0] >= pair[1]), "the nearer the end of the room, the less clear: {clear:?}");
+        assert!(clear[begins] > 0.0 && clear[begins] < 1.0, "the fade is a ramp and no step: {clear:?}");
+        let beyond = ends.iter().position(|end| *end >= 100.0).expect("a letter ends at or beyond the room");
+        assert!(clear[beyond..].iter().all(|clear| *clear == 0.0), "what the room cannot hold whole is not seen: {clear:?}");
+        assert!(clear[beyond - 1] > 0.0, "the last letter that ends in the room is still seen, faintly: {clear:?}");
+    }
+
+    #[test]
+    fn no_letter_that_the_edge_of_the_room_would_cut_is_seen_at_any_width_and_any_room() {
+        // MENDED to the new fact (his A1176a: the title ended on half a letter): the old test said that the letter whose middle stood in the room was still seen, faintly, and it was the half letter that
+        // the edge cut. A letter is faded by where it ENDS, so whatever the widths are, a letter that ends past the room is none, and one that ends inside is the clearer the further inside.
+        for letter in [5.5, 7.0, 9.25, 13.0] {
+            let ends: Vec<f32> = (1..=40).map(|n| letter * n as f32).collect();
+            let width = *ends.last().expect("letters");
+            for room in [24.0, 57.5, 100.0, 150.25, 199.0] {
+                let clear = clearness(&ends, width, room);
+                for (end, clear) in ends.iter().zip(&clear) {
+                    assert!(*end < room || *clear == 0.0, "a letter that ends at {end} past a room of {room} is cut by its edge, and must not be seen: {clear}");
+                }
+                assert!(clear.windows(2).all(|pair| pair[0] >= pair[1]), "the nearer the end, the less clear: {clear:?}");
+            }
+        }
     }
 
     #[test]
     fn a_room_that_has_little_keeps_its_first_letter_whole_and_no_room_is_no_letter() {
-        let stands = stands(20);
-        let clear = clearness(&stands, 140.0, 30.0);
+        let ends = ends(20);
+        let clear = clearness(&ends, 140.0, 30.0);
         assert_eq!(clear[0], 1.0, "the fade does not take the whole of a small room: {clear:?}");
-        assert_eq!(clearness(&stands, 140.0, 0.0), vec![0.0; 20], "no room is no letter");
+        assert_eq!(clearness(&ends, 140.0, 0.0), vec![0.0; 20], "no room is no letter");
     }
 
     #[test]
