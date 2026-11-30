@@ -493,7 +493,7 @@ impl Workspace {
         let plan = head_plan(
             head_w,
             pad + corner_buttons + tabs::DISC + style.gap,
-            style.right,
+            style.right + self.far_door_room(id),
             style.gap,
             usize::from(hidden.has("pane-split-right")) + usize::from(hidden.has("pane-split-down")),
         );
@@ -679,7 +679,8 @@ impl Workspace {
             bar,
             keep: held_open || editing,
             height,
-            controls: controls.into_any_element(),
+            // A list at the right edge that is out of the layout has its door at the right end of the head at the window's right end (`list_door_in_the_head`).
+            controls: controls.children(self.list_door_in_the_head(id, buttons.clone(), false, cx)).into_any_element(),
             plan,
             backing: arrows_backing(&theme),
         };

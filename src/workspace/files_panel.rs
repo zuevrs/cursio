@@ -258,9 +258,10 @@ impl Workspace {
     }
 
     /// What the panes are left beside the panel in this window: `PANES_LEAST`, and in a window in one row, where the first pane's head wears the corner (the room of the window's buttons and the
-    /// first two buttons), what that head needs to keep its tile and its `...` and close buttons inside its card (`one_row::corner_head_least`). Nothing is asked while the panel is not open.
+    /// first two buttons), what that head needs to keep its tile and its `...` and close buttons inside its card (`one_row::corner_head_least`). Nothing is asked while the panel is not open, nor while it
+    /// stands at the left of the panes: it is the first card there and wears the corner itself (`one_row::corner_of_files`).
     pub(super) fn panes_least(&self, window_width: f32, avail: f32, margins: Margins) -> f32 {
-        if self.files.open && self.one_row(window_width) {
+        if self.files.open && self.one_row(window_width) && !self.files_edge(window_width).left() {
             return self.first_card_least(window_width, (avail - margins.across()).max(0.0));
         }
         PANES_LEAST

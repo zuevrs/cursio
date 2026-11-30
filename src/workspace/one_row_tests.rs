@@ -114,6 +114,10 @@ mod menu;
 #[path = "one_row_hidden_tests.rs"]
 mod hidden;
 
+/// The panel of Files stays at the left of the panes while the list is at the right, whatever the list does, and wears the window's corner while it is open (his A1181a).
+#[path = "one_row_files_left_tests.rs"]
+mod files_left;
+
 #[gpui_kit::test]
 fn a_list_that_is_put_away_leaves_one_row_and_the_card_stays_the_gutter_below_the_top_as_it_was_with_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});

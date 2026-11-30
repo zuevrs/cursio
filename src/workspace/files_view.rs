@@ -278,20 +278,28 @@ impl Workspace {
         let tabs = self.plugin_tabs();
         // Where the bar's buttons stand over the head of this card (the Glass of a Mac, `head_row.rs`) the head has that much less room, and keeps clear of them.
         let under_group = self.dock_under_the_group(rect);
+        // In a window in one row with the panel at the left of the panes it is the first card at the left and wears the window's corner (`corner_of_files`): the room of the window's buttons
+        // and the corner's buttons stand before the switch and take that much of the head, a place to take the window by is the room of the buttons, and the head is as tall as a pane's, which is
+        // the row the window's buttons are centred in (`note_one_row`).
+        let corner = self.corner_of_files();
+        // A pane's head stands inside the card's border of one point, and this card draws its line over its box and holds no border: the head that wears the corner takes that point at its top and its left,
+        // so the buttons of the corner stand where they stood in the head of the pane that wore it, and pressing one never moves it.
+        let rim = if corner.is_some() { design::rhythm::RIM } else { 0.0 };
+        let corner_taken = corner.map_or(0.0, |corner| super::one_row::corner_room(corner.pad, design::SM, self.corner_button_count(), design::pane_head().gap) + rim);
         // The bar's Files button, as the last frame left it: where it is not drawn (hidden, or no room for it) the cross is the way to put the panel away.
         let files_away = self.bar_away.borrow().contains(&"files");
-        let shown = plugin_panels::tabs_in_switch(rect.w - under_group, &tabs);
+        let shown = plugin_panels::tabs_in_switch(rect.w - under_group - corner_taken, &tabs);
         let extra = plugin_panels::switch_extra(&tabs, shown);
         // The tools of the head are the search sign (with a folder to look in) and the `...`, quiet icons at its right end. They keep their room before the count and the chip
         // (`card::head_tools`; the `...` is the one that gives way first) and the rest of the head is laid out with what is left; the switch and the way to put the panel away are never given up for them.
         let in_tree = tree.is_some() && view == card::View::Files;
         let wanted = if tree.is_some() { card::HEAD_TOOLS } else { 1 };
-        let close_drawn = super::head_row::dock_close_drawn(rect.w, under_group, extra, files_away);
-        let tools = card::head_tools(rect.w - under_group, extra, wanted, close_drawn);
+        let close_drawn = super::head_row::dock_close_drawn(rect.w, under_group + corner_taken, extra, files_away);
+        let tools = card::head_tools(rect.w - under_group - corner_taken, extra, wanted, close_drawn);
         // The search sign is the first tool, and is there only where there is a folder to look in.
         let find_drawn = tree.is_some() && tools > 0;
         let more_drawn = tools > usize::from(tree.is_some());
-        let fit = card::head_fit_with(rect.w - under_group - card::head_tools_room(tools), digits, self.files.card.ship.pr().is_some(), extra);
+        let fit = card::head_fit_with(rect.w - under_group - corner_taken - card::head_tools_room(tools), digits, self.files.card.ship.pr().is_some(), extra);
         // The field of the search is the row under the head while it has the keyboard or holds words, and is folded into the icon of the head otherwise.
         let field = self.files.search.clone().filter(|_| in_tree);
         let search_open = field.as_ref().is_some_and(|field| searching || field.read(cx).focus.is_focused(window));
@@ -300,13 +308,22 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
             || "files-close".to_string(),
         );
+        let corner_buttons = if corner.is_some() { self.corner_buttons(cx) } else { Vec::new() };
         let header = div()
-            .h(px(DOCK_HEAD))
+            .h(px(if corner.is_some() { design::pane_head().height + rim } else { DOCK_HEAD }))
             .flex_none()
-            .pl(px(design::SM))
+            .relative()
+            .pt(px(rim))
+            .pl(px(corner.map_or(design::SM, |corner| corner.pad + rim)))
             .pr(px(design::SM + under_group))
             .flex()
             .items_center()
+            // The room of the window's buttons takes the window by, then the corner's own buttons stand as they do in the head of a pane, before the switch.
+            .children(corner.and_then(|corner| self.corner_drag(corner)))
+            .when(!corner_buttons.is_empty(), |header| {
+                let gap = design::pane_head().gap;
+                header.child(div().flex_none().flex().items_center().gap(px(gap)).mr(px(gap)).children(corner_buttons))
+            })
             .child(self.card_switch(fit.count, shown, window, cx))
             .child(div().flex_1().min_w_0())
             // The pull request of the branch, when it has one: its number and how its checks stand.

@@ -46,6 +46,9 @@ pub(super) struct OneRow {
     /// The bar is not gone but at the window's foot (`bar_at_foot`): the corner is the room of the window's buttons and no more. Its buttons, the window's menu and the door to Files and Changes are the bar's, drawn at
     /// the foot, and the names of the bar's controls are the bar's own (they are not let go of).
     pub bare: bool,
+    /// The panel of Files and Changes is open at the left of the panes (the list is at the right, `files_edge`): its head is the first card at the left and wears the corner, and the head of the
+    /// first pane does not (`corner_of_files`, `corner_of_pane`). The first pane still carries the window's lines.
+    pub files_corner: bool,
 }
 
 /// What the corner of the row is made of, for the card that wears it.
@@ -148,10 +151,11 @@ struct Run {
     from: Room,
 }
 
-/// Who wore the corner when it was last worn: the first pane, if the head of that pane was first in the row.
+/// Who wore the corner when it was last worn: the first pane, if the head of that pane was first in the row, or the panel of Files and Changes at the left of the panes (`OneRow::files_corner`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Wearer {
     pub first: Option<PaneId>,
+    pub files: bool,
 }
 
 /// How the room of the corner gets from what the head had to what it has, when the list goes away or comes back (`fix461`, his A979h: «когда раскрываешь или скрываешь левый сайдбар -
@@ -368,7 +372,18 @@ impl Workspace {
             let (wearer, room) = self.sidebar.one_row.room.ghost()?;
             return (wearer.first == Some(id)).then_some(Corner { pad: room.pane, lights: false });
         };
-        (row.first == Some(id)).then_some(Corner { pad: row.pad, lights: row.lights })
+        (row.first == Some(id) && !row.files_corner).then_some(Corner { pad: row.pad, lights: row.lights })
+    }
+
+    /// What the head of the panel of Files and Changes wears when the panel is open at the left of the panes in a window in one row: the corner, which the first pane's head wears otherwise.
+    pub(super) fn corner_of_files(&self) -> Option<Corner> {
+        let frame = self.sidebar.one_row.frame.borrow();
+        let Some(row) = frame.as_ref() else {
+            // The list came back a moment ago: the panel that wore the corner keeps its room while that eases out, as the head of a pane does (`corner_of_pane`).
+            let (wearer, room) = self.sidebar.one_row.room.ghost()?;
+            return wearer.files.then_some(Corner { pad: room.pane, lights: false });
+        };
+        row.files_corner.then_some(Corner { pad: row.pad, lights: row.lights })
     }
 
     /// How far from the left edge of its head the first control of the first card stands: clear of the window's buttons (`corner_padding`), or, where they come only as a pill
@@ -418,11 +433,68 @@ impl Workspace {
         if self.zen_locked() {
             return Vec::new();
         }
-        let mut buttons = vec![self.list_door(true, cx)];
+        let mut buttons = Vec::new();
+        if !self.corner_files_door() {
+            buttons.push(self.list_door(true, cx));
+        } else if !self.config.bar_buttons().has("files") {
+            buttons.push(self.files_button_in(true, true, cx).into_any_element());
+        }
         if !self.zen_on() && !self.config.bar_buttons().has("new-tab") {
             buttons.push(self.capsule_new_tab(true, cx));
         }
         buttons
+    }
+
+    /// Whether the first button of the corner is the door to Files and Changes and not the list's: the list is at the RIGHT edge, so the panel of Files stands at the left of the panes (`files_edge`),
+    /// where the corner is, and the list's own door stands at the right end of the last head (`list_door_in_head`): each button at the edge of the panel it opens, the mirror of a list at the
+    /// left. Not in Zen, whose one button is the way out.
+    pub(super) fn corner_files_door(&self) -> bool {
+        self.list_at_right() && !self.zen_on()
+    }
+
+    /// Whether this head draws the list's door at its right end: the list is at the right and out of the layout, and this is the head at the window's right end (`OneRow::last`).
+    pub(super) fn list_door_in_head(&self, id: PaneId) -> bool {
+        self.corner_files_door() && self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| !row.bare && row.last == Some(id))
+    }
+
+    /// What the list's door takes from the right group of the head that draws it: the button and the gap after it.
+    pub(super) fn far_door_room(&self, id: PaneId) -> f32 {
+        if self.list_door_in_head(id) { DOOR_ROOM } else { 0.0 }
+    }
+
+    /// The list's door at the right end of the head at the window's right end (`list_door_in_head`): the same two jobs as the corner's door for a list at the left, by the same names (a list that a
+    /// hand put away is brought back into the layout, `side-show`; a list that hides has its drawer brought, `tabs-list`) and the sign of a panel at the right edge (`panel_sign`). It is drawn at
+    /// rest, unless the window's buttons come only as a pill (`OneRow::hover`): then it comes with the head, as the head's other signs do.
+    pub(super) fn list_door_in_the_head(&self, id: PaneId, group: SharedString, menu_open: bool, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if !self.list_door_in_head(id) {
+            return None;
+        }
+        let theme = self.theme;
+        let hover = self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.hover);
+        let group = if hover { group } else { SharedString::from(controls::NO_GROUP) };
+        let door = controls::icon_button(("pane-list-door", id), self.panel_sign(), theme).chrome().shown_with(group);
+        Some(if self.tabs_hide_on() {
+            let up = self.sidebar.hiding.drawer.is_up();
+            probe::named(
+                door.selected(up)
+                    .when(!menu_open, |btn| btn.tooltip(widgets::tip(if up { tr!("Put the tab list away") } else { tr!("Show the tab list") }, None, None, theme)))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_the_drawer(cx);
+                    })),
+                || "tabs-list".to_string(),
+            )
+            .into_any_element()
+        } else {
+            probe::named(
+                door.when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Show the tab list"), None, None, theme))).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.bring_back_the_list(cx);
+                })),
+                || "side-show".to_string(),
+            )
+            .into_any_element()
+        })
     }
 
     /// The room of the window's buttons is a place to take the window by, as it was in the bar: nothing else is pressed there.
@@ -500,7 +572,10 @@ impl Workspace {
         // buttons are not drawn while it is on its way and the name must not be pushed by them the moment they come. The head spaces its children by a gap of its own.
         let buttons = if hover || bare { 0.0 } else { self.pill_button_count() as f32 * (design::rhythm::PLATE_DISC + head.gap) };
         let whole = Room { pane: pad + buttons };
-        self.sidebar.one_row.room.wearer.set(Wearer { first });
+        // The panel of Files and Changes at the left of the panes, open, is the first card at the left: it wears the corner and the first pane does not (the room of the window's buttons also
+        // where the bar stands at the foot and holds the buttons, `bare`).
+        let files_corner = self.files_edge(window_width).left() && self.files_dock(window_width) > 0.0;
+        self.sidebar.one_row.room.wearer.set(Wearer { first: first.filter(|_| !files_corner), files: files_corner });
         let (room, on_its_way) = self.sidebar.one_row.room.wear(listed, true, whole, own, crate::widgets::now(), crate::design::springs::chrome_moves());
         let frame = OneRow {
             first,
@@ -510,11 +585,17 @@ impl Workspace {
             lights: !fullscreen && !hover,
             hover,
             bare,
+            files_corner,
         };
         self.sidebar.one_row.frame.replace(Some(frame));
         if !bare {
             // The first head draws the Files button where it has the room (`doors_taken`, asked of the frame that was just written, as `render_pane` asks it): where it does not, the menu has its line.
-            let files_door = first.is_some_and(|first| panes.iter().any(|(id, rect)| *id == first && self.doors_taken(*id, rect.w).1));
+            // With the list at the right the button is the corner's (`corner_files_door`), which draws it unless the person hid it.
+            let files_door = if self.corner_files_door() {
+                !self.config.bar_buttons().has("files")
+            } else {
+                first.is_some_and(|first| panes.iter().any(|(id, rect)| *id == first && self.doors_taken(*id, rect.w).1))
+            };
             self.bar_away.replace(self.one_row_away(files_door));
         }
         // The row begins where the cards do (`top`: the gutter of 8 below the window's edge), so its middle is that far lower than the window first put the buttons.
@@ -556,11 +637,14 @@ impl Workspace {
     /// head, and whether the second is drawn (`(0, false)` for a head that carries none of the window's lines). The bar's Files button has no bar to stand in here, so the first head draws it
     /// (`files_door`), unless the person hid it (`bar_buttons_hidden`, or the calm set) or the head has no room for it (`files_door_fits`): the line in the window's menu is the door then.
     pub(super) fn doors_taken(&self, id: PaneId, card_width: f32) -> (f32, bool) {
+        // The list's door at the right end of the head at the window's right end (`list_door_in_the_head`), whether that head carries the window's lines or not.
+        let far = self.far_door_room(id);
         if !self.carries_window_lines(id) {
-            return (0.0, false);
+            return (far, false);
         }
-        let files = !self.config.bar_buttons().has("files") && files_door_fits(card_width - self.corner_taken(self.corner_of_pane(id)));
-        (DOOR_ROOM + if files { FILES_DOOR_ROOM } else { 0.0 }, files)
+        // With the list at the right the button of Files and Changes is the corner's, not this head's (`corner_files_door`).
+        let files = !self.corner_files_door() && !self.config.bar_buttons().has("files") && files_door_fits(card_width - self.corner_taken(self.corner_of_pane(id)));
+        (DOOR_ROOM + if files { FILES_DOOR_ROOM } else { 0.0 } + far, files)
     }
 
     /// The button of Files and Changes in the first head of a window in one row: the bar's own button (`bar::files_button`: the same picture, tip and key, and the right press that hides it) as a
