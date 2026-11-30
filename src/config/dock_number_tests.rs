@@ -41,7 +41,12 @@ fn standing() -> Standing {
 fn file(counts: Option<DockCounts>, error: Option<bool>, done: Option<bool>, badge: bool) -> String {
     let mut text = String::new();
     if let Some(counts) = counts {
-        text += &format!("dock_badge_counts = \"{}\"\n", counts.word());
+        // Settings does not write this key any more (the Badge cells are the one place), so the word is only a file's: the test says it itself.
+        let word = match counts {
+            DockCounts::Waiting => "waiting",
+            DockCounts::WaitingAndDone => "waiting_and_done",
+        };
+        text += &format!("dock_badge_counts = \"{word}\"\n");
     }
     text += &format!("dock_badge = {badge}\n[notifications]\n");
     for (key, said) in [("error_badge", error), ("done_badge", done)] {

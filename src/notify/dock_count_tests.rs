@@ -65,10 +65,8 @@ fn the_key_is_read_from_the_file_and_a_word_that_is_not_a_choice_is_left_out() {
     assert_eq!(config.dock_badge_counts(), DockCounts::Waiting);
     assert!(!config.dock_badge(), "the other key of the file is read");
     assert_eq!(left_out.len(), 1);
-    // The word that is written is the word that is read.
-    for counts in [DockCounts::Waiting, DockCounts::WaitingAndDone] {
-        assert_eq!(said(&format!("dock_badge_counts = \"{}\"", counts.word())), counts);
-    }
+    // The loop that said each choice's word back and read it again is gone with `DockCounts::word` (his A1163d, "the same thing twice":
+    // Settings no longer writes this key, so nothing of ours says the word); the two words of the file are read to their choices above.
 }
 
 #[test]
