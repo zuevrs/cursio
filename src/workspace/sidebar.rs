@@ -835,6 +835,14 @@ pub(super) fn row_height(two: bool, with_facts: bool) -> f32 {
     })
 }
 
+/// Whether a row of the list may have its card now. Never while a name is typed in the row, nor while a menu of the tabs is open (the menu and the card are never up together), nor while
+/// anything is carried (`carrying`: a drag is on): the card opens where the pointer rests and the carry begins on that same row, so the card would stay over the list under the ghost of the
+/// tab. A row that has no card for a frame lets the one that is up go (GPUI's tooltip when its builder is gone, `beside_card.rs` when its row is not drawn with one), and the card may come
+/// back once the carry ends, when the pointer rests on a row again.
+pub(super) fn card_may_show(renaming: bool, menu_open: bool, carrying: bool) -> bool {
+    !renaming && !menu_open && !carrying
+}
+
 /// The size of the quiet notes of the list that are no row (the line that says how many computers were left out, the line of a computer with nothing to list): 11 points. The state under
 /// the name of a row is two points under the name, whatever size that is (`list_text`).
 const STATE_SIZE: f32 = 11.0;
@@ -1752,9 +1760,9 @@ impl Workspace {
                 })
             });
         // A tab that knows something about itself has a card for that when it is rested on, which has all of it (never while a menu of the
-        // tabs is open: the menu and the card are never up together).
+        // tabs is open: the menu and the card are never up together; nor while a tab is carried, `card_may_show`).
         // While the list hides, an open card counts as the drawer's own: the pointer goes onto it, over the panes, and the drawer stays.
-        let card = (!renaming && !menu_open)
+        let card = card_may_show(renaming, menu_open, cx.has_active_drag())
             .then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx))
             .flatten()
             .map(|build| self.counted_card(build));
@@ -4029,3 +4037,8 @@ mod activity_card;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "sidebar_activity_tests.rs"]
 mod activity_tests;
+
+// When a row's card may show: not while a tab is carried (b4494).
+#[cfg(test)]
+#[path = "sidebar_card_drag_tests.rs"]
+mod card_drag_tests;
