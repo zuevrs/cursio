@@ -11,9 +11,9 @@
 //! and the card say its one word on Cursio's row, and nothing here changes the rows of the notice themselves, so the card does not come again when the
 //! file is whole.
 //!
-//! This file never opens, mounts, installs or replaces anything. On a Mac nothing does; on a PC a press of `Update` brings the file in beside the build that runs
-//! (`update_window.rs`), which asks this file for the download at once if it is not whole (`update_download_begin`) and goes on when it is. A folder that holds a file
-//! nobody needs (the version that runs is the newest, or the look was turned off) is cleared when no window is fetching.
+//! This file never opens, mounts, installs or replaces anything. A press of `Update` does: on a PC it brings the zip in beside the build that runs, and on a Mac it opens the dmg and copies its app out beside
+//! the one that runs, where that app can be replaced from where it stands (`update_window.rs` and `mac_install`), and asks this file for the download at once if it is not whole (`update_download_begin`) and goes
+//! on when it is. A folder that holds a file nobody needs (the version that runs is the newest, or the look was turned off) is cleared when no window is fetching.
 
 use super::update_notice::Notice;
 use super::*;
@@ -89,7 +89,7 @@ impl Workspace {
         self.update_auto(cx);
     }
 
-    /// `update_download_start`, or (`asked`) the download that a press of `Update` asks for on Windows (`update_window.rs`): the person has said they want the file now, so it is
+    /// `update_download_start`, or (`asked`) the download that a press of `Update` asks for on Windows or a Mac (`update_window.rs`): the person has said they want the file now, so it is
     /// fetched whether `download_updates` is on or not, with no wait for the agents to rest and no day's pause after a try that ended badly. Says whether a download is under way
     /// when it returns, which is no more than the one that was already.
     pub(super) fn update_download_begin(&mut self, asked: bool, cx: &mut Context<Self>) -> bool {
