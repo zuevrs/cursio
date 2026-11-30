@@ -101,10 +101,9 @@ pub(in crate::chat_ui) const DOCK_GAPS: &[Allowed] = &[allowed(S2, "S2", "the ca
 
 /// Where a box or the words of a row begin, as the distance from the column's left edge (the field's, which is where his box stands).
 pub(in crate::chat_ui) const LEFTS: &[Allowed] = &[
-    allowed(0.0, "box", "his box, a card of a question and the field stand at the column's own left edge"),
-    allowed(user_box::TEXT_IN - S2, "hang", "the box of a row of work stands `S2` out of its words, so that its own words are at the words' edge"),
+    allowed(0.0, "box", "his box, every card and plate of the column (a row of work, the block of code, the changes) and the field stand at the column's own left edge"),
     allowed(user_box::TEXT_IN, "words", "the words of every row begin `user_box::TEXT_IN` in: where the words of his box and of the field begin"),
-    allowed(user_box::TEXT_IN - S2 + S4, "hang in a run", "the rows inside a run of work stand a step in (`S4`, the open group's indent) from the line of the run"),
+    allowed(S4, "in a run", "the rows inside a run of work stand a step in (`S4`, the open group's indent) from the edge of the run's own plates"),
 ];
 
 /// Where a box that fills the column ends, as the distance from the column's right edge.
@@ -142,7 +141,7 @@ fn the_sets_hold_the_numbers_of_the_type_table_and_each_has_its_reason() {
         ("the room a strip leaves", list_slots::STRIP_GAP, ROW_GAPS),
         ("the block gap", BLOCK_GAP, BLOCK_GAPS),
         ("the list gap", LIST_GAP, BULLET_GAPS),
-        ("the box of a row of work", user_box::TEXT_IN - S2, LEFTS),
+        ("the box of a row of work", user_box::TEXT_IN - user_box::OUTDENT, LEFTS),
     ] {
         assert!(find(set, number, "", "").is_some(), "{what} ({number}) is in its set: {}", said(set));
     }
@@ -159,7 +158,7 @@ fn the_sets_hold_the_numbers_of_the_type_table_and_each_has_its_reason() {
     // A new number is a new row, and a person who adds one changes the count here on purpose.
     assert_eq!(
         (ROW_GAPS.len(), BLOCK_GAPS.len(), BULLET_GAPS.len(), DOCK_GAPS.len(), LEFTS.len(), RIGHTS.len()),
-        (7, 5, 1, 1, 4, 1),
+        (7, 5, 1, 1, 3, 1),
         "the sets are small: a number that is new has its reason written in its set"
     );
 }

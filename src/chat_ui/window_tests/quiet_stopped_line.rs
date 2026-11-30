@@ -53,6 +53,32 @@ fn the_last_stopped_line_holds_its_words_and_keeps_the_room_of_both_buttons_whet
 }
 
 #[gpui_kit::test]
+fn the_ways_and_the_time_of_the_stopped_line_are_inside_it_in_a_narrow_pane_where_they_go_under_the_words(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, stopped());
+    cx.update_window(handle, |_, window, cx| {
+        // The words never wrap (`Stopped after 1s` is one line), so what a pane has no room for is the buttons' and the time's: they take a line of their own under the words, whole, and
+        // are never cut at the pane's edge (a Thread of 340 points had them past it).
+        for width in (360u32..=860).step_by(20) {
+            window.resize(gpui_kit::size(px(width as f32), px(900.0)));
+            window.bounds_changed(cx);
+            let boxes = frames_of(window, cx);
+            let name = boxes.keys().find(|name| name.starts_with("chat-stopped-line-")).cloned().expect("the turn that was stopped ends in its line");
+            let at = name.trim_start_matches("chat-stopped-line-");
+            let ways_name = format!("chat-retry-ways-{at}");
+            let (line, ways, retry, go) = (boxes[&name], *boxes.get(&ways_name).unwrap_or_else(|| panic!("the two ways are one box: {ways_name}")), boxes["chat-retry"], boxes["chat-stopped-continue"]);
+            // The copy button of the answer stands at the very end of the line, where the time is: when the turn has an answer, it is the last piece that could be past the edge.
+            let copy = boxes.iter().find(|(name, b)| name.starts_with("chat-copy-") && b.1 < line.1 + line.3 && b.1 + b.3 > line.1).map(|(_, b)| *b);
+            let pieces = [("the two ways", Some(ways)), ("Try again", Some(retry)), ("Continue", Some(go)), ("the copy button", copy)];
+            for (what, part) in pieces.into_iter().filter_map(|(what, part)| part.map(|part| (what, part))) {
+                assert!(part.0 >= line.0 - 0.5 && part.0 + part.2 <= line.0 + line.2 + 0.5, "{what} is inside the line across at {width}px: {part:?} in {line:?}");
+                assert!(part.1 >= line.1 - 0.5 && part.1 + part.3 <= line.1 + line.3 + 0.5, "{what} is inside the line down at {width}px: {part:?} in {line:?}");
+            }
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn try_again_on_the_last_stopped_line_still_says_the_question_once_more(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, stopped());
     cx.update_window(handle, |_, window, cx| {

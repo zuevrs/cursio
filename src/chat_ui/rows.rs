@@ -896,8 +896,9 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             (again, log.and_then(|log| turn_answer(&log.items, ix)), stamp, edits, finished, carded, expanded, kept)
         })
         .unwrap_or_default();
-    // What the turn changed is a card above the line, when it changed files; and what its background tasks came to is a line of words.
-    let card = (!edits.is_empty()).then(|| edits_card(ix, &edits, theme, mono, view, cx));
+    // What the turn changed is a card above the line, when it changed files; and what its background tasks came to is a line of words. The card is a plate of the column: it stands
+    // `OUTDENT` out of the words, from the column's edge to its edge, as the box of his message and the field do, with its own words at the words' edge.
+    let card = (!edits.is_empty()).then(|| div().ml(px(-user_box::OUTDENT)).child(edits_card(ix, &edits, theme, mono, view, cx)).into_any_element());
     let tasks = cursor::finished_words(finished).map(|words| cursor::finished_line(ix, words, theme));
     // The last picture that the turn took of a page stands first, under the answer, where the row of its call is behind a shut line (`page_picture`); a line that the person opened shows the
     // row of the call with its picture, and the end of the turn does not show it again.
@@ -998,14 +999,20 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 .min_h(px(24.0))
                 .group(group)
                 .flex()
+                // A pane that has no room for the words, the ways and the time on one line gives the ways and the time a line of their own under the words, at the right, whole:
+                // they are never cut at the pane's edge (a 340-point Thread had them past it).
+                .flex_wrap()
                 .items_center()
-                .gap(px(S2))
+                .gap_x(px(S2))
+                .gap_y(px(S1))
                 .text_size(px(THREAD_META))
                 .text_color(dim(theme))
-                .child(crate::controls::stop_mark(color))
-                .child(div().min_w_0().child(SharedString::from(stop_words)))
-                .children(ways)
-                .child(actions),
+                // The mark is in the box that the mark of every line of the turn's end has (12), its square centred in it, so that it stands where the words over it do.
+                .child(div().flex_none().w(px(12.0)).h(px(12.0)).flex().items_center().justify_center().child(crate::controls::stop_mark(color).flex_none()))
+                // The words are one line and are never cut: the buttons that come with the pointer keep their room at rest and had it from the words ("Stopped" over "after 1s"
+                // with most of the column free). What is left of the line is the ways' and the time's, at its right edge.
+                .child(div().flex_none().whitespace_nowrap().child(SharedString::from(stop_words)))
+                .child(div().ml_auto().flex().items_center().gap(px(S2)).children(ways).child(actions)),
             move || format!("chat-stopped-line-{ix}"),
         )
         .into_any_element()
@@ -1757,9 +1764,9 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             // The words and the chevron after them are one word space apart, as they are in the line of a run.
             .gap(px(S1))
             // The words stand where the words of the prose and of every other row do (b2486): no picture is before them and nothing sets them in, so the room round
-            // them is the `S2` that the line hangs out by to the left.
-            .px(px(S2))
-            .ml(px(-S2))
+            // them is the `OUTDENT` that the line hangs out by to the left.
+            .px(px(user_box::OUTDENT))
+            .ml(px(-user_box::OUTDENT))
             .shaped(Form::Chip)
             .text_size(px(THREAD_ROW))
             // The line is given, as a row of a tool's is: 15 on 24, whatever the line that the words would inherit.
@@ -2027,7 +2034,14 @@ impl ChatView {
         let tell_took = self.calls == Calls::Grouped && !at_work;
         // A Thread that has room names the one file that a batch is about (`Edited foo.rs`, as Cursor's line does); a narrow one counts it (`Edited 1 file`), as every place without room for a name does (b3958).
         let files = if self.narrow_class() == narrow::Class::Wide { activity::Files::Named } else { activity::Files::Counted };
-        let (phrase, failed) = fold_phrase_of_run_as(&log.items, ix, count, tell_took, batch && !settled, worked, Some(took.as_secs()), files, counted_out);
+        let (mut phrase, failed) = fold_phrase_of_run_as(&log.items, ix, count, tell_took, batch && !settled, worked, Some(took.as_secs()), files, counted_out);
+        // The line of helpers says how they stand where `Starting 6 agents` would not be true of them (`Standing::words`).
+        if let Some(words) = self.helpers_standing(log, ix, count, &phrase, counted_out) {
+            // What follows the count of the agents in the line (`, 4 steps`) stays after the words.
+            let rest = phrase.details.split_once(", ").map(|(_, rest)| format!(", {rest}")).unwrap_or_default();
+            phrase.action = String::new();
+            phrase.details = format!("{words}{rest}");
+        }
         (phrase, failed, at_work, batch)
     }
 }
@@ -2145,8 +2159,8 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
             .items_center()
             .min_w_0()
             .gap(px(S1))
-            .px(px(S2))
-            .ml(px(-S2))
+            .px(px(user_box::OUTDENT))
+            .ml(px(-user_box::OUTDENT))
             // The box that is pressed is `TOOL_BOX` high and the line takes 24 of the list's room, as a row of a tool does.
             .h(px(rich::TOOL_BOX))
             .my(px(-1.0))

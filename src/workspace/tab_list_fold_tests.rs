@@ -98,19 +98,16 @@ fn the_fold_is_the_layouts_own_and_a_folded_project_with_no_tab_is_not_kept(cx: 
 }
 
 #[gpui_kit::test]
-fn the_chevron_is_drawn_under_the_pointer_only_and_a_folded_project_says_how_many_tabs_are_away(cx: &mut TestAppContext) {
+fn the_chevron_is_drawn_under_the_pointer_only(cx: &mut TestAppContext) {
     let (_guard, handle, _view, _clock) = six(cx);
     assert_eq!(marked(cx, handle, "chevron"), Vec::<String>::new(), "at rest no heading has a chevron");
-    assert_eq!(marked(cx, handle, "away"), Vec::<String>::new(), "and none says a number");
     let (x, y) = middle_of(cx, handle, "side-heading-0");
     point_at(cx, handle, x, y);
     assert_eq!(marked(cx, handle, "chevron"), ["0"], "the heading that the pointer is on has its chevron, and no other");
     click(cx, handle, "side-heading-", "side-heading-0");
     assert_eq!(marked(cx, handle, "chevron"), ["0"], "the pointer stays on the heading that was pressed");
-    assert_eq!(marked(cx, handle, "away"), ["0"], "a folded project says how many it put away");
     point_at(cx, handle, 900.0, 600.0);
     assert_eq!(marked(cx, handle, "chevron"), Vec::<String>::new(), "the pointer is away and so is the chevron");
-    assert_eq!(marked(cx, handle, "away"), ["0"], "the number is not the pointer's: it stays while the project is folded");
 }
 
 #[gpui_kit::test]

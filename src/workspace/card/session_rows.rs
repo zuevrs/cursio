@@ -507,9 +507,9 @@ fn back_mark(ix: usize, theme: Theme) -> gpui_kit::AnyElement {
     .into_any_element()
 }
 
-/// How wide the slot of a row that came back is at rest: its mark whole, or the room of two buttons when that is more.
+/// How wide the end of a row that came back is at rest: its mark whole.
 fn back_slot(window: &Window) -> f32 {
-    calm::SLOT.max(BACK_DOT + design::XS + calm::text_width(window, tr!(BACK_WORD), 11.5, gpui_kit::FontWeight::NORMAL))
+    BACK_DOT + design::XS + calm::text_width(window, tr!(BACK_WORD), 11.5, gpui_kit::FontWeight::NORMAL)
 }
 
 /// What the card of a row says besides its facts (`session_facts`, b3371): the title, whole (every row has a card now, so a title that fits says itself once more
@@ -1831,8 +1831,6 @@ impl Workspace {
         let (title_size, line_size) = self.list_text();
         let title_width = calm::text_width(window, &title, title_size, gpui_kit::FontWeight::MEDIUM);
         let cut = title_width > room;
-        // The room the title has at rest, which a title that does not fit takes whole (the head that is drawn may stop a letter short of it).
-        let rest_room = calm::title_room(rect.w, rest, lead);
         let group: SharedString = format!("session-row-{ix}").into();
         let row_buttons_held = self.row_buttons_held(window);
         let words = match field {
@@ -1851,12 +1849,12 @@ impl Workspace {
                             .min_w_0()
                             .overflow_hidden()
                             .whitespace_nowrap()
+                            // A title that does not fit its box ends in an ellipsis, as the title of a tab's row does: the same cut for both rows of the list.
+                            .text_ellipsis()
                             .text_size(px(title_size))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(ink)
-                            // A title that does not fit the room the row has at rest keeps the whole of it and fades out at the end of it, in place of an ellipsis (`calm::faded`).
-                            .when(title_width > rest_room, |line| line.w(px(rest_room)))
-                            .child(calm::faded(window, &title, rest_room, title_size, gpui_kit::FontWeight::MEDIUM, ink)),
+                            .child(SharedString::from(title.clone())),
                         move || format!("session-title-{ix}"),
                     ));
                 let subtitle = show.subtitle();

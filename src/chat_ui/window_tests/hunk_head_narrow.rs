@@ -51,7 +51,7 @@ fn the_name_of_the_file_keeps_its_whole_width_when_the_pane_narrows_and_the_fold
             cx.notify();
         });
         let mut at = Vec::new();
-        for width in [860.0, 440.0, 410.0, 300.0] {
+        for width in [860.0, 440.0, 300.0] {
             window.resize(gpui_kit::size(px(width), px(760.0)));
             window.bounds_changed(cx);
             for _ in 0..3 {
@@ -69,12 +69,13 @@ fn the_name_of_the_file_keeps_its_whole_width_when_the_pane_narrows_and_the_fold
             }
             at.push((width, front.map_or(0.0, |front| front.2), name.2));
         }
-        // Mended to the new fact: the head is set in the small print, 13 points since `THREAD_META` moved from 12.5, and the name of the file with the words after it is 141 wide; the line has
-        // 134 of room at 410, so the name is whole from 440 on, and at 410 the folders are gone and the name is cut to what is left.
+        // Mended to the new fact: the head is set in the small print, 13 points since `THREAD_META` moved from 12.5, and the name of the file with the words after it is 141 wide; the card
+        // stands at the column's edge (the one outdent) and is as wide as the room of the pane, so the name is whole from 440 on, the folders are what gave way, and at the narrowest the
+        // folders are gone and the name is cut to what is left. The pane width at which the folders are gone (410 before the card was widened) is not pinned: it is a look.
         let (wide, narrow, tight) = (at[0], at[1], at[2]);
         assert!((wide.2 - narrow.2).abs() <= 0.5, "the name is as wide at 440 as at 860, whole: {at:?}");
         assert!(narrow.1 < wide.1 - 1.0, "and the folders are what gave way: {at:?}");
-        assert!(tight.1 < 0.5 && tight.2 < wide.2 - 1.0, "at 410 the folders are gone and the name is cut to the room that is left: {at:?}");
+        assert!(tight.1 < 0.5 && tight.2 < wide.2 - 1.0, "at the narrowest the folders are gone and the name is cut to the room that is left: {at:?}");
     })
     .unwrap();
 }

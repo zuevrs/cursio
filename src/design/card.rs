@@ -18,7 +18,8 @@
 //!
 //! The padding of a card is `PAD` all round (a sheet, a card that holds a form, has `SHEET_PAD`); its parts stand `GAP` apart, the rows of
 //! a list in it `ROW_GAP` apart and `ROW` high. A card that stands alone, over the window or on a pane, is a `Panel`, and a card
-//! that stands in a tray of cards (a lane of the Board) is a `Card`, so that the corner inside a box is the box's less the room between.
+//! that stands in a tray of cards (a lane of the Board) is a `Card`, so that the corner inside a box is the box's less the room between. A card of the
+//! Thread, in its rows or over its field, is a `Card` wherever it stands: the Thread has one corner for its cards (`chat_ui::thread_card`).
 //!
 //! The numbers are `const`s, not a table read at run time: `look_rules` follows a name to its number, and a card has no way to ask for
 //! another one. The colour of the words is the caller's (the line that says a tab waits for you is the colour of waiting), and so is the

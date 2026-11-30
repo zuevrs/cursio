@@ -1,14 +1,13 @@
 //! Which buttons a pointed row of the Sessions panel shows, and how much of the row's title they leave in view.
 //!
-//! The buttons are at the end of the row, where the time is at rest. The slot of the time keeps its width, and so does the title: at the
-//! 244 points the panel begins at it has 128 (112 with a pin before it) pointed at or not. A pointed row (or one that a key has) shows
-//! its buttons as ONE piece in the tone of the row, which lies over the END of the title with a short fade at its start (build4_left_sidebar;
-//! it was a slot that grew, and cut the title again where it then ended). There are two buttons, Archive and Pin, and then the menu (the
-//! three dots): 80 points, 28 more than the slot has at rest, so that at 244 the title stays in view for 100 (84 with a pin before it) and
-//! the last of that is the fade. Going back to a session as a thread is a line of the menu and no button (the owner, 2026-10-19: two
+//! The buttons are at the end of the row, where the time is at rest. The end of the row keeps the width of its time, and so does the title.
+//! A pointed row (or one that a key has) shows its buttons as ONE piece in the tone of the row, which lies over the END of the title with a
+//! short fade at its start (build4_left_sidebar; it was a slot that grew, and cut the title again where it then ended). There are two buttons,
+//! Archive and Pin, and then the menu (the three dots): they take more than a time does, so the title stays in view for what the row has less
+//! that, and the last of it is the fade. Going back to a session as a thread is a line of the menu and no button (the owner, 2026-10-19: two
 //! buttons and the dots). A title that is left 56 in view is about its first word, and that is the least the buttons may leave of it, so
-//! a narrow panel gives up the Pin button first (below 200 points, 216 with a pin before the title); Archive and the menu stay at any
-//! width. A button that is not drawn is in the menu, always: the menu has a line for each.
+//! a narrow panel gives up the Pin button first; Archive and the menu stay at any width. A button that is not drawn is in the menu, always:
+//! the menu has a line for each.
 
 use super::calm;
 use crate::{controls, design};
@@ -86,86 +85,77 @@ mod tests {
     use super::*;
     use Button::{Archive, More, Pin};
 
-    /// The narrowest the column was made (`FILES_LEAST`) and the width the old panel at the left began at (244; the panel is gone since his A1089a, the numbers stay as two widths to measure the buttons at).
-    const NARROWEST: f32 = 180.0;
-    const BEGINS: f32 = 244.0;
     /// A pin before the title: its 12 points and the gap.
     const PIN_LEAD: f32 = controls::ICON_SMALL + design::XS;
+    /// The widths of a list that are measured: the narrowest the column was made (`FILES_LEAST`) to one a person may drag it to, and the ends of a row (a short time, a folder).
+    const PANELS: std::ops::RangeInclusive<i32> = 180..=640;
+    const ENDS: [f32; 4] = [0.0, 22.0, 64.0, 76.0];
 
     #[test]
     fn three_controls_are_three_buttons_and_two_gaps() {
-        assert_eq!(width_of(3), 80.0);
-        assert_eq!(width_of(2), calm::SLOT, "the slot at rest is the room of two");
+        assert_eq!(width_of(3), 3.0 * controls::ICON_BUTTON + 2.0 * design::XS);
+        assert_eq!(width_of(2), 2.0 * controls::ICON_BUTTON + design::XS);
         assert_eq!(width_of(0), 0.0);
     }
 
     #[test]
-    fn a_row_shows_two_buttons_on_hover_archive_and_pin_and_then_the_menu_at_the_width_the_panel_begins_at() {
-        assert_eq!(row_buttons(BEGINS, calm::SLOT, 0.0), [Archive, Pin, More]);
-        assert_eq!(row_buttons(BEGINS, calm::SLOT, PIN_LEAD), [Archive, Pin, More], "a pinned row too");
-        assert_eq!(row_buttons(600.0, 76.0, PIN_LEAD), [Archive, Pin, More]);
-        assert_eq!(row_buttons(340.0, calm::SLOT, 0.0), [Archive, Pin, More], "the widest the panel is made");
+    fn every_pointed_row_has_archive_and_the_menu_at_any_width_and_the_pin_where_the_title_keeps_its_least() {
+        for panel in PANELS.map(|width| width as f32) {
+            for lead in [0.0, PIN_LEAD] {
+                for end in ENDS {
+                    let buttons = row_buttons(panel, end, lead);
+                    assert!(buttons.contains(&Archive) && buttons.contains(&More), "{panel}: {buttons:?}");
+                    let full = title_room(panel, end, lead, 3) >= TITLE_LEAST;
+                    assert_eq!(buttons.contains(&Pin), full, "{panel} wide, lead {lead}, end {end}: the Pin button stays where the title keeps its least");
+                }
+            }
+        }
     }
 
     #[test]
-    fn a_narrower_panel_gives_up_the_pin_first_and_keeps_archive_and_the_menu() {
-        assert_eq!(row_buttons(200.0, calm::SLOT, 0.0), [Archive, Pin, More], "200 is the least that has the Pin button and a title of 56");
-        assert_eq!(row_buttons(199.0, calm::SLOT, 0.0), [Archive, More]);
-        assert_eq!(row_buttons(200.0, calm::SLOT, PIN_LEAD), [Archive, More], "a pin before the title takes its room from the buttons");
-        assert_eq!(row_buttons(216.0, calm::SLOT, PIN_LEAD), [Archive, Pin, More]);
-        assert_eq!(row_buttons(215.0, calm::SLOT, PIN_LEAD), [Archive, More]);
-        assert_eq!(row_buttons(NARROWEST, calm::SLOT, 0.0), [Archive, More]);
-        assert_eq!(row_buttons(NARROWEST, calm::SLOT, PIN_LEAD), [Archive, More], "never fewer than two, whatever is left");
+    fn a_narrower_panel_gives_up_the_pin_first_and_never_gets_it_back_below_a_wider_one() {
+        for lead in [0.0, PIN_LEAD] {
+            for end in ENDS {
+                let mut had_pin = true;
+                for panel in PANELS.rev().map(|width| width as f32) {
+                    let has_pin = row_buttons(panel, end, lead).contains(&Pin);
+                    assert!(had_pin || !has_pin, "{panel}: a narrower panel has the Pin button that a wider one gave up (lead {lead}, end {end})");
+                    had_pin = has_pin;
+                }
+                assert!(!row_buttons(180.0, end, lead).contains(&Pin), "the narrowest panel keeps Archive and the menu only (end {end})");
+            }
+        }
     }
 
     // the cover (build4_left_sidebar): `title_room` of a pointed row is what stays IN VIEW of the title before the cover's fade, not the width
-    // of the title's box (that keeps `calm::title_room` of the slot at rest, pointed or not); the rule that the least is 56 is about the view.
+    // of the title's box (that keeps `calm::title_room` of the end at rest, pointed or not); the rule that the least is 56 is about the view, and it is the Pin button that
+    // gives way for it: Archive and the menu stay at any width, so a panel too narrow for them leaves the title what they leave.
     #[test]
-    fn the_buttons_never_leave_a_title_less_than_the_least_unless_it_had_less_at_rest() {
-        for panel in (NARROWEST as i32..=640).map(|width| width as f32) {
+    fn the_pin_goes_before_the_buttons_leave_a_title_less_than_the_least_unless_it_had_less_at_rest() {
+        for panel in PANELS.map(|width| width as f32) {
             for lead in [0.0, PIN_LEAD] {
-                for rest in [calm::SLOT, 64.0, 76.0] {
+                for rest in ENDS {
                     let buttons = row_buttons(panel, rest, lead);
                     let at_rest = calm::title_room(panel, rest, lead);
                     let pointed = title_room(panel, rest, lead, buttons.len());
-                    assert!(pointed >= TITLE_LEAST.min(at_rest), "{panel} wide, lead {lead}, rest {rest}: {buttons:?} leave {pointed} of {at_rest}");
-                    assert!(buttons.contains(&Archive) && buttons.contains(&More), "{panel}: {buttons:?}");
+                    assert!(pointed >= TITLE_LEAST.min(at_rest) || buttons == [Archive, More], "{panel} wide, lead {lead}, rest {rest}: {buttons:?} leave {pointed} of {at_rest}");
                     assert_eq!(buttons.contains(&Pin), buttons.len() == 3, "{panel}: the Pin button is the first to go");
                 }
             }
         }
     }
 
-    // the cover (build4_left_sidebar): the figures are what stays in view of the title at 244 (100, and 84 behind a pin), the same as when the
-    // slot grew; the title's own box is 128 (112 behind a pin) and the cover lies over the end of it.
+    // the cover (build4_left_sidebar): the cover reaches into the title's box by what the buttons take beyond the end of the row at rest, and the room in view is the rest less that.
     #[test]
-    fn the_title_is_not_cut_where_it_fits_at_the_width_the_panel_begins_at() {
-        // The owner's figure for the usual panel: about 96 points of title with the two buttons and the dots, not the 56 of four buttons.
-        let room = title_room(BEGINS, calm::SLOT, 0.0, 3);
-        assert_eq!(room, 100.0);
-        assert!(room >= 96.0, "{room}");
-        assert_eq!(title_room(BEGINS, calm::SLOT, PIN_LEAD, 3), 84.0, "a pin before the title takes its 16 points");
-        assert_eq!(room, title_room(BEGINS, calm::SLOT, 0.0, 4) + 28.0, "the four buttons that were left 72: a title of the first word and a half");
-    }
-
-    // the cover (build4_left_sidebar): "room pointed" is the room in view; the cover reaches into the title by the 28 that the buttons take
-    // beyond the slot at rest, less nothing here (the gap before the fade is the cover test's).
-    #[test]
-    fn a_title_has_the_same_room_pointed_as_at_rest_when_the_buttons_fit_in_the_slot() {
-        assert_eq!(title_room(NARROWEST, calm::SLOT, 0.0, 2), calm::title_room(NARROWEST, calm::SLOT, 0.0));
-        assert_eq!(title_room(BEGINS, calm::SLOT, 0.0, 3), calm::title_room(BEGINS, calm::SLOT, 0.0) - 28.0, "the three take 28 more than the slot at rest");
-        assert_eq!(title_room(BEGINS, 76.0, 0.0, 2), calm::title_room(BEGINS, 76.0, 0.0), "a long time already took more than two buttons");
-        assert_eq!(title_room(BEGINS, 80.0, 0.0, 3), calm::title_room(BEGINS, 80.0, 0.0), "and as much as three");
-    }
-
-    // the cover (build4_left_sidebar): how far the cover reaches into the title's box is what the buttons take beyond the slot at rest; two
-    // buttons are the slot, so the cover then lies over the gap and nothing of the title's room.
-    #[test]
-    fn the_cover_reaches_into_the_title_by_what_the_buttons_take_beyond_the_slot() {
+    fn the_cover_reaches_into_the_title_by_what_the_buttons_take_beyond_the_end_at_rest() {
         let reach = |panel: f32, rest: f32, lead: f32, count: usize| calm::title_room(panel, rest, lead) - title_room(panel, rest, lead, count);
-        assert_eq!(reach(BEGINS, calm::SLOT, 0.0, 3), 28.0);
-        assert_eq!(reach(BEGINS, calm::SLOT, PIN_LEAD, 3), 28.0, "a pin before the title moves both rooms alike");
-        assert_eq!(reach(BEGINS, calm::SLOT, 0.0, 2), 0.0);
-        assert_eq!(reach(NARROWEST, calm::SLOT, 0.0, 2), 0.0);
+        for panel in [220.0, 244.0, 340.0] {
+            for lead in [0.0, PIN_LEAD] {
+                assert_eq!(reach(panel, 22.0, lead, 3), width_of(3) - 22.0, "{panel}: the three take what a time does not");
+                assert_eq!(reach(panel, 22.0, lead, 2), width_of(2) - 22.0);
+                assert_eq!(reach(panel, 90.0, lead, 3), 0.0, "a long end already took as much as three buttons");
+                assert_eq!(reach(panel, 22.0, lead, 0), 0.0);
+            }
+        }
     }
 }

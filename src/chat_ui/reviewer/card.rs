@@ -97,10 +97,11 @@ pub(in crate::chat_ui) fn under(ix: usize, theme: Theme, view: &WeakEntity<ChatV
         .iter()
         .enumerate()
         .map(|(n, (card, open, going))| {
-            let card = one(card, *open, *going, &shown.main, theme, view);
+            // The card stands out of the words' edge as every plate of the Thread does (`user_box::OUTDENT`).
+            let card = div().ml(px(-crate::chat_ui::user_box::OUTDENT)).child(one(card, *open, *going, &shown.main, theme, view));
             // The row's gap lies between its children and not under the last one, so the card that comes after the cards (the changes card at the end of the turn) touched the last
             // card (2 points apart, where two cards are 8): the last card carries the gap under it.
-            if n == last { div().w_full().pb(px(S2)).child(card).into_any_element() } else { card }
+            if n == last { card.pb(px(S2)).into_any_element() } else { card.into_any_element() }
         })
         .collect()
 }
@@ -190,6 +191,8 @@ fn one(card: &Verdict, open: bool, going: Option<Going>, main: &str, theme: Them
     let head = div().flex().flex_col().gap(px(HEAD_LINES_GAP)).child(named_row).children(line);
     named(
         anatomy::frame(&theme, Tone::Raised)
+            // A card of the Thread's column has the Thread's one corner, as the card of what a turn changed has.
+            .shaped(crate::design::Form::Card)
             .id(("chat-review-card", id as usize))
             .w_full()
             .p(px(anatomy::PAD))

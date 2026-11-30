@@ -195,8 +195,9 @@ fn the_rows_of_work_have_a_verb_and_a_thing_in_two_inks_a_word_space_apart_and_t
                 }
                 match (exact(&line), exact(&chevron), exact(&words)) {
                     (Some(line), Some(chevron), Some(words)) => {
-                        found.that(((line.0 + line.2 - S2) - (chevron.0 + chevron.2)).abs() <= WITHIN, || {
-                            format!("{what} {when}: the chevron ends {:.1} before the edge of the line, which is where its room is", (line.0 + line.2 - S2) - (chevron.0 + chevron.2))
+                        let room = crate::chat_ui::user_box::OUTDENT;
+                        found.that(((line.0 + line.2 - room) - (chevron.0 + chevron.2)).abs() <= WITHIN, || {
+                            format!("{what} {when}: the chevron ends {:.1} before the edge of the line, which is where its room is", (line.0 + line.2 - room) - (chevron.0 + chevron.2))
                         });
                         found.that(words.0 + words.2 <= chevron.0 - SPACE + WITHIN, || format!("{what} {when}: its words end at {:.1} and the chevron begins at {:.1}", words.0 + words.2, chevron.0));
                     }

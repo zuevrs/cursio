@@ -39,11 +39,11 @@ pub struct Shape {
 /// a peek of 5 (Rex's right edges stand 5 and 6 apart; MonoCode's is 4). Three cards are 34 wide.
 pub const STRIP: Shape = Shape { w: 24.0, h: 20.0, peek: 5.0, room: WIDEST };
 
-/// The vertical list: the row's mark column is 20 wide and the title stands at 42 whatever the mark is (`sidebar::MARK_COLUMN`), so the front card is 20 x 20
-/// and the pile peeks 3: 12 + 20 + 2 x 3 = 38, four points before the title, and no row grows or moves its text for a stack. It peeked 4 and stood two points before
-/// the title, where the last card touched the title's first letter (b991: at 3 and 5 agents); the room is taken from the peek and not from the row's gap, so that
-/// no other row's mark or title moves.
-pub const LIST: Shape = Shape { w: 20.0, h: 20.0, peek: 3.0, room: MOST };
+/// The vertical list: the row's mark column is 20 wide and the title stands 37 from the row's edge whatever the mark is (the one row of the list, `workspace::card::calm::row_boxes`: the mark 10 in,
+/// the title 7 after it), so the front card is 20 x 20 and the pile peeks 2: 10 + 20 + 2 x 2 = 34, three points before the title, and no row grows or moves its text for a stack. It peeked 3 and stood
+/// one point before the title when the gap after the mark was made the one that tabs and sessions share (and 4, two points before it, when the title stood at 42: the last card touched the title's first
+/// letter, b991 at 3 and 5 agents); the room is taken from the peek and not from the row's gap, so that no other row's mark or title moves.
+pub const LIST: Shape = Shape { w: 20.0, h: 20.0, peek: 2.0, room: MOST };
 
 /// How many cards a tab shows at the most, as `tab_icon_count` says it (b3483): kept as `mark::set_shell_icons` is, so that the strip, the list, the pinned chip and the overview's corner follow it without
 /// being handed it, and a test has one for each thread. Three until the window says otherwise.

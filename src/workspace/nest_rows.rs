@@ -84,9 +84,10 @@ pub(super) const CARD_IN: f32 = NEST_IN + 4.0;
 pub(super) const HEAD_STEM_TOP: f32 = card_kit::PAD_Y + card_kit::TITLE_LINE / 2.0 + card_kit::TILE / 2.0 + STAND_OFF;
 
 impl Lane {
-    /// The rows of the vertical list, and of the card of the eye that holds the same rows: a row's mark begins `controls::MD` in, and a helper's `NEST_IN` after it.
+    /// The rows of the vertical list, and of the card of the eye that holds the same rows: a row's mark begins `calm::ROW_INSET` in, and a helper's `NEST_IN` after it.
     pub(super) fn list() -> Lane {
-        Lane { stem: controls::MD + tabs::DISC / 2.0, mark: tabs::DISC, reach: controls::MD + NEST_IN, gap: 0.0, top: None }
+        let inset = super::card::calm::ROW_INSET;
+        Lane { stem: inset + tabs::DISC / 2.0, mark: tabs::DISC, reach: inset + NEST_IN, gap: 0.0, top: None }
     }
 
     /// The rows of the card of a tab (`tab_facts`) when a row of the list is the one that the others hang from: the mark is the row's own first thing.

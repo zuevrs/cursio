@@ -180,20 +180,27 @@ fn the_subagent_that_a_subagent_started_is_a_row_under_its_header_with_no_press(
 #[gpui_kit::test]
 fn the_model_label_is_there_where_the_roster_says_the_model_and_the_kind_where_it_does_not(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let said = |roster: Option<Event>, title: &str| {
-        let mut events = told(vec![begins("t1", "Map the loaders", None, Some("explore")), begins("t1:Scout", title, Some("t1"), Some("explore"))]);
+    let said = |roster: Option<Event>, title: &str, kinds: [&str; 2]| {
+        let mut events = told(vec![begins("t1", "Map the loaders", None, Some(kinds[0])), begins("t1:Scout", title, Some("t1"), Some(kinds[1]))]);
         events.extend(roster);
         events
     };
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, said(Some(roster(json!({"tool_count": 3, "tokens": 0, "millis": 0, "model": "anthropic/claude-sonnet-4-5"}))), "Look at the loaders"));
+    let two_kinds = ["general-purpose", "explore"];
+    let model = roster(json!({"tool_count": 3, "tokens": 0, "millis": 0, "model": "anthropic/claude-sonnet-4-5"}));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said(Some(model), "Look at the loaders", two_kinds));
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     assert!(boxes.contains_key("chat-subagent-model-2"), "the roster's model is a label: {:?}", names(&boxes));
     assert!(!boxes.contains_key("chat-subagent-kind-2"), "and then the kind is not said beside it: {:?}", names(&boxes));
-    assert!(boxes.contains_key("chat-subagent-kind-1"), "a card with no model says its kind: {:?}", names(&boxes));
+    assert!(boxes.contains_key("chat-subagent-kind-1"), "a card with no model says its kind where the cards of its turn are not all of one: {:?}", names(&boxes));
     drop(_guard);
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, said(None, "Explore the loaders"));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said(None, "Explore the loaders", two_kinds));
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     assert!(!boxes.contains_key("chat-subagent-kind-2"), "a kind that the title says already is not said twice: {:?}", names(&boxes));
+    drop(_guard);
+    // Cards that are all of one kind say nothing by it: it does not tell them apart.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said(None, "Look at the loaders", ["explore", "explore"]));
+    let boxes = drawn(cx, handle, &view, 860.0, 900.0);
+    assert!(!boxes.contains_key("chat-subagent-kind-1") && !boxes.contains_key("chat-subagent-kind-2"), "two cards of one kind do not say it: {:?}", names(&boxes));
 }
 
 #[gpui_kit::test]

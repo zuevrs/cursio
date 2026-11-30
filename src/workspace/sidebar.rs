@@ -932,12 +932,12 @@ impl Workspace {
         // The row is its full height inside a box that shortens, so that the rows under it come up as it is cut away.
         let inside = div()
             .mx(px(SIDE))
-            .px(px(controls::MD))
+            .px(px(super::card::calm::ROW_INSET))
             .h(px(height))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(px(super::card::calm::ROW_GAP))
             .shaped(Form::Control)
             // No fill of its own: the fill of the tab in front is the plate's (`side_plate`), which goes to the tab that takes its place.
             .child(self.side_face_small(row))
@@ -1793,13 +1793,13 @@ impl Workspace {
             .id(("side-tab", id))
             .relative()
             .w_full()
-            .pl(px(controls::MD + if nested { super::nest_rows::NEST_IN } else { 0.0 }))
-            .pr(px(controls::SM))
+            .pl(px(super::card::calm::ROW_INSET + if nested { super::nest_rows::NEST_IN } else { 0.0 }))
+            .pr(px(super::card::calm::ROW_INSET))
             .h(px(height))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(px(super::card::calm::ROW_GAP))
             .shaped(Form::Control)
             .cursor_pointer()
             // The rows chosen with the one in front: one flat step of the ground. The row in front has none of its own: its fill is the plate under the rows
@@ -1955,7 +1955,7 @@ impl Workspace {
                 .id(("side-machine", ix))
                 .mx(px(SIDE))
                 .mt(px(if first { 2.0 } else { 14.0 }))
-                .px(px(controls::MD))
+                .px(px(super::card::calm::ROW_INSET))
                 .h(px(MACHINE))
                 .flex_none()
                 .flex()
@@ -2053,7 +2053,7 @@ impl Workspace {
                 .relative()
                 .mx(px(SIDE))
                 // The name starts where the marks of the rows do.
-                .px(px(controls::MD))
+                .px(px(super::card::calm::ROW_INSET))
                 .h(px(HEADING))
                 .pt(px(HEADING_TOP))
                 .flex_none()
@@ -2071,18 +2071,12 @@ impl Workspace {
                         move || format!("side-lock-{at}"),
                     ))
                 })
-                // What a fold says, at the end of the line: how many tabs it put away, and, under the pointer, the chevron that a press turns.
+                // What a fold says, at the end of the line: under the pointer, the chevron that a press turns. A heading carries no count (the one rule of the list's headings).
                 .when(foldable, |heading| {
-                    let (folded, hidden) = (group.folded, group.hidden);
+                    let folded = group.folded;
                     heading
                         .cursor_pointer()
                         .child(div().flex_1().min_w_0())
-                        .when(folded && hidden > 0, |heading| {
-                            heading.child(probe::named(
-                                div().flex_none().child(SharedString::from(hidden.to_string())),
-                                move || format!("side-fold-away-{at}"),
-                            ))
-                        })
                         .when(under_pointer, |heading| {
                             let chevron = if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN };
                             heading.child(probe::named(

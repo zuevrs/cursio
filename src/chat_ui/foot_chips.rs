@@ -481,7 +481,7 @@ impl ChatView {
             .w_full()
             .min_w_0()
             .overflow_hidden()
-            .shaped(Form::Panel)
+            .shaped(Form::Card)
             .bg(field_ground(theme))
             .edged(design::edge_on(&theme, field_ground(theme)))
             .child(body)
@@ -503,11 +503,11 @@ impl ChatView {
             .right(px(0.0))
             .bottom(relative(1.0))
             .mb(px(POD_AIR + clear))
-            .shaped(Form::Panel)
+            .shaped(Form::Card)
             .shadow(design::CARD.shadow.of(&theme))
             .occlude()
             .on_mouse_up_out(MouseButton::Left, self.shut_by_a_press_away(cx))
-            .child(div().id("chat-foot-card-rows").max_h(px(most)).overflow_y_scroll().shaped(Form::Panel).flex().flex_col().gap(px(S1)).children(parts));
+            .child(div().id("chat-foot-card-rows").max_h(px(most)).overflow_y_scroll().shaped(Form::Card).flex().flex_col().gap(px(S1)).children(parts));
         super::motion::tray_in(super::motion::tray_moves(), tray, "chat-foot-card-in", move |tray, below| tray.mb(px(POD_AIR + clear - below)))
     }
 

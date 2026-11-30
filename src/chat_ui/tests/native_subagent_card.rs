@@ -85,12 +85,14 @@ fn a_status_that_is_too_long_is_cut_at_a_whole_cluster_of_a_bound_of_160() {
 
 #[test]
 fn the_other_states_say_one_word_each_and_only_work_moves_and_only_a_wait_is_warned() {
-    let mut said: Vec<&str> = ALL.iter().filter(|phase| **phase != Phase::Working).map(|phase| phase_words(*phase)).collect();
+    // A card that is done says nothing: its dot says it, and a word that repeats the dot (`Completed` under each of six) is a second way of saying one thing.
+    assert_eq!(phase_words(Phase::Done), "");
+    let mut said: Vec<&str> = ALL.iter().filter(|phase| !matches!(**phase, Phase::Working | Phase::Done)).map(|phase| phase_words(*phase)).collect();
     assert!(said.iter().all(|words| !words.is_empty()));
     said.push(nothing_yet());
     said.sort_unstable();
     said.dedup();
-    assert_eq!(said.len(), ALL.len(), "each state has its own words");
+    assert_eq!(said.len(), ALL.len() - 1, "each state that says something has its own words");
     for phase in ALL {
         let status = status_of(phase, Some("Reading the loaders"), Some("Reading src/a.rs"), Some("rate limit"));
         assert_eq!(status.moving, phase == Phase::Working, "{phase:?}");

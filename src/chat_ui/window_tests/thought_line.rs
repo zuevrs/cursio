@@ -210,7 +210,7 @@ fn a_thought_has_no_picture_before_its_words_and_the_words_of_its_body_stand_und
         let shut = at_rest(window, cx);
         let line = shut["chat-thought-1"];
         let label = *shut.get("chat-thinking-label-1").unwrap_or_else(|| panic!("the words of the line are drawn: {:?}", shut.keys().collect::<Vec<_>>()));
-        assert!((label.0 - (line.0 + S2)).abs() <= 0.5, "no picture stands before the words, and they begin where a tool's do: the line is at {}, its words at {}", line.0, label.0);
+        assert!((label.0 - (line.0 + crate::chat_ui::user_box::OUTDENT)).abs() <= 0.5, "no picture stands before the words, and they begin where a tool's do: the line is at {}, its words at {}", line.0, label.0);
         super::edit_and_revert::click_named(window, cx, "chat-thought-1");
         a_second(window, cx);
         let open = frames_of(window, cx);

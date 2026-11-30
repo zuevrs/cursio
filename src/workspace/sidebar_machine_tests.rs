@@ -99,13 +99,14 @@ fn a_computer_that_cannot_be_reached_has_the_alert_sign_in_place_of_its_icon_and
         // The sign stands where the icon did: at the row's padding, one icon big, in the middle of the row's height.
         if let Some([sx, sy, sw, sh]) = seen.get(&format!("side-machine-sign-{ix}")).copied() {
             assert!(near(sw, controls::ICON) && near(sh, controls::ICON), "the sign of row {ix} is an icon big: {sw} x {sh}");
-            assert!(near(sx, x + controls::MD), "the sign of row {ix} is at the row's padding: {sx} for a row at {x}");
+            // Mended to the new fact: a computer's row stands on the inset of the list's one row (`calm::ROW_INSET`, 10), as the rows of tabs and sessions do, where it was the 12 of `controls::MD`.
+            assert!(near(sx, x + crate::workspace::card::calm::ROW_INSET), "the sign of row {ix} is at the row's padding: {sx} for a row at {x}");
             assert!(near(sy, y + (MACHINE - controls::ICON) / 2.0), "the sign of row {ix} is in the middle of its height: {sy} for a row at {y}");
         }
         // The dot is where it was: seven points, at the far end of the row, in the middle of its height.
         if let Some([dx, dy, dw, dh]) = seen.get(&format!("side-machine-dot-{ix}")).copied() {
             assert!(near(dw, 7.0) && near(dh, 7.0), "the dot of row {ix} is seven points: {dw} x {dh}");
-            assert!(near(dx + dw, x + w - controls::MD), "the dot of row {ix} is at the far end: {dx} + {dw} for a row ending at {}", x + w);
+            assert!(near(dx + dw, x + w - crate::workspace::card::calm::ROW_INSET), "the dot of row {ix} is at the far end: {dx} + {dw} for a row ending at {}", x + w);
             assert!(near(dy, y + (MACHINE - 7.0) / 2.0), "the dot of row {ix} is in the middle of its height: {dy} for a row at {y}");
         }
     }

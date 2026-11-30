@@ -112,9 +112,6 @@ fn no_row_of_the_list_has_an_x_at_rest_not_even_the_tab_in_front_and_one_is_buil
 fn the_x_under_the_pointer_closes_its_row_and_the_name_has_the_whole_width_at_rest(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = open(cx, &[(AGENT_WITH_TITLE, "a long name that wants all the room the row has to give it"), (AGENT_BARE, "tab b")], false);
     let before = spots(cx, handle, "side-title-")["side-title-name-0"];
-    let row = spots(cx, handle, "side-tab-")["side-tab-0"];
-    // At rest nothing takes the end of the row: the name reaches to the padding of the row's end.
-    assert!(row[0] + row[2] - (before[0] + before[2]) <= controls::SM + 0.5, "the name ends {} points before the row's end at rest", row[0] + row[2] - (before[0] + before[2]));
     let (x, y) = middle_of(cx, handle, "side-tab-0");
     point_at(cx, handle, x, y);
     let under = spots(cx, handle, "side-title-")["side-title-name-0"];

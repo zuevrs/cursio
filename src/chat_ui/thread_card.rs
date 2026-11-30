@@ -8,8 +8,9 @@
 //!
 //! - the FRAME (`Seat::frame`): one corner of the ladder, one fill, one edge, the seat's room all round (`Measures::room`), and nothing else. There are three seats, because
 //!   there are three places a card stands: `Seat::Thread`, among the rows of the Thread, is the box of the user's own words (`Form::Card`, `card_ground`,
-//!   `user_box::edge`); `Seat::Field`, the card that a chip under the field opens (the queue, the plan), is the field's own surface (`Form::Panel`,
-//!   `field_ground`, `design::edge_on`), so a card that sits on the field is of the field's family; `Seat::Turn`, at the end of an answer, is Cursor's own card of the files
+//!   `user_box::edge`); `Seat::Field`, the card that a chip under the field opens (the queue, the plan), is the field's own surface (`field_ground`, `design::edge_on`), so a card that
+//!   sits on the field is of the field's family in its fill and its edge, and of the Thread's cards in its corner: EVERY card of the Thread is a `Form::Card`, in the rows, at the end
+//!   of an answer and over the field alike (ask, failed turn, queue, plan, helpers), so the Thread has one corner; `Seat::Turn`, at the end of an answer, is Cursor's own card of the files
 //!   that the turn changed: quieter than the box of the user's words, and measured by its own `Measures` (`TURN_MEASURES`). The seats share everything under the frame.
 //! - the HEAD (`Head`): the card's name in the quiet ink at the size of a row, what is counted beside it, and at the right the card's own quiet words
 //!   (`action`).
@@ -160,13 +161,12 @@ impl Seat {
         }
     }
 
-    /// The corner: a card of the Thread is a `Card`, a card on the field is a `Panel` (the field's own). `frame` says the same form in each arm of its own `match`, so this is for the
-    /// pins, which hold the frame to it.
+    /// The corner: every card of the Thread is a `Card`, whichever seat it stands in. `frame` says the same form in each arm of its own `match`, so this is for the pins, which hold the
+    /// frame to it.
     #[cfg(test)]
     pub(super) fn corner(self) -> f32 {
         match self {
-            Seat::Thread | Seat::Turn => crate::design::Form::Card.corner().points(),
-            Seat::Field => crate::design::Form::Panel.corner().points(),
+            Seat::Thread | Seat::Turn | Seat::Field => crate::design::Form::Card.corner().points(),
         }
     }
 
@@ -197,8 +197,7 @@ impl Seat {
         let frame = div().w_full().min_w_0().flex().flex_col().overflow_hidden().p(px(m.room)).pt(px(m.top));
         // Each arm names its form, so that the frame's corner is read at the place that draws it.
         let frame = match self {
-            Seat::Thread | Seat::Turn => frame.shaped(Form::Card),
-            Seat::Field => frame.shaped(Form::Panel),
+            Seat::Thread | Seat::Turn | Seat::Field => frame.shaped(Form::Card),
         };
         frame.bg(self.ground(theme)).edged(self.edge(theme))
     }

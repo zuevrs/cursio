@@ -439,7 +439,7 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
         .flex()
         .items_center()
         // The corners of the card at its top, so that the head's ground under the pointer does not reach out of them.
-        .shaped_top(Form::Panel)
+        .shaped_top(Form::Card)
         .gap(px(anatomy::GAP))
         .px(px(anatomy::PAD))
         .py(px(anatomy::GAP))

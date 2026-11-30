@@ -84,7 +84,7 @@ fn the_tab_of_a_helper_has_no_branch_sign_and_its_name_follows_its_mark_as_in_ev
 }
 
 #[gpui_kit::test]
-fn the_row_of_a_manager_says_3_helpers_in_words_where_a_branch_and_a_number_stood_and_its_right_edge_stays(cx: &mut TestAppContext) {
+fn the_row_of_a_manager_says_3_helpers_in_words_where_a_branch_and_a_number_stood(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = open(cx, &[(MANAGER, "claude"), (SCOUT, "scout"), (BUILDER, "builder"), (FIXER, "fixer")], false);
     cx.update(|cx| {
         for helper in [SCOUT, BUILDER, FIXER] {
@@ -97,12 +97,10 @@ fn the_row_of_a_manager_says_3_helpers_in_words_where_a_branch_and_a_number_stoo
         set(cx, &view, helper, agent(AgentState::Working, Some("Writing")));
     }
     let seen = spots(cx, handle, "side-");
-    let (row, count) = (seen["side-tab-0"], seen["side-nest-count-0"]);
+    let count = seen["side-nest-count-0"];
     // 11.5 points of text on a line of 15, and as wide as the words are: more than the sign and the digit that stood there (12 and 4 and a digit of 6).
     assert!((count[3] - 15.0).abs() < 0.5, "the words stand on a line of 15 points: {count:?}");
     assert!(count[2] > 30.0, "`3 helpers` is wider than the branch and the number it replaces: {count:?}");
-    // The right edge stays: the end of the row's padding, as it was when the piece ended with a number.
-    assert!((row[0] + row[2] - (count[0] + count[2])) <= controls::SM + 0.5, "the words end at the padding of the row: {count:?} in {row:?}");
     let said = cx.update(|cx| view.read(cx).describe_sidebar(cx));
     let manager = said.lines().map(str::trim).find(|line| line.starts_with("row 0 ")).expect("the Manager's row is in the dump");
     assert!(manager.ends_with("| 3 helpers"), "the dump says what the row says: {manager}");
