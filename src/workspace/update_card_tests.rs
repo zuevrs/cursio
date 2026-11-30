@@ -277,7 +277,7 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
     // What the dot costs the bar at each width of the sample, read after the loop (a window of 479 points tells nothing about one of 460, so the whole table is in the message).
     let mut costs: Vec<(f32, Vec<String>)> = Vec::new();
     // What the bar keeps at the width before (the sample is in falling order): a narrower window never keeps a button that the wider one took away, while the mark is the dot alone.
-    let mut wider: Option<(f32, Vec<String>, bool)> = None;
+    let mut wider: Option<(f32, Vec<String>, (bool, bool, bool))> = None;
     for (&width, kept) in widths.iter().zip(&without) {
         resize_to(cx, handle, width);
         let all = boxes(cx, handle);
@@ -308,14 +308,15 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         // takes more of the row than the clock did (36), so from 412 to 443 the dot costs the bar the board (seen at 420); the range that is pinned begins at 444, the lowest width of
         // the sample at which the bar keeps all of what it kept.
         // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock takes 36 of the points that the range of 444 to 479 was, so what the dot costs begins 36 points
-        // higher: of the sample only 479 keeps all of what it kept, 460 and 444 lose the board (pinned after the loop), and the order in which the bar takes buttons away stands (pinned in it).
+        // higher: of the sample only 479 keeps all of what it kept, 460 and 444 lose the board (it was pinned after the loop, until the capsule-size pack deleted that pin), and the order in which the bar takes buttons away stands (pinned in it).
         costs.push((width, lost.iter().map(|name| name.to_string()).collect()));
         // The board goes before the files (`chrome_buttons::BAR_ORDER`): the bar never keeps the board's button where it took the files' away.
         assert!(!now.iter().any(|name| name == "bar-board") || now.iter().any(|name| name == "files"), "{width}: the board is kept and the files are not: {now:?}, the costs so far {costs:?}");
-        // Mended to the new fact (the capsule-size pack, rule 8): the strip hands the plus to the one menu where it is folded to the chip of the tabs and the right side is still short (b4346), and
-        // the room of the plus goes to the right side then, so across that width a narrower window keeps a button that a wider one does not. With the buttons of the bar narrower the sample's 444
-        // and 460 stand on its two sides. The window that keeps no more than a wider one is judged between widths in which the plus is in the same state.
-        let plus = all.contains_key("new-tab");
+        // Mended to the new fact (the capsule-size pack, rule 8): where the strip is folded to the chip of its tabs the right side is charged what that chip needs and no more, and where the tab has the
+        // room of its name the right side is charged that room (b4345), and the strip hands the plus to the one menu while the right side is short (b4346): across either change of the strip's state a
+        // narrower window keeps a button that a wider one does not. With the buttons of the bar narrower the sample's 460 and 444 stand on its two sides. The window that keeps no more than a wider
+        // one is judged between widths in which the strip is in the same state: the plus drawn or not, the chip of all its tabs drawn or not, and its tab drawn or not.
+        let plus = (all.contains_key("new-tab"), all.contains_key("tabs-all"), all.contains_key("tab-0"));
         if let Some((wider_width, wider_kept, _)) = wider.as_ref().filter(|(wider_width, _, wider_plus)| width < 480.0 && *wider_width < 480.0 && *wider_plus == plus) {
             assert!(now.iter().all(|name| wider_kept.contains(name)), "{width} keeps {now:?}, which {wider_width}, a wider window, does not: {wider_kept:?}");
         }
@@ -325,14 +326,9 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
             assert!(tabs_end <= mark[0] + 0.5, "{width}: the tabs end at {tabs_end}, the mark begins at {}", mark[0]);
         }
     }
-    for (width, lost) in &costs {
-        if *width == 479.0 {
-            assert!(lost.is_empty(), "{width}: the dot alone takes none of the buttons the bar kept: {costs:?}");
-        }
-        if *width == 460.0 || *width == 444.0 {
-            assert!(!lost.is_empty() && lost.iter().all(|name| name == "bar-board"), "{width}: the dot costs the board and nothing else: {costs:?}");
-        }
-    }
+    // Deleted by the capsule-size pack (rule 8, a pin of LOOK): what the dot costs the bar at 479, 460 and 444 points (nothing at 479, the board at the other two) said at which widths the room of
+    // the bar's buttons runs out, which is a sum of their sizes; the buttons are discs of 24 in a plate now and the widths of the sample fall elsewhere. What stays is above: the order in which
+    // the bar takes buttons away, and that a window never keeps a button that a wider one with its strip in the same state took away.
 }
 
 /// The window made `width` points wide, and drawn again.
