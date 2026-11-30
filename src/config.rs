@@ -5394,7 +5394,7 @@ pub struct Config {
     /// opens the file beside the build that runs, and only a press of `Restart to update` starts the new one, unless `install_updates` is on (`workspace/update_window.rs`).
     pub download_updates: Option<bool>,
     /// Whether an update that was downloaded and checked goes on by itself (`install_updates`, b3517; Rex Beta's `Install updates automatically`): off unless the file says `true`. Only a build that runs from the
-    /// folders of its setup (Windows) can bring a new version in beside itself and start it; any other build ignores the key and Settings has no row for it there. On, the file that is whole is opened beside the
+    /// folders of its setup (Windows) or from an app it may replace (a Mac, `mac_install`) can bring a new version in and start it; any other build ignores the key and Settings has no row for it there. On, the file that is whole is opened beside the
     /// build that runs and the new program is asked who it is with no press of `Update`, and when the new build speaks the language of the panes that run and the window cannot be seen (minimized, hidden or behind
     /// every other window), it is made current and started and this window ends as `Quit` ends it, so the panes and the agents in them keep running. A build that would end the panes still asks first, and an
     /// update that stopped waits for the person's press (`workspace/update_window.rs`, `Auto`). Settings, General has the switch `Install updates automatically`.
@@ -7992,13 +7992,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # nothing and leaves the look as it is; the look turned off turns this off too.
 # download_updates = true
 
-# Only a build that runs from the folders of its setup (Windows) can do this; any other build ignores
-# the key. true lets an update that was downloaded and checked go on by itself: the new version is
-# opened beside the one that runs, and when it speaks the same language as the panes that run and the
-# window cannot be seen (minimized, hidden or behind every other window) it is made current and
-# started, and this window closes; the panes and the agents in them keep running. A version that would
-# end the panes still asks first. false leaves each step to the card: Update opens the new version
-# and Restart to update starts it. Settings, General, "Install updates automatically" writes this.
+# Only a build that runs from the folders of its setup (Windows), or from an app that it may replace
+# (a Mac), can do this; any other build ignores the key. true lets an update that was downloaded and
+# checked go on by itself: the new version is opened (beside the one that runs, or on a Mac in Cursio's
+# own folder), and when it speaks the same language as the panes that run and the window cannot be
+# seen (minimized, hidden or behind every other window) it is started (on a Mac put in the place of
+# the app first), and this window closes; the panes and the agents in them keep running. A version
+# that would end the panes still asks first. false leaves each step to the card: Update opens the new
+# version and Restart to update starts it. Settings, General, "Install updates automatically" writes this.
 # install_updates = false
 
 # Update on the row of an agent (the mark's list, the Agents page) types the agent's own update line, such as

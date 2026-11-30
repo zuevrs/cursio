@@ -53,22 +53,22 @@ fn rule_nine_of_the_page_for_windows_says_that_the_shell_of_a_pane_is_the_one_sh
     assert!(!rule.contains("Windows has none: it is"), "rule 9 says that Windows has no `SHELL` and that the shell is `pwsh` first, and a pane starts the shell that `SHELL` names: {rule}");
 }
 
-/// The sentences that say that Cursio never installs or replaces itself are the Mac's: on Windows the card's `Update` opens the new build beside the old one and `Restart to update`
-/// starts it (`workspace/update_window.rs`; `docs/WINDOWS.md` says it, and so do the About page's own words for each system).
+/// Mended to the new fact (the update of a Mac from the window, `mac_install`): the pages used to say that Cursio never installs or replaces itself on a Mac, and that only Windows has the card's
+/// `Update` and `Restart to update`. A Mac that runs from an app it may replace does the steps too (`workspace/update_window/mac.rs`), so the pages say what the two buttons do on a Mac and on Windows,
+/// that nothing restarts by itself, and keep the steps by hand for a Mac that cannot. A page may still say "never installs or replaces itself" of a Mac, and then only of the one that cannot.
 #[test]
-fn the_pages_that_say_that_cursio_never_installs_or_replaces_itself_say_it_of_a_mac_and_say_what_windows_does() {
+fn the_pages_say_what_the_update_does_on_a_mac_and_on_windows_and_never_that_a_mac_cannot_install() {
     for page in ["README.md", "docs/GUIDE.md"] {
         let text = flat(&read(page));
-        let said: Vec<&str> = text.split(". ").filter(|sentence| sentence.contains("never installs or replaces itself") || sentence.contains("never opens, installs or replaces itself")).collect();
-        assert!(!said.is_empty(), "{page} does not say that Cursio never installs or replaces itself any more: this test has nothing to hold");
-        for sentence in said {
-            assert!(
-                sentence.contains("On a Mac") || sentence.contains("on a Mac"),
-                "{page} says it of every computer, and on Windows the card opens a new build beside the old one and starts it when it is pressed: {sentence}"
-            );
+        for word in ["Update", "Restart to update", "Windows", "Mac"] {
+            assert!(text.contains(word), "{page} does not say `{word}` of what the update does");
         }
-        for word in ["Update", "Restart to update", "Windows"] {
-            assert!(text.contains(word), "{page} does not say `{word}` of what the update does on Windows");
+        assert!(text.contains("nothing restarts by itself"), "{page} does not say that nothing restarts by itself");
+        for sentence in text.split(". ").filter(|sentence| sentence.contains("never installs or replaces itself") || sentence.contains("never opens, installs or replaces itself")) {
+            assert!(
+                sentence.contains("cannot"),
+                "{page} says that a Mac never installs or replaces itself, and a Mac that runs from an app it may replace does: {sentence}"
+            );
         }
     }
 }
