@@ -28,6 +28,27 @@ fn every_page_says_its_lead_under_its_title_in_line_with_it_one_line_or_two_and_
     }
 }
 
+/// The Cursio plugins page opened its body with a line whose first sentence is the lead that the head says under the title: it was printed twice, one over the other (his A1163d, "the same thing twice").
+/// The body goes on from the lead where the head has said it, and says the whole line where the head does not.
+#[gpui_kit::test]
+fn the_plugins_page_says_its_first_sentence_once_under_the_title_and_not_again_over_its_rows(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Plugins, &Config::default());
+    let lead = crate::settings_ui::page_leads::lead_of(Page::Plugins);
+    assert!(!lead.is_empty() && tr!(crate::settings_ui::plugins_page::LEAD).starts_with(lead), "the lead is the first sentence of the page's own line: {lead:?}");
+    let drawn_lead = drawn(cx, handle).has("settings-lead");
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, _| {
+            assert_eq!(view.lead_shown.get(), drawn_lead, "the frame says whether the head says the lead");
+            view.lead_shown.set(true);
+            let line = view.plugins_lead_line();
+            assert!(!line.is_empty() && !line.starts_with(lead) && tr!(crate::settings_ui::plugins_page::LEAD).ends_with(line), "with the lead under the title the body goes on from it: {line:?}");
+            view.lead_shown.set(false);
+            assert_eq!(view.plugins_lead_line(), tr!(crate::settings_ui::plugins_page::LEAD), "with no lead under the title the body says the whole line");
+        })
+    })
+    .unwrap();
+}
+
 /// MENDED to the new fact (his A1148c): the close sign and its size (24 high, 16 from the head's top) were the sheet's; the window closes by the system's own button, Escape and
 /// the key that opened it, so there is no sign to share a line with. What stands is that the arrows and the title are on one line, Back before Forward.
 #[gpui_kit::test]

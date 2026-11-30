@@ -54,13 +54,14 @@ fn the_readout_says_what_the_file_has(cx: &mut TestAppContext) {
     }
 }
 
+// MENDED to the new fact (his A1163d, "the same thing twice"): `Smooth resizing` is a way of resizing and stands first in this card, so the card has four rows.
 #[gpui_kit::test]
-fn the_three_rows_make_a_card_that_stands_after_scrollback_lines(cx: &mut TestAppContext) {
+fn the_four_rows_make_a_card_that_stands_after_scrollback_lines(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Terminal, window, cx))).expect("the window is open");
     let heading = items.iter().position(|item| matches!(item, Item::Heading(title) if *title == "Resizing")).expect("the card has its heading");
     let titles: Vec<&str> = items[heading + 1..].iter().map_while(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
-    assert_eq!(titles, ["Anchor the last line while resizing", "Slide lines while resizing", "Re-wrap while resizing"]);
+    assert_eq!(titles, ["Smooth resizing", "Anchor the last line while resizing", "Slide lines while resizing", "Re-wrap while resizing"]);
     let before = items[..heading].iter().rev().find_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None });
     assert_eq!(before, Some("Scrollback lines"), "the card follows the scrolling card");
 }

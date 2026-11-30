@@ -377,13 +377,20 @@ impl SettingsView {
 
     // ---- what is drawn -------------------------------------------------------------------------
 
+    /// The line that opens the page's body. The head has said its first sentence already under the title (`page_leads`), so the body goes on from there and does not say it again (his A1163d, "the same thing
+    /// twice"); where the head does not say it (a window too low for it) the body says the whole line.
+    pub(super) fn plugins_lead_line(&self) -> &'static str {
+        let line = tr!(LEAD);
+        if self.lead_shown.get() { page_leads::after_lead(Page::Plugins, line) } else { line }
+    }
+
     pub(super) fn plugins_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
         if !self.plugins.known {
             items.push(Item::Block {
                 label: tr!("Plugins"),
                 words: "plugins plugin small programs commands chips tabs extensions older server app quit end sessions",
-                body: self.lead(tr!(LEAD)).into_any_element(),
+                body: self.lead(self.plugins_lead_line()).into_any_element(),
             });
             items.push(Item::Trouble(SharedString::from(plugin_words::OLDER_SERVER)));
             return items;
@@ -448,7 +455,7 @@ impl SettingsView {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::ReloadAll, cx))),
             || "plugins-reload-all".to_string(),
         );
-        let lead = self.lead(tr!(LEAD));
+        let lead = self.lead(self.plugins_lead_line());
         let buttons = div().flex_none().flex().items_center().gap(px(controls::SM)).child(reload).child(new);
         if Self::plugins_stacked(window) {
             // The lead has the whole width, and its buttons are on the line under it.
