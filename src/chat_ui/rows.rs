@@ -2473,8 +2473,8 @@ pub(super) fn details_placed(
                 // The mark of a line that was printed is the rule of its run (`ruled`), in the colour that `sign` says: `dim`.
                 Detail::Output(text) => ("", text.clone(), dim, None, dim),
                 Detail::File(path) => ("~", path.clone(), theme.text, None, dim),
-                Detail::Added(text) => ("+", text.clone(), theme.text, Some(mix(well, theme.diff_add(), theme.diff_wash(0.16))), theme.diff_add()),
-                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(mix(well, theme.diff_del(), theme.diff_wash(0.16))), theme.diff_del()),
+                Detail::Added(text) => ("+", text.clone(), theme.text, Some(theme.diff_fill(well, true, 0.16)), theme.diff_add()),
+                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(theme.diff_fill(well, false, 0.16)), theme.diff_del()),
                 Detail::Same(text) => (" ", text.clone(), dim, None, dim),
                 Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => ("\u{2026}", gap_words(line).unwrap_or_default(), dim, None, dim),
                 // The code that a command ended with is a line of what it printed, in the colour of the rest of it (Cursor's way: no red).

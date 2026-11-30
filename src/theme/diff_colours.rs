@@ -102,6 +102,23 @@ impl Theme {
         self.diff.map_or(self.danger, |inks| inks.del)
     }
 
+    /// The colour that a FILL behind a changed line is made of (the rows of a patch, the highlight of a line in the file's view): the mark's own colour (`diff_add`, `diff_del`) in a dark look and wherever
+    /// the setting has chosen the marks, and in a light look with the standard marks the same hue at a middle tone. A light look's marks are the dark end of their hue (they are words, and read 4.5 to 1 on the
+    /// card), and a share of a dark ink laid on a pale ground is a grey that has only a hint of the hue (the rows of a patch were 3 to 5 of chroma, the added one and the removed one 7 apart); the same share of
+    /// the hue at a middle tone is a pale tint that still has the hue, as Cursor's rows are (`TINT_LIGHTNESS`, `TINT_CHROMA`).
+    pub fn diff_tint(&self, added: bool) -> Hsla {
+        let ink = if added { self.diff_add() } else { self.diff_del() };
+        if self.diff.is_some() || self.appearance == Appearance::Dark {
+            return ink;
+        }
+        middle_tone_of(ink)
+    }
+
+    /// The fill behind a changed line laid on `ground` (a solid colour), where the place has always held `share` of the colour: what every place that fills a line asks.
+    pub fn diff_fill(&self, ground: Hsla, added: bool, share: f32) -> Hsla {
+        mix(ground, self.diff_tint(added), self.diff_wash(share))
+    }
+
     /// How much of its colour the fill behind a changed line holds, where the place has always held `share` of it: the same share until the setting has chosen a heavier fill.
     pub fn diff_wash(&self, share: f32) -> f32 {
         match self.diff {
@@ -169,4 +186,55 @@ impl Theme {
             .unwrap_or(1.0);
         Theme { diff: Some(kept(DiffInks { add, del, wash })), ..self }
     }
+}
+
+/// How light the colour of a fill behind a changed line is in a light look (CIELAB L*): a middle tone, so that a share of it laid on a pale ground keeps the ground's lightness and takes the hue. At 62 a red can
+/// still have the whole `TINT_CHROMA` (at 66 it came to 59 and the removed row had a third less chroma than the added one).
+pub const TINT_LIGHTNESS: f32 = 62.0;
+
+/// How much chroma (CIELAB C*) it has, where the screen can show it: a red cannot have this much at this lightness, and has what it can, so the added and the removed rows come out as far
+/// apart as the screen allows and not as far as a number says.
+pub const TINT_CHROMA: f32 = 70.0;
+
+/// The hue of `ink` at `TINT_LIGHTNESS` and `TINT_CHROMA`: the colour that the fill behind a changed line of a light look is made of. A mark with no hue (a grey one) is its own tint.
+fn middle_tone_of(ink: Hsla) -> Hsla {
+    let (_, chroma, hue) = lch_of(ink);
+    if chroma < 4.0 {
+        return ink;
+    }
+    Hsla { a: ink.a, ..from_lch(TINT_LIGHTNESS, TINT_CHROMA, hue) }
+}
+
+/// The lightness, the chroma and the hue (in degrees) of a colour in CIELAB under the D65 white, which is what the numbers of a look are measured in (a picture's L* and C*): the alpha is not read.
+pub(super) fn lch_of(colour: Hsla) -> (f32, f32, f32) {
+    let rgb = colour.to_rgb();
+    let linear = |value: f32| if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) };
+    let (r, g, b) = (linear(rgb.r), linear(rgb.g), linear(rgb.b));
+    let x = (0.412456 * r + 0.357576 * g + 0.180438 * b) / 0.95047;
+    let y = 0.212673 * r + 0.715152 * g + 0.072175 * b;
+    let z = (0.019334 * r + 0.119192 * g + 0.950304 * b) / 1.08883;
+    let f = |t: f32| if t > 216.0 / 24389.0 { t.cbrt() } else { (24389.0 / 27.0 * t + 16.0) / 116.0 };
+    let (fx, fy, fz) = (f(x), f(y), f(z));
+    let (a, b) = (500.0 * (fx - fy), 200.0 * (fy - fz));
+    (116.0 * fy - 16.0, a.hypot(b), b.atan2(a).to_degrees().rem_euclid(360.0))
+}
+
+/// The solid colour of lightness `l` and hue `hue` with as much chroma as the screen can show, up to `chroma` (the inverse of `lch_of`): chroma is taken off one step at a time until the three
+/// channels fit, so that the lightness and the hue are what was asked and only the chroma gives way.
+pub(super) fn from_lch(l: f32, chroma: f32, hue: f32) -> Hsla {
+    let inverse = |t: f32| if t * t * t > 216.0 / 24389.0 { t * t * t } else { (116.0 * t - 16.0) / (24389.0 / 27.0) };
+    let encode = |value: f32| if value <= 0.0031308 { 12.92 * value } else { 1.055 * value.powf(1.0 / 2.4) - 0.055 };
+    let channels = |chroma: f32| {
+        let (a, b) = (chroma * hue.to_radians().cos(), chroma * hue.to_radians().sin());
+        let fy = (l + 16.0) / 116.0;
+        let (x, y, z) = (0.95047 * inverse(fy + a / 500.0), inverse(fy), 1.08883 * inverse(fy - b / 200.0));
+        [3.24045 * x - 1.53714 * y - 0.498531 * z, -0.969266 * x + 1.87601 * y + 0.041556 * z, 0.055643 * x - 0.204026 * y + 1.05723 * z]
+    };
+    let fits = |linear: [f32; 3]| linear.iter().all(|value| (-0.0005..=1.0005).contains(value));
+    let mut chroma = chroma.max(0.0);
+    while chroma > 0.0 && !fits(channels(chroma)) {
+        chroma -= 1.0;
+    }
+    let [r, g, b] = channels(chroma.max(0.0)).map(|value| encode(value.clamp(0.0, 1.0)));
+    gpui_kit::Rgba { r, g, b, a: 1.0 }.into()
 }

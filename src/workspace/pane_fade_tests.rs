@@ -1,6 +1,6 @@
 //! What fades and when, as data (`pane_fade.rs`, item t2 of `build107_rex_p1a_panes_focus_and_fade`): no window, the clock is a number.
 
-use super::pane_fade::{AWAY_LINE, FADE_TIME, Facts, Fade, Looks, Rule, driven, wanted};
+use super::pane_fade::{AWAY_LINE, FADE_TIME, Facts, Fade, Looks, Rule, amount_in, driven, wanted};
 use crate::config::FadeInactive;
 use std::time::{Instant};
 use crate::testkit::small::after;
@@ -182,4 +182,59 @@ fn a_scene_that_says_active_no_is_believed_and_one_that_says_nothing_keeps_the_w
     assert_eq!(looks.line_strength(), AWAY_LINE, "`active no`: the quiet line");
     looks.window_is_in_front(false, driven(true, None));
     assert_eq!(looks.line_strength(), 1.0, "a scene that says nothing: the whole line");
+}
+
+/// The two looks that Cursio ships as its own, plain: Cursio Dark and Cursio Light.
+fn cursio_looks() -> (crate::theme::Theme, crate::theme::Theme) {
+    use crate::theme::{Appearance, Theme, schemes};
+    (Theme::from_scheme(schemes::default_for(Appearance::Dark)), Theme::from_scheme(schemes::default_for(Appearance::Light)))
+}
+
+#[test]
+fn a_dark_look_fades_by_what_the_file_says_and_a_light_one_takes_its_share_of_the_steps_only() {
+    use crate::config::{FADE_DEFAULT, FADE_STEPS, fade_amount_of};
+    let (dark, light) = cursio_looks();
+    for said in [0.0, 0.1, 0.2, 0.3, 0.45, 0.5, 0.6, 0.8, 1.5, f32::NAN] {
+        assert_eq!(amount_in(&dark, said), fade_amount_of(said), "a dark look takes the number as the file says it: {said}");
+    }
+    for (name, step) in FADE_STEPS {
+        let by = amount_in(&light, step);
+        assert!(by < step && (by - step * light.fade_reach()).abs() < 1e-6, "the step {name} ({step}) comes to its share in a light look, {by}");
+        assert!(by >= 0.1, "and it stays a fade that is seen (`FADE_LEAST` is 0.1): {by}");
+    }
+    assert!((amount_in(&light, FADE_DEFAULT) - 0.18).abs() < 1e-6, "the default of a light look: {}", amount_in(&light, FADE_DEFAULT));
+    for said in [0.1, 0.15, 0.25, 0.4, 0.45, 0.5, 0.7, 0.8] {
+        assert_eq!(amount_in(&light, said), said, "a number that the person wrote himself is not a step and is never moved: {said}");
+    }
+}
+
+/// What an ink reads as over `pane` once the part of the pane that holds it is faded by `amount`: it is drawn at `1 - amount` of its own alpha, the way `look_at_the_panes` asks for it.
+fn read_when_faded(ink: gpui_kit::Hsla, pane: gpui_kit::Hsla, amount: f32) -> f32 {
+    crate::theme::contrast(crate::theme::over(gpui_kit::Hsla { a: ink.a * (1.0 - amount), ..ink }, pane), pane)
+}
+
+#[test]
+fn a_pane_that_is_not_in_front_keeps_its_words_in_a_light_look_as_in_a_dark_one_at_the_default() {
+    use crate::glass_style::{Platform, Strength};
+    use crate::theme::{Theme, over, to_hsla, typical_desktop};
+    let (dark, light) = cursio_looks();
+    let pane = |theme: &Theme| if theme.glass { theme.pane_over(theme.held_desktop(typical_desktop())) } else { over(theme.card, to_hsla(theme.term.bg)) };
+    let looks = [
+        ("Classic", dark, light),
+        ("the Glass of a Mac", dark.glassy_on(Platform::Mac, Strength::Calm), light.glassy_on(Platform::Mac, Strength::Calm)),
+        ("the Glass of macOS 26", dark.glassy_on(Platform::MacTinted, Strength::Calm), light.glassy_on(Platform::MacTinted, Strength::Calm)),
+    ];
+    let mut wrong = Vec::new();
+    for (name, dark, light) in looks {
+        let (by_dark, by_light) = (amount_in(&dark, crate::config::FADE_DEFAULT), amount_in(&light, crate::config::FADE_DEFAULT));
+        let inks = |theme: &Theme| [("the words", theme.text), ("the quiet words", theme.text_dim), ("the faintest words", theme.text_faint), ("a glyph at rest", theme.chrome_rest)];
+        for ((what, was), (_, now)) in inks(&dark).into_iter().zip(inks(&light)) {
+            let (dark_reads, light_reads) = (read_when_faded(was, pane(&dark), by_dark), read_when_faded(now, pane(&light), by_light));
+            // As much as a dark look keeps, up to the 4.5 that words are asked: the primary ink of a light look is not a brighter white and reads less than a dark look's on the same fade, and that is no fault.
+            if light_reads < dark_reads.min(4.5) - 0.05 {
+                wrong.push(format!("{name}: {what} of a pane that is not in front read {light_reads:.2} to 1 in a light look and {dark_reads:.2} in a dark one"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "a light look is flatter than a dark one on a pane that is not in front:\n{}", wrong.join("\n"));
 }

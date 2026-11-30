@@ -203,6 +203,14 @@ pub(super) fn lift(theme: &Theme, surface: f32) -> Vec<gpui_kit::BoxShadow> {
     shadows
 }
 
+/// What a pane that is not in front loses in the look the window has: the amount that the file says (`fade_amount_of`), and for the amounts that Settings offers (`FADE_STEPS`, so the default is one) that
+/// much of it as the look takes (`Theme::fade_reach`: all of it in a dark look, six tenths in a light one, where the same alpha of the same ink over a white page is a far greater loss of reading). A number that
+/// the person wrote in the file himself and that is not one of the steps stays exactly what he wrote.
+pub(super) fn amount_in(theme: &Theme, said: f32) -> f32 {
+    let amount = crate::config::fade_amount_of(said);
+    if crate::config::FADE_STEPS.iter().any(|(_, step)| (step - amount).abs() < 1e-4) { amount * theme.fade_reach() } else { amount }
+}
+
 impl Workspace {
     /// Whether a pane asks the person for something, which keeps it clear whatever else is set: the queue of asks says it needs him, or the pane holds an
     /// ask of its own (a program that speaks the Surface Protocol and has a question open).
@@ -215,7 +223,7 @@ impl Workspace {
     pub(super) fn look_at_the_panes(&mut self, focused: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let rule = Rule {
             mode: self.config.fade_inactive,
-            amount: crate::config::fade_amount_of(self.config.fade_amount),
+            amount: amount_in(&self.theme, self.config.fade_amount),
             window: self.config.fade_window_inactive,
         };
         let in_front = crate::notify::window_active(window);

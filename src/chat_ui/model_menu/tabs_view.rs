@@ -424,7 +424,7 @@ impl AgentTabs {
                 .justify_center()
                 .shaped(Form::Chip)
                 .cursor_pointer()
-                .opacity(if lit { 1.0 } else { 0.55 })
+                .opacity(if lit { 1.0 } else { theme.unlit_opacity() })
                 .hover(move |this| this.bg(wash).opacity(1.0))
                 .tooltip(widgets::tip_of(name, None, *theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.light_tab(ix, window, cx)))
