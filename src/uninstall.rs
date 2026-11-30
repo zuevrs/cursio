@@ -131,12 +131,12 @@ pub const PLACES: &[Row] = &[
     ),
     row("panes", After::Stays, Place::Folder(panes_folder), "The link that Cursio's own panes use for the cursio command", &["~/.cursio/bin"]),
     Row {
-        how: "delete the ones you do not want; the one that `hooks uninstall` leaves still has Cursio's hooks in it",
+        how: "delete the ones you do not want; the one that `hooks uninstall` leaves is your own file as it was before Cursio changed it",
         ..row(
             "backups",
             After::Stays,
             Place::Spread,
-            "Copies of agent files: beside each agent file that Cursio changed, NAME.cursio-backup keeps it as it was before the last change",
+            "Copies of agent files: beside each agent file that Cursio changed, NAME.cursio-backup keeps it as it was before Cursio changed it",
             &[".cursio-backup"],
         )
     },

@@ -37,6 +37,11 @@ const PAGE: &str = include_str!("../../docs/INSTALL.md");
 /// The status line that the person has before Cursio's limits are turned on: Cursio sets it aside and puts it back.
 const OWN_LINE: &str = "~/bin/mystatus.sh --short";
 
+/// Claude Code's settings as the person had them before Cursio: a model and a status line of their own.
+fn persons_settings() -> String {
+    format!("{{\n  \"model\": \"opus\",\n  \"statusLine\": {{ \"type\": \"command\", \"command\": \"{OWN_LINE}\" }}\n}}\n")
+}
+
 /// The name of a Task.
 const TASK: &str = "fix-login";
 
@@ -296,7 +301,7 @@ impl World {
 
     /// What the person has before Cursio: the files of two agents, the rc files of two shells, a status line of their own, a project.
     fn person(&self) -> BTreeSet<String> {
-        write(&self.settings(), &format!("{{\n  \"model\": \"opus\",\n  \"statusLine\": {{ \"type\": \"command\", \"command\": \"{OWN_LINE}\" }}\n}}\n"));
+        write(&self.settings(), &persons_settings());
         write(&self.opencode_list(), "{\n  \"theme\": \"mine\"\n}\n");
         write(&self.home.join(".zshrc"), "export EDITOR=vi\n");
         write(&self.home.join(".bash_profile"), "export PAGER=less\n");
@@ -498,9 +503,10 @@ fn the_steps(flow: Flow) {
     }
     match flow {
         Flow::Bare => {
-            // The page says that the copy that `hooks uninstall` leaves still has Cursio's hooks in it.
+            // The copy that `hooks uninstall` leaves is the file as the person had it before Cursio first changed it (b4549). It was the file with Cursio's hooks in it while the status line
+            // that `hooks install claude --usage` sets made a new copy at every change, and this line said that the page's "still has Cursio's hooks in it" was so: mended to the new fact.
             let copy = std::fs::read_to_string(crate::install::backup_path(&world.settings())).expect("the copy beside Claude Code's settings");
-            assert!(copy.contains("CURSIO_BIN"), "the copy that the uninstall left has Cursio's hooks: {copy}");
+            assert_eq!(copy, persons_settings(), "the copy that the uninstall left is the person's own settings from before Cursio: {copy}");
         }
         Flow::Ways | Flow::Command => {
             let settings = std::fs::read_to_string(world.settings()).unwrap();
