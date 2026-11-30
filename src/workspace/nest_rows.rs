@@ -192,7 +192,8 @@ pub(super) fn nest_words(nest: &Nest) -> String {
 impl Workspace {
     /// The end of a Manager's row, at the end of its name's line: `8 helpers` for how many it has, and, when some of them ask, a dot and the number in the words of a
     /// state that needs a person. The count stays while the helpers are folded: it says who is there and who asks. Under the pointer (`pointed`) the chevron and the close
-    /// (`close`, which the row built) stand in its place, and a press on the chevron folds the helpers to the ones that wait or opens them again, which is the Sessions panel's own fold (`toggle_family`).
+    /// (`close`, which the row built) stand in its place, and a press on the chevron folds the helpers to the ones that wait or opens them again, which is the Sessions panel's own fold (`toggle_family`);
+    /// with no helper that a fold could put away (`Family::foldable`) there is no chevron, only the close.
     pub(super) fn family_end(&self, row: &Row, family: &Family, pointed: bool, close: Option<gpui_kit::Div>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let ix = row.place;
@@ -210,7 +211,8 @@ impl Workspace {
                 move || format!("side-nest-asking-{ix}"),
             )
         });
-        let chevron = pointed.then(|| {
+        // Only where a press changes the list: a fold keeps every helper that waits for a look, so a Manager whose helpers all wait has its count and no chevron to press for nothing.
+        let chevron = (pointed && family.foldable > 0).then(|| {
             let (key, folded) = (family.key.clone(), family.folded);
             probe::named(
                 div()

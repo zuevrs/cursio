@@ -42,6 +42,9 @@ pub struct Family {
     pub folded: bool,
     /// How many of them the list does not draw now (folded away, or put away by a fold of the project or of the computer).
     pub hidden: usize,
+    /// How many of the helpers that stand in this list are quiet: what a fold puts away and an opening brings back. Where it is none a press on the chevron changes nothing (every
+    /// helper waits for a look, so the fold keeps them all), and the row has no chevron.
+    pub foldable: usize,
     /// What the fold is remembered by.
     pub key: Key,
 }
@@ -134,12 +137,13 @@ fn nest_group(group: &mut Group, rows: &[Row], kids_of: &HashMap<usize, Vec<fami
         let mut under_it: Vec<usize> = listed.iter().copied().filter(|row| kid_ats.contains(row)).collect();
         done.extend(under_it.iter().copied());
         done.insert(head);
+        let foldable = under_it.iter().filter(|row| !waits(&rows[**row])).count();
         if folded {
             under_it.retain(|row| waits(&rows[*row]));
         }
         let asking = looks.iter().filter(|look| **look == Look::Waiting).count();
         order.push(head);
-        nest.push(Nest::Head(Family { kids: kids.len(), asking, folded, hidden: kids.len() - under_it.len(), key }));
+        nest.push(Nest::Head(Family { kids: kids.len(), asking, folded, hidden: kids.len() - under_it.len(), foldable, key }));
         let last = under_it.len().saturating_sub(1);
         for (place, row) in under_it.into_iter().enumerate() {
             order.push(row);
