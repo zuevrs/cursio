@@ -1108,14 +1108,16 @@ impl<'de> Deserialize<'de> for TabTitle {
     }
 }
 
-/// How fast a cursor that blinks does it, as `[terminal] cursor_blink_speed` says: `normal` (what the panes have always done: lit for 530 ms and
-/// then dark for 530 ms), `slow` (800 ms each), `fast` (300 ms each), or `custom`, which is the time of `cursor_blink_interval`.
+/// How fast a cursor that blinks does it, as the older `[terminal] cursor_blink_speed` says: `normal` (what the panes have always done: lit for 530 ms and
+/// then dark for 530 ms), `slow` (800 ms each), `fast` (300 ms each), or `custom`, which is the time of `cursor_blink_interval`. Settings says it with the time alone (his A1163d:
+/// a row of four speeds and a row of the time were one fact twice): it never writes this key and takes it out of the file when the time is changed, and a file that still has it
+/// is read as it always was. A file with no speed reads `custom`, so a time that is said alone counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CursorBlinkSpeed {
     Slow,
-    #[default]
     Normal,
     Fast,
+    #[default]
     Custom,
 }
 
@@ -1562,7 +1564,8 @@ pub struct TerminalConfig {
     /// old yes or no (false for `special`), and `option()` is what a pane goes by.
     #[serde(skip)]
     pub option_key: OptionKey,
-    /// How fast a cursor that blinks does it: `slow`, `normal` (as it always was), `fast`, or `custom` (the time of `cursor_blink_interval`).
+    /// The older word for how fast a cursor that blinks does it: `slow`, `normal` (as it always was), `fast`, or `custom` (the time of `cursor_blink_interval`: what a file with no word reads).
+    /// Read, never written by Settings.
     pub cursor_blink_speed: CursorBlinkSpeed,
     /// The time, in milliseconds, that a blinking cursor is lit and then dark when the speed is `custom`: 100 to 2000 (`BLINK_INTERVALS`).
     pub cursor_blink_interval: u32,
@@ -1777,7 +1780,7 @@ impl Default for TerminalConfig {
             selection_fg: None,
             selection_reverse: false,
             option_key: OptionKey::Auto,
-            cursor_blink_speed: CursorBlinkSpeed::Normal,
+            cursor_blink_speed: CursorBlinkSpeed::Custom,
             cursor_blink_interval: BLINK_USUAL_MS,
             copy_flash: true,
             app_links: AppLinks::Ask,
@@ -7302,10 +7305,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # does). It blinks only in the pane that has the keyboard while the window is in front, is solid for a moment after a key, a
 # paste or a move of the cursor, and does not blink at all where the system is asked for less motion.
 # cursor_blink = "off"
-# How fast a blinking cursor blinks: "slow", "normal" or "fast" (normal is lit for about half a second and dark for as long, as the
-# panes have always blinked), or "custom", which is the time of cursor_blink_interval.
-# cursor_blink_speed = "normal"
-# The time in milliseconds that a blinking cursor is lit, and then dark, when the speed is "custom": 100 to 2000.
+# The time in milliseconds that a blinking cursor is lit, and then dark: 100 to 2000. 530 is what the panes have always done.
+# (An older file may have the word cursor_blink_speed instead: "slow", "normal" or "fast", 800, 530 and 300. It is still read,
+# and Settings takes it out when the time is changed.)
 # cursor_blink_interval = 530
 # Whether a cursor that blinks fades, in over a tenth of a second and out over a quarter, and does not switch. It does nothing while
 # cursor_blink is "off".

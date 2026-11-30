@@ -14,13 +14,9 @@ pub(super) const CURSOR_BLINK: (&str, &str) = (
     tr_const!("Auto blinks when the program asks for it"),
     "cursor blink blinking flash steady caret terminal pane off on auto program asks reduced motion in the pane that has the keyboard",
 );
-pub(super) const CURSOR_BLINK_SPEED: (&str, &str) = (
-    tr_const!("Normal is about half a second lit and half a second dark"),
-    "cursor blink speed slow normal fast custom rate pace pulse caret terminal pane",
-);
 pub(super) const CURSOR_BLINK_INTERVAL: (&str, &str) = (
-    tr_const!("The time between blinks in milliseconds, used when Blink speed is Custom; a press makes it so"),
-    "cursor blink interval time between blinks milliseconds ms custom speed rate delay caret terminal pane",
+    tr_const!("How long the cursor is lit, and then dark, in milliseconds; about half a second is the usual"),
+    "cursor blink interval speed slow normal fast custom rate pace pulse time between blinks milliseconds ms delay caret terminal pane",
 );
 /// How far a press of the interval's buttons moves it, in milliseconds.
 const BLINK_STEP: u32 = 50;
@@ -1470,34 +1466,22 @@ impl SettingsView {
             Pick::CursorBlink,
             cx,
         );
-        let speed = self.segments(
-            "cursor-blink-speed",
-            &[
-                (tr!("Slow"), config::CursorBlinkSpeed::Slow),
-                (tr!("Normal"), config::CursorBlinkSpeed::Normal),
-                (tr!("Fast"), config::CursorBlinkSpeed::Fast),
-                (tr!("Custom"), config::CursorBlinkSpeed::Custom),
-            ],
-            terminal.cursor_blink_speed,
-            Pick::CursorBlinkSpeed,
-            cx,
-        );
-        // The number shown is the time that blinks now (800 for Slow, 530 for Normal ...), and a press moves it by 50 ms from there and makes the
-        // speed Custom: what is shown is what the cursor does, and a press always does something.
+        // ONE row says how long the cursor is lit, and then dark (his A1163d: a row of four speeds said the same thing). The number shown is the time that blinks now (800 for a file that says `slow`, 530 for one that
+        // says nothing), and a press moves it by 50 ms from there and writes the time alone, taking the older word of the speed out of the file: what is shown is what the cursor does, and a press always does
+        // something. The Reset is the row's own (the weighing of a pick gives none to one that takes a key out): it is there while the time is not the usual one or the file still has a word of the speed.
         let shown = terminal.blink_half_ms();
         let (least, most) = config::BLINK_INTERVALS;
-        let interval = named(
-            self.stepper(
-                "cursor-blink-interval",
-                crate::elapsed::millis(shown),
-                // A press makes the speed Custom, so what is shown is never a key of its own: the row of the speed above has the Reset.
-                None,
-                (shown > least).then(|| Pick::CursorBlinkInterval(shown.saturating_sub(BLINK_STEP).max(least))),
-                (shown < most).then(|| Pick::CursorBlinkInterval((shown + BLINK_STEP).min(most))),
-                cx,
-            ),
-            || "cursor-blink-interval".to_string(),
+        let stepped = self.stepper(
+            "cursor-blink-interval",
+            crate::elapsed::millis(shown),
+            None,
+            (shown > least).then(|| Pick::CursorBlinkInterval(shown.saturating_sub(BLINK_STEP).max(least))),
+            (shown < most).then(|| Pick::CursorBlinkInterval((shown + BLINK_STEP).min(most))),
+            cx,
         );
+        let moved = shown != config::BLINK_USUAL_MS || terminal.cursor_blink_speed != config::CursorBlinkSpeed::Custom;
+        let reset = moved.then(|| Pick::ResetRow(vec![("terminal", "cursor_blink_interval"), ("terminal", "cursor_blink_speed")]));
+        let interval = named(self.with_reset("cursor-blink-interval", stepped, reset, cx), || "cursor-blink-interval".to_string());
         // The fade does nothing while the cursor does not blink, and its switch has the look of what cannot be used then. It still turns, so
         // that the choice can be made first and the blink after it.
         let fade_matters = self.fade_matters();
@@ -1530,7 +1514,6 @@ impl SettingsView {
             Item::Heading(tr!("Cursor")),
             self.row(tr!("Shape"), tr!(CURSOR_SHAPE.0), CURSOR_SHAPE.1, shape),
             self.row(tr!("Blink"), tr!(CURSOR_BLINK.0), CURSOR_BLINK.1, blink),
-            self.row(tr!("Blink speed"), tr!(CURSOR_BLINK_SPEED.0), CURSOR_BLINK_SPEED.1, speed),
             self.row(tr!("Blink interval"), tr!(CURSOR_BLINK_INTERVAL.0), CURSOR_BLINK_INTERVAL.1, interval),
             self.row(tr!("Fade"), self.fade_words(), CURSOR_FADE.1, fade),
             self.row(tr!("Cursor trail"), tr!(CURSOR_TRAIL.0), CURSOR_TRAIL.1, trail),
