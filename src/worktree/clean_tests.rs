@@ -50,9 +50,9 @@ fn the_rule_as_a_table_with_the_time_handed_in() {
     assert_eq!(rule(&standing(0, 0, 0), false, Some(0), false), Verdict::Clean(Mode::Remove));
     // Ahead of its base but pushed (a squash merge always leaves the branch ahead): no loss, the same removal.
     assert_eq!(rule(&standing(0, 0, 3), false, Some(0), false), Verdict::Clean(Mode::Remove));
-    // Commits that no remote has, which are all the merged pull request's (GitHub deleted the branch and git forgot it): `Force`, which
-    // Archive Task gives for a merged pull request, and the files are looked at again at the removal.
-    assert_eq!(rule(&standing(0, 3, 3), false, Some(0), false), Verdict::Clean(Mode::Force));
+    // Commits that no remote has, which are all the merged pull request's (GitHub deleted the branch and git forgot it): `Merged` (it was `Force`, which takes
+    // whatever is in the folder at the moment: b4546), which Archive Task gives for a merged pull request, and the files are looked at again at the removal.
+    assert_eq!(rule(&standing(0, 3, 3), false, Some(0), false), Verdict::Clean(Mode::Merged));
     // What stays, and the first reason that is true is the one that is said.
     assert_eq!(rule(&standing(2, 0, 0), false, Some(0), false), Verdict::Stays(Why::Changed(2)), "dirty");
     assert_eq!(rule(&standing(2, 3, 3), false, Some(0), false), Verdict::Stays(Why::Changed(2)), "dirty, and never forced over");

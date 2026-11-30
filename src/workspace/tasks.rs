@@ -253,8 +253,9 @@ impl Workspace {
         let (root, name) = (ask.here.root.clone(), ask.here.name.clone());
         let mode = sheet::archive_mode(force, &state, ask.merged_pr);
         // Without `force` and with commits that no remote has, the pull request is merged (else the question would have been the red one), and
-        // `Mode::Force` is what lets the worktree go. It takes what is not committed too, so it is looked at again at the moment of the removal.
-        let looked_again = !force && mode == Mode::Force;
+        // `Mode::Merged` is what lets the worktree go: git is asked without `--force`, so it keeps a file that came after the look. It is looked at again at the moment of the removal
+        // all the same, for the words of the question.
+        let looked_again = !force && mode == Mode::Merged;
         ask.working = true;
         ask.problem = None;
         let held = ask.focus.clone();

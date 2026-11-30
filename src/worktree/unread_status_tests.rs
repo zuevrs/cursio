@@ -116,6 +116,50 @@ fn a_folder_that_is_gone_is_not_unread_it_has_nothing_to_lose() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_count_of_commits_that_git_could_not_give_is_a_task_that_was_not_read_and_a_count_that_is_none_is_one_that_goes() {
+    let Some((dir, top)) = repository("counts") else { return };
+    // A Task whose head is on no branch, with two commits of its own: only their hash names them, so no branch keeps them if the folder goes.
+    let loose = made(&top, "loose");
+    git_ok(&loose, &["checkout", "-q", "--detach"]);
+    let first = commit_in(&loose, "one");
+    commit_in(&loose, "two");
+    // One of the same shape that has nothing of its own, and one whose branch has no commit yet.
+    let bare = made(&top, "bare");
+    git_ok(&bare, &["checkout", "-q", "--detach"]);
+    let orphan = made(&top, "orphan");
+    git_ok(&orphan, &["checkout", "-q", "--orphan", "fresh"]);
+    git_ok(&orphan, &["rm", "-rfq", "."]);
+
+    let (read, ..) = standing(&top, "loose");
+    assert_eq!((read.unread, read.changed, read.alone), (false, 0, 2), "the premise: with the commits there, git counts them: {read:?}");
+
+    // The first commit's object goes (a damaged store, as a status that is refused is a damaged index): git can still say what is in the folder, and cannot count the commits.
+    let object = top.join(".git/objects").join(&first[..2]).join(&first[2..]);
+    assert!(object.is_file(), "the premise: a commit that was just made is a loose object");
+    crate::os_fs::set_mode(&object, 0o644).unwrap();
+    fs::remove_file(&object).unwrap();
+    let (unread, ..) = standing(&top, "loose");
+    assert!(unread.unread && unread.at_risk(), "a count that git could not give is not none: {unread:?}");
+    let kept = archive(&top, &loose, Mode::Remove).unwrap();
+    assert!(!kept.removed && loose.is_dir() && kept.state.unread, "the folder stays with its commits: {kept:?}");
+    assert!(kept.kept.is_some(), "and it says why: {kept:?}");
+    assert!(archive(&top, &loose, Mode::Check).unwrap().state.unread, "a look says the same");
+
+    // What git does answer, nought too, is an answer: those go as they did.
+    for (name, folder) in [("bare", &bare), ("orphan", &orphan)] {
+        let (state, task, _) = standing(&top, name);
+        assert!(!state.unread && !state.at_risk() && state.alone == 0, "{name}: {state:?} {task:?}");
+        let done = archive(&top, folder, Mode::Remove).unwrap();
+        assert!(done.removed && !folder.exists(), "{name}: {done:?}");
+    }
+
+    // The button that says anyway is the person's word, and it still takes away what git cannot count.
+    let forced = archive(&top, &loose, Mode::Force).unwrap();
+    assert!(forced.removed && !loose.exists(), "{forced:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// The moment the tests of the clean-up are at, and what a Task's pull request was merged ago.
 #[cfg(feature = "gui")]
 const NOW: i64 = 1_800_000_000;
@@ -131,7 +175,8 @@ fn the_clean_up_leaves_a_task_whose_status_could_not_be_read_where_a_merged_pull
 
     // What goes on working: nothing is uncommitted, the commit is only here (GitHub deleted the branch, git forgot it) and the pull request is merged.
     let (read, ..) = standing(&top, "own");
-    assert_eq!(clean::verdict(NOW, 7, merged_at, &read, false, Some(0), false), Verdict::Clean(Mode::Force), "{read:?}");
+    // The mode of a merged pull request is `Merged`; it was `Force` (b4546: git is asked without `--force` now), and the unread status is kept either way.
+    assert_eq!(clean::verdict(NOW, 7, merged_at, &read, false, Some(0), false), Verdict::Clean(Mode::Merged), "{read:?}");
 
     break_the_index(&folder);
     let (unread, ..) = standing(&top, "own");
@@ -151,7 +196,8 @@ fn the_look_again_at_the_removal_does_not_go_on_a_status_that_did_not_come_back_
     let (_, task, _) = standing(&top, "own");
 
     // `Force` takes what is not committed too, so the removal looks again first: with the status unread it stays, and says so.
-    assert_eq!(clean::remove(&top, &task, Mode::Force, None), Some(What::Stays(Why::Unread)));
+    // `Merged`, as above: it was `Force` before b4546.
+    assert_eq!(clean::remove(&top, &task, Mode::Merged, None), Some(What::Stays(Why::Unread)));
     assert!(folder.is_dir(), "the folder is where it was");
 
     // And the pass as a whole, with the pull request that GitHub merged eight days ago.

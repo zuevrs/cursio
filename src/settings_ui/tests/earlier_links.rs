@@ -23,7 +23,7 @@ fn a_set_up_makes_a_link_to_a_gone_library_again_and_leaves_another_cursios_copy
     std::fs::create_dir_all(&claude).unwrap();
     std::fs::create_dir_all(&codex).unwrap();
     // Claude Code: a link into the library of a window that was thrown away. Codex: a link into another Cursio's library, whose copy is still there.
-    std::os::unix::fs::symlink(root.join("trial-window/home/library/skills/cursio"), claude.join("cursio")).unwrap();
+    std::os::unix::fs::symlink(root.join("cursio-trial-window/home/library/skills/cursio"), claude.join("cursio")).unwrap();
     let there = root.join("other-cursio/library/skills/cursio");
     std::fs::create_dir_all(&there).unwrap();
     std::fs::write(there.join("SKILL.md"), "another Cursio's").unwrap();

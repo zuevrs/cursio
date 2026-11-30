@@ -1238,7 +1238,9 @@ pub(crate) fn usage_command_at(path: &Path, original: &Path, program: &str, verb
         "status" => usage_status(path, original).map_or_else(problem, |line| (vec![line], None)),
         "install" => {
             let mut set_aside = None;
-            let done = change(path, dry, |text| {
+            // The copy beside the settings is the file as the person had it before Cursio first changed it, which the hooks keep through every later change (`change_keeping_first`):
+            // the status line is in the same file and shares that copy's name, and one that was made again at every change (b4549) held the file as the hooks had left it.
+            let done = change_keeping_first(path, dry, |text| {
                 let Some((after, kept)) = usage_add(text, program)? else { return Ok(None) };
                 // Set aside before the settings change: if that fails, they are as they were.
                 if !dry {
@@ -1268,7 +1270,7 @@ pub(crate) fn usage_command_at(path: &Path, original: &Path, program: &str, verb
         }
         _ => {
             let mut put_back = None;
-            let done = change(path, dry, |text| {
+            let done = change_keeping_first(path, dry, |text| {
                 Ok(usage_remove(text, || kept_line(original))?.map(|(after, line)| {
                     put_back = Some(line);
                     after
@@ -1430,6 +1432,8 @@ mod disk_failure_windows_tests;
 mod disk_failure_line_ends_tests;
 #[cfg(test)]
 mod hooks_first_copy_tests;
+#[cfg(test)]
+mod codex_first_copy_tests;
 #[cfg(test)]
 mod pane_note_tests;
 /// The files that stand for the folders whose turn is asked for on Windows, and the sweep that takes away the ones nobody uses (b2825).
@@ -1731,8 +1735,8 @@ mod tests {
         let after: Value = serde_json::from_str(&read(&settings)).unwrap();
         assert_eq!(after, serde_json::from_str::<Value>(before).unwrap());
         assert_eq!(keys(&after), ["//", "model", "env", "statusLine"]);
-        // (What is kept beside it is the file as it was before the last change: the one with Cursio's in it.)
-        assert!(read(&backup_path(&settings)).contains(OURS));
+        // What is kept beside it is the file as it was before the FIRST change, as it is for the hooks (b4549: it was the file as it was before the last change, the one with Cursio's in it).
+        assert_eq!(read(&backup_path(&settings)), before);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

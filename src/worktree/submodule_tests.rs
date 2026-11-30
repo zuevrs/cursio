@@ -135,3 +135,24 @@ fn a_folder_with_no_gitmodules_costs_no_call_of_git_and_a_stop_that_was_asked_le
         "the same folder with nobody stopping it is given to git, which says that it is no repository: so the two answers before were no call"
     );
 }
+
+#[test]
+fn a_task_with_submodules_is_not_forced_on_a_look_older_than_the_command_that_runs_before_it_goes() {
+    let base = Scratch::new("submodule-late");
+    let app = project_with_submodule(base.create());
+    let _local = LocalTransport::allow();
+    // A shell that reads nothing of whoever runs the tests.
+    #[cfg(unix)]
+    TEST_SHELL.with(|shell| *shell.borrow_mut() = Some(PathBuf::from("/bin/sh")));
+    // Git refuses a worktree that has submodules whatever it holds, so `--force` is how it is asked there, and that is no leave to take what the command wrote after the look.
+    for (name, mode) in [("plain", Mode::Remove), ("merged", Mode::Merged)] {
+        let made = made_in(&app, name).expect("the task is made");
+        let done = archive_with(&app, &made.path, mode, Some("echo x > work.txt")).expect("the task is looked at");
+        assert!(!done.removed && done.kept.is_some(), "{name}: a file that came after the look is work that would be lost: {done:?}");
+        assert!(made.path.join("work.txt").is_file(), "{name}: what the command wrote is still there");
+    }
+    // The command wrote nothing in the folder: the look made again right before git is asked finds nothing, and the task goes as it did.
+    let calm = made_in(&app, "calm").expect("the task is made");
+    let done = archive_with(&app, &calm.path, Mode::Remove, Some("echo told")).expect("the task is archived");
+    assert!(done.removed && done.kept.is_none() && !calm.path.exists(), "{done:?}");
+}

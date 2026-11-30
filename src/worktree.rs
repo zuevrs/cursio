@@ -79,6 +79,8 @@ mod deep_paths_tests;
 #[cfg(test)]
 mod own_command_tests;
 #[cfg(test)]
+mod late_look_tests;
+#[cfg(test)]
 mod prefix_tests;
 #[cfg(test)]
 mod existing_tests;
@@ -1728,8 +1730,9 @@ pub struct State {
     /// reason to take it away.
     pub adopted: bool,
     /// What is not committed in the folder was NOT read: git was asked for the status and it did not come back whole (it timed out, refused the folder,
-    /// found its index broken or could not be run), so `changed` and `files` say nothing and an empty list is no "none". A folder that is gone is not
-    /// unread: it has nothing in it to lose.
+    /// found its index broken or could not be run), so `changed` and `files` say nothing and an empty list is no "none". The commits were not counted
+    /// either when `rev-list` did not answer: `ahead` and `alone` are then nought for want of an answer, and a nought like that is no "none" (b4547). A
+    /// folder that is gone is not unread for its status: it has nothing in it to lose.
     pub unread: bool,
 }
 
@@ -1802,7 +1805,11 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
         .unwrap_or_else(|| main.head.clone());
     // The tip is its branch, or where its head is when it has none.
     let tip = entry.branch.clone().unwrap_or_else(|| entry.head.clone());
-    let count = |args: &[&str]| ask(&main.path, args).ok().and_then(|text| text.parse::<usize>().ok()).unwrap_or(0);
+    // A branch with no commit yet is listed with a head of all noughts: it has no commits to count, and that is an answer. A count that git did not
+    // give (it timed out, an object of the commits is missing, it could not be run) is not "none": a head that is on no branch, with its commits, would go with
+    // the folder on a nought, so it makes the state unread, as a status that failed does (b4547).
+    let unborn = !entry.head.is_empty() && entry.head.bytes().all(|byte| byte == b'0');
+    let count = |args: &[&str]| if unborn { Some(0) } else { ask(&main.path, args).ok().and_then(|text| text.parse::<usize>().ok()) };
     // A copied file that is alone in a folder of the task shows as that folder, which says nothing of what else is in it: when
     // one stands in a folder, git is asked for every untracked file, so that the copied one is known and the others are not hidden.
     let untracked = if entry.copied.iter().any(|name| name.trim_end_matches('/').contains('/')) {
@@ -1833,7 +1840,8 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
     let ahead = count(&["rev-list", "--count", &range]);
     let alone = count(&["rev-list", "--count", &tip, "--not", &base, "--remotes"]);
     let merged = yes(&main.path, &["merge-base", "--is-ancestor", &tip, &base]);
-    State { branch: entry.branch.clone(), base, changed, files, ahead, alone, merged, adopted: entry.adopted, unread }
+    let unread = unread || ahead.is_none() || alone.is_none();
+    State { branch: entry.branch.clone(), base, changed, files, ahead: ahead.unwrap_or(0), alone: alone.unwrap_or(0), merged, adopted: entry.adopted, unread }
 }
 
 /// A path made whole when its end is not there any more: what is there of it is made so, and the rest follows.
@@ -1855,6 +1863,36 @@ pub enum Mode {
     Remove,
     /// Take it away whatever is not committed in it. Its commits are not lost: the branch is kept unless it is merged and Cursio made it.
     Force,
+    /// Take it away although its commits are in no remote, because the pull request that GitHub merged is why they are no loss (the branch keeps them). That is the only thing it forgives: what is
+    /// not committed, a status that was not read and whatever is written into the folder after the look keep the task as they do for `Remove`, since git is asked WITHOUT `--force` and says no to a
+    /// file that came after the look (the command that the person gave to run first has up to two minutes, and an agent may be writing). Where git cannot be asked so, a task that holds submodules,
+    /// the folder is looked at once more right before. `Force` looks at nothing: it is the person's own word (`--force`, the button that says anyway).
+    Merged,
+}
+
+impl Mode {
+    /// Whether a task in `state` is kept in this mode and not taken away. `Check` is answered before this is asked, and `Force` keeps nothing.
+    fn keeps(self, state: &State) -> bool {
+        match self {
+            Mode::Check | Mode::Force => false,
+            Mode::Merged => state.unread || state.changed > 0,
+            Mode::Remove => state.at_risk(),
+        }
+    }
+}
+
+/// Why a task that `mode.keeps` is kept: "it has 3 files with changes" is a sentence; a status that was not read has no "it has", its words are a clause of their own.
+fn why_it_stays(state: &State) -> String {
+    if state.unread { state.words() } else { tr_f!("it has {}", state.words()) }
+}
+
+/// How the task at `path` stands NOW: the worktrees git lists are read again and the task is asked about once more. None when git cannot be asked or no longer lists it, which is no answer.
+fn state_now(from: &Path, path: &Path) -> Option<State> {
+    let wanted = whole(path);
+    let entries = list(from).ok()?;
+    let main = entries.first()?;
+    let entry = entries.iter().find(|entry| whole(&entry.path) == wanted)?;
+    Some(state_of(entry, main))
 }
 
 /// What archiving did.
@@ -2036,9 +2074,8 @@ pub fn archive_with(from: &Path, path: &Path, mode: Mode, before: Option<&str>) 
     if entry.locked {
         return kept(state, tr!("it is locked: unlock it with git first").to_string(), Setup::Nothing);
     }
-    if state.at_risk() && mode != Mode::Force {
-        // "it has 3 files with changes" is a sentence; a status that was not read has no "it has": its words are a clause of their own.
-        let why = if state.unread { state.words() } else { tr_f!("it has {}", state.words()) };
+    if mode.keeps(&state) {
+        let why = why_it_stays(&state);
         return kept(state, why, Setup::Nothing);
     }
     // The task goes, as far as anything above can tell: what the person gave to run before that is run now, in the folder while it is there (a folder that is
@@ -2054,7 +2091,18 @@ pub fn archive_with(from: &Path, path: &Path, mode: Mode, before: Option<&str>) 
     // new task has its submodules filled: for it `--force` is how git is asked. What that would lose has been looked at above, as it is for
     // every task: `state_of` counts a submodule that has a change, a new commit or a file that is not committed as a file with changes,
     // and that refuses the removal here unless it was asked to be forced.
-    let force = mode == Mode::Force || !entry.path.exists() || holds_submodules(&entry.path);
+    //
+    // That look is older than the command that ran above (up to two minutes, and whatever the panes' programs still write), and `--force` takes what it finds: so where git has to be forced only
+    // for its submodules, what is in the folder is looked at once more right before, and a task that is at risk then is kept. A look that gives no answer is one that keeps.
+    let submodules = holds_submodules(&entry.path);
+    if submodules && mode != Mode::Force {
+        let again = state_now(from, &entry.path).unwrap_or_else(|| State { unread: true, ..state.clone() });
+        if mode.keeps(&again) {
+            let why = why_it_stays(&again);
+            return kept(again, why, ran);
+        }
+    }
+    let force = mode == Mode::Force || !entry.path.exists() || submodules;
     // Git counts every file that it does not have as one that would be lost, the copies that a task was given too (an `.claude/settings.local.json`
     // that the project keeps out of git, and its `.gitignore` does not name), though each is the project's own file as it was. Those that hold
     // still what they were given are taken out first, and are put back if git says no for another reason: so that the task is archived

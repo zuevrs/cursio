@@ -7,7 +7,7 @@ use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use crate::codex_hooks;
 use crate::hooks::{Told, Verdict, run_for, text};
 use crate::install::{
-    ADDED, HAS, HAS_NONE, Hooked, TOOK, agent_folder, change, ours, read_for_status, shown,
+    ADDED, HAS, HAS_NONE, Hooked, TOOK, agent_folder, change_keeping_first, ours, read_for_status, shown,
 };
 use crate::sessions::{ByModel, Homes, Past, Reach, Usage, add_part, codex as codex_store, count, model_named, parts_of};
 use crate::wire::AgentState;
@@ -976,7 +976,9 @@ pub(crate) fn codex_install(hooks: &Path, config: &Path, dry: bool, trust: bool)
     // What `hooks.json` comes to with Cursio's hooks in it: what Codex has to
     // be told to trust.
     let mut after = None;
-    let first = change(hooks, dry, |text| {
+    // The copy beside each of Codex's two files is the file as the person had it before Cursio first changed it, and stays through the uninstall and the install after it, as the copy of every
+    // other agent's hooks does (`change_keeping_first`): `change` made it again at every change, and what the uninstall left was the file with Cursio's hooks in it (b4549's sweep).
+    let first = change_keeping_first(hooks, dry, |text| {
         let added = codex_hooks::add(text)?;
         after = Some(match &added {
             Some((changed, _)) => changed.clone(),
@@ -1001,7 +1003,7 @@ pub(crate) fn codex_install(hooks: &Path, config: &Path, dry: bool, trust: bool)
         Ok(found) => found,
         Err(problem) => return (lines, Some(format!("{} {problem}", hooks.display()))),
     };
-    match change(config, dry, |text| codex_hooks::trust(text, &hooks_of_ours)) {
+    match change_keeping_first(config, dry, |text| codex_hooks::trust(text, &hooks_of_ours)) {
         Ok(done) => lines.push(done.says(config, "recorded that Codex trusts Cursio's hooks in", "already has Cursio's hooks trusted")),
         Err(problem) => {
             lines.push(
@@ -1028,11 +1030,11 @@ pub(crate) fn codex_uninstall(hooks: &Path, config: &Path, dry: bool) -> (Vec<St
         Ok(found) => found.into_iter().map(|one| one.key).collect::<Vec<_>>(),
         Err(problem) => return (lines, Some(problem)),
     };
-    match change(hooks, dry, |text| codex_hooks::remove(text).map(|done| done.map(|(changed, _)| changed))) {
+    match change_keeping_first(hooks, dry, |text| codex_hooks::remove(text).map(|done| done.map(|(changed, _)| changed))) {
         Ok(done) => lines.push(done.says(hooks, TOOK, HAS_NONE)),
         Err(problem) => return (lines, Some(problem)),
     }
-    match change(config, dry, |text| codex_hooks::forget(text, &keys)) {
+    match change_keeping_first(config, dry, |text| codex_hooks::forget(text, &keys)) {
         Ok(done) if done.nothing() => {}
         Ok(done) => lines.push(done.says(config, "took what Codex was told about Cursio's hooks out of", "")),
         Err(problem) => return (lines, Some(problem)),

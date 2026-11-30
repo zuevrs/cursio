@@ -134,3 +134,52 @@ fn set_up_again_puts_a_stale_copy_right_and_take_out_removes_a_copy_that_cursio_
     }
     assert_eq!(std::fs::read_to_string(link.join("SKILL.md")).unwrap(), "mine");
 }
+
+#[test]
+fn a_folder_of_the_persons_own_that_is_file_for_file_the_skill_is_not_a_copy_that_cursio_made_and_is_never_taken_away() {
+    let root = Scratch::new("copy-own-identical");
+    root.create();
+    let library = Library::at(root.join("lib"));
+    library.add_skill("pdf", "Make a PDF", "Step one", false).unwrap();
+    // A skill that was put into the library by hand has no mark of Cursio's, and a folder of the person's can be file for file the same as it.
+    let by_hand = library.skill_dir("hand");
+    std::fs::create_dir_all(&by_hand).unwrap();
+    std::fs::write(by_hand.join("SKILL.md"), "---\nname: hand\ndescription: By hand\n---\nBody\n").unwrap();
+    std::fs::create_dir_all(root.join(".claude")).unwrap();
+    let folders = Folders::under(root.path());
+    let skills = folders.skills_dir(Agent::Claude).unwrap();
+    std::fs::create_dir_all(&skills).unwrap();
+
+    // The person's own clone of a skill's repository: the library's files, and a `.git` that no copy of Cursio's has (`copy_tree` leaves it out, and `tree_of` does not count it).
+    let (target, clone) = (library.skill_dir("pdf"), skills.join("pdf"));
+    crate::library::copy_tree(&target, &clone).unwrap();
+    std::fs::create_dir_all(clone.join(".git")).unwrap();
+    std::fs::write(clone.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    assert_eq!(copied(&clone, &target), Copied::NotOurs, "a folder with a git of its own is the person's, whatever its files are");
+    // The same where the git is deeper in the folder.
+    std::fs::remove_dir_all(clone.join(".git")).unwrap();
+    std::fs::create_dir_all(clone.join("scripts/.git")).unwrap();
+    std::fs::write(clone.join("scripts/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    assert_eq!(copied(&clone, &target), Copied::NotOurs, "a git of a folder inside it too");
+    std::fs::remove_dir_all(clone.join("scripts/.git")).unwrap();
+    assert_eq!(copied(&clone, &target), Copied::Same, "and with no git in it a copy that is the library's file for file is the copy that Cursio made");
+    std::fs::create_dir_all(clone.join(".git")).unwrap();
+    std::fs::write(clone.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+
+    // A folder without the mark of Cursio's: the person's own, though its files are the library's.
+    let (hand, own) = (library.skill_dir("hand"), skills.join("hand"));
+    crate::library::copy_tree(&hand, &own).unwrap();
+    assert!(!own.join(MARKER).exists(), "the premise: there is no mark to copy");
+    assert_eq!(copied(&own, &hand), Copied::NotOurs, "no mark of Cursio's: the person's own folder");
+
+    // Neither is written over or taken away, by the plain plan or by the taking out.
+    for name in ["pdf", "hand"] {
+        for remove in [false, true] {
+            let plan = skills_plan(&library, Agent::Claude, &folders, &[name.to_string()], remove);
+            assert!(matches!(&plan.steps[..], [Step::Refuse { .. }]), "{name}, remove {remove}: {:?}", plan.steps);
+            assert!(apply(&plan).iter().all(|line| line.bad), "{name}, remove {remove}");
+        }
+    }
+    assert_eq!(std::fs::read_to_string(clone.join(".git/HEAD")).unwrap(), "ref: refs/heads/main\n", "the clone is there with its git");
+    assert!(clone.join("SKILL.md").is_file() && own.join("SKILL.md").is_file(), "both folders are as they were");
+}

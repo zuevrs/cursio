@@ -6,9 +6,10 @@
 //! an edit is made once. What is there that is not Cursio's is never touched: a folder the person put there, or a
 //! link that goes somewhere else, stays as it is and is said to be in the way. What is Cursio's is told by where
 //! the link goes (into the library, whose copy has a `.cursio-managed` file in it): `remove` takes away those
-//! links and nothing else. A link that an earlier Cursio window left (it leads to `<folder>/library/skills/<name>`) and
-//! that leads nowhere now, because that window's folder is gone, is made again to this library's copy without a
-//! question; one whose copy is still there is that Cursio's and is left alone.
+//! links and nothing else. A folder that stands where a link would is a copy that Cursio made only when it has that same file in it and no `.git`
+//! anywhere inside; a folder of the person's own that happens to be file for file the library's skill is theirs. A link that an earlier Cursio window left
+//! (it leads to `<folder>/library/skills/<name>`, with a folder named for Cursio just above `library`) and that leads nowhere now, because that window's
+//! folder is gone, is made again to this library's copy without a question; one whose copy is still there is that Cursio's and is left alone.
 //!
 //! Nothing is done by `skills_plan`: it says what would be, which is what a dry run prints. `apply` does it.
 
@@ -153,9 +154,9 @@ enum Placed {
 /// What a folder that stands where the link to a skill would stand is, when it may be a copy that Cursio made (`Placed::Copied`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Copied {
-    /// No copy of this skill of the library's, or one that has something in it that the library's has not: it is the person's own.
+    /// No copy of this skill of the library's, or one that has something in it that the library's has not, or one with no mark of Cursio's or a `.git`: it is the person's own.
     NotOurs,
-    /// The library's folder, file for file.
+    /// The library's folder, file for file, with the mark of a copy that Cursio made in it and no `.git` in it.
     Same,
     /// A copy that the library's skill has been changed since: it carries the same mark of Cursio's and nothing that the library's has not.
     Stale,
@@ -186,6 +187,19 @@ fn tree_of(root: &Path) -> Option<BTreeMap<PathBuf, Vec<u8>>> {
     collect(root, root, &mut files).map(|()| files)
 }
 
+/// Whether anything named `.git` is at any depth under `folder`: `tree_of` leaves the folders of that name out, so a checkout of the person's own that is file for file a skill of the
+/// library looks like a copy of it, and taking it away would take its history. A folder that cannot be read says yes, which keeps what is there.
+fn holds_git(folder: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(folder) else { return true };
+    entries.flatten().any(|entry| {
+        entry.file_name() == ".git"
+            || match entry.file_type() {
+                Ok(kind) => kind.is_dir() && holds_git(&entry.path()),
+                Err(_) => true,
+            }
+    })
+}
+
 /// Whether the folder `link` is a copy of the skill that is at `target` in the library, and how current it is. A copy that the person added a
 /// file to is theirs and is left as it is.
 fn copied(link: &Path, target: &Path) -> Copied {
@@ -193,12 +207,18 @@ fn copied(link: &Path, target: &Path) -> Copied {
     if !std::fs::symlink_metadata(link).is_ok_and(|meta| meta.file_type().is_dir()) {
         return Copied::NotOurs;
     }
+    // What makes a folder a copy that Cursio made is its mark, which `copy_tree` takes along from the library's skill (the library writes it into every skill that it made): a folder of the person's
+    // own has none, and one that is file for file the same as the skill, put there by hand, is theirs and is never taken away (b4550). A `.git` in it is the history of a checkout that `tree_of`
+    // does not show.
+    let mark = |folder: &Path| std::fs::read(folder.join(MARKER)).ok();
+    if mark(link).is_none() || holds_git(link) {
+        return Copied::NotOurs;
+    }
     let (Some(mine), Some(library)) = (tree_of(link), tree_of(target)) else { return Copied::NotOurs };
     if mine == library {
         return Copied::Same;
     }
-    let mark = |folder: &Path| std::fs::read(folder.join(MARKER)).ok();
-    if mark(link).is_some() && mark(link) == mark(target) && mine.keys().all(|path| library.contains_key(path)) {
+    if mark(link) == mark(target) && mine.keys().all(|path| library.contains_key(path)) {
         return Copied::Stale;
     }
     Copied::NotOurs
@@ -234,7 +254,7 @@ fn place_skill(
 /// that was moved). A link of Cursio's own is shaped by where it goes, `<some folder>/library/skills/<name>` (`Library::skills_dir`), whichever Cursio made it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Earlier {
-    /// It leads somewhere that is not shaped so: the link is the person's own.
+    /// It leads somewhere that is not shaped so, or to a `library` that no Cursio is named for just above it: the link is the person's own.
     NotShaped,
     /// It leads to such a place and the copy is still there: it is another Cursio's, which keeps it.
     There,
@@ -250,7 +270,10 @@ fn earlier_library(link: &Path, name: &str) -> Earlier {
     let shaped = parts.next().is_some_and(|last| last == name)
         && parts.next().is_some_and(|skills| skills == "skills")
         && parts.next().is_some_and(|library| library == "library");
-    if !shaped {
+    // `library/skills/<name>` is a shape that a person's own folders have too, so it is not enough: the data folder of a Cursio is named for it, either right above `library` (`Cursio`,
+    // `cursio`) or one above that (a trial window's `.cursio-trial-r12/home`), and a link into any other place is the person's own, whether or not anything is at its end (b4550).
+    let named = parts.take(2).any(|folder| folder.to_string_lossy().to_ascii_lowercase().contains("cursio"));
+    if !shaped || !named {
         return Earlier::NotShaped;
     }
     match std::fs::metadata(link) {
