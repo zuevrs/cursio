@@ -43,14 +43,11 @@ pub(super) const BORDER_ON_WORDS: &str = "focus border highlight active pane edg
 pub(super) const BORDER_OPACITY_ABOUT: &str = tr_const!("How much of its colour the line is drawn with, from 10% to 100%");
 pub(super) const BORDER_OPACITY_WORDS: &str = "focus border highlight opacity transparency transparent faint fainter strength alpha percent line pane edge";
 
-/// The rows of the line round the pane that has the keyboard: its colour from the theme, a colour of the palette, how thick it is, and how it moves.
+/// The rows of the line round the pane that has the keyboard: its colour (one key, one list of nine words: the theme's own three and the six hues of the
+/// palette, which were a second row before `pack_settings_same_thing_twice_1129`), how thick it is, and how it moves.
 pub(super) const BORDER_COLOUR: (&str, &str) = (
-    tr_const!("The colour of the line round the pane that has the keyboard: the theme's own, its accent, or its text colour"),
-    "focus border highlight active pane edge outline line colour color accent text default theme keyboard front",
-);
-pub(super) const BORDER_PALETTE: (&str, &str) = (
-    tr_const!("Or a colour of the terminal's palette instead"),
-    "focus border highlight active pane edge outline line colour color palette red green yellow blue magenta cyan hue",
+    tr_const!("The colour of the line round the pane that has the keyboard: the theme's own, its accent or its text colour, or a colour of the terminal's palette"),
+    "focus border highlight active pane edge outline line colour color accent text default theme keyboard front palette red green yellow blue magenta cyan hue",
 );
 pub(super) const BORDER_STRENGTH: (&str, &str) = (
     tr_const!("How thick that line is: one, two or three points"),
@@ -123,13 +120,8 @@ impl SettingsView {
         let amount = self.segments("fade-amount", &FADE_STEPS, fade_step(self.config.fade_amount), Pick::FadeAmount, cx);
         let amount = if self.fade_matters_for_panes() { amount } else { amount.opacity(controls::DISABLED) };
         let window = self.switch("fade-window-inactive", self.config.fade_window_inactive, Pick::FadeWindowInactive, cx);
-        // One key holds the colour, and two rows choose it: the theme's own colours, and the palette's. Whichever is the choice is lit in its row and
-        // none is lit in the other. Both rows are the one table of `FocusBorderColor`, cut by whether a choice names a slot of the scheme's palette.
-        let colours = |palette: bool| -> Vec<(&'static str, FocusBorderColor)> {
-            FocusBorderColor::ALL.iter().filter(|colour| colour.palette_slot().is_some() == palette).map(|colour| (colour.label(), *colour)).collect()
-        };
-        let colour = self.segments("focus-border-colour", &colours(false), self.config.focus_border_color, Pick::FocusBorderColor, cx);
-        let palette = self.segments("focus-border-palette", &colours(true), self.config.focus_border_color, Pick::FocusBorderColor, cx);
+        // One key holds the colour and ONE row chooses it: the whole table of `FocusBorderColor` (nine words, so a list under a chip), the theme's own colours first and the hues of the palette after them.
+        let colour = self.segments("focus-border-colour", &FocusBorderColor::ALL.map(|colour| (colour.label(), colour)), self.config.focus_border_color, Pick::FocusBorderColor, cx);
         let line_on = self.config.focus_border;
         let line_switch = self.switch("focus-border", line_on, Pick::FocusBorder, cx);
         // The opacity goes by a tenth, from the tenth that is nearest to what the file says (it may say any number of the range); an arrow that has nowhere to go is dimmed.
@@ -161,7 +153,7 @@ impl SettingsView {
         let rest = self.switch("pane-buttons-at-rest", self.config.pane_buttons_at_rest, Pick::PaneButtonsAtRest, cx);
         // What is said of the line has the look of what cannot be used while it is off; it still works, so that the colour can be chosen first and the line turned on after it.
         let dim = |control: Div| if line_on { control } else { control.opacity(controls::DISABLED) };
-        let (colour, palette, strength, animation, opacity) = (dim(colour), dim(palette), dim(strength), dim(animation), dim(opacity));
+        let (colour, strength, animation, opacity) = (dim(colour), dim(strength), dim(animation), dim(opacity));
         let follows = self.switch("focus-follows-mouse", self.config.focus_follows_mouse, Pick::FocusFollowsMouse, cx);
         let smooth = self.switch("smooth-resize", self.config.terminal.smooth_resize, Pick::SmoothResize, cx);
         let anchor = self.segments(
@@ -193,7 +185,6 @@ impl SettingsView {
             Item::Heading(tr!("Pane in front")),
             self.row(tr!("Highlight the pane in front"), tr!(BORDER_ON_ABOUT), BORDER_ON_WORDS, line_switch),
             self.row(tr!("Line round the pane in front"), tr!(BORDER_COLOUR.0), BORDER_COLOUR.1, colour),
-            self.row(tr!("Palette colour for the line"), tr!(BORDER_PALETTE.0), BORDER_PALETTE.1, palette),
             self.row(tr!("Strength of the line"), tr!(BORDER_STRENGTH.0), BORDER_STRENGTH.1, strength),
             self.row(tr!("Opacity of the line"), tr!(BORDER_OPACITY_ABOUT), BORDER_OPACITY_WORDS, opacity),
             self.row(tr!("Movement of the line"), border_animation_about(), BORDER_ANIMATION.1, animation),

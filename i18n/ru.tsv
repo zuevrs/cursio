@@ -623,7 +623,6 @@ A scene from {plugin}; the plugin's card has this choice too	Сцена из п�
 Highlight the pane in front	Выделять панель впереди
 Draws a line round the pane that has the keyboard; off, every pane looks alike	Рисует линию вокруг панели, у которой клавиатура; если выключено, все панели выглядят одинаково
 Line round the pane in front	Линия вокруг панели впереди
-Palette colour for the line	Цвет линии из палитры
 Strength of the line	Сила линии
 How much of its colour the line is drawn with, from 10% to 100%	Какая доля цвета идёт в линию, от 10% до 100%
 Opacity of the line	Непрозрачность линии
@@ -4272,8 +4271,7 @@ Evens out a tab's panes whenever one opens or closes, but for a divider that you
 Draws the panes that do not have the keyboard less clear: Surface is the frame and head, Content is what is in the pane	Рисует панели без клавиатуры менее чётко: «Поверхность» — рамка и шапка, «Содержимое» — то, что в панели
 How much of a faded pane is taken away; it does nothing while no pane is set to fade	Насколько блекнет панель; ничего не меняет, пока ни одна панель не настроена на затухание
 Draws every pane less clear while another window or app is in front	Рисует все панели менее чётко, пока впереди другое окно или приложение
-The colour of the line round the pane that has the keyboard: the theme's own, its accent, or its text colour	Цвет линии вокруг панели с клавиатурой: собственный цвет темы, её акцент или цвет её текста
-Or a colour of the terminal's palette instead	Или цвет из палитры терминала
+The colour of the line round the pane that has the keyboard: the theme's own, its accent or its text colour, or a colour of the terminal's palette	Цвет линии вокруг панели с клавиатурой: собственный цвет темы, её акцент или цвет её текста, либо цвет из палитры терминала
 How thick that line is: one, two or three points	Толщина этой линии: один, два или три пункта
 How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does Reduce motion in System Settings	Как эта линия переходит от одной панели к другой: «Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу, так же делает «Меньше движения» в системных настройках
 How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does the setting of the system for less motion	Как эта линия переходит от одной панели к другой: «Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу, так же делает системная настройка меньшего движения

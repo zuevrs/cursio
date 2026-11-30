@@ -62,8 +62,6 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("padding-colour-*", "a segment: the pill of a tab whose root is 24 high (build108, t2: Background and Extend; b3174: and Extend always)"),
     ("fade-inactive-*", "a segment: the pill of a tab whose root is 24 high (build107, t2: which part of a pane that is not in front fades)"),
     ("fade-amount-*", "a segment: the pill of a tab whose root is 24 high (build107, t2: how much of a faded pane is taken away)"),
-    ("focus-border-colour-*", "a segment: the pill of a tab whose root is 24 high (build107, t3: the colour of the line round the pane in front)"),
-    ("focus-border-palette-*", "a segment: the pill of a tab whose root is 24 high (build107, t3: a colour of the terminal's palette for that line)"),
     ("focus-border-strength-*", "a segment: the pill of a tab whose root is 24 high (build107, t3: how thick that line is)"),
     ("focus-border-animation-*", "a segment: the pill of a tab whose root is 24 high (build107, t3: how that line goes to the next pane)"),
     // The presets of the Keyboard page (k4 of build83_keys_layer): one row of four segments. Named one by one, so that the Apply and Cancel buttons
