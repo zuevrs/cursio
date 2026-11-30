@@ -61,7 +61,7 @@ There are three shapes, and three numbers, in the order of `.github/windows-erro
 | Number | The shape | What it is |
 | --- | --- | --- |
 | `headless` | `--no-default-features` | The program with no window: the session server and every `cursio` verb. This is what runs on other computers, so it is the first to make clean. |
-| `window` | the default features | The program with its window. It adds the window's own code and its toolkit on Windows. Two stand-ins that only a check needs are in `release/windows/rc-stub.sh`; `check.sh offscreen` is the same shape for the scripted window and is run by hand. |
+| `window` | `--no-default-features --features gui` | The program with its window, without the Luau engine: the default features carry it, and a check from a Mac or a Linux computer cannot build it. It adds the window's own code and its toolkit on Windows. Two stand-ins that only a check needs are in `release/windows/rc-stub.sh`; `check.sh offscreen` is the same shape for the scripted window and is run by hand. |
 | `tests` | `--no-default-features --tests` | The test code of the headless shape: what `cargo test --no-default-features` has to compile on Windows. It compiles with no error there, and that is held at 0. The third number is not its errors: it is the tests that are ignored on Windows, below. |
 
 The first two numbers count lines of the form `file:line:col: error`. One wrong import can make many of them, and mending one cause can take many away, so the number tells you the direction and not the work that is left.

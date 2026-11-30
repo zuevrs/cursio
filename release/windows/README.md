@@ -38,9 +38,11 @@ The workflow is `.github/workflows/windows.yml`. The tables of places that build
 | Shape | Cargo flags | What it checks | In the ratchet |
 | --- | --- | --- | --- |
 | `headless` | `--no-default-features` | The session server that runs on a computer with no window | yes |
-| `window` | `--no-default-features --features gui` | The app: the window and everything under it, but the Luau engine (below) | yes |
+| `window` | `--no-default-features --features gui` | The app: the window and everything under it, but the Luau engine | yes |
 | `tests` | `--no-default-features --tests` | The test code, which is built for Windows too: held at 0 errors since fix181 (the third number of the file counts ignored tests, not errors) | yes |
-| `offscreen` | `--no-default-features --features offscreen` | The app with the scripted harness and PNG output, but the Luau engine (below) | no: by hand |
+| `offscreen` | `--no-default-features --features offscreen` | The app with the scripted harness and PNG output, but the Luau engine | no: by hand |
+
+The two shapes with a window leave the Luau engine out, because its C++ build cannot find the standard headers of Windows on a Mac or a Linux machine; a Windows machine with the MSVC tools reads it with the default features, in the job `windows` of `.github/workflows/windows.yml`.
 
 On the base these were measured (commit `1166987c2`, which is the base `2a0eb0cfa` and the new files of this folder, nothing of the
 app changed): `headless` 404 errors in 68 files, `window` 424 in 78, `tests` 843 in 196, `offscreen` 424 in the same 78 files as
@@ -66,10 +68,6 @@ expect a Windows machine, and without a stand-in the check would stop in a build
 
 Neither stand-in lets an error of ours pass. They only take away two failures that are the machine's and not the code's. Run them on
 a Windows host and neither is needed: the real tools are there.
-
-## Why the window shapes leave the Luau engine out
-
-The engine that runs the plugins of Luau code (`mlua`, the feature `luau`) is C++: its build script compiles Luau with the C++ compiler of the target, and for `x86_64-pc-windows-msvc` on a Mac or a Linux machine that compiler cannot find the standard headers (`string.h`, `algorithm`, `climits`), so a check from such a machine stopped in the build script with no error of ours to count (`cargo failed (exit 101)`, which `ratchet.sh` refuses to read as 0). `luau` is therefore a default feature and is not part of `gui`, and the two shapes with a window turn the defaults off and ask for the window by name, as the table above says. What these shapes no longer read is the engine's own code (`luau_host`, `luau_window`, the part of `plugin_check` that runs code) and the window's half that starts it (`src/workspace/luau_half.rs`, which in this build starts nothing); a Windows machine with the MSVC tools reads all of it with the default features (`cargo check --locked --release`, the step `Check, with the window` of the job `windows` in `.github/workflows/windows.yml`).
 
 ## Where the Windows standard library comes from
 
@@ -109,7 +107,7 @@ WIN_TARGET=aarch64-pc-windows-msvc WIN_SYSROOT=FOLDER CARGO_TARGET_DIR=/an/absol
 
 - What fails only at link time or at run time. `cargo check` stops after type checking.
 - Code that is under `cfg(not(windows))` or `cfg(unix)`. That code is skipped, and that is the point of the Windows work.
-- The Luau engine and the code that runs plugins of Luau: the window shapes are built without the feature `luau` ("Why the window shapes leave the Luau engine out" says why and where it is read).
+- The Luau engine and the code that runs plugins of Luau: the window shapes are built without the feature `luau` (the sentence under the table of the shapes says why).
 - What builds and is wrong on Windows without a word: a `/`, a read of `HOME`, a child with no console. That is
   `src/win_rules/tests.rs` for the thirteen kinds it counts, and the list in `docs/WINDOWS.md` for the rest.
 - A dependency that has no Windows version or needs a Windows host to build. Apart from the two above, this base had none.
