@@ -4030,7 +4030,7 @@ A vendor may read logins that take turns at a limit as misuse. Turn this on only
 
 # Settings: src/settings_ui/catalogue_page/find.rs
 Find an agent	Найти агента
-Agents from the official list. Opening it reads one file from the internet.	Агенты из официального списка. При его открытии читается один файл из интернета.
+Agents from the registry of the Agent Client Protocol project. Opening it reads one file from the internet.	Агенты из реестра проекта Agent Client Protocol. При его открытии читается один файл из интернета.
 Cursio downloads and runs nothing, and Add only fills in the form for an agent of your own.	Cursio ничего не скачивает и не запускает, а «Добавить» лишь заполняет форму для своего агента.
 Search agents	Поиск агентов
 No network	Нет сети

@@ -45,7 +45,7 @@ You get an agent as a Thread in a pane instead of a terminal screen, with its ta
 cursio acp --help
 ```
 
-`acp_agents` in the config lists the agents that the palette starts as a Thread (the template has `["Cursor Agent", "Gemini CLI"]`, and Settings, Agents turns them on). The others start in their own screen. ⌥Return in the palette starts the other form, and an agent in a pane can be switched to it.
+`acp_agents` in the config lists the agents that the palette starts as a Thread (the template has `["Cursor Agent", "Gemini CLI"]`, and Settings, Agents turns them on). The others start in their own screen. ⌥Return in the palette starts the other form, and an agent in a pane can be switched to it. Gemini CLI's own README says that free individual access and Google AI Pro and Ultra moved to Antigravity CLI on 18 June 2026, while Cursio still offers Gemini CLI's Google sign-in and Google's pages do not agree, so check what your account gets.
 
 `cursio acp -- AGENT...` is the same by hand. It starts that agent, so it is not shown with a real one here. `--approve ask|read|all` says what the agent may do without asking, and `--prompt TEXT --once` sends one prompt and ends.
 
