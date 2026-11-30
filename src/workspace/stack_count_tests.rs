@@ -197,7 +197,8 @@ fn cards_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Ent
     let chip_width = spots(cx, handle, "tab-").get("tab-0").map_or(0.0, |chip| chip[2]);
     let chip = (1..=stack::MOST).find(|cards| (tabs::pinned_width(stack::width(stack::STRIP, *cards)) - chip_width).abs() < 0.5).unwrap_or(0);
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview(window, cx))).expect("the window is open");
-    let overview = cards_of(stack::STRIP, spots(cx, handle, "overview-stack-").get("overview-stack-0"));
+    // MENDED to the new fact: the card of the Board has its own square stack (`stack::BOARD`), no longer the strip's 24 x 20.
+    let overview = cards_of(stack::BOARD, spots(cx, handle, "overview-stack-").get("overview-stack-0"));
     [list, strip, chip, overview]
 }
 

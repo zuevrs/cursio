@@ -1,5 +1,5 @@
 //! The new tab's page (`start_page`, `design32_new_tab_start_page`, `design56_new_tab_modern`) in a window: one column a little above the middle (title, its quiet line, the two
-//! chips, the cells, the hint) with the gaps of the spacing scale between its parts, the cells as ONE grid of 136 by 72 in as many to a row as the width holds with the chips at its left
+//! chips, the cells, the hint) with the gaps of the spacing scale between its parts, the cells as ONE grid of 136 by 72 in as many to a row as the width holds (a column of one is as wide as the line holds) with the chips at its left
 //! edge, the head and the hint the height leaves room for (the head on one line and no hint in a low or a narrow pane), that nothing of the page is cut and a pane too low for even
 //! that scrolls the column under a title that stays, how a cell says how its agent stands (the dot, the word, the key), that no ring is drawn on a cell that nobody chose, that it
 //! takes the place of everything the Thread draws and is the first screen's only, and what a press, the arrows, Return, a digit and a letter ask of the Thread's owner. The
@@ -232,13 +232,8 @@ fn the_page_is_cut_for_each_width_of_the_pane(cx: &mut TestAppContext) {
             let tiles = rows(&boxes);
             assert_eq!(tiles.len(), 4, "{width}: every tile is drawn in every form: {:?}", start_names(&boxes));
             assert!(tiles.iter().all(|tile| tile.0 >= -0.5 && tile.0 + tile.2 <= width + 0.5), "{width}: every tile is inside the pane: {tiles:?}");
-            // A cell is 136 by 72 at every width, the Terminal's too (its key is in its corner, not beside its name); it gives its width only where the line is narrower than a cell (a
-            // Thread of 160 has 128), and its height never.
-            let cell_w = 136.0f32.min(width - 32.0);
-            assert!(
-                tiles.iter().all(|tile| (tile.3 - 72.0).abs() <= 0.5 && (tile.2 - cell_w).abs() <= 0.5),
-                "{width}: a cell is {cell_w} by 72 at every width, the Terminal's too: {tiles:?}"
-            );
+            // A cell is 72 high at every width, the Terminal's too (its key is in its corner, not beside its name), and never gives its height.
+            assert!(tiles.iter().all(|tile| (tile.3 - 72.0).abs() <= 0.5), "{width}: a cell is 72 high at every width, the Terminal's too: {tiles:?}");
             let per_row: usize = want.split(' ').nth(1).unwrap().parse().unwrap();
             let first_row = tiles.iter().filter(|tile| (tile.1 - tiles[0].1).abs() <= 0.5).count();
             assert_eq!(first_row, per_row, "{width}: {per_row} chips in a row: {tiles:?}");
@@ -248,6 +243,8 @@ fn the_page_is_cut_for_each_width_of_the_pane(cx: &mut TestAppContext) {
             assert_eq!(one_line, want.contains(" line"), "{width}: the title and the chips are on one line where the form says so: {title:?} {folder:?}");
             if !one_line {
                 assert!((folder.0 - tiles[0].0).abs() <= 0.5, "{width}: the chips start where the grid does: {folder:?} {tiles:?}");
+            } else {
+                assert!((title.0 - tiles[0].0).abs() <= 0.5, "{width}: the title begins where the first column of cells does: {title:?} {tiles:?}");
             }
             // The grid is as wide as its first row says it is, and centred: the cells of every other row stand under the cells of the first.
             let first_row_cells: Vec<_> = tiles.iter().filter(|tile| (tile.1 - tiles[0].1).abs() <= 0.5).collect();
@@ -578,9 +575,8 @@ fn the_terminals_key_stands_at_the_corner_of_its_cell_at_every_width_and_the_bro
         for width in [1024.0f32, 612.0, 394.0, 316.0, 200.0, 160.0] {
             let boxes = drawn(window, cx, width, 760.0);
             let (shell, key) = (at(&boxes, "chat-start-tile-terminal"), at(&boxes, "chat-start-key"));
-            // The Terminal's cell is as big as the others and its key is one quiet line at the top right, 12 points from the right edge and on the line of the mark (12 from the top, 28 high).
-            let cell_w = 136.0f32.min(width - 32.0);
-            assert!((shell.2 - cell_w).abs() <= 0.5 && (shell.3 - 72.0).abs() <= 0.5, "{width}: the Terminal's cell is {cell_w} by 72: {shell:?}");
+            // The Terminal's cell is as high as the others and its key is one quiet line at the top right, 12 points from the right edge and on the line of the mark (12 from the top, 28 high).
+            assert!((shell.3 - 72.0).abs() <= 0.5, "{width}: the Terminal's cell is 72 high: {shell:?}");
             assert!(key.3 <= 14.5, "{width}: the key is one line of a quiet word and not two: {key:?}");
             assert!((shell.0 + shell.2 - 12.0 - (key.0 + key.2)).abs() <= 0.5, "{width}: it ends 12 points inside the cell's right edge: {key:?} {shell:?}");
             assert!((key.1 + key.3 / 2.0 - (shell.1 + 12.0 + 14.0)).abs() <= 1.5, "{width}: it is on the line of the mark: {key:?} {shell:?}");

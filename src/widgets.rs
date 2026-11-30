@@ -1658,6 +1658,21 @@ impl Painted {
     pub fn muted(theme: Theme) -> Painted {
         Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None, card: None }
     }
+
+    /// This paint on a ground that is nearly its plate's own colour: a picked cell is filled with `design::selected`, which is as light as the quiet tile, so the mark that stands
+    /// out of a resting cell as a lighter square stood in the picked one with no holder to be seen (`before_start_picked_codex_dark`, one level apart). The plate is moved away from
+    /// `ground`, towards white where it is the lighter of the two and towards black where it is the darker, in small steps, until it stands as far from `ground` as it stood from
+    /// `rest`, the ground the same mark has when nothing is picked. A plate that is far enough already is not touched, and the picture on it keeps the paint's own colour.
+    pub fn off(self, ground: gpui_kit::Hsla, rest: gpui_kit::Hsla) -> Painted {
+        use crate::theme::{contrast, luminance, mix};
+        let step = contrast(self.plate, rest);
+        if contrast(self.plate, ground) >= step {
+            return self;
+        }
+        let towards = if luminance(self.plate) >= luminance(ground) { gpui_kit::white() } else { gpui_kit::black() };
+        let plate = (1..=40).map(|n| mix(self.plate, towards, n as f32 * 0.025)).find(|plate| contrast(*plate, ground) >= step).unwrap_or(towards);
+        Painted { plate, ..self }
+    }
 }
 
 /// The one colour a mark is told by where it can have only one: its colour, the middle of a gradient, and none where the original
@@ -1678,7 +1693,7 @@ fn read_on(colour: gpui_kit::Hsla, plate: gpui_kit::Hsla, theme: Theme) -> gpui_
 
 /// What a mark's picture is drawn in on `plate`: its own colour (`read_on`), and the colour of the text where the mark has no colour
 /// of its own, which is white on the dark theme and black on the light one, and so reads on both without a colour being invented for it.
-pub fn ink_on(ink: MarkInk, plate: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
+fn ink_on(ink: MarkInk, plate: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
     flat_colour(ink).map_or(theme.text, |colour| read_on(colour, plate, theme))
 }
 
@@ -1769,6 +1784,14 @@ pub fn disc(size: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit:
 /// it. No line goes round it; how the agent stands (`ring`, in the colour of the state) is one dot at its corner.
 pub fn brand_tile(size: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
     brand_tile_in(size, tint, face, ring, true, theme)
+}
+
+/// `brand_tile` for a mark that stands on a ground that is lit (a picked cell of the start page): its plate is kept off that ground as far as it is off the ground the mark
+/// has at rest (`Painted::off`), where `brand_tile` would give it the quiet tile, which a picked cell is nearly filled with.
+pub fn brand_tile_off(size: f32, tint: impl Into<Tint>, face: Face, ground: gpui_kit::Hsla, rest: gpui_kit::Hsla, theme: Theme) -> Div {
+    let place = Place::square(size);
+    let paint = card_painted(place, tint.into(), &face, true, theme).off(ground, rest);
+    tile_card(place, paint, face, None)
 }
 
 /// `brand_tile` where the tab's own rule says whether the colour shows (`colour`: `mark::colour_shows`, `painted_in`): the tiles of the strip,
@@ -3554,6 +3577,9 @@ mod tip_travel_lock_tests;
 // The card of a tooltip, its rows and the run of tooltips (`src/widgets/tip_tests.rs`).
 #[cfg(test)]
 mod tip_tests;
+// A mark's plate on a ground that is nearly its own colour (`Painted::off`).
+#[cfg(test)]
+mod plate_tests;
 // What `card_of` is made of (build168, s9).
 #[cfg(test)]
 mod card_of_tests;

@@ -435,14 +435,14 @@ fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, them
     }
     let well = widgets::quiet_tile(theme);
     let logo = agent.logo().filter(|_| agent.gone.is_none());
-    // What the glyph is drawn in on the well is the one painter's (`widgets::ink_on`), so an agent that has a card is in what its card says.
+    // What the glyph is drawn in on the well is what the one painter says of this agent's mark (`widgets::card_painted`: the `agent_icons` look, which in the plain look is the text's own colour
+    // for every agent), so that a mark outside the strip is not the one place that wears a brand colour where every other draws white on grey.
     let own = || {
-        let tint = agent.tint();
-        let ink = match logo {
-            Some(path) => crate::mark::ink_of(&widgets::Face::Logo(path), tint),
-            None => crate::vendors::MarkInk::Solid(tint.rgb),
+        let face = match logo {
+            Some(path) => widgets::Face::Logo(path),
+            None => widgets::Face::Initials(agent.monogram()),
         };
-        widgets::ink_on(ink, well, theme)
+        widgets::card_painted(widgets::Place::square(size), agent.tint(), &face, true, theme).on
     };
     let ink = if agent.gone.is_some() {
         mix(theme.text_dim, well, 0.5)
@@ -512,16 +512,12 @@ fn badge(agent: &Agent, theme: Theme) -> gpui_kit::Div {
 
 /// The mark of an agent at the head of its card: the picture alone, `ICON_LARGE` across, with no tile under it. The tile is the pill's, beside the card, and
 /// the card said it again at 36 points, so that the head's first thing said nothing that was not just seen; here the mark only says whose card it is. It is
-/// drawn in the ink the tile draws it in on the card's own ground (`widgets::ink_on`), and an entry of a computer that cannot be reached is in the quiet ink.
+/// drawn in the ink that the one painter gives the mark everywhere (`widgets::card_painted`: in the plain look the text's own colour, as on every tile, and not the agent's brand colour
+/// that this head alone wore), and an entry of a computer that cannot be reached is in the quiet ink.
 fn bare_mark(agent: &Agent, theme: Theme) -> gpui_kit::Div {
     let size = crate::controls::ICON_LARGE;
-    let ground = design::fill(&theme, Tone::Floating);
     let face = face_of(agent);
-    let ink = if agent.gone.is_some() {
-        theme.text_faint
-    } else {
-        widgets::ink_on(crate::mark::ink_of(&face, agent.tint()), ground, theme)
-    };
+    let ink = if agent.gone.is_some() { theme.text_faint } else { widgets::card_painted(widgets::Place::square(size), agent.tint(), &face, true, theme).on };
     let holder = div().size(px(size)).flex_none().flex().items_center().justify_center();
     match face {
         Face::Initials(letters) => holder.text_size(px(size * 0.6)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(SharedString::from(letters)),

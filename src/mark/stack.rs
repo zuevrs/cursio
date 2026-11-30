@@ -35,9 +35,13 @@ pub struct Shape {
     pub room: usize,
 }
 
-/// The strip, the pinned chip, the list of all tabs and the overview's corner mark: a card a touch wider than tall (24 x 20, MonoCode's own; Rex's is 1.3), and
-/// a peek of 5 (Rex's right edges stand 5 and 6 apart; MonoCode's is 4). Three cards are 34 wide.
+/// The strip and the pinned chip: a card a touch wider than tall (24 x 20, MonoCode's own; Rex's is 1.3), and a peek of 5 (Rex's right edges stand 5 and 6 apart; MonoCode's is 4). Three
+/// cards are 34 wide. It stands in the capsule of a tab, which is why it is the one holder that is not a rounded square (`corner_of`).
 pub const STRIP: Shape = Shape { w: 24.0, h: 20.0, peek: 5.0, room: WIDEST };
+
+/// The mark of a card on the Board: the holder is a SQUARE of 24, the one the Settings list and the rest of the window give a mark of that size (corner `Form::of_side`), and its cards behind
+/// peek 5 as the strip's do. It was the strip's 24 x 20, which a card that stands in no capsule drew as an oval beside every other place's rounded square.
+pub const BOARD: Shape = Shape { w: 24.0, h: 24.0, peek: 5.0, room: WIDEST };
 
 /// The vertical list: the row's mark column is 20 wide and the title stands 37 from the row's edge whatever the mark is (the one row of the list, `workspace::card::calm::row_boxes`: the mark 10 in,
 /// the title 7 after it), so the front card is 20 x 20 and the pile peeks 2: 10 + 20 + 2 x 2 = 34, three points before the title, and no row grows or moves its text for a stack. It peeked 3 and stood
@@ -122,7 +126,8 @@ impl Slot {
 }
 
 /// The corner of the front card of a stack of this shape: the mark's. The stack of the strip stands in the capsule of a tab (its chip, with the stack in the middle of it), so there the corner
-/// runs concentric with the end of that capsule (`Form::within_capsule`) and the card is not a rounded square in a capsule; the list's stack stands in a row, and is the mark's own.
+/// runs concentric with the end of that capsule (`Form::within_capsule`) and the card is not a rounded square in a capsule; every other stack (the list's, the Board's) stands in a row or a card
+/// and has the corner that a mark of its side has everywhere else (`Form::of_side`).
 fn corner_of(shape: Shape) -> crate::design::Corner {
     if shape == STRIP {
         let chip = crate::design::top_row().strip.chip;

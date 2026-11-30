@@ -52,9 +52,9 @@ fn a_quiet_helper_says_quiet_for_its_minutes_in_its_foot_and_its_word_and_the_ot
     let dump = described(cx, &opened);
     assert_eq!(line_of(&dump, 1, "word"), "Quiet 17 min", "a kid says it in place of `Working`:\n{dump}");
     assert!(line_of(&dump, 1, "foot").ends_with("| Quiet 17 min"), "{dump}");
-    assert!(line_of(&dump, 1, "foot").starts_with("play | "), "the picture stays the one of work");
+    assert!(line_of(&dump, 1, "foot").starts_with("work | "), "the picture stays the one of work");
     assert_eq!(line_of(&dump, 2, "word"), "Working", "a helper that has printed lately says what it said:\n{dump}");
-    assert!(line_of(&dump, 2, "foot").starts_with("play | running"), "{dump}");
+    assert!(line_of(&dump, 2, "foot").starts_with("work | Working for"), "{dump}");
     assert_eq!(line_of(&dump, 3, "word"), "Done", "a helper that finished is not quiet, whatever a late word says:\n{dump}");
     assert!(!line_of(&dump, 3, "foot").contains("Quiet"), "{dump}");
 }

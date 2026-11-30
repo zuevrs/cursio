@@ -313,6 +313,35 @@ impl Status {
             Status::Failed | Status::Working => self.colour(theme),
         }
     }
+
+    /// Whether this state is told by the ring of work (`work_ring`) in the places that tell a state by a mark of their own: the corner of a tile in the rail, the head of the card beside it and the
+    /// foot of a card on the Board. Only an agent at work is, so that one state is one drawing there; every other state keeps the sign it has in each place (a disc, a dot, a picture). Every kind is named, so
+    /// that a new one has to say which it is.
+    pub fn is_ring(self) -> bool {
+        match self {
+            Status::Working => true,
+            Status::Needs | Status::Failed | Status::Limit | Status::Unseen => false,
+        }
+    }
+}
+
+/// `Status::is_ring` for a place that has the look of its agent and not the mark (the head of a rail card, the foot of a card on the Board): the ONE function that says whether a state is told by the ring of work.
+pub fn rings(look: crate::rail::Look) -> bool {
+    Status::of(look, false).is_some_and(Status::is_ring)
+}
+
+/// How thick the ring of work is, as a share of its width: the ring at the corner of a rail tile is 1.5 points in 11, and a ring of another size keeps that look at its own size.
+const WORK_RING_LINE: f32 = 1.5 / 11.0;
+
+/// The ring that tells an agent at work: hollow, `size` points across and in `colour` (the colour of work, `Status::colour`), with nothing inside it. It is the still frame of the rail's loader (`rail_ui::corner`),
+/// and the head of a rail card and the foot of a Board card draw work with this same ring in the room of their own sign, so that an agent at work is not a ring in one place, a dot in another and a play
+/// in a third.
+pub fn work_ring(size: f32, colour: gpui_kit::Hsla) -> gpui_kit::Div {
+    use crate::design::{Form, Shaped as _};
+    use gpui_kit::{Styled as _, div};
+    let line = (size * WORK_RING_LINE).max(1.0);
+    let ring = gpui_kit::BoxShadow { color: colour, offset: gpui_kit::point(crate::scale::px(0.0), crate::scale::px(0.0)), blur_radius: crate::scale::px(0.0), spread_radius: crate::scale::px(line), inset: true };
+    div().size(crate::scale::px(size)).flex_none().shaped(Form::Round).shadow(vec![ring])
 }
 
 /// How far the mark of a tab that is at work (the sign of three dots, the dotted loader or the pie of a program's number) stands out of the corner of its card, at the top and at the
@@ -1030,3 +1059,6 @@ mod shell_ink_tests;
 // How many cards a stack holds from `tab_icon_count`, and the room each place has for them (b3483).
 #[cfg(test)]
 mod stack_count_tests;
+// Which states are told by the ring of work, in the one function that says it.
+#[cfg(test)]
+mod work_ring_tests;
