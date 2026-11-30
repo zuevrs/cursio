@@ -155,7 +155,6 @@ impl SettingsView {
         let dim = |control: Div| if line_on { control } else { control.opacity(controls::DISABLED) };
         let (colour, strength, animation, opacity) = (dim(colour), dim(strength), dim(animation), dim(opacity));
         let follows = self.switch("focus-follows-mouse", self.config.focus_follows_mouse, Pick::FocusFollowsMouse, cx);
-        let smooth = self.switch("smooth-resize", self.config.terminal.smooth_resize, Pick::SmoothResize, cx);
         let anchor = self.segments(
             "terminal-anchor",
             &[(tr!("Top"), GridAnchor::Top), (tr!("Bottom"), GridAnchor::Bottom)],
@@ -175,7 +174,6 @@ impl SettingsView {
             Item::Heading(tr!("Panes")),
             self.row(tr!("Keep panes even"), tr!(AUTOBALANCE.0), AUTOBALANCE.1, autobalance),
             self.row(tr!("Pane buttons at rest"), tr!(PANE_BUTTONS_REST_ABOUT), PANE_BUTTONS_REST_WORDS, rest),
-            self.row(tr!("Smooth resizing"), tr!(SMOOTH_RESIZE.0), SMOOTH_RESIZE.1, smooth),
             self.row(tr!("Terminal anchoring"), tr!(GRID_ANCHOR.0), GRID_ANCHOR.1, anchor),
             self.row(tr!("Fade panes that are not in front"), tr!(FADE.0), FADE.1, fade),
             self.row(tr!("Amount of the fade"), tr!(FADE_AMOUNT.0), FADE_AMOUNT.1, amount),

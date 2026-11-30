@@ -1186,6 +1186,8 @@ impl SettingsView {
         let pulled = if self.overscroll_matters() { pulled } else { Switched { el: pulled.el.opacity(controls::DISABLED), flip: pulled.flip } };
         let echo = self.switch("remote-echo", config.terminal.remote_echo, Pick::RemoteEcho, cx);
         // What a pane does while its size is dragged: the last line held at the lower edge, the lines that glide, and what a change of width does to the text.
+        // `Smooth resizing` is a way of resizing and stands first in the card of the others (it was in the card of the panes, beside `Terminal anchoring`).
+        let smooth_resize = self.switch("smooth-resize", config.terminal.smooth_resize, Pick::SmoothResize, cx);
         let anchored = self.switch("resize-anchors", config.terminal.resize_anchors_bottom, Pick::ResizeAnchorsBottom, cx);
         let slides = self.switch("resize-slides", config.terminal.resize_slides_rows, Pick::ResizeSlidesRows, cx);
         let rewrap = self.segments(
@@ -1322,6 +1324,7 @@ impl SettingsView {
                 scrollback,
             ),
             Item::Heading(tr!("Resizing")),
+            self.row(tr!("Smooth resizing"), tr!(pane_rows::SMOOTH_RESIZE.0), pane_rows::SMOOTH_RESIZE.1, smooth_resize),
             self.row(tr!("Anchor the last line while resizing"), tr!(RESIZE_ANCHOR.0), RESIZE_ANCHOR.1, anchored),
             self.row(tr!("Slide lines while resizing"), tr!(RESIZE_SLIDE.0), RESIZE_SLIDE.1, slides),
             self.row(tr!("Re-wrap while resizing"), tr!(RESIZE_REWRAP.0), RESIZE_REWRAP.1, rewrap),
