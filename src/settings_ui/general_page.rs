@@ -20,6 +20,13 @@ pub(super) const LAUNCH_WORDS: &str = "show window on launch startup start open 
 
 /// What finds the row `Show app icon`, beside its title. `tray` and `status` are what the row was found by when it was the switch of the menu bar icon.
 pub(super) const APP_ICON_WORDS: &str = "show app icon dock menu bar tray status hide hidden only both background accessory";
+/// Whether the row `Click on the menu bar icon` (the Keyboard page) is for this window: only where there is an icon in the menu bar to click. `Show app icon: Dock only` takes that icon away
+/// (`ShowAppIcon::DockOnly`), so a choice on the row could never do anything: it is not drawn there, not found by the search and has no door. The page, the table of the search and the doors ask this
+/// one answer (`terminal_page::chrome_away_applies` does the same for the bar of a list that is away).
+pub(super) fn menu_bar_click_applies(config: &Config) -> bool {
+    config.menubar.app_icon() != config::ShowAppIcon::DockOnly
+}
+
 /// The room the line under `Show app icon` needs before its three words may stand beside it: the line is 103 characters, which is two lines of the app in about 300 points. In the settings window as it
 /// opens (a row's line of 540) the three words left it 164 and it was five lines; under the words, where the choice goes when it would leave them less (`Row::words_least`), it is two (his A1013d).
 const APP_ICON_ROOM: f32 = 300.0;

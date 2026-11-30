@@ -61,6 +61,21 @@ fn a_press_on_each_word_picks_it_and_the_page_reads_back_the_word_that_the_file_
     }
 }
 
+/// `pack_settings_same_thing_twice_1129`: `Show app icon: Dock only` takes the icon of the menu bar away, so the row `Click on the menu bar icon` of the Keyboard page could never act there. It is not drawn,
+/// the search does not find it and the palette has no door to it; with an icon in the menu bar (both icons, or the menu bar alone) it is all three again.
+#[gpui_kit::test]
+fn the_click_on_the_menu_bar_icon_is_a_row_only_where_there_is_an_icon_to_click(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Shortcuts, &Config::default());
+    for (file, there) in [("", true), ("[menubar]\nicon = false\n", false), ("[menubar]\ndock = false\n", true), ("[menubar]\nicon = false\ndock = false\n", true), ("[menubar]\nicon = true\n", true)] {
+        let config = Config::parse(file).unwrap();
+        show(cx, handle, &view, &config);
+        let drawn_on_the_page = drawn(cx, handle).has("settings-row-click-on-the-menu-bar-icon");
+        let found_by_the_search = cx.update(|cx| view.read(cx).searchable_plan(Page::Shortcuts).iter().any(|(title, ..)| *title == "Click on the menu bar icon"));
+        let has_a_door = crate::settings_ui::rows::listed_for(&config).iter().any(|door| door.page == Page::Shortcuts && door.title == "Click on the menu bar icon");
+        assert_eq!((drawn_on_the_page, found_by_the_search, has_a_door), (there, there, there), "{file:?}: on the page, in the search, as a door");
+    }
+}
+
 /// A PC has no Dock: where the pages are drawn as Windows draws them the row is the switch of the icon in the tray, with the controls and the title that it had, and none of the three words.
 #[gpui_kit::test]
 fn a_pc_has_the_switch_of_the_tray_icon_and_no_word_of_the_dock_and_a_mac_has_the_words_and_no_switch(cx: &mut TestAppContext) {

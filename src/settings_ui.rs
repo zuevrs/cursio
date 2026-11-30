@@ -4409,7 +4409,10 @@ impl SettingsView {
                 "hotkey global quick entry bar prompt field send agent",
                 self.shortcut(Shortcut::QuickEntry, cx),
             ),
-            self.row_mac_only(
+        ];
+        // What a click on the icon in the menu bar opens: a row only where there is such an icon (`Show app icon: Dock only` takes it away, and a choice on the row could never act).
+        if general_page::menu_bar_click_applies(&self.config) {
+            items.push(self.row_mac_only(
                 mac_only::MacOnly::MenuBarClick,
                 note(tr!(crate::os_words::system_words(tr_const!("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window")))),
                 "menu bar icon click left right quick entry bar menu status item",
@@ -4422,14 +4425,14 @@ impl SettingsView {
                         cx,
                     )
                 },
-            ),
-            self.row_told(
-                shortcut_name(Shortcut::Agents),
-                self.shortcut_detail(Shortcut::Agents, tr!("Opens the agent that waits most")),
-                "hotkey global rail inbox card waiting",
-                self.shortcut(Shortcut::Agents, cx),
-            ),
-        ];
+            ));
+        }
+        items.push(self.row_told(
+            shortcut_name(Shortcut::Agents),
+            self.shortcut_detail(Shortcut::Agents, tr!("Opens the agent that waits most")),
+            "hotkey global rail inbox card waiting",
+            self.shortcut(Shortcut::Agents, cx),
+        ));
         // On a PC the page begins with the one switch that puts the three keys back (`pc_keys_row`), above the rows of the keys it sets.
         if let Some(row) = self.pc_keys_row(cx) {
             items.insert(1, row);
@@ -4898,12 +4901,17 @@ impl SettingsView {
                         "hotkey global quick entry bar prompt field send agent",
                         None,
                     ),
-                    (
+                ];
+                // Where the page draws no row for the click on the menu bar icon (`Show app icon: Dock only`) the search finds none either.
+                if general_page::menu_bar_click_applies(&self.config) {
+                    entries.push((
                         tr!("Click on the menu bar icon"),
                         tr!(crate::os_words::system_words(tr_const!("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window"))).to_string(),
                         "menu bar icon click left right quick entry bar menu status item",
                         None,
-                    ),
+                    ));
+                }
+                entries.extend([
                     (
                         shortcut_name(Shortcut::Agents),
                         shortcut_detail(Shortcut::Agents, tr!("Opens the agent that waits most")),
@@ -4916,7 +4924,7 @@ impl SettingsView {
                         "hotkey global region screenshot picture capture frame",
                         None,
                     ),
-                ];
+                ]);
                 // The switch that a PC's page begins with (`pc_keys_row`) is found as the rows are.
                 if mac_only::windows_here() {
                     entries.insert(0, (tr!("Keys that work from any app"), tr!(PC_KEYS_ABOUT).to_string(), PC_KEYS_WORDS, None));
@@ -5037,6 +5045,7 @@ impl SettingsView {
                     "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                     None,
                 ),
+                (tr!("Smooth resizing"), tr!(pane_rows::SMOOTH_RESIZE.0).to_string(), pane_rows::SMOOTH_RESIZE.1, None),
                 (tr!("Anchor the last line while resizing"), tr!(terminal_page::RESIZE_ANCHOR.0).to_string(), terminal_page::RESIZE_ANCHOR.1, None),
                 (tr!("Slide lines while resizing"), tr!(terminal_page::RESIZE_SLIDE.0).to_string(), terminal_page::RESIZE_SLIDE.1, None),
                 (tr!("Re-wrap while resizing"), tr!(terminal_page::RESIZE_REWRAP.0).to_string(), terminal_page::RESIZE_REWRAP.1, None),
@@ -5045,7 +5054,6 @@ impl SettingsView {
                     self.command_line.view().detail,
                     command_row::COMMAND_LINE_WORDS,
                     None,
-                (tr!("Smooth resizing"), tr!(pane_rows::SMOOTH_RESIZE.0).to_string(), pane_rows::SMOOTH_RESIZE.1, None),
                 ),
                 (
                     tr!("Show the rest of a command"),
