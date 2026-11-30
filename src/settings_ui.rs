@@ -3263,8 +3263,6 @@ impl SettingsView {
                 Some(lead) => select.leading(move |at| lead(at)),
                 None => select,
             };
-            // None of the palette's colours is the line's while one of the theme's own is (the two rows of the line's colour share one setting): the chip says so.
-            let select = if id == "focus-border-palette" { select.empty(tr!("None")) } else { select };
             return self.with_reset(id, div().flex_none().child(select), reset, cx);
         }
         let theme = self.theme;
@@ -5150,7 +5148,6 @@ impl SettingsView {
                 (tr!("Put-away windows"), tr!(pane_rows::PUT_AWAY.0).to_string(), pane_rows::PUT_AWAY.1, None),
                 (tr!("Highlight the pane in front"), tr!(pane_rows::BORDER_ON_ABOUT).to_string(), pane_rows::BORDER_ON_WORDS, None),
                 (tr!("Line round the pane in front"), pane_rows::BORDER_COLOUR.0.to_string(), pane_rows::BORDER_COLOUR.1, None),
-                (tr!("Palette colour for the line"), pane_rows::BORDER_PALETTE.0.to_string(), pane_rows::BORDER_PALETTE.1, None),
                 (tr!("Strength of the line"), pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
                 (tr!("Opacity of the line"), tr!(pane_rows::BORDER_OPACITY_ABOUT).to_string(), pane_rows::BORDER_OPACITY_WORDS, None),
                 (tr!("Movement of the line"), pane_rows::border_animation_about().to_string(), pane_rows::BORDER_ANIMATION.1, None),

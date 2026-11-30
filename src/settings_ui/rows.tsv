@@ -203,7 +203,6 @@ terminal	-	Fade panes when the window is in the back
 terminal	-	Put-away windows
 terminal	-	Highlight the pane in front
 terminal	-	Line round the pane in front
-terminal	-	Palette colour for the line
 terminal	-	Strength of the line
 terminal	-	Opacity of the line
 terminal	-	Movement of the line
