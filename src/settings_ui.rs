@@ -5045,6 +5045,7 @@ impl SettingsView {
                     self.command_line.view().detail,
                     command_row::COMMAND_LINE_WORDS,
                     None,
+                (tr!("Smooth resizing"), tr!(pane_rows::SMOOTH_RESIZE.0).to_string(), pane_rows::SMOOTH_RESIZE.1, None),
                 ),
                 (
                     tr!("Show the rest of a command"),
@@ -5140,7 +5141,6 @@ impl SettingsView {
                 (tr!("Selection colours"), String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
                 (tr!("Keep panes even"), pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),
                 (tr!("Pane buttons at rest"), tr!(pane_rows::PANE_BUTTONS_REST_ABOUT).to_string(), pane_rows::PANE_BUTTONS_REST_WORDS, None),
-                (tr!("Smooth resizing"), tr!(pane_rows::SMOOTH_RESIZE.0).to_string(), pane_rows::SMOOTH_RESIZE.1, None),
                 (tr!("Terminal anchoring"), tr!(pane_rows::GRID_ANCHOR.0).to_string(), pane_rows::GRID_ANCHOR.1, None),
                 (tr!("Fade panes that are not in front"), pane_rows::FADE.0.to_string(), pane_rows::FADE.1, None),
                 (tr!("Amount of the fade"), pane_rows::FADE_AMOUNT.0.to_string(), pane_rows::FADE_AMOUNT.1, None),
