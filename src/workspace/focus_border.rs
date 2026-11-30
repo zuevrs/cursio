@@ -281,7 +281,8 @@ impl Workspace {
         let look = Look::of(&self.config);
         let tab = self.tabs[self.active].id;
         let cue = self.focus_edge.look(tab, focused, panes, widgets::now());
-        if !look.on || (look.is_today() && !crate::design::sheet::on()) || panes.len() < 2 {
+        // Not while the Board is in front: it covers the panes, and a line round one of them would stand alone in the row above it.
+        if !look.on || (look.is_today() && !crate::design::sheet::on()) || panes.len() < 2 || self.overview.is_some() {
             return Vec::new();
         }
         elements(look, focused, panes, cue, &self.theme, self.fades.line_strength(), &|id| self.card_radii(id))

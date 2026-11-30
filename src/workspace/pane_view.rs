@@ -1789,7 +1789,9 @@ impl Workspace {
                     })
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.open_window_menu(id, event.position(), window, cx);
+                        // Under the door and clear of it (`opens_from.rs`), and not at the pointer, which is on the door's own lower half.
+                        let at = this.head_menu_at(id, event.position());
+                        this.open_window_menu(id, at, window, cx);
                     })),
                 || "bar-more".to_string(),
             );
@@ -1910,24 +1912,31 @@ impl Workspace {
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         // The pane's menu on every head, the one that carries the window's lines too (his A949k): the right button on a head opens the same menu, and the window's
-                        // lines have their own door (`window_door`).
-                        this.open_head_menu(id, event.position(), window, cx);
+                        // lines have their own door (`window_door`). It stands under the `...` and clear of it (`opens_from.rs`); the right button's own menu stays at the pointer.
+                        let at = this.head_menu_at(id, event.position());
+                        this.open_head_menu(id, at, window, cx);
                     })),
                 move || format!("pane-move-{id}"),
             ))
-            // The last of the head, and in it at every width: a pane is not closed by two clicks and a search through a menu.
-            .child(probe::named(
-                controls::icon_button(("pane-close", id), assets::CLOSE, theme)
-                    .chrome()
-                    .shown_with(buttons.clone())
-                    // The one button of the head that ends the pane is named like its neighbours, with the key that does the same.
-                    .when(!menu_open, |btn| btn.tip(tr!("Close pane"), keys_or("close-pane", "\u{2318}W")))
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.request_close_pane(id, event.click_count() > 1, window, cx);
-                    })),
-                move || format!("pane-close-{id}"),
-            ));
+            // The last of the head, and in it at every width: a pane is not closed by two clicks and a search through a menu. The head at the right end of the row has the Board's cross in its place
+            // while the Board is in front (`board_closes_here`): the one cross of the window.
+            .child(if self.board_closes_here(id) {
+                self.board_close(cx)
+            } else {
+                probe::named(
+                    controls::icon_button(("pane-close", id), assets::CLOSE, theme)
+                        .chrome()
+                        .shown_with(buttons.clone())
+                        // The one button of the head that ends the pane is named like its neighbours, with the key that does the same.
+                        .when(!menu_open, |btn| btn.tip(tr!("Close pane"), keys_or("close-pane", "\u{2318}W")))
+                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.request_close_pane(id, event.click_count() > 1, window, cx);
+                        })),
+                    move || format!("pane-close-{id}"),
+                )
+                .into_any_element()
+            });
         // The chip of a chat that ended badly has no more to say of it than its word: the feed has the rest.
         let told = if keeps_line {
             line.clone()
@@ -2373,7 +2382,8 @@ impl Workspace {
         // What the pane says of itself is on a card that comes when its head is rested on (what a child of the head has a tip of, the tile, the name and the buttons, says that instead),
         // and stays for a link to be clicked: the card of its tab, for this pane alone (`pane_card`). Never while the pane's menu or a card that its head opened is up.
         let card_open = panes::pane_hud_popover().is_some_and(|open| *open.key() == self.hud_key(id));
-        let card = (!menu_open && !card_open).then(|| self.pane_card(id, cx)).flatten();
+        // It hangs `OPENS_CLEAR` under the head's tools and not a point under the pointer, where it lay over the first of them (b4483, `strip_card::hung_from_head`).
+        let card = (!menu_open && !card_open).then(|| self.pane_card(id, cx)).flatten().map(|card| super::strip_card::hung_from_head(card, super::opens_from::head_edge(rect)));
         let header = probe::named(
             controls::key_stop(
                     header

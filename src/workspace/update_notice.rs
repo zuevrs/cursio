@@ -1006,7 +1006,6 @@ impl Workspace {
         }
         let (width, _) = size;
         let wide = (width - 2.0 * INSET).max(0.0);
-        let top = self.bar_height() + design::SM;
         if self.update.list {
             let rows = self.update_rows().to_vec();
             if rows.is_empty() {
@@ -1076,13 +1075,9 @@ impl Workspace {
                 .child(div().flex_1().min_w_0().flex().flex_col().child(title).children(looked))
                 .children(all)
                 .child(close);
-            let mut list = anatomy::frame(&theme, Tone::Floating)
-                .absolute()
-                .map(|this| match self.card_rises_from() {
-                    // The mark that opened it stands in a bar at the foot: the list rises from there.
-                    Some(rise) => this.bottom(px(rise)),
-                    None => this.top(px(top)),
-                })
+            // The mark that opened it stands in the bar: the list hangs under it along the top and rises from it at the foot (`opens_from.rs`).
+            let mut list = self
+                .hung_from_the_bar(anatomy::frame(&theme, Tone::Floating).absolute())
                 .right(px(INSET))
                 .w(px(wide.min(LIST_WIDTH)))
                 // What is inside is not "anywhere else".
@@ -1223,9 +1218,7 @@ impl Workspace {
         lines.extend(self.update_inside_note(&card).map(|note| anatomy::sub(theme.text_faint).child(SharedString::from(note))));
         Some(controls::mount(
             probe::named(
-                anatomy::frame(&theme, Tone::Floating)
-                    .absolute()
-                    .top(px(top))
+                self.hung_from_the_bar(anatomy::frame(&theme, Tone::Floating).absolute())
                     .right(px(INSET))
                     .w(px(wide.min(CARD_WIDTH)))
                     .p(px(anatomy::PAD))

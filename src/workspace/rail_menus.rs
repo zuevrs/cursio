@@ -152,7 +152,7 @@ impl Workspace {
                         // It hangs under the bar along the top and RISES from the whole bar where that stands at the foot, as the other cards of the bar do (`card_rises_from`).
                         .map(|this| match self.card_rises_from() {
                             Some(rise) => this.bottom(px(rise)),
-                            None => this.top(px(self.bar_height() - 4.0)),
+                            None => this.top(px(self.bar_menu_top())),
                         })
                         .left(px(left))
                         .w(px(WIDTH))

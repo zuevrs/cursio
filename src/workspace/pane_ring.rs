@@ -271,9 +271,14 @@ impl Workspace {
         #[cfg(test)]
         LAST_FRAME.with(|last| *last.borrow_mut() = shapes.clone());
         let theme = self.theme;
+        // The memory above goes on while the Board is in front; the rings are not drawn, for one round a card would stand alone in the row over the Board.
+        let covered = self.overview.is_some();
         shapes
             .into_iter()
             .filter_map(|shape| {
+                if covered {
+                    return None;
+                }
                 let rect = panes.iter().find(|(id, _)| *id == shape.pane)?.1;
                 let colour = shape.status.colour(theme).opacity(shape.clear);
                 let pane = shape.pane;

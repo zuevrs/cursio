@@ -153,7 +153,6 @@ impl Workspace {
         let theme = self.theme;
         let (width, _) = size;
         let wide = (width - 2.0 * INSET).max(0.0);
-        let top = self.bar_height() + design::SM;
         if self.update.record.last_run_version != card.version {
             cx.defer_in(window, |this, _, _| this.remember_running_version());
         }
@@ -174,9 +173,7 @@ impl Workspace {
         let buttons: Vec<gpui_kit::AnyElement> = vec![close.into_any_element(), open.into_any_element()];
         Some(controls::mount(
             probe::named(
-                anatomy::frame(&theme, Tone::Floating)
-                    .absolute()
-                    .top(px(top))
+                self.hung_from_the_bar(anatomy::frame(&theme, Tone::Floating).absolute())
                     .right(px(INSET))
                     .w(px(wide.min(update_notice::CARD_WIDTH)))
                     .p(px(anatomy::PAD))

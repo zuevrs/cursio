@@ -175,7 +175,7 @@ impl Workspace {
             return;
         }
         let viewport = crate::scale::viewport(window);
-        let at = opens_at(button, f32::from(viewport.width), self.bar_height() + design::SM);
+        let at = opens_at(button, f32::from(viewport.width), self.bar_menu_top());
         self.sidebar.popup.card = Some(Card { at, kept: false, front: self.tabs.get(self.active).map(|tab| tab.id) });
         self.sidebar.popup.held = None;
         let focus = self.sidebar.popup.focus.get_or_insert_with(|| cx.focus_handle()).clone();

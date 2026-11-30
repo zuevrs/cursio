@@ -883,7 +883,7 @@ impl Workspace {
                 let card = (!renaming && !menu_open)
                     .then(|| self.facts_card(ix, label.clone(), folder.clone(), cx))
                     .flatten()
-                    .map(|card| super::strip_card::hung(self.tab_scroll.clone(), card, slot, !self.bar_at_foot()));
+                    .map(|card| super::strip_card::hung(self.tab_scroll.clone(), card, slot, !self.bar_at_foot(), self.bar_card_edge(window)));
                 // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
                 let says = (compact && !menu_open).then(|| {
                     widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| if muted { tr!("Pinned tab, muted") } else { tr!("Pinned tab") }.to_string()), theme)

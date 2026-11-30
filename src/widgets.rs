@@ -1989,6 +1989,10 @@ pub(crate) use shimmer::painted_at as shimmer_painted_at;
 // A tooltip that follows another is the same card, moved on: one label glides along the bar and takes the size of what it says (`src/widgets/tip_travel.rs`, design42).
 mod tip_travel;
 
+// The row of the bar (or of the first head) and where the tip of what stands in it begins: on the panes' side of the row, never at the button's side (`src/widgets/bar_row.rs`).
+mod bar_row;
+pub use bar_row::{BarRow, note_bar_rows};
+
 // What a card of a stack is made of (`build147`; m1 of A681: the look's plate, a hairline rim and a shade deeper for each card behind).
 pub mod stack_card;
 
@@ -2366,7 +2370,8 @@ fn tip_beside(card: impl IntoElement, beside: Beside, window: &Window, most: f32
     let (on, real) = ((f32::from(on.origin.x), f32::from(on.origin.y), f32::from(on.size.width), f32::from(on.size.height)), (f32::from(real.width), f32::from(real.height)));
     // A side that the element asked for is its card's where the card fits there; where it does not the card stands where it does for every other element.
     let asked = beside.prefer.and_then(|side| tip_spot_at(side, on, real, lens(TIP_BESIDE), lens(wide), lens(TIP_TOP)));
-    let spot = asked.unwrap_or_else(|| tip_spot(on, real, lens(TIP_BESIDE), lens(most), lens(TIP_TOP)));
+    // An element in the bar's row (or in the head that is the top row) has its card on the side of the panes, clear of the row's holders, wherever in the window it stands (`bar_row.rs`).
+    let spot = bar_row::spot_in_row(window, on, real, lens(most)).or(asked).unwrap_or_else(|| tip_spot(on, real, lens(TIP_BESIDE), lens(most), lens(TIP_TOP)));
     tip_placed(card, spot, (f32::from(beside.corner.x), f32::from(beside.corner.y)))
 }
 

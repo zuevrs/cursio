@@ -199,7 +199,8 @@ impl Workspace {
                     .size_full(),
                 )
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    let at = seen.get().map_or_else(|| event.position(), |(x, y)| gpui_kit::point(px(x), px(y)));
+                    // Under the chip's left edge (what the canvas saw is in real points) and where every menu of the bar begins (`bar_menu_y`), not at the chip's foot, which is on the capsule's last rows.
+                    let at = seen.get().map_or_else(|| event.position(), |(x, _)| gpui_kit::point(gpui_kit::px(x), this.bar_menu_y(window)));
                     this.toggle_helpers_menu(id, at, window, cx);
                 }))
                 .on_mouse_down(

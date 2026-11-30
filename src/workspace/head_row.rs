@@ -172,13 +172,6 @@ impl Workspace {
         (self.surface.get().margins.right + design::pane_head().right + one_row::PANE_EDGE - INSET).max(0.0)
     }
 
-    /// How far under the window's top a menu that hangs from one of the bar's buttons begins: two points under the button, whether the bar is a row or its buttons stand over a head. A button
-    /// stands in the middle of the bar's row, whatever its height is (46 with the strip in it, 42 without).
-    pub(super) fn bar_menu_top(&self) -> f32 {
-        let middle = if self.bar_over_the_heads() { one_surface::head_middle() } else { self.row_of_the_bar() / 2.0 };
-        middle + design::rhythm::CONTROL / 2.0 + 2.0
-    }
-
     /// The head of this pane when it stands in the bar's row, drawn over the card at `rect`; none when it is inside its card (and in every window now, where it always is: `rex_geometry`).
     pub(super) fn head_in_row(&self, id: PaneId, rect: Rect) -> Option<InRow> {
         let frame = self.sidebar.one_row.head_row.borrow();

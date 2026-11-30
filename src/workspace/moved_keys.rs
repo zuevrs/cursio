@@ -7,7 +7,7 @@
 
 use super::update_notice;
 use super::*;
-use crate::design::{self, Tone, card as anatomy};
+use crate::design::{Tone, card as anatomy};
 use crate::keymap::moved::{self, Asked, Keyboard, Moved};
 
 /// What the window holds of the question: the moves that wait for the person, the first of them drawn, and what the file says was asked.
@@ -77,7 +77,6 @@ impl Workspace {
         let theme = self.theme;
         let (width, _) = size;
         let wide = (width - 2.0 * INSET).max(0.0);
-        let top = self.bar_height() + design::SM;
         if !self.update.moved_keys.asked.has(&one) {
             cx.defer_in(window, move |this, _, _| this.moved_keys_asked(one));
         }
@@ -99,9 +98,7 @@ impl Workspace {
         let gives_up: Vec<gpui_kit::Div> = words.gives_up.iter().map(|line| anatomy::sub(theme.text_dim).child(SharedString::from(line.clone()))).collect();
         Some(controls::mount(
             probe::named(
-                anatomy::frame(&theme, Tone::Floating)
-                    .absolute()
-                    .top(px(top))
+                self.hung_from_the_bar(anatomy::frame(&theme, Tone::Floating).absolute())
                     .right(px(INSET))
                     .w(px(wide.min(update_notice::CARD_WIDTH)))
                     .p(px(anatomy::PAD))

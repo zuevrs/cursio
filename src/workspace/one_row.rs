@@ -33,6 +33,8 @@ pub(super) struct OneRow {
     pub first: Option<PaneId>,
     /// The panes whose heads stand in the top row: the free part of their line takes the window by, as the free part of the bar did.
     pub top: Vec<PaneId>,
+    /// The pane whose head is last in the row, the one at the window's right end: its cross is the Board's while the Board is in front (`board_closes_here`).
+    pub last: Option<PaneId>,
     /// How far from the left edge of the first head the first control of the corner stands: clear of the window's buttons, clear of the pill where they come only as a pill
     /// (`hover`), or the head's own padding where there are none (full screen).
     pub pad: f32,
@@ -330,6 +332,33 @@ impl Workspace {
         }
     }
 
+    /// Whether the Board's close stands in the top row of this window: the Board is in front and the heads are the row, so the Board's own line would be a second row with a second cross a few
+    /// points off the pane's (b4485). Not while the card of Files and Changes is open: its head stands at the window's right end with a cross of its own, and the Board keeps its line's. Nor
+    /// where `pane_head` is `hidden`: a head that asks nothing is not drawn then (`pane_head_shows.rs`), and a cross in it would be no cross at all, so the Board has its line's.
+    pub(super) fn board_close_in_the_row(&self) -> bool {
+        self.overview.is_some()
+            && !self.files.open
+            && self.config.pane_head != crate::config::PaneHeadShows::Hidden
+            && self.last_head_of_the_row().is_some()
+    }
+
+    /// Whether the cross of the head of this pane is the Board's: the head at the right end of the row, while `board_close_in_the_row`. It is in the place of the pane's own cross, the one
+    /// last button of a head, so a window has one cross at its right end and one x in a column.
+    pub(super) fn board_closes_here(&self, id: PaneId) -> bool {
+        self.board_close_in_the_row() && self.last_head_of_the_row() == Some(id)
+    }
+
+    /// The pane whose head is last in the window's top row, the one at its right end: in a window in one row the frame says it (`OneRow::last`), and where the bar's buttons stand over the heads
+    /// (`HeadRow::over`, the list at the left) it is the head of the card at the window's right edge. None where the heads are inside their cards under a bar of their own.
+    fn last_head_of_the_row(&self) -> Option<PaneId> {
+        if let Some(row) = self.sidebar.one_row.frame.borrow().as_ref() {
+            return row.last;
+        }
+        let over = self.sidebar.one_row.head_row.borrow();
+        let row = over.as_ref().filter(|row| row.over)?;
+        row.top.iter().max_by(|a, b| a.1.right().total_cmp(&b.1.right())).map(|(id, _)| *id)
+    }
+
     /// What the head of this pane wears when it is the one at the top left of a window in one row. Where the buttons come only as a pill (`OneRow::hover`) it wears the room of
     /// the pill and no button.
     pub(super) fn corner_of_pane(&self, id: PaneId) -> Option<Corner> {
@@ -458,6 +487,7 @@ impl Workspace {
         }
         let in_top_row: Vec<(PaneId, f32)> = panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).map(|(id, rect)| (*id, rect.x)).collect();
         let first = in_top_row.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| *id);
+        let last = panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).max_by(|a, b| a.1.right().total_cmp(&b.1.right())).map(|(id, _)| *id);
         let head = design::pane_head();
         let fullscreen = window.is_fullscreen();
         // The card's own margin at the left: the list is away in a window in one row, so it is the gutter of 8 (`Margins::of`).
@@ -475,6 +505,7 @@ impl Workspace {
         let frame = OneRow {
             first,
             top: in_top_row.into_iter().map(|(id, _)| id).collect(),
+            last,
             pad: if on_its_way { room.pane } else { pad },
             lights: !fullscreen && !hover,
             hover,

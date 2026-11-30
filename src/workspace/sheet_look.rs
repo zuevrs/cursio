@@ -108,7 +108,8 @@ impl Workspace {
     /// is in a box on its way (`at_rest`) and while the floats are docked.
     pub(super) fn sheet_over(&self, at_rest: bool, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let layout = &self.layout;
-        if !sheet::on() || layout.panes.is_empty() {
+        // Not while the Board is in front: it covers the sheet, and its line and its seams would show in the row above the Board, where the Board begins under the heads.
+        if !sheet::on() || layout.panes.is_empty() || self.overview.is_some() {
             return Vec::new();
         }
         let area = self.sheet_area();
