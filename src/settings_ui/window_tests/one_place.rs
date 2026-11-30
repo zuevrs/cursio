@@ -47,6 +47,9 @@ fn keys_of(change: &Change) -> Vec<String> {
     match change {
         Change::Set { table, key: name, .. } => vec![key(table, name)],
         Change::SetInEntry { array, key: name, .. } => vec![key(array, name)],
+        // MENDED to the new fact (his A1163d, group G3): a key taken out was named by the word `Unset` for all of them, so two pages that each took out a DIFFERENT key (the blink's older speed word on the
+        // Terminal page, a theme's `auto` on Appearance) were found to write the same key. It is the key that a change takes out that a page writes.
+        Change::Unset { table, key: name } => vec![key(table, name)],
         Change::AddProgram(_) | Change::RemoveProgram(_) => vec!["agent_programs".to_string()],
         Change::AddRoot(_) | Change::RemoveRoot(_) => vec!["project_roots".to_string()],
         Change::AddAcp(_) | Change::RemoveAcp(_) => vec!["acp_agents".to_string()],
