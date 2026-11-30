@@ -259,10 +259,7 @@ fn in_the_narrowest_window_every_row_is_whole_and_every_button_a_hand_wide(cx: &
     }
     // What macOS says of each (`permission-<word>-standing`) is words to read, 19 high like any line of a row: the button beside it is what a hand presses,
     // and it was measured above to be a hand tall.
-    // The step of the capture that says the same of the screen (`capture-screen`, b2604) is the same word beside the same kind of button.
-    let mut standings: Vec<String> = WORDS.iter().map(|word| format!("permission-{word}-standing")).collect();
-    standings.push("capture-screen-standing".to_string());
-    standings.push("capture-text-access-standing".to_string());
+    let standings: Vec<String> = WORDS.iter().map(|word| format!("permission-{word}-standing")).collect();
     let mut excused: Vec<(&str, &str)> = super::agents::NOT_PRESSED.to_vec();
     for name in &standings {
         excused.push((name.as_str(), "how macOS stands, as words to read: the button beside it is pressed"));

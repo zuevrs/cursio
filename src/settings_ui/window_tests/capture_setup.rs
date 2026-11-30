@@ -1,10 +1,12 @@
-//! The setup of the capture of the window in front, on the page `macOS permissions` (b2604, a): a switch that is off, step 1 (the leave to record the screen, said again where it is
-//! wanted) and step 2 (the key). macOS is never asked and no pane is opened: `Fake` says what it has allowed and keeps what was asked of it and what was opened.
+//! The setup of the capture of the window in front, on the page `macOS permissions` (b2604, a): a switch that is off and the key. macOS is never asked and no pane is opened: `Fake` says what it has
+//! allowed and keeps what was asked of it and what was opened. MENDED to the new fact (`pack_settings_same_thing_twice_1129`, rule 8): the two steps that said the leaves again (`1. Let Cursio
+//! record the screen` and `Let Cursio read other apps`, the same standing and the same button as `Screen Recording` and `Accessibility` of the card above) are gone, so the leaves are the card
+//! above's alone; what asks macOS for the one thing, and opens its pane, is `window_tests/permissions.rs` for the row that is left.
 
 use super::permissions::{NONE, SCREEN_ONLY, page};
 use super::cursor_rows::into_view;
 use super::*;
-use crate::screen::{Access, Need};
+use crate::screen::Access;
 use crate::settings_ui::permissions_page::Fake;
 use crate::speech;
 
@@ -25,14 +27,16 @@ fn press_key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
 }
 
 #[gpui_kit::test]
-fn the_capture_is_a_switch_that_is_off_and_two_steps_in_the_order_they_are_done(cx: &mut TestAppContext) {
+fn the_capture_is_a_switch_that_is_off_and_the_key_under_it_and_says_no_leave_again(cx: &mut TestAppContext) {
     let fake = Fake::saying(SCREEN_ONLY, speech::Access::Ready, Some(2));
     let (_guard, handle, view) = page(cx, &fake);
     let boxes = drawn(cx, handle);
-    let (switch, standing, button, key) = (boxes.at("capture-window"), boxes.at("capture-screen-standing"), boxes.at("capture-screen-open"), boxes.at("shortcut-6"));
-    assert!(switch.y < standing.y && standing.y < key.y, "the switch, step 1 and step 2 follow one another: {switch:?} {standing:?} {key:?}");
-    assert!(same(standing.middle(), button.middle()) && standing.right() <= button.x + 0.5, "the word of step 1 stands left of its button on one line: {standing:?} {button:?}");
+    let (switch, key) = (boxes.at("capture-window"), boxes.at("shortcut-6"));
+    assert!(switch.y < key.y, "the switch and the key follow one another: {switch:?} {key:?}");
     assert!(boxes.at("permission-notifications-open").y < switch.y, "the four rows come first and the capture is under them");
+    for gone in ["capture-screen-standing", "capture-screen-open", "capture-text-access-standing", "capture-text-access-open"] {
+        assert!(!boxes.has(gone), "{gone}: the leave to record the screen and to read other apps is the card above's row, and the capture does not say it again");
+    }
     let told = said(cx, &view);
     assert!(told.contains("  capture: off, key \u{2303}\u{2325}W, text off\n"), "the page says how the capture stands to a script, and that it is off until a person switches it on: {told}");
     assert!(fake.borrow().asked.is_empty() && fake.borrow().opened.is_empty(), "drawing the setup asks macOS nothing");
@@ -49,28 +53,7 @@ fn the_switch_picks_the_capture_and_touches_no_key_and_no_leave(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
-fn step_one_asks_for_the_screen_alone_and_what_is_allowed_is_only_looked_at(cx: &mut TestAppContext) {
-    let fake = Fake::saying(NONE, speech::Access::Ready, Some(2));
-    let (guard, handle, view) = page(cx, &fake);
-    // The setup is under the four rows, under the fold of the window: the page is taken down to it, as a hand would scroll.
-    reach(cx, handle, &view, "capture-screen-open");
-    assert!(said(cx, &view).contains("screen-recording not-allowed"), "{}", said(cx, &view));
-    click(cx, handle, "capture-screen-open");
-    assert_eq!(fake.borrow().asked, [Need::Recording], "step 1 asks for the one thing, and not for the mouse");
-    assert_eq!(fake.borrow().opened, [Need::Recording.pane_address()], "and opens its pane");
-
-    // The lock of the windows is one for the process and is not taken twice by one test: the first window lets go of it before the second opens.
-    drop(guard);
-    let allowed = Fake::saying(Access::ALL, speech::Access::Ready, Some(2));
-    let (_guard2, handle2, view2) = page(cx, &allowed);
-    reach(cx, handle2, &view2, "capture-screen-open");
-    click(cx, handle2, "capture-screen-open");
-    assert!(allowed.borrow().asked.is_empty(), "what macOS has allowed is not asked again: {:?}", allowed.borrow().asked);
-    assert_eq!(allowed.borrow().opened, [Need::Recording.pane_address()], "the button opens the pane, to look");
-}
-
-#[gpui_kit::test]
-fn step_two_records_a_key_and_refuses_one_that_another_shortcut_has(cx: &mut TestAppContext) {
+fn the_key_records_a_key_and_refuses_one_that_another_shortcut_has(cx: &mut TestAppContext) {
     let fake = Fake::saying(SCREEN_ONLY, speech::Access::Ready, Some(2));
     let (_guard, handle, view) = page(cx, &fake);
     let (picked, _listening) = listen(cx, &view);
@@ -118,10 +101,14 @@ fn the_search_finds_the_capture_by_what_a_person_would_type(cx: &mut TestAppCont
     for (query, title) in [
         ("capture window", "Capture the window in front"),
         ("screenshot", "Capture the window in front"),
-        ("shortcut", "2. Choose the key"),
-        ("record the screen", "1. Let Cursio record the screen"),
+        ("shortcut", "Choose the key"),
         ("window text", "Take the words of the window too"),
-        ("read other apps", "Let Cursio read other apps"),
+        // The two rows that said the leaves again are gone: what a person typed for them finds the rows of the card above (their words and their sentences), which are the one place the leaves are.
+        ("record the screen", "Screen Recording"),
+        ("read other apps", "Accessibility"),
+        // And the rows of the capture are found by the leave they need, as the steps were.
+        ("screen recording", "Capture the window in front"),
+        ("accessibility", "Take the words of the window too"),
     ] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
@@ -137,33 +124,29 @@ fn the_search_finds_the_capture_by_what_a_person_would_type(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
-fn in_the_narrowest_window_the_steps_are_whole_and_their_controls_a_hand_wide(cx: &mut TestAppContext) {
+fn in_the_narrowest_window_the_capture_rows_are_whole_and_their_switches_a_hand_wide(cx: &mut TestAppContext) {
     let fake = Fake::saying(NONE, speech::Access::Undecided, None);
     let (_guard, handle, _view) = page(cx, &fake);
     let boxes = super::welcome_settings::narrow(cx, handle, 560.0, 900.0);
     let body = boxes.at("settings-body");
-    for name in ["capture-window", "capture-screen-standing", "capture-screen-open", "shortcut-6", "capture-text", "capture-text-access-standing", "capture-text-access-open"] {
+    for name in ["capture-window", "shortcut-6", "capture-text"] {
         let spot = boxes.at(name);
         assert!(spot.x >= body.x - 0.5 && spot.right() <= body.right() + 0.5, "{name} {spot:?} is not whole in {body:?}");
     }
-    assert!(boxes.at("capture-screen-open").h >= 24.0 && boxes.at("capture-window").h >= 24.0, "the button and the switch are a hand tall");
+    assert!(boxes.at("capture-window").h >= 24.0 && boxes.at("capture-text").h >= 24.0, "the switches are a hand tall");
 }
 
 #[gpui_kit::test]
-fn the_words_of_the_window_are_a_switch_and_a_step_of_their_own_and_the_step_asks_for_accessibility_alone(cx: &mut TestAppContext) {
+fn the_words_of_the_window_are_a_switch_of_their_own_and_it_asks_macos_for_nothing(cx: &mut TestAppContext) {
     let fake = Fake::saying(NONE, speech::Access::Ready, Some(2));
     let (_guard, handle, view) = page(cx, &fake);
     let boxes = drawn(cx, handle);
-    let (key, text, access) = (boxes.at("shortcut-6"), boxes.at("capture-text"), boxes.at("capture-text-access-open"));
-    assert!(key.y < text.y && text.y < access.y, "the switch of the words and its step come after the two steps of the capture: {key:?} {text:?} {access:?}");
+    let (key, text) = (boxes.at("shortcut-6"), boxes.at("capture-text"));
+    assert!(key.y < text.y, "the switch of the words comes after the key of the capture: {key:?} {text:?}");
     assert!(said(cx, &view).contains(", text off\n"), "the page says that the words are off until a person switches them on: {}", said(cx, &view));
     let (picked, _listening) = listen(cx, &view);
     reach(cx, handle, &view, "capture-text");
     click(cx, handle, "capture-text");
     assert_eq!(*picked.borrow(), [Pick::CaptureText(true)], "the switch of the words is the one pick: it does not switch the capture itself");
-    assert!(fake.borrow().asked.is_empty(), "switching the words on asks macOS for nothing: the step beside it says where to go");
-    reach(cx, handle, &view, "capture-text-access-open");
-    click(cx, handle, "capture-text-access-open");
-    assert_eq!(fake.borrow().asked, [Need::Accessibility], "the step asks for Accessibility alone, and not for the screen");
-    assert_eq!(fake.borrow().opened, [Need::Accessibility.pane_address()], "and opens its pane");
+    assert!(fake.borrow().asked.is_empty(), "switching the words on asks macOS for nothing: the card above says where the leaves are");
 }
