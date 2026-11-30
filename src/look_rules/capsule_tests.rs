@@ -83,6 +83,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/install_from_image_ui.rs", "bar 2", "the track of the install's progress bar and its fill, both full round, 6 points tall"),
     ("src/jump_button.rs", "icon 1", "the round jump-to-bottom button of a Terminal pane: an arrow and no word, as the round buttons of the Thread are"),
     ("src/machines.rs", "dot 1", "the status dot of a computer, 7 points"),
+    // A new row: the one ring that says an agent is at work, drawn in the corner of a tile, at the head of the rail card and at the foot of a card of the Board.
+    ("src/mark.rs", "disc 1", "the hollow ring of work (`work_ring`), the one sign of an agent at work wherever it is said"),
     ("src/palette.rs", "dot 1", "the dots of a colour scheme's swatch, 5 points"),
     ("src/quick_entry_ui.rs", "icon 2", "the round Send button and the remove cross of a file chip, icon only"),
     // MENDED to the new fact (build167, s5): the session cost was the second count, a black chip; it is a word of the card's line of facts now.
@@ -91,7 +93,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // MENDED to the new fact (his A991g): the small dots along the rim of a tile for the panes under it are gone (the tile has ONE dot), and the working dot of a helper moved from the block
     // `Agents` into the list that the one folded row opens: two dots out and one in, so the row is 6 to 5.
     ("src/rail_ui.rs", "count 1, dot 5, bar 5", "the number badge says a count; the rest are dots and bars (the bar that quotes what the person asked among them)"),
-    ("src/rail_ui/corner.rs", "disc 3", "the mark at the corner of a tile: the halo that cuts a disc out of the tile, the ring round it where a person is wanted, and the hollow ring of work that stands still"),
+    // MENDED to the new fact: the hollow ring of work that stands still is `mark::work_ring`, the one ring that every place saying Working draws, so this file draws two: 3 to 2.
+    ("src/rail_ui/corner.rs", "disc 2", "the mark at the corner of a tile: the halo that cuts a disc out of the tile and the ring round it where a person is wanted"),
     // MENDED to the new fact (build_rail_card_inside_one_look, his A992a): the pill that held the state of the head is gone; how the agent stands is a dot and one word in the word's own
     // ink with nothing round them (`head::state`), so the file draws the dot only: 2 to 1.
     ("src/rail_ui/head.rs", "dot 1", "the dot that says how the agent stands at the head of its card, with its word beside it and no pill round them"),

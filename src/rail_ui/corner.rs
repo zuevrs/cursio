@@ -5,7 +5,8 @@
 //! standing out of the halo in the same colour; the landing's ring grows and fades, and here it is drawn still, because a picture of a state must not
 //! depend on when it was taken and a strip that asked for frames would cost the window more than it says. `Unseen` (it finished and nobody looked) is the
 //! disc alone, the quiet one. `Working` keeps the dotted loader of the app, in a halo of its own; where motion is not wanted (a picture, reduced motion) the loader
-//! stands still as a hollow ring, because a disc on the quietest state would read as a badge that asks for something.
+//! stands still as the ring of work (`mark::work_ring`, which the head of the card beside the tile and the foot of a card on the Board draw too), because a disc on the quietest state would read as a
+//! badge that asks for something.
 
 use super::*;
 use crate::mark::Status;
@@ -19,8 +20,6 @@ pub(super) const HALO: f32 = 2.0;
 pub(super) const RING: f32 = 1.0;
 /// How far inside the tile's corner the middle of the disc stands, at the top and at the right (the landing's badge stands 3 points out of the corner).
 pub(super) const IN: f32 = 2.5;
-/// How thick the hollow ring is that work shows where motion is not wanted.
-pub(super) const STILL: f32 = 1.5;
 /// How much of its colour the ring has, taken SOLID into the strip's tone (never laid as an alpha, so that what is behind it does not shine through the line): a ring at
 /// the strength of the disc would be a second disc, at half it is the echo that says "look here".
 pub(super) const RING_SHARE: f32 = 0.55;
@@ -66,9 +65,9 @@ pub(super) fn view(status: Status, theme: Theme, plate: Hsla, working: impl FnOn
     let colour = status.colour(theme);
     let inner = match status {
         Status::Working if widgets::moves() => working(),
-        // Where motion is not wanted the loader is a ring of the size of the discs, not the speck that stands in its box (5 of 12 points) and not a disc that
-        // would read as a badge.
-        _ if corner.hollow => crate::probe::named(still_ring(colour), || "work-still-rail".into()).into_any_element(),
+        // Where motion is not wanted the loader is the ring of work at the size of the discs (the one that the head of the card and the Board's foot draw, `mark::work_ring`),
+        // not the speck that stands in its box (5 of 12 points) and not a disc that would read as a badge.
+        _ if corner.hollow => crate::probe::named(crate::mark::work_ring(DISC, colour), || "work-still-rail".into()).into_any_element(),
         _ => widgets::dot(colour, DISC).into_any_element(),
     };
     let size = across(corner);
@@ -94,10 +93,4 @@ pub(super) fn view(status: Status, theme: Theme, plate: Hsla, working: impl FnOn
                 .bg(plate)
                 .child(inner),
         )
-}
-
-/// The loader of work stood still: a ring `DISC` across and `STILL` thick, in the colour of work, with nothing inside it.
-fn still_ring(colour: Hsla) -> gpui_kit::Div {
-    let ring = gpui_kit::BoxShadow { color: colour, offset: gpui_kit::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(STILL), inset: true };
-    div().size(px(DISC)).flex_none().shaped(Form::Round).shadow(vec![ring])
 }

@@ -1,11 +1,8 @@
-//! The measure of the Board after its cards took their numbers from the anatomy of the cards (`build12_cards_flow`, the owner's way A of
-//! `design11_cards`): NOTHING of it moved. Since `design23` (o2) the card is one height (104: one line of words, a foot as high as a button)
-//! and its boxes below are MENDED to that, over each line that moved. The Board already was the calm way; what changed is where its numbers live (the corners, the padding,
-//! the room between the parts), that the open part of a card has no line of a point across it (the room of the line is kept, so that every
-//! height that was counted is the height that is drawn), and that the quiet acts of a foot, Stop with them, KEEP the faint box that the Board had (the owner's picture of way A shows `Open` boxed). The boxes
-//! below are the ones that the code measured BEFORE the change, on the commit this slice began from (`549965e9`), in a window of 1440 by 900:
-//! the lanes and their heads, a card at rest, a card that asks (open at rest, with its decision in it) and a card open under the pointer.
-//! They are literals on purpose: a number that is read from the constants again would follow a constant that moved.
+//! The Board after its cards took their numbers from the anatomy of the cards (`build12_cards_flow`, the owner's way A of `design11_cards`): the card is one height (one line of
+//! words, a foot as high as a button), nothing of it grows under the pointer, and the quiet acts of a foot, Stop with them, KEEP the faint box that the Board had (the owner's picture
+//! of way A shows `Open` boxed). The table of the boxes that this file held (a card at rest, a card that asks, a card open under the pointer, in a window of 1440 by 900) was a pin of
+//! LOOK, of sizes and places, and it is gone: the mark of a card became a square of 24 and the line of a card's title 24 high, which
+//! moved every box under it by 2. What stays is the logic the table also held, as relations that need no number: what the pointer does to a card, and where its foot stands in it.
 
 use super::height_tests::window_with_threads;
 use super::names_tests::{Opened, open};
@@ -17,35 +14,8 @@ use std::collections::BTreeMap;
 /// The first pane of the window of this file: each test of the Board keeps its own, since what a Thread has written stays with its pane.
 const FIRST: PaneId = 910;
 
-/// The Board, a card that asks (tab 0) and a card at work (tab 1): name, then x, y, width and height. MENDED to the new fact (`design23`,
-/// o2): a card is 104 high (one line of words, a foot as high as a button), the decision of the card that asks is under its foot (190 with
-/// it, the model line and the steps are gone from it), and the lane with no card is folded into its head, with no well of its own.
-///
-/// MENDED to the new fact (`pack_strip_rex_numbers_1121`, his A1044a, rule 8): the Board begins under the bar, and where the strip stands in the bar its row is the strip's own, 46 points in the
-/// comfortable look (`design::top_row().strip`), where every place had 44. So every y of this table and of the two below is what it was plus 2; the widths and heights, and what stands where
-/// inside a card, are the numbers they were.
-const BOARD: &[(&str, [f32; 4])] = &[
-    // The three decisions of the card that asks stand along the bottom of the card, as the library's buttons did: only the card's height moved.
-    ("board-choose-0-0", [62.0, 296.0, 85.0, 28.0]),
-    ("board-choose-0-1", [183.0, 296.0, 101.0, 28.0]),
-    ("board-choose-0-2", [320.0, 296.0, 51.0, 28.0]),
-    // The card that asks has its decision under its foot; the one at work is a card, 104 high.
-    ("overview-card-0", [36.0, 146.0, 432.0, 190.0]),
-    ("overview-card-1", [504.0, 146.0, 432.0, 104.0]),
-    // The lanes are wells that end where their last card does, under heads of 36; a lane with no card is the head alone.
-    ("overview-col-needs-input", [24.0, 138.0, 456.0, 210.0]),
-    ("overview-col-working", [492.0, 138.0, 456.0, 124.0]),
-    ("overview-col-idle-done", [960.0, 138.0, 456.0, 0.0]),
-    ("overview-head-needs-input", [24.0, 102.0, 456.0, 36.0]),
-    ("overview-head-working", [492.0, 102.0, 456.0, 36.0]),
-    ("overview-head-idle-done", [960.0, 102.0, 456.0, 36.0]),
-];
-
-/// The card at work with the pointer on it: the same box, and the lane that holds it the same. It grew by 83 before (`design23`, o2).
-const POINTED: &[(&str, [f32; 4])] = &[("overview-card-1", [504.0, 146.0, 432.0, 104.0]), ("overview-col-working", [492.0, 138.0, 456.0, 124.0])];
-
-/// The foot of that card: Open and Stop stand on one row of 28 at the card's padding over its bottom, in the row the foot has at rest.
-const FOOT: &[(&str, f32, f32)] = &[("board-open-1", 210.0, 28.0), ("board-stop-1", 210.0, 28.0)];
+/// The height of a foot of a card: the row of its buttons.
+const FOOT_ROW: f32 = BUTTONS_H;
 
 /// The pointer comes onto the card of the tab at `ix`: its foot has the buttons of its state, and the card is as high as it was.
 fn point_at(cx: &mut TestAppContext, opened: &Opened, ix: usize) {
@@ -65,34 +35,34 @@ fn all(cx: &mut TestAppContext, opened: &Opened) -> BTreeMap<String, [f32; 4]> {
     all
 }
 
-/// Each box of `expected` is where it was, to half a point.
-fn is_where_it_was(measured: &BTreeMap<String, [f32; 4]>, expected: &[(&str, [f32; 4])], what: &str) {
-    for (name, was) in expected {
-        let now = measured.get(*name).unwrap_or_else(|| panic!("{what}: {name} is not drawn: {:?}", measured.keys().collect::<Vec<_>>()));
-        assert!(now.iter().zip(was).all(|(now, was)| (now - was).abs() <= 0.5), "{what}: {name} was {was:?} and is {now:?}");
-    }
-}
-
 #[gpui_kit::test]
-fn the_board_is_as_big_and_stands_where_it_did_before_its_cards_took_their_numbers_from_the_anatomy(cx: &mut TestAppContext) {
+fn a_card_under_the_pointer_grows_nothing_and_its_foot_is_a_row_of_buttons_over_its_padding(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let opened = window_with_threads(cx, (1440.0, 900.0), FIRST, 1, 1);
     open(cx, &opened);
     all(cx, &opened);
-    is_where_it_was(&all(cx, &opened), BOARD, "the Board at rest");
+    let at_rest = all(cx, &opened);
+    for name in ["overview-card-0", "overview-card-1", "overview-col-working"] {
+        assert!(at_rest.contains_key(name), "{name} is not drawn: {:?}", at_rest.keys().collect::<Vec<_>>());
+    }
 
     point_at(cx, &opened, 1);
     let grown = all(cx, &opened);
-    is_where_it_was(&grown, POINTED, "the card at work under the pointer");
-    for (name, top, height) in FOOT {
-        let word = grown.get(*name).unwrap_or_else(|| panic!("{name} is not drawn: {:?}", grown.keys().collect::<Vec<_>>()));
-        assert!((word[1] - top).abs() <= 0.5 && (word[3] - height).abs() <= 0.5, "the foot is a row of {height} at {top}: {name} is {word:?}");
+    // The card at work, and the lane that holds it, are the same box with the pointer on the card: its foot has the buttons of its state in the row the foot has at rest.
+    for name in ["overview-card-1", "overview-col-working"] {
+        let (before, now) = (at_rest[name], grown[name]);
+        assert!(now.iter().zip(before).all(|(now, before)| (now - before).abs() <= 0.5), "{name} was {before:?} at rest and is {now:?} under the pointer");
+    }
+    for name in ["board-open-1", "board-stop-1"] {
+        let word = grown.get(name).unwrap_or_else(|| panic!("{name} is not drawn: {:?}", grown.keys().collect::<Vec<_>>()));
+        assert!((word[3] - FOOT_ROW).abs() <= 0.5, "the foot is a row of {FOOT_ROW}: {name} is {word:?}");
         // The foot ends the card's padding over its bottom, which is what the card's height said it would.
         let card = grown["overview-card-1"];
         assert!((word[1] + word[3] - (card[1] + card[3] - CARD_PAD)).abs() <= 0.5, "{name} ends `CARD_PAD` over the card's bottom: {word:?} in {card:?}");
     }
     // Open comes first and Stop, the card's main act, after it, as they did.
     assert!(grown["board-open-1"][0] < grown["board-stop-1"][0], "Open then Stop: {:?} {:?}", grown["board-open-1"], grown["board-stop-1"]);
+    assert_eq!(grown["board-open-1"][1], grown["board-stop-1"][1], "the two stand on one row");
 }
 
 #[test]
@@ -121,7 +91,6 @@ fn a_card_has_no_line_across_it_and_is_its_parts_with_a_foot_as_high_as_a_button
     // the pointer (MENDED, `design23` o2: it grew by 83 with its foot, and the open part had 25 points over the model).
     assert_eq!(REST_H, 2.0 * CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + FOOT_H);
     assert_eq!(FOOT_H, BUTTONS_H, "a button that comes into the foot moves nothing");
-    assert_eq!(REST_H, 104.0, "the card of the window of this file, with the pointer on it or not");
 }
 
 #[test]

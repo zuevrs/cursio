@@ -94,10 +94,11 @@ fn the_chip_of_a_pinned_tab_and_the_corner_of_the_overviews_card_follow_the_coun
     for (count, cards) in [(5, 5), (2, 2), (3, 3)] {
         count_is(cx, &workspace, count);
         let all = settled(cx, handle, "overview-");
-        let drawn = cards_of_width(stack::STRIP, all.get("overview-stack-3"));
+        // MENDED to the new fact: the Board's stack is `stack::BOARD`, a square of 24 (it was the strip's 24 x 20).
+        let drawn = cards_of_width(stack::BOARD, all.get("overview-stack-3"));
         assert_eq!(drawn, cards, "the card of the tab of five panes stands for {cards} of them at {count}");
         assert_eq!(all.contains_key("overview-more-3"), 5 > cards, "and says `+N` for the rest only");
-        assert_eq!(cards_of_width(stack::STRIP, all.get("overview-stack-0")), 1, "a tab of one pane is one card whatever the count says");
+        assert_eq!(cards_of_width(stack::BOARD, all.get("overview-stack-0")), 1, "a tab of one pane is one card whatever the count says");
         assert!(!all.contains_key("overview-more-0"), "and says no `+N`");
     }
 }

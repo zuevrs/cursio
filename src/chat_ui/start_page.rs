@@ -104,8 +104,6 @@ const ROOMY_FROM: f32 = 240.0;
 /// The widest the column of the page is, and how much room the cells keep at both sides of it.
 const COLUMN_MOST: f32 = 640.0;
 const AIR_SIDE: f32 = S4;
-/// How wide the one-line head is at the least: the title and the chip of a folder with a short name.
-const LINE_HEAD_W: f32 = 360.0;
 /// The least room over the title: a page that is too low for its column keeps the title this far from its top.
 const PAD_LEAST: f32 = S4;
 /// How far the middle of the column stands over the middle of the pane: a page looks centred when it is a little above it.
@@ -149,6 +147,19 @@ fn rows_tall(rows: usize) -> f32 {
 /// How wide a row of `per_row` cells is, with the gaps between them.
 fn grid_wide(per_row: usize) -> f32 {
     per_row as f32 * CELL_W + per_row.saturating_sub(1) as f32 * GAP_CELLS
+}
+
+/// How wide one cell is: `CELL_W`, except where the one-line head stands over a single column (a pane of under 342 points). A cell of `CELL_W` is narrower than the title and the chip of that head, so the
+/// cell is as wide as the grid of two cells is: the page keeps its width where the second cell comes in beside the first, the column is a list of rows, and the rows begin where the title does.
+fn cell_wide(form: Form) -> f32 {
+    if form.per_row() == 1 && form.head == Head::Line { grid_wide(2) } else { CELL_W }
+}
+
+/// How wide the grid of the page is, and so the one-line head over it: the cells of a row and the gaps between them. The title and the first column of cells begin at ONE left edge (at 410 points the head
+/// was a fixed 360 over a grid of 284, and the title stood 25 points left of the cells).
+fn grid_of(form: Form) -> f32 {
+    let per_row = form.per_row();
+    per_row as f32 * cell_wide(form) + per_row.saturating_sub(1) as f32 * GAP_CELLS
 }
 
 /// How many cells stand in a row of the page of a pane `width` points wide, whose page is `around` points narrower than it: the column is `COLUMN_MOST` at the widest and keeps its air
@@ -824,25 +835,31 @@ fn corner_element(tile: &Tile, fill: gpui_kit::Hsla, theme: Theme) -> Option<Any
 /// One cell: its mark at the top left, how the agent stands at the top right and its name at the bottom left. At rest it has the fill of a card and its hairline, so that it is a cell on the
 /// pane; the lit one has the quiet fill of a chosen choice, the pointer's wash is for the others, and the ring of the keyboard is for the one that a key has moved it to. Each is a stop of
 /// the Tab key, and says in its tip what it is not told by its words.
-fn tile_element(ix: usize, tile: &Tile, setting: Setting, ringed: bool, handle: &FocusHandle, me: &WeakEntity<StartPage>) -> AnyElement {
+fn tile_element(ix: usize, tile: &Tile, cell_w: f32, setting: Setting, ringed: bool, handle: &FocusHandle, me: &WeakEntity<StartPage>) -> AnyElement {
     let Setting { theme, menu_open } = setting;
     let probe = format!("{TILE_PREFIX}{}", tile.id);
     // A name that the cell may cut is told by the first row of its tip.
     let shows_name = tile.name.chars().count() <= NAME_FITS;
     let ink = if tile.lit { theme.text } else { dim(theme) };
-    let mark = if tile.shell {
-        let shell = crate::mark::head_tile(None, None);
-        widgets::disc(MARK, shell.tint, shell.face, None, theme)
-    } else if tile.browser {
-        let globe = crate::mark::browser_tile();
-        widgets::disc(MARK, globe.tint, globe.face, None, theme)
-    } else {
-        widgets::disc(MARK, crate::mark::auto_rgb(&tile.name), agent_list::face_of(&tile.name), None, theme)
-    };
-    let (me, id) = (me.clone(), tile.id.clone());
     // A cell is a card on the pane with the one hairline edge that every surface of the ladder has (a cell at rest is a cell on a pane that is nearly its own colour: the tests hold its
     // fill to 1.10 : 1 and its hairline to 1.25 : 1 over the pane); the lit one has the quiet fill of a chosen choice and its hairline is read off that fill.
-    let fill = if tile.lit { design::selected(&theme, Tone::Card) } else { design::fill(&theme, Tone::Card) };
+    let rest = design::fill(&theme, Tone::Card);
+    let fill = if tile.lit { design::selected(&theme, Tone::Card) } else { rest };
+    // The holder of the mark is the quiet tile, a square one step off a resting cell. The lit cell is filled as light as that tile, so there the holder is kept off the cell as far as it
+    // stands off a resting one (`Painted::off`), and the mark does not stand bare.
+    let holder = |tint: widgets::Tint, face: widgets::Face| {
+        if tile.lit { widgets::brand_tile_off(MARK, tint, face, fill, rest, theme) } else { widgets::disc(MARK, tint, face, None, theme) }
+    };
+    let mark = if tile.shell {
+        let shell = crate::mark::head_tile(None, None);
+        holder(shell.tint, shell.face)
+    } else if tile.browser {
+        let globe = crate::mark::browser_tile();
+        holder(globe.tint, globe.face)
+    } else {
+        holder(crate::mark::auto_rgb(&tile.name).into(), agent_list::face_of(&tile.name))
+    };
+    let (me, id) = (me.clone(), tile.id.clone());
     let (over, down) = (design::hover(&theme, Tone::Card), design::pressed(&theme, Tone::Card));
     let rows: Vec<widgets::TipRow> = tile.tip_rows(shows_name).into_iter().map(|(line, key)| (SharedString::from(line), key.map(SharedString::from))).collect();
     let note = (!tile.note.is_empty()).then(|| SharedString::from(tile.note.clone()));
@@ -853,7 +870,7 @@ fn tile_element(ix: usize, tile: &Tile, setting: Setting, ringed: bool, handle: 
         .id(("chat-start-tile", ix))
         .flex_shrink_1()
         .min_w_0()
-        .w(px(CELL_W))
+        .w(px(cell_w))
         .h(px(CELL_H))
         .p(px(CELL_PAD))
         .flex()
@@ -922,7 +939,7 @@ impl Render for StartPage {
         let cells: Vec<AnyElement> = current
             .iter()
             .flat_map(|current| current.tiles.iter().enumerate())
-            .map(|(ix, tile)| tile_element(ix, tile, Setting { theme, menu_open }, ringed == Some(ix), &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me))
+            .map(|(ix, tile)| tile_element(ix, tile, cell_wide(form), Setting { theme, menu_open }, ringed == Some(ix), &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me))
             .collect();
         // The cells stand in rows of `per_row`, every row from the grid's left edge and the last one holding what is left: one grid of equal columns, and no row is centred on its own.
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -934,7 +951,7 @@ impl Render for StartPage {
             }
             rows.push(div().flex().gap(px(GAP_CELLS)).children(line).into_any_element());
         }
-        let grid_w = grid_wide(form.per_row());
+        let grid_w = grid_of(form);
         let grid = div().flex_none().w(px(grid_w)).max_w_full().flex().flex_col().gap(px(GAP_CELLS)).children(rows);
         let wires = Wires { me: &me, at: &self.at, folder: self.stop_handle(FOLDER_CHIP, cx) };
         let title = named(
@@ -958,7 +975,7 @@ impl Render for StartPage {
             Head::Line => (
                 div().flex_none().w_full().max_w(px(COLUMN_MOST)).px(px(AIR_SIDE)).flex().justify_center().child(
                     div()
-                        .w(px(grid_w.max(LINE_HEAD_W)))
+                        .w(px(grid_w))
                         .max_w_full()
                         .h(px(CHIP_H))
                         .flex()
@@ -1183,6 +1200,22 @@ mod tests {
         assert_eq!(corner_of(&Tile { keys: Some("Ctrl+Alt+T"), ..Tile::of_shell() }), Corner::Key("Ctrl+Alt+T"));
         assert_eq!(corner_of(&Tile { keys: Some("Ctrl+Shift+Alt+T"), ..Tile::of_shell() }), Corner::Empty);
         assert_eq!(corner_of(&Tile { keys: None, ..Tile::of_shell() }), Corner::Empty);
+    }
+
+    #[test]
+    fn the_one_line_head_begins_where_the_grid_does_whatever_stands_in_a_row() {
+        // The head is as wide as the grid under it (`grid_of` is both), so the title and the first column of cells share a left edge; this holds for the one-cell column too, where the cell is as wide
+        // as the grid of two (`cell_wide`) and the page does not change its width at the pane where the second cell comes in beside the first.
+        for width in [140.0, 300.0, 341.9, 342.0, 410.0, 419.9] {
+            let form = form_of(Some(width), None, AROUND, 8);
+            assert_eq!(form.head, Head::Line, "a pane of {width} points has the one-line head");
+            assert!(cell_wide(form) >= CELL_W, "{width}: a cell is never narrower than it is");
+        }
+        assert_eq!(grid_of(form_of(Some(341.9), None, AROUND, 8)), grid_of(form_of(Some(342.0), None, AROUND, 8)), "one cell in a row and two have the page of one width");
+        assert_eq!(cell_wide(Form { per_row: 1, head: Head::Full, hint: true }), CELL_W, "a page with the head of two lines keeps its cell, also where only one tile stands");
+        // Every pane that has the one-line head and two cells or more in a row is one that has them: the rule is for the forms the page really takes.
+        let form = form_of(Some(410.0), None, AROUND, 8);
+        assert_eq!((form.head, form.per_row()), (Head::Line, 2), "a pane of 410 points has the one-line head and two cells in a row");
     }
 
     #[test]

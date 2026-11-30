@@ -88,7 +88,8 @@ pub(super) fn head_line(width: f32, row: Div) -> Div {
 /// foot as high as a button, and the air between. It is this high at rest, under the pointer and with the keys on it: what a card offers
 /// stands in its foot, in the room a button has, so that nothing grows.
 const CARD_PAD: f32 = anatomy::PAD;
-const TITLE_H: f32 = 22.0;
+/// The line of a card's title is as high as the mark that begins it (the square of `mark::stack::BOARD`), so that the mark stands in its own line and not over the padding.
+const TITLE_H: f32 = mark::stack::BOARD.h;
 /// What a card's title keeps at the least beside the word that says how it stands (`Same file as NAME`): the word is cut first, never the name.
 const TITLE_LEAST: f32 = 48.0;
 const SUMMARY_H: f32 = 18.0;
@@ -96,6 +97,16 @@ const SUMMARY_H: f32 = 18.0;
 const BUTTONS_H: f32 = anatomy::ROW;
 const FOOT_H: f32 = BUTTONS_H;
 const REST_H: f32 = CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + FOOT_H + CARD_PAD;
+/// How wide the ring of work is in the foot of a card, in the box of a picture (`controls::ICON_SMALL`): a little under the box, as the pictures of the other states fill about as much of theirs, and as wide as the
+/// ring that the head of the rail's card has before the same word.
+const FOOT_RING: f32 = 10.0;
+/// The width of a card's inside from which its foot has room for the project and the Computer after the state's words and a button: 12 for the picture, 6, the words of a card that has waited a few
+/// minutes (about 82), 6, the `Answer` button (76), 6 and a short project name (about 40), and the air that the spacer keeps (6). Under it the foot says the state, the counts and the buttons and no more:
+/// a project cut to `…` said nothing, and it was the words of the state that paid for it. The narrowest card the Board has (`TRAY_MIN`) is under it.
+const FOOT_PROJECT_FROM: f32 = 232.0;
+/// What a second button in the foot takes from that room: its width (`Stop`, about 58) and the gap before it. A card of work under the pointer has `Open` and `Stop` where it had none at rest, and the project, which
+/// says where the thing is and is not the state, gives way to the second one, so that the words of the state are whole (`Working for 2s`, not `Working fo…`).
+const FOOT_SECOND_BUTTON: f32 = 64.0;
 /// The air between the foot of a card that asks with offers and the decision under it.
 const ASK_TOP: f32 = design::SM;
 /// A card under the card of the head that began it: in a step, and smaller. It has a line of title (where its state is said, at the end),
@@ -108,6 +119,12 @@ const KID_REST_H: f32 = KID_PAD + TITLE_H + design::XS + KID_SUMMARY_H + KID_PAD
 /// less the step it stands in. The rows of an ask's buttons are counted in it.
 fn card_inner_w(tray_w: f32, kid: bool) -> f32 {
     if kid { tray_w - 2.0 * TRAY_PAD - KID_INDENT - 2.0 * KID_PAD } else { tray_w - 2.0 * TRAY_PAD - 2.0 * CARD_PAD }
+}
+
+/// Whether the foot of a card whose inside is `inner_w` wide, with `buttons` buttons in it, has room for the project and the Computer after the words of the state. The room is `FOOT_PROJECT_FROM` for none or
+/// one button and `FOOT_SECOND_BUTTON` more for each button after the first: what is quiet gives way to what can be pressed, and both to the words of the state.
+fn foot_has_room_for_place(inner_w: f32, buttons: usize) -> bool {
+    inner_w >= FOOT_PROJECT_FROM + FOOT_SECOND_BUTTON * buttons.saturating_sub(1) as f32
 }
 
 /// How much of the scroll area above and below the visible window is still built as cards: two cards each way, so a wheel
@@ -169,11 +186,11 @@ fn foot_kind(act: Act, primary: bool) -> widgets::Kind {
 }
 
 /// What a card says at its foot when nothing is known of how long its agent has been so (a shell in a tab has none to ask). A card that
-/// waits or runs says so; one that is idle or done has no sentence of its own for it, which would be the same under every shell.
+/// waits or works says so, an agent at work in the word of every list of agents; one that is idle or done has no sentence of its own for it, which would be the same under every shell.
 fn quiet_foot(column: Column) -> Option<&'static str> {
     match column {
         Column::NeedsInput => Some(tr!("waiting")),
-        Column::Working => Some(tr!("running")),
+        Column::Working => Some(rail::Look::Working.word()),
         Column::ReviewReady | Column::IdleDone => None,
     }
 }
@@ -345,29 +362,37 @@ fn hex_of(colour: Hsla) -> String {
 /// failed has the alert in every column, as it says `stopped` in every column (`steps::foot_words`): the check is for what went well. A
 /// head of a family (a manager) has the alert when any pane under it asks or failed, whatever it does itself, for its foot says how they
 /// stand: the check is for a card of which nothing asks and nothing failed. `family` is how the panes under the card stand (nothing for
-/// a card that began none).
-fn foot_glyph(column: Column, asks: bool, failed: bool, family: Count) -> &'static str {
+/// a card that began none). A card at work has no picture of its own: it has the ring that every place tells work with (`Foot::Ring`).
+fn foot_glyph(column: Column, asks: bool, failed: bool, family: Count) -> Foot {
     if family.asking > 0 || family.failed > 0 || failed {
-        return assets::ALERT;
+        return Foot::Glyph(assets::ALERT);
     }
     match column {
-        Column::NeedsInput if asks => assets::ALERT,
-        Column::NeedsInput => assets::CHECK,
-        Column::Working => assets::PLAY,
-        Column::ReviewReady => assets::EYE,
-        Column::IdleDone => assets::CHECK,
+        Column::NeedsInput if asks => Foot::Glyph(assets::ALERT),
+        Column::NeedsInput => Foot::Glyph(assets::CHECK),
+        Column::Working => Foot::Ring,
+        Column::ReviewReady => Foot::Glyph(assets::EYE),
+        Column::IdleDone => Foot::Glyph(assets::CHECK),
     }
+}
+
+/// What stands before the words of a card's foot: the ring of work for an agent at work (`mark::rings`, the one function that says which states it is: its tile in the rail wears it at the corner and the head of
+/// its card beside the tile draws it before the word), and for every other state the picture of where it stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Foot {
+    Ring,
+    Glyph(&'static str),
 }
 
 /// The picture that a card is drawn with at its foot: `foot_glyph`, except that the check is for an agent that finished (S3-12: a card
 /// with a check and nothing else was a plain shell). `state` is how the agent that the card tells of stands. One that has said nothing (no
-/// turn behind it) has a dash, the picture of nothing yet, where it would have had the check, and one that is at work has the play of the
-/// tray of what is at work, also in the first tray where a pane that rang puts it with the others that want a look.
-fn foot_picture(column: Column, asks: bool, failed: bool, state: Option<rail::Look>, family: Count) -> &'static str {
+/// turn behind it) has a dash, the picture of nothing yet, where it would have had the check, and one that is at work has the ring of work
+/// of the tray of what is at work, also in the first tray where a pane that rang puts it with the others that want a look.
+fn foot_picture(column: Column, asks: bool, failed: bool, state: Option<rail::Look>, family: Count) -> Foot {
     match (foot_glyph(column, asks, failed, family), state) {
-        (assets::CHECK, Some(rail::Look::Idle)) => assets::MINUS,
-        (assets::CHECK, Some(rail::Look::Working)) => assets::PLAY,
-        (glyph, _) => glyph,
+        (Foot::Glyph(assets::CHECK), Some(rail::Look::Idle)) => Foot::Glyph(assets::MINUS),
+        (Foot::Glyph(assets::CHECK), Some(look)) if crate::mark::rings(look) => Foot::Ring,
+        (foot, _) => foot,
     }
 }
 
@@ -384,15 +409,15 @@ pub(super) fn card_looks(looks: &[(PaneId, rail::Look)], failed: Option<PaneId>)
         .or(failed.map(|pane| (rail::Look::Error, pane)))
 }
 
-/// The name of a picture at the foot of a card, for a script (`describe`).
-fn foot_glyph_name(glyph: &str) -> &'static str {
-    match glyph {
-        assets::ALERT => "alert",
-        assets::CHECK => "check",
-        assets::PLAY => "play",
-        assets::EYE => "eye",
-        assets::MINUS => "dash",
-        _ => "other",
+/// The name of what stands before the words of a card's foot, for a script (`describe`).
+fn foot_glyph_name(foot: Foot) -> &'static str {
+    match foot {
+        Foot::Ring => "work",
+        Foot::Glyph(assets::ALERT) => "alert",
+        Foot::Glyph(assets::CHECK) => "check",
+        Foot::Glyph(assets::EYE) => "eye",
+        Foot::Glyph(assets::MINUS) => "dash",
+        Foot::Glyph(_) => "other",
     }
 }
 
@@ -697,7 +722,7 @@ impl Workspace {
     }
 
     /// What the foot of the card of the tab at `ix` says beside its picture: how long its agent has been as it is, and after that how far its
-    /// plan has come where it is a Thread with a plan at work (`running 4m · Plan 3/7`); except for the head of a family, which counts the tabs
+    /// plan has come where it is a Thread with a plan at work (`Working for 4m · Plan 3/7`); except for the head of a family, which counts the tabs
     /// it began where the others say how long they have been so.
     fn card_foot(&self, ix: usize, column: Column, kin: &Kin, stand: &Stand, agents: &[rail::Agent]) -> String {
         if let Kin::Head(count) = kin {
@@ -716,7 +741,7 @@ impl Workspace {
         steps::foot_with_plan(words, agent.and_then(|agent| agent.plan))
     }
 
-    /// The foot of the card of the tab at `ix`, in words for a script (`describe`): the picture it has (`alert`, `check`, `play`, `eye`)
+    /// The foot of the card of the tab at `ix`, in words for a script (`describe`): the picture it has (`alert`, `check`, `work`, `eye`)
     /// and what it says beside it, and the sum of what its family cost after them when it has one (`| cost $1.20`).
     pub(in crate::workspace) fn foot_words(&self, ix: usize, laid: &Laid, agents: &[rail::Agent], cx: &gpui_kit::App) -> String {
         let (column, kin) = (laid.own[ix], self.card_kin(ix, laid, agents));
@@ -884,6 +909,28 @@ impl Workspace {
             .line_clamp(1)
             .text_ellipsis()
             .child(SharedString::from(row.says.clone().unwrap_or_default()));
+        // What stands before the words: the ring of work for an agent at work, in the box of a picture and in the ink of the other pictures of the foot (it is beside quiet words, and a ring in the text's own
+        // colour drew the eye before them), else the picture of the state.
+        let sign = match foot_picture(column, face.asks, face.failed, face.state, face.family) {
+            Foot::Ring => div()
+                .size(px(controls::ICON_SMALL))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(crate::mark::work_ring(FOOT_RING, picture_ink))
+                .into_any_element(),
+            Foot::Glyph(path) => glyph(path, controls::ICON_SMALL, picture_ink).into_any_element(),
+        };
+        // A card at the least width, or one with two buttons under the pointer, has no room for what is quiet beside its state: the project and the Computer give way there, and the words take the room that is
+        // left, so that it is the state that is read and not a name cut to `…` (`FOOT_PROJECT_FROM`, `FOOT_SECOND_BUTTON`).
+        let buttons_in_foot = match (foot_buttons.is_some(), pointed) {
+            (false, _) => 0,
+            (true, false) => 1,
+            (true, true) => face.glance.offer.acts().count(),
+        };
+        let room_for_place = foot_has_room_for_place(inner_w, buttons_in_foot);
+        let words = div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone()));
         let foot = div()
             .h(px(FOOT_H))
             .flex_none()
@@ -893,16 +940,16 @@ impl Workspace {
             .text_size(px(12.0))
             // The project and the counts are quiet beside the picture and the words, which are the card's state and take its ink.
             .text_color(theme.text_faint)
-            .child(glyph(foot_picture(column, face.asks, face.failed, face.state, face.family), controls::ICON_SMALL, picture_ink))
-            .child(div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone())))
-            .child(div().flex_1())
-            .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
+            .child(sign)
+            .child(if room_for_place { words } else { words.flex_1() })
+            .when(room_for_place, |foot| foot.child(div().flex_1()))
+            .children(face.project.clone().filter(|_| room_for_place).map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
             // The Computer that the tab runs on, in the same quiet words as the project and after it (`card_host`): a tab of this Mac says none.
-            .children(face.host.clone().map(|name| {
+            .children(face.host.clone().filter(|_| room_for_place).map(|name| {
                 probe::named(div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name)), move || format!("overview-host-{ix}"))
             }))
             // The counts give way to the buttons, which stand in the same row: the card is not higher for them. The project and the Computer
-            // stay, narrower when the buttons need the room, for they say where the thing to do is; the sum stays too, it is a thing to point at.
+            // stay, narrower when the buttons need the room, for they say where the thing to do is, until the card is too narrow for them to be read (`FOOT_PROJECT_FROM`); the sum stays too, it is a thing to point at.
             .when(foot_buttons.is_none(), |foot| foot.children(counts.map(|counts| div().flex_none().child(SharedString::from(counts)))))
             .children(self.cost_chip(&face.cost, ix))
             .children(foot_buttons);
@@ -1195,23 +1242,37 @@ mod tests {
     #[test]
     fn the_first_column_has_the_alert_only_for_what_asks_or_failed() {
         let none = Count::default();
-        assert_eq!(foot_glyph(Column::NeedsInput, true, false, none), assets::ALERT);
-        assert_eq!(foot_glyph(Column::NeedsInput, false, true, none), assets::ALERT);
-        assert_eq!(foot_glyph(Column::NeedsInput, false, false, none), assets::CHECK, "an agent that ended unseen is done, not in trouble");
-        assert_eq!(foot_glyph(Column::Working, false, false, none), assets::PLAY);
-        assert_eq!(foot_glyph(Column::ReviewReady, false, false, none), assets::EYE);
-        assert_eq!(foot_glyph(Column::IdleDone, false, false, none), assets::CHECK);
+        assert_eq!(foot_glyph(Column::NeedsInput, true, false, none), Foot::Glyph(assets::ALERT));
+        assert_eq!(foot_glyph(Column::NeedsInput, false, true, none), Foot::Glyph(assets::ALERT));
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, none), Foot::Glyph(assets::CHECK), "an agent that ended unseen is done, not in trouble");
+        // MENDED to the new fact (the one way to say Working): the tray of what is at work has the ring of work, which was the play of a run.
+        assert_eq!(foot_glyph(Column::Working, false, false, none), Foot::Ring);
+        assert_eq!(foot_glyph(Column::ReviewReady, false, false, none), Foot::Glyph(assets::EYE));
+        assert_eq!(foot_glyph(Column::IdleDone, false, false, none), Foot::Glyph(assets::CHECK));
+    }
+
+    #[test]
+    fn a_card_whose_agent_works_has_the_ring_of_work_in_every_tray_and_no_other_state_has_it() {
+        let none = Count::default();
+        // The one function (`mark::rings`) decides which states are the ring, and the foot asks it for the card that is not in the tray of what works.
+        for look in [rail::Look::Working, rail::Look::Waiting, rail::Look::Done, rail::Look::Idle, rail::Look::Error] {
+            let foot = foot_picture(Column::NeedsInput, false, look == rail::Look::Error, Some(look), none);
+            assert_eq!(foot == Foot::Ring, crate::mark::rings(look), "{look:?}: {foot:?}");
+        }
+        assert_eq!(foot_picture(Column::Working, false, false, Some(rail::Look::Working), none), Foot::Ring);
+        assert_eq!(foot_picture(Column::NeedsInput, true, false, Some(rail::Look::Waiting), none), Foot::Glyph(assets::ALERT), "what asks keeps its alert");
+        assert_eq!(foot_picture(Column::IdleDone, false, false, Some(rail::Look::Idle), none), Foot::Glyph(assets::MINUS), "what has said nothing keeps its dash");
     }
 
     #[test]
     fn a_run_that_failed_has_the_alert_in_every_tray_and_never_the_check_of_what_went_well() {
         let none = Count::default();
         for column in [Column::NeedsInput, Column::ReviewReady, Column::IdleDone] {
-            assert_eq!(foot_glyph(column, false, true, none), assets::ALERT, "{}", column.label());
+            assert_eq!(foot_glyph(column, false, true, none), Foot::Glyph(assets::ALERT), "{}", column.label());
         }
         // What went well keeps its own picture in the trays where the failure was shown the alert.
-        assert_eq!(foot_glyph(Column::ReviewReady, false, false, none), assets::EYE);
-        assert_eq!(foot_glyph(Column::IdleDone, false, false, none), assets::CHECK);
+        assert_eq!(foot_glyph(Column::ReviewReady, false, false, none), Foot::Glyph(assets::EYE));
+        assert_eq!(foot_glyph(Column::IdleDone, false, false, none), Foot::Glyph(assets::CHECK));
     }
 
     #[test]
@@ -1234,22 +1295,23 @@ mod tests {
     fn the_card_of_a_manager_has_the_alert_when_any_pane_it_began_asks_or_failed_and_the_check_when_none_does() {
         let family = |working, asking, failed, done| Count { working, asking, failed, done };
         // The picture of the manager: it ended unseen, one of its panes asks, one failed, one is done.
-        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(0, 1, 1, 1)), assets::ALERT);
-        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(0, 1, 0, 0)), assets::ALERT, "one that asks is enough");
-        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(2, 0, 1, 0)), assets::ALERT, "so is one that failed");
+        let (alert, check) = (Foot::Glyph(assets::ALERT), Foot::Glyph(assets::CHECK));
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(0, 1, 1, 1)), alert);
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(0, 1, 0, 0)), alert, "one that asks is enough");
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(2, 0, 1, 0)), alert, "so is one that failed");
         // Nothing asks and nothing failed: the check, as for a card by itself.
-        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(0, 0, 0, 3)), assets::CHECK);
-        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(2, 0, 0, 1)), assets::CHECK, "what works under it is not trouble");
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(0, 0, 0, 3)), check);
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(2, 0, 0, 1)), check, "what works under it is not trouble");
         // A manager that works or is done has the alert as well when its panes ask: its foot says how they stand.
-        assert_eq!(foot_glyph(Column::Working, false, false, family(1, 1, 0, 0)), assets::ALERT);
-        assert_eq!(foot_glyph(Column::IdleDone, false, false, family(0, 0, 1, 1)), assets::ALERT);
-        assert_eq!(foot_glyph(Column::Working, false, false, family(2, 0, 0, 0)), assets::PLAY);
-        assert_eq!(foot_glyph(Column::IdleDone, false, false, family(0, 0, 0, 2)), assets::CHECK);
+        assert_eq!(foot_glyph(Column::Working, false, false, family(1, 1, 0, 0)), alert);
+        assert_eq!(foot_glyph(Column::IdleDone, false, false, family(0, 0, 1, 1)), alert);
+        assert_eq!(foot_glyph(Column::Working, false, false, family(2, 0, 0, 0)), Foot::Ring);
+        assert_eq!(foot_glyph(Column::IdleDone, false, false, family(0, 0, 0, 2)), check);
         // A manager that asks itself has it too, with or without a family.
-        assert_eq!(foot_glyph(Column::NeedsInput, true, false, family(0, 0, 0, 2)), assets::ALERT);
+        assert_eq!(foot_glyph(Column::NeedsInput, true, false, family(0, 0, 0, 2)), alert);
         assert_eq!(
-            [assets::ALERT, assets::CHECK, assets::PLAY, assets::EYE].map(foot_glyph_name),
-            ["alert", "check", "play", "eye"],
+            [Foot::Glyph(assets::ALERT), Foot::Glyph(assets::CHECK), Foot::Ring, Foot::Glyph(assets::EYE)].map(foot_glyph_name),
+            ["alert", "check", "work", "eye"],
             "a script is told which one"
         );
     }
@@ -1332,8 +1394,21 @@ mod tests {
     }
 
     #[test]
-    fn a_card_with_no_time_to_tell_says_waiting_or_running_and_nothing_where_it_is_idle_or_done() {
-        assert_eq!(Column::ALL.map(quiet_foot), [Some("waiting"), Some("running"), None, None]);
+    fn a_card_with_no_time_to_tell_says_waiting_or_working_and_nothing_where_it_is_idle_or_done() {
+        // MENDED to the new fact (the one way to say Working): an agent at work is `Working` here as in every list of agents, and was `running`.
+        assert_eq!(Column::ALL.map(quiet_foot), [Some("waiting"), Some("Working"), None, None]);
+    }
+
+    #[test]
+    fn what_is_quiet_in_a_foot_gives_way_to_a_button_and_every_card_gives_way_to_the_state_at_the_narrowest_tray() {
+        // More buttons never leave more room for the project, and a wider card never has less.
+        for inner in [100.0, card_inner_w(TRAY_MIN, false), FOOT_PROJECT_FROM, FOOT_PROJECT_FROM + FOOT_SECOND_BUTTON, 600.0] {
+            let rooms = [0, 1, 2].map(|buttons| foot_has_room_for_place(inner, buttons));
+            assert!(rooms[2] <= rooms[1] && rooms[1] <= rooms[0], "{inner}: {rooms:?}");
+        }
+        assert!(foot_has_room_for_place(FOOT_PROJECT_FROM + 1.0, 1) && !foot_has_room_for_place(FOOT_PROJECT_FROM - 1.0, 0), "the room is where the constant says it is, for none or one button");
+        assert!(!foot_has_room_for_place(card_inner_w(TRAY_MIN, false), 0), "the narrowest tray has the state and no project, whatever stands in the foot");
+        assert!(!foot_has_room_for_place(FOOT_PROJECT_FROM, 2), "two buttons need more than one");
     }
 
     #[test]

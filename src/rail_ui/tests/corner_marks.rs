@@ -40,3 +40,10 @@ fn a_state_that_wants_the_person_has_a_ring_round_its_disc_and_the_others_have_n
         assert_ne!(Status::Unseen.colour(theme), Status::Needs.colour(theme));
     }
 }
+
+#[test]
+fn the_corner_draws_the_ring_of_work_for_exactly_the_state_that_the_one_function_says_is_the_ring() {
+    for status in [Status::Needs, Status::Failed, Status::Limit, Status::Unseen, Status::Working] {
+        assert_eq!(corner::corner_of(status).hollow, status.is_ring(), "{status:?}: the corner and the head of the card and the Board's foot are one rule");
+    }
+}

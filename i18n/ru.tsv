@@ -5472,7 +5472,6 @@ Waiting for GitHub to say whether it merges cleanly	Ждём, что скаже�
 # src/workspace/overview/steps.rs
 stopped {}	остановлено: {}
 waiting for {}	ждёт: {}
-running {}	выполняется: {}
 {} for {}	{} уже {}
 {words} · Plan {done}/{of}	{words} · План {done}/{of}
 Quiet {minutes} min	Молчит {minutes} мин

@@ -56,7 +56,7 @@ fn both_helpers_say_who_they_share_a_file_with_in_the_foot_and_the_word_and_the_
         let word = line_of(&dump, ix, "word").unwrap();
         assert_eq!(word, format!("Same file as {other}"), "card {ix}:\n{dump}");
         let foot = line_of(&dump, ix, "foot").unwrap();
-        assert!(foot.starts_with("play | ") && foot.ends_with(&format!("| Same file as {other}")), "the picture stays the one of work: {foot}");
+        assert!(foot.starts_with("work | ") && foot.ends_with(&format!("| Same file as {other}")), "the picture stays the one of work: {foot}");
         assert_eq!(line_of(&dump, ix, "detail").as_deref(), Some("Both changed src/x.rs"), "{dump}");
     }
     assert_eq!(line_of(&dump, 4, "word").as_deref(), Some("Working"), "a helper that clashes with none says what it did:\n{dump}");
@@ -93,7 +93,7 @@ fn the_words_take_the_ink_of_a_state_word_and_the_picture_keeps_the_state(cx: &m
     let dump = described(cx, &opened);
     assert!(line_of(&dump, 1, "ink").is_some_and(|ink| ink.starts_with("hush #")), "{dump}");
     assert!(line_of(&dump, 4, "ink").is_some_and(|ink| ink.starts_with("quiet #")), "{dump}");
-    assert!(line_of(&dump, 1, "foot").is_some_and(|foot| foot.starts_with("play | ")));
+    assert!(line_of(&dump, 1, "foot").is_some_and(|foot| foot.starts_with("work | ")));
 }
 
 #[gpui_kit::test]

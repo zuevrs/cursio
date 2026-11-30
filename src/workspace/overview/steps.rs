@@ -77,7 +77,7 @@ pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail:
         (Column::NeedsInput, Some(rail::Look::Waiting)) => tr_f!("waiting for {}", span(secs)),
         // An agent at work says so in whatever tray its card stands in (a pane that rang puts it in the first, with what wants a look): it
         // is not `Done`, which is what the last arm says.
-        (Column::Working, _) | (_, Some(rail::Look::Working)) => tr_f!("running {}", span(secs)),
+        (Column::Working, _) | (_, Some(rail::Look::Working)) => tr_f!("{} for {}", rail::Look::Working.word(), span(secs)),
         // Under a minute there is nothing to say of how long (as the tip of a tab in the rail has it): the word alone.
         (_, Some(rail::Look::Idle)) if secs < 60 => rail::Look::Idle.word().to_string(),
         (_, Some(rail::Look::Idle)) => tr_f!("{} for {}", rail::Look::Idle.word(), span(secs)),
@@ -85,7 +85,7 @@ pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail:
     })
 }
 
-/// `words`, the foot of a card, with how far the plan of its agent has come after them (`running 4m · Plan 3/7`), where the agent is a Thread
+/// `words`, the foot of a card, with how far the plan of its agent has come after them (`Working for 4m · Plan 3/7`), where the agent is a Thread
 /// with a plan at work (`rail::Agent::plan`: steps done, steps in all). It is the chip's own `Plan 3/7` (`chat::Progress::words`), in one place
 /// more. A card with no plan, and the card of an agent in a terminal, which has none to count, say what they said; a foot with no words has none
 /// to add a plan to.
@@ -194,7 +194,8 @@ mod tests {
             Some("Done just now"),
             "an agent that ended while nobody looked stands in the first column, and it is not waiting for anything"
         );
-        assert_eq!(foot_words(Column::Working, Some(Look::Working), Some(20)).as_deref(), Some("running 20s"));
+        // MENDED to the new fact (the one way to say Working): an agent at work is `Working` on the Board as in every list of agents (`words_running`: an agent works, a process runs), and said `running`.
+        assert_eq!(foot_words(Column::Working, Some(Look::Working), Some(20)).as_deref(), Some("Working for 20s"));
         assert_eq!(foot_words(Column::ReviewReady, None, Some(7200)).as_deref(), Some("Done 2h ago"));
         assert_eq!(foot_words(Column::IdleDone, None, None), None);
     }
@@ -230,8 +231,8 @@ mod tests {
             // The views say one word, `Done`, for an agent that ended well (S3-6; they said `finished`).
             ("board, asks", Column::NeedsInput, Some(Waiting), Some(2), Some("waiting for 2s")),
             ("board, ended well and not seen", Column::NeedsInput, Some(Done), Some(2), Some("Done just now")),
-            ("board, at work", Column::Working, Some(Working), Some(2), Some("running 2s")),
-            ("board, at work and a pane of it rang (first column)", Column::NeedsInput, Some(Working), Some(2), Some("running 2s")),
+            ("board, at work", Column::Working, Some(Working), Some(2), Some("Working for 2s")),
+            ("board, at work and a pane of it rang (first column)", Column::NeedsInput, Some(Working), Some(2), Some("Working for 2s")),
             ("board, ended well and seen", Column::ReviewReady, None, Some(2), Some("Done just now")),
             ("board, done", Column::IdleDone, None, Some(2), Some("Done just now")),
             ("board, a shell has no agent to ask", Column::IdleDone, None, None, None),

@@ -1,4 +1,4 @@
-//! The card of the Board of a Thread that has a plan at work says how far the plan has come at its foot (`running 2s · Plan 3/7`), the number that the chip
+//! The card of the Board of a Thread that has a plan at work says how far the plan has come at its foot (`Working for 2s · Plan 3/7`), the number that the chip
 //! over the Thread's field says. A card whose agent runs in a terminal has no Thread and no plan, and says what it said. The words themselves are
 //! `steps::foot_with_plan`; here the Thread's plan reaches the agent (`rail::Agent::plan`) and the agent reaches the card. No program starts.
 
@@ -69,10 +69,10 @@ fn the_card_of_a_thread_with_a_plan_at_work_says_how_far_it_has_come_and_the_oth
     });
     assert_eq!(plans, [Some((3, 7)), None, None], "the Thread's plan is the agent's; a terminal and a Thread with no plan have none");
     let foot = |ix| line_of(&dump, ix, "foot").unwrap_or_else(|| panic!("a foot for card {ix}:\n{dump}"));
-    // The words before the plan are what the same Thread says with no plan, whatever the seconds: `running 4m` and then ` \u{b7} Plan 3/7`.
-    assert!(foot(2).starts_with("play | running ") && !foot(2).contains("Plan"), "the Thread with no plan says what it said: {}\n{dump}", foot(2));
+    // The words before the plan are what the same Thread says with no plan, whatever the seconds: `Working for 4m` and then ` \u{b7} Plan 3/7`.
+    assert!(foot(2).starts_with("work | Working for ") && !foot(2).contains("Plan"), "the Thread with no plan says what it said: {}\n{dump}", foot(2));
     assert_eq!(foot(0), format!("{} \u{b7} Plan 3/7", foot(2)), "the Thread with a plan says how far it has come after how long it has been at it\n{dump}");
-    assert!(foot(1).starts_with("play | running ") && !foot(1).contains("Plan"), "the agent in a terminal has no plan to count: {}\n{dump}", foot(1));
+    assert!(foot(1).starts_with("work | Working for ") && !foot(1).contains("Plan"), "the agent in a terminal has no plan to count: {}\n{dump}", foot(1));
 }
 
 #[gpui_kit::test]

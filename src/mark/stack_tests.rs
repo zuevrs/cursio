@@ -1,7 +1,7 @@
 //! The geometry of a stack of cards (`build147`, t2 and t3): how many cards a tab of N panes draws, where each stands in the stack's box, the strip of each card
 //! that is pressed, and that the one shape of the list holds a pile in the room of the mark without moving the title.
 
-use super::stack::{LIST, MOST, SHRINK, STRIP, Shape, behind, blank, front, more, more_words, shown, slots, width};
+use super::stack::{BOARD, LIST, MOST, SHRINK, STRIP, Shape, behind, blank, front, more, more_words, shown, slots, width};
 
 fn right_edge(slot: &super::stack::Slot) -> f32 {
     slot.x + slot.place.w
@@ -148,6 +148,25 @@ fn a_stack_of_three_in_plain_is_three_flat_cards_of_the_quiet_plate_each_with_a_
     }
 }
 
+/// ONE kind of holder for an agent's mark (the Board's marks were once 24 x 20 ovals where every other place has a rounded square): a place that is not
+/// the strip's capsule gives the mark a SQUARE with the corner that a mark of its side has anywhere else (`Form::of_side`), the same box and corner a lone mark of that side has
+/// (`Place::square`).
+#[test]
+fn every_holder_outside_the_strips_capsule_is_a_square_with_the_corner_of_its_side() {
+    use crate::design::Form;
+    use crate::widgets::Place;
+    for (name, shape) in [("the list at the side", LIST), ("the Board's card", BOARD)] {
+        let card = front(shape);
+        assert_eq!(card.w, card.h, "{name}: the holder is a square, never an oval");
+        assert_eq!(card.corner, Form::of_side(shape.h).corner(), "{name}: its corner is the one `Form::of_side` gives a mark of {} points", shape.h);
+        let lone = Place::square(shape.h);
+        assert_eq!((card.w, card.h, card.corner), (lone.w, lone.h, lone.corner), "{name}: the front card has the box and the corner of a lone mark of its side");
+        for slot in slots(shape, MOST) {
+            assert_eq!(slot.place.corner, Form::of_side(shape.h).corner().on(slot.place.w.min(slot.place.h)), "{name}: a card behind keeps the corner of the front one, smaller only where it must be");
+        }
+    }
+}
+
 /// What a place draws for a tab: a stack of cards (one for each pane, or for each program the list counts) or the one card in front.
 #[derive(Debug, PartialEq)]
 enum Kind {
@@ -162,7 +181,8 @@ fn every_place_that_draws_a_tabs_marks_is_named_with_its_kind_and_the_stack_is_o
         ("the strip", include_str!("../workspace/tab_stack.rs"), "stack::stack(shape, panes,", Kind::Stack),
         ("the compact chip of a pinned tab", include_str!("../workspace/tab_stack.rs"), "stack::width(stack::STRIP,", Kind::Stack),
         ("the list at the side", include_str!("../workspace/sidebar.rs"), "mark::stack::stack(mark::stack::LIST,", Kind::Stack),
-        ("the corner of an overview card", include_str!("../workspace/overview.rs"), "mark::stack::stack(mark::stack::STRIP,", Kind::Stack),
+        // MENDED to the new fact: the Board's card has a stack of its own square shape, no longer the strip's.
+        ("the corner of an overview card", include_str!("../workspace/overview.rs"), "mark::stack::stack(mark::stack::BOARD,", Kind::Stack),
         ("the picture of a tab that is going", include_str!("../workspace/sidebar.rs"), "mark::stack::front(mark::stack::STRIP)", Kind::Front),
     ];
     for (place, source, asks, kind) in places {

@@ -55,7 +55,7 @@ fn an_agent_that_has_said_nothing_is_idle_on_the_board_and_has_no_check(cx: &mut
     // `quiet` has finished nothing: it is not `Done`, and the check is for an agent that finished, so its foot has a dash.
     assert_eq!(foot_of(&dump, 1), "dash | Idle", "{dump}");
     assert!(foot_of(&dump, 0).starts_with("check | "), "what finished keeps its check: {dump}");
-    assert!(foot_of(&dump, 2).starts_with("play | running"), "what is at work keeps its words: {dump}");
+    assert!(foot_of(&dump, 2).starts_with("work | Working for"), "what is at work keeps its words: {dump}");
 }
 
 #[gpui_kit::test]
