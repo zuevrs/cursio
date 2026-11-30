@@ -2,7 +2,7 @@
 
 **Run every coding agent side by side.**
 
-Cursio is a terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer. It is an app for the Mac, and there is a first build for Windows 11.
+Cursio is a terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer. It is an app for the Mac, and there is a first build for Windows 11. Gemini CLI's own README says that free individual access and Google AI Pro and Ultra moved to Antigravity CLI on 18 June 2026, while Cursio still offers Gemini CLI's Google sign-in and Google's pages do not agree, so check what your account gets.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/board-dark.png">

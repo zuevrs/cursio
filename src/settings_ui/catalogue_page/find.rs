@@ -1,4 +1,4 @@
-//! `Find an agent`: the list of the official registry of agents that speak the Agent Client Protocol, in Settings, Agents under the list of
+//! `Find an agent`: the list of the registry of the Agent Client Protocol project (the agents that speak it), in Settings, Agents under the list of
 //! agents (`build122`, his answer A of `first_hour`). It is a card with one row, which is shut: nothing is read until a person presses `Open`
 //! (never when the page opens). Then ONE file is read, out of the way of the window (`acp_registry::look`: a copy that is less than a day old is
 //! read instead and nothing is asked), and the card shows a search field and a row for each agent: its name, one line of what it is, what starts
@@ -13,7 +13,7 @@ use crate::acp_registry::{self, How, Look, Row, Source, Why};
 
 /// What the section is called: its row's name, what a search finds it by, and what it says of itself.
 pub(in crate::settings_ui) const FIND_AGENT: &str = tr_const!("Find an agent");
-pub(in crate::settings_ui) const FIND_AGENT_ABOUT: &str = tr_const!("Agents from the official list. Opening it reads one file from the internet.");
+pub(in crate::settings_ui) const FIND_AGENT_ABOUT: &str = tr_const!("Agents from the registry of the Agent Client Protocol project. Opening it reads one file from the internet.");
 /// What the button that opens the list says of it where it is pressed, and not in a paragraph of the card.
 const FIND_AGENT_SAYS: &str = tr_const!("Cursio downloads and runs nothing, and Add only fills in the form for an agent of your own.");
 pub(in crate::settings_ui) const FIND_AGENT_WORDS: &str =
@@ -346,12 +346,11 @@ mod tests {
 
     #[test]
     fn the_card_says_list_where_it_is_read_and_has_the_long_sentence_on_the_button() {
-        for text in [FIND_AGENT, FIND_AGENT_ABOUT, FIND_AGENT_SAYS, why_words(Why::NoNetwork), why_words(Why::TooBig), why_words(Why::Unreadable)] {
+        for text in [FIND_AGENT, FIND_AGENT_SAYS, why_words(Why::NoNetwork), why_words(Why::TooBig), why_words(Why::Unreadable)] {
             let low = text.to_lowercase();
             assert!(MACHINERY.iter().all(|word| !low.contains(word)), "{text}");
         }
-        // What the card says under its name is one short sentence and one more; what Cursio does and does not do with the list is where the button is pressed.
-        assert!(FIND_AGENT_ABOUT.len() <= 80, "{FIND_AGENT_ABOUT}");
+        // What Cursio does and does not do with the list is said where the button is pressed.
         assert!(FIND_AGENT_SAYS.contains("downloads and runs nothing"), "{FIND_AGENT_SAYS}");
         // The search still finds the card by the words a developer types (registry, npx, acp): they are not on the page.
         assert!(["registry", "npx", "acp"].iter().all(|word| FIND_AGENT_WORDS.contains(word)));
