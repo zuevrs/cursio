@@ -13,7 +13,7 @@
 //! for as long as the well is open) that unfurls a line for every pane of it, a pane at rest too, in the order of the layout. A press on a line
 //! picks the pane, the x that a line has under the pointer closes that pane (as the key does), and resting on a line opens the card of the tab's panes.
 
-use super::sidebar::{SIDE, row_height, second_line_ink};
+use super::sidebar::{SIDE, card_may_show, row_height, second_line_ink};
 use super::*;
 use crate::design::{Surface, Tone};
 use crate::sidebar::morph::Parts;
@@ -186,9 +186,9 @@ impl Workspace {
                 move || format!("side-well-close-{ix}-{n}"),
             )))
         });
-        // What the tab knows of its panes is the card that opens when a line is rested on, as it is for the row (never while a menu of the tabs is open).
+        // What the tab knows of its panes is the card that opens when a line is rested on, as it is for the row (never while a menu of the tabs is open, nor while a tab is carried).
         let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
-        let card = (!menu_open).then(|| self.facts_card(ix, each.title.clone(), Some(each.words.clone()), cx)).flatten().map(|build| self.counted_card(build));
+        let card = card_may_show(false, menu_open, cx.has_active_drag()).then(|| self.facts_card(ix, each.title.clone(), Some(each.words.clone()), cx)).flatten().map(|build| self.counted_card(build));
         let (card, listed) = if beside { (None, card.map(|build| Rc::new(build) as beside_card::Build)) } else { (card, None) };
         // The line of a pane that stands in the tab in front, whose Thread has its live line up, is told by that line: its loader stands still (A829).
         let mark = match each.status {
