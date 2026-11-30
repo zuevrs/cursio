@@ -5098,9 +5098,9 @@ impl SettingsView {
                     None,
                 ),
                 (tr!("Echo at once on remote panes"), tr!(terminal_page::REMOTE_ECHO.0).to_string(), terminal_page::REMOTE_ECHO.1, None),
-                (tr!("Format JSON"), tr!(terminal_page::LENS_JSON.0).to_string(), terminal_page::LENS_JSON.1, None),
-                (tr!("Fold stack frames"), tr!(terminal_page::LENS_FRAMES.0).to_string(), terminal_page::LENS_FRAMES.1, None),
-                (tr!("Fold long output"), tr!(terminal_page::LENS_LONG.0).to_string(), terminal_page::LENS_LONG.1, None),
+                (tr!("Format JSON"), String::new(), terminal_page::LENS_JSON, None),
+                (tr!("Fold stack frames"), String::new(), terminal_page::LENS_FRAMES, None),
+                (tr!("Fold long output"), String::new(), terminal_page::LENS_LONG, None),
                 (tr!("History file"), String::new(), "history file histfile path commands where zsh bash fish", Some(ADVANCED_TERMINAL)),
                 (
                     tr!("Family"),

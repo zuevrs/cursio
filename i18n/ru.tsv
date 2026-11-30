@@ -1053,7 +1053,7 @@ Output lenses	Линзы вывода
 Format JSON	Форматировать JSON
 Fold stack frames	Сворачивать кадры стека
 Fold long output	Сворачивать длинный вывод
-Its palette command; a lens starts only when asked	Его команда в палитре; линза запускается только по просьбе
+Each lens has a command in the palette and starts only when asked; off only takes the command away	У каждой линзы есть команда в палитре, и она запускается только по просьбе; выключение лишь убирает команду
 Set on the Notifications page	Задаётся на странице «Уведомления»
 Open Notifications	Открыть уведомления
 Where the shell keeps its history	Где оболочка хранит историю
