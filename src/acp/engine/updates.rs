@@ -170,15 +170,6 @@ impl Engine {
         if self.swallows(update) {
             return;
         }
-        if matches!(self.phase, Phase::Turn(_))
-            && let Some(turn_id) = text(params, "turnId")
-                .or_else(|| text(update, "turnId"))
-                .or_else(|| update.get("_meta").and_then(|meta| text(meta, "turnId")))
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-        {
-            self.agent_turn_id = Some(turn_id.to_string());
-        }
         if self.is_replaying()
             && let Some(total) = params
                 .get("total")
@@ -207,6 +198,17 @@ impl Engine {
                 return;
             }
             child_session = Some(theirs);
+        }
+        // The turn that a message is steered into is the one of THIS session: another session's update, and a sub-agent's, tell the id of a turn of their own.
+        if child_session.is_none()
+            && matches!(self.phase, Phase::Turn(_))
+            && let Some(turn_id) = text(params, "turnId")
+                .or_else(|| text(update, "turnId"))
+                .or_else(|| update.get("_meta").and_then(|meta| text(meta, "turnId")))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            self.agent_turn_id = Some(turn_id.to_string());
         }
         let mut routed_update: Option<Value> = None;
         if let Some(parent_id) = child_session

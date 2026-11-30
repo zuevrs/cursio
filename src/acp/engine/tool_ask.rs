@@ -359,13 +359,19 @@ impl Engine {
         if std::mem::take(&mut self.kept_asks).is_empty() || !say {
             return;
         }
+        self.say_answer_not_read(out);
+    }
+
+    /// Tells the person that an answer of theirs was not read, as one line and one note.
+    fn say_answer_not_read(&mut self, out: &mut Vec<Out>) {
         let words = "your answer was not read: the agent did not ask again";
         let shown = self.look.dim(&format!("  \u{b7} {words}"));
         self.line(out, Block::Tool, &shown);
         self.window(out, chat::Event::Note { text: words.to_string(), bad: false });
     }
 
-    /// What was held for an agent that did not come back in `UNATTENDED` is given up: a question loses its card, an answer is dropped.
+    /// What was held for an agent that did not come back in `UNATTENDED` is given up: a question loses its card, an answer is dropped. Each answer is
+    /// kept from when it was given, so only the ones that have waited that long go, and the person is told once of them; the others stay for the agent.
     pub(super) fn expire_tool_asks(&mut self, out: &mut Vec<Out>) {
         if self.tool_asks.is_empty() && self.kept_asks.is_empty() {
             return;
@@ -381,8 +387,10 @@ impl Engine {
         for card in stale {
             self.take_card_away(&card, out);
         }
-        if self.kept_asks.iter().any(|kept| over(kept.since)) {
-            self.drop_kept_answers(true, out);
+        let before = self.kept_asks.len();
+        self.kept_asks.retain(|kept| !over(kept.since));
+        if self.kept_asks.len() < before {
+            self.say_answer_not_read(out);
         }
     }
 

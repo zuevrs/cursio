@@ -2202,10 +2202,13 @@ pub(crate) fn read_small(path: &Path) -> Option<String> {
 pub fn title_of(text: &str) -> Option<String> {
     // An escape sequence is taken out whole, with what it carries (a colour, a title of the window): its tail is no word of a title, and what a colour stood in front of is where the line begins.
     let text = crate::escapes::without_escapes(text);
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
     // The note and the words of one message that an agent tells as ONE text are titled by the words after the note's last line (`acp::after_the_note`); a note with no words after it has no title.
-    if crate::acp::begins_with_the_note(line) {
-        return crate::acp::after_the_note(&text).and_then(title_of);
+    // A text may hold the note many times over, so the notes are taken off one after the other here and not by a call for each, which would hold a frame of the stack for each.
+    let mut rest: &str = &text;
+    let mut line = first_line(rest)?;
+    while crate::acp::begins_with_the_note(line) {
+        rest = crate::acp::after_the_note(rest)?;
+        line = first_line(rest)?;
     }
     let machine_made = line.starts_with('<')
         || line.starts_with("Caveat:")
@@ -2220,6 +2223,11 @@ pub fn title_of(text: &str) -> Option<String> {
         return None;
     }
     Some(shorten(&squeezed, TITLE))
+}
+
+/// The first line of `text` that has anything in it, with the white space at its ends taken off.
+fn first_line(text: &str) -> Option<&str> {
+    text.lines().map(str::trim).find(|line| !line.is_empty())
 }
 
 /// A name that a person or an agent gave a session, as one line of words, cut as a title is. It is not turned away for how it begins, as
