@@ -465,11 +465,11 @@ impl SettingsView {
         }
     }
 
-    /// What the page says when there is no plugin: where they live, and that one can be written. It is the empty state of every other
+    /// What the page says when there is no plugin: where they live. That an agent can write one is the lead's line, a line above, so the state does not say it again (his A1163d, "the same thing twice"). It is the empty state of every other
     /// list (`controls::state_block`), and the button that makes one is the head's, a line above it, so the state has none of its own.
     fn plugins_empty(&self) -> controls::StateBlock {
         controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!("No plugins yet"), &self.theme)
-            .hint(tr!("Plugins live in ~/.config/cursio/plugins, a folder for each. New plugin\u{2026} has an agent write one for you"))
+            .hint(tr!("Plugins live in ~/.config/cursio/plugins, a folder for each"))
             .named("state-plugins-empty")
     }
 

@@ -29,6 +29,12 @@ appearance	-	File icons
 appearance	-	Show activity in tabs
 appearance	-	Tab icon tint
 appearance	-	Tab icon count
+appearance	-	Idle processes in activity
+appearance	-	Each process in a tab
+appearance	-	Fill the strip
+appearance	-	Tab numbers
+appearance	-	Tab icon bounce
+appearance	-	Words on tabs
 appearance	-	Tab details
 appearance	-	Tab list
 appearance	-	Resize the window with the tab list
@@ -49,12 +55,6 @@ appearance	-	Import theme
 appearance	-	Import from another terminal
 appearance	-	Button order
 appearance	-	Sidebar text size
-appearance	-	Idle processes in activity
-appearance	-	Each process in a tab
-appearance	-	Fill the strip
-appearance	-	Tab numbers
-appearance	-	Tab icon bounce
-appearance	-	Words on tabs
 appearance	-	Diff colours
 appearance	-	Glass amount
 appearance	-	Interface font

@@ -4839,8 +4839,8 @@ impl SettingsView {
                     let at = rows.iter().position(|(title, ..)| *title == tr!("Text contrast")).map_or(rows.len(), |row| row + 1);
                     rows.insert(at, (tr!("Text smoothing"), tr!(terminal_page::TEXT_SMOOTHING_ABOUT).to_string(), terminal_page::TEXT_SMOOTHING_WORDS, None));
                 }
-                // The card `Tab behaviour` (his A1163d: six rows that stood on the Rail page) stands after `Sidebar text size`, the last row of the list's card (the page's order, `terminal_page.rs`).
-                let at = rows.iter().position(|(title, ..)| *title == tr!("Sidebar text size")).map_or(rows.len(), |row| row + 1);
+                // The card `Tab behaviour` (his A1163d: six rows that stood on the Rail page) stands after `Tab icon count`, the last row of the card of the icons (the page's order, `terminal_page.rs`).
+                let at = rows.iter().position(|(title, ..)| *title == tr!("Tab icon count")).map_or(rows.len(), |row| row + 1);
                 let behaviour = [
                     rail_page::IDLE_ROW,
                     rail_page::EACH_ROW,

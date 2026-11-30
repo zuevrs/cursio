@@ -4295,7 +4295,7 @@ Type, then press Enter	Введите и нажмите Enter
 Remove a plugin	Удалить плагин
 New plugin…	Новый плагин…
 Reload all	Перезагрузить все
-Plugins live in ~/.config/cursio/plugins, a folder for each. New plugin… has an agent write one for you	Плагины лежат в ~/.config/cursio/plugins, по папке на каждый. «Новый плагин…» поручает агенту написать его за вас
+Plugins live in ~/.config/cursio/plugins, a folder for each	Плагины лежат в ~/.config/cursio/plugins, по папке на каждый
 Remove “{name}”?	Удалить «{name}»?
 Turn on	Да, включить
 Turn on “{name}”?	Включить «{name}»?
@@ -4332,7 +4332,7 @@ Plain is one prompt for every tab with no agent	«Простые» — один 
 Smart	Умный
 Briefly	Ненадолго
 Middle	По центру
-The funnel at the foot of the list shows only the tabs where something goes on. These say what counts as that, and how a tab shows it.	Фильтр внизу списка показывает только вкладки, где что-то происходит. Здесь сказано, что считается таким, и как вкладка это показывает.
+The first two say what counts as activity in the funnel at the foot of the list; the rest say how a tab shows itself.	Первые две строки говорят, что считается активностью в фильтре внизу списка; остальные — как вкладка себя показывает.
 
 # Settings: src/settings_ui/roots.rs
 A project is a folder with your code. Cursio finds yours in the folders below, so {keys} opens any of them.	Проект — это папка с вашим кодом. Cursio находит ваши в папках ниже, поэтому {keys} открывает любой из них.

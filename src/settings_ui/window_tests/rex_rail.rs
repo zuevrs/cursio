@@ -74,10 +74,10 @@ fn the_rail_page_is_the_eight_rows_of_the_rail_in_one_card_and_has_none_of_the_s
     assert!(!boxes.has("settings-header-vertical-tabs") && !boxes.has("settings-header-tabs") && !boxes.has("tab-icons-preview"), "no heading of the tabs and no strip of sample tabs");
 }
 
-/// The six switches stand in ONE card of the Appearance page, `Tab behaviour`: after the rows of the tab list, before the interface styles, under a heading of their own, and the strip of sample tabs is the page's one,
-/// over the icons, which are over them.
+/// The six switches stand in ONE card of the Appearance page, `Tab behaviour`: right after the card of the icons, whose strip of sample tabs follows four of them, and before the rows of the tab list, under
+/// a heading of their own; the strip is the page's one, over the icons, which are over them.
 #[gpui_kit::test]
-fn the_six_switches_of_the_tabs_stand_in_one_card_after_the_tab_list_and_the_idle_one_says_what_the_eye_keeps(cx: &mut TestAppContext) {
+fn the_six_switches_of_the_tabs_stand_in_one_card_after_the_icons_and_the_idle_one_says_what_the_eye_keeps(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let rows = rows_under_the_heading(cx, handle, &view);
     let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
@@ -85,8 +85,8 @@ fn the_six_switches_of_the_tabs_stand_in_one_card_after_the_tab_list_and_the_idl
     let all = appearance_rows(cx, handle, &view);
     let all_titles: Vec<&str> = all.iter().map(|(title, _)| *title).collect();
     let first = all_titles.iter().position(|title| *title == "Idle processes in activity").expect("the page has the row");
-    assert_eq!(all_titles[first - 1], "Sidebar text size", "the card follows the rows of the tab list");
-    assert_eq!(all_titles[first + 6], "Interface style", "and the interface styles follow the card");
+    assert_eq!(all_titles[first - 1], "Tab icon count", "the card follows the card of the icons, the strip of sample tabs over which it changes");
+    assert_eq!(all_titles[first + 6], "Tab details", "and the rows of the tab list follow the card");
     let (_, detail) = rows.first().cloned().expect("a row under the heading");
     let detail = detail.expect("the row says what it does");
     assert!(detail.contains("program running") && detail.contains("ended") && detail.contains("see it"), "{detail}");
