@@ -393,7 +393,6 @@ mod cursor_trail_row;
 mod sidebar_swipe_row;
 mod switch_commands;
 mod notify_grid;
-mod dock_counts_row;
 mod style_cards;
 mod agents_find;
 mod agents_profiles;

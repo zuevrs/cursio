@@ -6095,12 +6095,6 @@ impl Config {
         grid::Dock { badge: self.dock_badge(), counts: self.dock_badge_counts() }
     }
 
-    /// What the row `Dock badge counts` of Settings can say now: the choice of `dock_badge_counts`, while the Error and the Done Badge cells
-    /// are what that choice makes them, and nothing while the grid or the file says something else (`grid::counts_row`).
-    pub fn dock_counts_row(&self) -> Option<DockCounts> {
-        grid::counts_row(&self.notifications, self.dock_badge_counts())
-    }
-
     /// Whether this line of the note is said when the note is (`tell_where` to `tell_sender`; the line that asks for a name is
     /// `agents_name_tabs`).
     pub fn tells(&self, line: crate::hint::Line) -> bool {

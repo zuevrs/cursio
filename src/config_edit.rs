@@ -149,10 +149,6 @@ pub enum Change {
     /// Takes `key` out of `[table]` (the top of the file when the table is empty), with the comment that stands over it; a table that has
     /// nothing left goes with it. A key that is not there is left as it is.
     Unset { table: &'static str, key: &'static str },
-    /// Sets `key` in `[table]` to `value` only where the file says that key already, in place, with what is said around it left as it is; a
-    /// file that does not say it is left as it is, so that the default of the key is what answers. The row `Dock badge counts` moves the
-    /// two cells that a file says along with it this way.
-    SetIfWritten { table: &'static str, key: &'static str, value: Setting },
     /// Takes every key out of `[table]` except the ones whose name begins with one of `keep`, with the comment that stands over each; a table that
     /// has nothing left goes with it. The row `Restore all defaults` takes `[keys]` out this way and leaves the entries that type a key and the
     /// ones that turn a key mode on or off.
@@ -461,8 +457,6 @@ pub enum Pick {
     /// Whether the note at the start of a session and the built-in skill ask an agent to name its own tab (`agents_name_tabs`: off
     /// unless the file says on). The window also puts the line into the skill that is in the library, or takes it out (`follow_name_tabs`).
     AgentsNameTabs(bool),
-    /// What the number on the Dock icon counts (`dock_badge_counts`: the asks unless the file says `waiting_and_done`).
-    DockBadgeCounts(crate::config::DockCounts),
     /// Whether the note at the start of a session says one of its five lines (`tell_where` to `tell_sender`: on unless the file says off).
     /// The line that asks for a name has its own pick, `AgentsNameTabs`.
     TellLine(crate::hint::Line, bool),
@@ -1244,13 +1238,6 @@ impl Pick {
             Pick::KeymapPrefix(Some(key)) => one("", "keymap_prefix", Setting::Text(key.clone())),
             Pick::KeymapPrefix(None) => vec![Change::Unset { table: "", key: "keymap_prefix" }],
             Pick::AgentsNameTabs(on) => one("", "agents_name_tabs", Setting::Bool(*on)),
-            // The choice is the default of the Error and the Done Badge cells: a file that says one of them is moved to it, or the press would
-            // do nothing against a cell that wins (the row shows no choice then). A file that says neither is written exactly as it was.
-            Pick::DockBadgeCounts(counts) => vec![
-                Change::Set { table: "", key: "dock_badge_counts", value: Setting::Text(counts.word().to_string()) },
-                Change::SetIfWritten { table: "notifications", key: "error_badge", value: Setting::Bool(counts.ended_too()) },
-                Change::SetIfWritten { table: "notifications", key: "done_badge", value: Setting::Bool(counts.ended_too()) },
-            ],
             Pick::TellLine(line, on) => one("", line.key(), Setting::Bool(*on)),
             Pick::RemoteControl(on) => one("", "remote_control", Setting::Bool(*on)),
             Pick::FontCellWidth(width) => one("font", "cell_width", Setting::Text(width.word())),
@@ -2365,12 +2352,6 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
                             unset(&mut doc, table, &key);
                         }
                     }
-                }
-            }
-            Change::SetIfWritten { table, key, value } => {
-                let written = doc.as_table().get(table).and_then(Item::as_table_like).is_some_and(|inner| inner.get(key).is_some());
-                if written {
-                    set(&mut doc, table, key, value.value())?;
                 }
             }
         }

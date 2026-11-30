@@ -153,14 +153,13 @@ fn on_a_mac_the_page_of_the_keys_has_the_way_to_the_key_of_dictation(cx: &mut Te
     the_way_to_the_key_of_dictation(cx, false);
 }
 
-/// The rows of the number on the icon, with the controls that a Mac draws for each, by the names a script clicks.
-const THE_NUMBER: [(&str, &[&str]); 2] =
-    [("dock-badge", &["dock-badge"]), ("dock-badge-counts", &["dock-badge-counts-waiting", "dock-badge-counts-waiting-and-done"])];
+/// The row of the number on the icon, with the control that a Mac draws for it, by the name a script clicks (the row `Dock badge counts` that stood beside it is gone: the Badge cells of the grid say what the number counts).
+const THE_NUMBER: [(&str, &[&str]); 1] = [("dock-badge", &["dock-badge"])];
 
 // The NEW fact (build209, n5 and n6): the number is on the button of the window on the taskbar (`os_taskbar`), so where the pages are drawn as Windows draws them
 // the Dock badge and what it counts have their controls, as on a Mac, and neither has the line that said `Not available on Windows`.
 #[gpui_kit::test]
-fn on_windows_the_number_on_the_button_has_its_two_rows_with_their_controls_and_not_the_line(cx: &mut TestAppContext) {
+fn on_windows_the_number_on_the_button_has_its_row_with_its_control_and_not_the_line(cx: &mut TestAppContext) {
     for windows in [true, false] {
         let (_guard, handle, _view) = settings_window(cx, Page::Notifications, &Config::default());
         let _windows = windows.then(PretendWindows::on);

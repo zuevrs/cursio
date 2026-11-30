@@ -1,8 +1,9 @@
 //! The number on the Dock icon, from its two keys and the grid: the one rule `config::grid::dock_number` (`fix163`, t3). `dock_badge_counts`
-//! (build105: `waiting` or `waiting_and_done`, his choice, which stands) is only the default of the Error and the Done Badge cells where the
-//! file does not say them; a cell that the file says wins; `dock_badge = false` takes the whole Badge column away. The table here is every way
-//! the three can meet, with the answer worked out by a plain count of tabs and not by the function that is checked, then the lit segment of
-//! the row of Settings, and the round trips between the row and the grid through the file.
+//! (build105: `waiting` or `waiting_and_done`, his choice, which stands in a file that has it) is only the default of the Error and the Done
+//! Badge cells where the file does not say them; a cell that the file says wins; `dock_badge = false` takes the whole Badge column away. The
+//! table here is every way the three can meet, with the answer worked out by a plain count of tabs and not by the function that is checked,
+//! then a press on a cell of the grid through the file. Settings has no row for the key any more (`pack_settings_same_thing_twice_1129`: the
+//! row said what two cells of the grid say), so there is no lit segment to test and no writer of the key.
 
 use super::grid::{self, Held, Standing, State, Way, dock_number, fires};
 use super::{Config, DockCounts};
@@ -127,29 +128,6 @@ fn the_choice_is_only_the_default_of_the_two_cells_and_a_cell_the_file_says_wins
     assert_eq!(cells("[notifications]\nworking_badge = true\nneeds_badge = false\n"), [true, false, false, false], "the other two cells are the grid's alone");
 }
 
-#[test]
-fn the_row_is_lit_only_while_the_grid_says_what_the_choice_says() {
-    for counts in [Some(DockCounts::Waiting), Some(DockCounts::WaitingAndDone), None] {
-        for error in [None, Some(true), Some(false)] {
-            for done in [None, Some(true), Some(false)] {
-                let config = Config::parse(&file(counts, error, done, true)).expect("a config");
-                let choice = config.dock_badge_counts();
-                let implied = choice.ended_too();
-                let agrees = error.unwrap_or(implied) == implied && done.unwrap_or(implied) == implied;
-                assert_eq!(config.dock_counts_row(), agrees.then_some(choice), "counts {counts:?}, Error cell {error:?}, Done cell {done:?}");
-            }
-        }
-    }
-    // Spot checks, each in words.
-    let row = |text: &str| Config::parse(text).expect("a config").dock_counts_row();
-    assert_eq!(row(""), Some(DockCounts::Waiting), "a file that says nothing");
-    assert_eq!(row("dock_badge_counts = \"waiting_and_done\"\n"), Some(DockCounts::WaitingAndDone));
-    assert_eq!(row("[notifications]\ndone_badge = true\n"), None, "the Done cell on alone: the row cannot say that");
-    assert_eq!(row("[notifications]\nerror_badge = true\ndone_badge = true\n"), None, "both on, against the choice that is not said: the file says a cell against the row");
-    assert_eq!(row("dock_badge_counts = \"waiting\"\n[notifications]\ndone_badge = false\n"), Some(DockCounts::Waiting), "a cell that is said and agrees");
-    assert_eq!(row("dock_badge = false\ndock_badge_counts = \"waiting_and_done\"\n"), Some(DockCounts::WaitingAndDone), "the master has no say in what the row shows");
-}
-
 const OLD: &str = "# my config\nfont_size = 14 # keep\n\n[notifications]\nbell = false # keep\n\n[terminal]\nscrollback = 5000\n";
 
 fn pressed(text: &str, pick: Pick) -> String {
@@ -165,56 +143,21 @@ fn keeps_every_line(old: &str, written: &str) {
 }
 
 #[test]
-fn a_press_on_the_row_is_read_by_the_grid_and_a_press_on_a_cell_is_read_by_the_row() {
-    // The row, on a file that says no cell: one line is added, every other byte stays, no cell is written, and the grid reads both cells on.
-    let both = pressed(OLD, Pick::DockBadgeCounts(DockCounts::WaitingAndDone));
-    keeps_every_line(OLD, &both);
-    assert_eq!(both.lines().count(), OLD.lines().count() + 1, "{both}");
-    assert!(both.contains("dock_badge_counts = \"waiting_and_done\""), "{both}");
-    assert!(!both.contains("error_badge") && !both.contains("done_badge"), "{both}");
-    let config = Config::parse(&both).expect("a config");
-    assert_eq!(config.dock_counts_row(), Some(DockCounts::WaitingAndDone));
-    assert!(fires(State::Error, Way::Badge, &config) && fires(State::Done, Way::Badge, &config));
-
-    // A cell, in the grid: the Done cell goes off. The Error cell is still on by the choice, so the row has no choice to show.
+fn a_press_on_a_cell_is_what_the_number_follows_and_the_old_choice_stays_the_default_of_the_other() {
+    // A cell, in the grid, on a file that has the old key: one line is added, every other byte stays, and the cell that is said wins over the key.
+    let both = format!("dock_badge_counts = \"waiting_and_done\"\n{OLD}");
     let apart = pressed(&both, Pick::NotifyCell(State::Done, Way::Badge, false));
     keeps_every_line(&both, &apart);
-    assert!(apart.contains("done_badge = false"), "{apart}");
+    assert!(apart.contains("done_badge = false") && !apart.contains("error_badge"), "{apart}");
     let config = Config::parse(&apart).expect("a config");
-    assert!(fires(State::Error, Way::Badge, &config) && !fires(State::Done, Way::Badge, &config));
-    assert_eq!(config.dock_counts_row(), None, "the Error cell on and the Done cell off is something the row cannot say");
-
-    // The row again: the cell that the file says is moved where it is, once, and the row is lit again.
-    let again = pressed(&apart, Pick::DockBadgeCounts(DockCounts::WaitingAndDone));
-    assert_eq!(again.matches("done_badge").count(), 1, "moved in place, not written twice: {again}");
-    assert!(again.contains("done_badge = true") && !again.contains("error_badge"), "{again}");
-    assert_eq!(Config::parse(&again).expect("a config").dock_counts_row(), Some(DockCounts::WaitingAndDone));
-
-    // The other choice turns both off, in place, and still writes no cell that the file did not say.
-    let waiting = pressed(&again, Pick::DockBadgeCounts(DockCounts::Waiting));
-    assert!(waiting.contains("done_badge = false") && !waiting.contains("error_badge"), "{waiting}");
-    let config = Config::parse(&waiting).expect("a config");
-    assert_eq!(config.dock_counts_row(), Some(DockCounts::Waiting));
-    assert!(!fires(State::Error, Way::Badge, &config) && !fires(State::Done, Way::Badge, &config));
-}
-
-#[test]
-fn two_cells_ticked_in_the_grid_against_a_choice_that_is_not_said_show_no_choice_until_the_row_is_pressed() {
+    assert!(fires(State::Error, Way::Badge, &config) && !fires(State::Done, Way::Badge, &config), "the Error cell is still what the key makes it");
+    assert_eq!(dock_number(&standing(), &config.notifications, config.dock()), ASKS + 3, "the asks and the tabs that hold a failure");
+    // Two cells ticked on a file that has no key: the number counts them, and no key is written.
     let ticked = pressed(&pressed(OLD, Pick::NotifyCell(State::Error, Way::Badge, true)), Pick::NotifyCell(State::Done, Way::Badge, true));
+    keeps_every_line(OLD, &ticked);
+    assert!(!ticked.contains("dock_badge_counts"), "{ticked}");
     let config = Config::parse(&ticked).expect("a config");
     assert_eq!(dock_number(&standing(), &config.notifications, config.dock()), ASKS + 6, "the cells are the truth for what the number counts");
-    assert_eq!(config.dock_counts_row(), None, "and the row, which the file's choice does not say, shows none lit");
-    // A press on the row puts the choice in step with the cells: the number does not move, the row is lit.
-    let by_row = pressed(&ticked, Pick::DockBadgeCounts(DockCounts::WaitingAndDone));
-    keeps_every_line(&ticked, &by_row);
-    let config = Config::parse(&by_row).expect("a config");
-    assert_eq!(config.dock_counts_row(), Some(DockCounts::WaitingAndDone));
-    assert_eq!(dock_number(&standing(), &config.notifications, config.dock()), ASKS + 6);
-    // A press on the other segment turns the two cells off in place and the number is the asks.
-    let off = pressed(&by_row, Pick::DockBadgeCounts(DockCounts::Waiting));
-    let config = Config::parse(&off).expect("a config");
-    assert_eq!(config.dock_counts_row(), Some(DockCounts::Waiting));
-    assert_eq!(dock_number(&standing(), &config.notifications, config.dock()), ASKS);
 }
 
 #[test]

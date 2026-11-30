@@ -646,7 +646,6 @@ Banners	Баннеры
 All banners at once, while you are elsewhere	Все баннеры сразу, пока вы в другом приложении
 Dock badge	Значок в Dock
 The number on the Dock icon, for the states ticked under Badge	Число на значке Dock для состояний, отмеченных в колонке Badge
-Dock badge counts	Что считает значок в Dock
 Notice position	Положение уведомлений
 Top left	Вверху слева
 Top center	Вверху по центру
@@ -4237,9 +4236,6 @@ A {kind} has no key here	{kind}: здесь клавиши нет
 Banners and badge	Баннеры и значок
 How each state is told	Как сообщается о каждом состоянии
 Mark is the dot on a tab. Banner, Badge and Sound reach you elsewhere	Mark — точка на вкладке. Banner, Badge и Sound доходят до вас в других местах
-Waiting and done	Ждёт и готово
-Done adds tabs that finished or failed unseen	«Готово» добавляет вкладки, которые завершились или упали, пока вы не смотрели
-Set in How each state is told	Задаётся в «Как сообщается о каждом состоянии»
 Turn on Banners above to use the Banner column	Включите «Баннеры» выше, чтобы пользоваться столбцом Banner
 Turn on Dock badge above to use the Badge column	Включите «Значок в Dock» выше, чтобы пользоваться столбцом Badge
 Turn on Banners and Dock badge above to use the Banner and Badge columns	Включите «Баннеры» и «Значок в Dock» выше, чтобы пользоваться столбцами Banner и Badge
