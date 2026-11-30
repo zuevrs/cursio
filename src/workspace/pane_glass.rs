@@ -64,9 +64,9 @@ pub(crate) fn supported() -> bool {
 const TINT_SHARE: f32 = 0.5;
 
 impl Workspace {
-    /// Whether the strip of the tabs that hides is over the panes at the window's foot now, up or on its way: its strip of the panes' layer is cut away (`layer_above_strip`).
+    /// Whether the bar that hides is over the panes at the window's foot now, up or on its way: its strip of the panes' layer is cut away (`layer_above_strip`).
     fn strip_is_over_the_panes(&self) -> bool {
-        self.strip_hides() && self.strip_below() && self.strip_out() > 0.0
+        self.strip_hides() && self.bar_at_foot() && self.strip_out() > 0.0
     }
 
     /// Gives the system the layers of this frame. `render_panes` says which panes stand still (the ones that a zoom or a split does not carry in a box).

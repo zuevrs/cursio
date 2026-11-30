@@ -704,7 +704,7 @@ impl Workspace {
 
     /// Looked at before each frame: whether it is to go on, and how the cards lie in the room there is.
     pub(super) fn overview_settle(&mut self, viewport: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
-        let bar_h = self.bar_height();
+        let (bar_h, foot) = (self.bar_height(), self.foot_kept());
         // A form of a task over the overview has the keyboard by right, and so has the card that closing a tab asks (`close_ask`): a middle click on the card of an agent at work raises it,
         // and it is drawn while what it asks about is there. Asked before the overview is borrowed, since it reads the tabs and the panes.
         let form_open = self.task.is_some() || self.close_ask_tab().is_some();
@@ -722,7 +722,7 @@ impl Workspace {
             }
             return;
         }
-        overview.room = (viewport.1 - bar_h).max(0.0);
+        overview.room = (viewport.1 - bar_h - foot).max(0.0);
         overview.width = viewport.0;
         if !widgets::step_mode() && overview.inbox.moving(now) {
             window.request_animation_frame();
@@ -861,7 +861,8 @@ impl Workspace {
         };
         let theme = self.theme;
         let bar_h = self.bar_height();
-        let room = (viewport.1 - bar_h).max(0.0);
+        // The Board lies between the first row at the top and the bar at the foot, which it leaves to the person (`foot_kept`).
+        let room = (viewport.1 - bar_h - self.foot_kept()).max(0.0);
         let agents = self.agents(cx);
         let (heads, body) = self.render_inbox(viewport, overview, &agents, cx);
         // A card that has just begun to fade in was given its time in the pass above, and the settling before the frame could not know

@@ -4,8 +4,8 @@
 //!
 //! With the setting on and the tabs in the list, the list is not in the layout at all: `side_width` is 0, so the panes have its room and
 //! glide into it as they do when a swipe puts the list away (`follow_sidebar`), and the top of the window is ONE ROW as it is for a list that a hand put away (`one_row`, `list_put_away`, his
-//! A1156a): no bar over the cards, the head of the first pane is the row, and nothing in it names the tab in front or counts the tabs. (A list that hides at the RIGHT edge and a window of
-//! Windows keep the bar that names the tab in front, with the list's own button, `list_toggle`.) The drawer is the same column that the list is (`side_column`), laid over the panes at the width the person
+//! A1156a): no bar over the cards, the head of the first pane is the row, and nothing in it names the tab in front or counts the tabs. (A window of
+//! Windows keeps the bar that names the tab in front, with the list's own button, `list_toggle`.) The drawer is the same column that the list is (`side_column`), laid over the panes at the width the person
 //! dragged: the panes do not move for it. It comes with the pointer at the left edge of the window, with the door in the corner of the first head (`list_door`), with F6
 //! and with the swipe; it goes 400 ms after the pointer has left it, at once on Escape or a press in a pane, and never while a menu of a tab,
 //! a rename, a tab that is carried or the card of a tab is open.

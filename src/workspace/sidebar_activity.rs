@@ -101,6 +101,9 @@ pub(in crate::workspace) struct Popup {
     pub(super) focus: Option<FocusHandle>,
     /// Where the middle of the eye was when the bar was painted last, in design points, for the card to hang from (`eye_marker`); none until the bar has drawn the eye.
     pub(super) eye: Rc<Cell<Option<f32>>>,
+    /// Where the top edge of the card was when it was painted last, in design points (`card_marker`): a card that rises from a bar at the foot has no top of its own to say, and a hand that takes it by its head
+    /// takes it from where it stands. None until it has been drawn.
+    pub(super) top: Rc<Cell<Option<f32>>>,
 }
 
 /// What a hand carries while it has the card. Nothing is drawn for it (the card itself moves); it is the payload that makes GPUI follow the pointer for the drag wherever it goes,
@@ -159,6 +162,12 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// A mark in the card that takes no room and says where its top edge is when it is painted (as `eye_marker` does for the eye), for a card that rises from the bar at the foot.
+    fn card_marker(&self) -> gpui_kit::AnyElement {
+        let seen = self.sidebar.popup.top.clone();
+        gpui_kit::canvas(move |bounds, _, _| seen.set(Some(crate::scale::design(f32::from(bounds.origin.y)))), |_, _, _, _| {}).absolute().size_full().into_any_element()
+    }
+
     /// The eye of the strip is pressed: the card opens under it, or goes. `button` is where the middle of the button is (design points), none from a line of the menu.
     pub(in crate::workspace) fn toggle_activity_card(&mut self, button: Option<f32>, window: &mut Window, cx: &mut Context<Self>) {
         if self.activity_card_open() {
@@ -190,7 +199,9 @@ impl Workspace {
         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
         let Some(card) = self.sidebar.popup.card else { return };
         let press = (crate::scale::design(f32::from(event.position.x)), crate::scale::design(f32::from(event.position.y)));
-        self.sidebar.popup.held = Some(Held { press, at: card.at });
+        // A card that rises from the bar at the foot is taken from where it stands (`card_marker`).
+        let at = if self.card_rises_from().is_some() && !card.kept { (card.at.0, self.sidebar.popup.top.get().unwrap_or(card.at.1)) } else { card.at };
+        self.sidebar.popup.held = Some(Held { press, at });
     }
 
     /// The pointer moved while the head is held: from a pull of `PULL` the card is off the bar and is kept, and from then on it is where the pointer puts it. A move with the button no
@@ -267,7 +278,9 @@ impl Workspace {
         }
         let theme = self.theme;
         let (left, top) = (left_in(card.at.0, card.kept, size.0), card.at.1);
-        let room = (size.1 - top - HEAD_ROOM - INSET).clamp(ROOM_LEAST, ROOM);
+        // Where the bar stands at the foot the card rises from the eye until a hand takes it, with the room over the bar's row that it has under it along the top (`card_rises_from`).
+        let rise = self.card_rises_from().filter(|_| !card.kept);
+        let room = (size.1 - rise.unwrap_or(top) - HEAD_ROOM - INSET).clamp(ROOM_LEAST, ROOM);
 
         // The head: its name, and the way out of a card that is kept. It is what a hand takes the card by.
         let close = card.kept.then(|| {
@@ -330,7 +343,10 @@ impl Workspace {
         let mut frame = anatomy::frame(&theme, Tone::Floating)
             .id("activity-card")
             .absolute()
-            .top(px(top))
+            .map(|this| match rise {
+                Some(rise) => this.bottom(px(rise)),
+                None => this.top(px(top)),
+            })
             .left(px(left))
             .w(px(wide_in(size.0)))
             .py(px(anatomy::PAD))
@@ -341,6 +357,7 @@ impl Workspace {
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             // The hand that has the head is followed wherever it goes.
             .on_drag_move::<Carried>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<Carried>, window, cx| this.carry_activity_card(&event.event, window, cx)))
+            .child(self.card_marker())
             .child(head);
         frame = if any {
             frame.child(body)

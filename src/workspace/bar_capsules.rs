@@ -21,14 +21,14 @@ impl Workspace {
     /// (`design::top_row().strip.capsule`, 34 or 32), and every other row is a plate's (`design::rhythm::PLATE`, 26): the title row of a window with the list beside it or away, and the row at
     /// the foot, where the strip stands below. They are Rex Beta's own numbers for the row of the capsules in each place (0x1000a218c, 0x1000c0740, 0x1000c0894).
     pub(super) fn capsule_height(&self) -> f32 {
-        if self.vertical() || self.strip_below() { design::rhythm::PLATE } else { design::top_row().strip.capsule }
+        if self.vertical() || self.bar_at_foot() { design::rhythm::PLATE } else { design::top_row().strip.capsule }
     }
 
     /// How thick the capsule of the tabs is where the strip floats, and the plate of a tab's chip where it does not: a chip's own thickness (`design::top_row`), which along the top is less than
     /// the capsules of the buttons beside it, as in a picture of Rex Beta's bar (its tabs 30 where its capsules are 34), and at the foot the capsules' own.
     pub(super) fn chip_thickness(&self) -> f32 {
         let rows = design::top_row();
-        if self.strip_below() { rows.foot.chip } else { rows.strip.chip }
+        if self.bar_at_foot() { rows.foot.chip } else { rows.strip.chip }
     }
 
     /// One group of the bar's right end: its buttons side by side, held as `holding` says. A part that is not drawn is `None`; a group of none is not there at all.

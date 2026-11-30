@@ -149,7 +149,11 @@ impl Workspace {
                 .child(widgets::arrive(
                     widgets::card_of(theme, crate::design::CARD)
                         .absolute()
-                        .top(px(self.bar_height() - 4.0))
+                        // It hangs under the bar along the top and RISES from the whole bar where that stands at the foot, as the other cards of the bar do (`card_rises_from`).
+                        .map(|this| match self.card_rises_from() {
+                            Some(rise) => this.bottom(px(rise)),
+                            None => this.top(px(self.bar_height() - 4.0)),
+                        })
                         .left(px(left))
                         .w(px(WIDTH))
                         .p(px(crate::design::MD))

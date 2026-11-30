@@ -66,18 +66,25 @@ fn a_strip_that_hides_has_the_chip_of_the_project_and_the_buttons_in_a_capsule_e
 }
 
 #[gpui_kit::test]
-fn a_strip_at_the_foot_that_hides_has_its_tabs_in_a_capsule_in_the_row_there_and_the_bar_keeps_its_two(cx: &mut TestAppContext) {
+fn a_bar_at_the_foot_that_hides_has_its_three_capsules_in_the_row_there_and_none_at_the_top(cx: &mut TestAppContext) {
+    // MENDED to the new fact (his A1163a, rule 8): this was `a_strip_at_the_foot_that_hides_has_its_tabs_in_a_capsule_in_the_row_there_and_the_bar_keeps_its_two`, and it pinned the project's capsule and the buttons'
+    // staying in the bar at the top while only the tabs' capsule went to the foot, with the plus after the tabs. The whole bar is the row at the foot: the three capsules stand in it as they stand in the
+    // row along the top, and the plus is the last button of the buttons' capsule.
     let (_held, handle, _workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Auto);
     let seen = all_boxes(cx, handle);
-    assert!(!seen.contains_key(TABS), "the strip at the foot is not drawn while it is down");
-    assert!(seen.contains_key(PICKER) && seen.contains_key(BUTTONS), "the bar at the top keeps the capsules of its own");
+    for name in [PICKER, TABS, BUTTONS] {
+        assert!(!seen.contains_key(name), "{name} is not drawn while the bar at the foot is down: {:?}", seen.keys().collect::<Vec<_>>());
+    }
     point_at(cx, handle, ALONG, WINDOW_HEIGHT - 2.0);
     frames(cx, handle);
     let seen = all_boxes(cx, handle);
     let (tabs, row) = (box_of(&seen, TABS), box_of(&seen, "strip-foot"));
-    assert!(inside(tabs, row), "the capsule of the tabs stands in the row at the foot: {tabs:?} in {row:?}");
-    // The row at the foot has no right group, so its plus stays after the tabs, in their capsule.
-    for name in TABS_PIECES.iter().chain(["new-tab"].iter()) {
+    for name in [PICKER, TABS, BUTTONS] {
+        assert!(inside(box_of(&seen, name), row), "the capsule {name} stands in the row at the foot: {:?} in {row:?}", box_of(&seen, name));
+    }
+    for name in TABS_PIECES {
         assert!(inside(box_of(&seen, name), tabs), "{name} stands in the capsule of the tabs: {tabs:?}");
     }
+    assert!(inside(box_of(&seen, "new-tab"), box_of(&seen, BUTTONS)), "the plus stands in the capsule of the buttons, as it does along the top");
+    assert!(box_of(&seen, PICKER)[0] + box_of(&seen, PICKER)[2] <= tabs[0] + 0.6 && tabs[0] + tabs[2] <= box_of(&seen, BUTTONS)[0] + 0.6, "the capsules stand in their order");
 }

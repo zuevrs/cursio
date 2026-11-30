@@ -9,7 +9,8 @@
 //! they go when the pointer is past the margin. The row gives its room to the panes while it is away and takes none back when it comes (his A1151a, `fullscreen_host.rs`): the heads of the first cards stand at the
 //! window's top, the bar comes over them, and they take the window by their free part as the heads of a window in one row do (`heads_the_window`). A window of Windows keeps the bar and hides the strip only
 //! (`bar_row_hides`: its three buttons of the caption stand in that row).
-//! With the strip at the foot (`strip_at = "bottom"`, `strip_bottom.rs`) it is not in the layout and comes OVER the panes, the last row of the window, and the bar stays whole. Either one comes and goes as a fade of 120 ms
+//! With the bar at the foot (`strip_at = "bottom"`, `strip_bottom.rs`) the WHOLE bar is that last row of the window (his A1163a): it is not in the layout and comes OVER the panes with everything it holds, and the
+//! window's own buttons stay at the top, in the head of the first pane, where nothing of the bar is (`lights_go_with_the_row`). Either one comes and goes as a fade of 120 ms
 //! with a slide of eight points toward its own edge (`Glide`: ease-out coming, ease-in going; it is the glide of the pill, `sidebar/reveal.rs`, and the numbers are the pill's: `design::STRIP_*`), and one that is turned round half way goes on from what was drawn. It comes with the pointer in its row, with the key of
 //! the list's button (the View menu's `Show or Hide Tab List`, which is the key the list's drawer has; F6 walks the areas and brings the list's drawer only) and goes with the pointer leaving, Escape or a press in a pane, never while a menu of a
 //! tab, a rename, a tab that is carried, the card of a tab or the card of the Sessions that hangs from the clock is open. The list's own state is not touched: a window has either the list or the strip, and the state of this one is its own (`Hiding::strip`).
@@ -19,7 +20,7 @@
 
 use super::sidebar_hide::drawer_edge;
 use super::*;
-use crate::config::{StripAt, TabsHide};
+use crate::config::TabsHide;
 use crate::design;
 use crate::sidebar::hide::{self, Drawer, Moment, Reach};
 use crate::sidebar::reveal::Glide;
@@ -96,10 +97,16 @@ impl Workspace {
         self.sidebar.hiding.strip.drawer.is_up()
     }
 
-    /// Whether the strip's hiding takes the WHOLE row of the bar with it (his A1144d): the strip hides along the top, where it is the bar's row. A strip at the foot is another row and leaves the bar whole, and a
-    /// window of Windows keeps its bar, whose row holds the three buttons of the caption. It is one answer for what makes the bar (`render_bar`), the window's own buttons (`strip_frame`, `chrome_frame`) and what holds it.
+    /// Whether the strip's hiding takes the WHOLE row of the bar with it (his A1144d): the bar is one row, along the top or at the foot (his A1163a), and it fades and slides as one. A window of Windows keeps its bar,
+    /// whose row holds the three buttons of the caption, and hides the strip only. It is one answer for what makes the bar (`render_bar`) and what holds it.
     pub(super) fn bar_row_hides(&self) -> bool {
-        self.strip_hides() && !self.strip_below() && !crate::caption::windows_window()
+        self.strip_hides() && !crate::caption::windows_window()
+    }
+
+    /// Whether the window's own buttons go with the row that hides: they stand in the bar's row along the top, and they are the head of the first pane's at the foot, where the bar that hides leaves them whole. One
+    /// answer for the window's buttons (`strip_frame`, `chrome_frame`).
+    pub(super) fn lights_go_with_the_row(&self) -> bool {
+        self.bar_row_hides() && !self.bar_at_foot()
     }
 
     /// Whether this frame draws the strip at all: it does not hide, or it is up or on its way in or out. The bar reads it to make the strip's pieces, in the frame after `strip_frame` has said it.
@@ -115,10 +122,7 @@ impl Workspace {
     /// The place of a point of the window for the rule, which is written for an edge at the left: how far the point is from the strip's edge (the top, or the bottom), and how far along the edge.
     fn strip_place(&self, at: Point<Pixels>, view: StripView) -> (f32, f32) {
         let (x, y) = (crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y)));
-        match self.config.strip_at {
-            StripAt::Top => (y, x),
-            StripAt::Bottom => (view.height - y, x),
-        }
+        if self.bar_at_foot() { (view.height - y, x) } else { (y, x) }
     }
 
     /// Whether something that belongs to the strip is open, so that it stays: the menu of a tab, the menu of its mark, a rename, a tab or a pane that is carried, the card of a tab, a menu that hangs
@@ -347,18 +351,18 @@ impl Workspace {
         hiding.out = out;
         // The window's own three buttons stand in the row that goes with the strip: they are as clear as the row is, on the same move (the pill does the same for the corner, `chrome_pill.rs`). In full screen the
         // system draws them in its own menu bar's place, which comes and goes by itself (the bar is the host, `fullscreen_host.rs`), so they are left whole there.
-        if self.bar_row_hides() {
+        if self.lights_go_with_the_row() {
             self.show_the_lights(if view.fullscreen { 1.0 } else { out }, window);
         }
         Some(out)
     }
 
-    /// What this frame's strip at the foot is filled with, if anything: what the list's drawer is filled with (`drawer_fill`).
+    /// What this frame's bar at the foot is filled with, if anything: what the list's drawer is filled with (`drawer_fill`).
     pub(super) fn strip_fill(&self) -> Option<Hsla> {
         self.drawer_fill()
     }
 
-    /// The bar, the panes and the rest of the layer, under a strip at the foot that lays no fill: cut away from the strip's top edge down to the window's foot, so that what the strip covers is the window's own ground
+    /// The panes and the rest of the layer, under a bar at the foot that lays no fill: cut away from the strip's top edge down to the window's foot, so that what the strip covers is the window's own ground
     /// and nothing that lies under it shows there. It is a clip and not a shift, as the drawer's (`layer_beside_drawer`): the layer is laid out where it always was, only what is drawn of it and what the pointer reaches
     /// is the part above the strip, and the clip follows the strip's edge frame by frame while it comes and goes.
     pub(super) fn layer_above_strip(&self, root: gpui_kit::Div, layer: Vec<AnyElement>, out: f32, viewport: (f32, f32), window_size: gpui_kit::Size<Pixels>) -> gpui_kit::Div {

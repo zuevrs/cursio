@@ -748,7 +748,7 @@ fn the_panel_gives_way_before_the_list_in_a_narrow_window_and_its_button_stays_a
 
 /// Where there is no list at an edge to be the second sidebar, the panel stays at the right: the tabs along the top, a window under 480 points (the strip has the tabs, no list at any
 /// edge), and a window of a Mac in one row (the list is put away, the first card at the left wears the window's buttons, which the head of a pane is made to do and the head of this panel is not). A list that
-/// hides in a drawer is still at its edge: the setting decides and not what is drawn, so the panel does not jump to the other edge each time the drawer comes.
+/// hides in a drawer is one row too, whatever edge it stands at (his A1163a): the setting decides and not what is drawn, so the panel stays at the right and does not jump each time the drawer comes.
 #[gpui_kit::test]
 fn the_panel_stays_at_the_right_where_there_is_no_list_to_make_two_sidebars_and_does_not_jump_with_the_drawer(cx: &mut TestAppContext) {
     let (guard, handle, workspace) = open(cx, Setup { width: 860.0, layout: TabsLayout::Horizontal, hide: TabsHide::Never, side: TabsSide::Right, panels: true });
@@ -773,7 +773,12 @@ fn the_panel_stays_at_the_right_where_there_is_no_list_to_make_two_sidebars_and_
     let (_guard, handle, workspace) = open(cx, Setup { width: 1100.0, layout: TabsLayout::Vertical, hide: TabsHide::Auto, side: TabsSide::Right, panels: true });
     draw(cx, handle);
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(1100.0)), 0.0, "the list is in its drawer, not in the layout");
-    assert_eq!(read(cx, &workspace, |ws| ws.files_edge(1100.0)), FilesAt::Left, "and the panel stays at the left, where it will be when the drawer is put away for good");
+    // MENDED to the new fact (his A1163a, rule 8): this said `Left`, "where it will be when the drawer is put away for good", because a list that hid at the right edge kept its bar and the panel stood at the
+    // left of the panes under it. A list that hides is one row at either edge now, like one that a hand put away, so the panel is at the right with the drawer down and with the drawer up: it does not jump.
+    assert_eq!(read(cx, &workspace, |ws| ws.files_edge(1100.0)), FilesAt::Right, "a list that hides at the right edge is one row too: the panel stays at the right");
+    edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
+    draw(cx, handle);
+    assert_eq!(read(cx, &workspace, |ws| ws.files_edge(1100.0)), FilesAt::Right, "and it does not jump to the other edge while the drawer is up");
 }
 
 /// A flip of the list's side moves the open panel across. Where motion is not wanted it is at its new place in the first frame and nothing glides; where it is wanted it glides from

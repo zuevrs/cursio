@@ -152,10 +152,10 @@ impl Workspace {
 
     /// The edge of the panes that the Files and Changes panel stands at in a window this wide (build314, his A914e: one sidebar for each edge of the window): the one the list does NOT
     /// stand at. With the list at the left the panel is at the right, as it always was; with the list at the right it is at the LEFT of the panes. It follows the
-    /// SETTING and not what is drawn at the moment, so that it does not jump to the other edge each time the list's drawer comes or goes: a list that hides itself, or that is put
-    /// away in a window of Windows, still leaves the panel at the left. Two windows keep it at the right: one that has no room for the list (under `WINDOW_LEAST` the strip has the tabs
-    /// and there is no list at any edge), and a window of a Mac in one row (`one_row`: the list is put away, nothing is at the right edge, and the first card at the left wears the
-    /// window's buttons, which the head of a pane is made to do and the head of this panel is not).
+    /// SETTING and not what is drawn at the moment, so that it does not jump to the other edge each time the list's drawer comes or goes: a window of Windows, whose bar stays whatever the
+    /// list does, leaves the panel at the left with the list put away or hiding. Two windows keep it at the right: one that has no room for the list (under `WINDOW_LEAST` the strip has the tabs
+    /// and there is no list at any edge), and a window of a Mac in one row (`one_row`: the list is put away by a hand or hides at either edge, nothing is at the left to take the panel's head, and the
+    /// first card at the left wears the window's buttons, which the head of a pane is made to do and the head of this panel is not).
     pub(super) fn files_edge(&self, window_width: f32) -> FilesAt {
         if self.list_at_right() && self.list_room(window_width) > 0.0 && !self.one_row(window_width) { FilesAt::Left } else { FilesAt::Right }
     }

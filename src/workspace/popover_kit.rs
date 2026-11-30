@@ -31,6 +31,9 @@ pub(in crate::workspace) use crate::controls::popup_layer as layer;
 /// A menu of rows of our own over the whole window, kept inside it, that takes the keyboard and lets it go when it is dismissed.
 pub(in crate::workspace) use crate::widgets::menu_overlay as overlay;
 
+/// The same with the place of the card given as it is, at the top or rising from the foot (`MenuPlace`).
+pub(in crate::workspace) use crate::widgets::{MenuPlace, menu_overlay_at as overlay_at};
+
 /// A row of a popover that can be chosen: the pitch of a menu tall (rows of our own have no gap between them), lit when pointed at, and
 /// one step more when it is the one the keys are on. Its corner runs round in the surface's (`design::inner_radius`: the popup's 16 less the `PAD` between them is the 10 of a control, which
 /// is also what a row of this height takes by `one rounding`).

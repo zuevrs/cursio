@@ -810,6 +810,33 @@ pub fn menu_overlay(
 ) -> AnyElement {
     let left = at.0.min(window_size.0 - width - 8.0).max(8.0);
     let top = at.1.min(window_size.1 - height - 8.0).max(8.0);
+    menu_overlay_at(id, focus, left, MenuPlace::Top(top), width, rows, foot, keys, dismiss, theme)
+}
+
+/// Where the card of a menu stands in its layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MenuPlace {
+    /// Its top edge this far under the window's top: a menu that hangs from a bar along the top.
+    Top(f32),
+    /// Its bottom edge this far over the window's foot: a menu that rises from a bar at the foot (`Workspace::card_rises_from`), whatever its height is.
+    Rise(f32),
+}
+
+/// `menu_overlay` with the place of the card given as it is: `left` from the window's left edge and `place` at the top or at the foot. For a caller that knows where the card stands and not how tall it
+/// will be, which `menu_overlay` needs to keep it inside the window.
+#[allow(clippy::too_many_arguments)]
+pub fn menu_overlay_at(
+    id: &'static str,
+    focus: &FocusHandle,
+    left: f32,
+    place: MenuPlace,
+    width: f32,
+    rows: Vec<AnyElement>,
+    foot: Option<AnyElement>,
+    keys: Option<MenuKeys>,
+    dismiss: MenuDismiss,
+    theme: Theme,
+) -> AnyElement {
     let (away_left, away_right, escape) = (dismiss.clone(), dismiss.clone(), dismiss);
     div()
         .id(id)
@@ -831,7 +858,14 @@ pub fn menu_overlay(
         .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
         .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
         .child(
-            div().absolute().top(px(top)).left(px(left)).child(crate::controls::mount(
+            div()
+                .absolute()
+                .map(|this| match place {
+                    MenuPlace::Top(top) => this.top(px(top)),
+                    MenuPlace::Rise(rise) => this.bottom(px(rise)),
+                })
+                .left(px(left))
+                .child(crate::controls::mount(
                 crate::probe::named(
                     card(theme)
                         .w(px(width))

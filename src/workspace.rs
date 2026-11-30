@@ -3327,7 +3327,7 @@ impl Render for Workspace {
             // It has no view to keep: Zen mode ends with the last tab.
             self.zen = None;
             // It has no panes to make a row of: the window's buttons go back to the middle of its bar (`one_row.rs`).
-            self.note_one_row(false, &[], 0.0, window);
+            self.note_one_row(false, false, &[], 0.0, window);
             return self.render_empty(window, cx);
         }
         // In Zen mode the tab in front shows the one pane that has the keyboard, decided before anything is laid out (`zen.rs`).
@@ -3531,11 +3531,13 @@ impl Render for Workspace {
         // A list that is put away leaves one row: the bar is not drawn and the cards (the panes and the panels beside them) begin the gutter of 8 below the window's top edge, as they
         // keep it at the other three, so the heads of the panes are the row (`one_row.rs`).
         let one_row = self.one_row(f32::from(viewport.width));
+        // The whole bar at the window's foot (`strip_at = "bottom"`, `strip_bottom.rs`) leaves the top the same one row: the cards begin at the gutter and the head of the first pane wears the room of the window's buttons.
+        let at_foot = self.bar_at_foot();
         let top = self.cards_top(f32::from(viewport.width));
         // The ground the cards leave: the one gutter of 8 all round and between the cards, none beside a list, in a window of a Mac in either style; the rim of a ground in a window of
         // Windows (`one_surface.rs`).
         let margins = self.margins(f32::from(viewport.width));
-        // The strip at the window's foot takes its row off the height that the cards have (`strip_bottom.rs`).
+        // The bar at the window's foot takes its row off the height that the cards have (`strip_bottom.rs`).
         let cards = tabs_side::room((f32::from(viewport.width), self.cards_height(f32::from(viewport.height))), edges, top, files_width, margins, files_at);
         // A panel that went to the other edge since the frame before glides across (`files_panel::Crossing`); the panes are laid out where they end.
         self.follow_files_edge(cards.files.map(|rect| (rect.x, files_at)), cx);
@@ -3565,7 +3567,7 @@ impl Render for Workspace {
             self.tabs[self.active].root.layout_zoomed(area, pane_gap(), self.tabs[self.active].zoomed)
         };
         // What the row is, told to the heads and the panel that are drawn below: which card wears the window's corner, and which heads take the window by.
-        self.note_one_row(one_row, &self.layout.panes, top, window);
+        self.note_one_row(one_row, at_foot, &self.layout.panes, top, window);
         // In a window of a Mac, in either style, the heads stay in their cards and the bar's buttons stand over the right end of the head of the card at the window's right edge: the
         // pane, or Files and Changes (`HeadRow::over`). In a window of Windows, with the list at the left, the heads of the panes at the top stand in the bar's row and the cards
         // begin under it (`head_row.rs`): one row, not two.
@@ -3803,7 +3805,7 @@ impl Render for Workspace {
             // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'. A row with no bar has none. A window of a Mac has none either, in either style:
             // a row that is left over its cards (a list at the right, the tabs along the top, a narrow window) stands on the ground, as Rex's list column does.
             // Since build324 no window has it (`glass_cards` is every Glass's): it stays for the day `rex_geometry` says no.
-            .when(self.theme.glass && !one_row && !self.glass_cards(), |root| {
+            .when(self.theme.glass && !one_row && !at_foot && !self.glass_cards(), |root| {
                 root.child(div().absolute().top_0().left(px(left)).right(px(edges.right)).h(px(bar_h)).bg(self.theme.bar))
             })
             // The ear of the swipe that puts the list of the tabs away (`sidebar_swipe.rs`): a layer that paints nothing, and none while the gesture is off.
@@ -3824,15 +3826,16 @@ impl Render for Workspace {
         self.keep_work_width(edges.list(), window, cx);
         // The bar's buttons that stand OVER the heads of the cards (a window of a Mac) are laid after the cards, over them: see below.
         let mut layer: Vec<gpui_kit::AnyElement> = Vec::new();
-        // The strip's own row at the window's foot (`strip_at = "bottom"`): in the layer, under the menus and sheets, while it does not hide; the one that hides comes over the panes below.
+        // The whole bar at the window's foot (`strip_at = "bottom"`): it is the last row of the window, laid in the layer after the panes, under the menus and sheets, while it does not hide; the one that hides comes
+        // over the panes below.
         let mut foot: Option<gpui_kit::AnyElement> = None;
-        // The bar whose tabs hide is not in the layout and not made while it is away: it comes over the panes, after them, on a scrim of its own (`fullscreen_host.rs`). Every other bar is the row under which
-        // the cards begin, and is laid first.
+        // The bar whose tabs hide is not in the layout and not made while it is away: it comes over the panes, after them, on a scrim of its own at the top (`fullscreen_host.rs`), or alone at the foot.
+        // Every other bar is the row under which the cards begin (or the row at the foot that they end over), and is laid first.
         let hosted = !one_row && !over && self.bar_is_a_host();
-        if !one_row && !over && !hosted {
-            let rows = self.render_bar(edges, window, cx);
-            layer.push(rows.bar);
-            foot = rows.foot;
+        let hosted_at_foot = !one_row && !over && at_foot && self.strip_hides();
+        if !one_row && !over && !hosted && !hosted_at_foot {
+            let bar = self.render_bar(edges, window, cx);
+            if at_foot { foot = Some(bar) } else { layer.push(bar) }
         }
         // The sessions have no panel beside the panes: nothing is drawn here for them, and no pointer is on one (`hold_still`, b2855).
         self.files.card.hold.away();
@@ -3863,11 +3866,10 @@ impl Render for Workspace {
             layer.extend(self.render_files_fill(rect, window, cx));
         }
         // The bar's buttons over the heads of the cards: after the cards, which they stand on, and before what floats over the panes. The bar that hides comes there too, with its scrim under it.
-        if over || (hosted && self.strip_shown()) {
+        if over || ((hosted || hosted_at_foot) && self.strip_shown()) {
             layer.extend(self.host_scrim());
-            let rows = self.render_bar(edges, window, cx);
-            layer.push(rows.bar);
-            foot = rows.foot;
+            let bar = self.render_bar(edges, window, cx);
+            if at_foot { foot = Some(bar) } else { layer.push(bar) }
         }
         if !self.strip_hides() {
             layer.extend(foot.take());
@@ -3888,8 +3890,8 @@ impl Render for Workspace {
         let drawer = drawer.filter(|_| edges.list() <= 0.0 && leaving.is_none());
         let drawer_fill = self.drawer_fill();
         let design_size = (f32::from(viewport.width), f32::from(viewport.height));
-        // The strip at the window's foot that hides is over the panes while it is up or on its way, and the same is done for it on the Glass: its strip of the layer is cut away (`layer_above_strip`).
-        let strip_over = strip_out.filter(|out| *out > 0.0 && self.strip_below());
+        // The bar at the window's foot that hides is over the panes while it is up or on its way, and the same is done for it on the Glass: its strip of the layer is cut away (`layer_above_strip`).
+        let strip_over = strip_out.filter(|out| *out > 0.0 && at_foot);
         root = match drawer {
             Some((out, width)) if drawer_fill.is_none() => self.layer_beside_drawer(root, layer, width, out, design_size, window.viewport_size()),
             _ => match strip_over {
@@ -3913,7 +3915,7 @@ impl Render for Workspace {
             // No drawer and a tab that needs the person: a thin mark at the left edge says so.
             root = root.child(mark);
         }
-        // The strip at the window's foot that hides: over the panes, under the menus and sheets, as the drawer is.
+        // The bar at the window's foot that hides: over the panes, under the menus and sheets, as the drawer is.
         if let Some(foot) = foot.take() {
             root = root.child(foot);
         }

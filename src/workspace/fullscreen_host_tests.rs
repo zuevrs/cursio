@@ -20,7 +20,7 @@ fn only_a_macs_window_with_the_tabs_along_the_top_that_hide_is_the_host() {
     assert!(is_host(false, TabsLayout::Horizontal, StripAt::Top, TabsHide::Hidden), "`hidden` is a bar that is away until a hand brings it: it gives its room too");
     assert!(!is_host(true, TabsLayout::Horizontal, StripAt::Top, TabsHide::Auto), "a Windows window has the caption's buttons in its bar");
     assert!(!is_host(false, TabsLayout::Vertical, StripAt::Top, TabsHide::Auto), "the list of the tabs is not the strip");
-    assert!(!is_host(false, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Auto), "the strip at the foot leaves the bar its row");
+    assert!(!is_host(false, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Auto), "a bar at the foot has no row at the top to host");
     assert!(!is_host(false, TabsLayout::Horizontal, StripAt::Top, TabsHide::Never), "tabs that do not hide leave the bar where it is");
 }
 

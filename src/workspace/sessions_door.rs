@@ -238,7 +238,9 @@ impl Workspace {
         // The clock is the card's place where the bar draws it; a clock that the person hid is a line of the one menu, which has no button to hang from.
         let clock = (self.sessions_clock_room(size.0) > 0.0).then(|| self.files.pop.clock.get()).flatten();
         let (left, top) = opens_at(clock, size.0, self.bar_height() + design::SM);
-        let room = (size.1 - top - INSET - 2.0 * anatomy::PAD).clamp(ROOM_LEAST, ROOM);
+        // Where the bar stands at the foot the card rises from the clock, with the room over the bar's row that it has under it along the top (`card_rises_from`).
+        let rise = self.card_rises_from();
+        let room = (size.1 - rise.unwrap_or(top) - INSET - 2.0 * anatomy::PAD).clamp(ROOM_LEAST, ROOM);
         // The body is the old panel's (`earlier_card_body`), in a scroll area that is the list's own handle: the rows that a key walks to are brought into view by it.
         let body = self.earlier_card_body(wide, room, window, cx);
         let scroll = div().id("sessions-card-body").flex().flex_col().max_h(px(room)).overflow_y_scroll().track_scroll(&self.sidebar.scroll).child(body);
@@ -247,7 +249,10 @@ impl Workspace {
         let frame = anatomy::frame(&theme, Tone::Floating)
             .id("sessions-card")
             .absolute()
-            .top(px(top))
+            .map(|this| match rise {
+                Some(rise) => this.bottom(px(rise)),
+                None => this.top(px(top)),
+            })
             .left(px(left))
             .w(px(wide))
             .py(px(anatomy::PAD))

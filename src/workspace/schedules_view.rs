@@ -189,6 +189,8 @@ pub(super) struct SchedulesView {
     theme: Theme,
     /// Where the popover hangs: the bar's height, and a little more.
     top: f32,
+    /// How far over the window's foot the card rises from, where the whole bar stands at the foot (`card_rises_from`); none where it hangs under the bar along the top.
+    rise: Option<f32>,
     schedules: Vec<ScheduleConfig>,
     /// How many the config's reader left out.
     refused: usize,
@@ -216,6 +218,7 @@ impl SchedulesView {
         SchedulesView {
             theme,
             top,
+            rise: None,
             schedules,
             refused,
             history,
@@ -480,11 +483,14 @@ impl Render for SchedulesView {
         let theme = self.theme;
         let viewport = crate::scale::viewport(window);
         let size = (f32::from(viewport.width), f32::from(viewport.height));
-        let room = (size.1 - self.top - 60.0 - 24.0).clamp(120.0, 480.0);
+        let room = (size.1 - self.rise.unwrap_or(self.top) - 60.0 - 24.0).clamp(120.0, 480.0);
         let rows = vec![self.head(cx), self.body(unix_now(), room, cx)];
         let this = cx.entity();
         let dismiss: widgets::MenuDismiss = Rc::new(move |_, cx| this.update(cx, |_, cx| cx.emit(SchedulesEvent::Close)));
-        popover_kit::overlay("schedules", &self.focus, (size.0 - WIDTH - 10.0, self.top), size, WIDTH, room + 60.0, rows, None, None, dismiss, theme)
+        match self.rise {
+            Some(rise) => popover_kit::overlay_at("schedules", &self.focus, (size.0 - WIDTH - 10.0).max(8.0), popover_kit::MenuPlace::Rise(rise), WIDTH, rows, None, None, dismiss, theme),
+            None => popover_kit::overlay("schedules", &self.focus, (size.0 - WIDTH - 10.0, self.top), size, WIDTH, room + 60.0, rows, None, None, dismiss, theme),
+        }
     }
 }
 
@@ -517,7 +523,12 @@ impl Workspace {
         let theme = self.theme;
         let top = self.bar_height() + 4.0;
         let (schedules, refused) = (self.config.schedules.list.clone(), self.config.schedules.problems.len());
-        let view = cx.new(|cx| SchedulesView::new(schedules, refused, top, theme, window, cx));
+        let rise = self.card_rises_from();
+        let view = cx.new(|cx| {
+            let mut view = SchedulesView::new(schedules, refused, top, theme, window, cx);
+            view.rise = rise;
+            view
+        });
         let events = cx.subscribe_in(&view, window, |this, _, event: &SchedulesEvent, window, cx| match event {
             SchedulesEvent::Close => this.close_schedules(window, cx),
             SchedulesEvent::Settings(template) => {
