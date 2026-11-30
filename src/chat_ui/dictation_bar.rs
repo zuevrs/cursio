@@ -152,7 +152,7 @@ mod tests {
         let crowd = family.repeat(most);
         let torn = latest(&crowd, room);
         let rest = &torn['\u{2026}'.len_utf8()..];
-        assert!(rest.chars().count() % family.chars().count() == 0 && rest.chars().count() < most, "a family of emoji is whole or not there: {} chars", rest.chars().count());
+        assert!(rest.chars().count().is_multiple_of(family.chars().count()) && rest.chars().count() < most, "a family of emoji is whole or not there: {} chars", rest.chars().count());
         assert_eq!(latest("", room), "", "no words, none shown");
     }
 
