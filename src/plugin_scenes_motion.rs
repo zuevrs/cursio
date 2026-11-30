@@ -98,7 +98,8 @@ impl LayerMotion {
         }
     }
 
-    /// How far the keys take the picture from where it lies at rest, in shares of its width and of its height: the most of `x` and of `y` over the keys, by their size.
+    /// How far the keys take the picture from where it lies at rest, in shares of its width and of its height: the most of `x` and of `y` over the keys, by their size. Only the tests ask it.
+    #[cfg(test)]
     pub fn reach(&self) -> (f32, f32) {
         self.keys.iter().fold((0.0, 0.0), |(x, y), key| (x.max(key.x.abs()), y.max(key.y.abs())))
     }

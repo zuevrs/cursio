@@ -94,7 +94,7 @@ fn every_tab_of_the_strip_stands_inside_the_card_with_room_at_its_right_for_fift
                 assert!(pair[0].1.0 + pair[0].1.2 <= pair[1].1.0 + 0.5, "{at}: {} ends before {} begins: {:?} {:?}", pair[0].0, pair[1].0, pair[0].1, pair[1].1);
             }
             let own = format!("stand-in-{count:02}");
-            assert_eq!(lit_tab(&boxes), [own.clone()], "{at}: the Thread's own agent is the lit tab: {tabs:?}");
+            assert_eq!(lit_tab(&boxes), std::slice::from_ref(&own), "{at}: the Thread's own agent is the lit tab: {tabs:?}");
             assert!(tabs.iter().any(|(name, _)| *name == own), "{at}: and its tab is drawn: {tabs:?}");
             cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
         }
@@ -111,7 +111,7 @@ fn an_agent_with_no_tab_is_a_row_under_the_plus_and_a_press_goes_on_with_it_as_a
     let drawn: Vec<usize> = numbers(&strip(&boxes).into_iter().map(|(name, _)| name).collect::<Vec<_>>(), "stand-in-");
     assert_eq!(drawn.first(), Some(&15), "the Thread's own agent stands first of the agents: {drawn:?}");
     let kept = drawn.len() - 1;
-    assert!(kept >= 1 && kept < 14, "some of the others have a tab and some have not: {drawn:?}");
+    assert!((1..14).contains(&kept), "some of the others have a tab and some have not: {drawn:?}");
     assert_eq!(drawn[1..], (1..=kept).collect::<Vec<_>>()[..], "the tabs that follow are the first of the list, in its order: {drawn:?}");
     click(cx, handle, "chat-model-tab-more");
     let list = seen(cx, handle);

@@ -443,7 +443,7 @@ mod tests {
     }
 
     fn weight(overlay: &Overlay) -> u64 {
-        overlay.bgra.chunks_exact(4).map(|pixel| u64::from(pixel[3])).sum()
+        overlay.bgra.as_chunks::<4>().0.iter().map(|pixel| u64::from(pixel[3])).sum()
     }
 
     #[test]
@@ -554,7 +554,7 @@ mod tests {
         for bgra in [&dark, &light] {
             let sources = [Source { at: card(), bgra, size: (2, 2), opacity: 1.0 }];
             let made = overlay(look(Effect::Dither, Strength::Medium), room(), card(), &sources, 0, Veil::NONE).unwrap();
-            let cells = made.bgra.chunks_exact(4).filter(|pixel| pixel[3] > 0).count();
+            let cells = made.bgra.as_chunks::<4>().0.iter().filter(|pixel| pixel[3] > 0).count();
             let share = cells as f32 / (made.width * made.height) as f32;
             assert!((0.2..0.8).contains(&share), "about half of the cells of a flat scene carry the ink, not none and not all: {share}");
         }

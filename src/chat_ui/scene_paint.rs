@@ -41,7 +41,9 @@ use super::{COLUMN, ChatView, pane};
 use crate::layout::Rect;
 use crate::picture_cache::{self, Picture};
 use crate::plugin_scenes::motion::{LONGEST_WAIT, MOST_FRAMES, Pose, Quantum};
-use crate::plugin_scenes::{Effect, Pace, ReducedMotion, SceneData, SceneLayer};
+#[cfg(test)]
+use crate::plugin_scenes::Pace;
+use crate::plugin_scenes::{Effect, ReducedMotion, SceneData, SceneLayer};
 use crate::probe;
 use crate::scale;
 use crate::theme::Theme;
@@ -132,7 +134,8 @@ pub fn pull(pointer: Option<(f32, f32)>, room: (f32, f32), follow: f32) -> [f32;
 
 /// Where the picture of `layer` lies, in points from the room's corner: fitted to cover the box that is `card` and, on each side, as much more as the layer can travel and the spring can swing past
 /// its target (so that it covers `card` wherever the spring takes it), in the middle of the box, and moved by `at` (the spring, in halves of the room) times what the layer can travel. `picture` is
-/// the picture's size in pixels, which only its proportions are taken from. None for a picture that has no size.
+/// the picture's size in pixels, which only its proportions are taken from. None for a picture that has no size. The painter asks `place_posed` with the pose of the moment; this is the same at rest, for the tests.
+#[cfg(test)]
 pub fn place(card: Rect, layer: &SceneLayer, scene: &SceneData, picture: (f32, f32), at: [f32; 2]) -> Option<Rect> {
     place_posed(card, layer, scene, picture, at, Pose::at_rest(1.0))
 }

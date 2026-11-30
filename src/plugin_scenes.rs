@@ -403,7 +403,7 @@ pub fn read_pack(manifest: &PluginManifest, dir: &Path) -> Found {
 /// a plugin gives scenes while it is on AND its `plugin.toml` is as it was approved (and the program it names, where it has one), which is when it would run (`Engine::sync`), and none in safe
 /// mode. The plugins come in the order of their ids. A folder that is not a plugin's id, a plugin that is not there or whose manifest does not read gives nothing and stops nothing.
 /// No program runs and nothing goes over a wire: the folder is read where the window is, and a window that shows another Computer asks this and not that Computer. The window itself asks
-/// `scenes_in`, which also reads the step of the person's file and the folder of the app's plugins; this is the same reading with no step said and no folder of the app's, for the tests of the reading.
+/// `scenes_in_with`, which also reads the words of the person's file and the folder of the app's plugins; this is the same reading with no word said and no folder of the app's, for the tests of the reading.
 #[cfg(test)]
 pub fn scenes_on(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool) -> Found {
     scenes_with(plugins_dir, enabled, approvals, safe_mode, &|_| None)
@@ -412,13 +412,15 @@ pub fn scenes_on(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalSto
 /// The same, with what the person lets each plugin's scenes make of their shift: `chosen` says, for a plugin's id, the word of its `parallax` setting that the person's file holds (`[plugin.ID]`), if it
 /// holds one. Where it holds none, or one that is not among the steps the plugin offers (`FollowSetting`), the plugin's own `[[settings]]` say what the setting begins as, and `normal` where it declares none.
 /// The window reads this word itself, so no program of the plugin is asked, and each scene carries what its plugin offers for the row of Settings. Only the person's own folder is read here; the window
-/// asks `scenes_in`, which reads the app's too.
+/// asks `scenes_in_with`, which reads the app's too.
 #[cfg(test)]
 pub fn scenes_with(plugins_dir: &Path, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool, chosen: &dyn Fn(&str) -> Option<String>) -> Found {
     scenes_in(&Roots::of(plugins_dir), enabled, approvals, safe_mode, chosen)
 }
 
-/// The same, from the two places that plugins are in: the person's own folder, and the app's after it (`plugin_included`), where a folder of the person's with the name of one of the app's is the plugin.
+/// The same, from the two places that plugins are in: the person's own folder, and the app's after it (`plugin_included`), where a folder of the person's with the name of one of the app's is the plugin. The window asks
+/// `scenes_in_with`, which takes every word of the person's file; this one takes only the step, for the tests.
+#[cfg(test)]
 pub fn scenes_in(roots: &Roots, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool, chosen: &dyn Fn(&str) -> Option<String>) -> Found {
     scenes_in_with(roots, enabled, approvals, safe_mode, &|plugin, key| if key == Follow::SETTING { chosen(plugin) } else { None })
 }

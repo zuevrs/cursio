@@ -1018,7 +1018,7 @@ impl Render for FactsCard {
             head = head.note(hint).note_ink(widgets::tip_hint(theme)).note_lines(2);
         }
         // The stem of the helpers' connector begins under the tile that the head wears and runs down into the list (`nest_rows::Lane::head`).
-        let stem = hangs.then(|| nest_rows::connector(Some(nest_rows::Part::Under), nest_rows::Lane::head(anatomy::GAP), crate::design::Tone::Floating, false, theme)).unwrap_or_default();
+        let stem = if hangs { nest_rows::connector(Some(nest_rows::Part::Under), nest_rows::Lane::head(anatomy::GAP), crate::design::Tone::Floating, false, theme) } else { Default::default() };
         let head = probe::named(head.build(&theme).relative().children(stem), move || format!("tab-card-head-{tab}"));
         let facts = has_rows.then(|| {
             probe::named(div().flex().flex_col().gap(px(anatomy::GAP)), move || format!("tab-card-facts-{tab}")).children(rows)
