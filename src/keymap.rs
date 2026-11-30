@@ -52,6 +52,9 @@ mod typing_language_tests;
 pub(crate) mod win_layout_fixtures_tests;
 #[cfg(test)]
 mod win_layout_tests;
+// The nine layouts of the golden audit, asked of Windows itself (b4128).
+#[cfg(all(test, windows))]
+mod windows_layout_audit_tests;
 #[cfg(test)]
 mod hints_tests;
 #[cfg(all(test, feature = "offscreen"))]

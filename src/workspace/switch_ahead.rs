@@ -116,29 +116,30 @@ impl Workspace {
     }
 }
 
-/// The ask ahead is on in this test, on its thread, until the guard is dropped (a run that a test drives asks nobody ahead unless it says so).
-#[cfg(test)]
+/// The ask ahead is on in this test, on its thread, until the guard is dropped (a run that a test drives asks nobody ahead unless it says so). The tests that use this and the three after it
+/// are those of `switch_ahead_tests` (Unix, and the window tests of `offscreen`), so these are compiled where they are: on a Windows they would be code that nothing calls.
+#[cfg(all(test, feature = "offscreen", unix))]
 pub(super) fn ahead_for_test(yes: bool) -> AheadGuard {
     AHEAD.with(|ahead| *ahead.borrow_mut() = Ahead { wanted: yes, ..Ahead::default() });
     AheadGuard
 }
 
 /// How many agents are being asked ahead now: what a test reads to see that one was, and that a second look does not ask again.
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen", unix))]
 pub(super) fn asks_out() -> usize {
     AHEAD.with(|ahead| ahead.borrow().out)
 }
 
 /// How many panes have been asked ahead of a line: the ask that was made, whether or not it has ended.
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen", unix))]
 pub(super) fn lines_asked() -> usize {
     AHEAD.with(|ahead| ahead.borrow().lines.len())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen", unix))]
 pub(super) struct AheadGuard;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen", unix))]
 impl Drop for AheadGuard {
     fn drop(&mut self) {
         AHEAD.with(|ahead| *ahead.borrow_mut() = Ahead::default());

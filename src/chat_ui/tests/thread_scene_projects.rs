@@ -33,13 +33,23 @@ impl Drop for Told {
     }
 }
 
+/// The folder of a Thread, written as a Unix does (`/work/alpha`), as a whole path of the system that runs the test: on Windows `C:\work\alpha`, for a path with no drive is no whole path there and no table holds for it.
+fn whole(folder: &str) -> PathBuf {
+    PathBuf::from(crate::testkit::whole(folder))
+}
+
+/// The head of the table of a project, with its folder as the file spells the key of that path (on Windows the backslashes of `C:\work\alpha` are written twice), and the line end after it.
+fn table_of(folder: &str) -> String {
+    format!("[projects.\"{}\"]\n", crate::testkit::in_toml(&whole(folder)))
+}
+
 fn in_folder(folder: &str) -> ThreadBackground {
-    backdrops::worn_in(|| None, || Some(PathBuf::from(folder)))
+    backdrops::worn_in(|| None, || Some(whole(folder)))
 }
 
 #[test]
 fn a_thread_in_a_project_that_says_a_background_wears_it_and_one_anywhere_else_wears_the_setting() {
-    let _told = Told::new("thread_background = \"dots\"\n[projects.\"/work/alpha\"]\nthread_background = \"aurora\"\n");
+    let _told = Told::new(&format!("thread_background = \"dots\"\n{}thread_background = \"aurora\"\n", table_of("/work/alpha")));
     assert_eq!(in_folder("/work/alpha"), ThreadBackground::Aurora, "the project's folder");
     assert_eq!(in_folder("/work/alpha/src/deep"), ThreadBackground::Aurora, "a folder under it");
     assert_eq!(in_folder("/work/beta"), ThreadBackground::Dots, "another project says nothing: the setting");
@@ -50,7 +60,7 @@ fn a_thread_in_a_project_that_says_a_background_wears_it_and_one_anywhere_else_w
 
 #[test]
 fn what_the_card_tries_is_worn_in_every_project_over_what_the_project_says() {
-    let _told = Told::new("thread_background = \"dots\"\n[projects.\"/work/alpha\"]\nthread_background = \"aurora\"\n");
+    let _told = Told::new(&format!("thread_background = \"dots\"\n{}thread_background = \"aurora\"\n", table_of("/work/alpha")));
     backdrops::set_preview(Some(ThreadBackground::Dusk));
     assert_eq!(in_folder("/work/alpha"), ThreadBackground::Dusk, "the project's own does not hide what the card tries");
     assert_eq!(in_folder("/work/beta"), ThreadBackground::Dusk);
@@ -60,20 +70,20 @@ fn what_the_card_tries_is_worn_in_every_project_over_what_the_project_says() {
 
 #[test]
 fn a_scene_of_a_plugin_is_what_a_project_wears_when_its_table_names_it() {
-    let _told = Told::new("[projects.\"/work/alpha\"]\nthread_background = \"project-grounds/dusk\"\n");
+    let _told = Told::new(&format!("{}thread_background = \"project-grounds/dusk\"\n", table_of("/work/alpha")));
     assert_eq!(in_folder("/work/alpha"), ThreadBackground::Scene("project-grounds/dusk".to_string()));
     assert_eq!(in_folder("/work/beta"), ThreadBackground::Glyphs, "a project that says nothing wears the setting, which is the field of letters here");
 }
 
 #[test]
 fn where_no_project_says_a_background_no_folder_is_asked_for() {
-    let _told = Told::new("thread_background = \"dusk\"\n[projects.\"/work/alpha\"]\nchat_tools = \"none\"\n");
+    let _told = Told::new(&format!("thread_background = \"dusk\"\n{}chat_tools = \"none\"\n", table_of("/work/alpha")));
     let asked = Cell::new(0);
     let worn = backdrops::worn_in(
         || None,
         || {
             asked.set(asked.get() + 1);
-            Some(PathBuf::from("/work/alpha"))
+            Some(whole("/work/alpha"))
         },
     );
     assert_eq!(worn, ThreadBackground::Dusk);
@@ -82,9 +92,9 @@ fn where_no_project_says_a_background_no_folder_is_asked_for() {
 
 #[test]
 fn a_change_of_the_file_is_read_by_the_next_frame_and_what_was_said_of_a_folder_is_not_kept_past_it() {
-    let told = Told::new("[projects.\"/work/alpha\"]\nthread_background = \"aurora\"\n");
+    let told = Told::new(&format!("{}thread_background = \"aurora\"\n", table_of("/work/alpha")));
     assert_eq!(in_folder("/work/alpha"), ThreadBackground::Aurora);
-    told.again("[projects.\"/work/alpha\"]\nthread_background = \"dots\"\n");
+    told.again(&format!("{}thread_background = \"dots\"\n", table_of("/work/alpha")));
     assert_eq!(in_folder("/work/alpha"), ThreadBackground::Dots, "the project says another one now");
     told.again("thread_background = \"off\"\n");
     assert_eq!(in_folder("/work/alpha"), ThreadBackground::Off, "the project says nothing now: the setting");

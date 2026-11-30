@@ -12,7 +12,10 @@ use gpui_kit::TestAppContext;
 
 type Opened = (crate::probe::WindowGuard, gpui_kit::AnyWindowHandle, Entity<Workspace>, crate::widgets::TestStepClockGuard);
 
-/// A window with the tabs `tabs`, each a row of the panes it names, the first in front. The panes of `agents` run an agent.
+/// A window with the tabs `tabs`, each a row of the panes it names, the first in front, and the tabs down the side of the window, as the list that a tab is carried in. The
+/// panes of `agents` run an agent. The window is made with the list in its place: a list that is put at the side after the window is made comes in by a glide from the edge of
+/// the window where the window moves (the system has not asked for less motion, `widgets::moves`), and until the clock has gone past the glide its rows stand outside the window,
+/// where a press at the middle of a row finds no row and no carry begins.
 fn open(cx: &mut TestAppContext, size: (f32, f32), tabs: &[&[PaneId]], agents: &[PaneId]) -> Opened {
     let clock = crate::widgets::step_clock_in_test();
     let tabs: Vec<Vec<PaneId>> = tabs.iter().map(|ids| ids.to_vec()).collect();
@@ -22,6 +25,7 @@ fn open(cx: &mut TestAppContext, size: (f32, f32), tabs: &[&[PaneId]], agents: &
             tab_of(&mut ws, ids, &format!("tab {ix}"), window, cx);
         }
         ws.active = 0;
+        ws.config.tabs = crate::config::TabsLayout::Vertical;
         ws
     });
     cx.update(|cx| {
@@ -37,16 +41,6 @@ fn open(cx: &mut TestAppContext, size: (f32, f32), tabs: &[&[PaneId]], agents: &
     })
     .unwrap();
     (guard, handle, workspace, clock)
-}
-
-/// The tabs go down the side of the window, as the list that a tab is carried in.
-fn in_the_sidebar(cx: &mut TestAppContext, opened: &Opened) {
-    let (_, handle, workspace, _) = opened;
-    cx.update_window(*handle, |_, window, cx| {
-        workspace.update(cx, |ws, _| ws.config.tabs = crate::config::TabsLayout::Vertical);
-        window.render_frame(cx);
-    })
-    .unwrap();
 }
 
 /// How many times the end of a hold drew the window again: one for a pointer that stayed, none for one that left.
@@ -196,7 +190,6 @@ impl World {
 fn world(cx: &mut TestAppContext, base: PaneId) -> World {
     let (lead, codex, plain, shell) = (base + 1, base + 2, base + 3, base + 4);
     let opened = open(cx, (1320.0, 836.0), &[&[lead], &[codex], &[plain], &[shell]], &[lead, codex, plain]);
-    in_the_sidebar(cx, &opened);
     cx.update_window(opened.1, |_, window, cx| {
         opened.2.update(cx, |ws, _| {
             ws.session.set_manager(lead, true);

@@ -404,14 +404,16 @@ fn a_thread_in_a_project_that_says_a_background_draws_it_and_a_thread_in_another
     let (_guard, handle, terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     let _chosen = Chosen::new(ThreadBackground::Off);
-    let _says = ProjectsSay::new("thread_background = \"off\"\n[projects.\"/work/alpha\"]\nthread_background = \"aurora\"\n");
-    terminal.update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from("/work/alpha/src")));
+    // The folders are whole paths of the system that runs the test (`C:\work\alpha` on Windows): a path with no drive is no whole path there and no table holds for it.
+    let alpha = crate::testkit::whole("/work/alpha");
+    let _says = ProjectsSay::new(&format!("thread_background = \"off\"\n[projects.\"{}\"]\nthread_background = \"aurora\"\n", crate::testkit::in_toml(std::path::Path::new(&alpha))));
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from(crate::testkit::whole("/work/alpha/src"))));
     cx.update_window(handle, |_, window, cx| {
         assert!(picture(&view, window, cx, 1440.0, 900.0).is_some(), "the project says Aurora: the Thread in its folder draws it though the setting is plain");
         assert!(box_of(MARK).is_some(), "and it is known by its name as any of the list is");
     })
     .unwrap();
-    terminal.update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from("/work/beta")));
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from(crate::testkit::whole("/work/beta"))));
     cx.update_window(handle, |_, window, cx| {
         assert!(picture(&view, window, cx, 1440.0, 900.0).is_none(), "another project says nothing: the setting, which is plain, and nothing is drawn");
         assert!(box_of(MARK).is_none(), "and no name of a picture stands");

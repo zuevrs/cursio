@@ -105,6 +105,14 @@ pub fn stop_of_a_side_on(system: System) -> Option<&'static str> {
     }
 }
 
+/// Runs `body` as the window of the system that runs the test: on a Mac as it is (a window of a test reads its keys as a Mac's), and on Windows and Linux as a PC's (`as_a_pc`). Where Control is the main
+/// modifier the kit binds Control and C to the copy of a field and of a pane whatever the window says it is, and the copy takes the key before the card of a side or a pane hears it as the stop or the
+/// interrupt, which they ask of the copy only for a window that reads its keys as a PC's: a press of Control and C that means the stop or the interrupt is made inside this, and the window is opened inside it
+/// where the pane is to hear the key.
+pub fn as_the_system<R>(body: impl FnOnce() -> R) -> R {
+    if System::HERE == System::Mac { body() } else { crate::keymap::windows::as_a_pc(body) }
+}
+
 /// The Redo that a text field has of its own, as the kit binds it: Command, Shift and Z on a Mac, Control and Y on Windows and Linux. The Redo of an archive in the list of sessions is a chord of the table
 /// that a window test binds the Mac's way on every system (`cmd-shift-z`), which on Windows and Linux is the key of the system itself with Shift and Z: the field has no Redo on that, so a test that
 /// wants the field's presses this.
