@@ -2158,15 +2158,7 @@ fn tip_spot(on: (f32, f32, f32, f32), window: (f32, f32), gap: f32, most: f32, t
         TipSide::Above
     };
     // Above or below the element the card lines up along its width.
-    let along = || {
-        if across - most / 2.0 < TIP_MARGIN {
-            Along::Start(left)
-        } else if across + most / 2.0 > window.0 - TIP_MARGIN {
-            Along::End(right)
-        } else {
-            Along::Middle(across)
-        }
-    };
+    let along = || along_width(left, right, window.0, most);
     // Beside the element the card lines up along its height.
     let beside = || beside_along(top, bottom, window.1);
     match side {
@@ -2174,6 +2166,19 @@ fn tip_spot(on: (f32, f32, f32, f32), window: (f32, f32), gap: f32, most: f32, t
         TipSide::Below => Spot { side, line: bottom + gap, along: along() },
         TipSide::Right => Spot { side, line: right + gap, along: beside() },
         TipSide::Left => Spot { side, line: left - gap, along: beside() },
+    }
+}
+
+/// How a card `wide` points across lines up with an element that it stands above or below: centred on the element, and where a card so wide would run out of the window, against the
+/// element's edge that is nearest the window's, with the margin that a card keeps from the window's edge (`TIP_MARGIN`).
+fn along_width(left: f32, right: f32, window_width: f32, wide: f32) -> Along {
+    let across = (left + right) / 2.0;
+    if across - wide / 2.0 < TIP_MARGIN {
+        Along::Start(left)
+    } else if across + wide / 2.0 > window_width - TIP_MARGIN {
+        Along::End(right)
+    } else {
+        Along::Middle(across)
     }
 }
 
@@ -2191,14 +2196,16 @@ fn beside_along(top: f32, bottom: f32, window_height: f32) -> Along {
 }
 
 /// Where the card stands when its element asked for `side` (`Anchor::beside`): at that side, `gap` from the element, when a card `wide` points across is all in the window there with the margin
-/// that a card keeps from its edge, and nowhere when it would run out of it. Only the two sides of an element can be asked for; a card above or below is `tip_spot`'s.
-fn tip_spot_at(side: TipSide, on: (f32, f32, f32, f32), window: (f32, f32), gap: f32, wide: f32) -> Option<Spot> {
+/// that a card keeps from its edge, and nowhere when it would run out of it. Right, left and above can be asked for; a card over an element stands centred on it where the element is below the bar
+/// at the top (`top_zone`, as for every card), and a card below one is `tip_spot`'s.
+fn tip_spot_at(side: TipSide, on: (f32, f32, f32, f32), window: (f32, f32), gap: f32, wide: f32, top_zone: f32) -> Option<Spot> {
     let (left, top, width, height) = on;
     let right = left + width;
     let along = beside_along(top, top + height, window.1);
     match side {
         TipSide::Right if right + gap + wide + TIP_MARGIN <= window.0 => Some(Spot { side, line: right + gap, along }),
         TipSide::Left if left - gap - wide - TIP_MARGIN >= 0.0 => Some(Spot { side, line: left - gap, along }),
+        TipSide::Above if top >= top_zone => Some(Spot { side, line: top - gap, along: along_width(left, right, window.0, wide) }),
         _ => None,
     }
 }
@@ -2231,7 +2238,8 @@ pub struct Anchor {
 
 impl Anchor {
     /// The element has its card stand on `side` of it where the card is as wide as it is and the window has that room, and where it has not, where `tip_spot` puts every card. A row in the
-    /// middle of the Thread has its card at its side, where the eye is, and not over the row above it; in a window that is narrow the card is where it has always been.
+    /// middle of the Thread has its card at its side, where the eye is, and not over the row above it; in a window that is narrow the card is where it has always been. `Above` puts
+    /// the card over the element, centred on it, where `tip_spot` would put one for an element near the Thread's left edge at its side, over the words next to it (the time under an answer).
     pub fn beside(mut self, side: TipSide) -> Self {
         self.prefer = Some(side);
         self
@@ -2323,7 +2331,7 @@ fn tip_beside(card: impl IntoElement, beside: Beside, window: &Window, most: f32
     let (on, real) = (beside.on, window.viewport_size());
     let (on, real) = ((f32::from(on.origin.x), f32::from(on.origin.y), f32::from(on.size.width), f32::from(on.size.height)), (f32::from(real.width), f32::from(real.height)));
     // A side that the element asked for is its card's where the card fits there; where it does not the card stands where it does for every other element.
-    let asked = beside.prefer.and_then(|side| tip_spot_at(side, on, real, lens(TIP_BESIDE), lens(wide)));
+    let asked = beside.prefer.and_then(|side| tip_spot_at(side, on, real, lens(TIP_BESIDE), lens(wide), lens(TIP_TOP)));
     let spot = asked.unwrap_or_else(|| tip_spot(on, real, lens(TIP_BESIDE), lens(most), lens(TIP_TOP)));
     tip_placed(card, spot, (f32::from(beside.corner.x), f32::from(beside.corner.y)))
 }
@@ -3096,18 +3104,22 @@ mod tests {
         let window = (1100.0, 800.0);
         let row = (200.0, 400.0, 500.0, 28.0);
         let at = |side, line, along| Some(Spot { side, line, along });
-        assert_eq!(tip_spot_at(TipSide::Right, row, window, 8.0, 300.0), at(TipSide::Right, 708.0, Along::Middle(414.0)));
+        assert_eq!(tip_spot_at(TipSide::Right, row, window, 8.0, 300.0, 96.0), at(TipSide::Right, 708.0, Along::Middle(414.0)));
         // It fits to the last point and not one more.
-        assert!(tip_spot_at(TipSide::Right, row, window, 8.0, 1100.0 - 708.0 - TIP_MARGIN).is_some());
-        assert!(tip_spot_at(TipSide::Right, row, window, 8.0, 1100.0 - 708.0 - TIP_MARGIN + 1.0).is_none(), "a card that would run out of the window is not put there");
+        assert!(tip_spot_at(TipSide::Right, row, window, 8.0, 1100.0 - 708.0 - TIP_MARGIN, 96.0).is_some());
+        assert!(tip_spot_at(TipSide::Right, row, window, 8.0, 1100.0 - 708.0 - TIP_MARGIN + 1.0, 96.0).is_none(), "a card that would run out of the window is not put there");
         // At the left of the element where it asked for that, by the same rule.
-        assert_eq!(tip_spot_at(TipSide::Left, row, window, 8.0, 150.0), at(TipSide::Left, 192.0, Along::Middle(414.0)));
-        assert!(tip_spot_at(TipSide::Left, row, window, 8.0, 200.0).is_none());
-        // Only a side can be asked for: a card above or below an element is `tip_spot`'s.
-        assert!(tip_spot_at(TipSide::Above, row, window, 8.0, 100.0).is_none() && tip_spot_at(TipSide::Below, row, window, 8.0, 100.0).is_none());
+        assert_eq!(tip_spot_at(TipSide::Left, row, window, 8.0, 150.0, 96.0), at(TipSide::Left, 192.0, Along::Middle(414.0)));
+        assert!(tip_spot_at(TipSide::Left, row, window, 8.0, 200.0, 96.0).is_none());
+        // Over the element it asked for, centred on it (the footer's time in an answer asks for it, as Cursor's card stands), and against its near edge where a card so wide would run out of
+        // the window; not in the bar at the top, where every card is below its element; and a card below an element is `tip_spot`'s.
+        assert_eq!(tip_spot_at(TipSide::Above, row, window, 8.0, 100.0, 96.0), at(TipSide::Above, 392.0, Along::Middle(450.0)));
+        assert_eq!(tip_spot_at(TipSide::Above, (4.0, 400.0, 24.0, 20.0), window, 8.0, 300.0, 96.0), at(TipSide::Above, 392.0, Along::Start(4.0)));
+        assert!(tip_spot_at(TipSide::Above, (200.0, 40.0, 500.0, 28.0), window, 8.0, 100.0, 96.0).is_none());
+        assert!(tip_spot_at(TipSide::Below, row, window, 8.0, 100.0, 96.0).is_none());
         // Near the foot of the window it lines up with the row's bottom edge, as every card beside an element does.
         let low = (200.0, 760.0, 500.0, 28.0);
-        assert_eq!(tip_spot_at(TipSide::Right, low, window, 8.0, 300.0), at(TipSide::Right, 708.0, Along::End(788.0)));
+        assert_eq!(tip_spot_at(TipSide::Right, low, window, 8.0, 300.0, 96.0), at(TipSide::Right, 708.0, Along::End(788.0)));
     }
 
     /// The tooltip in GPUI's test context, laid out as the window lays one out: as a root that is given no width to go by.

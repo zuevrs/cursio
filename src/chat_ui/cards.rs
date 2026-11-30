@@ -2125,12 +2125,15 @@ impl RenderOnce for Ago {
         }
         let ink = legible_on(theme.text_dim, pane(theme), theme);
         let title = when::dated_words(at, &crate::sessions::utc_offset);
-        let words = div().id(("msg-stamp", ix)).flex_none().ml(px(S1)).text_size(px(THREAD_META)).text_color(ink).child(SharedString::from(rows::ago_words(gone)));
-        let words = match worked {
-            Some(secs) => words.tooltip(widgets::tip_with(title, rows::worked_words(secs), theme)),
-            None => words.tooltip(widgets::tip_of(title, None, theme)),
-        };
-        named(words, move || format!("msg-time-{ix}"))
+        let mut words = div().id(("msg-stamp", ix)).flex_none().ml(px(S1)).text_size(px(THREAD_META)).text_color(ink).child(SharedString::from(rows::ago_words(gone)));
+        // The card stands over the label, centred on it, as Cursor's does: set from the pointer it fell on the card of the changed files under the label, and where `tip_spot` puts a card
+        // for an element near the Thread's left edge, at its side, it covered the end of the line above.
+        let anchor = widgets::Anchor::default().beside(widgets::TipSide::Above);
+        match worked {
+            Some(secs) => anchor.hang(words.interactivity(), widgets::tip_with(title, rows::worked_words(secs), theme)),
+            None => anchor.hang(words.interactivity(), widgets::tip_of(title, None, theme)),
+        }
+        named(words.child(anchor.mark()), move || format!("msg-time-{ix}"))
     }
 }
 
