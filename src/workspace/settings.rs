@@ -62,6 +62,13 @@ impl Workspace {
         Some((crate::vendors::by_name(&log.who)?, log.settings.clone()))
     }
 
+    /// The id that the Thread of the front tab keeps its own choice of a scene by (`chat_ui::backdrops::thread_scene`): the session its agent told, where the id is one that can be kept. None where the
+    /// pane shows no Thread, or the agent has not told the session yet.
+    pub(crate) fn front_thread_id(&self, cx: &gpui_kit::App) -> Option<String> {
+        let pane = self.focused_pane().filter(|pane| pane.shows_chat())?;
+        pane.terminal.read(cx).chat()?.session.clone().filter(|id| crate::chat_ui::backdrops::thread_scene::valid(id))
+    }
+
     /// The level of Cursio's tools that a Thread started by `line` in `folder` is given: the level that the person set for the agent that the line starts (on the page of that agent),
     /// else the level that holds in the folder. The rule of the folder still caps the first one and the master switch turns every level off (`View::tools_for`). A line that starts
     /// no Thread has the level of the folder, as it always had.

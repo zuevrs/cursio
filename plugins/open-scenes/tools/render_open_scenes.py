@@ -36,6 +36,8 @@ from typing import Callable, Optional
 
 from PIL import Image, ImageChops, ImageStat
 
+import scene_answers
+
 HERE = Path(__file__).resolve().parent
 SIZE = (1920, 1080)
 SVG = "http://www.w3.org/2000/svg"
@@ -702,7 +704,11 @@ def manifest_of(scenes, motions, bleeds):
     """The `[[backgrounds]]` of plugin.toml for these scenes, as it holds them."""
     out = []
     for scene in scenes:
-        out.append(f'[[backgrounds]]\nid = "{scene.id}"\nname = "{scene.name}"\nparallax = {{ x = {PARALLAX[0]}, y = {PARALLAX[1]} }}\n')
+        head = f'[[backgrounds]]\nid = "{scene.id}"\nname = "{scene.name}"\nparallax = {{ x = {PARALLAX[0]}, y = {PARALLAX[1]} }}\n'
+        # What the scene says of the hand and of the work is `scene_answers.py`'s: the same lines patch a table that was not drawn again.
+        if scene_answers.pointer_line(scene.id):
+            head += scene_answers.pointer_line(scene.id) + "\n"
+        out.append(head)
         for part in scene.parts:
             text = f'[[backgrounds.layers]]\npicture = "img/{scene.id}-{part.name}.webp"\ndepth = {part.depth}\n'
             if part.rest != 1.0:
@@ -713,6 +719,8 @@ def manifest_of(scenes, motions, bleeds):
             motion = motions[(scene.id, part.name)]
             if motion:
                 text += f"motion = {toml_of(motion, steps)}\n"
+            if scene_answers.answer_line(scene.id, part.name):
+                text += scene_answers.answer_line(scene.id, part.name) + "\n"
             out.append(text)
     return "\n".join(out)
 

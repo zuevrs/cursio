@@ -47,6 +47,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
+/// The scene that one Thread chose for itself, kept by the Thread's id (`This Thread` of the card).
+#[path = "thread_scene.rs"]
+pub mod thread_scene;
+
 /// The name that a scripted run knows the picture's box by (`probe`): it is there while a background of the list that draws is on the screen, and gone in the very frame that it is not.
 pub const MARK: &str = "chat-backdrop";
 
@@ -245,7 +249,7 @@ pub fn preview() -> Option<ThreadBackground> {
 /// frame, so it reads two slots and no file. The Threads ask `worn_in` with their folder; this is the question with no project in it, which the tests of the card and of the shell ask.
 #[cfg(test)]
 pub fn worn() -> ThreadBackground {
-    worn_in(|| None)
+    worn_in(|| None, || None)
 }
 
 /// What the person's file says of the projects, as the Threads read it: the config the window holds (`set_projects`), and what it came to for each folder that a Thread was asked about, kept
@@ -295,12 +299,19 @@ fn own() -> Option<std::sync::Arc<Own>> {
     held
 }
 
-/// What a Thread in `folder` wears now: what the card is trying where it is trying one (every Thread wears it, whatever its project), else the background that the table of its project says,
-/// else what the setting says. `folder` is asked for only where some project says a background of its own, so a Thread of a person who has none spends nothing in a frame; None is a Thread that is
-/// in no folder of this Mac (on another computer).
-pub fn worn_in(folder: impl FnOnce() -> Option<std::path::PathBuf>) -> ThreadBackground {
+/// What a Thread wears now: what the card is trying where it is trying one (every Thread wears it, whatever its project), else the scene that the Thread chose for itself (`thread_scene`), else the
+/// background that the table of its project says, else what the setting says. `thread` is the Thread's id and `folder` its folder: each is asked for only where some Thread or some project says a
+/// background of its own, so a Thread of a person who has none spends nothing in a frame; None is a Thread that has no id yet (its agent has not told the session) or is in no folder of this Mac
+/// (on another computer).
+pub fn worn_in(thread: impl FnOnce() -> Option<String>, folder: impl FnOnce() -> Option<std::path::PathBuf>) -> ThreadBackground {
     if let Some(trying) = preview() {
         return trying;
+    }
+    if thread_scene::any()
+        && let Some(id) = thread()
+        && let Some(setting) = thread_scene::of(&id)
+    {
+        return setting;
     }
     if let Some(own) = own()
         && let Some(folder) = folder()
@@ -315,6 +326,11 @@ impl ChatView {
     /// The folder that the Thread is in, as its project is found by it: its terminal's, where the Thread runs on this Mac.
     pub(super) fn scene_folder(&self, cx: &gpui_kit::App) -> Option<std::path::PathBuf> {
         if self.local { self.terminal.read(cx).cwd.clone() } else { None }
+    }
+
+    /// The id that the Thread's own choice of a scene is kept by: the session its agent told, where it has told it and the id is one that can be kept (`thread_scene::valid`).
+    pub(super) fn scene_thread(&self, cx: &gpui_kit::App) -> Option<String> {
+        self.terminal.read(cx).chat()?.session.clone().filter(|id| thread_scene::valid(id))
     }
 }
 

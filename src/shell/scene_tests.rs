@@ -3,7 +3,7 @@
 //! that closes a pane and the close button put the old one back. The shell is GPUI's test platform over a session that is closed.
 
 use super::*;
-use crate::chat_ui::backdrops;
+use crate::chat_ui::backdrops::{self, thread_scene};
 use crate::chat_ui::scene_card::{SceneCard, SceneCardEvent};
 use crate::config::{Config, State, ThreadBackground};
 use crate::session::Session;
@@ -125,4 +125,61 @@ fn the_key_that_closes_a_pane_puts_the_card_away_before_it_closes_anything_under
     cx.update_window(o.handle, |_, window, cx| window.dispatch_action(Box::new(ClosePane), cx)).expect("the window is open");
     assert!(card_of(cx, &o).is_none(), "the card is the first that the key puts away");
     assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_some()), "the settings under it stay open");
+}
+
+/// The Threads' own choices kept in a folder of the test's own for the length of a test, and the state folder's again when the guard goes.
+struct Kept {
+    _folder: crate::testkit::scratch::Scratch,
+}
+
+impl Kept {
+    fn new(label: &str) -> Kept {
+        let folder = crate::testkit::scratch::Scratch::new(label);
+        thread_scene::use_folder(Some(folder.create()));
+        Kept { _folder: folder }
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        thread_scene::use_folder(None);
+    }
+}
+
+#[gpui_kit::test]
+fn a_choice_for_one_thread_is_kept_by_its_id_and_puts_the_card_away_with_nothing_of_the_file_changed(cx: &mut TestAppContext) {
+    let _kept = Kept::new("shell-thread-scene-save");
+    let o = opened(cx);
+    ask(cx, &o, |shell, window, cx| shell.open_scene_card(window, cx));
+    let card = card_of(cx, &o).expect("the card is open");
+    cx.update(|cx| card.update(cx, |card, cx| card.point_at(2, cx)));
+    assert_eq!(backdrops::preview(), Some(aurora()), "the card was trying one");
+    cx.update(|cx| card.update(cx, |_, cx| cx.emit(SceneCardEvent::SaveThread { thread: "session-one".to_string(), setting: aurora() })));
+    assert!(card_of(cx, &o).is_none(), "a choice puts the card away");
+    assert_eq!(thread_scene::of("session-one"), Some(aurora()), "the Thread has it by its id");
+    assert_eq!(thread_scene::of("session-two"), None, "another Thread does not");
+    assert_eq!(backdrops::preview(), None, "what the card tried is taken off");
+    assert_eq!(o.shell.read_with(cx, |shell, _| shell.config.thread_background.clone()), ThreadBackground::Glyphs, "and the setting of the file was not written");
+}
+
+#[gpui_kit::test]
+fn a_thread_that_follows_its_project_again_has_its_choice_taken_away_and_the_card_put_away(cx: &mut TestAppContext) {
+    let _kept = Kept::new("shell-thread-scene-follow");
+    thread_scene::choose("session-one", &aurora()).expect("kept");
+    let o = opened(cx);
+    ask(cx, &o, |shell, window, cx| shell.open_scene_card(window, cx));
+    let card = card_of(cx, &o).expect("the card is open");
+    cx.update(|cx| card.update(cx, |_, cx| cx.emit(SceneCardEvent::FollowProject { thread: "session-one".to_string() })));
+    assert!(card_of(cx, &o).is_none(), "the card is put away");
+    assert_eq!(thread_scene::of("session-one"), None, "the Thread follows its project again");
+}
+
+#[gpui_kit::test]
+fn a_window_whose_front_tab_shows_no_thread_gives_the_card_no_choice_for_one(cx: &mut TestAppContext) {
+    let _kept = Kept::new("shell-thread-scene-none");
+    let o = opened(cx);
+    ask(cx, &o, |shell, window, cx| shell.open_scene_card(window, cx));
+    let card = card_of(cx, &o).expect("the card is open");
+    let said = card.read_with(cx, |card, _| card.describe());
+    assert!(!said.contains("scene card thread"), "a Terminal pane has no Thread and no id to keep a choice by: {said}");
 }

@@ -34,7 +34,7 @@ impl Drop for Told {
 }
 
 fn in_folder(folder: &str) -> ThreadBackground {
-    backdrops::worn_in(|| Some(PathBuf::from(folder)))
+    backdrops::worn_in(|| None, || Some(PathBuf::from(folder)))
 }
 
 #[test]
@@ -44,7 +44,7 @@ fn a_thread_in_a_project_that_says_a_background_wears_it_and_one_anywhere_else_w
     assert_eq!(in_folder("/work/alpha/src/deep"), ThreadBackground::Aurora, "a folder under it");
     assert_eq!(in_folder("/work/beta"), ThreadBackground::Dots, "another project says nothing: the setting");
     assert_eq!(in_folder("/elsewhere"), ThreadBackground::Dots, "a folder that is in no project");
-    assert_eq!(backdrops::worn_in(|| None), ThreadBackground::Dots, "a Thread on another computer is in no folder of this Mac");
+    assert_eq!(backdrops::worn_in(|| None, || None), ThreadBackground::Dots, "a Thread on another computer is in no folder of this Mac");
     assert_eq!(backdrops::worn(), ThreadBackground::Dots, "and one that is asked for no folder wears the setting");
 }
 
@@ -69,10 +69,13 @@ fn a_scene_of_a_plugin_is_what_a_project_wears_when_its_table_names_it() {
 fn where_no_project_says_a_background_no_folder_is_asked_for() {
     let _told = Told::new("thread_background = \"dusk\"\n[projects.\"/work/alpha\"]\nchat_tools = \"none\"\n");
     let asked = Cell::new(0);
-    let worn = backdrops::worn_in(|| {
-        asked.set(asked.get() + 1);
-        Some(PathBuf::from("/work/alpha"))
-    });
+    let worn = backdrops::worn_in(
+        || None,
+        || {
+            asked.set(asked.get() + 1);
+            Some(PathBuf::from("/work/alpha"))
+        },
+    );
     assert_eq!(worn, ThreadBackground::Dusk);
     assert_eq!(asked.get(), 0, "a frame of a Thread of a person who has no scene of a project's spends nothing on its folder");
 }

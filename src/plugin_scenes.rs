@@ -9,7 +9,7 @@
 use crate::plugin_host::{ApprovalStore, discover_one, is_valid_plugin_id, places};
 use crate::plugin_included::Roots;
 use crate::plugin_proto::{
-    LayerMotion, MAX_BACKGROUND_LAYERS, MAX_BLEED, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, SettingKind,
+    LayerAnswer, LayerMotion, MAX_BACKGROUND_LAYERS, MAX_BLEED, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, PointerAnswer, SettingKind,
 };
 use crate::plugin_proto::picture::MOST_PIXELS;
 use crate::term_images::{MAX_IMAGE_DIM, image_dimensions};
@@ -26,6 +26,12 @@ pub use steps::{Answers, Pace, Step};
 // Only the window's rows and its painter name these four, so a build with no window has no use for them.
 #[cfg(feature = "gui")]
 pub use steps::{Density, Effect, Offer, Strength};
+
+/// How far a layer's answer may go: the slowest it may be at the full pace of work (a layer never stands still, so the window keeps a floor under it as well), the quickest, and the furthest it may lean
+/// towards a morsel, in shares of its own width.
+pub const MIN_BUSY: f32 = -0.85;
+pub const MAX_BUSY: f32 = 3.0;
+pub const MAX_LURE: f32 = 0.08;
 
 /// What a scene does when the window asks for less motion (the system's setting, and a scripted run): `still` draws the picture with its layers at rest, as the pictures of Cursio's own
 /// backgrounds do, and `off` draws nothing, as the field of letters does. A scene that says nothing is `still`.
@@ -173,6 +179,8 @@ pub struct SceneLayer {
     /// How much more than the window shows the picture holds on each side, in shares of the window's width and height (0 for a picture that is the window's own): the window places the picture so that the part
     /// it would have shown without the bleed is where it was, and what is more of it lies beyond, ready for the layer's shift.
     pub bleed: f32,
+    /// How the layer answers the session behind the scene (`LayerAnswer`, each number held to its bounds): nothing where the manifest says none.
+    pub answer: LayerAnswer,
 }
 
 /// A scene that a plugin gives: everything the window needs to draw it, and nothing that runs.
@@ -195,6 +203,8 @@ pub struct SceneData {
     pub follow_setting: Option<FollowSetting>,
     /// What the window answers for the scene besides that (`Answers`): the pace of its motion and the effect it wears, each with what the plugin offers for it.
     pub answers: Answers,
+    /// What the window draws over the scene where the hand is in the margins beside the reading column (`PointerAnswer`): none where the manifest says none.
+    pub pointer: Option<PointerAnswer>,
 }
 
 impl SceneData {
@@ -206,7 +216,12 @@ impl SceneData {
     /// Whether some layer of the scene needs an element of its own: it has a table of motion, or it shows only part of itself at rest (an opacity between nothing and the whole). A scene that has none is
     /// painted as one picture of its layers, as the scenes of the first plugins were.
     pub fn blends(&self) -> bool {
-        self.layers.iter().any(|layer| layer.motion.is_some() || (layer.rest > 0.0 && layer.rest < 1.0))
+        self.layers.iter().any(|layer| layer.motion.is_some() || (layer.rest > 0.0 && layer.rest < 1.0) || layer.answer.waiting != 0.0 || layer.answer.lure > 0.0)
+    }
+
+    /// Whether some layer answers the session or a morsel (`LayerAnswer`): the scene is then posed even where none of its layers has a table of motion of its own.
+    pub fn reacts(&self) -> bool {
+        self.layers.iter().any(|layer| layer.answer != LayerAnswer::default())
     }
 
     /// Whether any layer of the scene can move with the pointer at all: the scene has a shift, a layer that lies deeper than the first step of rest, and the person has not turned it off. A scene that
@@ -241,12 +256,13 @@ impl SceneData {
             plugin: plugin.to_string(),
             id: id.to_string(),
             name: name.to_string(),
-            layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None, bleed: 0.0 }],
+            layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None, bleed: 0.0, answer: LayerAnswer::default() }],
             parallax: (14.0, 9.0),
             reduced_motion: ReducedMotion::Still,
             follow: Follow::Normal,
             follow_setting: None,
             answers: Answers::default(),
+            pointer: None,
         }
     }
 }
@@ -329,7 +345,12 @@ fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, 
     // A table that the window cannot work out is no motion: the manifest's check refuses it when the plugin is turned on, and a manifest that was built by hand is not trusted to have been checked.
     let motion = layer.motion.clone().filter(|motion| motion.problem(rest).is_none());
     let bleed = layer.bleed.map_or(0.0, |bleed| held(bleed, 0.0, MAX_BLEED));
-    Ok(SceneLayer { file: real, depth: held(layer.depth, 0.0, MAX_LAYER_DEPTH), bytes: meta.len(), format, rest, motion, bleed })
+    let answer = layer.answer.map_or_else(LayerAnswer::default, |answer| LayerAnswer {
+        busy: held(answer.busy, MIN_BUSY, MAX_BUSY),
+        waiting: held(answer.waiting, -1.0, 1.0),
+        lure: held(answer.lure, 0.0, MAX_LURE),
+    });
+    Ok(SceneLayer { file: real, depth: held(layer.depth, 0.0, MAX_LAYER_DEPTH), bytes: meta.len(), format, rest, motion, bleed, answer })
 }
 
 /// One scene, whole or not at all: its id and name are plain (the manifest's reader says so, and a manifest that was built by hand is asked again), every layer is a picture that
@@ -364,6 +385,7 @@ fn read_scene(plugin: &str, spec: &PluginBackgroundSpec, root: &Path) -> Result<
         follow: Follow::Normal,
         follow_setting: None,
         answers: Answers::default(),
+        pointer: spec.pointer,
     })
 }
 
@@ -512,6 +534,10 @@ mod pixel_tests;
 #[cfg(test)]
 #[path = "plugin_scenes_motion_tests.rs"]
 mod motion_tests;
+
+#[cfg(test)]
+#[path = "plugin_scenes_answer_tests.rs"]
+mod answer_tests;
 
 #[cfg(all(test, windows))]
 #[path = "plugin_scenes_junction_tests.rs"]

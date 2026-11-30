@@ -378,8 +378,8 @@ fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<Re
 pub fn room(view: &mut ChatView, room: backdrops::Room, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     // What the setting asks for (`backdrops::LIST`): the letters with the ground under them, one of the pictures that `backdrops` draws, or nothing (`off`, the plain ground). The
     // letters and the pictures live by the one clock of `rhythm`, so a change from one to the other goes on from the same moment. What is drawn is what the card that chooses a background
-    // is on while one is open (`backdrops::worn_in`), else the one that the table of the Thread's project says (A1145), else the setting.
-    let draw = backdrops::drawing(backdrops::worn_in(|| view.scene_folder(cx)));
+    // is on while one is open (`backdrops::worn_in`), else the one that the Thread chose for itself, else the one that the table of the Thread's project says (A1145), else the setting.
+    let draw = backdrops::drawing(backdrops::worn_in(|| view.scene_thread(cx), || view.scene_folder(cx)));
     let calm = backdrops::calm_of(draw.stands(), room);
     let on = calm.is_some();
     let (setting, picture, scene) = match draw {

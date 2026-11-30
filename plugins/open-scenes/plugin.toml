@@ -59,10 +59,17 @@ choices = ["sparse", "medium", "dense"]
 # A layer with a `bleed` holds that share of the window's width on its left and its right, and of its height above and below, more picture than the window shows, so that the edge of a layer that travels
 # never comes into it: its keys are shares of that larger picture, and at rest it lies where the same layer without a bleed would.
 
+# What a scene says of the hand and of the work. A scene may name how it answers the hand in the margins beside the reading column, `pointer`: `ripples` (rings that spread, cross and fade), `lure` (a press drops a morsel
+# that the creatures of the scene lean to), `grains` (a press pours sand that falls and heaps) or `sparkle` (points of light that fade). A layer may say how it goes with the session, `answer = { busy, waiting, lure }`:
+# `busy` is how much quicker (below zero, slower) it moves at the full pace of work, as a share of its speed; `waiting` is how much more of it shows in the slow breath while the person is waited for; `lure` is how far
+# it leans to a morsel, as a share of its own width (a creature only). The window does the rest for every scene alike: it opens a little while the person is waited for and dims and cools when something failed, and it
+# never shows more than the words bear. `tools/scene_answers.py` writes these lines.
+
 [[backgrounds]]
 id = "halftone-dawn"
 name = "Halftone Dawn (light)"
 parallax = { x = -24, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/halftone-dawn-paper.webp"
@@ -77,33 +84,39 @@ picture = "img/halftone-dawn-sun-wide.webp"
 depth = 0.7
 opacity = 0
 motion = { period = 24, ease = "linear", phase = 0.375, keys = [ { at = 0, opacity = 1 }, { at = 0.125, opacity = 0.762 }, { at = 0.25, opacity = 0.188 }, { at = 0.375, opacity = 0 }, { at = 0.5, opacity = 0 }, { at = 0.625, opacity = 0 }, { at = 0.75, opacity = 0.188 }, { at = 0.875, opacity = 0.762 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/halftone-dawn-hills-a-thin.webp"
 depth = 0.7
 opacity = 0
 motion = { period = 40, ease = "smooth", keys = [ { at = 0, opacity = 1 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/halftone-dawn-hills-a.webp"
 depth = 0.7
 motion = { period = 40, ease = "linear", phase = 0.25, keys = [ { at = 0, opacity = 0.55 }, { at = 0.125, opacity = 0.939 }, { at = 0.25, opacity = 1 }, { at = 0.375, opacity = 0.939 }, { at = 0.5, opacity = 0.55 }, { at = 0.625, opacity = 0.161 }, { at = 0.75, opacity = 0 }, { at = 0.875, opacity = 0.161 }, { at = 1, opacity = 0.55 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/halftone-dawn-hills-b-thin.webp"
 depth = 0.7
 opacity = 0
 motion = { period = 40, ease = "smooth", keys = [ { at = 0, opacity = 1 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/halftone-dawn-hills-b.webp"
 depth = 0.7
 motion = { period = 40, ease = "linear", phase = 0.75, keys = [ { at = 0, opacity = 0.55 }, { at = 0.125, opacity = 0.161 }, { at = 0.25, opacity = 0 }, { at = 0.375, opacity = 0.161 }, { at = 0.5, opacity = 0.55 }, { at = 0.625, opacity = 0.939 }, { at = 0.75, opacity = 1 }, { at = 0.875, opacity = 0.939 }, { at = 1, opacity = 0.55 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds]]
 id = "halftone-dusk"
 name = "Halftone Dusk (dark)"
 parallax = { x = -24, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/halftone-dusk-paper.webp"
@@ -118,33 +131,39 @@ picture = "img/halftone-dusk-sun-wide.webp"
 depth = 0.7
 opacity = 0
 motion = { period = 24, ease = "linear", phase = 0.375, keys = [ { at = 0, opacity = 1 }, { at = 0.125, opacity = 0.762 }, { at = 0.25, opacity = 0.188 }, { at = 0.375, opacity = 0 }, { at = 0.5, opacity = 0 }, { at = 0.625, opacity = 0 }, { at = 0.75, opacity = 0.188 }, { at = 0.875, opacity = 0.762 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/halftone-dusk-hills-a-thin.webp"
 depth = 0.7
 opacity = 0
 motion = { period = 40, ease = "smooth", keys = [ { at = 0, opacity = 1 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/halftone-dusk-hills-a.webp"
 depth = 0.7
 motion = { period = 40, ease = "linear", phase = 0.25, keys = [ { at = 0, opacity = 0.55 }, { at = 0.125, opacity = 0.939 }, { at = 0.25, opacity = 1 }, { at = 0.375, opacity = 0.939 }, { at = 0.5, opacity = 0.55 }, { at = 0.625, opacity = 0.161 }, { at = 0.75, opacity = 0 }, { at = 0.875, opacity = 0.161 }, { at = 1, opacity = 0.55 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/halftone-dusk-hills-b-thin.webp"
 depth = 0.7
 opacity = 0
 motion = { period = 40, ease = "smooth", keys = [ { at = 0, opacity = 1 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/halftone-dusk-hills-b.webp"
 depth = 0.7
 motion = { period = 40, ease = "linear", phase = 0.75, keys = [ { at = 0, opacity = 0.55 }, { at = 0.125, opacity = 0.161 }, { at = 0.25, opacity = 0 }, { at = 0.375, opacity = 0.161 }, { at = 0.5, opacity = 0.55 }, { at = 0.625, opacity = 0.939 }, { at = 0.75, opacity = 1 }, { at = 0.875, opacity = 0.939 }, { at = 1, opacity = 0.55 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds]]
 id = "plotter-tide"
 name = "Plotter Tide (light)"
 parallax = { x = -24, y = -12 }
+pointer = "ripples"
 
 [[backgrounds.layers]]
 picture = "img/plotter-tide-paper.webp"
@@ -154,21 +173,25 @@ depth = 0.25
 picture = "img/plotter-tide-lines-a.webp"
 depth = 0.7
 motion = { period = 104, ease = "linear", phase = 0.06, keys = [ { at = 0, opacity = 0 }, { at = 0.06, opacity = 1 }, { at = 0.14, opacity = 0.74 }, { at = 0.8, opacity = 0.74 }, { at = 0.86, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/plotter-tide-lines-b.webp"
 depth = 0.7
 motion = { period = 130, ease = "linear", phase = 0.06, keys = [ { at = 0, opacity = 0 }, { at = 0.06, opacity = 1 }, { at = 0.14, opacity = 0.74 }, { at = 0.8, opacity = 0.74 }, { at = 0.86, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/plotter-tide-lines-c.webp"
 depth = 0.7
 motion = { period = 150, ease = "linear", phase = 0.06, keys = [ { at = 0, opacity = 0 }, { at = 0.06, opacity = 1 }, { at = 0.14, opacity = 0.74 }, { at = 0.8, opacity = 0.74 }, { at = 0.86, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds]]
 id = "plotter-tide-night"
 name = "Plotter Tide Night (dark)"
 parallax = { x = -24, y = -12 }
+pointer = "ripples"
 
 [[backgrounds.layers]]
 picture = "img/plotter-tide-night-paper.webp"
@@ -178,21 +201,25 @@ depth = 0.25
 picture = "img/plotter-tide-night-lines-a.webp"
 depth = 0.7
 motion = { period = 104, ease = "linear", phase = 0.06, keys = [ { at = 0, opacity = 0 }, { at = 0.06, opacity = 1 }, { at = 0.14, opacity = 0.74 }, { at = 0.8, opacity = 0.74 }, { at = 0.86, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/plotter-tide-night-lines-b.webp"
 depth = 0.7
 motion = { period = 130, ease = "linear", phase = 0.06, keys = [ { at = 0, opacity = 0 }, { at = 0.06, opacity = 1 }, { at = 0.14, opacity = 0.74 }, { at = 0.8, opacity = 0.74 }, { at = 0.86, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/plotter-tide-night-lines-c.webp"
 depth = 0.7
 motion = { period = 150, ease = "linear", phase = 0.06, keys = [ { at = 0, opacity = 0 }, { at = 0.06, opacity = 1 }, { at = 0.14, opacity = 0.74 }, { at = 0.8, opacity = 0.74 }, { at = 0.86, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds]]
 id = "paper-garden"
 name = "Paper Garden (light)"
 parallax = { x = -24, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/paper-garden-ground.webp"
@@ -203,35 +230,41 @@ picture = "img/paper-garden-left.webp"
 depth = 0.5
 bleed = 0.025
 motion = { period = 76, ease = "smooth", alternate = true, phase = 0.2372, keys = [ { at = 0, x = -0.009, y = 0.00158 }, { at = 1, x = 0.01054, y = -0.00099 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/paper-garden-right-a.webp"
 depth = 0.5
 bleed = 0.025
 motion = { period = 38, ease = "smooth", alternate = true, phase = 0.2402, keys = [ { at = 0, x = 0.00703, y = 0.01256 }, { at = 1, x = -0.0073, y = -0.01513 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/paper-garden-right-b.webp"
 depth = 0.5
 bleed = 0.025
 motion = { period = 28, ease = "smooth", alternate = true, phase = 0.2402, keys = [ { at = 0, x = 0.01226, y = 0.00735 }, { at = 1, x = -0.01341, y = -0.01007 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/paper-garden-corner-a.webp"
 depth = 0.8
 bleed = 0.025
 motion = { period = 28, ease = "smooth", alternate = true, phase = 0.2402, keys = [ { at = 0, x = -0.00759, y = 0.01076 }, { at = 1, x = 0.00901, y = -0.01094 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/paper-garden-corner-b.webp"
 depth = 0.8
 bleed = 0.025
 motion = { period = 40, ease = "smooth", alternate = true, phase = 0.2402, keys = [ { at = 0, x = -0.01016, y = 0.00797 }, { at = 1, x = 0.01178, y = -0.00744 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds]]
 id = "paper-garden-kraft"
 name = "Paper Garden Kraft (dark)"
 parallax = { x = -24, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/paper-garden-kraft-ground.webp"
@@ -242,35 +275,41 @@ picture = "img/paper-garden-kraft-left.webp"
 depth = 0.5
 bleed = 0.025
 motion = { period = 76, ease = "smooth", alternate = true, phase = 0.2372, keys = [ { at = 0, x = -0.00899, y = 0.00152 }, { at = 1, x = 0.01053, y = -0.00093 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/paper-garden-kraft-right-a.webp"
 depth = 0.5
 bleed = 0.025
 motion = { period = 38, ease = "smooth", alternate = true, phase = 0.2402, keys = [ { at = 0, x = 0.0071, y = 0.01255 }, { at = 1, x = -0.00738, y = -0.01513 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/paper-garden-kraft-right-b.webp"
 depth = 0.5
 bleed = 0.025
 motion = { period = 28, ease = "smooth", alternate = true, phase = 0.2402, keys = [ { at = 0, x = 0.01239, y = 0.00729 }, { at = 1, x = -0.01356, y = -0.01001 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/paper-garden-kraft-corner-a.webp"
 depth = 0.8
 bleed = 0.025
 motion = { period = 28, ease = "smooth", alternate = true, phase = 0.2402, keys = [ { at = 0, x = -0.00757, y = 0.01071 }, { at = 1, x = 0.009, y = -0.01089 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/paper-garden-kraft-corner-b.webp"
 depth = 0.8
 bleed = 0.025
 motion = { period = 40, ease = "smooth", alternate = true, phase = 0.2402, keys = [ { at = 0, x = -0.01014, y = 0.00794 }, { at = 1, x = 0.01175, y = -0.00741 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds]]
 id = "dither-dunes"
 name = "Dither Dunes (light)"
 parallax = { x = -24, y = -12 }
+pointer = "grains"
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-sky.webp"
@@ -280,47 +319,55 @@ depth = 0.2
 picture = "img/dither-dunes-sun.webp"
 depth = 0.3
 motion = { period = 400, ease = "steps", steps = 38, alternate = true, keys = [ { at = 0 }, { at = 1, y = -0.21111 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-dune-1.webp"
 depth = 0.4
 bleed = 0.025
 motion = { period = 400, ease = "steps", steps = 8, alternate = true, keys = [ { at = 0 }, { at = 1, x = 0.02381 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-dune-2.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 300, ease = "steps", steps = 12, alternate = true, keys = [ { at = 0 }, { at = 1, x = -0.03409 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-dune-3.webp"
 depth = 0.65
 bleed = 0.05
 motion = { period = 240, ease = "steps", steps = 16, alternate = true, keys = [ { at = 0 }, { at = 1, x = 0.04545 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-dune-4.webp"
 depth = 0.8
 bleed = 0.075
 motion = { period = 200, ease = "steps", steps = 20, alternate = true, keys = [ { at = 0 }, { at = 1, x = -0.05435 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-dust-a.webp"
 depth = 0.8
 opacity = 0
 motion = { period = 40, ease = "linear", keys = [ { at = 0, opacity = 0 }, { at = 0.08, x = 0.011, opacity = 1 }, { at = 0.8, x = 0.11, opacity = 1 }, { at = 1, x = 0.1375, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.5 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-dust-b.webp"
 depth = 0.8
 opacity = 0
 motion = { period = 52, ease = "linear", keys = [ { at = 0, opacity = 0 }, { at = 0.08, x = 0.011, opacity = 1 }, { at = 0.8, x = 0.11, opacity = 1 }, { at = 1, x = 0.1375, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.5 }
 
 [[backgrounds]]
 id = "dither-dunes-night"
 name = "Dither Dunes Night (dark)"
 parallax = { x = -24, y = -12 }
+pointer = "grains"
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-night-sky.webp"
@@ -330,47 +377,55 @@ depth = 0.2
 picture = "img/dither-dunes-night-sun.webp"
 depth = 0.3
 motion = { period = 400, ease = "steps", steps = 38, alternate = true, keys = [ { at = 0 }, { at = 1, y = -0.21111 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-night-dune-1.webp"
 depth = 0.4
 bleed = 0.025
 motion = { period = 400, ease = "steps", steps = 8, alternate = true, keys = [ { at = 0 }, { at = 1, x = 0.02381 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-night-dune-2.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 300, ease = "steps", steps = 12, alternate = true, keys = [ { at = 0 }, { at = 1, x = -0.03409 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-night-dune-3.webp"
 depth = 0.65
 bleed = 0.05
 motion = { period = 240, ease = "steps", steps = 16, alternate = true, keys = [ { at = 0 }, { at = 1, x = 0.04545 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-night-dune-4.webp"
 depth = 0.8
 bleed = 0.075
 motion = { period = 200, ease = "steps", steps = 20, alternate = true, keys = [ { at = 0 }, { at = 1, x = -0.05435 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-night-dust-a.webp"
 depth = 0.8
 opacity = 0
 motion = { period = 40, ease = "linear", keys = [ { at = 0, opacity = 0 }, { at = 0.08, x = 0.011, opacity = 1 }, { at = 0.8, x = 0.11, opacity = 1 }, { at = 1, x = 0.1375, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.5 }
 
 [[backgrounds.layers]]
 picture = "img/dither-dunes-night-dust-b.webp"
 depth = 0.8
 opacity = 0
 motion = { period = 52, ease = "linear", keys = [ { at = 0, opacity = 0 }, { at = 0.08, x = 0.011, opacity = 1 }, { at = 0.8, x = 0.11, opacity = 1 }, { at = 1, x = 0.1375, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.5 }
 
 [[backgrounds]]
 id = "braille-stars"
 name = "Braille Stars (dark)"
 parallax = { x = -24, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/braille-stars-sky.webp"
@@ -380,35 +435,41 @@ depth = 0.2
 picture = "img/braille-stars-small-a.webp"
 depth = 0.2
 motion = { period = 13, ease = "steps", steps = 1, keys = [ { at = 0, opacity = 1 }, { at = 0.3, opacity = 0.6 }, { at = 0.36, opacity = 0.25 }, { at = 0.42, opacity = 0 }, { at = 0.92, opacity = 0.3 }, { at = 0.96, opacity = 0.7 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.2, waiting = 0.3 }
 
 [[backgrounds.layers]]
 picture = "img/braille-stars-large-a.webp"
 depth = 0.2
 opacity = 0
 motion = { period = 13, ease = "steps", steps = 1, keys = [ { at = 0, opacity = 0 }, { at = 0.3, opacity = 0.4 }, { at = 0.36, opacity = 0.75 }, { at = 0.42, opacity = 1 }, { at = 0.58, opacity = 0.6 }, { at = 0.62, opacity = 0.25 }, { at = 0.66, opacity = 0 }, { at = 0.8, opacity = 0.4 }, { at = 0.84, opacity = 1 }, { at = 0.92, opacity = 0.6 }, { at = 0.96, opacity = 0.25 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.2, waiting = 0.3 }
 
 [[backgrounds.layers]]
 picture = "img/braille-stars-large-b.webp"
 depth = 0.2
 opacity = 0
 motion = { period = 17, ease = "steps", steps = 1, keys = [ { at = 0, opacity = 0 }, { at = 0.3, opacity = 0.4 }, { at = 0.36, opacity = 0.75 }, { at = 0.42, opacity = 1 }, { at = 0.58, opacity = 0.6 }, { at = 0.62, opacity = 0.25 }, { at = 0.66, opacity = 0 }, { at = 0.8, opacity = 0.4 }, { at = 0.84, opacity = 1 }, { at = 0.92, opacity = 0.6 }, { at = 0.96, opacity = 0.25 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.2, waiting = 0.3 }
 
 [[backgrounds.layers]]
 picture = "img/braille-stars-first.webp"
 depth = 0.2
 motion = { period = 40, ease = "steps", steps = 1, keys = [ { at = 0, opacity = 1 }, { at = 0.4, opacity = 0.66 }, { at = 0.43, opacity = 0.33 }, { at = 0.46, opacity = 0 }, { at = 0.9, opacity = 0.33 }, { at = 0.93, opacity = 0.66 }, { at = 0.96, opacity = 1 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/braille-stars-second.webp"
 depth = 0.2
 opacity = 0
 motion = { period = 40, ease = "steps", steps = 1, keys = [ { at = 0, opacity = 0 }, { at = 0.4, opacity = 0.33 }, { at = 0.43, opacity = 0.66 }, { at = 0.46, opacity = 1 }, { at = 0.9, opacity = 0.66 }, { at = 0.93, opacity = 0.33 }, { at = 0.96, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/braille-stars-shooting-star.webp"
 depth = 0.2
 opacity = 0
 motion = { period = 46, ease = "linear", phase = 0.78, keys = [ { at = 0, opacity = 0 }, { at = 0.95, opacity = 0 }, { at = 0.955, x = 0.01625, y = 0.018, opacity = 1 }, { at = 0.992, x = 0.1365, y = 0.15122, opacity = 0.9 }, { at = 1, x = 0.1625, y = 0.18, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/braille-stars-ridges.webp"
@@ -418,6 +479,7 @@ depth = 0.6
 id = "vector-range"
 name = "Vector Range (dark)"
 parallax = { x = -24, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/vector-range-sky.webp"
@@ -428,12 +490,14 @@ picture = "img/vector-range-lights-a.webp"
 depth = 0.25
 opacity = 0.55
 motion = { period = 8, ease = "smooth", phase = 0.246, keys = [ { at = 0, opacity = 0.12 }, { at = 0.5, opacity = 1 }, { at = 1, opacity = 0.12 } ] }
+answer = { busy = 1.2, waiting = 0.3 }
 
 [[backgrounds.layers]]
 picture = "img/vector-range-lights-b.webp"
 depth = 0.25
 opacity = 0.55
 motion = { period = 16, ease = "smooth", phase = 0.246, keys = [ { at = 0, opacity = 0.12 }, { at = 0.5, opacity = 1 }, { at = 1, opacity = 0.12 } ] }
+answer = { busy = 1.2, waiting = 0.3 }
 
 [[backgrounds.layers]]
 picture = "img/vector-range-floor.webp"
@@ -444,18 +508,21 @@ picture = "img/vector-range-far.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 260, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.03409 }, { at = 1, x = 0.03409 } ] }
+answer = { busy = 1.5 }
 
 [[backgrounds.layers]]
 picture = "img/vector-range-near-a.webp"
 depth = 0.65
 bleed = 0.025
 motion = { period = 240, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.00893 }, { at = 1, x = 0.00893 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/vector-range-near-b.webp"
 depth = 0.8
 bleed = 0.025
 motion = { period = 240, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.02381 }, { at = 1, x = 0.02381 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/vector-range-glow.webp"
@@ -465,6 +532,7 @@ depth = 0.8
 id = "blueprint"
 name = "Blueprint (dark)"
 parallax = { x = -24, y = -12 }
+pointer = "ripples"
 
 [[backgrounds.layers]]
 picture = "img/blueprint-sheet.webp"
@@ -478,16 +546,19 @@ depth = 0.5
 picture = "img/blueprint-lines.webp"
 depth = 0.7
 motion = { period = 180, ease = "linear", keys = [ { at = 0, opacity = 1 }, { at = 0.03, opacity = 0 }, { at = 0.97, opacity = 0 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/blueprint-comet.webp"
 depth = 0.7
 motion = { period = 180, ease = "linear", keys = [ { at = 0 }, { at = 0.0667, x = 0.01202, y = -0.0345 }, { at = 0.1333, x = 0.02953, y = -0.05978 }, { at = 0.2, x = 0.05169, y = -0.07449 }, { at = 0.2667, x = 0.07839, y = -0.07698 }, { at = 0.3333, x = 0.10902, y = -0.06431 }, { at = 0.4, x = 0.14197, y = -0.0316 }, { at = 0.4667, x = 0.17563, y = 0.03065 }, { at = 0.5333, x = 0.19789, y = 0.14227 }, { at = 0.6, x = 0.15139, y = 0.27636 }, { at = 0.6667, x = 0.0747, y = 0.2655 }, { at = 0.7333, x = 0.03084, y = 0.20914 }, { at = 0.8, x = 0.007, y = 0.14918 }, { at = 0.8667, x = -0.00415, y = 0.09279 }, { at = 0.9333, x = -0.00583, y = 0.04264 }, { at = 1 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds]]
 id = "aurora"
 name = "Aurora (dark)"
 parallax = { x = -24, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/aurora-sky.webp"
@@ -497,24 +568,28 @@ depth = 0.2
 picture = "img/aurora-haze.webp"
 depth = 0.3
 motion = { period = 60, ease = "smooth", alternate = true, phase = 0.5, keys = [ { at = 0, opacity = 0.55 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/aurora-ribbon-a.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 88, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.03977 }, { at = 1, x = 0.03977 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/aurora-ribbon-b.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 126, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = 0.03977 }, { at = 1, x = -0.03977 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/aurora-ribbon-c.webp"
 depth = 0.5
 bleed = 0.05
 motion = { period = 180, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.03977 }, { at = 1, x = 0.03977 } ] }
+answer = { busy = 1.0 }
 
 [[backgrounds.layers]]
 picture = "img/aurora-ridge.webp"
@@ -524,6 +599,7 @@ depth = 0.8
 id = "block-clouds"
 name = "Block Clouds (dark)"
 parallax = { x = -24, y = -12 }
+pointer = "sparkle"
 
 [[backgrounds.layers]]
 picture = "img/block-clouds-sky.webp"
@@ -533,28 +609,33 @@ depth = 0.2
 picture = "img/block-clouds-stars-a.webp"
 depth = 0.2
 motion = { period = 8, ease = "steps", steps = 2, keys = [ { at = 0, opacity = 1 }, { at = 0.5, opacity = 0.5 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.2, waiting = 0.3 }
 
 [[backgrounds.layers]]
 picture = "img/block-clouds-stars-b.webp"
 depth = 0.2
 motion = { period = 12, ease = "steps", steps = 2, keys = [ { at = 0, opacity = 1 }, { at = 0.5, opacity = 0.5 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.2, waiting = 0.3 }
 
 [[backgrounds.layers]]
 picture = "img/block-clouds-stars-c.webp"
 depth = 0.2
 motion = { period = 19, ease = "steps", steps = 2, keys = [ { at = 0, opacity = 1 }, { at = 0.5, opacity = 0.5 }, { at = 1, opacity = 1 } ] }
+answer = { busy = 1.2, waiting = 0.3 }
 
 [[backgrounds.layers]]
 picture = "img/block-clouds-deck.webp"
 depth = 0.5
 bleed = 0.15
 motion = { period = 720, ease = "steps", steps = 24, alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.11538 }, { at = 1, x = 0.11538 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/block-clouds-clouds.webp"
 depth = 0.65
 bleed = 0.1
 motion = { period = 224, ease = "steps", steps = 14, alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.07292 }, { at = 1, x = 0.07292 } ] }
+answer = { busy = 0.8 }
 
 [[backgrounds.layers]]
 picture = "img/block-clouds-near.webp"
@@ -564,6 +645,7 @@ depth = 0.8
 id = "night-reef"
 name = "Night Reef (dark)"
 parallax = { x = -24, y = -12 }
+pointer = "lure"
 
 [[backgrounds.layers]]
 picture = "img/night-reef-water.webp"
@@ -574,6 +656,7 @@ picture = "img/night-reef-light.webp"
 depth = 0.2
 bleed = 0.075
 motion = { period = 220, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.04891 }, { at = 1, x = 0.04891 } ] }
+answer = { busy = 1.5 }
 
 [[backgrounds.layers]]
 picture = "img/night-reef-depth.webp"
@@ -584,6 +667,7 @@ picture = "img/night-reef-plankton.webp"
 depth = 0.5
 bleed = 0.025
 motion = { period = 110, ease = "smooth", alternate = true, keys = [ { at = 0 }, { at = 1, x = 0.02143, y = -0.01481 } ] }
+answer = { busy = 1.5 }
 
 [[backgrounds.layers]]
 picture = "img/night-reef-reef.webp"
@@ -594,23 +678,27 @@ picture = "img/night-reef-glow.webp"
 depth = 0.8
 opacity = 0.6
 motion = { period = 14, ease = "smooth", phase = 0.274, keys = [ { at = 0, opacity = 0.2 }, { at = 0.5, opacity = 0.9 }, { at = 1, opacity = 0.2 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/night-reef-ray.webp"
 depth = 0.8
 bleed = 0.2
 motion = { period = 70, ease = "linear", phase = 0.343, keys = [ { at = 0, y = -0.07937, opacity = 0 }, { at = 0.0571, y = -0.07937, opacity = 1 }, { at = 0.8571, y = 0.14286, opacity = 1 }, { at = 0.9143, y = 0.14286, opacity = 0 }, { at = 1, y = -0.07937, opacity = 0 } ] }
+answer = { busy = 1.0, lure = 0.05 }
 
 [[backgrounds.layers]]
 picture = "img/night-reef-turtle.webp"
 depth = 0.8
 bleed = 0.15
 motion = { period = 70, ease = "linear", phase = 0.4285, keys = [ { at = 0, y = 0.11111, opacity = 0 }, { at = 0.0571, y = 0.11111, opacity = 1 }, { at = 0.8571, y = -0.12821, opacity = 1 }, { at = 0.9143, y = -0.12821, opacity = 0 }, { at = 1, y = 0.11111, opacity = 0 } ] }
+answer = { busy = 1.0, lure = 0.06 }
 
 [[backgrounds]]
 id = "honu-lagoon"
 name = "Honu Lagoon (light)"
 parallax = { x = -24, y = -12 }
+pointer = "lure"
 
 [[backgrounds.layers]]
 picture = "img/honu-lagoon-water.webp"
@@ -621,6 +709,7 @@ picture = "img/honu-lagoon-field.webp"
 depth = 0.35
 bleed = 0.025
 motion = { period = 52, ease = "smooth", alternate = true, phase = 0.25, keys = [ { at = 0, x = -0.02381, y = -0.0127, opacity = 0.4 }, { at = 0.5, opacity = 1 }, { at = 1, x = 0.02381, y = 0.0127, opacity = 0.4 } ] }
+answer = { busy = 1.5 }
 
 [[backgrounds.layers]]
 picture = "img/honu-lagoon-island.webp"
@@ -631,28 +720,33 @@ picture = "img/honu-lagoon-shade.webp"
 depth = 0.5
 opacity = 0
 motion = { period = 22, ease = "smooth", alternate = true, keys = [ { at = 0, opacity = 0 }, { at = 1, opacity = 0.3 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/honu-lagoon-coral.webp"
 depth = 0.65
 bleed = 0.15
 motion = { period = 90, ease = "smooth", keys = [ { at = 0 }, { at = 0.5, x = 0.10096 }, { at = 1 } ] }
+answer = { busy = 1.5 }
 
 [[backgrounds.layers]]
 picture = "img/honu-lagoon-turtle.webp"
 depth = 0.8
 bleed = 0.2
 motion = { period = 170, ease = "smooth", keys = [ { at = 0 }, { at = 0.45, x = 0.02679, y = 0.14286 }, { at = 1 } ] }
+answer = { busy = 1.0, lure = 0.06 }
 
 [[backgrounds.layers]]
 picture = "img/honu-lagoon-stars.webp"
 depth = 0.2
 motion = { period = 9, ease = "smooth", phase = 0.5, keys = [ { at = 0, opacity = 0 }, { at = 0.5, opacity = 0.8 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.2, waiting = 0.3 }
 
 [[backgrounds]]
 id = "koi-mosaic"
 name = "Koi Mosaic (light)"
 parallax = { x = -24, y = -12 }
+pointer = "lure"
 
 [[backgrounds.layers]]
 picture = "img/koi-mosaic-water.webp"
@@ -663,30 +757,35 @@ picture = "img/koi-mosaic-swell.webp"
 depth = 0.25
 bleed = 0.05
 motion = { period = 134, ease = "smooth", alternate = true, phase = 0.2338, keys = [ { at = 0, x = -0.02841, y = -0.01616 }, { at = 1, x = 0.03409, y = 0.02222 } ] }
+answer = { busy = 1.5 }
 
 [[backgrounds.layers]]
 picture = "img/koi-mosaic-ripples-a.webp"
 depth = 0.4
 opacity = 0
 motion = { period = 36, ease = "smooth", keys = [ { at = 0, opacity = 0 }, { at = 0.02, opacity = 0.16 }, { at = 0.06, opacity = 0.12 }, { at = 0.12, opacity = 0.06 }, { at = 0.18, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/koi-mosaic-ripples-b.webp"
 depth = 0.4
 opacity = 0
 motion = { period = 36, ease = "smooth", keys = [ { at = 0, opacity = 0 }, { at = 0.18, opacity = 0.13 }, { at = 0.24, opacity = 0.09 }, { at = 0.3, opacity = 0.05 }, { at = 0.36, opacity = 0 }, { at = 1, opacity = 0 } ] }
+answer = { busy = 1.0, waiting = 0.22 }
 
 [[backgrounds.layers]]
 picture = "img/koi-mosaic-koi-right.webp"
 depth = 0.7
 bleed = 0.175
 motion = { period = 80, ease = "linear", phase = 0.475, keys = [ { at = 0, x = 0.00694, y = -0.12346, opacity = 0 }, { at = 0.05, x = 0.00694, y = -0.12346, opacity = 1 }, { at = 0.9, x = -0.00694, y = 0.12346, opacity = 1 }, { at = 0.95, x = -0.00694, y = 0.12346, opacity = 0 }, { at = 1, x = 0.00694, y = -0.12346, opacity = 0 } ] }
+answer = { busy = 1.0, lure = 0.06 }
 
 [[backgrounds.layers]]
 picture = "img/koi-mosaic-koi-left.webp"
 depth = 0.7
 bleed = 0.175
 motion = { period = 80, ease = "linear", phase = 0.475, keys = [ { at = 0, x = 0.00463, y = 0.12346, opacity = 0 }, { at = 0.05, x = 0.00463, y = 0.12346, opacity = 1 }, { at = 0.9, x = -0.00463, y = -0.12346, opacity = 1 }, { at = 0.95, x = -0.00463, y = -0.12346, opacity = 0 }, { at = 1, x = 0.00463, y = 0.12346, opacity = 0 } ] }
+answer = { busy = 1.0, lure = 0.06 }
 
 [[backgrounds.layers]]
 picture = "img/koi-mosaic-pads.webp"
@@ -696,3 +795,4 @@ depth = 0.7
 picture = "img/koi-mosaic-stones.webp"
 depth = 0.8
 motion = { period = 41, ease = "smooth", keys = [ { at = 0 }, { at = 0.3, x = 0.0125 }, { at = 0.55, x = 0.0125, y = 0.02222 }, { at = 0.8, y = 0.02222 }, { at = 1 } ] }
+answer = { busy = 1.0 }
