@@ -4720,7 +4720,7 @@ environment variables	переменные окружения
 trusted folder	доверенная папка
 trusted folders	доверенные папки
 Cursio talks to Antigravity only through its own program, agy, over ACP and as itself. It never reads your sign-in.	Cursio общается с Antigravity только через его собственную программу agy, по ACP и под своим именем. Ваш вход он не читает.
-Antigravity before 1.5.1 may offer Claude and GPT models only to editors that Google has allowed (1.5.0 does), and Cursio is not one. Update to 1.5.1 or newer.	Antigravity до 1.5.1 может предлагать модели Claude и GPT только редакторам, которым это разрешил Google (1.5.0 так и делает), а Cursio не из них. Обновитесь до 1.5.1 или новее.
+Antigravity before 1.5.1 may offer Claude and GPT models only to editors on Google's list. That is what another app wrote, and Google's own notes do not agree. Cursio says its own name to it. Update to 1.5.1 or newer.	Antigravity до 1.5.1 может предлагать модели Claude и GPT только редакторам из списка Google. Так написало другое приложение, а собственные заметки Google с этим не согласны. Cursio называет ему своё настоящее имя. Обновитесь до 1.5.1 или новее.
 
 # Settings: src/settings_ui/customize.rs
 skills	навыки

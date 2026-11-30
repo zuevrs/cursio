@@ -634,13 +634,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://antigravity.google/cli/install.sh | bash" }],
     // Its first screen asks for the account when nobody is signed in ("Authenticate once with an interactive `agy` session first").
     sign_in: "agy",
-    // Before 1.5.1: 1.5.0 offers Claude and GPT models only to editors that Google has allowed, and Cursio, which says `cursio` and is on no such list, is not served them. READ, not run: the words of another
-    // app's change (T3 Code, pull request 43087, merged 2026-11-26); no source names a version before 1.5.0, so the words say "may" of those. The Update of the page types this card's own line (`agy update`)
+    // Before 1.5.1: another app's change (T3 Code, pull request 43087, merged 2026-11-26) says that 1.5.0 offers Claude and GPT models only to editors that Google has allowed. READ, not run, and not
+    // Google's own word: Google's changelog for 1.5.1 and its page on ACP do not agree with it, so the words say "may" and say whose they are; no source names a version before 1.5.0, so "may" covers
+    // those too. The Update of the page types this card's own line (`agy update`)
     // for the person to press Return on. The version is the one that `--version` says (`version_args`), asked as the update check already asks it and kept for the file it was (`catalogue::known_bad_with`).
     known_bad: &[super::first_hour::KnownBad {
         from: "0.0.0",
         before: "1.5.1",
-        words: tr_const!("Antigravity before 1.5.1 may offer Claude and GPT models only to editors that Google has allowed (1.5.0 does), and Cursio is not one. Update to 1.5.1 or newer."),
+        words: tr_const!("Antigravity before 1.5.1 may offer Claude and GPT models only to editors on Google's list. That is what another app wrote, and Google's own notes do not agree. Cursio says its own name to it. Update to 1.5.1 or newer."),
         fix_line: "agy update",
     }],
     // Its hooks tell Cursio when it works, when it is done and when a turn failed, and none of the six events SEEN says that it asks for a permission (the first ask of the run came from an

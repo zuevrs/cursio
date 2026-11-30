@@ -93,7 +93,7 @@ You get the same agent and the same conversation in either form: its own screen 
 
 An agent starts as a Thread when Settings, Agents says so (`acp_agents`). omp and dsh do unless `own_screen_agents` names them, and ⌥Return in the palette starts the other form. Any agent that speaks the Agent Client Protocol can be talked to in a pane with `cursio acp -- AGENT...`, and it is on the rail like the others.
 
-Claude Code, Codex and pi are Threads through adapters that the ACP registry names. They need Node.js: Cursio puts each adapter on your Mac once, with `npm`, and starts it with `node`. They use the sign-in the agent already has, and [INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says what the adapters ask of the network.
+Claude Code, Codex and pi are Threads through adapters that the registry of the Agent Client Protocol project names. They need Node.js: Cursio puts each adapter on your Mac once, with `npm`, and starts it with `node`. An adapter is a program that other people wrote, and it uses the sign-in the agent already has. Whether a company accepts that is the company's to say, and [SECURITY.md](../SECURITY.md#will-i-be-banned) has what we know. [INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says what the adapters ask of the network.
 
 <img alt="One pane: claude on its own screen after a job. A click on the icon in the pane's head makes it a Thread of the same conversation, with its rows, its answer and the model Sonnet 4.5 under the field. A click on the icon again brings the agent's own screen back." src="img/gif/terminal-thread.gif">
 
