@@ -1498,14 +1498,10 @@ Clear the filter to see all of yours	Очистите фильтр, чтобы �
 Couldn’t import a theme: {why}	Не удалось импортировать тему: {why}
 A shortcut takes a picture of the window in front, of any app, and puts it on the line of the Thread you are in, with the name of the app and the title of the window, and the words it shows if you ask. Nothing is sent: you say what it is about.	Сочетание клавиш снимает окно впереди, любого приложения, и кладёт снимок в строку Треда, в котором вы находитесь, вместе с названием приложения, заголовком окна и, если попросите, словами, которые окно показывает. Ничего не отправляется: вы сами говорите, о чём это.
 Off until you switch it on. The picture waits in the field of your Thread until you send it; a short tone says it is taken where Notifications has a sound on	Выключено, пока вы не включите. Снимок ждёт в поле вашего Треда, пока вы его не отправите; короткий сигнал сообщает, что он сделан, если в «Уведомлениях» включён звук
-1. Let Cursio record the screen	1. Разрешите Cursio записывать экран
-Screen Recording, in System Settings: without it there is no picture	«Запись экрана» в системных настройках: без неё снимка не будет
-2. Choose the key	2. Выберите клавишу
+Choose the key	Выберите клавишу
 Press it in any app to take the window that is in front	Нажмите её в любом приложении, чтобы снять окно впереди
 Take the words of the window too	Брать и слова окна
 Off until you switch it on. What the window shows goes along as text, for the agent to read; fields for passwords are left out	Выключено, пока вы не включите. То, что показывает окно, уходит вместе со снимком текстом, чтобы агент мог прочитать; поля для паролей не берутся
-Let Cursio read other apps	Разрешите Cursio читать другие приложения
-Accessibility, in System Settings: without it only the picture goes	«Универсальный доступ» в системных настройках: без него уходит только снимок
 Window capture	Снимок окна
 Screen Recording	Запись экрана
 Accessibility	Универсальный доступ
