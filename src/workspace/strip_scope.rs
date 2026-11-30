@@ -549,8 +549,10 @@ impl Workspace {
     pub(super) fn open_scope_menu(&mut self, hangs: Option<gpui_kit::Point<gpui_kit::Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
         let width = f32::from(crate::scale::viewport(window).width);
         let at = hangs.unwrap_or_else(|| {
-            let left = left_room(window.is_fullscreen(), crate::scale::factor()) + self.sessions_clock_room(width);
-            gpui_kit::point(gpui_kit::px(left), gpui_kit::px(self.bar_menu_top()))
+            // The room before the bar's first piece: the window's buttons' along the top, the foot's own lead at the foot (`bar.rs`, `pad_left`).
+            let lead = if self.bar_at_foot() { crate::design::top_row().foot_lead } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
+            let left = lead + self.sessions_clock_room(width);
+            gpui_kit::point(gpui_kit::px(left), self.bar_menu_y(window))
         });
         let (popup, field) = self.scope_popup(window, cx);
         self.show_tab_menu(LAYER, None, at, popup, window, cx);

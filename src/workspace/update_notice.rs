@@ -1063,7 +1063,11 @@ impl Workspace {
                 .child(close);
             let mut list = anatomy::frame(&theme, Tone::Floating)
                 .absolute()
-                .top(px(top))
+                .map(|this| match self.card_rises_from() {
+                    // The mark that opened it stands in a bar at the foot: the list rises from there.
+                    Some(rise) => this.bottom(px(rise)),
+                    None => this.top(px(top)),
+                })
                 .right(px(INSET))
                 .w(px(wide.min(LIST_WIDTH)))
                 // What is inside is not "anywhere else".

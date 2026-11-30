@@ -9,7 +9,7 @@
 //!   is closed in Zen opens as it was, unless the keyboard went to another pane while Zen held the view: asking for a pane lets the zoom on another one go outside
 //!   Zen, and it does the same inside;
 //! - the list and the strip of the tabs, the panels (Sessions, Files, Changes) and the drawers and ears that bring them over the panes from an edge are not there
-//!   (`side_width`, `docks`, `strip_below`, `strip_hides` and the ears ask `zen_on`);
+//!   (`side_width`, `docks`, `bar_at_foot`, `strip_hides` and the ears ask `zen_on`);
 //! - on a Mac the bar is not drawn either: the window is in one row, so the head of the pane wears the corner for the window's buttons, and the corner keeps ONE
 //!   button, the way out. A Windows window keeps its bar, which is its caption.
 //!

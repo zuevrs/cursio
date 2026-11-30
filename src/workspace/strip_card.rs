@@ -1,6 +1,6 @@
 //! The card of a tab of the strip, hung from the chip and not from the pointer (b3989). GPUI sets a tooltip a point under the pointer and flips it above the pointer where it does not fit, and the pointer rests
 //! on the middle of a chip, so the card's edge lay across the labels of the chips beside. The card is the same card, set in room on the side of it that the pointer is on: as much as brings the
-//! card's edge `TIP_BESIDE` from the chip (the chip's foot, or its head where the strip stands at the window's foot, `strip_below`), which is the room that the card of a control has from it everywhere else.
+//! card's edge `TIP_BESIDE` from the chip (the chip's foot, or its head where the strip stands at the window's foot, `bar_at_foot`), which is the room that the card of a control has from it everywhere else.
 //! That room is part of the box that GPUI keeps the card open for while the pointer is in it, and it lies over the chips beside this one, so a card hung this way draws nothing while the pointer is on the
 //! row of the chips and not on its own chip: the card of the chip that the pointer has gone to comes in its place.
 
@@ -44,7 +44,7 @@ impl Render for Hung {
     }
 }
 
-/// `card`, what makes the card of the chip that stands at `slot` of the strip's row (`strip`, the `tab_scroll`), as what makes it hang from the chip; `under` is where the card goes (`!strip_below`).
+/// `card`, what makes the card of the chip that stands at `slot` of the strip's row (`strip`, the `tab_scroll`), as what makes it hang from the chip; `under` is where the card goes (`!bar_at_foot`).
 /// A chip of the pinned row has no slot in the scrolling one, and keeps its card where GPUI sets it.
 pub(super) fn hung(
     strip: ScrollHandle,

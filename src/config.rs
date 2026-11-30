@@ -3037,7 +3037,7 @@ impl GlassAmount {
 /// Whether the tabs hide themselves until the pointer is at their edge of the window, as `tabs_hide` says it (build124, t2): `never` is what the
 /// window has always done (the tabs are drawn where they stand), `auto` takes them out of the layout and brings them back while the pointer is at
 /// the edge where they stand or a key asks for them. With the list of the vertical tabs the list is laid over the panes as a drawer at the left
-/// or the right edge (`workspace/sidebar_hide.rs`); with the strip of the horizontal tabs the strip comes back at the top, in the bar's row, or
+/// or the right edge (`workspace/sidebar_hide.rs`); with the strip of the horizontal tabs the WHOLE bar goes with it and comes back at the top, in its row, or
 /// at the bottom, over the panes (`workspace/strip_hide.rs`). It never changes `tabs`: a person who turns it off finds the tabs where they were. `hidden` is the third
 /// word: the tabs are hidden as with `auto`, but the pointer at their edge brings nothing; only a hand does: a command, F6 for the list or a swipe (`workspace/tabs_hidden.rs`).
 /// The palette's `Reveal the tabs` is a peek: the tabs are up for `sidebar::hide::PEEK` (about three seconds) and go by themselves, unless the pointer has come into them (b3171).
@@ -3097,10 +3097,10 @@ impl TabsSide {
     }
 }
 
-/// Which edge of the window the strip of the horizontal tabs stands at, as `strip_at` says it (the owner's A1039f): `top` is what the window has
-/// always done (the strip is in the bar's row, beside the traffic lights), `bottom` makes the strip the last row of the window, under the panes, and
-/// leaves the bar at the top with the traffic lights, the project and the buttons. It is read with `tabs = "horizontal"` and ignored with the list of
-/// the vertical tabs (as `tabs_side` is read with the list), and it never changes `tabs`: a person who turns it back finds the strip where it was.
+/// Which edge of the window the bar of the horizontal tabs stands at, as `strip_at` says it (the owner's A1039f, and his A1163a: the WHOLE bar goes, not the strip alone): `top` is what the window
+/// has always done (the strip is in the bar's row, beside the traffic lights), `bottom` makes the whole bar, with its tabs, the project and the buttons, the last row of the window, under the panes, and
+/// leaves the top with the room of the traffic lights and nothing else. It is read with `tabs = "horizontal"` and ignored with the list of the vertical tabs (as `tabs_side` is read with the list), and
+/// it never changes `tabs`: a person who turns it back finds the bar where it was. A window of Windows keeps its bar along the top whatever the key says: the bar is its caption.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum StripAt {
@@ -5621,7 +5621,7 @@ pub struct Config {
     /// smaller. A number outside the range is taken to the nearest end of it. Without the key the size is the system's: a title of 12, 13 or 14 points for the small, medium or large sidebar
     /// of System Settings, Appearance (13, what the list has always had, where there is no such setting).
     pub sidebar_text_size: Option<u32>,
-    /// `top` or `bottom`: which edge of the window the strip of the horizontal tabs stands at (`workspace/strip_bottom.rs`). `top` until the file says
+    /// `top` or `bottom`: which edge of the window the bar of the horizontal tabs stands at, the whole bar with its tabs (`workspace/strip_bottom.rs`). `top` until the file says
     /// otherwise; it is read with `tabs = "horizontal"` and does nothing with the list of the vertical tabs.
     pub strip_at: StripAt,
     /// `session` or `needs_you`: how the list of what goes on (the funnel at the foot of the vertical tabs) is put in order (`workspace/sidebar.rs`,
@@ -6922,10 +6922,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Settings, Appearance, "Sidebar text size" writes this, and stepping back onto the system's size takes the line out again.
 # sidebar_text_size = 13
 
-# "top" or "bottom": which edge of the window the strip of the horizontal tabs stands at. "top" is the strip in the bar's row, beside the traffic
-# lights. "bottom" makes the strip the last row of the window, under the panes: the bar stays at the top with the traffic lights, the project and
-# the buttons, and the new-tab button, the folded tabs and dragging a tab work as at the top. It is read when the tabs are "horizontal" and
-# does nothing with the list of the vertical tabs. The palette's "Put the tabs at the bottom" and "Put the tabs at the top" and Settings,
+# "top" or "bottom": which edge of the window the bar of the horizontal tabs stands at. "top" is the bar's row along the top, with the strip of tabs
+# beside the traffic lights. "bottom" makes the whole bar, with its tabs, the project and the buttons, the last row of the window, under the panes: the top keeps
+# the room of the traffic lights and nothing else, and the new-tab button, the folded tabs and dragging a tab work as at the top. It is read when the tabs
+# are "horizontal" and does nothing with the list of the vertical tabs (a window of Windows keeps its bar along the top). The palette's "Put the tabs at the bottom" and "Put the tabs at the top" and Settings,
 # Appearance, "Tab position" (Top, Bottom, Left, Right) write this.
 # strip_at = "top"
 

@@ -336,15 +336,15 @@ impl Workspace {
         self.open_customize_level(Level::Top, at, window, cx);
     }
 
-    /// Where a menu opens when no pointer says: under the right end of the bar, by the `...` (`top` is where a menu of the bar begins, `bar_menu_top`).
-    fn customize_default_at(window: &Window, top: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
+    /// Where a menu opens when no pointer says: under the right end of the bar, by the `...` (`top` is where a menu of the bar begins, `bar_menu_y`: over it where the bar stands at the foot).
+    fn customize_default_at(window: &Window, top: gpui_kit::Pixels) -> gpui_kit::Point<gpui_kit::Pixels> {
         let width = crate::scale::viewport(window).width;
-        gpui_kit::point(width - crate::scale::px(40.0), crate::scale::px(top))
+        gpui_kit::point(width - crate::scale::px(40.0), top)
     }
 
     /// Opens it at the right end of the bar, where there is no pointer to say (the View menu, the palette).
     pub(super) fn open_customize_default(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let at = Self::customize_default_at(window, self.bar_menu_top());
+        let at = Self::customize_default_at(window, self.bar_menu_y(window));
         self.open_customize_view(at, window, cx);
     }
 
@@ -356,7 +356,7 @@ impl Workspace {
     /// One of the two lists of buttons, for the row `Buttons` of Settings (the settings window stays where it is and the first window comes forward, `Shell::show_in_main`): the list of the bar's
     /// buttons or of the pane head's, where Customize View would have opened it.
     pub(crate) fn open_customize_buttons(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
-        let at = Self::customize_default_at(window, self.bar_menu_top());
+        let at = Self::customize_default_at(window, self.bar_menu_y(window));
         self.open_customize_level(if place == Place::Bar { Level::TabButtons } else { Level::PaneButtons }, at, window, cx);
     }
 
@@ -429,7 +429,10 @@ impl Workspace {
         let rows = lines(level, facts);
         let (theme, this) = (self.theme, cx.entity().downgrade());
         // A list of schemes is longer than a window may be: the menu is as tall as the window lets it be and its rows scroll.
-        let most = (f32::from(crate::scale::viewport(window).height) - f32::from(at.y) - 24.0).clamp(160.0, 520.0);
+        // The room is under the place of the menu, or over it where the menu rises from the row of a bar at the foot (`menu_stands`).
+        let (placed, rises) = self.menu_stands(at, window);
+        let room = if rises.is_some() { crate::scale::design(f32::from(placed.y)) } else { f32::from(crate::scale::viewport(window).height) - f32::from(at.y) };
+        let most = (room - 24.0).clamp(160.0, 520.0);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(300.0)).max_h(px(most)).scrollable(true);
             for line in rows.iter().cloned() {

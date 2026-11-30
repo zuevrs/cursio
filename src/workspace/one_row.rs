@@ -10,8 +10,12 @@
 //! the bar's one menu (Sessions, the automations, the usage and limits, the computers, the settings, and the buttons that the calm set or the person hid) and the list of
 //! notices are the menu of a button of its own in that first head, `bar-more` (`Window menu`, before the head's own buttons), and no line of the pane's is in it: the `...` of every
 //! head is the pane's menu, the first one too (his A949k: one sign, one menu), and the right button on a head opens the same (design59, his A886, «иначе дикий
-//! перегруз»). Tabs along the top, a window under 480 points (which has no list to put away), a window of Windows (its bar is its caption) and a list that hides at the RIGHT edge keep the
+//! перегруз»). Tabs along the top, a window under 480 points (which has no list to put away), and a window of Windows (its bar is its caption) keep the
 //! bar's row over the cards; a list that is shown has no row of the bar on a Mac (its buttons stand over the heads, `head_row.rs`), so the cards' top does not move when the list goes.
+//!
+//! The same top is what a window has whose WHOLE bar stands at the foot (`strip_at = "bottom"`, his A1163a, `strip_bottom.rs`): the bar's row is the last row of the window, so the top has no row of the bar,
+//! and the head of the first pane wears the room of the window's buttons and nothing else (`OneRow::bare`: no door of the list, no plus, no window menu and no Files door, the bar at the foot holds all of
+//! them), as the head of a window that is in one row wears them where they are the pill's (`OneRow::hover`).
 
 use super::bar_menu::{MoreDo, MoreLine, more_lines};
 use super::menus::{LineDo, MenuLine, pictured};
@@ -37,6 +41,9 @@ pub(super) struct OneRow {
     /// The window's buttons, the way back for the list and Sessions are not drawn in the head at rest: they are the pill's, which comes with the pointer (`chrome_pill.rs`,
     /// `chrome_when_list_away = "hover"`). The head of the first card draws none of them, and still keeps the place where the pill comes empty (`pad`, fix390).
     pub hover: bool,
+    /// The bar is not gone but at the window's foot (`bar_at_foot`): the corner is the room of the window's buttons and no more. Its buttons, the window's menu and the door to Files and Changes are the bar's, drawn at
+    /// the foot, and the names of the bar's controls are the bar's own (they are not let go of).
+    pub bare: bool,
 }
 
 /// What the corner of the row is made of, for the card that wears it.
@@ -304,7 +311,7 @@ fn window_groups(lines: Vec<MoreLine>, notices: MenuLine) -> Vec<Vec<MenuLine>> 
 
 impl Workspace {
     /// Whether the window is drawn in one row now: the tabs are in a list at the side and the list is not in the layout (`list_put_away`: put away by a hand or hiding at the edge; a
-    /// window under 480 points and a list that hides at the right edge have their own ways).
+    /// window under 480 points and a window of Windows have their own ways; at the right edge as at the left).
     pub(super) fn one_row(&self, window_width: f32) -> bool {
         // Zen mode is drawn in one row whatever the tabs are (`zen.rs`): the bar is not drawn and the head of the pane wears the corner.
         one_row_allowed(crate::caption::windows_window()) && (self.zen_on() || self.list_put_away(window_width))
@@ -313,9 +320,14 @@ impl Workspace {
     /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or, where the window has no row over its cards (`one_surface.rs`: the heads are the
     /// row in one row, or the bar's buttons stand over the heads, `bar_over_the_heads`), the one gutter of 8 under the window's top edge, as the cards keep it at the other three sides.
     /// That is every window, in either style, with the list at the left, and a Mac's with the list not in the layout (put away by a hand or hiding, `list_put_away`). A window of Windows never has one
-    /// row (`one_row_allowed`): with its list put away it keeps its bar's row, which holds the three buttons of its caption, and its cards begin under it.
+    /// row (`one_row_allowed`): with its list put away it keeps its bar's row, which holds the three buttons of its caption, and its cards begin under it. A window whose bar stands at the foot
+    /// has none over its cards either (`bar_at_foot`).
     pub(super) fn cards_top(&self, window_width: f32) -> f32 {
-        if self.one_row(window_width) || self.bar_goes_over_the_heads(window_width) || self.bar_is_a_host() { design::GLASS_GUTTER } else { self.bar_height() }
+        if self.one_row(window_width) || self.bar_goes_over_the_heads(window_width) || self.bar_is_a_host() || self.bar_at_foot() {
+            design::GLASS_GUTTER
+        } else {
+            self.bar_height()
+        }
     }
 
     /// What the head of this pane wears when it is the one at the top left of a window in one row. Where the buttons come only as a pill (`OneRow::hover`) it wears the room of
@@ -354,15 +366,15 @@ impl Workspace {
     }
 
     /// How many buttons the corner draws: the way back for the list, and the new tab's plus unless the person hid it. None where the corner draws none at rest (`OneRow::hover`): they are
-    /// the pill's then, and its room is the corner's padding.
+    /// the pill's then, and its room is the corner's padding; and none where the bar stands at the foot (`OneRow::bare`), which holds them.
     pub(super) fn corner_button_count(&self) -> usize {
-        if self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.hover) || self.sidebar.one_row.room.easing() { 0 } else { self.pill_button_count() }
+        if self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.hover || row.bare) || self.sidebar.one_row.room.easing() { 0 } else { self.pill_button_count() }
     }
 
     /// The buttons at the left of the corner, as the bar had them first. None where they are the pill's (`OneRow::hover`), and none while the room of the corner is on its way (`RoomEase`):
     /// the room they take is in it, and they come when it is whole.
     pub(super) fn corner_buttons(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        if self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.hover) || self.sidebar.one_row.room.easing() {
+        if self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.hover || row.bare) || self.sidebar.one_row.room.easing() {
             return Vec::new();
         }
         self.pill_buttons(cx)
@@ -417,13 +429,14 @@ impl Workspace {
     }
 
     /// Written once in each frame, after the panes are laid out: what the window decided about its one row. The bar's names are not where they were (it is not drawn),
-    /// the lines of its one menu are made, and the window's buttons are put where the row's middle is.
-    pub(super) fn note_one_row(&self, one_row: bool, panes: &[(PaneId, Rect)], top: f32, window: &Window) {
+    /// the lines of its one menu are made, and the window's buttons are put where the row's middle is. `bare` is a window whose bar stands at the foot (`bar_at_foot`): its top is the same row,
+    /// with the room of the window's buttons in the head of the first pane and nothing else, and the bar is drawn, so its names stay and it makes its own lines.
+    pub(super) fn note_one_row(&self, one_row: bool, bare: bool, panes: &[(PaneId, Rect)], top: f32, window: &Window) {
         let window_width = f32::from(crate::scale::viewport(window).width);
         // What the heads keep at their left where there is no corner, and whether the list has a width: the two ends of the ease of the room (`RoomEase`).
         let own = Room { pane: design::pane_head().left };
         let listed = self.list_edges(window_width).list() > 0.0;
-        if !one_row {
+        if !one_row && !bare {
             self.sidebar.one_row.frame.replace(None);
             if panes.is_empty() {
                 self.sidebar.one_row.room.forget();
@@ -437,8 +450,11 @@ impl Workspace {
             return;
         }
         // The bar's controls are not drawn: a script that looks for one by its name finds nothing (the corner draws its own `new-tab` after this, and the first head its own `bar-more`).
-        for name in ["sessions", "palette", "new-tab", "files", "bar-more", "bar-board", "bar-board-badge", "tab-strip", "strip-free"] {
-            probe::forget_exact(name);
+        // The bar at the foot is drawn, and keeps its names.
+        if !bare {
+            for name in ["sessions", "palette", "new-tab", "files", "bar-more", "bar-board", "bar-board-badge", "tab-strip", "strip-free"] {
+                probe::forget_exact(name);
+            }
         }
         let in_top_row: Vec<(PaneId, f32)> = panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).map(|(id, rect)| (*id, rect.x)).collect();
         let first = in_top_row.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| *id);
@@ -448,11 +464,11 @@ impl Workspace {
         let margin = self.margins(window_width).left;
         // The buttons that come only under the pointer (`chrome_pill.rs` decided it this frame): none is drawn in the head, but the place where the pill comes is kept clear, so that
         // it covers nothing when it comes (fix390, A786).
-        let hover = self.sidebar.chrome.applies();
+        let hover = !bare && self.sidebar.chrome.applies();
         let pad = self.corner_pad(fullscreen, hover, head.left, margin, PANE_EDGE);
         // The corner's whole room is its padding and the buttons that stand after it (none where they are the pill's): it is that, and not the padding alone, that is eased, for the
         // buttons are not drawn while it is on its way and the name must not be pushed by them the moment they come. The head spaces its children by a gap of its own.
-        let buttons = if hover { 0.0 } else { self.pill_button_count() as f32 * (design::rhythm::PLATE_DISC + head.gap) };
+        let buttons = if hover || bare { 0.0 } else { self.pill_button_count() as f32 * (design::rhythm::PLATE_DISC + head.gap) };
         let whole = Room { pane: pad + buttons };
         self.sidebar.one_row.room.wearer.set(Wearer { first });
         let (room, on_its_way) = self.sidebar.one_row.room.wear(listed, true, whole, own, crate::widgets::now(), crate::design::springs::chrome_moves());
@@ -462,11 +478,14 @@ impl Workspace {
             pad: if on_its_way { room.pane } else { pad },
             lights: !fullscreen && !hover,
             hover,
+            bare,
         };
         self.sidebar.one_row.frame.replace(Some(frame));
-        // The first head draws the Files button where it has the room (`doors_taken`, asked of the frame that was just written, as `render_pane` asks it): where it does not, the menu has its line.
-        let files_door = first.is_some_and(|first| panes.iter().any(|(id, rect)| *id == first && self.doors_taken(*id, rect.w).1));
-        self.bar_away.replace(self.one_row_away(files_door));
+        if !bare {
+            // The first head draws the Files button where it has the room (`doors_taken`, asked of the frame that was just written, as `render_pane` asks it): where it does not, the menu has its line.
+            let files_door = first.is_some_and(|first| panes.iter().any(|(id, rect)| *id == first && self.doors_taken(*id, rect.w).1));
+            self.bar_away.replace(self.one_row_away(files_door));
+        }
         // The row begins where the cards do (`top`: the gutter of 8 below the window's edge), so its middle is that far lower than the window first put the buttons.
         self.put_the_lights(top + head.height / 2.0, window);
     }
@@ -496,9 +515,10 @@ impl Workspace {
         let _ = window;
     }
 
-    /// Whether the head of this pane carries the window's lines, with a button of its own for them (`bar-more`): only the first head of a window in one row, since it has no bar to have them.
+    /// Whether the head of this pane carries the window's lines, with a button of its own for them (`bar-more`): only the first head of a window in one row, since it has no bar to have them. The bar that stands at
+    /// the foot has them (`OneRow::bare`).
     pub(super) fn carries_window_lines(&self, id: PaneId) -> bool {
-        self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.first == Some(id))
+        self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.first == Some(id) && !row.bare)
     }
 
     /// What the right group of the head of this pane holds for the window, its card being `card_width` wide: the room that the window's door and the door to Files and Changes take from the

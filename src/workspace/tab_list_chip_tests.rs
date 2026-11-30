@@ -79,13 +79,13 @@ fn chip_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
 /// What the bar does with the old chip as the pane in front goes into a project and out of it again, in a window whose list hides itself (the bar is drawn, without a strip).
 fn the_chip_follows_the_project(cx: &mut TestAppContext) {
     let layout = TabsLayout::Vertical;
+    // Mended to the new fact (his A1156a and A1163a, rule 8): a list that hides is one row now at BOTH edges of a Mac's window and has no bar, so the bar that this reads is the one a hiding list still
+    // has in a window of Windows, whose bar is its caption; what the bar does with the chip is the same.
+    let _windows = crate::caption::pretend_windows();
     let (_guard, handle, workspace) = open(cx, layout);
-    // Mended to the new fact (his A1156a, rule 8): a list that hides at the LEFT edge is one row now and has no bar, so the bar that this reads is the one a hiding list still has, the
-    // list's at the RIGHT edge; what the bar does with the chip is the same.
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
             ws.config.tabs_hide = crate::config::TabsHide::Auto;
-            ws.config.tabs_side = crate::config::TabsSide::Right;
             cx.notify();
         })
     });

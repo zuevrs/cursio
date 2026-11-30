@@ -133,7 +133,7 @@ pub(super) struct TabMenu {
     /// Where, across the window and down it.
     pub(super) at: (f32, f32),
     /// The corner of the menu that stands at `at`: none for a menu that hangs from it (its upper left corner), and a lower one for a menu that rises from a button at the window's
-    /// foot (the one menu's button in the foot of the list, `open_foot_menu`).
+    /// foot (the one menu's button in the foot of the list, `open_foot_menu`, and every menu asked for in the row of a bar at the foot, `menu_stands`).
     pub(super) rises: Option<gpui_kit::Anchor>,
     popup: Entity<PopupMenu>,
     /// The field that the menu has in its first row, for the menu that has one (the strip's project menu): a script's `type` is given to it while it has the keyboard.
@@ -3571,7 +3571,9 @@ impl Workspace {
         let focus = popup.focus_handle(cx);
         Self::focus_popup_menu_first_item(&focus, window, cx);
         self.sidebar.menu_focus = Some(focus);
-        self.sidebar.menu = Some(TabMenu { tab, layer, at: (f32::from(at.x), f32::from(at.y)), rises: None, popup, field: None, _let_go: let_go });
+        // A menu asked for in the row of a bar that stands at the foot rises from there (`menu_stands`).
+        let (at, rises) = self.menu_stands(at, window);
+        self.sidebar.menu = Some(TabMenu { tab, layer, at: (f32::from(at.x), f32::from(at.y)), rises, popup, field: None, _let_go: let_go });
         self.pane_menu = None;
         self.files_menu = None;
         self.mark_menu = None;

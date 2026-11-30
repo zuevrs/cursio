@@ -1,7 +1,7 @@
 //! A list that hides itself at the edge (`tabs_hide` `auto` or `hidden`) leaves the window in ONE ROW, as a list that a hand put away does (his A1156a, «переключился из горизонталки в
 //! вертикальные табы - а все равно все в шапке остается»; the same wish as his A570): no bar over the cards, the first head is the row, and nothing in it counts the tabs or names a tab that is
 //! not the pane's own. One answer says it (`list_put_away`), and these tests read the window, not the pictures: that the three ways the list can be out of the layout (a hand, `auto`, `hidden`)
-//! give ONE top, that the door of a list that hides brings the drawer and leaves the list out, that a list at the right edge, a window under 480 points and a window of Windows keep their bar,
+//! give ONE top at either edge of the window, that the door of a list that hides brings the drawer and leaves the list out, that a window under 480 points and a window of Windows keep their bar,
 //! and that the update mark, which the bar held, has a place in the one row. No size, colour or word of the window is pinned here: the windows are compared with one another.
 //!
 //! A child of the file of the one row's tests: its window, its helpers and its words.
@@ -49,10 +49,21 @@ fn newer(count: usize) -> Vec<update_notice::Newer> {
 }
 
 #[gpui_kit::test]
-fn the_three_ways_a_list_can_be_out_of_the_layout_give_one_top(cx: &mut TestAppContext) {
-    let mut tops = Vec::new();
-    for how in [Out::Hand, Out::Auto, Out::Hidden] {
-        let (guard, handle, workspace) = out(cx, 1000.0, how, |_| {});
+fn the_three_ways_a_list_can_be_out_of_the_layout_give_one_top_at_either_edge(cx: &mut TestAppContext) {
+    // Mended to the new fact (his A1163a, rule 8): this test read the list at the LEFT edge only, because a list that hid at the right edge kept its bar; that list is one row too now, so each edge is read.
+    for side in [TabsSide::Left, TabsSide::Right] {
+        let mut tops = Vec::new();
+        for how in [Out::Hand, Out::Auto, Out::Hidden] {
+            three_ways_one_top(cx, side, how, &mut tops);
+        }
+        assert!(tops.windows(2).all(|pair| pair[0] == pair[1]), "{side:?}: a hand, `auto` and `hidden` draw the same top, to the point (cards, head, door): {tops:?}");
+    }
+}
+
+/// One of the three ways at one edge: the window is one row, and what stands at its top is put in `tops`.
+fn three_ways_one_top(cx: &mut TestAppContext, side: TabsSide, how: Out, tops: &mut Vec<(f32, f32, f32, [f32; 4])>) {
+    {
+        let (guard, handle, workspace) = out(cx, 1000.0, how, move |ws| ws.config.tabs_side = side);
         let seen = boxes(cx, handle);
         let (one_row, put_away, bar_over_heads, top) = cx.update(|cx| {
             let ws = workspace.read(cx);
@@ -71,7 +82,6 @@ fn the_three_ways_a_list_can_be_out_of_the_layout_give_one_top(cx: &mut TestAppC
         tops.push((top, laid(cx, &workspace)[0].1.y, seen["pane-head-100"][1], seen[if how == Out::Hand { "side-show" } else { "tabs-list" }]));
         drop(guard);
     }
-    assert!(tops.windows(2).all(|pair| pair[0] == pair[1]), "a hand, `auto` and `hidden` draw the same top, to the point (cards, head, door): {tops:?}");
 }
 
 #[gpui_kit::test]
@@ -122,22 +132,24 @@ fn the_door_of_a_list_put_away_by_a_hand_still_brings_it_back_into_the_layout(cx
 }
 
 #[gpui_kit::test]
-fn a_list_at_the_right_edge_a_narrow_window_and_a_window_of_windows_keep_the_bar_they_had(cx: &mut TestAppContext) {
-    // A list that hides at the RIGHT edge keeps the bar: the panel of Files stands at the left of the panes only while the bar is drawn (`files_edge`), and one row would move it.
-    // What a hand put away before the list began to hide (`SidebarState::away` stays) does not move it: at the right edge the setting decides.
+fn a_list_at_the_right_edge_is_one_row_too_and_a_narrow_window_and_a_window_of_windows_keep_the_bar_they_had(cx: &mut TestAppContext) {
+    // Mended to the new fact (his A1163a, rule 8: the third time he saw a bar row over a list that is put away): this test said that a list that hides at the RIGHT edge keeps the bar, because the panel
+    // of Files stands at the left of the panes only while a bar is drawn (`files_edge`). A window whose list is put away has no row that looks like the horizontal layout at either edge: the panel
+    // stands at the right of the panes then, as it does for a list that a hand put away there, and the drawer comes over it. What a hand put away before the list began to hide changes nothing.
     for left_by_a_hand in [false, true] {
         let (guard, handle, workspace) = out(cx, 1000.0, Out::Auto, move |ws| {
             ws.config.tabs_side = TabsSide::Right;
             ws.sidebar.away = left_by_a_hand;
         });
         let seen = boxes(cx, handle);
-        let (one_row, put_away, top) = cx.update(|cx| {
+        let (one_row, put_away, top, files_at_the_left) = cx.update(|cx| {
             let ws = workspace.read(cx);
-            (ws.one_row(1000.0), ws.list_put_away(1000.0), ws.cards_top(1000.0))
+            (ws.one_row(1000.0), ws.list_put_away(1000.0), ws.cards_top(1000.0), ws.files_edge(1000.0).left())
         });
-        assert!(!one_row && !put_away, "a hiding list at the right edge is not the one answer (put away before: {left_by_a_hand})");
-        assert!(seen.contains_key("tabs-list") && seen.contains_key("palette"), "its bar has the door and the search: {:?}", names(&seen));
-        assert!(top > crate::design::GLASS_GUTTER, "and the cards begin under that bar");
+        assert!(one_row && put_away, "a hiding list at the right edge is the one answer too (put away before: {left_by_a_hand})");
+        assert!(seen.contains_key("tabs-list") && !seen.contains_key("palette") && names_a_tab(&seen).is_empty(), "the door of the drawer is in the head and no bar is over it: {:?}", names(&seen));
+        assert!((top - crate::design::GLASS_GUTTER).abs() < 0.5, "the cards begin the gutter under the window's top, as they do with the list at the left");
+        assert!(!files_at_the_left, "the panel of Files stands at the right of the panes: nothing is at the right edge to take it, and the head at the left wears the window's buttons");
         drop(guard);
     }
     // A list that a hand put away at the right edge is one row as it was.

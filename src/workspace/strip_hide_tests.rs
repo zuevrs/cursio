@@ -1,7 +1,8 @@
 //! The strip of the horizontal tabs that hides until the pointer is at its edge (`tabs_hide = "auto"` with `tabs = "horizontal"`, his A1039f: «и даже скрывать их и показывать только при наведении»), in windows of
 //! GPUI's test platform with stand-in panes. It is the list's drawer (`sidebar_hide_tests.rs`) read for the strip: the same things that hold it (a menu of a tab, a rename, a carried tab, the card of a tab) and the
 //! same key, with the strip's OWN reach (Rex Beta's numbers: the band is its row, a margin of twelve points keeps it, nothing waits; the list's drawer keeps its six points and its 400 ms). The strip along the top
-//! comes back into the bar's row and the strip at the foot comes OVER the panes, which do not move for either; the bar that holds the traffic lights is there all the time. Where the strip stands is
+//! comes back into the bar's row and the bar at the foot comes OVER the panes, which do not move for either, with everything it holds (his A1163a: it is one row at the edge a person chose); the traffic
+//! lights stay with the head of the first pane where the bar is at the foot. Where the strip stands is
 //! `strip_bottom_tests.rs`, the band and the motion are `strip_motion_tests.rs`; the time in these tests is the test's (`sidebar_hide_tests::pass`), never the wall's.
 
 use super::popover_kit::spots;
@@ -50,7 +51,7 @@ fn cause(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<Cause
 /// The strip's pieces: what is in the row when it is drawn and in none when it is not.
 const PIECES: [&str; 6] = ["tab-strip", "tab-0", "tab-1", "tab-2", "new-tab", "strip-free"];
 
-/// What the bar keeps whatever the strip does: the project, the search and the menu.
+/// What the bar holds besides the strip: the project, the search and the menu (they come and go with the strip's row).
 const OF_THE_BAR: [&str; 3] = ["strip-scope-chip", "palette", "bar-more"];
 
 /// What stands in the bar's row along the top while the strip is up and goes with it: the clock of the Sessions, the project's chip, the search and the menu.
@@ -61,19 +62,19 @@ fn say(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
 }
 
 #[gpui_kit::test]
-fn a_strip_that_hides_at_the_foot_is_not_drawn_and_the_panes_have_the_room_it_had(cx: &mut TestAppContext) {
+fn a_bar_that_hides_at_the_foot_is_not_drawn_at_all_and_the_panes_have_the_room_it_had(cx: &mut TestAppContext) {
+    // MENDED to the new fact (his A1163a, rule 8): this was `a_strip_that_hides_at_the_foot_is_not_drawn_and_the_panes_have_the_room_it_had`, and it pinned the project, the search, the menu, the door to the tabs and the
+    // name of the tab in front standing in the bar at the top while only the strip was away. The whole bar is the row at the foot and goes with it, so nothing of it is drawn at the top.
     let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Auto);
     let seen = all_boxes(cx, handle);
-    for gone in PIECES.iter().chain(["strip-foot"].iter()) {
-        assert!(!seen.contains_key(*gone), "{gone} is not drawn while the strip is hidden: {:?}", list::names(&seen));
+    for gone in PIECES.iter().chain(OF_THE_BAR.iter()).chain(["strip-foot", "sessions", "tabs-all", "side-front-name-0"].iter()) {
+        assert!(!seen.contains_key(*gone), "{gone} is not drawn while the bar is hidden: {:?}", list::names(&seen));
     }
     assert!(!up(cx, &workspace), "nothing brought it");
-    // The bar keeps the project, the search and the menu, and says which tab is in front, with the door to the others, where the strip was.
-    for name in OF_THE_BAR.iter().chain(["tabs-all", "side-front-name-0"].iter()) {
-        let at = *seen.get(*name).unwrap_or_else(|| panic!("{name} is in the bar; what is: {:?}", list::names(&seen)));
-        assert!(at[1] + at[3] <= bar_row() + 0.6, "{name} {at:?} is in the bar's row");
-    }
-    let (_, bottom) = panes_span(cx, &workspace);
+    // The window's own buttons stay: they are the head of the first pane's, which the bar's hiding does not take.
+    assert_eq!(lights(cx, &workspace), 1.0, "the window's own buttons stand in the head of the first pane and stay");
+    let (top, bottom) = panes_span(cx, &workspace);
+    assert!((top - GUTTER).abs() <= 0.6, "the panes begin at the window's gutter, with no row over them: they begin at {top}");
     assert!((bottom - (WINDOW_HEIGHT - GUTTER)).abs() <= 0.6, "the panes go down to the window's gutter: they end at {bottom}");
     assert_eq!(say(cx, &workspace), "strip: at the bottom, hides: strip down\n");
 }
@@ -90,10 +91,11 @@ fn the_pointer_in_the_row_at_the_foot_brings_the_strip_over_panes_that_do_not_mo
     let foot = spot(cx, handle, "strip-foot");
     let row = foot_row();
     assert!(foot[0].abs() <= 0.6 && (foot[2] - 1000.0).abs() <= 0.6 && (foot[1] - (WINDOW_HEIGHT - row)).abs() <= 0.6 && (foot[3] - row).abs() <= 0.6, "the foot of the window: {foot:?}");
-    for name in PIECES {
+    for name in PIECES.iter().chain(OF_THE_BAR.iter()) {
         let at = spot(cx, handle, name);
-        assert!(inside(at, foot), "{name} {at:?} is in the row {foot:?}");
+        assert!(inside(at, foot), "{name} {at:?} is in the row {foot:?}: the whole bar comes, not the strip alone");
     }
+    assert_eq!(lights(cx, &workspace), 1.0, "the window's own buttons were never part of the row");
     assert_eq!(panes_span(cx, &workspace), before, "the panes did not move for it");
     assert_eq!(say(cx, &workspace), "strip: at the bottom, hides: strip up (pointer)\n");
     // MENDED (the strip had the list's 400 ms, and was gone 450 ms after the pointer left): it waits for nothing, so the move of the pointer over the panes is the move that takes it away.
@@ -268,7 +270,7 @@ fn a_rename_in_the_strip_holds_it_until_the_name_is_done(cx: &mut TestAppContext
 
 // MENDED to the new fact (his A1144d: «не скрывается все как в рексе»): this was `a_strip_that_hides_along_the_top_is_the_bars_row_without_it_and_comes_back_in_that_row_with_the_pointer_at_the_top_edge`, and it
 // pinned the bar keeping the project's chip, the search, the menu and the name of the tab in front while the strip was away. Rex hides the whole toolbar row as one, so the whole row of the bar goes with the strip
-// along the top and comes as one; the strip at the foot is not part of this row and keeps the bar as it was (the test above it).
+// along the top and comes as one; the bar at the foot (his A1163a) is the same one row put at the foot, and comes and goes there as one (the tests above it).
 #[gpui_kit::test]
 fn a_strip_that_hides_along_the_top_takes_the_whole_row_of_the_bar_with_it_and_the_pointer_at_the_top_edge_brings_the_whole_row_back(cx: &mut TestAppContext) {
     let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Top, TabsHide::Auto);

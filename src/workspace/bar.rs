@@ -486,7 +486,7 @@ impl Workspace {
     }
 
     /// The new tab's plus of the strip. Along the top it is the last button of the bar's right group (`bar-capsule-actions`: the eye, the search, the plus) and stays where it is whatever the
-    /// tabs do, as Rex Beta's plus does (b3931); at the strip's foot, which has no right group, it follows the tabs. `fade` is how far the strip has come while it hides (`strip_hide.rs`): the plus comes and goes
+    /// tabs do, as Rex Beta's plus does (b3931), at the foot as along the top. `fade` is how far the strip has come while it hides (`strip_hide.rs`): the plus comes and goes
     /// with it, as the tabs do. A tab, a pane or folders carried onto it go to the end of the strip, as they do on the free space after the tabs.
     pub(super) fn strip_plus(&self, in_plate: bool, fade: Option<f32>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -549,7 +549,7 @@ impl Workspace {
 
     /// The bar over the panes, from `edges.left` (where a sidebar at the left ends: nothing without one) to `edges.right` short of the right edge of the
     /// window (where a sidebar at the right begins: `tabs_side`). The traffic lights are at its left end whenever no list stands there.
-    pub(super) fn render_bar(&self, edges: crate::sidebar::Edges, window: &mut Window, cx: &mut Context<Self>) -> super::strip_bottom::BarRows {
+    pub(super) fn render_bar(&self, edges: crate::sidebar::Edges, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         #[cfg(test)]
         STRIP_CHIPS_BUILT.with(|count| count.set(0));
         let theme = self.theme;
@@ -565,19 +565,19 @@ impl Workspace {
         let window_width = f32::from(crate::scale::viewport(window).width);
         // A list that hides itself (`tabs_hide`) is not at the left, but the tabs are not in the strip either: the bar names the tab in front
         // where the list was, and has the button that brings the drawer (`list_toggle`) where the strip has the layout button. A Mac's window with the list at the LEFT draws no bar for it
-        // (one row, `list_put_away`): this is the bar of the list at the right edge and of a window of Windows.
+        // (one row, `list_put_away`): this is the bar of a window of Windows.
         let hides = self.list_hides(window_width);
         // A list that was put away (its button, the palette's command or a swipe: `SidebarState::away`) is, as far as the bar goes, a list that is not at
         // the left: the tabs are not in the strip, the bar names the tab in front, and its first button brings the list back (`show_toggle`, where the
         // head's hide button was). A window under 480 points has the strip, put away or not. A list that hides is not in this: `list_put_away` says so of it too (the window's top is one row
-        // on a Mac then), and the bar that is drawn for it here (a window of Windows, or a list at the right edge) has the list button of its own and the tab in front named, as it always had.
+        // on a Mac then), and the bar that is drawn for it here (a window of Windows) has the list button of its own and the tab in front named, as it always had.
         let put_away = self.list_put_away(window_width) && !hides;
         let vertical = self.vertical() && (listed || hides || put_away);
         let draw_strip = strip_is_drawn(vertical, self.gallery);
-        // The strip at the window's foot (`strip_at = "bottom"`, `strip_bottom.rs`) is not part of this row, and a strip that hides (`tabs_hide = "auto"`, `strip_hide.rs`) is not made while it is down: its pieces are
-        // built here, once, only while the strip is drawn at all, and go to the row that holds them. A window under 480 points that was asked for the list has its strip in this row as ever: both ask the setting of the
-        // tabs and not what is drawn, so they are false for it.
-        let strip_below = draw_strip && self.strip_below();
+        // The whole bar stands at the window's foot where `strip_at = "bottom"` says so (`strip_bottom.rs`: the same row, the same pieces in the same order, put on the last edge), and a strip that hides
+        // (`tabs_hide = "auto"`, `strip_hide.rs`) is not made while it is down: its pieces are built here, once, only while the strip is drawn at all. A window under 480 points that was asked for the list has its strip
+        // in the bar along the top as ever: `bar_at_foot` asks the setting of the tabs and not what is drawn, so it is false for it.
+        let at_foot = self.bar_at_foot();
         let build_strip = draw_strip && self.strip_shown();
         // Whether the bar names the tab in front, because the list does not (it is away, or its list leaves that tab out).
         // A strip that hides is not in the bar while it is down: the bar names the tab in front where it stood, as it does where the list is away.
@@ -883,7 +883,7 @@ impl Workspace {
                 let card = (!renaming && !menu_open)
                     .then(|| self.facts_card(ix, label.clone(), folder.clone(), cx))
                     .flatten()
-                    .map(|card| super::strip_card::hung(self.tab_scroll.clone(), card, slot, !self.strip_below()));
+                    .map(|card| super::strip_card::hung(self.tab_scroll.clone(), card, slot, !self.bar_at_foot()));
                 // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
                 let says = (compact && !menu_open).then(|| {
                     widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| if muted { tr!("Pinned tab, muted") } else { tr!("Pinned tab") }.to_string()), theme)
@@ -1264,7 +1264,10 @@ impl Workspace {
         // paler than the capsule on a Light look and darker on a Dark one).
         let fade_into = if capsules { strip_capsules::capsule_fill(&theme) } else { ground };
 
-        let pad_left = if left > 0.0 {
+        let pad_left = if at_foot {
+            // The foot has no window buttons to keep clear of: the room that the look keeps before the first piece (`design::TopRow::foot_lead`).
+            design::top_row().foot_lead
+        } else if left > 0.0 {
             controls::LG
         } else {
             left_room(window.is_fullscreen(), crate::scale::factor())
@@ -1287,14 +1290,14 @@ impl Workspace {
             + if sessions_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if nav.is_some() { super::nav_buttons::room() + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if draw_strip { self.scope_room(window_width) } else { 0.0 }
-            + if draw_strip && !strip_below {
+            + if draw_strip {
                 // A lone tab keeps the room its name asks of the strip, so the buttons at the right give way before the name is cut (b4345); folded to the chip of the tabs it asks no more than that chip.
                 lone_tab.filter(|_| !no_room).map_or(tabs::ALL_TABS_ROOM, |(_, _, least)| least.max(tabs::ALL_TABS_ROOM))
             } else {
                 0.0
             }
-            + if capsules && !strip_below { CAPSULES_ROOM } else { 0.0 }
-            + if new_tab_drawn && !strip_below { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+            + if capsules { CAPSULES_ROOM } else { 0.0 }
+            + if new_tab_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + mark_room
             + controls::SM
             + caption;
@@ -1307,7 +1310,7 @@ impl Workspace {
         };
         // The chips of the computers stand in this row before the strip of tabs, where there are several and the strip is in this row, and they do not give way: the right side keeps what is left
         // after them (`computers_room`), with the words that they say of a computer that is not well where the window has the room for those (`machines::WORDS_FROM`).
-        let taken = taken + if host.is_some() && !strip_below { self.computers_room(window, cx, window_width >= machines::WORDS_FROM) } else { 0.0 };
+        let taken = taken + if host.is_some() { self.computers_room(window, cx, window_width >= machines::WORDS_FROM) } else { 0.0 };
         // The chip that names the project is drawn where there is a name to say (`build130_tab_list_one_list`, his A556 «projects хз зачем в шапке»): a pane in
         // no project made it the word `Projects`, which names nothing. The doors to the projects stay: the search and ⌘O, the View menu's `Go to a Project…`,
         // and a line of the one menu (a button that is not drawn has its line there, as one that the person hid).
@@ -1315,10 +1318,10 @@ impl Workspace {
         let room = window_width - edges.list() - taken;
         // The plus is the last button that the strip keeps, and it goes to the one menu when the strip is folded to its chip of the tabs and the right side still does not fit: a capsule is not cut by the
         // window's edge while a button stands that the menu says as well (b4346, 300 points: the capsule of the menu was cut at the edge).
-        let plus_given_up = new_tab_drawn && !strip_below && no_room && room < if carried { KEEPS_RIM } else { KEEPS_TAIL };
+        let plus_given_up = new_tab_drawn && no_room && room < if carried { KEEPS_RIM } else { KEEPS_TAIL };
         let room = if plus_given_up { room + design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { room };
         // And the search after it, where even that is not enough: the one menu is the last button of the row and is never taken away, and the search is a line of it.
-        let search_given_up = !carried && draw_strip && !strip_below && no_room && room < KEEPS_TAIL;
+        let search_given_up = !carried && draw_strip && no_room && room < KEEPS_TAIL;
         // The project's chip is the bar's only where the list does not stand in the layout (its headings are the projects there), and where
         // the strip's chip is not drawn: that one names the project of the strip and is the chip of the row (`strip_scope.rs`, `build311_horizontal_project_chip`: one chip, not two).
         let project_asked = !matches!(doors.projects, chrome_buttons::Home::Rows | chrome_buttons::Home::Chip);
@@ -1382,12 +1385,11 @@ impl Workspace {
         let (row_top, row_height, row_right, pad_right) = if over {
             (seen.panes.y + super::one_row::PANE_EDGE, design::pane_head().height, edges.right + seen.margins.right, design::pane_head().right + super::one_row::PANE_EDGE + caption)
         } else {
-            (self.host_lowered(), bar_height, edges.right, INSET + caption)
+            (self.host_lowered(), if at_foot { foot_row() } else { bar_height }, edges.right, INSET + caption)
         };
         let shadow_room = self.shadow_room(strip_row.is_empty());
-        // The pieces of the strip, made once and put in the row that the strip stands in: this one (`strip_at = "top"`), or the row at the window's foot (`strip_bottom.rs`). `foot` says which, for the
-        // one thing that differs: the strip's free end takes the window by it only in the bar.
-        let strip_parts = move |this: gpui_kit::Div, foot: bool, cx: &mut Context<Self>| -> gpui_kit::Div {
+        // The pieces of the strip, made once and put in the bar's row, wherever the bar stands (`at_foot`, for the one thing that differs: the strip's free end takes the window by it only in a bar along the top).
+        let strip_parts = move |this: gpui_kit::Div, cx: &mut Context<Self>| -> gpui_kit::Div {
             // The tabs' part of the strip, which is all of it but its free end: it goes in the capsule of the tabs while the strip floats, and straight into the row otherwise.
             let tabs_part = move |this: gpui_kit::Div, cx: &mut Context<Self>| -> gpui_kit::Div {
             this
@@ -1480,9 +1482,6 @@ impl Workspace {
                         || "tabs-all".to_string(),
                     ))
                 })
-                // Along the top the plus is the last button of the bar's right group and does not move (`strip_plus`); the strip's foot has no such group, so there it follows the tabs: in the capsule of
-                // the tabs, where it is a disc of a plate as tall as the chips beside it, while the strip floats.
-                .when(build_strip && new_tab_drawn && foot, |this| this.child(self.strip_plus(capsules, None, cx)))
             };
             // The capsule of the tabs holds what the strip has but its free end, which stays outside it: the place to take the window by, and where a tab carried past the last goes.
             let this = if capsules && build_strip {
@@ -1504,8 +1503,8 @@ impl Workspace {
                                 .shaped(Form::Chip)
                                 .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
                                 .hover(|style| style)
-                                // The free end of a strip in the bar is a place to take the window by; one at the window's foot has nothing to take it by.
-                                .when(!foot, crate::caption::drags_the_window)
+                                // The free end of a strip in the bar along the top is a place to take the window by; one at the window's foot has nothing to take it by.
+                                .when(!at_foot, crate::caption::drags_the_window)
                                 // The free part of the bar is where the window is dressed: a right press opens Customize View.
                                 .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx))
                                 // A tab carried to the free space of the strip goes to the end, as on the plus, and the gap of the row is there.
@@ -1547,13 +1546,16 @@ impl Workspace {
                     })
                 })
         };
-        let mut foot_pieces: Option<gpui_kit::Div> = None;
         let bar = div()
             .absolute()
-            .top(px(row_top))
-            .left(px(left + if over { seen.margins.left } else { 0.0 }))
-            .right(px(row_right))
-            .h(px(row_height))
+            .map(|this| {
+                if at_foot {
+                    // The whole bar is the last row of the window, standing on its foot, and a little below it for what is missing while it comes (`foot_slide`).
+                    this.left_0().right_0().bottom(px(-Self::foot_slide(self.strip_out()))).h(px(row_height))
+                } else {
+                    this.top(px(row_top)).left(px(left + if over { seen.margins.left } else { 0.0 })).right(px(row_right)).h(px(row_height))
+                }
+            })
             .when(whole && self.strip_out() < 1.0, |this| this.opacity(self.strip_out()))
             .pl(px(pad_left))
             .pr(px(pad_right))
@@ -1570,7 +1572,7 @@ impl Workspace {
             .when_some(if over { self.head_sensor(left + seen.margins.left, row_top, cx) } else { None }, |this, sensor| this.child(sensor))
             // The window has no title bar of its own to drag it by, so the
             // empty parts of this one do the job. (With a sidebar, the traffic lights are on that.)
-            .when(left == 0.0 && !window.is_fullscreen(), |this| {
+            .when(left == 0.0 && !window.is_fullscreen() && !at_foot, |this| {
                 this.child(crate::caption::drags_the_window(div().absolute().top_0().left_0().w(px(pad_left - 8.0)).h_full()))
             })
             // The way back for a list that was put away stands first, where the head of the list had the button that put it away.
@@ -1586,12 +1588,9 @@ impl Workspace {
             // The chip that names the strip's project (`strip_scope.rs`) is the first thing of the strip, before the machines: its menu is where a person picks the project whose tabs
             // the strip shows.
             .children(scope_chip)
-            // The strip's pieces stand here, in the bar's row, unless the strip is at the window's foot (`strip_below`: then they go to the row there) or is hidden and has not come.
+            // The strip's pieces stand here, in the bar's row, unless the strip is hidden and has not come.
             .map(|this| {
                 if !build_strip {
-                    this
-                } else if strip_below {
-                    foot_pieces = Some(strip_parts(div(), true, cx));
                     this
                 } else if self.strip_hides() {
                     // A strip that hides comes and goes as a fade (`strip_hide.rs`): its pieces stand in one box that takes the room they took in the row, with the row's gap. Where the whole row goes with it (`whole`)
@@ -1599,16 +1598,16 @@ impl Workspace {
                     // what is missing. At rest (out is 1) the box adds nothing.
                     let out = self.strip_out();
                     this.child(
-                        strip_parts(div().flex_1().min_w_0().h_full().flex().items_center().gap(px(design::rhythm::BETWEEN_THINGS)), false, cx)
+                        strip_parts(div().flex_1().min_w_0().h_full().flex().items_center().gap(px(design::rhythm::BETWEEN_THINGS)), cx)
                             .when(out < 1.0 && !whole, |held| held.relative().top(px(-design::STRIP_SLIDE * (1.0 - out))).opacity(out)),
                     )
                 } else {
-                    strip_parts(this, false, cx)
+                    strip_parts(this, cx)
                 }
             })
             .children(front)
             // With nothing named here the free part of the bar is a place to take the window by, as the strip's free end is.
-            .when((vertical || strip_below) && !front_in_bar && !merged, |this| {
+            .when(vertical && !front_in_bar && !merged, |this| {
                 this.child(
                     crate::caption::drags_the_window(div().flex_1().h_full())
                         .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx)),
@@ -1652,7 +1651,7 @@ impl Workspace {
                             draws.board.then(|| self.cockpit_strip(alerts, in_plate, window, cx).into_any_element()),
                             // The strip's plus is the last button of the right group, as in Rex Beta's bar (the eye, the command, the plus), and stays where it is as the tabs come and go (b3931).
                             // It comes and goes with a strip that hides, as the tabs do.
-                            (build_strip && new_tab_drawn && !strip_below && !plus_given_up).then(|| {
+                            (build_strip && new_tab_drawn && !plus_given_up).then(|| {
                                 let fade = (self.strip_hides() && !whole).then(|| self.strip_out()).filter(|out| *out < 1.0);
                                 self.strip_plus(in_plate, fade, cx)
                             }),
@@ -1674,9 +1673,8 @@ impl Workspace {
                     groups.into_any_element()
                 }
             });
-        // The strip at the window's foot is its own row: the same pieces, as wide as the window (`strip_bottom.rs`).
-        let foot = foot_pieces.map(|pieces| self.strip_foot_row(pieces, self.strip_out(), self.strip_fill()));
-        super::strip_bottom::BarRows { bar: bar.into_any_element(), foot }
+        // The bar at the window's foot is the same bar, put on the foot with what is the foot's own (`strip_bottom.rs`).
+        if at_foot { self.bar_on_the_foot(bar, self.strip_fill()) } else { bar.into_any_element() }
     }
 
     /// The search: the one button that opens the palette. It is the last button of the head of the list while the list stands in the layout and the bar's own at its right end
@@ -2126,10 +2124,10 @@ impl Workspace {
     }
 
     /// The row of the bar at the top of this window, which is as tall as what stands in it asks (`design::top_row`): the strip of the tabs along the top has a row taller than its chips
-    /// (`strip`: 46, or 40 in the compact look), and a bar with no strip in it (the list of the vertical tabs is beside it, or the strip stands at the foot) is the title row (`title`, 42),
-    /// which is the list's first row too. A window under 480 points that was asked for the list shows its strip in the bar and keeps the title row, as the bar is laid out without knowing the width.
+    /// (`strip`: 46, or 40 in the compact look), and a bar with no strip in it (the list of the vertical tabs is beside it) or none at the top (it stands at the foot, `bar_at_foot`, and the top is the
+    /// first head's row) is the title row (`title`, 42), which is the list's first row too. A window under 480 points that was asked for the list shows its strip in the bar and keeps the title row, as the bar is laid out without knowing the width.
     pub(super) fn row_of_the_bar(&self) -> f32 {
-        if self.vertical() || self.strip_below() { bar_row() } else { strip_row() }
+        if self.vertical() || self.bar_at_foot() { bar_row() } else { strip_row() }
     }
 
     /// How tall a tab's chip is where the strip of this window stands: the foot's (`design::top_row().foot`) or the bar's (`strip`), and in a strip that floats the whole of what lies inside the

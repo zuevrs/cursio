@@ -576,7 +576,7 @@ impl Workspace {
             if windows {
                 // The three buttons of the caption are drawn as the window's own, and the bar and the heads keep their room (`caption::room`).
                 crate::caption::pill::tell(window, None);
-            } else if !head && !self.bar_row_hides() {
+            } else if !head && !self.lights_go_with_the_row() {
                 // A row that goes with the strip has the buttons in its row, and says how clear they are itself (`strip_hide.rs`, in the frame before this one).
                 self.show_the_lights(1.0, window);
             }

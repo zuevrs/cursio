@@ -702,14 +702,11 @@ fn the_bar_draws_none_of_the_doors_that_the_drawer_has_while_it_is_drawn_and_has
     /// What the bar of a hiding list holds at its right end, and what the drawer holds in the same two places of its column (`chrome_buttons::plan`).
     const OF_THE_BAR: [&str; 2] = ["palette", "bar-more"];
     const OF_THE_DRAWER: [&str; 2] = ["side-search", "side-more"];
+    // Mended to the new fact (his A1156a and A1163a, rule 8): a list that hides is one row now at BOTH edges of a Mac's window (the left since A1156a, the right since A1163a), with no bar to hold the search
+    // and the window's menu, so this walk (a bar that draws them at rest and gives them up to the drawer) is read in the one window that keeps its bar over a hiding list: a window of Windows, whose bar
+    // is its caption. Nothing else of the walk changes; `one_row_tests::hidden` reads that no door is drawn twice while the drawer lies over the one row.
+    let _windows = crate::caption::pretend_windows();
     let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
-    // Mended to the new fact (his A1156a, rule 8): a list that hides at the LEFT edge is one row now, with no bar to hold the search and the window's menu, so this walk (a bar that draws them
-    // at rest and gives them up to the drawer) is read where a hiding list still has its bar: at the RIGHT edge, the drawer coming out at the right. Nothing else of the walk changes;
-    // `one_row_tests::hidden` reads that no door is drawn twice while the drawer lies over the one row.
-    edit(cx, &workspace, |ws, cx| {
-        let config = crate::config::Config { tabs_side: crate::config::TabsSide::Right, ..ws.config.clone() };
-        ws.apply_config(&config, cx);
-    });
     settle(cx);
     assert!(motion(cx, true), "motion is wanted in this test");
     draw(cx, handle);

@@ -140,7 +140,7 @@ impl Workspace {
 
     /// The button of the one menu, `...`, with the quiet dot that says the automations have news. `name` is its probe name in the place that draws it: `bar-more` at the right end
     /// of the bar, `side-more` in the foot of the list while the list stands in the layout (`chrome_buttons::plan`, his A858). A press opens the same menu under the bar's button
-    /// and over the foot's.
+    /// along the top and over it at the foot, as it does over the button in the foot of the list.
     pub(super) fn more_button(&self, name: &'static str, cx: &mut Context<Self>) -> gpui_kit::Div {
         self.more_button_in(name, false, cx)
     }
@@ -171,10 +171,10 @@ impl Workspace {
         .children(news_dot)
     }
 
-    /// Opens the menu under the bar's button for it.
+    /// Opens the menu under the bar's button for it, and over the button where the bar stands at the foot (`bar_menu_y`, `menu_stands`).
     pub(super) fn open_more_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         // Under the bar, at the button.
-        let at = gpui_kit::point(at.x, crate::scale::px(self.bar_menu_top()));
+        let at = gpui_kit::point(at.x, self.bar_menu_y(window));
         let popup = self.more_popup(at, window, cx);
         self.show_tab_menu("bar-menu", None, at, popup, window, cx);
     }

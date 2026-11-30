@@ -309,7 +309,7 @@ pub(super) fn tab_list_words(place: config::TabsPlace) -> &'static str {
         config::TabsPlace::Left => tr!("Slides out at the left edge or on a swipe right"),
         config::TabsPlace::Right => tr!("Slides out at the right edge or on a swipe left"),
         config::TabsPlace::Top => tr!("The whole bar comes back when the pointer touches the top edge"),
-        config::TabsPlace::Bottom => tr!("The tab strip comes up when the pointer touches the bottom edge"),
+        config::TabsPlace::Bottom => tr!("The whole bar comes up when the pointer touches the bottom edge"),
     }
 }
 /// What the row says while the choice is `Hidden` (his A1046b): the pointer brings nothing then, so the line says how the tabs come back, which is `Reveal the tabs` in the palette and, where the tabs stand in the list, the key
@@ -320,9 +320,8 @@ pub(super) fn hidden_words(place: config::TabsPlace) -> String {
     let in_the_list = matches!(place, config::TabsPlace::Left | config::TabsPlace::Right);
     match crate::keymap::live::hint("focus-next-area").filter(|_| in_the_list) {
         Some(key) => tr_f!("Comes back with {key} or {command} in the palette", key = key, command = command),
-        // With the tabs along the top the whole bar hides (his A1144d) and the line says so; the strip at the foot is the only part of the window that goes with it.
-        None if place == config::TabsPlace::Top => tr_f!("The whole bar comes back with {command} in the palette", command = command),
-        None if place == config::TabsPlace::Bottom => tr_f!("The tab strip comes back with {command} in the palette", command = command),
+        // With the tabs along the top the whole bar hides (his A1144d), and since his A1163a so does the bar at the foot with its tabs: the line says so for both.
+        None if matches!(place, config::TabsPlace::Top | config::TabsPlace::Bottom) => tr_f!("The whole bar comes back with {command} in the palette", command = command),
         None => tr_f!("Comes back with {command} in the palette", command = command),
     }
 }
@@ -415,7 +414,7 @@ pub(super) fn tabs_side_words(place: config::TabsPlace) -> &'static str {
     match place {
         config::TabsPlace::Left | config::TabsPlace::Right => tr!("The edge the list stands at; Files and Changes go to the other"),
         config::TabsPlace::Top => tr!("A strip of tabs in the bar along the top"),
-        config::TabsPlace::Bottom => tr!("A strip of tabs under the panes, along the bottom"),
+        config::TabsPlace::Bottom => tr!("The bar and its tabs under the panes, along the bottom"),
     }
 }
 /// What the search is matched against for the row `Bar when the list is away` (`chrome_when_list_away`, design40), beside its title.

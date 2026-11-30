@@ -177,9 +177,9 @@ Of the agents open now	Среди открытых сейчас агентов
 Always	Всегда
 On hover	При наведении
 A strip of tabs in the bar along the top	Полоса вкладок в верхней панели
-A strip of tabs under the panes, along the bottom	Полоса вкладок под панелями, вдоль нижнего края
+The bar and its tabs under the panes, along the bottom	Панель с вкладками под панелями, вдоль нижнего края
 The whole bar comes back when the pointer touches the top edge	Вся верхняя панель возвращается, когда указатель касается верхнего края
-The tab strip comes up when the pointer touches the bottom edge	Полоса вкладок поднимается, когда указатель касается нижнего края
+The whole bar comes up when the pointer touches the bottom edge	Вся нижняя панель поднимается, когда указатель касается нижнего края
 Put the tabs at the bottom	Поставить вкладки внизу
 Put the tabs at the top	Поставить вкладки вверху
 Slides out at the left edge or on a swipe right	Выезжает у левого края или по свайпу вправо
@@ -191,8 +191,7 @@ Slides out at the right edge or on a swipe left	Выезжает у правог
 Hidden	Скрыто
 Comes back with {key} or {command} in the palette	Возвращается по {key} или командой «{command}» в палитре
 Comes back with {command} in the palette	Возвращается командой «{command}» в палитре
-The whole bar comes back with {command} in the palette	Вся верхняя панель возвращается командой «{command}» в палитре
-The tab strip comes back with {command} in the palette	Полоса вкладок возвращается командой «{command}» в палитре
+The whole bar comes back with {command} in the palette	Вся панель возвращается командой «{command}» в палитре
 Reveal the tabs	Показать вкладки
 Resize the window with the tab list	Менять размер окна вместе со списком вкладок
 The window is narrower by the width of the list while the list is away	Пока список убран, окно уже на его ширину
