@@ -19,13 +19,18 @@ use std::rc::Rc;
 pub(super) const LAYER: &str = "strip-helpers-menu";
 /// What the chip is besides its words: the room round them (`CAPSULE_ROOM` at each end), the gap and the chevron (`controls::chip`).
 const CHIP_BESIDES: f32 = 2.0 * controls::CAPSULE_ROOM + controls::XS + controls::ICON_SMALL;
-/// What the dot and the number of the helpers that ask add to the chip, or the loader of helpers at work.
+/// What the dot and the number of the helpers that ask add to the chip.
 const CHIP_ASKING: f32 = 2.0 * controls::XS + 7.0 + 8.0;
-/// The list is at least this wide, and never taller than this: more helpers than fit scroll.
-const MENU_LEAST: f32 = 264.0;
+/// The list is never taller than this: more helpers than fit scroll. It is as wide as its widest line and no wider (his A1176c: 265 points for two lines).
 const MENU_MOST: f32 = 424.0;
-/// The room of the mark in a line: the loader of a helper at work is wider than the dot of the others, and the names stand in one column.
-const MARK_ROOM: f32 = 12.0;
+/// The room of the mark in a line of the list, which is the room of the picture in a line of every menu (`controls::menu_line`): the dot of a helper and the tick of the line that shows the quiet ones
+/// stand in it, so the names and the words of that line begin at one place.
+const MARK_ROOM: f32 = controls::ICON;
+/// The most that the name of a helper is wide in the list: a longer one is let go by an ellipsis. The list is as wide as its longest line, and a name that was let run on made the list as wide as a
+/// menu may be (500) or, past that, pushed the word of its line out of the row (the longest line stood a little beyond the others).
+const NAME_MOST: f32 = 280.0;
+/// How big the dot of a helper is in the list: the dot of a row of Cursor's list of agents (6 by 6, `components.tsv` rows 975 to 979), in the colour of how the helper stands.
+const LINE_DOT: f32 = 6.0;
 
 /// What a line of the list does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,9 +41,9 @@ pub(super) enum HelpersDo {
     Fold,
 }
 
-/// What the chip of `nest` says, as one key: its words, how many helpers ask and how many work. A chip that was drawn with this key has the width it was measured at (`StripMoves::chip_drawn`).
+/// What the chip of `nest` says, as one key: its words and how many helpers ask. A chip that was drawn with this key has the width it was measured at (`StripMoves::chip_drawn`).
 fn chip_key(nest: &Nest) -> String {
-    format!("{}|{}|{}", helpers_words(nest.kids.len()), nest.asking, nest.working)
+    format!("{}|{}", helpers_words(nest.kids.len()), nest.asking)
 }
 
 /// How much of the strip's room the chip of `nest` takes with the gap after it: its words as wide as they are, and the dot and the number where some helper asks. A guess, for the first frame
@@ -46,7 +51,32 @@ fn chip_key(nest: &Nest) -> String {
 /// longer ones, and the tabs share what is left, with the strip laid out by the room it really has.
 fn chip_room(nest: &Nest) -> f32 {
     let words = unicode_width::UnicodeWidthStr::width(helpers_words(nest.kids.len()).as_str()) as f32;
-    words * 6.2 + CHIP_BESIDES + if nest.asking > 0 || nest.working > 0 { CHIP_ASKING } else { 0.0 } + tabs::GAP
+    words * 6.2 + CHIP_BESIDES + if nest.asking > 0 { CHIP_ASKING } else { 0.0 } + tabs::GAP
+}
+
+/// A line of the list in the recipe of a line of a menu (`controls::menu_line`): `MENU_ROW` tall, the room of a picture first (`mark`; with none the room stays empty, so the words stand where they do
+/// with one), then what the caller puts after it, in the gap and the size of a menu's words. The list of a family's helpers is made of lines of every other menu and not of a drawing of its own
+/// (his A1176c: the list should read like the rows of a list).
+fn list_line(mark: Option<gpui_kit::AnyElement>, ink: gpui_kit::Hsla) -> gpui_kit::Div {
+    div()
+        .w_full()
+        .h(px(controls::MENU_ROW))
+        .flex()
+        .items_center()
+        .gap(px(controls::SM))
+        .text_size(px(12.5))
+        .text_color(ink)
+        .child(div().flex_none().w(px(MARK_ROOM)).flex().items_center().justify_center().children(mark))
+}
+
+/// The one word at the end of a helper's line: what its tab says of how it stands (`state_word`: `Working`, `Needs you`, `Failed`, `Limit`, `Done` for what finished and was not seen), and, for a
+/// helper that has no such state, the word of the five that the rail, the Board and the Sessions panel say (`Look::word`): `Done` for one that finished and was seen, `Failed` for a failure that was
+/// seen, `Idle` for one that has said nothing. Every helper has a word: a line with a dot and a name and nothing more (his A1176c) said nothing of whether the helper was quiet.
+pub(super) fn helper_word(status: Option<mark::Status>, look: rail::Look) -> &'static str {
+    match status {
+        Some(status) => state_word(status),
+        None => tr!(look.word()),
+    }
 }
 
 /// One line of the list of helpers: whose tab it is, how it stands and the mark for that.
@@ -142,10 +172,11 @@ impl Workspace {
         self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER && menu.tab == Some(id))
     }
 
-    /// The chip after the tab of a Manager: how many helpers it has, and a dot and the number of those that ask, in the words of a state that needs a person, or the loader while they work and
-    /// none asks. It is a capsule at the height of the tabs it stands among and has no tooltip: the words on it are all there is to say (his A1146c: a tip that says the chip again is a thing
-    /// drawn twice). A press opens the list of them under the chip; a right press is the Manager's tab's own menu. `run` is the family it stands in, `divider` the line in the gap before it and
-    /// `off` whether it stands off the chip before it and the one after it by the room that the hairline of the family takes (`bar.rs`, `stand_off`).
+    /// The chip after the tab of a Manager: how many helpers it has, and a dot and the number of those that ask, in the words of a state that needs a person, and nothing more: it is the ONE quiet chip
+    /// of a family (his A1176c), and what the helpers do is in the list under it, one word a line. It is a chip of the strip like any other, at the height of the tabs it stands among (a plate of its
+    /// capsule when its list is open), and has no tooltip: the words on it are all there is to say (his A1146c: a tip that says the chip again is a thing drawn twice). A press opens the list of
+    /// them under the chip; a right press is the Manager's tab's own menu. `run` is the family it stands in, `divider` the line in the gap before it and `off` whether it stands off the chip before it
+    /// and the one after it by the room that the hairline of the family takes (`bar.rs`, `stand_off`).
     pub(super) fn helpers_chip(&self, head: usize, chip_h: f32, run: Option<usize>, divider: Option<gpui_kit::Div>, off: (bool, bool), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let room = px(crate::design::rhythm::RIM);
@@ -168,19 +199,17 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(controls::XS))
-                    .child(widgets::dot(theme.waiting, 7.0))
+                    .child(widgets::dot(mark::Status::Needs.colour(theme), LINE_DOT))
                     .child(div().whitespace_nowrap().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(mark::Status::Needs.word_colour(theme)).child(SharedString::from(nest.asking.to_string()))),
                 move || format!("strip-helpers-asking-{head}"),
             )
         });
-        let at_work = (nest.asking == 0 && nest.working > 0).then(|| probe::named(div().flex_none().child(mark::alone(mark::Status::Working, theme, ("strip-helpers-busy", id))), move || format!("strip-helpers-busy-{head}")));
         probe::named(
             controls::chip(("strip-helpers", id), helpers_words(nest.kids.len()), theme)
                 .capsule(chip_h)
                 .px(px(controls::CAPSULE_ROOM))
                 .on(Tone::Ground)
                 .children(asking)
-                .children(at_work)
                 .chevron()
                 .selected(open)
                 .children(divider)
@@ -252,35 +281,30 @@ impl Workspace {
         let front = self.tabs.get(self.active).map(|tab| tab.id);
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(MENU_LEAST)).max_h(px(MENU_MOST)).scrollable(true);
+            // As wide as its widest line and no wider: the library's own least width (8 rem) is the room of a line that has a name and a word, and a line of the strip's list has little more.
+            menu = menu.min_w(px(0.0)).max_h(px(MENU_MOST)).scrollable(true);
             for line in &lines {
                 let (tab, at, line_this) = (line.tab, line.ix, this.clone());
-                let (name, word, status) = (line.name.clone(), line.status.map(state_word), line.status);
+                let (name, status, look) = (line.name.clone(), line.status, line.look);
                 let in_front = front == Some(tab);
                 // A helper that is done or at rest goes dim, as it does in the list and in the card of the eye (`nest_rows::helper_ink`), so that the ones that work and ask are read first.
-                let quiet = !in_front && matches!(line.look, rail::Look::Done | rail::Look::Idle);
+                let quiet = !in_front && matches!(look, rail::Look::Done | rail::Look::Idle);
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
+                        // The line of a helper in the recipe of a line of a menu (`controls::menu_line`): the room of a picture with the dot of how the helper stands in it, the name, and at the end one
+                        // quiet word of what it does, the word that its tab and its row in the Sessions panel say (`state_word`).
                         let mark = match status {
-                            Some(status) => mark::alone(status, theme, ("strip-helpers-dot", tab)),
-                            None => widgets::dot(theme.text_faint, 7.0).into_any_element(),
+                            Some(mark::Status::Working) => mark::alone(mark::Status::Working, theme, ("strip-helpers-dot", tab)),
+                            Some(status) => widgets::dot(status.colour(theme), LINE_DOT).into_any_element(),
+                            None => widgets::dot(theme.text.opacity(0.28), LINE_DOT).into_any_element(),
                         };
-                        let note = word.map(|word| {
-                            let ink = if status == Some(mark::Status::Needs) { mark::Status::Needs.word_colour(theme) } else { theme.text_faint };
-                            div().flex_none().whitespace_nowrap().text_size(px(12.0)).text_color(ink).child(word)
-                        });
+                        let word = helper_word(status, look);
+                        let ink = if status == Some(mark::Status::Needs) { mark::Status::Needs.word_colour(theme) } else { theme.text_faint };
+                        let name_ink = if quiet { theme.text_faint } else { theme.text };
                         probe::named(
-                            div()
-                                .w_full()
-                                .h(px(controls::MENU_ROW))
-                                .flex()
-                                .items_center()
-                                .gap(px(controls::SM))
-                                .text_size(px(12.5))
-                                .text_color(theme.text)
-                                .child(div().flex_none().w(px(MARK_ROOM)).flex().justify_center().child(mark))
-                                .child(div().flex_1().min_w_0().truncate().when(in_front, |name| name.font_weight(gpui_kit::FontWeight::MEDIUM)).when(quiet, |name| name.text_color(theme.text_faint)).child(SharedString::from(name.clone())))
-                                .children(note),
+                            list_line(Some(mark), name_ink)
+                                .child(div().flex_1().min_w_0().max_w(px(NAME_MOST)).truncate().when(in_front, |name| name.font_weight(gpui_kit::FontWeight::MEDIUM)).child(SharedString::from(name.clone())))
+                                .child(controls::aside_over(word, ink)),
                             move || format!("strip-helpers-row-{at}"),
                         )
                     })
@@ -290,10 +314,13 @@ impl Workspace {
                 );
             }
             let line_this = this.clone();
-            let (label, icon) = if nest.folded { (tr!("Show quiet helpers in the strip"), assets::CHEVRON_DOWN) } else { (tr!("Put quiet helpers away"), assets::CHEVRON_RIGHT) };
+            // The line that shows the quiet helpers in the strip is a CHECKED line, as a line of a menu is that is a setting: ticked while they are in the strip, with the same words either way. It was the
+            // words and a chevron that turned over, which read as an open fold of the list above it when it is the very switch (his A1176c).
+            let shown = !nest.folded;
             menu.separator().item(
                 PopupMenuItem::element(move |_, _| {
-                    probe::named(controls::menu_line(label, controls::MenuLook { icon: Some(icon), ..Default::default() }, true, theme), || "strip-helpers-fold".to_string())
+                    let tick = shown.then(|| probe::named(div().flex_none().child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text)), || "strip-helpers-tick".to_string()).into_any_element());
+                    probe::named(list_line(tick, theme.text).child(div().flex_1().min_w_0().truncate().child(tr!("Show quiet helpers in the strip"))), || "strip-helpers-fold".to_string())
                 })
                 .on_click(move |_, window, cx| {
                     line_this.update(cx, |this, cx| this.helpers_do(HelpersDo::Fold, head, window, cx)).ok();

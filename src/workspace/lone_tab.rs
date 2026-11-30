@@ -21,7 +21,7 @@ impl Workspace {
         let title = super::tab_words::title_width(window, name, folder.as_deref());
         let longest = crate::vendors::all().iter().map(|vendor| super::tab_words::title_width(window, vendor.spec().display_name, None)).fold(0.0, f32::max);
         let stack = mark::stack::width(mark::stack::STRIP, self.float.panes(tab).len());
-        // The chip of a tab in a strip that hides is the whole of its capsule (`chip_height`, `strip_capsules::whole_chip`), and its rooms follow its height.
+        // The chip of a tab in a strip that hides is the plate of its capsule (`chip_height`, `strip_capsules::plate_in`), and its rooms follow its height.
         let chip = self.chip_height();
         let chrome = super::bar::mark_room_in(chip) + stack + controls::SM + super::bar::CLOSE_GAP + controls::ICON_BUTTON_SMALL + super::bar::close_after_in(chip);
         Some((*ix, tabs::lone_need(chrome, title, longest), tabs::lone_least(chrome, title, longest)))

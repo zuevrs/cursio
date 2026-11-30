@@ -670,8 +670,8 @@ impl Workspace {
                 gap
             });
             let (labels, words) = self.strip_tab_words(&agents, cx);
-            // The tab that stands alone in the strip asks the strip for room for its name whole (`lone_tab.rs`), and where the strip floats in a capsule it is that capsule: a plate that lit it
-            // would be a ring inside a ring (his A1151b).
+            // The tab that stands alone in the strip asks the strip for room for its name whole (`lone_tab.rs`), and where the strip floats in a capsule it wears no plate: the capsule that holds
+            // only it says it is the open one (his A1151b and A1158a).
             let lone_tab = self.lone_tab_least(window, &items, &words);
             // While Cmd is held the tabs that a key goes to wear its number at the corner of their tile (`tab_numbers`); none otherwise.
             let numbers = self.tab_numbers_for(|| self.strip_key_order(), window);
@@ -680,8 +680,8 @@ impl Workspace {
             self.keep_beating(window, cx);
             self.keep_springing(window);
             self.keep_titles(window);
-            // How tall a chip is where the strip stands: the row's own (`design::top_row`), not a button's, and where the strip floats the whole of its capsule, as tall as the room inside its rim (a tab
-            // that stands alone in it lights as the capsule does, with no ring of the capsule's own fill round it: `strip_capsules::whole_chip`).
+            // How tall a chip is where the strip stands: the row's own (`design::top_row`), not a button's, and where the strip floats the plate that lies in its capsule with the gap of
+            // `strip_capsules::plate_in` round it (a tab that stands alone in it wears no plate, `lone_tab`: its capsule is its plate).
             let chip_h = self.chip_height();
 
             // The lines between the tabs are not drawn while one is carried: the gap it opens says where it goes.
@@ -771,16 +771,6 @@ impl Workspace {
                 // The `+N` after the marks: quiet, and a probe of its own.
                 let more_label = move |more: String| probe::named(super::tab_stack::more_label(more, theme), move || format!("tab-more-{ix}"));
                 let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
-                // A stack of cards, the pane in front first (`tab_stack.rs`).
-                let stack = (!badges.is_empty()).then(|| {
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(controls::XS))
-                        .child(self.strip_stack(ix, tab.id, &badges, status, lift, number, press, menu_open, cx))
-                        .when_some(more, |this, more| this.child(more_label(more)))
-                });
                 // A tab that was chosen with others wears the fill of the one in front (`tab_select.rs`).
                 let selected = self.is_chosen(tab.id);
                 // The pill of the tab in front is the plate that lies under the chips and glides from tab to tab (`strip_moves.rs`, b3313): the chip in the scrolling row that is
@@ -790,6 +780,18 @@ impl Workspace {
                 if plated {
                     self.strip_moves.wear(tab.id);
                 }
+                // In a capsule the tile of the mark stands on the capsule's fill, or on the plate that lights the chip (`strip_capsules::disc_ground`): the one rule for every chip of the row.
+                let ground = capsules.then(|| strip_capsules::disc_ground(&theme, (selected || active) && !held_alone));
+                // A stack of cards, the pane in front first (`tab_stack.rs`).
+                let stack = (!badges.is_empty()).then(|| {
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::XS))
+                        .child(self.strip_stack(ix, tab.id, &badges, status, lift, number, press, menu_open, ground, cx))
+                        .when_some(more, |this, more| this.child(more_label(more)))
+                });
                 // The line in the gap before the chip, where `divider_at` says there is one.
                 let divider = divider_at(at);
                 // The line of the place stands where the divider would, and takes its place.
@@ -848,7 +850,7 @@ impl Workspace {
                     // its x at its edge (the title's row below).
                     .when(cell.is_none() && !compact, |this| this.justify_center())
                     .gap(px(if compact { controls::XS } else { controls::SM }))
-                    // A pill, half the chip's height (17 on the row's 34, 16 on the compact look's 32, 13 on the foot's 26): the reference window's tab surface is a pill too, 16.5 on its 34.
+                    // A pill, half the chip's height (15 on the row's chip of 30, 14 on the compact look's 28, along the top and at the foot): the reference window's tab surface is a pill too, 16.5 on its 34.
                     .shaped(Form::Press)
                     .cursor_pointer()
                     .when((selected || (active && !plated)) && !held_alone, |this| if capsules { this.picked_pill_in_plate(&theme) } else { this.picked_pill(&theme) })
@@ -1258,11 +1260,20 @@ impl Workspace {
         let ground = strip_ground(&theme, self.header_ground());
         // A fade ends in the colour of the ground and hides what goes under it only where that colour covers. The Glass lays a see-through ground at the root of the window and the bar
         // paints nothing of its own, so a fade of that ground over it is a second layer of the same tint on the first: each end of the strip had a band of another tone (b1891). There the
-        // strip has no fade, and the list of all tabs (`tabs-all`) is what says that there are more.
+        // strip has no fade, and the list of all tabs (`tabs-all`) is what says that there are more. (The tabs in a capsule are laid on the capsule's own solid fill: `fade_ends` below.)
         let fades = ground.a >= 0.999;
         // What the fade ends in is what lies behind that end of the strip: the bar's ground, or, where the tabs stand in a capsule, the capsule's own fill (a band of the ground's tone at each end of it was
         // paler than the capsule on a Light look and darker on a Dark one).
         let fade_into = if capsules { strip_capsules::capsule_fill(&theme) } else { ground };
+        // In a capsule the fade lies on the capsule's own fill, which is solid on every look, so it is no second layer of a see-through tint and the Glass has it too; and it is drawn only
+        // where a chip is really cut by that end (`strip_cut`): a chip brought into view stands whole against the edge and a fade over it would blur the tab that was asked for, while a chip that
+        // is cut with no fade was a hard edge inside a round end (the chip and a speck of its badge stood in the corner). Its outer corners are the capsule's end, so it is not a block that stands
+        // out of it (`edge_fade`).
+        let fade_ends = if capsules {
+            (more_before && self.strip_cut(true), more_after && self.strip_cut(false))
+        } else {
+            (more_before && fades, more_after && fades)
+        };
 
         let pad_left = if at_foot {
             // The foot has no window buttons to keep clear of: the room that the look keeps before the first piece (`design::TopRow::foot_lead`).
@@ -1462,8 +1473,8 @@ impl Workspace {
                                             div().absolute().top_0().bottom_0().left(px(shadow_room)).right(px(shadow_room)).child(mark)
                                         })),
                                 )
-                                .when(more_before && fades, |this| this.child(edge_fade(fade_into, true)))
-                                .when(more_after && fades, |this| this.child(edge_fade(fade_into, false))),
+                                .when(fade_ends.0, |this| this.child(edge_fade(fade_into, true, capsules)))
+                                .when(fade_ends.1, |this| this.child(edge_fade(fade_into, false, capsules))),
                         )
                 })
                 .when(hidden && build_strip, |this| {
@@ -1471,7 +1482,7 @@ impl Workspace {
                     let chip_width = self.chip_width.clone();
                     this.child(probe::named(
                         controls::chip("tabs-all", count.to_string(), theme)
-                            // Where no tab has room the chip of them all is the only thing in the capsule of the tabs, and the whole of it, as every chip of a capsule is (`chip_height`).
+                            // Where no tab has room the chip of them all is the only thing in the capsule of the tabs: a chip of the tabs' own height (`chip_height`).
                             .capsule(self.chip_height())
                             .on(Tone::Ground)
                             .chevron()
@@ -1485,7 +1496,7 @@ impl Workspace {
             };
             // The capsule of the tabs holds what the strip has but its free end, which stays outside it: the place to take the window by, and where a tab carried past the last goes.
             let this = if capsules && build_strip {
-                let tabs = tabs_part(strip_capsules::tabs_capsule(&theme, self.chip_thickness(), self.chip_height()).gap(px(design::rhythm::BETWEEN_THINGS)), cx);
+                let tabs = tabs_part(strip_capsules::tabs_capsule(&theme, capsule_h, self.chip_height()).gap(px(design::rhythm::BETWEEN_THINGS)), cx);
                 this.child(probe::named(tabs, || "strip-capsule-tabs".to_string()))
             } else {
                 tabs_part(this, cx)
@@ -1859,6 +1870,18 @@ impl Workspace {
         tabs::with_helper_chips(items, &self.helper_chips())
     }
 
+    /// Whether a chip of the strip is cut by its left (`at_start`) or its right edge as the last frame drew it: a chip that runs past the edge, not one that stands whole against it (the
+    /// scroll that brings a chip into view leaves it flush with the edge). The boxes of the chips are where the layout put them, without the scroll, which is added here.
+    pub(super) fn strip_cut(&self, at_start: bool) -> bool {
+        let view = self.tab_scroll.bounds();
+        let (left, right) = (f32::from(view.origin.x), f32::from(view.origin.x + view.size.width));
+        let moved = f32::from(self.tab_scroll.offset().x);
+        (0..).map_while(|ix| self.tab_scroll.bounds_for_item(ix)).any(|chip| {
+            let (from, to) = (f32::from(chip.origin.x) + moved, f32::from(chip.origin.x + chip.size.width) + moved);
+            if at_start { from < left - 1.0 && to > left + 1.0 } else { to > right + 1.0 && from < right - 1.0 }
+        })
+    }
+
     /// Brings the chip of the tab at `ix` into view in the strip (the chip that stands for it, if it is folded). A tab the scope leaves out is nowhere in it.
     pub(super) fn scroll_to_tab(&self, ix: usize) {
         // The chips of the pinned tabs are in a row of their own, so the place in the strip is among the others.
@@ -2130,12 +2153,12 @@ impl Workspace {
         if self.vertical() || self.bar_at_foot() { bar_row() } else { strip_row() }
     }
 
-    /// How tall a tab's chip is where the strip of this window stands: the foot's (`design::top_row().foot`) or the bar's (`strip`), and in a strip that floats the whole of what lies inside the
-    /// hairline of its capsule (`strip_capsules::whole_chip`), whose thickness is that of the row's chips (`chip_thickness`). Everything else pressed in a row, a button or the project's chip,
-    /// stays a control's height (`rhythm::CONTROL`) or a disc's in a plate (`rhythm::PLATE_DISC`), and stands on the same centre line as the chips.
+    /// How tall a tab's chip is where the strip of this window stands: the foot's (`design::top_row().foot`) or the bar's (`strip`) own, which in a strip that floats is the capsule's thickness less
+    /// the plate's gap at each side (`strip_capsules::plate_in`), so that the chip that lights lies inside the capsule's rim with that gap all round. Everything else pressed in a row, a button or
+    /// the project's chip, stays a control's height (`rhythm::CONTROL`) or a disc's in a plate (`rhythm::PLATE_DISC`), and stands on the same centre line as the chips.
     pub(super) fn chip_height(&self) -> f32 {
         if self.strip_in_capsules() {
-            return strip_capsules::whole_chip(self.chip_thickness());
+            return strip_capsules::plate_in(self.capsule_height()).thick;
         }
         self.chip_thickness()
     }
@@ -2180,8 +2203,9 @@ fn tab_divider(theme: &Theme, chip: f32) -> gpui_kit::Div {
 /// How wide the fade is where the strip of tabs goes on past its edge.
 pub(super) const EDGE_FADE: f32 = 28.0;
 
-/// The fade at one end of the strip, from the colour of the bar to nothing: what is beyond the edge goes into the bar and is not cut off.
-fn edge_fade(ground: Hsla, at_start: bool) -> gpui_kit::Div {
+/// The fade at one end of the strip, from the colour of the bar to nothing: what is beyond the edge goes into the bar and is not cut off. At the end of a capsule (`round`) its outer corners
+/// are round too (`Form::Press`, all the way, which the box clamps to half its height), so that its square corners do not stand out of the capsule's round end onto the bar.
+fn edge_fade(ground: Hsla, at_start: bool, round: bool) -> gpui_kit::Div {
     let clear = Hsla { a: 0.0, ..ground };
     let (from, to) = if at_start { (ground, clear) } else { (clear, ground) };
     let fade = div().absolute().top_0().bottom_0().w(px(EDGE_FADE)).bg(gpui_kit::linear_gradient(
@@ -2189,6 +2213,11 @@ fn edge_fade(ground: Hsla, at_start: bool) -> gpui_kit::Div {
         gpui_kit::linear_color_stop(from, 0.0),
         gpui_kit::linear_color_stop(to, 1.0),
     ));
+    let fade = match (round, at_start) {
+        (true, true) => fade.shaped_left(design::Form::Press),
+        (true, false) => fade.shaped_right(design::Form::Press),
+        (false, _) => fade,
+    };
     if at_start { fade.left_0() } else { fade.right_0() }
 }
 

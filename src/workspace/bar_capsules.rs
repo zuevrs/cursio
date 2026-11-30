@@ -17,15 +17,22 @@ impl Workspace {
         self.head_under_the_buttons().is_none()
     }
 
-    /// How thick the capsules of this window's top row are: the groups of buttons and the chip of the project. The strip along the top has a row of capsules of its own
-    /// (`design::top_row().strip.capsule`, 34 or 32), and every other row is a plate's (`design::rhythm::PLATE`, 26): the title row of a window with the list beside it or away, and the row at
-    /// the foot, where the strip stands below. They are Rex Beta's own numbers for the row of the capsules in each place (0x1000a218c, 0x1000c0740, 0x1000c0894).
+    /// How thick the capsules of this window's bar are: the groups of buttons, the chip of the project and the capsule of the tabs. The strip has a row of capsules of its own, 34 or 32, along the top
+    /// (`design::top_row().strip.capsule`, Rex Beta's own: 0x1000a218c) and at the foot (`foot.capsule`, the same numbers: the foot is the bar along the top turned over, his A1176b), and every other
+    /// row is a plate's (`design::rhythm::PLATE`, 26: 0x1000c0740, 0x1000c0894): the title row of a window with the list beside it or away.
     pub(super) fn capsule_height(&self) -> f32 {
-        if self.vertical() || self.bar_at_foot() { design::rhythm::PLATE } else { design::top_row().strip.capsule }
+        if self.vertical() {
+            design::rhythm::PLATE
+        } else if self.bar_at_foot() {
+            design::top_row().foot.capsule
+        } else {
+            design::top_row().strip.capsule
+        }
     }
 
-    /// How thick the capsule of the tabs is where the strip floats, and the plate of a tab's chip where it does not: a chip's own thickness (`design::top_row`), which along the top is less than
-    /// the capsules of the buttons beside it, as in a picture of Rex Beta's bar (its tabs 30 where its capsules are 34), and at the foot the capsules' own.
+    /// How thick a tab's chip is where the strip stands flat on the bar (`tabs_hide = "never"`): a chip's own thickness (`design::top_row`), which along the top is less than the capsules of the buttons
+    /// beside it (30 where they are 34). Where the strip floats the chip is the table's plate in the capsule (`strip_capsules::plate_in`), and the capsule of the tabs is as thick as the others
+    /// (`capsule_height`), so the two agree on every row of the table that has a gap of 2 between them.
     pub(super) fn chip_thickness(&self) -> f32 {
         let rows = design::top_row();
         if self.bar_at_foot() { rows.foot.chip } else { rows.strip.chip }

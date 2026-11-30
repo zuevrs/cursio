@@ -223,9 +223,10 @@ pub mod rhythm {
     pub const PLATE_DISC: f32 = 24.0;
     /// The hairline of a plate: one point, drawn inside its box (`Surface::plate`), so a plate `thick` across has `thick - 2 * RIM` inside it.
     pub const RIM: f32 = 1.0;
-    /// How thick a plate is where its row has no chips of its own (the title row of the window, the row at the foot, the pill that comes over the panes, the arrows of a page's head): a disc
-    /// and its two hairlines, 26. It is Rex Beta's capsule in the row of its sidebar layout and in the row at the foot (0x1000c0740, 0x1000c0894). The row of the strip along the top has the
-    /// thicker capsule that its row's capsules are (`TopRow::strip`, 34 or 32: 0x1000a218c), so a plate is as thick as the capsules of its row and never thicker.
+    /// How thick a plate is where its row has no chips of its own (the title row of the window, the pill that comes over the panes, the arrows of a page's head): a disc and its two hairlines,
+    /// 26. It is Rex Beta's capsule in the row of its sidebar layout (0x1000c0740, 0x1000c0894; its row at the foot has it too, which the foot of this window does not follow since his A1176b:
+    /// the foot is the bar along the top turned over). The row of the strip, along the top and at the foot, has the thicker capsule that its row's capsules are (`TopRow::strip`, 34 or 32:
+    /// 0x1000a218c), so a plate is as thick as the capsules of its row and never thicker.
     pub const PLATE: f32 = PLATE_DISC + 2.0 * RIM;
 
     /// The room between the end of a plate `thick` across and what stands in it, `inside` across (a disc, or a chip): half of what the plate has inside its hairline over it, so that it is
@@ -1831,8 +1832,9 @@ pub struct ChipRow {
     pub row: f32,
     /// How thick a capsule of the row is: the groups of buttons and the chip of the project.
     pub capsule: f32,
-    /// How thick a tab's chip is in it: along the top two points less at each side than the capsules beside it, as Rex Beta draws it (a picture of its bar has the chips of its tabs 30 where its
-    /// capsules are 34); at the foot as thick as the capsules, for no picture of its strip there has been read.
+    /// How thick a tab's chip is in it: two points less at each side than the capsules beside it, which is the plate of the open tab lying inside its capsule with the gap of a track
+    /// (`workspace::strip_capsules::plate_in`, `controls::HAIR`), along the top and at the foot alike (his A1176b: the foot had chips as thick as its capsules and a quarter of the room round
+    /// a tile that the top has).
     pub chip: f32,
 }
 
@@ -1852,21 +1854,22 @@ pub struct TopRow {
     pub foot_lead: f32,
 }
 
-/// The comfortable look: the strip in the bar is 46 high with capsules of 34 (6 above and below) and chips of 30 (8), the foot's row 42 with capsules and chips of 26 (8 above and below, 12 before
-/// the first piece), and the title row 42, which is the list's first row too. The bar of the window was 44 for every place, with chips of 28, before the places had each a height of their own.
+/// The comfortable look: the strip in the bar is 46 high with capsules of 34 (6 above and below) and chips of 30 (the plate of a tab lies 2 inside its capsule), the foot's row the same 46 with the
+/// same capsules and chips (the foot is the bar along the top turned over, his A1176b: it had a row of 42 with capsules and chips of 26) and 12 before the first piece, and the title row 42, which is the
+/// list's first row too. The bar of the window was 44 for every place, with chips of 28, before the places had each a height of their own.
 pub const TOP_ROW_COMFORTABLE: TopRow = TopRow {
     strip: ChipRow { row: 46.0, capsule: 34.0, chip: 30.0 },
     title: 42.0,
-    foot: ChipRow { row: 42.0, capsule: 26.0, chip: 26.0 },
+    foot: ChipRow { row: 46.0, capsule: 34.0, chip: 30.0 },
     foot_lead: 12.0,
 };
 
-/// The compact look: the strip in the bar is 40 high with capsules of 32 (4 above and below) and chips of 28 (6), the foot's row and the title row stay 42 with the same capsules and chips of 26
-/// and only 6 before the first piece. The compact bar was 38 for every place before; the head that stands in the title row is still lower than the row (`PANE_HEAD_COMPACT`).
+/// The compact look: the strip in the bar is 40 high with capsules of 32 (4 above and below) and chips of 28, the foot's row the same 40 with the same capsules and chips and only 6 before the first
+/// piece, and the title row stays 42. The compact bar was 38 for every place before; the head that stands in the title row is still lower than the row (`PANE_HEAD_COMPACT`).
 pub const TOP_ROW_COMPACT: TopRow = TopRow {
     strip: ChipRow { row: 40.0, capsule: 32.0, chip: 28.0 },
     title: 42.0,
-    foot: ChipRow { row: 42.0, capsule: 26.0, chip: 26.0 },
+    foot: ChipRow { row: 40.0, capsule: 32.0, chip: 28.0 },
     foot_lead: 6.0,
 };
 

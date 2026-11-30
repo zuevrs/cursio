@@ -75,7 +75,8 @@ impl Workspace {
     }
 
     /// The stack of cards for the tab at `ix` (`badges`, the pane in front first; at least one). `status` is the one mark of how the tab stands, `lift` how far
-    /// the whole stack is up while the tab hops (`tab_bounce`), `number` the key's number that hangs out of the front card's corner while Cmd is held.
+    /// the whole stack is up while the tab hops (`tab_bounce`), `number` the key's number that hangs out of the front card's corner while Cmd is held. `ground` is what the cards stand on
+    /// where the row is in a capsule (`strip_capsules::disc_ground`): the tiles are mixed from it and not from the card, so each has the same step over its own ground.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn strip_stack(
         &self,
@@ -87,9 +88,12 @@ impl Workspace {
         number: Option<u8>,
         press: u64,
         menu_open: bool,
+        ground: Option<Hsla>,
         cx: &Context<Self>,
     ) -> gpui_kit::Div {
         let theme = self.theme;
+        // The look the tiles are drawn in: the same, with the card they are mixed from being what they stand on.
+        let tiles = ground.map_or(theme, |ground| Theme { card: ground, ..theme });
         let shape = stack::STRIP;
         // Each card says whether its colour shows by the rule for its own pane: the one that has the keyboard, which is the card in front unless a page or a float has it (`stack_colours`).
         let colours = self.stack_colours(ix, badges);
@@ -143,13 +147,13 @@ impl Workspace {
             Some(badge) if slot.depth == 0 => {
                 // The strip says a program's number with the ring on the card of the pane that says it (`ring_at`, b3328), so the sign at the corner of the front card stays the sign of the work
                 // and is not given the pie (`None`): the pie is the mark of that number in the list and in the head of a tab's card (b3330), where no ring stands on the card.
-                let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), colours[0], in_front, None)
+                let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, tiles, ("tab-mark", tab_id), colours[0], in_front, None)
                     .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)))
                     .when_some(ring_at(0), |tile, ring| tile.child(ring));
                 front_door(slot.place, badge, swap_in(tab_id, badge.pane, self.sidebar.bounces.front_swaps(tab_id, badge.pane), tile))
             }
             // A card behind is only the picture of its pane: the strip at its right is what is pressed (below).
-            Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], theme)
+            Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], tiles)
                 .when_some(ring_at(slot.depth), |card, ring| card.child(ring))
                 .into_any_element(),
             None => div().into_any_element(),
