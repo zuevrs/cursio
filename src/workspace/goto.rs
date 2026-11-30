@@ -485,7 +485,8 @@ impl Workspace {
                 self.say_here(crate::view::NOT_TYPED.to_string(), true, cx);
                 return None;
             };
-            self.split_with(Axis::Columns, Some(input), window, cx);
+            // A pane that has no room for two is not split and says so (`split_into_program`): the one that has the keyboard is the pane that was there, and it is not told to resume anything.
+            self.split_with(Axis::Columns, Some(input), window, cx)?;
         } else {
             self.open_tab(Some(past.cwd.clone()), Some(format!("{command}\r")), window, cx);
         }

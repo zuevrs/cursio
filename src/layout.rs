@@ -420,6 +420,16 @@ pub fn ratio_for(parent: Rect, axis: Axis, gap: f32, position: f32) -> f32 {
     wanted.clamp(min, 1.0 - min)
 }
 
+/// Whether a pane that fills `rect` has the room to be split along `axis`: each of the two panes that a split makes keeps `MIN_PANE` along it, with `gap` between them. It is the same least
+/// that `ratio_for` leaves a pane when a divider is dragged, so that a split does not make a pane that a divider could not have left (b4533).
+pub fn room_to_split(rect: Rect, axis: Axis, gap: f32) -> bool {
+    let along = match axis {
+        Axis::Columns => rect.w,
+        Axis::Rows => rect.h,
+    };
+    along >= 2.0 * MIN_PANE + gap
+}
+
 /// The pane next to `from` in `direction`, judged by where the panes are.
 pub fn neighbour(layout: &Layout, from: PaneId, direction: Direction) -> Option<PaneId> {
     let origin = layout.rect_of(from)?;
@@ -831,6 +841,10 @@ mod placed_tests;
 #[cfg(test)]
 #[path = "layout_junction_tests.rs"]
 mod junction_tests;
+
+#[cfg(test)]
+#[path = "layout_room_tests.rs"]
+mod room_tests;
 
 #[cfg(test)]
 mod tests {

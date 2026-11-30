@@ -15,7 +15,7 @@
 //! since. A plain start of it asks for that, and a word that names a mode (`--permission-mode`, `--settings`, `cursio acp --mode`) takes its place.
 
 use super::{VendorId, VendorSpec, by_binary};
-use crate::acp::Approve;
+use crate::acp::{Approve, walk_options};
 
 /// How much an agent may do without asking the person. `Unknown` is not a step of the ladder: it is what is said where our code knows
 /// nothing, and it is never refused, on either side.
@@ -385,34 +385,24 @@ fn vendor_of(word: &str) -> Option<VendorId> {
     by_binary(word)
 }
 
-/// Whether the words after `cursio acp` (up to the `--` that begins the agent) say `--approve all`. The last `--approve` decides, as it does
-/// in `cursio acp` (`acp/options.rs`); a word after the `--` is the agent's own.
-fn approves_all(after_acp: &[String]) -> bool {
-    let mut approve = None;
-    let mut words = after_acp.iter();
-    while let Some(word) = words.next() {
-        match word.as_str() {
-            "--" => break,
-            "--approve" => approve = words.next().and_then(|value| Approve::parse(value)),
-            _ => {}
-        }
-    }
-    approve == Some(Approve::All)
+/// Whether the options of a `cursio acp` (`walk_options`: what stands before its agent) say `--approve all`. The last `--approve` decides, as it does
+/// in `cursio acp` (`acp/options.rs`); a word of the agent's is the agent's own.
+fn approves_all(options: &[(&str, Option<&str>)]) -> bool {
+    let last = options.iter().rfind(|(flag, _)| *flag == "--approve");
+    last.and_then(|(_, value)| value.and_then(Approve::parse)) == Some(Approve::All)
 }
 
 /// The mode that `cursio acp` is asked to put its agent in (`--mode plan`, which a profile start carries: `profiles.rs`): the id after the last
-/// `--mode` before the `--` that begins the agent, as `cursio acp` itself reads it. None where there is none. The setting that holds a SIDE of a
+/// `--mode` among its options (`walk_options`), as `cursio acp` itself reads it. None where there is none. The setting that holds a SIDE of a
 /// Thread to reading (`--side mode=plan`, `chat_ui/side/line.rs`) names the mode in the same way, so that the line of a side is a start in plan mode
 /// and not one in the mode that the agent begins in.
-fn mode_asked(after_acp: &[String]) -> Option<&str> {
+fn mode_asked<'a>(options: &[(&str, Option<&'a str>)]) -> Option<&'a str> {
     let mut mode = None;
-    let mut words = after_acp.iter();
-    while let Some(word) = words.next() {
-        match word.as_str() {
-            "--" => break,
-            "--mode" => mode = words.next().map(String::as_str),
+    for (flag, value) in options {
+        match *flag {
+            "--mode" => mode = *value,
             "--side" => {
-                if let Some(id) = words.next().and_then(|setting| setting.strip_prefix("mode=")) {
+                if let Some(id) = value.and_then(|setting| setting.strip_prefix("mode=")) {
                     mode = Some(id);
                 }
             }
@@ -426,21 +416,22 @@ fn mode_asked(after_acp: &[String]) -> Option<&str> {
 fn spell(words: &[String]) -> Spelling {
     let mut spelling = Spelling::default();
     let words = &words[words.iter().take_while(|word| is_assignment(word)).count()..];
-    // What stands between `cursio acp` and its `--` is Cursio's own (`--name Codex`, `--cwd /work/claude`), and is no agent's program.
-    let mut own = false;
+    // What stands between `cursio acp` and its agent is Cursio's own (`--name Codex`, `--cwd /work/claude`), and is no agent's program. Where the agent begins is where `cursio acp` itself
+    // finds it (`walk_options`: after the `--` that is not the word of an option, or at the first word that is no option), and the words before that place are skipped.
+    let mut own_until = 0;
     // The mode that a `cursio acp` is told to start in, and the first agent that follows it: the mode is that agent's, and it is read in ITS card.
     let mut mode_for: Option<(usize, &str)> = None;
     for (at, word) in words.iter().enumerate().take(WORDS) {
-        if own {
-            own = word != "--";
+        if at < own_until {
             continue;
         }
         if is_cursio(word) && words.get(at + 1).map(String::as_str) == Some("acp") {
-            spelling.approve_all |= approves_all(&words[at + 2..]);
-            if let Some(mode) = mode_asked(&words[at + 2..]) {
+            let walked = walk_options(&words[at + 2..]);
+            spelling.approve_all |= approves_all(&walked.own);
+            if let Some(mode) = mode_asked(&walked.own) {
                 mode_for = Some((spelling.found.len(), mode));
             }
-            own = true;
+            own_until = at + 2 + walked.agent_at;
             continue;
         }
         if spelling.found.len() >= PROGRAMS {

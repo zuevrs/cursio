@@ -219,20 +219,34 @@ fn a_pane_that_closes_while_a_divider_is_held_changes_nothing_when_autobalance_i
     assert_eq!(widths(cx, &view).len(), 2);
 }
 
+/// Mended to a new fact (b4533), the same two claims: this was a row of twelve made by eleven splits, and a pane that has no room for two halves of
+/// `MIN_PANE` is no longer split (`layout::room_to_split`), so in a window a thousand points wide the row stops after a few panes and the next split
+/// is refused. The row is even at every count it reaches on the way up, the split that has no room changes nothing, and what is left of the row
+/// after half of it closes is even too.
 #[gpui_kit::test]
-fn twelve_panes_in_one_tab_are_even_as_they_open_and_as_they_close(cx: &mut TestAppContext) {
+fn a_row_of_panes_is_even_at_every_count_until_a_split_has_no_room_and_as_it_closes(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, true, &[A]);
+    let mut refused = false;
     for _ in 0..11 {
+        let before = widths(cx, &view).len();
         split(cx, handle, &view, Axis::Columns);
+        let sizes = widths(cx, &view);
+        if sizes.len() == before {
+            refused = true;
+            break;
+        }
+        assert!(spread(&sizes) <= even_to(sizes.len()), "{} panes, even at each step: {sizes:?}", sizes.len());
     }
     let sizes = widths(cx, &view);
-    assert!(sizes.len() == 12 && spread(&sizes) <= even_to(sizes.len()), "twelve panes: {sizes:?}");
-    for _ in 0..5 {
+    assert!(refused && sizes.len() >= 3, "a window of this width stops the row after a few panes, with the last split refused: {sizes:?}");
+    let opened = sizes.len();
+    let closing = opened / 2;
+    for _ in 0..closing {
         let last = cx.update(|cx| *view.read(cx).tabs[0].root.leaves().last().expect("a pane"));
         close(cx, handle, &view, last);
     }
     let sizes = widths(cx, &view);
-    assert!(sizes.len() == 7 && spread(&sizes) <= even_to(sizes.len()), "seven are left, and even: {sizes:?}");
+    assert!(sizes.len() == opened - closing && spread(&sizes) <= even_to(sizes.len()), "{} are left, and even: {sizes:?}", opened - closing);
 }
 
 #[gpui_kit::test]

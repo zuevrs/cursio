@@ -128,8 +128,8 @@ impl Workspace {
         }
         let cwd = self.current_directory(cx);
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
-        self.split_into(axis, cwd, None, window, cx);
-        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return true };
+        // A pane that has no room for two is not split and says so (`split_into_program`): the pane that has the keyboard is the one that was there, and it is not made a page.
+        let Some(pane) = self.split_into(axis, cwd, None, window, cx) else { return true };
         if let Some(terminal) = self.panes.get(&pane).map(|held| held.terminal.clone()) {
             terminal.update(cx, |terminal, cx| terminal.seed_agentless(folder, cx));
         }

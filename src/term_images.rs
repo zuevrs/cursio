@@ -377,7 +377,8 @@ impl ImageStore {
     /// Inserts or replaces an image in the store, evicting LRU entries so `len() <= MAX_IMAGES`
     /// and `total_bytes() <= MAX_BYTES`. A picture is charged for every copy that the store holds of it: as it came, as the PNG that is drawn from, and as the pixels
     /// that the window decodes it to when it paints it (4 bytes a pixel). So a raw picture of more than 2.8 million pixels is refused (1920 by 1080 is 2.1 million), and a PNG is
-    /// when its pixels and its own bytes twice are more than the bound.
+    /// when its pixels and its own bytes twice are more than the bound. A PNG, GIF, BMP, JPEG or WebP whose head says a side over `MAX_IMAGE_DIM` is refused too, whatever size its sender
+    /// says for it, and the reason is kept (`refused_for`); one whose head cannot be read keeps the size that the sender said.
     pub fn insert_image(
         &mut self,
         id: Option<u32>,
@@ -390,6 +391,12 @@ impl ImageStore {
             return None;
         }
         if bytes.len() > MAX_BYTES {
+            return None;
+        }
+        // A picture whose head says a side that no pane takes is refused with the reason (b4537). It was kept as the sliver that the sender said (or 1 by 1) and charged for that, and the window decoded it at the
+        // size it has when it drew it: a few bytes of PNG that say 20000 by 6000 pixels are 480 MB. A head that cannot be read (a cut one) keeps the size that the sender said, as it always did.
+        if format == PixelFormat::Png && size_in_head(&bytes).is_some_and(|(w, h)| w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM) {
+            self.refused_for(tr_f!("it is more than {limit} pixels wide or high", limit = MAX_IMAGE_DIM));
             return None;
         }
         // What the window makes of the picture when it paints it: 4 bytes a pixel, at the size that the bytes themselves say. A PNG's `width` and `height` are what the sender claimed (1 by 1 for
@@ -1042,11 +1049,18 @@ pub fn decode_base64(input: &[u8]) -> Option<Vec<u8>> {
 /// A JPEG and a WebP are read from their own heads since b2687: a picture that came through `OSC 1337` is held to the pixels that it says it has (`handle_iterm2`), and not to the 64 by 64 that is
 /// taken where the sender says nothing or the one pixel that it may say; a Kitty `f=100` that names a file or shared memory that holds one of them is taken as a PNG is.
 pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    size_in_head(bytes).filter(|&(w, h)| w <= MAX_IMAGE_DIM && h <= MAX_IMAGE_DIM)
+}
+
+/// The size that the head of a picture says it has, held to nothing but being a size: a side of nothing is none, as is a head that is cut and bytes that are no picture's. `image_dimensions` is this
+/// held to what a pane takes. The store asks this one, to tell a picture that says it is larger than a pane takes from a head that cannot be read (b4537): the first is refused, and the second keeps
+/// the size that the sender said.
+fn size_in_head(bytes: &[u8]) -> Option<(u32, u32)> {
     // PNG: 8-byte signature + 4-byte length + "IHDR" + u32 width + u32 height.
     if bytes.len() >= 24 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" && &bytes[12..16] == b"IHDR" {
         let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
         let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-        if w > 0 && h > 0 && w <= MAX_IMAGE_DIM && h <= MAX_IMAGE_DIM {
+        if w > 0 && h > 0 {
             return Some((w, h));
         }
     }
@@ -1054,7 +1068,7 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.len() >= 10 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
         let w = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
         let h = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
-        if w > 0 && h > 0 && w <= MAX_IMAGE_DIM && h <= MAX_IMAGE_DIM {
+        if w > 0 && h > 0 {
             return Some((w, h));
         }
     }
@@ -1062,12 +1076,12 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.len() >= 26 && &bytes[0..2] == b"BM" {
         let w = i32::from_le_bytes([bytes[18], bytes[19], bytes[20], bytes[21]]).unsigned_abs();
         let h = i32::from_le_bytes([bytes[22], bytes[23], bytes[24], bytes[25]]).unsigned_abs();
-        if w > 0 && h > 0 && w <= MAX_IMAGE_DIM && h <= MAX_IMAGE_DIM {
+        if w > 0 && h > 0 {
             return Some((w, h));
         }
     }
     // JPEG and WebP: the size is in the head, after the segments or the chunk header that come first.
-    jpeg_head(bytes).or_else(|| webp_head(bytes)).filter(|&(w, h)| w > 0 && h > 0 && w <= MAX_IMAGE_DIM && h <= MAX_IMAGE_DIM)
+    jpeg_head(bytes).or_else(|| webp_head(bytes)).filter(|&(w, h)| w > 0 && h > 0)
 }
 
 /// How many segments at the head of a JPEG are walked to find its frame: a real file has a handful (`APP0`, the `EXIF` and the colour profile, the tables), and a file that is a long run of empty
@@ -1963,3 +1977,8 @@ mod decoded_tests;
 #[cfg(test)]
 #[path = "term_images_console_tests.rs"]
 mod console_tests;
+
+/// A picture whose head says a side that no pane takes is refused, and is not kept as a sliver.
+#[cfg(test)]
+#[path = "term_images_head_cap_tests.rs"]
+mod head_cap_tests;

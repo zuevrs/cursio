@@ -140,7 +140,10 @@ impl Workspace {
             // the program gets a tab, as the dialog of moving in does (`start_keys_agent`). A program that cannot run is told, and no pane is opened for it.
             Place::Pane => match found_program(script, folder.as_deref()) {
                 Ok(program) if self.tabs.is_empty() => self.open_tab_with_program(folder, None, Some(program), window, cx),
-                Ok(program) => self.split_into_program(Axis::Columns, folder, None, Some(program), window, cx),
+                Ok(program) => {
+                    // A pane that has no room for two is not split, and says so (`split_into_program`): the program is not started.
+                    self.split_into_program(Axis::Columns, folder, None, Some(program), window, cx);
+                }
                 Err(outcome) => self.key_script_ended(&script.name, &outcome, cx),
             },
             // The line is typed into the shell of a tab that this press makes (with the Return that runs it), so that what it prints stays to be read;

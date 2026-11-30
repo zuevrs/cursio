@@ -46,8 +46,9 @@ impl Workspace {
         let input = Some(format!("{line}\r"));
         if self.tabs.is_empty() {
             self.open_tab(folder, input, window, cx);
-        } else {
-            self.split_into(Axis::Columns, folder, input, window, cx);
+        } else if self.split_into(Axis::Columns, folder, input, window, cx).is_none() {
+            // No room beside the pane in front: the line says so (`split_into_program`), and nothing was typed.
+            return Ok(());
         }
         if whole {
             let who = crate::agents::binary_of(command).unwrap_or(tr!("the agent"));

@@ -496,11 +496,14 @@ impl Workspace {
         // A Thread that starts where no project is gets a folder of its own (`scratch_threads`); the one that a split starts works where the pane it is split from does.
         let cwd = if split.is_none() { self.thread_folder(cwd) } else { cwd };
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
-        match split {
-            None => self.open_tab(cwd, Some(format!("{line}\r")), window, cx),
-            Some(axis) => self.split_into(axis, cwd, Some(format!("{line}\r")), window, cx),
-        }
-        let pane = self.tabs.get(self.active).map(|tab| tab.focused)?;
+        let pane = match split {
+            None => {
+                self.open_tab(cwd, Some(format!("{line}\r")), window, cx);
+                self.tabs.get(self.active).map(|tab| tab.focused)?
+            }
+            // A pane that has no room for two is not split and says so (`split_into_program`): the one that has the keyboard is the pane that was there, and no Thread is seeded in it.
+            Some(axis) => self.split_into(axis, cwd, Some(format!("{line}\r")), window, cx)?,
+        };
         // The conversation is there before the first frame: the pane shows a Thread that is starting its agent (the row over the field, the
         // line of the start), and not the shell that the line is typed into.
         if let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) {

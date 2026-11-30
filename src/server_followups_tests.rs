@@ -256,6 +256,25 @@ fn a_tab_that_is_refused_is_told_to_the_windows_with_the_lock_of_the_names_let_g
     assert!(free, "the lock of the names is held while a refusal is told to a window that takes nothing");
 }
 
+/// A tab that is taken back, because the start of its second pane failed, tells the windows that its first pane is gone (b4539), and tells them under the same lock as every other tab.
+#[test]
+fn a_tab_that_is_taken_back_is_told_to_the_windows_with_the_lock_of_the_names_let_go_of() {
+    let server = Server::new_test_server();
+    let free = names_are_free_while_a_window_is_waited_for(&server, |server| {
+        let mut asked = 0;
+        let said = server.open_tab_with(a_tab_of(2, None), &config::Config::default(), |spawn, _name| {
+            asked += 1;
+            if asked == 2 {
+                return Err("pane could not be started: there is no room for another".to_string());
+            }
+            let _typed = server.add_test_pane(spawn.pane, None, "zsh", None);
+            Ok(())
+        });
+        assert!(said.is_err(), "the second pane of the tab was not started");
+    });
+    assert!(free, "the lock of the names is held while the panes of a tab that was taken back are told to a window that takes nothing");
+}
+
 /// A pane that is started for something that has no window (`cursio spawn`, an automation) is told to the windows once it is made, under the same lock as a tab is made under.
 #[test]
 fn a_pane_that_is_launched_is_told_to_the_windows_with_the_lock_of_the_names_let_go_of() {
