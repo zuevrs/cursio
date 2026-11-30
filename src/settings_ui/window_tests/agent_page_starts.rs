@@ -52,7 +52,9 @@ fn the_three_rows_stand_in_the_frame_of_how_it_starts_one_under_another_after_th
     }
     assert!(same(frame.w, column.w) && same(frame.x, column.x), "{frame:?} {column:?}");
     // Claude Code writes none of its own file: the one sentence says that a value is given to it when a Thread starts.
-    assert!(boxes.has("agent-page-starts-note") && boxes.at("agent-page-starts-note").y >= above - 0.5, "{:?}", names(&boxes));
+    assert!(boxes.has("agent-page-starts-note"), "{:?}", names(&boxes));
+    let note = boxes.at("agent-page-starts-note");
+    assert!(note.y >= above - 0.5, "the note stands under the rows: {note:?} under {above}, the frame {frame:?}");
     assert!(seen.contains("    start note: A value you pick is given to Claude Code when a Thread starts; its files are not touched.\n"), "{seen}");
 }
 

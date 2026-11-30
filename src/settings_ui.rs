@@ -23,7 +23,6 @@ use crate::welcome;
 use crate::widgets::{self, Kind};
 use crate::workspace::glyph;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -3266,39 +3265,25 @@ impl SettingsView {
             return self.with_reset(id, div().flex_none().child(select), reset, cx);
         }
         let theme = self.theme;
-        let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
-            // The name is made of the English of the label: in a Russian window the word is another, and a word with no Latin letters has none for a name (`i18n::source`).
-            let slug = probe::slug(crate::i18n::source(&label), || ix.to_string());
-            let name = move || format!("{id}-{slug}");
-            // The rows that take the press on a box of the whole hit height over the pill (the pill alone is 18 high): the keys of the field and the width of the column are among them.
-            let tall = id == "font" || id == "settings-thread-sleep" || id == "settings-switch-carries" || id == "settings-file-icons" || id == "resize-rewrap";
-            let tab = if tall || id == "settings-send-with" || id == "settings-send-while-working" || id == "settings-queue-send-now" || id == "settings-thread-width" {
-                Tab::new().label(label).children(controls::chosen_lift(&theme, ix, chosen)).child(named(div().absolute().top(px(-3.0)).left_0().w_full().h(px(controls::HIT)), name))
-            } else {
-                named(Tab::new().label(label).children(controls::chosen_lift(&theme, ix, chosen)), name)
-            };
-            // A word that has a tip carries a box over it that is only there to be rested on: it takes no press, so the word under it is pressed as it was.
-            match tips.iter().find(|(at, _)| *at == ix) {
-                Some((_, words)) => tab.child(div().id(SharedString::from(format!("{id}-tip-{ix}"))).absolute().size_full().tooltip(widgets::tip(words, None, None, theme))),
-                None => tab,
-            }
-        });
+        let words: Vec<controls::Word> = options
+            .into_iter()
+            .enumerate()
+            .map(|(ix, (label, _))| {
+                // The name is made of the English of the label: in a Russian window the word is another, and a word with no Latin letters has none for a name (`i18n::source`).
+                let slug = probe::slug(crate::i18n::source(&label), || ix.to_string());
+                // A word that has a tip tells it when it is rested on.
+                controls::Word { label, probe: format!("{id}-{slug}"), tip: tips.iter().find(|(at, _)| *at == ix).map(|(_, words)| *words) }
+            })
+            .collect();
         // One stop of the Tab key for the whole row: the arrows choose inside it.
         let keyed = values.clone();
-        let glass = self.theme.glass;
-        let rim = design::edge(&self.theme, Tone::Well);
-        let bar = TabBar::new(id)
-            .segmented()
-            .with_size(Size::Small)
-            // On the Glass the track is see-through, so it has the line that tells where it ends: the edge of a well, as every well has (his A1085c: it was the rim of 3 : 1).
-            .when(glass, |bar| bar.border_1().border_color(rim))
-            .when_some(chosen, |bar, chosen| bar.selected_index(chosen))
-            .on_click(cx.listener(move |this, ix: &usize, _, cx| {
-                if let Some(value) = values.get(*ix) {
-                    this.pick(pick(value.clone()), cx);
-                }
-            }))
-            .children(tabs);
+        let this = cx.entity();
+        let bar = controls::words_track(id, words, chosen, theme, move |at, _, cx| {
+            if let Some(value) = values.get(at) {
+                let pick = pick(value.clone());
+                this.update(cx, |this, cx| this.pick(pick, cx));
+            }
+        });
         let track = div().flex_none().child(self.stop_of(
             id,
             Form::Control.corner(),
@@ -5759,7 +5744,7 @@ impl SettingsView {
                         this.go(page, window, cx);
                         window.focus(&this.focus, cx);
                     }))
-                    .child(self.page_icon(page, ink, none))
+                    .child(self.page_icon(page, ink, active, none))
                     .child(named(
                         div().min_w_0().overflow_hidden().whitespace_nowrap().child(SharedString::from(rail_label::shown(window, page.title(), looks > 0, searching))),
                         move || format!("page-{}-label", page.name()),

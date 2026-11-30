@@ -912,7 +912,8 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(self.block_title(tr!(PRESET_TITLE), self.key_preset_about()))
-            .child(self.key_preset_bar(lit.map(|preset| preset.id), cx));
+            // The track is as wide as its choices, not as the card (a block is a column, which stretches what it holds).
+            .child(self.key_preset_bar(lit.map(|preset| preset.id), cx).self_start());
         if let Some(preset) = looked_at {
             block = block.child(self.key_preset_preview(preset, cx));
         }
@@ -924,16 +925,12 @@ impl SettingsView {
     fn key_preset_bar(&self, lit: Option<&'static str>, cx: &mut Context<Self>) -> Stateful<Div> {
         let chosen = lit.and_then(|id| presets::ALL.iter().position(|preset| preset.id == id));
         let theme = self.theme;
-        let tabs = presets::ALL.iter().enumerate().map(|(at, preset)| {
-            let id = preset.id;
-            named(Tab::new().label(preset.name).children(controls::chosen_lift(&theme, at, chosen)), move || format!("key-preset-{id}"))
-        });
-        let bar = TabBar::new("key-preset")
-            .segmented()
-            .with_size(Size::Small)
-            .when_some(chosen, |bar, chosen| bar.selected_index(chosen))
-            .on_click(cx.listener(|this, ix: &usize, _, cx| this.keys_preview(*ix, cx)))
-            .children(tabs);
+        let words = presets::ALL
+            .iter()
+            .map(|preset| controls::Word { label: SharedString::from(preset.name), probe: format!("key-preset-{}", preset.id), tip: None })
+            .collect();
+        let this = cx.entity();
+        let bar = controls::words_track("key-preset", words, chosen, theme, move |ix, _, cx| this.update(cx, |this, cx| this.keys_preview(ix, cx)));
         self.stop_of(
             "key-preset",
             Form::Control.corner(),

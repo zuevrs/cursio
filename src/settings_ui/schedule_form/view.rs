@@ -90,24 +90,17 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme;
-        let tabs = words
-            .iter()
-            .enumerate()
-            .map(|(at, &(label, probe))| named(Tab::new().label(label).children(controls::chosen_lift(&theme, at, Some(chosen))), move || probe.to_string()));
         let count = words.len();
+        let said = words.iter().map(|&(label, probe)| controls::Word { label: SharedString::from(label), probe: probe.to_string(), tip: None }).collect();
         let (pressed, keyed) = (set.clone(), set);
-        let (glass, rim) = (self.theme.glass, crate::design::edge(&self.theme, crate::design::Tone::Well));
-        let bar = TabBar::new(id)
-            .segmented()
-            .with_size(Size::Small)
-            .when(glass, |bar| bar.border_1().border_color(rim))
-            .selected_index(chosen)
-            .on_click(cx.listener(move |this, ix: &usize, _, cx| {
+        let this = cx.entity();
+        let bar = controls::words_track(id, said, Some(chosen), theme, move |ix, _, cx| {
+            this.update(cx, |this, cx| {
                 this.schedules.form.note = None;
-                pressed(this, *ix);
+                pressed(this, ix);
                 cx.notify();
-            }))
-            .children(tabs);
+            })
+        });
         div()
             .flex_none()
             .child(self.stop_of(
@@ -224,11 +217,11 @@ impl SettingsView {
         format!("    agent chips: {}\n", told.join(" | "))
     }
 
-    /// A group of the form with what it is called over it: the label stays when the group is filled, which the hint inside a field cannot do. The label is lined up with
-    /// the words in the field, and scripts know it as `schedule-form-label-{key}`.
+    /// A group of the form with what it is called over it: the label stays when the group is filled, which the hint inside a field cannot do. The label stands on the
+    /// left edge of the field's box (the form gives the groups their room, `schedule_form`), and scripts know it as `schedule-form-label-{key}`.
     fn schedule_label(&self, key: &'static str, label: &'static str) -> impl IntoElement {
         named(
-            div().flex_none().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(label),
+            div().flex_none().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(label),
             move || format!("schedule-form-label-{key}"),
         )
     }
@@ -248,7 +241,6 @@ impl SettingsView {
                     .id(probe)
                     .flex_none()
                     .min_w_0()
-                    .px(px(controls::MD))
                     .text_size(px(12.0))
                     .line_height(px(17.0))
                     .text_color(self.theme.danger)
@@ -269,7 +261,6 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .min_h(px(NOTE_HEIGHT))
-                .px(px(controls::MD))
                 .text_size(px(12.0))
                 .line_height(px(17.0))
                 .text_color(color)
@@ -350,7 +341,7 @@ impl SettingsView {
         let theme = self.theme;
         div().flex_none().min_h(px(NOTE_HEIGHT)).when_some(agent_note(draft.agent_line()), |line, said| {
             line.child(named(
-                div().id("schedule-form-agent-note").min_w_0().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(said),
+                div().id("schedule-form-agent-note").min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(said),
                 || "schedule-form-agent-note".to_string(),
             ))
         })
@@ -506,6 +497,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
+            .px(px(controls::MD))
             // The start line, for flags (`claude --model opus`), is here where chips choose the agent; where none is here it is in the place of the chips.
             .when(form.starts == Starts::Agent && !chips.is_empty(), |options| {
                 options
@@ -523,7 +515,6 @@ impl SettingsView {
                         .flex()
                         .flex_col()
                         .gap(px(1.0))
-                        .px(px(controls::MD))
                         .text_size(px(12.0))
                         .line_height(px(17.0))
                         .child(div().text_color(theme.text_dim).child(SharedString::from(tr_f!("Next runs, on the clock of {}:", form.zone.name()))))
@@ -538,7 +529,6 @@ impl SettingsView {
                     .flex_wrap()
                     .items_center()
                     .gap(px(6.0))
-                    .px(px(controls::MD))
                     .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!(OVERLAP_ASK)))
                     .child(self.schedule_track(
                         "schedule-form-overlap-track",
@@ -558,11 +548,21 @@ impl SettingsView {
                 .flex_col()
                 .gap(px(controls::MD))
                 .child(controls::settings_section_header(title, "", &theme))
-                .child(self.schedule_name_group(window, cx))
-                .child(self.schedule_what_group(&draft, window, cx))
-                .when(form.starts == Starts::Agent, |card| card.child(self.schedule_agent_group(&draft, &chips, window, cx)))
-                .child(self.schedule_when_group(&draft, window, cx))
-                .child(self.schedule_where_group(window, cx))
+                // The groups have ONE room at each side, the heading's own: the labels, the notes and the boxes all begin on the left edge of the heading's words, as the controls of the other pages
+                // begin where their text does.
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .gap(px(controls::MD))
+                        .px(px(controls::MD))
+                        .child(self.schedule_name_group(window, cx))
+                        .child(self.schedule_what_group(&draft, window, cx))
+                        .when(form.starts == Starts::Agent, |groups| groups.child(self.schedule_agent_group(&draft, &chips, window, cx)))
+                        .child(self.schedule_when_group(&draft, window, cx))
+                        .child(self.schedule_where_group(window, cx)),
+                )
                 .child(more)
                 .when(more_open, |card| card.child(options)),
             || "schedule-form".to_string(),
@@ -590,7 +590,8 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap(px(8.0))
-                        .px(px(controls::XL))
+                        // The edge of the form's own text and boxes (the page's side room and the room of a card's inside), so that Save stands under the boxes it saves.
+                        .px(px(controls::XL + controls::MD))
                         .py(px(controls::MD))
                         .child(named(
                             widgets::button("schedule-form-save", tr!("Save automation"), if ready { Kind::Primary } else { Kind::Secondary }, theme)

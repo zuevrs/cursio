@@ -32,10 +32,11 @@ fn the_name_and_how_it_stands_in_the_head_of_the_page_of_an_agent_are_one_size_o
     let (name, word) = (wide.at("agent-page-name"), wide.at("agent-page-word"));
     one_top_and_height("in the window", &[("the name", name), ("how it stands", word)]);
     assert!(word.x >= name.right() - 0.5, "how it stands comes after the name along the line: {name:?} {word:?}");
-    // The head is one height whoever is picked, and the newer version is told in the page under it and not in the head.
+    // The newer version is told in the page under the head and not in the head.
     let (head, line) = (wide.at("agent-page-head"), wide.at("agent-page-newer"));
-    assert!(same(head.h, 56.0) && line.y >= head.bottom() - 0.5, "{head:?} {line:?}");
-    // Narrow, the head keeps its height and the word keeps the size of the name. MENDED with the head that keeps the NAME whole (`agent_page_head`, pinned in `agent_page_head.rs`): where
+    // The pin of the head's height (56) is DELETED, a pin of look (rule 8): the head is as tall as its lines now, so that the sentence of what to do is never cut.
+    assert!(line.y >= head.bottom() - 0.5, "{head:?} {line:?}");
+    // Narrow, the word keeps the size of the name (the head is as tall as its lines there: it keeps no height of 56, which the account and the button under the words would break). MENDED with the head that keeps the NAME whole (`agent_page_head`, pinned in `agent_page_head.rs`): where
     // the column has not the room for the name and the word on one line, the word stands UNDER the name, at its left and in its 17 points, and not beside it with the name cut to `C…`.
     let boxes = narrow(cx, handle, 360.0, 800.0);
     let (name, word) = (boxes.at("agent-page-name"), boxes.at("agent-page-word"));
@@ -43,7 +44,6 @@ fn the_name_and_how_it_stands_in_the_head_of_the_page_of_an_agent_are_one_size_o
     let beside = (word.y - name.y).abs() < 0.05 && word.x >= name.right() - 0.5;
     let under = (word.x - name.x).abs() < 0.05 && word.y >= name.bottom() - 0.05;
     assert!(beside || under, "at 360 points how it stands is neither after the name on its line nor under it: {name:?} {word:?}");
-    assert!(same(boxes.at("agent-page-head").h, 56.0), "{:?}", boxes.at("agent-page-head"));
 }
 
 #[gpui_kit::test]

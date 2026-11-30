@@ -208,21 +208,21 @@ impl SettingsView {
     fn editor_pill(&self, choices: &[Option<Editor>], lit: usize, cx: &mut Context<Self>) -> AnyElement {
         let picks: Vec<Pick> = choices.iter().map(|choice| Pick::Editor(word_of_choice(*choice))).collect();
         let theme = self.theme;
-        let tabs = choices.iter().enumerate().map(|(at, choice)| {
-            let slug = probe::slug(crate::i18n::source(label_of(*choice)), || "editor".to_string());
-            named(Tab::new().label(label_of(*choice)).children(controls::chosen_lift(&theme, at, Some(lit))), move || format!("editor-{slug}"))
-        });
+        let words = choices
+            .iter()
+            .map(|choice| {
+                let slug = probe::slug(crate::i18n::source(label_of(*choice)), || "editor".to_string());
+                controls::Word { label: SharedString::from(label_of(*choice)), probe: format!("editor-{slug}"), tip: None }
+            })
+            .collect();
         let for_clicks = picks.clone();
-        let bar = TabBar::new("editor")
-            .segmented()
-            .with_size(Size::Small)
-            .selected_index(lit)
-            .on_click(cx.listener(move |this, ix: &usize, _, cx| {
-                if let Some(pick) = for_clicks.get(*ix) {
-                    this.pick(pick.clone(), cx);
-                }
-            }))
-            .children(tabs);
+        let this = cx.entity();
+        let bar = controls::words_track("editor", words, Some(lit), theme, move |ix, _, cx| {
+            if let Some(pick) = for_clicks.get(ix) {
+                let pick = pick.clone();
+                this.update(cx, |this, cx| this.pick(pick, cx));
+            }
+        });
         let count = choices.len();
         div()
             .flex_none()

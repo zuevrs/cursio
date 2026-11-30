@@ -175,9 +175,10 @@ fn every_row_of_choices_in_the_settings_is_a_stop_that_the_arrows_walk_by_the_on
             continue;
         }
         let source = without_test_items(&source);
-        let (drawn_bars, ruled) = (source.matches(".segmented()").count(), source.matches("keys::choice_key(").count());
+        // A row of choices is the recipe's one function (`controls::words_track`; it was the library's `.segmented()` row until every row took the one recipe).
+        let (drawn_bars, ruled) = (source.matches("controls::words_track(").count() + source.matches(".segmented()").count(), source.matches("keys::choice_key(").count());
         bars += drawn_bars;
-        assert!(ruled >= drawn_bars, "{file} draws {drawn_bars} row(s) of choices (`.segmented()`) and gives the arrows to {ruled} (`keys::choice_key`)");
+        assert!(ruled >= drawn_bars, "{file} draws {drawn_bars} row(s) of choices (`controls::words_track`) and gives the arrows to {ruled} (`keys::choice_key`)");
     }
     assert!(bars >= 4, "the rows of choices of the settings were found: {bars}");
 }

@@ -617,25 +617,24 @@ impl SettingsView {
         #[cfg(all(test, feature = "offscreen"))]
         options.iter().for_each(|(_, thread)| built(Pick::AcpAgent(name.to_string(), *thread)));
         let stem = format!("opens-{id}");
-        let tabs = options.iter().enumerate().map(|(at, (label, _))| {
-            let slug = probe::slug(crate::i18n::source(label), || (*label).to_string());
-            let probe_name = format!("{stem}-{slug}");
-            named(Tab::new().label(SharedString::from(*label)).children(controls::chosen_lift(&theme, at, Some(chosen))), move || probe_name)
-        });
+        let words = options
+            .iter()
+            .map(|(label, _)| {
+                let slug = probe::slug(crate::i18n::source(label), || (*label).to_string());
+                controls::Word { label: SharedString::from(*label), probe: format!("{stem}-{slug}"), tip: None }
+            })
+            .collect();
         let own = name.to_string();
-        let bar = TabBar::new(SharedString::from(stem.clone()))
-            .segmented()
-            .with_size(Size::Small)
-            .selected_index(chosen)
-            .on_click(cx.listener({
-                let own = own.clone();
-                move |this, ix: &usize, _, cx| {
-                    if let Some((_, thread)) = options.get(*ix).filter(|_| *ix != chosen) {
-                        this.pick(Pick::AcpAgent(own.clone(), *thread), cx);
-                    }
+        let this = cx.entity();
+        let bar = controls::words_track(SharedString::from(stem.clone()), words, Some(chosen), theme, {
+            let own = own.clone();
+            move |ix, _, cx| {
+                if let Some((_, thread)) = options.get(ix).filter(|_| ix != chosen) {
+                    let pick = Pick::AcpAgent(own.clone(), *thread);
+                    this.update(cx, |this, cx| this.pick(pick, cx));
                 }
-            }))
-            .children(tabs);
+            }
+        });
         let choice = self.stop_of(
             &stem,
             Form::Control.corner(),

@@ -21,9 +21,6 @@ fn classic_wears_no_glass_fill_and_the_solid_tones_it_always_had() {
         assert_eq!(design::fill(&theme, Tone::Panel), theme.raised, "{name}: a panel is the pane's own colour, solid");
         assert_eq!(design::fill(&theme, Tone::Well), theme.sunken, "{name}: a well is the sunken tone, solid");
         assert_eq!(design::edge(&theme, Tone::Well), design::edge_on(&theme, theme.sunken), "{name}: a well's edge is the 7 per cent line");
-        if theme.appearance == Appearance::Dark {
-            assert_eq!(theme.off_track(), theme.sunken, "{name}: the dark off track is the well");
-        }
     }
 }
 

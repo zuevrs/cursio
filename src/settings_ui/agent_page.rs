@@ -39,7 +39,7 @@ pub(in crate::settings_ui) mod texts;
 
 /// How wide the list of agents is, in points.
 pub(in crate::settings_ui) const LIST_WIDTH: f32 = 176.0;
-/// How tall the head of the agent is.
+/// How tall the head of the agent is at the least: it is as tall as its lines need where they are more than one line of the word, one line of the place and the mark.
 pub(in crate::settings_ui) const HEAD_HEIGHT: f32 = 56.0;
 /// How wide the column of the page is at the most: what the widest card leaves beside the list of agents (the card, less the list of pages, the list of agents and its line, and
 /// the room of the page at both sides). The head and the frames stand in it and take what the card gives them up to this, and under it where the window has less.
@@ -62,6 +62,9 @@ const GET_IT: &str = tr_const!("Get {name}");
 const LIST_MARK: f32 = 24.0;
 const STRIP_MARK: f32 = 28.0;
 const HEAD_MARK: f32 = 36.0;
+/// How wide the words of the head are asked to be before the account and the button go under them: the name, how the agent stands and where it is, side by side with the account's menu
+/// where the column has room for both and one over the other where it has not.
+const WORDS_ASKED: f32 = 160.0;
 
 /// What the page of an agent remembers between frames.
 #[derive(Default)]
@@ -377,7 +380,7 @@ impl SettingsView {
 
     // ---- the head -------------------------------------------------------------------------------
 
-    /// The head of the agent: 56 points, over the page, with its mark, its name and how it stands in one word, under them where it is and what version, and at the
+    /// The head of the agent: 56 points at the least and as tall as its lines, over the page, with its mark, its name and how it stands in one word, under them where it is and what version, and at the
     /// right the ONE button, only where the agent cannot be used as it is. Pinned over the body it has the side room of the page (`padded`); as the first thing of a narrow body it has
     /// the body's own.
     fn agent_page_head(&self, row: &Listed<'_>, stand: Stand, working: Option<&'static str>, step: Option<Step>, padded: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -389,65 +392,68 @@ impl SettingsView {
             (Some(only), None) | (None, Some(only)) => Some(only.clone()),
             (None, None) => None,
         });
-        let words = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
+        let words = div().flex_grow(1.0).flex_shrink(1.0).flex_basis(px(WORDS_ASKED)).min_w_0().child(
             // The name is the one thing of the head that never gives way. The word of how it stands is beside it where the room of the column has both, and under it where it has not (the
-            // account's chip and the button take their share first, and the word beside the name cut it to `Clau…`); three lines of 17 points are 51, in the 56 of the head.
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_x(px(controls::SM))
-                    .text_size(px(13.5))
-                    .line_height(px(17.0))
-                    .child(named(
-                        div().max_w_full().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(agent.title())),
-                        || "agent-page-name".to_string(),
-                    ))
-                    .child(named(
-                        div()
-                            .max_w_full()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_color(rows::tone_of(stand, working.is_some(), &theme))
-                            .child(head_word(stand, working, self.agent_page_data(agent).map(|data| &data.status))),
-                        || "agent-page-word".to_string(),
-                    )),
-            )
-            .when_some(found, |column, found| {
-                column.child(named(
-                    div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(found)),
-                    || "agent-page-where".to_string(),
+            // account's chip and the button take their share first, and the word beside the name cut it to `Clau…`); a word that needs three lines takes them and the head grows by them.
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x(px(controls::SM))
+                .text_size(px(13.5))
+                .line_height(px(17.0))
+                .child(named(
+                    div().max_w_full().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(agent.title())),
+                    || "agent-page-name".to_string(),
                 ))
-            });
+                .child(named(
+                    div()
+                        .max_w_full()
+                        .min_w_0()
+                        .text_color(rows::tone_of(stand, working.is_some(), &theme))
+                        .child(head_word(stand, working, self.agent_page_data(agent).map(|data| &data.status))),
+                    || "agent-page-word".to_string(),
+                )),
+        );
         let action = step.and_then(|step| self.agent_page_action(&row.entry.id, step, cx));
         // The account in use, where the agent has accounts: a menu of them that ends in Add account.
         let account = self.agent_page_account(row, cx);
+        // The words, the account and the button are ONE flow that wraps: where the column has not the room for all three side by side the account and the button go under the words, so that
+        // the sentence of what to do (`Needs one step: hooks are not installed`) is never cut. Nothing is cut with an ellipsis: the words take the lines they need and the head is as tall as they are.
+        let flow = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(controls::MD))
+            .gap_y(px(controls::SM))
+            .child(words)
+            .children(account.map(|menu| div().flex_none().child(menu)))
+            .children(action.map(|button| div().flex_none().child(button)));
+        // Where the program is and what version stands UNDER the whole flow, so that it has the width of the column and not what the account's chip leaves of it: it wraps, it is not cut.
+        let right = div().flex_1().min_w_0().flex().flex_col().child(flow).when_some(found, |column, found| {
+            column.child(named(
+                div().min_w_0().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(found)),
+                || "agent-page-where".to_string(),
+            ))
+        });
         named(
             div()
                 .w_full()
-                .h(px(HEAD_HEIGHT))
+                .min_h(px(HEAD_HEIGHT))
+                .py(px(controls::XS))
                 .flex_none()
                 .when(padded, |head| head.px(px(controls::XL)))
                 .flex()
+                .items_center()
                 .child(named(
                     div()
                         .w_full()
                         .max_w(px(COLUMN_MOST))
-                        .h_full()
                         .flex()
                         .items_center()
                         .gap(px(controls::MD))
                         .child(crate::welcome_ui::agent_tile(theme, agent.title(), HEAD_MARK, Some(stand)))
-                        .child(words)
-                        .children(account.map(|menu| div().flex_none().child(menu)))
-                        .children(action.map(|button| div().flex_none().child(button))),
+                        .child(right),
                     || "agent-page-column".to_string(),
                 )),
             || "agent-page-head".to_string(),

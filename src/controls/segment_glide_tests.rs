@@ -136,11 +136,11 @@ fn a_pill_asks_for_frames_only_while_it_is_on_its_way() {
     assert!(!pill.wants_frame(start + run() + Duration::from_millis(50)), "at the end it asks for nothing");
 }
 
-/// The pictures of a window: the pill under the choices of a row, drawn from the choice's own box when it is at rest and in between while it moves.
+/// The pictures of a window: the pill under the choices of a row, drawn from the choice's own pill (its box with `SEGMENT_INSET` less above and below) when it is at rest and in between while it moves.
 #[cfg(feature = "offscreen")]
 mod window {
     use super::super::segment_glide::take_painted;
-    use super::super::{segment, segmented};
+    use super::super::{SEGMENT_INSET, segment, segmented};
     use crate::gpui::AppContext as _;
     use crate::theme::Theme;
     use crate::widgets::{advance_clock, step_clock_in_test};
@@ -209,6 +209,11 @@ mod window {
         [f32::from(at.origin.x), f32::from(at.origin.y), f32::from(at.size.width), f32::from(at.size.height)]
     }
 
+    /// The pill of a choice drawn in `choice`: its width and place along the track, and the track's inset less above and below.
+    fn pill_of(choice: [f32; 4]) -> [f32; 4] {
+        [choice[0], choice[1] + SEGMENT_INSET, choice[2], choice[3] - 2.0 * SEGMENT_INSET]
+    }
+
     fn same(a: [f32; 4], b: [f32; 4]) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.01)
     }
@@ -228,28 +233,28 @@ mod window {
         let _clock = step_clock_in_test();
         let theme = dark();
         let mut screen = open(cx);
-        // At rest it is the box of the chosen choice, painted once by the track and by no choice.
+        // At rest it is the pill of the chosen choice, painted once by the track and by no choice.
         screen.frame(move || vec![row(theme, "glide-a", 0)]);
         let rest = screen.frame(move || vec![row(theme, "glide-a", 0)]);
         assert_eq!(rest.len(), 1, "one fill: {rest:?}");
-        let one = box_of("glide-a-0");
-        assert!(rest[0].0 && same(of(rest[0].1), one), "the track's pill is the box of the choice: {:?} and {one:?}", rest[0]);
+        let one = pill_of(box_of("glide-a-0"));
+        assert!(rest[0].0 && same(of(rest[0].1), one), "the track's pill is the pill of the choice: {:?} and {one:?}", rest[0]);
         // The frame in which the second is chosen draws the pill where it was, and a little later it is between the two.
         let began = screen.frame(move || vec![row(theme, "glide-a", 1)]);
         assert!(began[0].0 && same(of(began[0].1), one), "it has not moved yet: {:?} and {one:?}", began[0]);
         advance_clock(Duration::from_millis(70));
         let middle = of(screen.frame(move || vec![row(theme, "glide-a", 1)])[0].1);
-        let two = box_of("glide-a-1");
+        let two = pill_of(box_of("glide-a-1"));
         assert!(middle[0] > one[0] + 1.0 && middle[0] < two[0] - 1.0, "on its way: {one:?} .. {middle:?} .. {two:?}");
         assert!(middle[2] > one[2].min(two[2]) && middle[2] < one[2].max(two[2]), "the width goes with the place: {middle:?}");
-        // At the end it is the second choice, as the layout gave it.
+        // At the end it is the pill of the second choice, as the layout gave it.
         advance_clock(Duration::from_millis(900));
         screen.frame(move || vec![row(theme, "glide-a", 1)]);
         let end = screen.frame(move || vec![row(theme, "glide-a", 1)]);
-        assert!(same(of(end[0].1), box_of("glide-a-1")), "it ends on the second: {:?} and {:?}", end[0], box_of("glide-a-1"));
+        assert!(same(of(end[0].1), two), "it ends on the second: {:?} and {two:?}", end[0]);
         // Where motion is not wanted it is on the third at once.
         let still = crate::widgets::still(|| screen.frame(move || vec![row(theme, "glide-a", 2)]));
-        assert!(still[0].0 && same(of(still[0].1), box_of("glide-a-2")), "at once: {:?} and {:?}", still[0], box_of("glide-a-2"));
+        assert!(still[0].0 && same(of(still[0].1), pill_of(box_of("glide-a-2"))), "at once: {:?} and {:?}", still[0], box_of("glide-a-2"));
     }
 
     #[gpui_kit::test]
@@ -264,7 +269,10 @@ mod window {
             advance_clock(Duration::from_millis(50));
             let painted = screen.frame(two);
             assert_eq!(painted.len(), 2, "a pill for each track: {painted:?}");
-            assert!(same(of(painted[0].1), box_of("glide-b-0")) && same(of(painted[1].1), box_of("glide-c-2")), "each on its own choice, at rest, however often it is drawn: {painted:?}");
+            assert!(
+                same(of(painted[0].1), pill_of(box_of("glide-b-0"))) && same(of(painted[1].1), pill_of(box_of("glide-c-2"))),
+                "each on its own choice, at rest, however often it is drawn: {painted:?}"
+            );
         }
     }
 
@@ -275,7 +283,7 @@ mod window {
         let mut screen = open(cx);
         let alone = screen.frame(move || vec![div().child(crate::probe::named(segment(("glide-d", 0usize), "Alone", true, theme), || "glide-d-0".to_string()))]);
         assert_eq!(alone.len(), 1, "{alone:?}");
-        assert!(!alone[0].0 && same(of(alone[0].1), box_of("glide-d-0")), "it is its own fill: {:?} and {:?}", alone[0], box_of("glide-d-0"));
+        assert!(!alone[0].0 && same(of(alone[0].1), pill_of(box_of("glide-d-0"))), "it is its own fill: {:?} and {:?}", alone[0], box_of("glide-d-0"));
         let both = screen.frame(move || {
             vec![div().child(
                 segmented(theme)
