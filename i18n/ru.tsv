@@ -5975,6 +5975,7 @@ All the tabs are of {name}: closing them would leave none	Все вкладки 
 All the tabs are chosen: closing them would leave none	Выбраны все вкладки: закрыв их, не останется ни одной
 Reopened {} (back in its session)	{} открыт снова (вернулся в свою сессию)
 Reopened (the program was not restored)	Открыта снова (программа не восстановлена)
+No room to split this pane	Нет места, чтобы разделить эту панель
 # src/workspace/tab_select.rs
 Close {n} pinned or locked tab? Do it again to confirm	Закрыть {n} закреплённую или заблокированную вкладку? Повторите, чтобы подтвердить	Закрыть {n} закреплённые или заблокированные вкладки? Повторите, чтобы подтвердить	Закрыть {n} закреплённых или заблокированных вкладок? Повторите, чтобы подтвердить
 Close {n} tab, {held} of them pinned or locked? Do it again to confirm	Закрыть {n} вкладку (из них закреплённых или заблокированных: {held})? Повторите, чтобы подтвердить	Закрыть {n} вкладки (из них закреплённых или заблокированных: {held})? Повторите, чтобы подтвердить	Закрыть {n} вкладок (из них закреплённых или заблокированных: {held})? Повторите, чтобы подтвердить
@@ -7917,6 +7918,8 @@ Speech recognition does not know `{language}` (`cursio --voice` lists the langua
 Speech recognition is not available just now	Распознавание речи сейчас недоступно
 There is no microphone to listen to	Нет микрофона, который можно слушать
 The microphone would not open: {why}	Микрофон не открылся: {why}
+# src/term_images.rs
+it is more than {limit} pixels wide or high	она шире или выше {limit} пикселей
 # src/terminal.rs
 open Sessions in the search ({keys}) or in the Sessions panel	откройте Сессии в поиске ({keys}) или в панели Сессий
 open Sessions in the search or in the Sessions panel	откройте Сессии в поиске или в панели Сессий

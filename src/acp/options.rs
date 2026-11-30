@@ -243,6 +243,45 @@ pub fn folder_line(cwd: &Path) -> Option<String> {
     Some(format!("cursio: acp: {words}"))
 }
 
+/// The options of `cursio acp` that take the next word for their value, WHATEVER the word is: `--name --` is a name, and the `--` that stands there ends nothing. They are the arms of
+/// `parse_args` that ask for a value, and a test holds the two together (`vendors::power_acp_cut_tests`).
+const TAKE_A_WORD: [&str; 14] = [
+    "--cwd", "--approve", "--prompt", "--prompt-file", "--auth", "--name", "--model", "--effort", "--mode", "--resume", "--fork", "--side", "--tools", "--warm-take",
+];
+
+/// The words that follow `cursio acp`, cut where `cursio acp` cuts them (`walk_options`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Walked<'a> {
+    /// Cursio's own options in the order that they stand, each with the word it takes; none for one that takes no word, for one whose word is missing (the line ended), and for a word
+    /// that begins with a dash and is no option of Cursio's (`parse_args` refuses it).
+    pub own: Vec<(&'a str, Option<&'a str>)>,
+    /// Where the agent's own words begin, as a place in the words that were walked; the number of them where none do.
+    pub agent_at: usize,
+    /// Whether the options ended at a `--` (the agent follows it, and it is no part of the agent) and not at the first word that is no option.
+    pub dashed: bool,
+}
+
+/// The words after `cursio acp`, cut into Cursio's own options and the agent's own words, the one way that the program that runs the line cuts them: an option that takes a word takes the
+/// next one, whatever it is (a `--` too), a `--` that is not taken so ends the options, and where there is none the first word that is no option is the agent. Both `parse_args` and the
+/// reading of a helper's start line (`vendors::power`, which a Manager's cap is held to) take their cut from here, so that a line is read as it is run: before, the reading cut the line at the
+/// first word that was a `--`, whatever took it, and found no agent at all in a line with no `--`.
+pub(crate) fn walk_options(words: &[String]) -> Walked<'_> {
+    let mut own = Vec::new();
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        match word.as_str() {
+            "--" => return Walked { own, agent_at: at + 1, dashed: true },
+            flag if flag.starts_with('-') => {
+                let taken = if TAKE_A_WORD.contains(&flag) { words.get(at + 1).map(String::as_str) } else { None };
+                at += 1 + usize::from(taken.is_some());
+                own.push((flag, taken));
+            }
+            _ => return Walked { own, agent_at: at, dashed: false },
+        }
+    }
+    Walked { own, agent_at: words.len(), dashed: false }
+}
+
 /// What the command line comes to.
 pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize) -> Result<Options, String> {
     super::tools::remember_parsed_scope(None);
@@ -252,7 +291,6 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     let mut warm_asked: Option<WarmWord> = None;
     let mut prompt_file: Option<String> = None;
     let (mut effort_asked, mut mode_asked): (Option<String>, Option<String>) = (None, None);
-    let mut dashed = false;
     let mut options = Options {
         command: Vec::new(),
         // None where this was run in a folder that is gone: `folder_line` says so.
@@ -277,19 +315,12 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         side: None,
         client_terminal: false,
     };
-    let mut rest = args.iter();
-    while let Some(arg) = rest.next() {
-        let mut value = |name: &str| -> Result<String, String> {
-            rest.next()
-                .cloned()
-                .ok_or_else(|| format!("{name} wants a value"))
-        };
-        match arg.as_str() {
-            "--" => {
-                options.command = rest.by_ref().cloned().collect();
-                dashed = true;
-                break;
-            }
+    // The words are cut once, as the reading of a helper's start line cuts them (`walk_options`): the options that stand before the agent, each with the word that it takes, and the agent's own
+    // words after them.
+    let walked = walk_options(args);
+    for (arg, taken) in &walked.own {
+        let value = |name: &str| -> Result<String, String> { taken.map(str::to_string).ok_or_else(|| format!("{name} wants a value")) };
+        match *arg {
             "--cwd" => {
                 let dir = PathBuf::from(value("--cwd")?);
                 // A folder that is not there is no mistake of the line: `command` says it, alone and in words (`folder_line`), so here the
@@ -320,7 +351,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                 remember_parsed_model(Some(trimmed.to_string()));
             }
             "--effort" | "--mode" => {
-                let flag = if arg == "--effort" { "--effort" } else { "--mode" };
+                let flag = if *arg == "--effort" { "--effort" } else { "--mode" };
                 let given = value(flag)?;
                 // The word is kept exactly as it was said: what a Manager's helper is held to (`vendors::power` reads `--mode` from the line, word for
                 // word, in the card) is what is asked of the agent, so a spelling that the one reads and the other does not is no way round it.
@@ -377,14 +408,12 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
             }
             "--no-color" => options.color = false,
             "-h" | "--help" => return Err(String::new()),
-            flag if flag.starts_with('-') => return Err(format!("no option {flag}")),
-            // The first word that is no option is the agent.
-            _ => {
-                options.command = std::iter::once(arg.clone()).chain(rest.by_ref().cloned()).collect();
-                break;
-            }
+            // Every word that the walker hands over as an option begins with a dash.
+            flag => return Err(format!("no option {flag}")),
         }
     }
+    options.command = args[walked.agent_at..].to_vec();
+    let dashed = walked.dashed;
     if options.command.is_empty() {
         return Err("which agent? it follows `--`".to_string());
     }
@@ -410,8 +439,8 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     if options.side.is_some() && (options.resume.is_some() || options.prompt.is_some() || options.once || options.list) {
         return Err("--side is a session that is asked later, a fork (--fork) or a new one: it takes no --resume, --prompt, --once or --list".to_string());
     }
-    // The two are Cursio's own words, and the power reading of a line (`vendors::power`) finds the agent that they are for after the `--`: with no `--`
-    // the agent begins at the first word that is none of Cursio's, and no reading could tell which agent a mode is of.
+    // The two are Cursio's own words, and only a line with a `--` takes them (every start that carries one is written with it). The rule is older than `walk_options`, which finds the agent
+    // of a line with no `--` as well, and it is kept as it was.
     if (effort_asked.is_some() || mode_asked.is_some()) && !dashed {
         return Err("--effort and --mode are Cursio's own words: the agent follows a `--`".to_string());
     }

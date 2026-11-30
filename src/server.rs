@@ -4878,6 +4878,8 @@ impl Server {
         })
     }
 
+    /// `open_tab`, with the start of each pane given (a test starts panes that have no terminal). A tab is made whole or not at all: the folders and the names of its panes are all looked at before the first
+    /// pane starts, and when a start fails the panes that did start are taken back.
     pub(crate) fn open_tab_with(
         self: &Arc<Self>,
         spec: wire::TabSpec,
@@ -4971,19 +4973,26 @@ impl Server {
                 crate::start_folder::check(cwd)?;
             }
         }
-        let tab_id = self.next_tab.fetch_add(1, Ordering::Relaxed);
-        let mut pane_ids = Vec::with_capacity(spec.panes.len());
-        for launch in spec.panes {
-            let pane_name = match launch.name.as_deref().map(wire::tidy_name) {
+        // Every pane's name is looked at the same way, before the first pane starts (b4539): one that is a number or blanks, one that a pane has, and one that two panes of the tab ask between them (the
+        // case of a letter is no difference, as `name_taken` takes it). The words are those of a name that is refused when its pane starts; a name that was asked late in a tab was refused only after the
+        // panes before it were running. The lock of the names is held, so no pane takes a name between this look and the starts.
+        let mut pane_names: Vec<Option<String>> = Vec::with_capacity(spec.panes.len());
+        for launch in &spec.panes {
+            let name = match launch.name.as_deref().map(wire::tidy_name) {
                 Some(None) => return Err("that is not a name".into()),
                 Some(Some(name)) => {
-                    if self.name_taken(&name, None) {
+                    if self.name_taken(&name, None) || pane_names.iter().flatten().any(|asked| asked.eq_ignore_ascii_case(&name)) {
                         return Err(format!("a pane is already called {name}"));
                     }
                     Some(name)
                 }
                 None => None,
             };
+            pane_names.push(name);
+        }
+        let tab_id = self.next_tab.fetch_add(1, Ordering::Relaxed);
+        let mut pane_ids = Vec::with_capacity(spec.panes.len());
+        for (launch, pane_name) in spec.panes.into_iter().zip(pane_names) {
             let id = self.launched.fetch_add(1, Ordering::Relaxed);
             let tsp = crate::tsp::wanted(&config.tsp_agents, launch.input.as_deref());
             let spawn_spec = Spawn {
@@ -5002,7 +5011,21 @@ impl Server {
                 parent_pane: launch.parent_pane.or(parent_pane),
                 program: None,
             };
-            starter(&spawn_spec, pane_name)?;
+            if let Err(why) = starter(&spawn_spec, pane_name) {
+                // A tab is made whole or not at all (b4539): the panes of it that did start are taken back, the newest first as a person would close them, and once the lock of the names is let go of
+                // the windows are told that each is gone, as they are told of a pane that was closed. The pane whose start failed has taken itself back (`undo_start`) or was never made.
+                let mut gone = Vec::with_capacity(pane_ids.len());
+                for &started in pane_ids.iter().rev() {
+                    if self.close_pane(started, false) {
+                        gone.push(started);
+                    }
+                }
+                drop(naming);
+                for pane in gone {
+                    self.tell_everyone(&Reply::Gone { pane });
+                }
+                return Err(why);
+            }
             pane_ids.push(id);
         }
         lock(&self.tabs).push(TabGroup {

@@ -358,6 +358,9 @@ mod grok_gives_tests;
 // What the Grok card says of its servers (the file, the shape), and what the Tools page and the Library make of them (b3781).
 #[cfg(test)]
 mod grok_mcp_group_tests;
+// A start line is read as `cursio acp` runs it: the words after it are cut by the one walker that `parse_args` takes its cut from (b4538).
+#[cfg(test)]
+mod power_acp_cut_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

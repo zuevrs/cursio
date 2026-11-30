@@ -319,16 +319,16 @@ impl Workspace {
     }
 
     /// Splits the focused pane; the new shell is handed `input` as soon as
-    /// it is up, as if it had been typed.
+    /// it is up, as if it had been typed. The new pane, or none where the pane has no room for two (`split_into_program`).
     pub(super) fn split_with(
         &mut self,
         axis: Axis,
         input: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<PaneId> {
         let cwd = self.current_directory(cx);
-        self.split_into(axis, cwd, input, window, cx);
+        self.split_into(axis, cwd, input, window, cx)
     }
 
     /// The same, with the new shell started in `cwd` (the folder of the pane it is split from is what `split_with` gives).
@@ -339,11 +339,12 @@ impl Workspace {
         input: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        self.split_into_program(axis, cwd, input, None, window, cx);
+    ) -> Option<PaneId> {
+        self.split_into_program(axis, cwd, input, None, window, cx)
     }
 
-    /// `split_into`, with the program that the new pane runs in place of the login shell: a key that runs a program in a pane (`key_run.rs`).
+    /// `split_into`, with the program that the new pane runs in place of the login shell: a key that runs a program in a pane (`key_run.rs`). A pane that has no room for two (each half keeps `MIN_PANE`,
+    /// `layout::room_to_split`) is not split: one line says so, no pane is started and the answer is none, so that what a caller does to the new pane is not done to the one that was there (b4533).
     pub(super) fn split_into_program(
         &mut self,
         axis: Axis,
@@ -352,11 +353,16 @@ impl Workspace {
         program: Option<Vec<String>>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<PaneId> {
         // A float is in no tree, so a split from it is the split of the pane it floats over.
-        let Some(target) = self.tabs.get(self.active).map(|tab| self.float.lead(tab)) else {
-            return;
-        };
+        let target = self.tabs.get(self.active).map(|tab| self.float.lead(tab))?;
+        // The pane is asked where the window lays it out (a zoomed pane fills the window, but a split ends the zoom, as `split_best_fit` judges it); where no place is known for it the split goes on as it did.
+        let gap = pane_gap();
+        let place = self.tabs.get(self.active).and_then(|tab| tab.root.layout(self.panes_area(window), gap).rect_of(target));
+        if place.is_some_and(|rect| !layout::room_to_split(rect, axis, gap)) {
+            self.notice(tr!("No room to split this pane"), true, cx);
+            return None;
+        }
         let new = self.spawn_pane_with_program(cwd, input, program, window, cx);
         let tab = &mut self.tabs[self.active];
         // A zoomed tab shows all its panes again when it is split, the new one among them.
@@ -366,6 +372,7 @@ impl Workspace {
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();
+        Some(new)
     }
 
     /// A pane is asked to be closed, by the button in its header or by the key (not because its program ended: that is
