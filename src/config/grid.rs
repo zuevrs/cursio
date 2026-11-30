@@ -15,7 +15,8 @@
 //! `fires` is the one question that every path asks: the banner of an agent, the tone, the mark on a tab, the number on the Dock. The number
 //! is counted here too (`dock_number`), from the Badge cells and nothing else: `dock_badge_counts` (build105, `waiting` or
 //! `waiting_and_done`) is only the DEFAULT of the Error and the Done Badge cells where the file does not say them, so the two keys can never
-//! disagree about what the number counts: a cell that the file says wins, and Settings says so (`counts_row`).
+//! disagree about what the number counts: a cell that the file says wins. Settings has no row for the key any more (`pack_settings_same_thing_twice_1129`):
+//! the Badge cells of the grid are the one place that says what the number counts, and a file that has the key is read as it always was.
 
 use super::{Config, DockCounts, NotificationConfig};
 
@@ -333,10 +334,3 @@ pub fn counts_the_tabs(notifications: &NotificationConfig, dock: Dock) -> bool {
     [State::Working, State::Error, State::Done].into_iter().any(|state| fires_in(state, Way::Badge, notifications, dock))
 }
 
-/// What the row `Dock badge counts` can say of the grid: the choice `counts` while the Error and the Done Badge cells are what that choice
-/// makes them (both on for `waiting_and_done`, both off for `waiting`), and nothing while they are not: when the two differ, or when the file
-/// says a cell against the choice. The row shows no choice then, and a press on it puts the cells back in step with the choice it names.
-pub fn counts_row(notifications: &NotificationConfig, counts: DockCounts) -> Option<DockCounts> {
-    let agrees = [State::Error, State::Done].into_iter().all(|state| notifications.cell(state, Way::Badge, counts) == counts.ended_too());
-    agrees.then_some(counts)
-}

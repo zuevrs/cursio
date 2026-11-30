@@ -57,14 +57,13 @@ const PALETTE_STAYS: &[(&str, &str)] = &[(
 /// Rows of the Settings of Windows that name a Mac: `PAGE: TITLE`, the title as Windows says it; and why it stays.
 #[cfg(feature = "offscreen")]
 pub(crate) const SETTINGS_STAYS: &[(&str, &str)] = &[
-    // Mended to the NEW fact (build209, n5 and n6): these two rows are no longer two of the nine that say `Not available on Windows`. On Windows the number is laid over the
-    // button of the window on the taskbar, so each has its control there; the title stays the name of the setting (`dock_badge`, `dock_badge_counts`), and the words under it
-    // already say the icon of the app (`os_words`).
+    // Mended to the NEW fact (build209, n5 and n6): this row is no longer one of the nine that say `Not available on Windows`. On Windows the number is laid over the
+    // button of the window on the taskbar, so it has its control there; the title stays the name of the setting (`dock_badge`), and the words under it
+    // already say the icon of the app (`os_words`). The row that stood beside it, `Dock badge counts`, is gone (pack_settings_same_thing_twice_1129).
     (
         "Notifications: Dock badge",
         "the row has its control on Windows (`build209_win_notifications_taskbar`: the number is laid over the button on the taskbar) and keeps the name of its setting, `dock_badge`; the words under it say the icon of the app",
     ),
-    ("Notifications: Dock badge counts", "the same: what that number counts, with its control, under the name of its setting, `dock_badge_counts`"),
     // Mended to the NEW fact (b2449, 9f53aaaf8): the page `Set up this PC` is listed on Windows and is about letting a Mac in, so the Mac is the other computer that its words are about.
     ("Set up this PC: The Mac's key", "the step is about the key that the Mac holds and this PC trusts to let the Mac in over ssh: the Mac is the other computer of the page, not a word of a Mac's own setting"),
     ("Set up this PC: On the Mac", "the step is what is typed on the Mac once this PC is ready (b2449): the Mac is where the person goes next, so the title names it"),

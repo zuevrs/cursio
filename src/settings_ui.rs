@@ -4549,10 +4549,6 @@ impl SettingsView {
         let view = self.shown();
         let told = &view.notifications;
         let notifications = self.switch("notifications", told.enabled, Pick::Notifications, cx);
-        // What that number counts: the asks, or the asks and each tab whose agent ended unseen (`build105`, t3). The choice is the default of the
-        // grid's Error and Done Badge cells, so it is lit only while the grid says what it says; while the two cells differ, or the file says one
-        // against it, no segment is lit and the line under the title says where the rest is told (`fix163`, `config::grid::counts_row`).
-        let counts_now = self.config.dock_counts_row();
         let dim = |words: &'static str| (!words.is_empty()).then(|| (SharedString::from(words), self.theme.text_dim));
         // How loud the tones of the grid's Sound column are (`notifications.sound_volume`, b2025): one volume for the window and not a key that a project may say, so no
         // `differing`. It is the fourth row of the first card, beside the two switches and the choice that are the masters of the grid's columns, because the rows under the
@@ -4597,21 +4593,6 @@ impl SettingsView {
                 dim(tr!(crate::os_words::system_words(tr_const!("The number on the Dock icon, for the states ticked under Badge")))),
                 "badge dock icon count number red asks waiting not in front",
                 self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx),
-            ),
-            self.row_told(
-                tr!("Dock badge counts"),
-                dim(notify_grid::dock_counts_detail(counts_now)),
-                "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
-                self.segments(
-                    "dock-badge-counts",
-                    &[
-                        (notify_grid::DOCK_WAITING, Some(config::DockCounts::Waiting)),
-                        (notify_grid::DOCK_WAITING_AND_DONE, Some(config::DockCounts::WaitingAndDone)),
-                    ],
-                    counts_now,
-                    dock_counts_pick,
-                    cx,
-                ),
             ),
             self.row(tr!("Sound volume"), notify_grid::sound_volume_about(), notify_grid::SOUND_VOLUME_WORDS, sound_volume),
             // The button that tries the banner and the tone as they are set stands under the volume it tries; the place of the notice follows it as the last row of the card.
@@ -4866,12 +4847,6 @@ impl SettingsView {
                 let mut entries = vec![
                     (tr!("Banners"), tr!("All banners at once, while you are elsewhere").to_string(), "notifications alerts banner", None),
                     (tr!("Dock badge"), tr!(crate::os_words::system_words(tr_const!("The number on the Dock icon, for the states ticked under Badge"))).to_string(), "badge dock icon count number red asks waiting not in front", None),
-                    (
-                        tr!("Dock badge counts"),
-                        notify_grid::DOCK_COUNTS_DETAIL.to_string(),
-                        "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
-                        None,
-                    ),
                     (tr!("Sound volume"), notify_grid::sound_volume_about().to_string(), notify_grid::SOUND_VOLUME_WORDS, None),
                     (
                         tr!("Test notification"),
@@ -5984,11 +5959,6 @@ fn shortcut_name(which: Shortcut) -> &'static str {
         Shortcut::Capture => tr!("Capture the window in front"),
         Shortcut::QuickTerminal => tr!("Show Quick Terminal"),
     }
-}
-
-/// What a press on a segment of the row `Dock badge counts` writes: the row's choices are `Some` (the row can also stand with no choice lit).
-fn dock_counts_pick(counts: Option<config::DockCounts>) -> Pick {
-    Pick::DockBadgeCounts(counts.unwrap_or_default())
 }
 
 /// A number of seconds, or that it is off.

@@ -55,20 +55,6 @@ pub(super) fn notice_position_about() -> &'static str {
 }
 pub(super) const NOTICE_POSITION_WORDS: &str = "notice position where notices appear toast toasts corner banner position top bottom left right middle center centre line message notifications";
 
-/// The two segments of the row `Dock badge counts`.
-pub(super) const DOCK_WAITING: &str = tr_const!("Waiting");
-pub(super) const DOCK_WAITING_AND_DONE: &str = tr_const!("Waiting and done");
-/// What the row `Dock badge counts` says under its title: what its two choices are.
-pub(super) const DOCK_COUNTS_DETAIL: &str = tr_const!("Done adds tabs that finished or failed unseen");
-/// What it says under its title instead, while no choice is lit because the Error and the Done Badge cells say something else: where that is
-/// said. It ends with the heading of the grid (a test pins that), so a heading that is renamed carries it along.
-pub(super) const DOCK_COUNTS_SET_IN_GRID: &str = tr_const!("Set in How each state is told");
-
-/// The line under the title of the row `Dock badge counts`, for the choice that is lit now (none when the grid says something else).
-pub(super) fn dock_counts_detail(lit: Option<config::DockCounts>) -> &'static str {
-    if lit.is_some() { tr!(DOCK_COUNTS_DETAIL) } else { tr!(DOCK_COUNTS_SET_IN_GRID) }
-}
-
 /// The width of a column of the grid: the switch (36 points) with room on each side, so that four of them and a name fit the card of a
 /// window of 350 points, which is 280 wide.
 const CELL: f32 = 44.0;
@@ -118,13 +104,7 @@ impl SettingsView {
                 format!("{} [{}]", state.word(), ways.join(" "))
             })
             .collect();
-        // The row above the grid lights a segment only while the grid says what the choice says; otherwise it says where the rest is told.
-        let row = match self.config.dock_counts_row() {
-            Some(config::DockCounts::Waiting) => tr!(DOCK_WAITING).to_string(),
-            Some(config::DockCounts::WaitingAndDone) => tr!(DOCK_WAITING_AND_DONE).to_string(),
-            None => format!("none lit [{}]", dock_counts_detail(None)),
-        };
-        format!("  notify grid: {}\n  dock badge counts: {}\n", rows.join(" | "), row)
+        format!("  notify grid: {}\n", rows.join(" | "))
     }
 
     /// Whether a column is faded: its master is off, so no cell in it speaks now.
@@ -262,19 +242,6 @@ mod tests {
                 assert_eq!(format!("{}_{}", state.word(), way.word()), grid::key(state, way));
             }
         }
-    }
-
-    #[test]
-    fn the_line_that_says_where_the_rest_is_told_is_made_of_the_heading_of_the_grid() {
-        // The row `Dock badge counts` lights no choice while the grid says something else, and says under its title where that is said
-        // (`fix163`): the heading's own words, so that a heading that is renamed carries the line with it.
-        assert!(DOCK_COUNTS_SET_IN_GRID.ends_with(GRID_TITLE), "{DOCK_COUNTS_SET_IN_GRID:?} names {GRID_TITLE:?}");
-        assert_ne!(DOCK_COUNTS_SET_IN_GRID, DOCK_COUNTS_DETAIL);
-        // The row says the first line while a segment is lit and the second while none is: the detail is a function of the lit choice only.
-        for lit in [config::DockCounts::Waiting, config::DockCounts::WaitingAndDone] {
-            assert_eq!(dock_counts_detail(Some(lit)), DOCK_COUNTS_DETAIL);
-        }
-        assert_eq!(dock_counts_detail(None), DOCK_COUNTS_SET_IN_GRID);
     }
 
     #[test]

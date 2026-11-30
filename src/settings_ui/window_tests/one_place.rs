@@ -45,7 +45,7 @@ fn walk(items: &[Item], held: &mut Held) {
 fn keys_of(change: &Change) -> Vec<String> {
     let key = |table: &str, key: &str| if table.is_empty() { key.to_string() } else { format!("{table}.{key}") };
     match change {
-        Change::Set { table, key: name, .. } | Change::SetIfWritten { table, key: name, .. } => vec![key(table, name)],
+        Change::Set { table, key: name, .. } => vec![key(table, name)],
         Change::SetInEntry { array, key: name, .. } => vec![key(array, name)],
         Change::AddProgram(_) | Change::RemoveProgram(_) => vec!["agent_programs".to_string()],
         Change::AddRoot(_) | Change::RemoveRoot(_) => vec!["project_roots".to_string()],
