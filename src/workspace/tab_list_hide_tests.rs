@@ -7,9 +7,11 @@
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
+use super::sidebar_hide_tests as hiding;
 use super::*;
 use crate::config::{TabsHide, TabsLayout};
 use crate::controls;
+use crate::sidebar::hide::Cause;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 use std::cell::RefCell;
@@ -312,4 +314,115 @@ fn the_panel_sign_is_the_hide_button_and_the_sessions_button_wears_the_clock() {
     }
     // The menu line of the same button in the bar's menu wears the same sign.
     assert!(include_str!("bar_menu.rs").contains("\"sessions\" => assets::HISTORY"));
+}
+
+// ---- his A1179a: the pin in the drawer of a list that hides itself -----------------------------------------------------------------------------
+// A list that hides itself comes over the panes by its corner button and goes again, and the person had no way to make it stay. The head of that drawer, and of no list in the layout and of no drawer of a
+// list that a hand put away, has a pin (`side-keep`) at the place of the list's own hide button; a press on it asks the shell for the one word that the row `Tab list` of Settings and the palette's
+// `Always show the tab list` write. These are the facts of that logic: what the pin looks like and where exactly it stands are the window's look and are pinned by nothing here.
+
+/// A window 860 points wide with the tabs in the list at the left and the hiding as `hide` says: `sidebar_hide_tests`' own (its lock and its pinned clock), with the helpers its drawer tests use.
+fn hiding_window(cx: &mut TestAppContext, hide: TabsHide) -> hiding::Scene {
+    hiding::open(cx, 860.0, TabsLayout::Vertical, hide)
+}
+
+/// Whether a box that a frame drew is inside the column's own width, which is the drawer's at rest: a press at its middle is a press in the drawer.
+fn in_the_column(at: [f32; 4]) -> bool {
+    at[0] >= 0.0 && at[1] >= 0.0 && at[0] + at[2] <= crate::sidebar::WIDTH
+}
+
+/// What the shell does with the pick that the window said: the file is edited and read back, and the window is handed the config that it makes, as `apply_config` is when the shell has saved the pick.
+fn the_shell_writes(cx: &mut TestAppContext, workspace: &Entity<Workspace>, before: &str, pick: &Pick) -> Config {
+    let written = crate::config_edit::apply(before, &pick.changes()).expect("the pick is written");
+    let config = Config::parse(&written).expect("and the file reads");
+    hiding::set_config(cx, workspace, config.tabs, config.tabs_hide);
+    config
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_pin_of_the_drawer_asks_for_always_and_when_the_file_says_it_the_list_is_in_the_layout_and_the_drawer_is_gone(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = hiding_window(cx, TabsHide::Auto);
+    let picks = hiding::listen(cx, &workspace);
+    assert!(!boxes(cx, handle).contains_key("side-keep"), "a list that is away has no drawer and no pin");
+    hiding::press_named(cx, handle, "tabs-list");
+    assert!(hiding::up(cx, &workspace), "the corner button brings the drawer");
+    let seen = boxes(cx, handle);
+    let pin = *seen.get("side-keep").unwrap_or_else(|| panic!("the drawer of a list that hides has the pin: {:?}", names(&seen)));
+    assert!(in_the_column(pin), "a press at the pin's middle is a press in the drawer: {pin:?}");
+    for gone in ["side-hide", "side-show", "tabs-layout"] {
+        assert!(!seen.contains_key(gone), "the pin is not the list's hide button and brings no layout back: {gone} in {:?}", names(&seen));
+    }
+
+    picks.borrow_mut().clear();
+    hiding::press_named(cx, handle, "side-keep");
+    assert_eq!(*picks.borrow(), [Pick::TabsHide(TabsHide::Never)], "one word, the one that the row and the palette's command write, and no key of its own");
+    assert_eq!(hiding::read(cx, &workspace, |ws| ws.config.tabs_hide), TabsHide::Auto, "the window asks and does not decide: the file is the shell's to write");
+
+    let config = the_shell_writes(cx, &workspace, "tabs = \"vertical\"\ntabs_hide = \"auto\"\n", &picks.borrow()[0]);
+    assert_eq!(config.tabs_hide, TabsHide::Never, "the file says it");
+    hiding::draw(cx, handle);
+    let after = boxes(cx, handle);
+    assert_eq!(hiding::read(cx, &workspace, |ws| ws.config.tabs_hide), TabsHide::Never, "the window has what the file says");
+    assert!(!hiding::up(cx, &workspace), "the drawer is let go");
+    assert!(after.contains_key("side-list") && after.contains_key("side-hide"), "the list is in the layout, with its own hide button: {:?}", names(&after));
+    for gone in ["side-keep", "tabs-drawer", "tabs-list"] {
+        assert!(!after.contains_key(gone), "{gone} is not drawn once the list stays: {:?}", names(&after));
+    }
+    assert!(column(cx, &workspace, 860.0) > 0.0, "and the panes make room for the list");
+}
+
+#[gpui_kit::test]
+fn the_pin_is_in_a_drawer_that_the_pointer_brought_and_in_one_of_a_list_that_is_hidden_for_good_and_asks_the_same_word(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = hiding_window(cx, TabsHide::Auto);
+    let picks = hiding::listen(cx, &workspace);
+    hiding::point_at(cx, handle, hiding::AT_THE_EDGE, hiding::MIDDLE);
+    assert_eq!(hiding::cause(cx, &workspace), Some(Cause::Pointer), "the edge brought the drawer");
+    assert!(boxes(cx, handle).contains_key("side-keep"), "a drawer that the pointer brought has the pin as one that a hand brought has");
+    picks.borrow_mut().clear();
+    hiding::press_named(cx, handle, "side-keep");
+    assert_eq!(*picks.borrow(), [Pick::TabsHide(TabsHide::Never)], "the same word from a drawer that the pointer brought");
+
+    // `Hidden`: the pointer brings nothing, so the drawer comes by hand, and it is a list that hides too: `never` is the way out of that as well.
+    hiding::set_config(cx, &workspace, TabsLayout::Vertical, TabsHide::Hidden);
+    hiding::edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
+    hiding::draw(cx, handle);
+    assert!(hiding::up(cx, &workspace), "a hand brought the drawer of a list that is hidden for good");
+    assert!(boxes(cx, handle).contains_key("side-keep"), "and it has the pin");
+    picks.borrow_mut().clear();
+    hiding::press_named(cx, handle, "side-keep");
+    assert_eq!(*picks.borrow(), [Pick::TabsHide(TabsHide::Never)], "the same word from there too");
+}
+
+#[gpui_kit::test]
+fn a_list_in_the_layout_has_no_pin_and_neither_has_the_drawer_of_a_list_that_a_hand_put_away(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = hiding_window(cx, TabsHide::Never);
+    let seen = boxes(cx, handle);
+    assert!(seen.contains_key("side-hide") && !seen.contains_key("side-keep"), "a list that stays has nothing to keep: {:?}", names(&seen));
+    // Put away by its own button, the list has its drawer at the left edge, and its setting is `never` already: there is nothing for a pin to ask there.
+    hiding::press_named(cx, handle, "side-hide");
+    assert!(away(cx, &workspace), "the button put the list away");
+    hiding::point_at(cx, handle, hiding::OVER_THE_PANES, hiding::MIDDLE);
+    hiding::pass(cx, handle, 1500);
+    hiding::point_at(cx, handle, hiding::AT_THE_EDGE, hiding::MIDDLE);
+    assert!(hiding::up(cx, &workspace), "the edge brought the drawer of the list that a hand put away");
+    let seen = boxes(cx, handle);
+    assert!(seen.contains_key("tabs-drawer") && seen.contains_key("side-search"), "it is the drawer, the list's own column: {:?}", names(&seen));
+    assert!(!seen.contains_key("side-keep"), "but its head has no pin: {:?}", names(&seen));
+}
+
+#[gpui_kit::test]
+fn the_drawer_has_its_other_buttons_and_its_sessions_as_it_had_and_the_pin_is_one_more(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = hiding_window(cx, TabsHide::Auto);
+    assert!(hiding::read(cx, &workspace, |ws| ws.sessions_door(860.0) == super::sessions_door::Door::Drawer), "the Sessions are the last group of the drawer while the list hides");
+    hiding::point_at(cx, handle, hiding::AT_THE_EDGE, hiding::MIDDLE);
+    let seen = boxes(cx, handle);
+    // The search in the head, the chip of the projects under it, the funnel, the one menu and the plus in the foot (`sidebar_hide_tests` reads where they stand), and the pin.
+    for door in ["side-search", "strip-scope-chip", "side-eye", "side-more", "new-tab", "side-keep"] {
+        let at = *seen.get(door).unwrap_or_else(|| panic!("{door} is not in the drawer: {:?}", names(&seen)));
+        assert!(in_the_column(at), "{door} is in the drawer's own column: {at:?}");
+    }
+    for gone in ["tabs-layout", "side-show", "side-hide"] {
+        assert!(!seen.contains_key(gone), "{gone}: the drawer has no layout button and no hide button of the list's: {:?}", names(&seen));
+    }
+    assert!(hiding::read(cx, &workspace, |ws| ws.sessions_door(860.0) == super::sessions_door::Door::Drawer), "and the pin changes nothing of where the Sessions are");
 }
