@@ -1,0 +1,139 @@
+//! The step that puts the new app in the place of the one that runs. The app that runs is never deleted: it is kept in `updates/install/previous` as the way back, and what was there from the update before
+//! is taken away now, which is what "until the next update comes" means.
+//!
+//! Where the disk can (APFS and HFS+ can), the two apps are EXCHANGED in one step (`renamex_np` with `RENAME_SWAP`): there is no moment at which the path of the app names nothing, so a crash or a power cut
+//! in the middle leaves either app whole in its place. The old one, which the exchange leaves where the new one was, is then moved into `previous`. Where the disk cannot exchange (and on every system that is
+//! not a Mac) it is two renames: the app to `previous`, the new one to the app's place, and the app put back when the second fails, as `replace` of other Rust updaters does it; a put-back that fails too says
+//! where the old app is. Nothing is written into either app, only renamed, so a process that runs from the old one is not hurt.
+
+use super::{previous_dir, previous_of, staged};
+use crate::io_words;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// What a replacement did: where the build that ran stands now (its way back).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replaced {
+    pub previous: PathBuf,
+}
+
+/// The two operations on places that a replacement is made of, so that a test makes either fail where it likes.
+pub(super) struct Ops {
+    /// Swaps two folders in one step; an error that `cannot_exchange` is the disk's "not this way", and the renames are used instead.
+    pub exchange: fn(&Path, &Path) -> io::Result<()>,
+    /// Puts a folder where a name is free.
+    pub rename: fn(&Path, &Path) -> io::Result<()>,
+}
+
+impl Ops {
+    pub(super) fn system() -> Ops {
+        Ops { exchange, rename }
+    }
+}
+
+/// Puts the folder `from` at the name `to`, which is free.
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    crate::os_fs::rename_over(from, to)
+}
+
+/// Swaps the folders `a` and `b` in one step: each is at the other's place afterwards.
+#[cfg(target_os = "macos")]
+fn exchange(a: &Path, b: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let c = |path: &Path| std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput));
+    let (a, b) = (c(a)?, c(b)?);
+    // SAFETY: both are NUL-terminated paths that live for the call, and `renamex_np` only reads them.
+    if unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+/// Only a Mac can exchange two folders.
+#[cfg(not(target_os = "macos"))]
+fn exchange(_: &Path, _: &Path) -> io::Result<()> {
+    Err(io::Error::from(io::ErrorKind::Unsupported))
+}
+
+/// Whether an error of the exchange says that the disk or the system does not do it, which is no failure of the update: the renames are used instead. A refusal of the person's rights, a place
+/// that is not there or a full disk is not that.
+pub(super) fn cannot_exchange(error: &io::Error) -> bool {
+    if error.kind() == io::ErrorKind::Unsupported {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        matches!(error.raw_os_error(), Some(code) if code == libc::ENOTSUP || code == libc::EINVAL)
+    }
+    #[cfg(windows)]
+    {
+        false
+    }
+}
+
+/// The reason of an error of the disk, in words that go after a colon. A rename across two disks has none of its own below, so it is told here.
+fn why(error: &io::Error) -> String {
+    if error.kind() == io::ErrorKind::CrossesDevices {
+        return tr!("the new Cursio and the app are on two disks").to_string();
+    }
+    io_words::why(error)
+}
+
+/// Puts the copy of `version` in the place of `app`, and the app that was there in `previous`. The way back of an earlier update goes first. Nothing is changed where the words are an error before the
+/// exchange or the first rename; where the second rename fails the app is put back, and the words say so.
+pub fn replace(root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
+    replace_with(&Ops::system(), root, app, version)
+}
+
+pub(super) fn replace_with(ops: &Ops, root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
+    let new = staged(root, app, version).filter(|new| new.is_dir()).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
+    let backup = previous_of(root, app).ok_or_else(|| tr!("the app has no name to keep it by").to_string())?;
+    // What the update before this one kept is taken away: one way back is kept, the newest.
+    let _ = std::fs::remove_dir_all(previous_dir(root));
+    std::fs::create_dir_all(previous_dir(root)).map_err(|error| why(&error))?;
+    match (ops.exchange)(&new, app) {
+        // The old app is where the new one was: it goes into `previous`, and where that fails it stays where it is, which is still a way back.
+        Ok(()) => Ok(Replaced { previous: if (ops.rename)(&new, &backup).is_ok() { backup } else { new } }),
+        Err(error) if cannot_exchange(&error) => two_renames(ops, &new, app, &backup),
+        Err(error) => Err(tr_f!("the new Cursio could not be put in place: {why}", why = why(&error))),
+    }
+}
+
+/// The renames: the app to `backup`, the new one to the app's place, and the app back when the second fails.
+fn two_renames(ops: &Ops, new: &Path, app: &Path, backup: &Path) -> Result<Replaced, String> {
+    (ops.rename)(app, backup).map_err(|error| tr_f!("the old Cursio could not be moved aside: {why}", why = why(&error)))?;
+    let Err(error) = (ops.rename)(new, app) else { return Ok(Replaced { previous: backup.to_path_buf() }) };
+    match (ops.rename)(backup, app) {
+        Ok(()) => Err(tr_f!("the new Cursio could not be put in place ({why}), so the old one stays", why = why(&error))),
+        Err(_) => Err(tr_f!("the new Cursio could not be put in place ({why}); the old one is in {place}", why = why(&error), place = backup.display())),
+    }
+}
+
+/// Puts the app that was replaced back and the new one in its stage, for the step after the replacement that fails (the panes could not be ended, or the helper that starts the new build could not be
+/// started): the person has the app that ran, and a press of `Restart to update` can try again without a copy. Words where it cannot, with the place of the old app.
+pub fn undo(root: &Path, app: &Path, version: &str, replaced: &Replaced) -> Result<(), String> {
+    undo_with(&Ops::system(), root, app, version, replaced)
+}
+
+pub(super) fn undo_with(ops: &Ops, root: &Path, app: &Path, version: &str, replaced: &Replaced) -> Result<(), String> {
+    let new = staged(root, app, version).ok_or_else(|| tr!("the version of the new Cursio is not one that can be put in a folder").to_string())?;
+    let stuck = |error: io::Error| tr_f!("the old Cursio could not be put back ({why}); it is in {place}", why = why(&error), place = replaced.previous.display());
+    match (ops.exchange)(app, &replaced.previous) {
+        // The new app is now where the old one was kept: it goes back to its stage.
+        Ok(()) => {
+            if replaced.previous != new {
+                let _ = (ops.rename)(&replaced.previous, &new);
+            }
+            Ok(())
+        }
+        Err(error) if cannot_exchange(&error) => {
+            if let Some(folder) = new.parent() {
+                let _ = std::fs::create_dir_all(folder);
+            }
+            (ops.rename)(app, &new).map_err(stuck)?;
+            (ops.rename)(&replaced.previous, app).map_err(|error| {
+                // The place of the app must not stay empty: the new build, which is the one that was in it, goes back there.
+                let _ = (ops.rename)(&new, app);
+                stuck(error)
+            })
+        }
+        Err(error) => Err(stuck(error)),
+    }
+}

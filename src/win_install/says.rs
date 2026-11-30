@@ -1,7 +1,8 @@
 //! What a build says of itself when it is asked (build238, item 3): `cursio --version` says which release it is, and `cursio --wire` says which language it speaks to a
 //! session server (`wire::VERSION`). A window that is to restart into the build that it has put beside the one that runs asks the NEW program both, and compares the second
 //! with its own number: a window and a session server that speak other languages cannot serve one another (the server refuses the first word, `Hello`, and says to end
-//! it and start again), so a build with another number is never started over the panes that run, and the person is asked first (`Language`).
+//! it and start again), so a build with another number is never started over the panes that run, and the person is asked first (`Language`). The update of a Mac (`mac_install`) asks the app that it copied out the
+//! same two questions in the same way and compares them with the same words: `ask`, `compare` and `Language` are the one copy that both use.
 //!
 //! The program is asked as the scripts that put a build on another computer ask it (`remote_update`, `remote_windows`): it is run with one flag and what it printed last is
 //! the answer, so that a line before it (a banner, a warning of the system) is of no matter. It is given half a minute, and then it is stopped: a program that cannot say

@@ -1,0 +1,273 @@
+//! The replacement of the app (`swap::replace` and `undo`): the new app takes the place of the old one, the old one is kept for a way back and never deleted, and every rename that fails halfway leaves a
+//! working app where the old one was, or says where the old one is. The operations are the ones of the system, and the ones of the test where it makes a rename fail at the step it chooses (a function that
+//! counts its own calls, because the operations are plain functions). The apps are folders with one file that says which build it is, in places that have a space and a quote in their names.
+
+use super::swap::{Ops, Replaced, cannot_exchange, replace, replace_with, undo, undo_with};
+use super::{previous_dir, previous_of, staged};
+use crate::testkit::scratch::{fresh, names_in};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const VERSION: &str = "0.1.0-alpha.5";
+
+struct World {
+    root: PathBuf,
+    app: PathBuf,
+}
+
+/// The app that runs (its file says `old`), and the copy of the new build in the stage (its file says `new`).
+fn world(name: &str) -> World {
+    let base = fresh(name);
+    let app = base.join("Mac's Apps").join("Cursio's.app");
+    let root = base.join("Data folder");
+    std::fs::create_dir_all(app.join("Contents")).unwrap();
+    std::fs::write(app.join("Contents").join("who"), "old").unwrap();
+    let copy = staged(&root, &app, VERSION).unwrap();
+    std::fs::create_dir_all(copy.join("Contents")).unwrap();
+    std::fs::write(copy.join("Contents").join("who"), "new").unwrap();
+    World { root, app }
+}
+
+/// Which build an app is, from its file; `gone` where there is no app there.
+fn who(app: &Path) -> String {
+    std::fs::read_to_string(app.join("Contents").join("who")).unwrap_or_else(|_| "gone".to_string())
+}
+
+impl World {
+    fn stage(&self) -> PathBuf {
+        staged(&self.root, &self.app, VERSION).unwrap()
+    }
+
+    fn backup(&self) -> PathBuf {
+        previous_of(&self.root, &self.app).unwrap()
+    }
+}
+
+fn unsupported(_: &Path, _: &Path) -> io::Result<()> {
+    Err(io::Error::from(io::ErrorKind::Unsupported))
+}
+
+fn refused(_: &Path, _: &Path) -> io::Result<()> {
+    Err(io::Error::from(io::ErrorKind::PermissionDenied))
+}
+
+fn renamed(a: &Path, b: &Path) -> io::Result<()> {
+    std::fs::rename(a, b)
+}
+
+/// An exchange that is made of three renames through a name that is free, so that a test can have an exchange on a system that has none.
+fn swapped(a: &Path, b: &Path) -> io::Result<()> {
+    let aside = a.with_extension("swap-aside");
+    std::fs::rename(a, &aside)?;
+    std::fs::rename(b, a)?;
+    std::fs::rename(&aside, b)
+}
+
+static FIRST: AtomicUsize = AtomicUsize::new(0);
+static SECOND: AtomicUsize = AtomicUsize::new(0);
+static SECOND_AND_THIRD: AtomicUsize = AtomicUsize::new(0);
+static UNDO_SECOND: AtomicUsize = AtomicUsize::new(0);
+
+fn fail_on(count: &AtomicUsize, fails: &[usize], a: &Path, b: &Path) -> io::Result<()> {
+    if fails.contains(&count.fetch_add(1, Ordering::SeqCst)) { Err(io::Error::from(io::ErrorKind::PermissionDenied)) } else { std::fs::rename(a, b) }
+}
+
+fn first_fails(a: &Path, b: &Path) -> io::Result<()> {
+    fail_on(&FIRST, &[0], a, b)
+}
+
+fn second_fails(a: &Path, b: &Path) -> io::Result<()> {
+    fail_on(&SECOND, &[1], a, b)
+}
+
+fn second_and_third_fail(a: &Path, b: &Path) -> io::Result<()> {
+    fail_on(&SECOND_AND_THIRD, &[1, 2], a, b)
+}
+
+fn undo_second_fails(a: &Path, b: &Path) -> io::Result<()> {
+    fail_on(&UNDO_SECOND, &[1], a, b)
+}
+
+fn by_renames() -> Ops {
+    Ops { exchange: unsupported, rename: renamed }
+}
+
+#[test]
+fn the_new_app_takes_the_place_of_the_old_one_which_is_kept_for_a_way_back() {
+    let world = world("mac-swap-system");
+    let replaced = replace(&world.root, &world.app, VERSION).expect("replaced");
+    assert_eq!(replaced, Replaced { previous: world.backup() });
+    assert_eq!(replaced.previous, previous_dir(&world.root).join("Cursio's.app"));
+    assert_eq!((who(&world.app), who(&replaced.previous)), ("new".to_string(), "old".to_string()), "the new build is in the place and the old one is kept, not deleted");
+    assert!(names_in(world.stage().parent().unwrap()).is_empty(), "the stage holds no copy now: it is the app");
+}
+
+#[test]
+fn the_same_by_two_renames_where_the_disk_cannot_exchange() {
+    let world = world("mac-swap-renames");
+    let replaced = replace_with(&by_renames(), &world.root, &world.app, VERSION).expect("replaced");
+    assert_eq!(replaced.previous, world.backup());
+    assert_eq!((who(&world.app), who(&replaced.previous)), ("new".to_string(), "old".to_string()));
+    assert!(names_in(world.stage().parent().unwrap()).is_empty());
+}
+
+#[test]
+fn the_same_by_an_exchange_when_it_works_and_the_old_app_is_moved_to_the_way_back_afterwards() {
+    let world = world("mac-swap-exchange");
+    let ops = Ops { exchange: swapped, rename: renamed };
+    let replaced = replace_with(&ops, &world.root, &world.app, VERSION).expect("replaced");
+    assert_eq!((who(&world.app), who(&replaced.previous)), ("new".to_string(), "old".to_string()));
+    assert_eq!(replaced.previous, world.backup());
+    // Where the old app cannot be moved after the exchange it stays where the exchange left it, which is a way back all the same, and the words that undo needs name it.
+    let world = self::world("mac-swap-exchange-stays");
+    let ops = Ops { exchange: swapped, rename: refused };
+    let replaced = replace_with(&ops, &world.root, &world.app, VERSION).expect("the exchange was made");
+    assert_eq!(replaced.previous, world.stage(), "the old app stays where the new one was");
+    assert_eq!((who(&world.app), who(&replaced.previous)), ("new".to_string(), "old".to_string()));
+    // And that is undone by one exchange, with nothing to move.
+    undo_with(&ops, &world.root, &world.app, VERSION, &replaced).expect("undone");
+    assert_eq!((who(&world.app), who(&world.stage())), ("old".to_string(), "new".to_string()));
+}
+
+#[test]
+fn the_way_back_of_an_earlier_update_is_taken_away_when_the_next_one_comes() {
+    let world = world("mac-swap-older");
+    let older = world.backup();
+    std::fs::create_dir_all(older.join("Contents")).unwrap();
+    std::fs::write(older.join("Contents").join("who"), "older").unwrap();
+    std::fs::write(previous_dir(&world.root).join("junk"), b"x").unwrap();
+    replace_with(&by_renames(), &world.root, &world.app, VERSION).expect("replaced");
+    assert_eq!(names_in(&previous_dir(&world.root)), ["Cursio's.app"], "one way back is kept, the newest");
+    assert_eq!(who(&world.backup()), "old");
+}
+
+#[test]
+fn an_exchange_that_the_system_refuses_changes_nothing_and_says_why() {
+    let world = world("mac-swap-refused");
+    let words = replace_with(&Ops { exchange: refused, rename: renamed }, &world.root, &world.app, VERSION).unwrap_err();
+    assert!(words.contains("could not be put in place"), "{words}");
+    assert!(!words.contains("os error") && !words.contains("PermissionDenied"), "{words}");
+    assert_eq!((who(&world.app), who(&world.stage())), ("old".to_string(), "new".to_string()), "nothing moved");
+    assert!(names_in(&previous_dir(&world.root)).is_empty());
+}
+
+#[test]
+fn a_rename_that_fails_first_changes_nothing() {
+    let world = world("mac-swap-first");
+    let words = replace_with(&Ops { exchange: unsupported, rename: first_fails }, &world.root, &world.app, VERSION).unwrap_err();
+    assert!(words.contains("could not be moved aside"), "{words}");
+    assert_eq!((who(&world.app), who(&world.stage())), ("old".to_string(), "new".to_string()));
+    assert!(names_in(&previous_dir(&world.root)).is_empty());
+}
+
+#[test]
+fn a_rename_that_fails_second_puts_the_old_app_back_and_says_so() {
+    let world = world("mac-swap-second");
+    let words = replace_with(&Ops { exchange: unsupported, rename: second_fails }, &world.root, &world.app, VERSION).unwrap_err();
+    assert!(words.contains("so the old one stays"), "{words}");
+    assert_eq!((who(&world.app), who(&world.stage())), ("old".to_string(), "new".to_string()), "the old app is in its place and the copy is where it was");
+    assert!(names_in(&previous_dir(&world.root)).is_empty(), "no app is left in the way back: it is in its place");
+}
+
+#[test]
+fn a_put_back_that_fails_too_says_where_the_old_app_is() {
+    let world = world("mac-swap-third");
+    let words = replace_with(&Ops { exchange: unsupported, rename: second_and_third_fail }, &world.root, &world.app, VERSION).unwrap_err();
+    assert!(words.contains("the old one is in") && words.contains(&world.backup().display().to_string()), "{words}");
+    assert_eq!(who(&world.backup()), "old", "the old app is whole where the words say");
+    assert_eq!(who(&world.stage()), "new", "the copy is where it was");
+}
+
+#[test]
+fn a_copy_that_is_not_there_a_version_that_is_not_a_folder_and_an_app_with_no_name_move_nothing() {
+    let world = world("mac-swap-absent");
+    let older = world.backup();
+    std::fs::create_dir_all(older.join("Contents")).unwrap();
+    std::fs::write(older.join("Contents").join("who"), "older").unwrap();
+    for version in ["0.1.0-alpha.6", "../x", "", "a/b"] {
+        let words = replace_with(&by_renames(), &world.root, &world.app, version).unwrap_err();
+        assert!(words.contains("not in its folder"), "{version:?}: {words}");
+    }
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&older), "older", "the way back of the update before is kept until a copy is really about to be put in place");
+    let words = replace_with(&by_renames(), &world.root, Path::new("/"), VERSION).unwrap_err();
+    assert!(words.contains("not in its folder"), "{words}");
+    // A copy that is a file and not a folder is no copy.
+    let file = staged(&world.root, &world.app, "0.1.0-alpha.7").unwrap();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"a file").unwrap();
+    assert!(replace_with(&by_renames(), &world.root, &world.app, "0.1.0-alpha.7").is_err());
+}
+
+#[test]
+fn the_old_app_is_put_back_and_the_new_one_into_its_stage_by_the_system_and_by_renames() {
+    for (name, ops) in [("mac-swap-undo-system", Ops::system()), ("mac-swap-undo-renames", by_renames()), ("mac-swap-undo-exchange", Ops { exchange: swapped, rename: renamed })] {
+        let world = world(name);
+        let replaced = replace_with(&ops, &world.root, &world.app, VERSION).expect("replaced");
+        assert_eq!(who(&world.app), "new", "{name}");
+        undo_with(&ops, &world.root, &world.app, VERSION, &replaced).expect("undone");
+        assert_eq!((who(&world.app), who(&world.stage())), ("old".to_string(), "new".to_string()), "{name}: the person has the app that ran, and the copy waits in its stage");
+        assert!(names_in(&previous_dir(&world.root)).is_empty(), "{name}: nothing is left in the way back");
+        // The copy that waits is the one that a press of `Restart to update` can use again.
+        replace_with(&ops, &world.root, &world.app, VERSION).expect("replaced again");
+        assert_eq!(who(&world.app), "new", "{name}");
+    }
+    // The public ones are the same with the system's operations.
+    let world = world("mac-swap-undo-public");
+    let replaced = replace(&world.root, &world.app, VERSION).expect("replaced");
+    undo(&world.root, &world.app, VERSION, &replaced).expect("undone");
+    assert_eq!((who(&world.app), who(&world.stage())), ("old".to_string(), "new".to_string()));
+}
+
+#[test]
+fn an_undo_that_fails_puts_the_new_app_back_in_the_place_and_says_where_the_old_one_is() {
+    let world = world("mac-swap-undo-fails");
+    let replaced = replace_with(&by_renames(), &world.root, &world.app, VERSION).expect("replaced");
+    let words = undo_with(&Ops { exchange: unsupported, rename: undo_second_fails }, &world.root, &world.app, VERSION, &replaced).unwrap_err();
+    assert!(words.contains("could not be put back") && words.contains(&replaced.previous.display().to_string()), "{words}");
+    assert_eq!(who(&world.app), "new", "the place of the app is not left empty");
+    assert_eq!(who(&replaced.previous), "old", "the old app is where the words say");
+    // An undo whose version is no folder is refused in words.
+    assert!(undo_with(&by_renames(), &world.root, &world.app, "../x", &replaced).is_err());
+    // An undo whose operations all refuse says where the old app is, and moves nothing.
+    let world = self::world("mac-swap-undo-refused");
+    let replaced = replace_with(&by_renames(), &world.root, &world.app, VERSION).expect("replaced");
+    let words = undo_with(&Ops { exchange: refused, rename: renamed }, &world.root, &world.app, VERSION, &replaced).unwrap_err();
+    assert!(words.contains(&replaced.previous.display().to_string()), "{words}");
+    assert_eq!((who(&world.app), who(&replaced.previous)), ("new".to_string(), "old".to_string()));
+}
+
+#[test]
+fn only_the_refusals_that_mean_not_this_way_send_the_exchange_to_the_renames() {
+    assert!(cannot_exchange(&io::Error::from(io::ErrorKind::Unsupported)));
+    #[cfg(unix)]
+    {
+        assert!(cannot_exchange(&io::Error::from_raw_os_error(libc::ENOTSUP)));
+        assert!(cannot_exchange(&io::Error::from_raw_os_error(libc::EINVAL)));
+        // A refusal of the person's rights, a full disk, a place that is not there and a second disk are the update's failures and not the disk's way of saying no.
+        for code in [libc::EACCES, libc::EPERM, libc::ENOSPC, libc::ENOENT, libc::EXDEV, libc::EBUSY] {
+            assert!(!cannot_exchange(&io::Error::from_raw_os_error(code)), "{code}");
+        }
+    }
+    assert!(!cannot_exchange(&io::Error::from(io::ErrorKind::PermissionDenied)));
+    assert!(!cannot_exchange(&io::Error::from(io::ErrorKind::NotFound)));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_exchange_of_a_mac_swaps_two_folders_in_one_step() {
+    let world = world("mac-swap-real-exchange");
+    let (a, b) = (world.app.clone(), world.stage());
+    match (Ops::system().exchange)(&a, &b) {
+        Ok(()) => assert_eq!((who(&a), who(&b)), ("new".to_string(), "old".to_string())),
+        // A disk that does not exchange says so in the way that sends the update to the renames, and moves nothing.
+        Err(error) => {
+            assert!(cannot_exchange(&error), "{error}");
+            assert_eq!((who(&a), who(&b)), ("old".to_string(), "new".to_string()));
+        }
+    }
+    // A name that is not there is an error of its own and not the disk's way of saying no.
+    let error = (Ops::system().exchange)(&a, &world.root.join("nothing")).unwrap_err();
+    assert!(!cannot_exchange(&error), "{error}");
+}

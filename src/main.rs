@@ -148,6 +148,9 @@ mod remote_windows;
 // The folders of the builds on Windows, and the update that a window makes of itself in them (build238): the window is the one caller.
 #[cfg(any(feature = "gui", test))]
 mod win_install;
+// The update that a window makes of itself on a Mac, in its own app (the same line for a Mac that `win_install` makes on Windows): the window is the one caller.
+#[cfg(any(feature = "gui", test))]
+mod mac_install;
 mod win_git;
 mod win_help;
 mod transfer;
