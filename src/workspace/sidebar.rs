@@ -2317,8 +2317,8 @@ impl Workspace {
 
     /// The column of the list at `width`: the first row, the rows of the tabs with the past sessions of the project at the end of its group, the foot (the filter and the plus) and the edge
     /// that makes it wider. The list in the layout is this (`render_sidebar`, which eases it in and out); the drawer of a list that hides or was put away is the SAME column laid
-    /// over the panes (`in_drawer`, his A1018): the same doors in the same places, and the same rows, the past sessions too (his A1089a). Its first button is the list's own hide button's
-    /// place: the panel sign that brings a list that a hand put away back into the layout, and nothing where the list hides itself.
+    /// over the panes (`in_drawer`, his A1018): the same doors in the same places, and the same rows, the past sessions too (his A1089a). Its first button's place is the list's own hide button's:
+    /// the pin that keeps the list open where the list hides itself (`keep_toggle`, his A1179a), and nothing where a hand put it away.
     pub(super) fn side_column(&self, width: f32, in_drawer: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let overview_open = self.overview.is_some();
@@ -2883,17 +2883,18 @@ impl Workspace {
         let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
         // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
         let head_right = HEAD_RIGHT + if at_right { crate::caption::room(window) } else { 0.0 };
-        // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first. The drawer is a list that is away already, so it has no such button.
-        let hide_button = (!in_drawer).then(|| self.hide_toggle(cx));
-        // The drawer's head has no panel sign (his A1085h, 2026-11-24, «зачем там показывать иконку сайдбара»; it was asked for by his A1018): the search is the one button in it. A drawer is no
-        // second sidebar and has no sign of a menu of its own either (the three-line list `tabs-list` is the bar's button for a drawer that is down, and the bar keeps it). The list that a hand put
-        // away comes back by the bar's own `side-show` once the pointer has left the drawer, the palette's `Show the tab list`, the View menu's `Show or Hide Tab List` or a swipe
-        // (`bring_back_the_list`). Sessions has no button here: the list's past rows are where the sessions are, in place (`build297_sessions_in_the_list`, his A857, R3; his A1089a), the drawer's way to
-        // them is the chip's menu and a line of its `...` menu, and the plus in the foot is the one new tab button there.
+        // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first. The drawer is a list that is away already, so it has no such button; where the list HIDES itself
+        // its first place is the pin that keeps the list open (`keep_toggle`, his A1179a), and where a hand put the list away it is empty.
+        let hide_button = if in_drawer { self.tabs_hide_on().then(|| self.keep_toggle(cx).into_any_element()) } else { Some(self.hide_toggle(cx).into_any_element()) };
+        // The drawer's head has no panel sign (his A1085h, 2026-11-24, «зачем там показывать иконку сайдбара»; it was asked for by his A1018): the search is the one button in it but for that pin, which is no
+        // sign of the panel and is there for the one list that goes again by itself. A drawer is no second sidebar and has no sign of a menu of its own either (the three-line list `tabs-list` is the bar's
+        // button for a drawer that is down, and the bar keeps it). The list that a hand put away comes back by the bar's own `side-show` once the pointer has left the drawer, the palette's `Show the tab
+        // list`, the View menu's `Show or Hide Tab List` or a swipe (`bring_back_the_list`). Sessions has no button here: the list's past rows are where the sessions are, in place
+        // (`build297_sessions_in_the_list`, his A857, R3; his A1089a), the drawer's way to them is the chip's menu and a line of its `...` menu, and the plus in the foot is the one new tab button there.
         // The place at the far end of the head is the search's.
         let search = (doors.search == chrome_buttons::Home::Head).then(|| self.search_button("side-search", cx));
         // The buttons of that row are drawn as far as the row has come in (`head_shown`): none at rest, so that they take no press, and the window's own buttons in the row are as clear.
-        let hide_button = hide_button.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button.into_any_element()));
+        let hide_button = hide_button.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button));
         let search = search.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button.into_any_element()));
         // The capsule of Back and Forward (`nav_buttons.rs`, b4145) stands in this head, after the button that puts the list away, while the list is in the layout at the left; the bar has it
         // everywhere else (a drawer is no head of its own, and a list at the right edge leaves the bar's left to the lights and the capsule).
@@ -2916,7 +2917,7 @@ impl Workspace {
             .justify_between()
             // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows).
             .children(crate::caption::drag_under_row())
-            // Rex's first row: the button that puts the list away at the left. The drawer, which is a list that is away already, has none.
+            // Rex's first row: the button that puts the list away at the left. The drawer, which is a list that is away already, has the pin of a list that hides itself there instead.
             .child(div().flex().when(turned_head, |this| this.flex_row_reverse()).items_center().gap(px(crate::design::rhythm::BETWEEN_THINGS)).children(hide_button).children(nav))
             .children(crate::caption::drag_between())
             // The search is the last button of the head, at the end away from the one that puts the list away (design: Rex's first row has the search at its right).

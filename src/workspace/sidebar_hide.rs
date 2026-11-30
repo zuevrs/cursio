@@ -14,8 +14,10 @@
 //! (`drawn_column`), so its head has the search and the chip of the projects and its foot the funnel, the mark of updates, the `...` menu and the plus, in the list's own places, and
 //! the bar draws none of those at the same time and has them again when the drawer is gone. The past rows are in it too (his A1089a: the sessions have no panel beside the panes in
 //! any layout, so ⌥⌘S, the palette and the lines of the menus bring this drawer by hand with the rows on and the keyboard in its filter: `sessions_door.rs`; a drawer that the pointer
-//! brought is held while the filter has the keyboard, `drawer_is_held`). The first button of its head is the list's hide button where a hand put the list away (the panel sign, which brings
-//! the list back into the layout) and nothing where the list hides itself, for the `tabs-list` door (the corner's, `list_door`; the bar's where the bar stays) is the only door of that drawer.
+//! brought is held while the filter has the keyboard, `drawer_is_held`). Its head has no panel sign (his A1085h) and holds the search and, where the list hides itself, the PIN at the place of the list's own
+//! hide button (`keep_toggle`, his A1179a: a list that came over the panes by its corner door went again at the next press, and nothing in it could keep it): a press on the pin writes `never`, the word that the
+//! row `Tab list` of Settings and the palette's `Always show the tab list` write, so the list is in the layout and the drawer is gone. The `tabs-list` door (the corner's, `list_door`; the bar's where the bar stays)
+//! is what brings the drawer, and lies under it. A list that a hand put away has no pin: its setting is `never` already, and its way back into the layout is the `side-show` door.
 //!
 //! A list that a hand put away (`sidebar.away`: its own button, the palette, the View menu or the swipe) has this drawer at the left edge too (his A964b: the list
 //! comes out by itself when the pointer goes to the edge, for as long as it stays there). That is a SECOND REASON FOR THE DRAWER (`drawer_on`) and not a second
@@ -746,6 +748,23 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.put_the_list_away(cx))),
             || "side-hide".to_string(),
         )
+    }
+
+    /// The pin in the head of the drawer of a list that hides itself (`tabs_hide_on`), at the place where the list's own hide button stands: it keeps the list open (`keep_the_list_open`). It is no
+    /// panel sign, which the head of a drawer does not have (his A1085h), and a list in the layout has no pin at all: there is nothing there to keep.
+    pub(super) fn keep_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        probe::named(
+            controls::bar_button("side-keep", assets::PIN, self.theme)
+                .tooltip(widgets::tip(tr!("Keep the tab list open"), None, None, self.theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keep_the_list_open(cx))),
+            || "side-keep".to_string(),
+        )
+    }
+
+    /// The list stays open: the shell is asked to write `never` for `tabs_hide`, the one word that the row `Tab list` of Settings and `Always show the tab list` write, with no key or setting of its own. When the
+    /// shell has handed the window the config that file makes, `tabs_hide_changed` lets the drawer go and the panes glide to the room they have beside the list.
+    pub(super) fn keep_the_list_open(&mut self, cx: &mut Context<Self>) {
+        cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(TabsHide::Never)));
     }
 
     /// The same button in the bar while the list is away, first, in the place where the head's was: it brings the list back, as wide as it was. It is a disc where it stands in

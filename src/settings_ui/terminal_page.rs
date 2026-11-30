@@ -293,10 +293,12 @@ pub(super) fn tab_list_keywords() -> &'static str {
 /// pointer touches their edge (`workspace::strip_hide`). The strip has no swipe. It is two lines at most in the column the two choices leave it, and does not begin with the words of the choice that stands
 /// beside it (his A1013d). The two choices have the short words `Always` and `On hover` since his A1039f, so the track sits beside the sentence in a window 480 points wide (the old words put it under the
 /// sentence there) and the column is 202 points: the sentences of the list are cut to hold in two lines of it, as the kit measured them. The page and the index of its search both read this one function.
+/// The two sentences of the list end with what keeps the drawer open (his A1179a): the list that hides comes over the panes when it is asked for and goes again, and the pin in its head (`keep_toggle`)
+/// is the one way to make it stay, which a person who read only the choice's name had no way to learn. The strip along the top or the bottom has no pin, so its two sentences say nothing of one.
 pub(super) fn tab_list_words(place: config::TabsPlace) -> &'static str {
     match place {
-        config::TabsPlace::Left => tr!("Slides out at the left edge or on a swipe right"),
-        config::TabsPlace::Right => tr!("Slides out at the right edge or on a swipe left"),
+        config::TabsPlace::Left => tr!("Slides out at the left edge or on a swipe right; its pin keeps it open"),
+        config::TabsPlace::Right => tr!("Slides out at the right edge or on a swipe left; its pin keeps it open"),
         config::TabsPlace::Top => tr!("The whole bar comes back when the pointer touches the top edge"),
         config::TabsPlace::Bottom => tr!("The whole bar comes up when the pointer touches the bottom edge"),
     }

@@ -86,8 +86,8 @@ fn the_sentence_says_what_the_choice_does_and_changes_with_the_place(cx: &mut Te
     // MENDED again to the new fact (his A1039f, rule 8): the two choices have the words `Always` and `On hover` now, short enough to sit beside the sentence in a window 480 points wide, where the old words put
     // them under it; the column left to the sentence is 202 points there, and `Slides out when the pointer touches the left edge or two fingers swipe right` was three lines in it (the kit's row of the walls of text,
     // his A1013d, read CHECK). It says the two ways in fewer words: the edge, and the swipe that comes from it (`tabs_side_row.rs` pins that the edge and the direction of the swipe agree).
-    assert_eq!(left, "Slides out at the left edge or on a swipe right", "what the choice does, by the pointer and by the fingers (A980b, A1013d)");
-    assert_eq!(right, "Slides out at the right edge or on a swipe left", "a list at the right is reached at the right edge, and the swipe goes the other way");
+    // DELETED (his A1179a, rule 8): the two lines that pinned the whole words of the list's two sentences (`Slides out at the left edge or on a swipe right` and its mirror): the sentence ends with what the pin
+    // in the drawer does now, and the words are the page's, not a fact to pin. What stays pinned is the fact in them: the edge and the swipe agree (`tabs_side_row.rs`), the sentences are not alike and have no full stop.
     // MENDED to the new fact (his A1039f, rule 8): with the tabs along the top the sentence was `Does nothing while Tabs is Horizontal: there is no list`, the same at either side. The strip hides by this row too,
     // so each of its two places says what the pointer does there, and the strip has no swipe to say. DELETED (his A1144d, rule 8): the two lines that pinned the words `Comes back when the pointer touches the top edge`
     // and `Comes up when the pointer touches the bottom edge`: with the tabs along the top the whole bar hides and comes back, and the sentence says WHAT comes back; the words are the page's, not a fact to pin.

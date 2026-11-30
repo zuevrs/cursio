@@ -182,8 +182,8 @@ The whole bar comes back when the pointer touches the top edge	Вся верхн
 The whole bar comes up when the pointer touches the bottom edge	Вся нижняя панель поднимается, когда указатель касается нижнего края
 Put the tabs at the bottom	Поставить вкладки внизу
 Put the tabs at the top	Поставить вкладки вверху
-Slides out at the left edge or on a swipe right	Выезжает у левого края или по свайпу вправо
-Slides out at the right edge or on a swipe left	Выезжает у правого края или по свайпу влево
+Slides out at the left edge or on a swipe right; its pin keeps it open	Выезжает у левого края или по свайпу вправо; булавка держит его открытым
+Slides out at the right edge or on a swipe left; its pin keeps it open	Выезжает у правого края или по свайпу влево; булавка держит его открытым
 
 # The shape choices (his A1046): the third word of the row `Tab list` and the sentence that says how the tabs come back (src/settings_ui/terminal_page.rs), the switch that makes the window follow the list
 # (the same file), the command that brings hidden tabs back (src/palette.rs, src/workspace/tabs_hidden.rs), and the switch `Only online` of the Computers page with its quiet line in the list
@@ -8090,6 +8090,7 @@ Customize view	Настроить вид
 Open the board	Открыть доску
 Hide the tab list	Скрыть список вкладок
 Show the tab list	Показать список вкладок
+Keep the tab list open	Держать список открытым
 Open a link on the screen...	Открыть ссылку на экране...
 Open SSH config file	Открыть файл конфигурации SSH
 Unarchive session	Вернуть сессию из архива
