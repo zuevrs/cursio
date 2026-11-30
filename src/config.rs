@@ -1140,16 +1140,6 @@ impl CursorBlinkSpeed {
         }
     }
 
-    /// How the file says it.
-    pub fn word(self) -> &'static str {
-        match self {
-            CursorBlinkSpeed::Slow => "slow",
-            CursorBlinkSpeed::Normal => "normal",
-            CursorBlinkSpeed::Fast => "fast",
-            CursorBlinkSpeed::Custom => "custom",
-        }
-    }
-
     /// How long the cursor is lit, and then dark, at this speed, in milliseconds: `interval` (held to `BLINK_INTERVALS`) for `custom`.
     pub fn half_ms(self, interval: u32) -> u32 {
         match self {
@@ -4083,14 +4073,6 @@ pub enum DockCounts {
 }
 
 impl DockCounts {
-    /// The word for it, as the config says it.
-    pub fn word(self) -> &'static str {
-        match self {
-            DockCounts::Waiting => "waiting",
-            DockCounts::WaitingAndDone => "waiting_and_done",
-        }
-    }
-
     /// Whether this choice adds the tabs that ended to the asks: it is what the Error and the Done Badge cells are where the file does not
     /// say them (`grid::NotificationConfig::cell`), both on with `waiting_and_done` and both off with `waiting`.
     pub fn ended_too(self) -> bool {

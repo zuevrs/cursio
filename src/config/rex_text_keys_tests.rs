@@ -264,8 +264,8 @@ fn a_wrong_blink_value_costs_that_key_and_not_the_file() {
 #[test]
 // MENDED to the new fact (his A1163d, "the same thing twice"): Settings writes the time alone and takes the older word of the speed out of the file; the words are still read.
 fn the_time_the_settings_write_is_read_back_and_a_press_of_it_takes_the_older_word_of_the_speed_out_of_the_file() {
-    for speed in [CursorBlinkSpeed::Slow, CursorBlinkSpeed::Normal, CursorBlinkSpeed::Fast, CursorBlinkSpeed::Custom] {
-        assert_eq!(CursorBlinkSpeed::from_word(speed.word()), Some(speed));
+    for (word, speed) in [("slow", CursorBlinkSpeed::Slow), ("normal", CursorBlinkSpeed::Normal), ("fast", CursorBlinkSpeed::Fast), ("custom", CursorBlinkSpeed::Custom)] {
+        assert_eq!(CursorBlinkSpeed::from_word(word), Some(speed));
     }
     let text = config_edit::apply("[terminal]\ncursor_blink_speed = \"slow\"\ncopy_on_select = true\n", &Pick::CursorBlinkInterval(650).changes()).unwrap();
     let table = terminal(&text);
