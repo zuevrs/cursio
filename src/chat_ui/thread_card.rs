@@ -64,7 +64,7 @@ pub(super) enum Seat {
     Thread,
     /// Over the field, the card that a chip under it opens (what waits for the agent, the plan of its work): the field's own surface, in the family of the box it stands over.
     Field,
-    /// At the end of an answer: the card of the files that the turn changed, which is Cursor's own (its `Files Changed` card, `.par/ref/cursor_3_31_11_glass/readable/`): quieter than
+    /// At the end of an answer: the card of the files that the turn changed, which is Cursor's own (its `Files Changed` card): quieter than
     /// the box of the user's words, which is one of the two things a person reads first. Its measures are Cursor's (`Measures`), its fill is the pane's own tone with a hair of the
     /// text over it, and its rows are 28 high in the quiet ink.
     Turn,
