@@ -5,6 +5,7 @@
 use super::float_window_tests::{open, run, settle};
 use super::*;
 use crate::replay::Told;
+use crate::testkit::chords::as_the_system;
 use crate::wire::Moment;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext, point, px};
@@ -90,44 +91,50 @@ fn stand_back(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Enti
 
 #[gpui_kit::test]
 fn the_bar_opens_at_now_and_the_pane_is_typed_to_as_before(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = open(cx, &[&[1, 2]]);
-    give_the_keyboard(cx, handle, &workspace, 1);
-    serve(cx, &workspace);
-    run(cx, handle, &workspace, |ws, _, cx| ws.toggle_replay(cx));
-    assert!(has_bar(cx, &workspace, 1), "the pane in front has the bar");
-    assert!(!has_bar(cx, &workspace, 2), "the pane beside has none: the bar is the pane's own");
-    assert!(!stands_back(cx, &workspace, 1), "it opens at Now");
-    assert_eq!(layer_len(cx, &workspace, 1), 0, "nothing lies over the screen at Now");
-    assert_eq!(words_of_head(cx, &workspace, 1), None);
-    cx.simulate_keystrokes(handle, "ctrl-c");
-    assert_eq!(sent_to(cx, &workspace, 1), [vec![3u8]], "the program hears the key as it did");
+    // Control and C is the interrupt of the program, which a pane on Windows hears in a window that is a PC's: the kit's copy takes it first in a window that reads its keys as a Mac's.
+    as_the_system(|| {
+        let (_guard, handle, workspace) = open(cx, &[&[1, 2]]);
+        give_the_keyboard(cx, handle, &workspace, 1);
+        serve(cx, &workspace);
+        run(cx, handle, &workspace, |ws, _, cx| ws.toggle_replay(cx));
+        assert!(has_bar(cx, &workspace, 1), "the pane in front has the bar");
+        assert!(!has_bar(cx, &workspace, 2), "the pane beside has none: the bar is the pane's own");
+        assert!(!stands_back(cx, &workspace, 1), "it opens at Now");
+        assert_eq!(layer_len(cx, &workspace, 1), 0, "nothing lies over the screen at Now");
+        assert_eq!(words_of_head(cx, &workspace, 1), None);
+        cx.simulate_keystrokes(handle, "ctrl-c");
+        assert_eq!(sent_to(cx, &workspace, 1), [vec![3u8]], "the program hears the key as it did");
+    });
 }
 
 #[gpui_kit::test]
 fn a_pane_that_stands_back_is_sent_nothing_that_is_typed_and_escape_brings_it_to_now(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = open(cx, &[&[1, 2]]);
-    give_the_keyboard(cx, handle, &workspace, 1);
-    stand_back(cx, handle, &workspace, 1);
-    assert!(stands_back(cx, &workspace, 1), "a press on the track stands the pane back");
-    assert!(words_of_head(cx, &workspace, 1).is_some(), "the head says it");
-    assert_eq!(words_of_head(cx, &workspace, 2), None, "and only the head of that pane");
+    // As above: the window is a PC's where Control and C is the kit's copy (`as_the_system`).
+    as_the_system(|| {
+        let (_guard, handle, workspace) = open(cx, &[&[1, 2]]);
+        give_the_keyboard(cx, handle, &workspace, 1);
+        stand_back(cx, handle, &workspace, 1);
+        assert!(stands_back(cx, &workspace, 1), "a press on the track stands the pane back");
+        assert!(words_of_head(cx, &workspace, 1).is_some(), "the head says it");
+        assert_eq!(words_of_head(cx, &workspace, 2), None, "and only the head of that pane");
 
-    cx.simulate_keystrokes(handle, "ctrl-c");
-    assert!(sent_to(cx, &workspace, 1).is_empty(), "a key that would answer a screen that is not the live one is not sent");
-    let wrote = cx.update(|cx| workspace.read(cx).panes[&1].terminal.read(cx).write(b"y".to_vec()));
-    assert!(!wrote, "nor is anything else that a person types, however it reaches the pane");
-    assert!(sent_to(cx, &workspace, 1).is_empty());
-    cx.update(|cx| workspace.read(cx).panes[&1].terminal.read(cx).write(b"\x1b[I".to_vec()));
-    assert_eq!(sent_to(cx, &workspace, 1), [b"\x1b[I".to_vec()], "the report of focus is not typing, and goes");
+        cx.simulate_keystrokes(handle, "ctrl-c");
+        assert!(sent_to(cx, &workspace, 1).is_empty(), "a key that would answer a screen that is not the live one is not sent");
+        let wrote = cx.update(|cx| workspace.read(cx).panes[&1].terminal.read(cx).write(b"y".to_vec()));
+        assert!(!wrote, "nor is anything else that a person types, however it reaches the pane");
+        assert!(sent_to(cx, &workspace, 1).is_empty());
+        cx.update(|cx| workspace.read(cx).panes[&1].terminal.read(cx).write(b"\x1b[I".to_vec()));
+        assert_eq!(sent_to(cx, &workspace, 1), [b"\x1b[I".to_vec()], "the report of focus is not typing, and goes");
 
-    cx.simulate_keystrokes(handle, "escape");
-    settle(cx, handle);
-    assert!(!stands_back(cx, &workspace, 1), "Escape brings the pane to Now");
-    assert!(has_bar(cx, &workspace, 1), "the bar stays");
-    assert_eq!(words_of_head(cx, &workspace, 1), None);
-    let before = sent_to(cx, &workspace, 1).len();
-    cx.simulate_keystrokes(handle, "ctrl-c");
-    assert_eq!(sent_to(cx, &workspace, 1).len(), before + 1, "typing goes to the program again");
+        cx.simulate_keystrokes(handle, "escape");
+        settle(cx, handle);
+        assert!(!stands_back(cx, &workspace, 1), "Escape brings the pane to Now");
+        assert!(has_bar(cx, &workspace, 1), "the bar stays");
+        assert_eq!(words_of_head(cx, &workspace, 1), None);
+        let before = sent_to(cx, &workspace, 1).len();
+        cx.simulate_keystrokes(handle, "ctrl-c");
+        assert_eq!(sent_to(cx, &workspace, 1).len(), before + 1, "typing goes to the program again");
+    });
 }
 
 #[gpui_kit::test]
@@ -173,15 +180,18 @@ fn the_picture_that_comes_lies_over_the_screen_with_a_veil_and_goes_with_the_ret
 
 #[gpui_kit::test]
 fn the_command_closes_the_bar_and_the_pane_is_typed_to_again(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = open(cx, &[&[1]]);
-    give_the_keyboard(cx, handle, &workspace, 1);
-    stand_back(cx, handle, &workspace, 1);
-    assert!(stands_back(cx, &workspace, 1));
-    run(cx, handle, &workspace, |ws, _, cx| ws.toggle_replay(cx));
-    assert!(!has_bar(cx, &workspace, 1), "the second press of the command puts the bar away");
-    cx.simulate_keystrokes(handle, "ctrl-c");
-    assert_eq!(sent_to(cx, &workspace, 1), [vec![3u8]], "and what is typed goes to the program");
-    assert_eq!(layer_len(cx, &workspace, 1), 0);
+    // As above: the window is a PC's where Control and C is the kit's copy (`as_the_system`).
+    as_the_system(|| {
+        let (_guard, handle, workspace) = open(cx, &[&[1]]);
+        give_the_keyboard(cx, handle, &workspace, 1);
+        stand_back(cx, handle, &workspace, 1);
+        assert!(stands_back(cx, &workspace, 1));
+        run(cx, handle, &workspace, |ws, _, cx| ws.toggle_replay(cx));
+        assert!(!has_bar(cx, &workspace, 1), "the second press of the command puts the bar away");
+        cx.simulate_keystrokes(handle, "ctrl-c");
+        assert_eq!(sent_to(cx, &workspace, 1), [vec![3u8]], "and what is typed goes to the program");
+        assert_eq!(layer_len(cx, &workspace, 1), 0);
+    });
 }
 
 #[gpui_kit::test]

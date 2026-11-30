@@ -162,7 +162,8 @@ fn control_and_c_ends_the_question_as_the_square_does(cx: &mut TestAppContext) {
     side_hears(cx, &standing, works(QUESTION));
     drawn(cx, handle, &view, 860.0, 700.0);
     forget_told();
-    press(cx, handle, stop);
+    // The press is made as the system's (`as_the_system`): where Control and C is the kit's copy the card hears it as the stop through the copy, which it asks of a window that reads its keys as a PC's.
+    chords::as_the_system(|| press(cx, handle, stop));
     assert_eq!(said_so(), [Input::Cancel]);
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
     assert!(boxes.contains_key("side-stopping-mark"), "the key and the square are one door: {:?}", names(&boxes));

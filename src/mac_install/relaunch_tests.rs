@@ -107,7 +107,7 @@ fn a_new_build_that_takes_the_marker_away_is_opened_once_and_the_old_one_stays_w
     let lines = world.wait_for_lines(1);
     assert_eq!(lines, [format!("open -n {}", world.app.display())], "the new app is opened by `open -n`, once");
     // The helper ends at once when the marker is gone: nothing is moved afterwards, however long it is left.
-    let until = Instant::now() + Duration::from_millis(1200);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_millis(1200));
     while Instant::now() < until {
         assert_eq!((who(&world.app), who(&world.replaced.previous)), ("new".to_string(), "old".to_string()));
         std::thread::sleep(Duration::from_millis(100));

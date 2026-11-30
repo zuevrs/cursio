@@ -24,11 +24,16 @@ impl Drop for Opened {
     fn drop(&mut self) {
         crate::notify::pretend_active(None);
         crate::panel::pretend_pointer(None);
+        // And a drag that it kept is the test's own, not what the next test of the process finds.
+        let _ = std::fs::remove_file(Kept::place());
     }
 }
 
 fn opened(cx: &mut TestAppContext, config: Config) -> Opened {
     let guard = crate::probe::lock_window();
+    // What a drag kept is a file of the whole test process, and every test that writes it holds this lock: it is emptied with the lock held. Emptied before it, a test that waits for its turn finds in the
+    // file what the test before it left, and the panel comes up where that one put it.
+    let _ = std::fs::remove_file(Kept::place());
     crate::welcome_ui::stand_in_agents(Vec::new());
     let (handle, shell) = cx.update(|cx| {
         gpui_kit::init(cx);
@@ -59,6 +64,20 @@ fn press(cx: &mut TestAppContext, o: &Opened) {
 /// What the panel's own view says to the shell: the keyboard left it, Command and W, a side dragged.
 fn hears(cx: &mut TestAppContext, o: &Opened, event: QuickEvent) {
     o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.quick_terminal_hears(&event, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// The key and, in the same breath, what the panel's view says the moment it is up. Between two calls of a test a window may do what takes longer than `SETTLE` on a slow computer (its first frame, a
+/// font loaded for the first time), and the panel would be older than `SETTLE` when the second is heard; here nothing runs between the two.
+fn press_and_hear(cx: &mut TestAppContext, o: &Opened, event: QuickEvent) {
+    o.handle
+        .update(cx, |_, window, cx| {
+            o.shell.update(cx, |shell, cx| {
+                shell.command(Command::ToggleQuickTerminal, window, cx);
+                shell.quick_terminal_hears(&event, window, cx);
+            })
+        })
+        .expect("the window is open");
     cx.run_until_parked();
 }
 
@@ -136,9 +155,8 @@ fn a_key_while_the_panel_is_up_and_something_else_has_the_keyboard_gives_it_the_
 fn the_keyboard_leaving_puts_the_panel_away_once_it_has_settled_and_its_shell_lives_on(cx: &mut TestAppContext) {
     let o = opened(cx, on());
     assert!(o.shell.read_with(cx, |shell, _| shell.config.quick_terminal.hide_on_blur), "it goes when the keyboard goes, until the person says otherwise");
-    press(cx, &o);
     // The system moves the keyboard about while a window comes up: that is not a person who turned away.
-    hears(cx, &o, QuickEvent::KeyboardLeft);
+    press_and_hear(cx, &o, QuickEvent::KeyboardLeft);
     assert!(is_up(cx, &o), "still settling");
     std::thread::sleep(SETTLE + Duration::from_millis(80));
     hears(cx, &o, QuickEvent::KeyboardLeft);
@@ -186,7 +204,6 @@ fn turning_it_off_in_the_settings_puts_the_panel_away_and_ends_its_shell(cx: &mu
 
 #[gpui_kit::test]
 fn a_drag_is_kept_for_the_display_and_the_edge_and_an_edge_or_a_percent_changed_in_the_settings_forgets_it(cx: &mut TestAppContext) {
-    let _ = std::fs::remove_file(Kept::place());
     let o = opened(cx, on());
     press(cx, &o);
     assert!(report(cx, &o).contains("shares: 50 50\n"), "in the middle it is half the display each way: {}", report(cx, &o));
@@ -213,7 +230,6 @@ fn panel_of(cx: &mut TestAppContext, o: &Opened) -> (AnyWindowHandle, f32, f32) 
 
 #[gpui_kit::test]
 fn a_side_taken_hold_of_goes_on_following_the_pointer_outside_the_panel_and_is_let_go_where_the_button_comes_up(cx: &mut TestAppContext) {
-    let _ = std::fs::remove_file(Kept::place());
     let o = opened(cx, on());
     press(cx, &o);
     let (panel, across, down) = panel_of(cx, &o);
@@ -239,7 +255,6 @@ fn a_side_taken_hold_of_goes_on_following_the_pointer_outside_the_panel_and_is_l
 
 #[gpui_kit::test]
 fn a_pull_whose_release_was_not_heard_ends_with_the_next_move_of_a_pointer_with_no_button_down(cx: &mut TestAppContext) {
-    let _ = std::fs::remove_file(Kept::place());
     let o = opened(cx, on());
     press(cx, &o);
     let (panel, across, down) = panel_of(cx, &o);

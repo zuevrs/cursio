@@ -375,7 +375,8 @@ fn control_c_in_the_card_stops_the_side_and_not_the_thread(cx: &mut TestAppConte
     });
     drawn(cx, handle, &view, 860.0, 700.0);
     forget_told();
-    press(cx, handle, stop);
+    // Where Control and C is the kit's copy (Windows) the card hears it as the stop through the copy, which it asks of a window that reads its keys as a PC's: the press is made as that system's.
+    chords::as_the_system(|| press(cx, handle, stop));
     assert_eq!(said_so(), [Input::Cancel], "one stop, and it is the side's: the Thread's own would be a second");
     assert!(cx.update(|cx| view.read(cx).side_is_open()), "the card stays");
 }
