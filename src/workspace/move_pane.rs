@@ -98,11 +98,11 @@ impl Workspace {
         };
         let alone = self.float.panes(&self.tabs[from]).len() == 1;
         moves.zoom = self.zoom_state(id).map(|zoomed| {
-            let (label, key, icon) = if zoomed { (tr!("Unzoom pane"), "unzoom", assets::MINIMIZE) } else { (tr!("Zoom pane"), "zoom", assets::MAXIMIZE) };
+            let (label, key, icon) = if zoomed { (tr!("Unzoom pane"), "unzoom", menus::picture::UNZOOM) } else { (tr!("Zoom pane"), "zoom", menus::picture::ZOOM) };
             MenuLine::new(label, key, crate::keymap::live::shown("zoom-pane"), menus::LineDo::Pane(PaneDo::Zoom)).with_icon(icon)
         });
         let hand = self.float_hand(id);
-        let (float_key, float_icon) = if hand == float::Hand::Return { ("float-return", assets::PIP_BACK) } else { ("float", assets::PIP) };
+        let (float_key, float_icon) = if hand == float::Hand::Return { ("float-return", menus::picture::FLOAT_BACK) } else { ("float", menus::picture::FLOAT) };
         moves.float = Some(MenuLine {
             enabled: hand.why_not().is_none(),
             why_not: hand.why_not(),
@@ -125,7 +125,7 @@ impl Workspace {
             moves.tabs.push(MenuLine { note, ..MenuLine::new(name, format!("move-{ix}"), "", menus::LineDo::Pane(PaneDo::MoveTo(tab))) });
         }
         if !alone {
-            moves.break_out = Some(MenuLine::new(tr!("Break pane out to a tab"), "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)).with_icon(assets::OPEN));
+            moves.break_out = Some(MenuLine::new(tr!("Break pane out to a tab"), "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)).with_icon(menus::picture::BREAK_OUT));
         }
         moves
     }

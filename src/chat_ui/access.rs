@@ -16,7 +16,7 @@
 use super::cards::{ModeTone, mode_chip_look, switch_look};
 use super::*;
 use crate::chat_options::{Footer, ModeControl, ModeRow, OtherKind};
-use crate::controls::card_kit::{self, Lead};
+use crate::controls::card_kit::Lead;
 use crate::vendors::VendorId;
 
 /// How freely an agent acts, in the three words of the window.
@@ -268,24 +268,20 @@ fn plan_switch(agent: VendorId, footer: &Footer, mode: &ModeControl, choices: &[
 
 /// How wide the menu is: wide enough for the longest of its lines on one, and no wider than the pane has room for (`model_menu::within`).
 const MENU_MIN: f32 = 280.0;
-const MENU_MAX: f32 = 340.0;
-/// How wide a line under a title may be before it wraps: what is left of the menu when its padding and the picture are taken.
-const NOTE_MAX: f32 = MENU_MAX - MENU_ROW_AROUND;
+/// 24 more than it was (340): the words of a row stand in one column after the picture, and a note keeps the room it had.
+const MENU_MAX: f32 = 364.0;
 
-/// How tall the menu is, said from its plan before it opens (`newroom::menus`, which a menu of the footer is held to): the library's padding, each row of the kit of cards at its lines (a
-/// line of the small print is counted at two for the plan, which is the one that can wrap), the gap between rows and the hairline before the plan. It is never short of the menu that is drawn.
+/// How tall the menu is, said from its plan before it opens (`newroom::menus`, which a menu of the footer is held to): the library's padding, each row at its lines (`mode_rows::row_height`:
+/// the name and, where it has words, ONE line of them, cut where it is long, so that no width and no pane makes a row taller), the gap between rows and the hairline before the plan.
 pub(super) fn tall(plan: &Plan, room: Option<f32>) -> f32 {
     if let Some(control) = &plan.own {
         return newroom::menus::mode(control, room);
     }
-    // A note is counted in the lines it comes to in the width the menu has, taken high as the other menus take it (a pane under 340 points makes the notes wrap), so that the plan is never
-    // short of the menu that is drawn; the note of the plan has the switch beside it.
-    let note = model_menu::within(MENU_MAX, room) - MENU_ROW_AROUND;
-    let mut rows: Vec<f32> = plan.rows.iter().map(|row| card_kit::row_height(newroom::menus::lines(row.level.allows(), note), false)).collect();
-    // The rows of the other values are the agent's own (`cards::mode_item`): each at the lines of its own note in the same width.
-    rows.extend(plan.others.iter().map(|row| card_kit::row_height(newroom::menus::lines(&row.note, note), false)));
+    let mut rows: Vec<f32> = plan.rows.iter().map(|row| mode_rows::row_height(row.level.allows())).collect();
+    // The rows of the other values are the agent's own (`cards::mode_item`): each at its own note.
+    rows.extend(plan.others.iter().map(|row| mode_rows::row_height(&row.note)));
     if plan.plan.is_some() {
-        rows.push(card_kit::row_height(newroom::menus::lines(tr!(PLAN_WORDS), note - SWITCH_W - S2), false));
+        rows.push(mode_rows::row_height(tr!(PLAN_WORDS)));
     }
     let rule = if plan.rows.is_empty() || plan.plan.is_none() { 0.0 } else { 5.0 };
     (10.0 + rows.iter().sum::<f32>() + 2.0 * rows.len().saturating_sub(1) as f32 + rule + 4.0).min(newroom::MENU_HIGH)
@@ -293,7 +289,7 @@ pub(super) fn tall(plan: &Plan, room: Option<f32>) -> f32 {
 
 /// A level as a row of the kit of cards: its picture, its word and the one line of what it allows. The row is named as the row of the same value is in the agent's own list of modes
 /// (`chat-setting-{option}-{value}`, its parts `chat-menu-{option}-{value}-dot|title|note`), so that a script that chooses a value by name chooses it here.
-fn level_element(option: &str, row: &LevelRow, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+fn level_element(option: &str, row: &LevelRow, room: Option<f32>, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
     let slug = crate::probe::slug(&row.value, || "value".to_string());
     let key = format!("chat-setting-{option}-{slug}");
     let stem = format!("chat-menu-{option}-{slug}");
@@ -301,7 +297,7 @@ fn level_element(option: &str, row: &LevelRow, live: LiveTheme) -> impl Fn(&mut 
     move |_, _| {
         let theme = live.get();
         let ink = if level == Level::Full { theme.warn } else { theme.text_dim };
-        let body = card_kit::Row::new(Lead::Glyph(level.picture(), ink), level.word()).note(level.allows()).note_max(NOTE_MAX).parts(stem.clone()).lead_part("dot").build(&theme);
+        let body = mode_rows::menu_row(Lead::Glyph(level.picture(), ink), level.word().into(), level.allows().into(), &stem, mode_rows::note_most(MENU_MAX, room)).build(&theme);
         named(body, {
             let key = key.clone();
             move || key.clone()
@@ -311,7 +307,7 @@ fn level_element(option: &str, row: &LevelRow, live: LiveTheme) -> impl Fn(&mut 
 
 /// The row of the plan: its picture, `Plan`, the line of what it does and a switch at its right end. A press anywhere on it turns the plan on or off. It is named as the plan's value is in
 /// the agent's own list (`chat-setting-{option}-plan`), and the switch itself is `chat-access-plan-track`.
-fn plan_element(switch: &PlanSwitch, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+fn plan_element(switch: &PlanSwitch, room: Option<f32>, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
     let slug = crate::probe::slug(&switch.on_value, || "plan".to_string());
     let key = format!("chat-setting-{}-{slug}", switch.option);
     let stem = format!("chat-menu-{}-{slug}", switch.option);
@@ -319,7 +315,7 @@ fn plan_element(switch: &PlanSwitch, live: LiveTheme) -> impl Fn(&mut Window, &m
     move |_, _| {
         let theme = live.get();
         let track = named(switch_look(on, theme), || "chat-access-plan-track".to_string());
-        let body = card_kit::Row::new(Lead::Glyph(assets::LIST, theme.text_dim), tr!("Plan")).note(tr!(PLAN_WORDS)).note_max(NOTE_MAX).parts(stem.clone()).lead_part("dot").tail(track).build(&theme);
+        let body = mode_rows::menu_row(Lead::Glyph(assets::LIST, theme.text_dim), tr!("Plan").into(), tr!(PLAN_WORDS).into(), &stem, mode_rows::note_most(MENU_MAX, room) - SWITCH_W - S2).tail(track).build(&theme);
         named(body, {
             let key = key.clone();
             move || key.clone()
@@ -342,7 +338,7 @@ pub(super) fn menu(plan: &Plan, live: LiveTheme, view: &WeakEntity<ChatView>) ->
         for row in &plan.rows {
             let (view, option, value) = (view.clone(), plan.option.clone(), row.value.clone());
             let called = chat::setting_notes::Called { what: chat::setting_notes::WHAT_MODE, title: row.title.clone() };
-            menu = menu.item(PopupMenuItem::element(level_element(&plan.option, row, live.clone())).checked(row.current).on_click(move |_, _, cx| {
+            menu = menu.item(PopupMenuItem::element(level_element(&plan.option, row, room, live.clone())).checked(row.current).on_click(move |_, _, cx| {
                 view.update(cx, |this, cx| this.access_pick(option.clone(), value.clone(), Some(called.clone()), cx)).ok();
             }));
         }
@@ -350,7 +346,7 @@ pub(super) fn menu(plan: &Plan, live: LiveTheme, view: &WeakEntity<ChatView>) ->
         if !plan.others.is_empty() {
             let look = super::mode_rows::look_for(&view, cx);
             for row in &plan.others {
-                menu = menu.item(super::cards::mode_item(&view, &plan.option, row, look, live.clone()));
+                menu = menu.item(super::cards::mode_item(&view, &plan.option, row, look, room, live.clone()));
             }
         }
         if let Some(switch) = &plan.plan {
@@ -358,7 +354,7 @@ pub(super) fn menu(plan: &Plan, live: LiveTheme, view: &WeakEntity<ChatView>) ->
                 menu = menu.item(PopupMenuItem::separator());
             }
             let (view, switch_now, current) = (view.clone(), switch.clone(), current.clone());
-            menu = menu.item(PopupMenuItem::element(plan_element(switch, live.clone())).on_click(move |_, _, cx| {
+            menu = menu.item(PopupMenuItem::element(plan_element(switch, room, live.clone())).on_click(move |_, _, cx| {
                 view.update(cx, |this, cx| this.access_plan(&switch_now, plan_before(&switch_now, &current), cx)).ok();
             }));
         }

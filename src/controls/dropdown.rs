@@ -30,6 +30,7 @@ pub trait DropdownFramed: Styled + Selectable + InteractiveElement + IntoElement
             build: Rc::new(build),
             on_open_change: None,
             open_by: None,
+            gap: None,
         }
     }
 }
@@ -50,9 +51,17 @@ pub struct FramedDropdown<T: Selectable + IntoElement + 'static> {
     build: BuildMenu,
     on_open_change: Option<WhenOpened>,
     open_by: Option<Rc<Cell<bool>>>,
+    gap: Option<f32>,
 }
 
 impl<T: Selectable + IntoElement + 'static> FramedDropdown<T> {
+    /// How far from the button the menu is held, in points, where it is not the library's own four: a button that stands inside a card whose edge the menu is to clear holds it
+    /// that much farther (the model's chip, `chat_ui::newroom::model_menu_gap`).
+    pub fn gap(mut self, gap: Option<f32>) -> Self {
+        self.gap = gap;
+        self
+    }
+
     /// Tells when the menu opens or shuts: the new state of it, whether by a press on the button, a key or a click away from it.
     pub fn on_open_change(mut self, callback: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_open_change = Some(Rc::new(callback));
@@ -87,6 +96,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for FramedDropdown<T> {
             .overlay_closable(false)
             .trigger(self.trigger)
             .anchor(self.anchor)
+            .when_some(self.gap, |this, gap| this.offset(crate::scale::px(gap)))
             .when(wished, |this| this.open(true))
             .when_some(self.on_open_change, |this, callback| this.on_open_change(move |open, window, cx| callback(open, window, cx)))
             .content(move |_, window, cx| {
@@ -115,7 +125,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for FramedDropdown<T> {
                 let library = gpui_kit::component::Theme::global(cx);
                 let (dark, edge) = (library.mode.is_dark(), design::popover_edge(library.popover, library.popover_foreground));
                 // The library draws its own ring and two thin shadows on its menu and cannot be told not to: the wrapper adds the corner and the three layers of step 1 (`pop_wrapper`).
-                mount(pop_wrapper(dark, edge).child(crate::probe::named(div().child(menu), || DROPDOWN.to_string())), "dropdown-mount")
+                mount(pop_wrapper(dark, edge).child(crate::probe::named(div().child(PopupCorner::new(menu)), || DROPDOWN.to_string())), "dropdown-mount")
             })
     }
 }

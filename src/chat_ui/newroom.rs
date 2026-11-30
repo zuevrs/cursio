@@ -76,6 +76,17 @@ pub(super) const MENU_OVER_CHIP: f32 = 4.0;
 /// How far under its chip a menu of the footer begins where it opens down: the same four points as over it.
 pub(super) const MENU_UNDER_CHIP: f32 = MENU_OVER_CHIP;
 
+/// How far from the model's chip its menu is held, so that the menu clears the edge of the CARD that the chip stands in: `MENU_OVER_CHIP` over the card's top where it opens over, or
+/// `MENU_UNDER_CHIP` under the card's foot where it opens under. The chip is inside the card (8 points in, `field::model_under_in`), and a menu held 4 points from the chip lay over the
+/// card's rim by the rest (`g_model_many`, `g_model_claude`). `card` is how high the card is now, which a stacked card's chip, on its bottom row, follows.
+pub(super) fn model_menu_gap(place: MenuPlace, shape: field::Shape, card: f32) -> f32 {
+    let under = field::model_under_in(shape, card);
+    match place {
+        MenuPlace::Below => card - under - slots::HEIGHT + MENU_UNDER_CHIP,
+        MenuPlace::Above | MenuPlace::Glide => under + MENU_OVER_CHIP,
+    }
+}
+
 /// The least room, in points, that a menu of the model is clamped to where it fits neither over its chip nor under it: the field does not move for it (the owner's A910: the model
 /// menu opens over its chip and the field stays where it is), and the menu scrolls in the room that is there. Under it (a pane too low to show four rows) the field comes down as it did.
 pub(super) const MENU_CLAMP_LEAST: f32 = 168.0;
@@ -84,8 +95,8 @@ pub(super) const MENU_CLAMP_LEAST: f32 = 168.0;
 pub(super) const MENU_CLAMP_SLACK: f32 = 120.0;
 
 /// A menu of the footer `menu` tall, as the list of offers that reaches as far up from the card's top (`covers_head` asks about both the same
-/// way): it ends `MENU_OVER_CHIP` over a chip that is `chip_under` under the card's top (`field::chip_under` for the foot line's chips, `field::model_under` for the model's
-/// chip in the card: it is the shape of the card that says how far), and a list begins `S2` over it.
+/// way): it ends `MENU_OVER_CHIP` over a chip that is `chip_under` under the card's top (`field::chip_under` for the foot line's chips; for the model's chip in the card nothing, since
+/// its menu clears the card, not the chip: `chip_geometry`), and a list begins `S2` over it.
 pub(super) fn menu_list_for(menu: f32, chip_under: f32) -> f32 {
     menu + MENU_OVER_CHIP - chip_under - S2
 }
@@ -112,7 +123,7 @@ impl MenuPlace {
 
 /// Where a menu `menu` tall opens from a chip of the footer. `anchor` is how far under the top of the pane the card of the field stands (what
 /// `stand` is given too) and `below` how far the foot of the pane is under the top of that card, both in points of the design. The chip is
-/// `chip_under` under the card's top (`field::chip_under` of the card's shape, or `field::model_under` for the model's) and as high as the chip; a menu is `MENU_OVER_CHIP` over
+/// `chip_under` under the card's top (`field::chip_under` of the card's shape, or none for the model's, whose menu clears the card: `chip_geometry`) and as high as the chip; a menu is `MENU_OVER_CHIP` over
 /// it or `MENU_UNDER_CHIP` under it, and it stays inside the pane: over its chip where it clears the head, else under its chip where it clears
 /// the foot, else neither. The first is the same condition as `covers_head` for a list of `menu_list_for(menu, chip_under)` and no lift. The window asks `menu_place_of` (the model's chip
 /// in the card is not as high as the chips of the foot line); this one is for a chip of the foot line, and the tests ask it.
@@ -283,7 +294,7 @@ pub(super) struct Placing {
     /// A menu of the footer (the model, the mode, another setting) is open (`open` says which, and how it was told to open).
     pub(super) menu: bool,
     /// The place of the model's chip among the settings, as the last frame made it (`ChatView::placing_model`): its chip is in the card, and a menu that opens from it stands over
-    /// a chip that is `field::model_under` under the card's top, not over one in the foot line (`menu_way`).
+    /// the card that the chip is in, not over a chip in the foot line (`menu_way`, `model_menu_gap`).
     pub(super) model_at: Cell<Option<usize>>,
     /// The menu of the footer that is open, while one is: it keeps the place it opened in until it is shut (`menu_way`).
     open: Option<OpenMenu>,
@@ -619,14 +630,21 @@ impl ChatView {
         self.placing.model_at.set(Some(at));
     }
 
-    /// How far under the top of the card the chip `at` begins and how high it is: the model's chip stands in the card (in the row or in the bottom row of the stacked card),
-    /// every other chip in the foot line right under it.
+    /// How far under the top of the card the thing that the menu of the chip `at` clears begins, and how high it is: the model's chip stands in the card (in the row or in the bottom row of
+    /// the stacked card) and its menu clears the CARD, so for it the card is the thing (`model_menu_gap` holds the menu that far from the chip); every other chip stands in the foot
+    /// line right under the card.
     fn chip_geometry(&self, at: usize) -> (f32, f32) {
         if self.placing.model_at.get() == Some(at) {
-            (field::model_under(self.row.shape), slots::HEIGHT)
+            (0.0, self.card_now())
         } else {
             (field::chip_under(self.row.shape), field::FOOT_CHIP)
         }
+    }
+
+    /// How high the card is now, in points of the design: as the last frame drew it, and at rest in its shape before one did.
+    pub(super) fn card_now(&self) -> f32 {
+        let drawn = crate::scale::design(self.row.card.drawn.get());
+        if drawn > 0.0 { drawn } else { field::rest_height(self.row.shape) }
     }
 
     /// Where the menu of the chip `at`, `menu` tall (`newroom::menus`), opens: the place it was given when it was opened, while it is open (a

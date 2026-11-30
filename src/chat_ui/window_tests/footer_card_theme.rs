@@ -108,6 +108,7 @@ fn the_model_menu_mode_menu_and_context_ring_rows_follow_the_look_when_it_change
             "mode",
             &ModeRow { value: "default".into(), title: "Default".into(), note: "Asks before running commands".into(), current: true },
             crate::vendors::NO_MODE_LOOK,
+            None,
             live.clone(),
         );
         let breakdown_row = usage_breakdown_row((50, 30, 20), 12.0, live.clone());

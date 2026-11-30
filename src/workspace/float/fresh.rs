@@ -50,7 +50,7 @@ impl Workspace {
         Some(menus::MenuLine {
             enabled: why_not.is_none(),
             why_not,
-            ..menus::MenuLine::new(tr!("New floating pane"), "float-new", "", menus::LineDo::Pane(PaneDo::NewFloat)).with_icon(assets::PIP)
+            ..menus::MenuLine::new(tr!("New floating pane"), "float-new", "", menus::LineDo::Pane(PaneDo::NewFloat)).with_icon(menus::picture::NEW_FLOAT)
         })
     }
 }

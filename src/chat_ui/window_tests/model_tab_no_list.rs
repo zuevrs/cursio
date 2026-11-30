@@ -1,6 +1,6 @@
 //! The first menu's tab of an agent that has no list of models, in a window (the owner's A986f, «дсх чет не подгружает модели»): dsh, Gemini CLI and Grok cannot be asked for their models
 //! with no Thread of them, so until a Thread of theirs had listed some their tab was a field that searched nothing over the one row `Continue with dsh`. The tab now has no field, says why
-//! in one quiet line over the row, and the menu is as tall as it was. With the field not drawn the keyboard must still be the menu's: a focus handle that no drawn element holds is none,
+//! in one quiet line over the row, and the menu keeps its foot at the chip. With the field not drawn the keyboard must still be the menu's: a focus handle that no drawn element holds is none,
 //! and a key then goes to the window and not to the menu, so Escape, Return, the arrows and Left and Right are pinned here. A tab that has a list keeps its field. No agent runs.
 
 use super::menus_and_slash::{chip_of, close_menu, names_with, open_menu};
@@ -52,7 +52,7 @@ fn rows_of_dsh(boxes: &Boxes) -> Vec<String> {
 }
 
 #[gpui_kit::test]
-fn the_tab_of_an_agent_with_no_list_has_no_field_says_why_over_its_row_and_the_menu_keeps_its_height(cx: &mut TestAppContext) {
+fn the_tab_of_an_agent_with_no_list_has_no_field_says_why_over_its_row_and_the_menu_keeps_its_foot_at_the_chip(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
     crate::small_jobs::forget(key_of("dsh"));
     tell(cx, &view, agents);
@@ -71,9 +71,11 @@ fn the_tab_of_an_agent_with_no_list_has_no_field_says_why_over_its_row_and_the_m
     assert!(line.0 >= menu.0 && line.0 + line.2 <= menu.0 + menu.2 + 0.5, "the line is inside the menu: {line:?} {menu:?}");
     assert!(boxes.contains_key("chat-model-tabs"), "the row of tabs is where it was: {drawn:?}");
     assert!(rows_of_dsh(&boxes).is_empty(), "and no model is made up: {drawn:?}");
-    // The menu opens upward from its chip, so one that shrank by the field's room would move the row of tabs, its top, under the pointer.
+    // The menu opens upward from its chip, so its foot stays where it was; its top edge follows the rows (the one row and the line over it, with no blank foot), and it is never taller than the
+    // Thread's own tab, which the plan of the menu is made for.
     let (shown_top, shown_foot) = reach(&boxes);
-    assert!((shown_top - top).abs() <= 0.5 && (shown_foot - foot).abs() <= 0.5, "the menu is as tall as with the field: {top} {foot} against {shown_top} {shown_foot}");
+    assert!((shown_foot - foot).abs() <= 0.5, "the menu's foot stays at the chip: {foot} against {shown_foot}");
+    assert!(shown_foot - shown_top <= foot - top + 0.5, "the tab with no list is no taller than the tab with the field: {top} {foot} against {shown_top} {shown_foot}");
 
     // Back on the Thread's own tab the field is drawn again, in the same place.
     click(cx, handle, "chat-model-tab-claude-code");

@@ -556,15 +556,14 @@ const MENU_SMALL_LINE: f32 = 15.0;
 /// How wide the menu of the model is: it holds the longest of the names of models that agents have, and no more.
 const MODEL_MENU_MIN: f32 = 260.0;
 const MODEL_MENU_MAX: f32 = 340.0;
-/// How wide the menu of the mode is: as wide as the longest note of the seven agents (85 characters, omp's Plan) needs for two lines in
-/// a font as wide as the one the window tests are drawn in (every character 0.6 of its size), with some room to spare: 340 was two
-/// points short of two lines for it there. A real font is narrower than that, and the note has more room still.
+/// How wide the menu of the mode is: a note is ONE line, cut with an ellipsis where it is longer (`mode_rows::menu_row`), and the column of the words stands after the picture, 24 points
+/// in (the picture and its gap), so the menu is 24 wider than it was when the note stood under the picture (352): a note has the room it had.
 const MODE_MENU_MIN: f32 = 260.0;
-const MODE_MENU_MAX: f32 = 352.0;
+const MODE_MENU_MAX: f32 = 376.0;
 /// What the padding of a row and the place of its check take of the width of a menu: a line of words is told how wide it may be (a
 /// menu is as wide as its widest row, and a row that is told nothing is as wide as its words are long).
 const MENU_ROW_AROUND: f32 = 44.0;
-/// The dot of a mode that no card names a kind for (`controls::card_kit::DOT`). How wide the note of a mode may be is `mode_rows::NOTE_MAX`: what is left of the menu when the
+/// The dot of a mode that no card names a kind for (`controls::card_kit::DOT`). How wide the note of a mode may be is `mode_rows::note_most`: what is left of the menu when the
 /// padding, the picture and its gap are taken.
 const MODE_DOT: f32 = crate::controls::card_kit::DOT;
 /// The marker of a chip of an option that is on, or of a mode that edits without asking: the size of the dot of a mode in its menu.

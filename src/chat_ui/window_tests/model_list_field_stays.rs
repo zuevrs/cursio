@@ -13,7 +13,6 @@ use super::edit_and_revert::{click_named, Boxes};
 use super::menus_and_slash::{close_menu, drawn_again, models_of, names_with};
 use super::new_room_menu::{at, room_of, settled};
 use super::*;
-use crate::chat_ui::field;
 use crate::chat_ui::newroom::{menu_clamp, menu_place_of, MenuPlace, MENU_OVER_CHIP, MENU_UNDER_CHIP};
 
 /// A box as the window's probes say it: left, top, width, height.
@@ -76,7 +75,6 @@ struct Round {
     way: MenuPlace,
     tall: f32,
     limit: Option<f32>,
-    shape: field::Shape,
     /// What the window draws while the list is open, the list's own box, and how far its first row went up under a turn of the wheel.
     during: Boxes,
     list: Option<Bx>,
@@ -93,11 +91,11 @@ fn round_of_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &En
     let (card, chip) = (at(&before, "chat-field"), at(&before, "chat-setting-model"));
     cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-setting-model")).unwrap();
     cx.run_until_parked();
-    let (way, tall, limit, shape, during) = cx
+    let (way, tall, limit, during) = cx
         .update_window(handle, |_, window, cx| {
             let (way, tall) = view.read(cx).open_menu().unwrap_or_else(|| panic!("{what}: the list is open and the Thread knows it"));
-            let (limit, shape) = (view.read(cx).open_limit(), view.read(cx).row.shape);
-            (way, tall, limit, shape, settled(window, cx, width, height))
+            let limit = view.read(cx).open_limit();
+            (way, tall, limit, settled(window, cx, width, height))
         })
         .unwrap();
     let (list, moved) = cx
@@ -118,13 +116,14 @@ fn round_of_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &En
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     cx.run_until_parked();
     let after = cx.update_window(handle, |_, window, cx| settled(window, cx, width, height)).unwrap();
-    Round { what, height, card, chip, way, tall, limit, shape, during, list, moved, after }
+    Round { what, height, card, chip, way, tall, limit, during, list, moved, after }
 }
 
 /// What the rule says of the room at this size: the room over the list's chip, the room under it (`newroom::menu_place_of`), the place the list has and, where it has none, the place and the room
-/// it is clamped to (`newroom::menu_clamp`). The model's chip is a control of the card (`field::model_under`, `slots::HEIGHT` high).
+/// it is clamped to (`newroom::menu_clamp`). The model's chip is a control inside the card (`field::model_under`) and its list clears the CARD (`ChatView::chip_geometry`), so for the rule the card is the
+/// thing: it begins at the card's top and is as high as the card is drawn.
 fn the_rule(round: &Round) -> (f32, f32, MenuPlace, Option<f32>) {
-    let (under, high) = (field::model_under(round.shape), slots::HEIGHT);
+    let (under, high) = (0.0, round.card.3);
     let (over, beneath) = (round.card.1 + under - MENU_OVER_CHIP, round.height - round.card.1 - under - high - MENU_UNDER_CHIP);
     match menu_place_of(round.card.1, round.height - round.card.1, round.tall, under, high) {
         MenuPlace::Glide => {
@@ -188,8 +187,11 @@ fn the_models_one_list_opens_over_or_under_its_chip_and_the_field_of_the_empty_t
         // the chip, by four. In a window of the app every card stands at least the gutter (`design::GLASS_GUTTER`, eight points, `one_surface::Margins`) over the window's foot, which is that
         // margin, so the list is not pushed there. That pin of the gap is DELETED.
         match round.way {
-            MenuPlace::Below => assert!(foot <= round.height + 0.5, "{what}: a list that opens down ends inside the pane: {foot}"),
-            _ => assert!(foot <= round.chip.1 - MENU_OVER_CHIP + 0.5, "{what}: a list that opens up ends four points over its chip: {list:?} {:?}", round.chip),
+            MenuPlace::Below => {
+                assert!(foot <= round.height + 0.5, "{what}: a list that opens down ends inside the pane: {foot}");
+                assert!(list.1 >= round.card.1 + round.card.3 + MENU_UNDER_CHIP - 0.5, "{what}: and begins under the card that its chip stands in: {list:?} {:?}", round.card);
+            }
+            _ => assert!(foot <= round.card.1 - MENU_OVER_CHIP + 0.5, "{what}: a list that opens up ends four points over the CARD that its chip stands in: {list:?} {:?}", round.card),
         }
         assert!(list.3 <= round.limit.unwrap_or(round.tall) + 0.5, "{what}: it is as tall as the room it is held to, or as its plan says: {} of {:?} {}", list.3, round.limit, round.tall);
         let rows = names_with(&round.during, "chat-setting-model-");

@@ -62,12 +62,6 @@ impl Lead {
         }
     }
 
-    /// A picture that is only a small sign (an icon or a dot) and not a plate or a mark. A row with such a lead lets its quiet line stand under the
-    /// picture, flush with its left edge, as the owner's mode menu does (`b03`); a plate or a mark is a column of its own, and the words stand in one column beside it.
-    pub fn is_plain(&self) -> bool {
-        matches!(self, Lead::Dot(_) | Lead::Glyph(..))
-    }
-
     /// A plate or a mark of the agent: the lead of a row of a list of things, which is the page's own row at the least.
     pub fn is_plate(&self) -> bool {
         matches!(self, Lead::Tile(..) | Lead::Mark(_))
@@ -146,8 +140,8 @@ impl Row {
         self
     }
 
-    /// How wide the whole row may be before its quiet line wraps: a menu is as wide as its longest note takes, up to this. The room of the picture and its gap is taken off by
-    /// the row itself where the words stand beside the picture (a quiet line that stands under it has the whole of it).
+    /// How wide the whole row may be before its quiet line wraps or is cut: a menu is as wide as its longest note takes, up to this. The room of the picture and its gap is taken off by
+    /// the row itself, for the words of every row stand in ONE column beside the picture.
     pub fn note_max(mut self, width: f32) -> Self {
         self.note_max = Some(width);
         self
@@ -166,7 +160,7 @@ impl Row {
     }
 
     /// The quiet line stands on the title's line, after it, where both fit one line of the row (`Claude Code  2.1.2 → 2.1.9`), and under the title where they do not: the same line, whole,
-    /// never cut to make room, beginning where the title begins. Only a row that begins with a plate or a mark has it: the quiet line of a small sign stands under the sign.
+    /// never cut to make room, beginning where the title begins.
     pub fn note_beside(mut self) -> Self {
         self.note_beside = true;
         self
@@ -201,10 +195,9 @@ impl Row {
     pub fn build(self, theme: &Theme) -> Div {
         let Row { lead, title, note, tail, stem, lead_part, note_max, note_ink, note_dot, note_sign, note_lines, note_name, note_tabular, note_beside } = self;
         let two = note.is_some();
-        // The quiet line stands under a small sign, flush with its left edge; beside a plate or a mark it stands under the title.
-        let flush = two && lead.is_plain();
-        // Or, where the row asks for it, on the title's line after the title (`note_beside`): the two are the items of a row that wraps, and the quiet line goes under the title only where both do not fit.
-        let beside = note_beside && two && !flush;
+        // The quiet line stands under the title, in the one column of the words that begins after the picture, whatever the picture is. Or, where the row asks for it, on the title's
+        // line after the title (`note_beside`): the two are the items of a row that wraps, and the quiet line goes under the title only where both do not fit.
+        let beside = note_beside && two;
         let indent = lead.width().map_or(0.0, |width| width + GAP);
         let named = |part: &str, element: Div| match &stem {
             Some(stem) => {
@@ -217,7 +210,6 @@ impl Row {
             "title",
             div()
                 .min_w_0()
-                .when(flush, |this| this.flex_1())
                 .truncate()
                 .text_size(px(TITLE))
                 .line_height(px(TITLE_LINE))
@@ -248,7 +240,7 @@ impl Row {
             let note = div()
                 .when(!beside, |this| this.w_full())
                 .min_w_0()
-                .when_some(note_max, |this, most| this.max_w(px(if flush { most } else { most - indent })))
+                .when_some(note_max, |this, most| this.max_w(px(most - indent)))
                 .text_size(px(NOTE))
                 .line_height(px(NOTE_LINE))
                 .child(body);
@@ -260,24 +252,18 @@ impl Row {
         let plate = lead.is_plate();
         let first = lead.width().map(|width| {
             // In a row of two lines the lead stands by the title; in a row of one the whole row is centred and it is centred with it.
-            let place = div().flex_none().w(px(width)).h(px(TITLE_LINE)).flex().items_center().justify_center().when(two && !flush, |this| this.self_start());
+            let place = div().flex_none().w(px(width)).h(px(TITLE_LINE)).flex().items_center().justify_center().when(two, |this| this.self_start());
             named(lead_part, place.child(lead_picture(lead, theme)))
         });
         // A row that begins with a plate or a mark is the page's own row at the least; one that begins with a small sign is as tall as its lines and the room round them, which is the
         // row of every menu (30 points with one line, 45 with two).
         let row = div().w_full().when(plate, |this| this.min_h(px(scale::row_height(scale::Row::Listed)))).py(px(PAD_Y)).flex().items_center().gap(px(GAP)).text_color(theme.text);
-        let row = if flush {
-            // The sign and the title on the first line, the quiet line under both.
-            let top = div().w_full().flex().items_center().gap(px(GAP)).children(first).child(title);
-            row.child(div().flex_1().min_w_0().flex().flex_col().child(top).children(note))
+        let words = if beside {
+            div().flex_1().min_w_0().flex().flex_wrap().items_center().gap_x(px(GAP)).child(title).children(note)
         } else {
-            let words = if beside {
-                div().flex_1().min_w_0().flex().flex_wrap().items_center().gap_x(px(GAP)).child(title).children(note)
-            } else {
-                div().flex_1().min_w_0().flex().flex_col().child(title).children(note)
-            };
-            row.children(first).child(words)
+            div().flex_1().min_w_0().flex().flex_col().child(title).children(note)
         };
+        let row = row.children(first).child(words);
         match tail {
             Some(tail) => row.child(div().flex_none().flex().items_center().child(tail)),
             None => row,

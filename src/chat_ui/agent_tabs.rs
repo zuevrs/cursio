@@ -45,7 +45,7 @@ pub(super) const TAB_GAP: f32 = 2.0;
 pub(super) const LEAST_TAB: f32 = TAB_MARK + 2.0;
 /// How tall a row of the list is with the gap that follows it (a row is `MENU_ROW`, and the gap of the list is 2).
 pub(super) const ROW_PITCH: f32 = crate::controls::MENU_ROW + 2.0;
-/// What the field's well takes of the head: its own height and the air over it and under it.
+/// What the field's row takes of the head: its own height and the air over it and under it, with the hairline at its foot.
 pub(super) const WELL: f32 = model_search::FIELD + 2.0 * super::S1;
 
 /// How wide each of `count` tabs is drawn in a row `room` points wide: what the room has left after the gaps, shared by all of them, as wide as a tab is tall at most (`TAB_BOX`) and never
@@ -454,14 +454,14 @@ pub(super) fn own_lines(control: &ModelControl) -> usize {
     model_search::plan(control, "").iter().filter(|line| matches!(line, Line::Group(_) | Line::Model(_) | Line::Rule | Line::Fast(_))).count()
 }
 
-/// How many rows tall the list under the field is, for every tab: as many as the Thread's own agent lists, at least `LEAST_ROWS` and at most `LIST_ROWS`. Every tab's list is
-/// this tall (a tab with fewer rows leaves room, one with more scrolls), so that the menu keeps its height while the tabs are walked: it opens upward from its chip, and a
-/// menu that grew and shrank would move its top edge under the pointer.
+/// How many rows tall the list under the field is at the most, for every tab: as many as the Thread's own agent lists, at least `LEAST_ROWS` and at most `LIST_ROWS`. A tab that lists more
+/// scrolls; one that lists fewer is as tall as its rows are (`AgentTabs::list`: at least `LEAST_ROWS` where it draws the field, none blank under the rows of a tab that has none, and never by the words typed in the field, which would move the field), and the
+/// Thread's own tab has the rows under its head besides. The plan of the menu (`newroom::menus::first_tabbed`) is that tallest state, which every other tab is shorter than or as tall as.
 pub(super) fn list_rows(control: &ModelControl) -> usize {
     own_lines(control).clamp(LEAST_ROWS, LIST_ROWS)
 }
 
-/// How tall the head is when its list shows `rows` rows: the row of tabs, a hairline, the field's well and the list (a row and its gap each, less the gap after the last).
+/// How tall the head is when its list shows `rows` rows: the row of tabs, a hairline, the field's row and the list (a row and its gap each, less the gap after the last).
 pub(super) fn head_height(rows: usize) -> f32 {
     TAB_BOX + 1.0 + WELL + rows as f32 * ROW_PITCH - 2.0
 }

@@ -300,7 +300,9 @@ impl ChatView {
                 };
                 // A menu that has no place over its chip or under it is clamped to the room there is, and the field stays (`menu_clamped`).
                 let (way, limit) = self.menu_clamped(at, way, tall);
+                // The chip is inside the card of the field, and the menu clears the card's edge, not the chip's (`newroom::model_menu_gap`).
                 let menu = model_menu::ModelMenuButton::new(("model-menu", at), button, way.anchor(), control, extras.clone(), live.clone(), view)
+                    .gap(newroom::model_menu_gap(way, self.row.shape, self.card_now()))
                     .agents(agents)
                     .list_rows(rows)
                     .tabbed_in(self.placing.tabbed.clone())
@@ -481,7 +483,9 @@ impl ChatView {
         // one list, which is this menu where the agent has nothing else to show, is held to the room there is and scrolls, and the chips of the foot line are told no room (the owner's A984a).
         let view = cx.entity().downgrade();
         let (way, limit) = self.menu_clamped(at, self.menu_way(at, tall), tall);
-        let chip = button.dropdown_framed(way.anchor(), menu).on_open_change(move |open, _, cx| {
+        // The model's chip is inside the card of the field, and its one list clears the card's edge, as its first menu does (`newroom::model_menu_gap`).
+        let gap = (self.placing.model_at.get() == Some(at)).then(|| newroom::model_menu_gap(way, self.row.shape, self.card_now()));
+        let chip = button.dropdown_framed(way.anchor(), menu).gap(gap).on_open_change(move |open, _, cx| {
             view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, None, limit, cx)).ok();
         });
         let chip = match wish {

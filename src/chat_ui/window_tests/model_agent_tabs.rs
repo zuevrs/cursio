@@ -374,7 +374,7 @@ fn reach(boxes: &Boxes) -> (f32, f32) {
 }
 
 #[gpui_kit::test]
-fn the_plan_of_the_tabbed_menu_is_never_shorter_than_the_menu_that_is_drawn_and_the_menu_keeps_its_height_across_the_tabs(cx: &mut TestAppContext) {
+fn the_plan_of_the_tabbed_menu_is_never_shorter_than_the_menu_that_is_drawn_and_every_tab_keeps_the_foot_at_the_chip_and_is_no_taller_than_the_first(cx: &mut TestAppContext) {
     use crate::chat_options::fixtures;
     let agents: Vec<(&str, serde_json::Value)> = vec![
         ("Claude Code", fixtures::claude_code()),
@@ -416,7 +416,8 @@ fn the_plan_of_the_tabbed_menu_is_never_shorter_than_the_menu_that_is_drawn_and_
         let (top, foot) = reach(&open);
         assert!(foot - top <= tall + 0.5, "{who}: the plan says {tall} points, the menu is {} tall", foot - top);
         assert!(tall - (foot - top) <= 40.0, "{who}: the plan does not leave a wide gap under the menu: {tall} against {}", foot - top);
-        // Every tab is as tall as the first one: the menu opens upward from its chip, and one that grew or shrank would move under the pointer.
+        // Every tab is as tall as its rows (`AgentTabs::list`), and the first, the Thread's own with the rows under its head, is the tallest state the menu has and the one the plan is made for: the
+        // menu opens upward from its chip, so its foot stays where it is and only its top edge follows the rows (a list that is blank at the foot to keep the strip put was the fault of `83_models_rows`).
         let tabs: Vec<String> = names_with(&open, "chat-model-tab-").into_iter().filter(|name| !name.ends_with("-lit")).collect();
         assert!(tabs.len() >= 3, "{who}: the star and two agents at least: {tabs:?}");
         for name in &tabs {
@@ -424,7 +425,8 @@ fn the_plan_of_the_tabbed_menu_is_never_shorter_than_the_menu_that_is_drawn_and_
             let walked = settled(cx, handle);
             assert_eq!(lit_tab(&walked), [name["chat-model-tab-".len()..].to_string()], "{who}: the tab that was pressed is lit: {walked:?}");
             let (walked_top, walked_foot) = reach(&walked);
-            assert!((walked_top - top).abs() <= 0.5 && (walked_foot - foot).abs() <= 0.5, "{who}: {name} is as tall as the first: {top} {foot} against {walked_top} {walked_foot}");
+            assert!((walked_foot - foot).abs() <= 0.5, "{who}: {name} keeps its foot at the chip: {foot} against {walked_foot}");
+            assert!(walked_foot - walked_top <= foot - top + 0.5, "{who}: {name} is no taller than the first tab, which the plan is made for: {} against {}", walked_foot - walked_top, foot - top);
         }
         measured += 1;
         cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();

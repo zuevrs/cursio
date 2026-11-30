@@ -1600,6 +1600,63 @@ pub(crate) fn pop_wrapper_as(windows: bool, dark: bool, edge: Hsla) -> Div {
     if windows { frame.border_1().border_color(edge) } else { frame }
 }
 
+/// A menu of the library drawn with the corner of the family it floats in. The library fills its menu with the theme's own `radius`, which `tune` makes a Control's (a button, a field and a row
+/// of a list are drawn by that one), while the frame round it (`pop_wrapper`) and every other menu of ours are a `Popup`'s: the fill was drawn six points less round than its own frame and
+/// than the model's popover beside it. This holds the theme's radius at a Popup's for as long as the library renders the menu, which is in the layout of this element,
+/// and gives it back at once, so that nothing else the library draws in that frame (a row, a switch) is changed. The theme is written through `global_mut`, not `update`: nothing is
+/// refreshed and no colour is touched.
+pub struct PopupCorner {
+    menu: AnyView,
+}
+
+impl PopupCorner {
+    pub fn new(menu: impl Into<AnyView>) -> Self {
+        PopupCorner { menu: menu.into() }
+    }
+}
+
+/// The radius the library is to draw a menu with, as the theme of the library has it when `tune` has been run: the corner of a Popup.
+fn popup_radius() -> Pixels {
+    px(Form::Popup.corner().points())
+}
+
+impl IntoElement for PopupCorner {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl gpui_kit::Element for PopupCorner {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&gpui_kit::GlobalElementId>, _: Option<&gpui_kit::InspectorElementId>, window: &mut Window, cx: &mut App) -> (gpui_kit::LayoutId, AnyElement) {
+        let held = std::mem::replace(&mut gpui_kit::component::Theme::global_mut(cx).radius, popup_radius());
+        let mut menu = self.menu.clone().into_any_element();
+        let layout = menu.request_layout(window, cx);
+        gpui_kit::component::Theme::global_mut(cx).radius = held;
+        (layout, menu)
+    }
+
+    fn prepaint(&mut self, _: Option<&gpui_kit::GlobalElementId>, _: Option<&gpui_kit::InspectorElementId>, _: Bounds<Pixels>, menu: &mut AnyElement, window: &mut Window, cx: &mut App) {
+        menu.prepaint(window, cx);
+    }
+
+    fn paint(&mut self, _: Option<&gpui_kit::GlobalElementId>, _: Option<&gpui_kit::InspectorElementId>, _: Bounds<Pixels>, menu: &mut AnyElement, _: &mut (), window: &mut Window, cx: &mut App) {
+        menu.paint(window, cx);
+    }
+}
+
 /// A menu of the library where it was asked for, over the whole window: what is behind it takes no clicks, and a click on the
 /// layer is a click "anywhere else" (`away`). It floats as a menu does (`pop_wrapper`: the corner and the three layers of step 1 round the library's own frame),
 /// comes in as a menu does (`mount`), and is kept inside the window.
@@ -1643,7 +1700,7 @@ impl RenderOnce for PopupLayer {
             .child(
                 anchored().anchor(corner).position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(mount(
                     // The library draws its own ring and two thin shadows on its menu and cannot be told not to: the wrapper adds the corner and the three layers of step 1.
-                    pop_wrapper(dark, edge).child(crate::probe::named(div().child(menu), move || id.to_string())),
+                    pop_wrapper(dark, edge).child(crate::probe::named(div().child(PopupCorner::new(menu)), move || id.to_string())),
                     id,
                 )),
             )
@@ -1653,7 +1710,8 @@ impl RenderOnce for PopupLayer {
 /// The fill of the one thing to do when it is pointed at and when it is pressed (`design::pressable`).
 pub use crate::design::pressable as deep_states;
 
-/// Has the component library draw to the scale: a control takes the corners of a `Control`, a menu, a popover and a dialog those of a `Popup`.
+/// Has the component library draw to the scale: a control takes the corners of a `Control`, a popover and a dialog those of a `Popup`. A MENU of the library is filled with `radius` too, the
+/// Control's, and `PopupCorner` lifts it to a Popup's for the length of the menu's layout (the library has one radius for a button and for a menu, and a Popup is what a menu is).
 /// Called after the library's colours are painted (`theme::apply_component_theme`).
 pub fn tune(cx: &mut App) {
     gpui_kit::component::Theme::update(cx, |theme| {
@@ -2219,6 +2277,10 @@ mod chrome_rest_tests;
 #[cfg(test)]
 #[path = "controls/pop_wrapper_tests.rs"]
 mod pop_wrapper_tests;
+// The corner that the library's own menus are drawn with (`PopupCorner`) and the one table of what floats.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "controls/popup_corner_tests.rs"]
+mod popup_corner_tests;
 // The chosen choice of a row, the row of a menu, the page of the Settings and the ring of a picked colour, each read against what it stands on in every look (fix433).
 #[cfg(test)]
 #[path = "controls/chosen_tests.rs"]

@@ -311,12 +311,19 @@ pub(super) fn chip_under(shape: Shape) -> f32 {
     rest_height(shape) + FOOT_GAP
 }
 
-/// How far under the top of the card the chip of the model begins: in the row it is centred in the 40 (`SIDE_CONTROLS` over it), in the stacked card it is the right of the
-/// bottom row of controls, `BOTTOM` over the card's foot, so a menu that opens over it ends this far from the card's top.
+/// How far under the top of the card the chip of the model begins at rest: in the row it is centred in the 40 (`SIDE_CONTROLS` over it), in the stacked card it is the right of the
+/// bottom row of controls, `BOTTOM` over the card's foot. The window asks `model_under_in` (a stacked card is higher than at rest where its text has grown); the tests ask this one.
+#[cfg(test)]
 pub(super) fn model_under(shape: Shape) -> f32 {
+    model_under_in(shape, rest_height(shape))
+}
+
+/// `model_under` for a card that is `height` high now, which is more than at rest where the text has grown: the chip stands on the bottom row of the stacked card, so the more text
+/// the card holds the lower it stands, and the room over it is the text's.
+pub(super) fn model_under_in(shape: Shape, height: f32) -> f32 {
     match shape {
         Shape::OneRow => (ONE_ROW - CONTROLS) / 2.0,
-        Shape::Stacked => rest_height(Shape::Stacked) - BOTTOM - CONTROLS,
+        Shape::Stacked => height - BOTTOM - CONTROLS,
     }
 }
 
