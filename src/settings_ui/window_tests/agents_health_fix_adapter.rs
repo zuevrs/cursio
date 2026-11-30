@@ -222,7 +222,10 @@ exit 3
         assert_eq!((pointer(&home, "current"), pointer(&home, "next")), (Some("codex-2.3.0".to_string()), None));
         assert!(seen.contains(&format!("  health {id}: adapter -- The adapter is 2.3.0, this Cursio uses {pin} [Move now]\n")), "{seen}");
         let failed = failed_under(&seen, &id).unwrap_or_else(|| panic!("the page says what failed: {seen}"));
-        assert_eq!(failed, "Codex: npm could not install @agentclientprotocol/codex-acp: 503 Service Unavailable");
+        // The facts of the line and not its sentence (the words around them are the card's to change): whose move it was, the package that npm could not put in, npm's own number for why, ONE line, and not the mark that npm puts at its head.
+        assert!(["Codex", "@agentclientprotocol/codex-acp", "503"].iter().all(|fact| failed.contains(fact)), "{failed}");
+        assert!(!failed.contains("npm ERR!") && !failed.contains("npm error"), "{failed}");
+        assert_eq!(seen.matches(&format!("health {id} failed: ")).count(), 1, "one line says it: {seen}");
         assert!(boxes.has("agent-page-health") && boxes.has(&format!("agent-move-now-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
         assert!(boxes.0.keys().any(|name| name.starts_with("agent-page-hooks-says")), "what failed is in the line of hooks and skill: {:?}", boxes.0.keys().collect::<Vec<_>>());
 
