@@ -163,7 +163,8 @@ pub(super) fn mark_word(count: usize) -> String {
 pub(super) enum Action {
     /// Opens a page in the browser: the downloads of the latest release.
     OpenPage(String),
-    /// Brings the new build in beside the one that runs, and later restarts into it (`update_window.rs`): the row of a window on Windows that runs from the folders of `win_install`.
+    /// Brings the new build in beside the one that runs, and later restarts into it (`update_window.rs`): the row of a window on Windows that runs from the folders of `win_install`, or on a Mac from an
+    /// app that can be replaced (`mac_install`).
     /// The words and the buttons of the card follow how far that has got, which the window keeps (`Notice::inside`), so this carries nothing that changes.
     InWindow,
     /// Types the agent's own update line (`vendors::update_line`) into a new Terminal tab, and stops there: Return is the person's, and
@@ -379,6 +380,14 @@ pub(super) struct Notice {
     /// The folders of the builds that this window runs from, when they are ones that can take a build beside it (`win_install::beside::this_install`, which only Windows has): the row
     /// of Cursio then has the button that updates from the window. A window with none has the one that opens the page.
     pub(super) install: Option<crate::win_install::Install>,
+    /// The app that this window runs from, when it is one that can be replaced by the new one (`mac_install::running`, which only a Mac has): the row of Cursio then has the button that updates from the window.
+    pub(super) mac: Option<PathBuf>,
+    /// Why a Mac's window cannot replace its own app, in one sentence for the card (a person's window only, `update_window/mac.rs`): the button of such a window opens the page of the release.
+    pub(super) mac_why: Option<&'static str>,
+    /// The programs that the update of a Mac starts (`hdiutil`, `ditto`, `open`, `sh`): the Mac's own, or a test's stand-ins.
+    pub(super) programs: crate::mac_install::Programs,
+    /// What the last start of a new build left when it did not come up: the version that was tried and the sentence of the card. It is shown once, on the row of that version (`see_stopped`).
+    pub(super) stopped: Option<(String, String)>,
     /// The update from the window that a press of `Update` began, and how far it has got (`update_window.rs`).
     pub(super) inside: Option<super::update_window::Inside>,
     /// Whether the window can be seen, as the window last said it (`update_window.rs`): true until it says that it cannot, which the update that goes by itself (`install_updates`) waits for.
@@ -416,6 +425,10 @@ impl Default for Notice {
             follows: Vec::new(),
             dirs: Vec::new(),
             install: None,
+            mac: None,
+            mac_why: None,
+            programs: crate::mac_install::Programs::system(),
+            stopped: None,
             inside: None,
             in_sight: true,
             sight: None,
@@ -445,8 +458,8 @@ impl Notice {
         // and need none, so a window of a build that is told no repository still has them.
         let mut rows = Vec::new();
         if let (Some(repo), Some(newest)) = (&self.repo, record.newer_than(&self.installed)) {
-            // A window that runs from the folders of the builds on Windows brings the new one in beside itself; any other opens the page of the release.
-            let action = if self.install.is_some() { Action::InWindow } else { Action::OpenPage(update_check::latest_url(repo)) };
+            // A window that runs from the folders of the builds on Windows, or from an app that it can replace on a Mac, brings the new one in beside itself; any other opens the page of the release.
+            let action = if self.installs_itself() { Action::InWindow } else { Action::OpenPage(update_check::latest_url(repo)) };
             rows.push(Newer { name: tr!("Cursio").to_string(), installed: self.installed.clone(), newest: newest.to_string(), action });
         }
         rows.extend(agent_rows(&record));
@@ -458,6 +471,7 @@ impl Notice {
         self.card = self.rows.iter().filter(|row| kept.contains(row) || (!waiting && !shown_before(&record, row))).cloned().collect();
         self.record = record;
         self.see_download();
+        self.see_stopped();
     }
 
     /// Whether a half of the check is this window's, so that it has a file of its own to keep what it found and showed in: a repository was told (the
@@ -538,6 +552,7 @@ impl Workspace {
         }
         // Whether this window can bring a build in beside itself is known before the first row is made (`learn` gives Cursio's row its button by it).
         self.update.install = crate::win_install::beside::this_install();
+        self.update.see_mac();
         let repo = update_check::release_repo();
         let places = if update_check::agents_half_runs(repo.is_some(), update_check::own_run()) { crate::agents::search_dirs() } else { Vec::new() };
         self.update_check_with(repo, crate::agents::on_path("curl").into_os_string(), Record::path(), places, cx);

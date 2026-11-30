@@ -3937,6 +3937,7 @@ To update by hand, open the new dmg and drag Cursio onto the old one in Applicat
 To update by hand, unpack the new zip into the folder of the old one.	Чтобы обновить вручную, распакуйте новый zip в папку старой версии.
 When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Cursio never installs or replaces itself	Когда выходит новая версия Cursio, скачивает её с GitHub, проверяет и хранит в собственной папке Cursio; сам себя Cursio никогда не устанавливает и не заменяет
 When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio never restarts by itself unless Install updates automatically is on	Когда выходит новая версия Cursio, скачивает её с GitHub, проверяет и хранит в собственной папке Cursio; «Обновить» на её карточке открывает её рядом с этой версией, а сам Cursio не перезапускается, если не включено «Устанавливать обновления автоматически»
+When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card puts it in place of this one and restarts into it, and Cursio never restarts by itself unless Install updates automatically is on	Когда выходит новая версия Cursio, скачивает её с GitHub, проверяет и хранит в собственной папке Cursio; «Обновить» на её карточке ставит её на место этой версии и перезапускается в неё, а сам Cursio не перезапускается, если не включено «Устанавливать обновления автоматически»
 Off while Look for updates is off: nothing is asked and nothing is downloaded	Выключено, пока выключено «Проверять обновления»: ничего не запрашивается и не скачивается
 Press Return for me when I update an agent	Нажимать Return за меня при обновлении агента
 Update types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch	«Обновить» вводит строку обновления самого агента в новой вкладке; если включено, Cursio ещё и нажимает там Return, только в этой вкладке, чтобы строка выполнилась у вас на глазах
@@ -6081,6 +6082,7 @@ Later	Позже
 Update and end the panes	Обновить и завершить панели
 # src/workspace/update_window.rs
 The launcher and the small program that starts Cursio stay as they are. When a release says so, run the setup again.	Лаунчер и небольшая программа, запускающая Cursio, остаются как есть. Когда релиз об этом сообщит, запустите установку снова.
+The old Cursio stays in Cursio's own folder until the next update, for a way back.	Старый Cursio остаётся в собственной папке Cursio до следующего обновления — на случай, если понадобится вернуться.
 A Thread that is open keeps its old engine until you start a new one.	Открытый Тред сохраняет прежний движок, пока вы не запустите новый.
 Restart to update	Перезапустить для обновления
 The update stopped: {why}	Обновление остановлено: {why}
@@ -8653,3 +8655,33 @@ No project before this tab's project	Перед проектом этой вкл
 No project after this tab's project	После проекта этой вкладки нет проектов
 Move to project…	Переместить в проект…
 Move {n} tab to project…	Переместить {n} вкладку в проект…	Переместить {n} вкладки в проект…	Переместить {n} вкладок в проект…
+
+# src/mac_install.rs (the update of a Mac: the words of what stopped it)
+the new Cursio names no program that can be started	в новом Cursio не указана программа, которую можно запустить
+the new build {version} is not in its folder	новой сборки {version} нет в её папке
+the new Cursio has no readable Info.plist	у нового Cursio нет читаемого файла Info.plist
+the new Cursio says it is {said}, not {version}	новый Cursio называет себя {said}, а не {version}
+the new app is not Cursio	новое приложение — не Cursio
+the new Cursio has no program in it	в новом Cursio нет программы
+the program in the folder of {version} says it is {said}	программа в папке {version} называет себя {said}
+Cursio cannot update itself from the temporary place macOS runs it from; move it to Applications and open it there.	Cursio не может обновить себя из временного места, откуда macOS его запускает; переместите его в «Программы» и откройте оттуда.
+Cursio cannot update itself from a disk image or another disk; copy it to Applications and open it there.	Cursio не может обновить себя с образа диска или с другого диска; скопируйте его в «Программы» и откройте оттуда.
+Cursio cannot update itself here: it is not running from an app.	Cursio не может обновить себя здесь: он запущен не из приложения.
+Cursio cannot update itself from the copy it keeps for a way back; open the one in Applications.	Cursio не может обновить себя из копии, которую хранит на случай возврата; откройте ту, что лежит в «Программах».
+Cursio cannot update itself here: you cannot write to the folder it is in.	Cursio не может обновить себя здесь: вы не можете записывать в папку, где он лежит.
+Cursio cannot update itself here: it is on another disk than its own folder.	Cursio не может обновить себя здесь: он находится на другом диске, чем его собственная папка.
+{program} did not end in {seconds} seconds	{program} не завершилась за {seconds} с
+the download would not open as a disk image	загрузка не открылась как образ диска
+the disk image has no app in it	в образе диска нет приложения
+the disk image has more than one app in it	в образе диска больше одного приложения
+the new Cursio could not be copied out of the disk image	новый Cursio не удалось скопировать из образа диска
+the version of the new Cursio is not one that can be put in a folder	название версии нового Cursio не подходит для имени папки
+the new Cursio has no folder to be put in	для нового Cursio нет папки, куда его положить
+the new Cursio and the app are on two disks	новый Cursio и приложение лежат на разных дисках
+the app has no name to keep it by	у приложения нет имени, по которому его хранить
+the new Cursio could not be put in place: {why}	новый Cursio не удалось поставить на место: {why}
+the old Cursio could not be moved aside: {why}	старый Cursio не удалось отодвинуть: {why}
+the new Cursio could not be put in place ({why}), so the old one stays	новый Cursio не удалось поставить на место ({why}), поэтому остаётся старый
+the new Cursio could not be put in place ({why}); the old one is in {place}	новый Cursio не удалось поставить на место ({why}); старый лежит в {place}
+the old Cursio could not be put back ({why}); it is in {place}	старый Cursio не удалось вернуть ({why}); он лежит в {place}
+the new build did not start, so the old one was put back	новая сборка не запустилась, поэтому возвращена старая

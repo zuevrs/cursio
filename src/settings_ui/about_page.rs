@@ -40,6 +40,10 @@ pub(super) const DOWNLOAD_DETAIL: &str =
 #[cfg(windows)]
 pub(super) const DOWNLOAD_DETAIL: &str =
     tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio never restarts by itself unless Install updates automatically is on");
+/// The same for a Mac that can put the new Cursio in place of itself (`mac_install`): an app that this person can write to, on the disk of Cursio's own folder.
+#[cfg(not(windows))]
+pub(super) const DOWNLOAD_DETAIL_MAC: &str =
+    tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card puts it in place of this one and restarts into it, and Cursio never restarts by itself unless Install updates automatically is on");
 /// The same, while `Look for updates` is off: the switch is dimmed and says so.
 pub(super) const DOWNLOAD_OFF_DETAIL: &str = tr_const!("Off while Look for updates is off: nothing is asked and nothing is downloaded");
 #[cfg(not(windows))]
@@ -49,9 +53,24 @@ pub(super) const DOWNLOAD_WORDS: &str =
 pub(super) const DOWNLOAD_WORDS: &str =
     "download updates newer version zip background checksum sha256 file finder explorer installer install automatic keep folder show in finder restart card";
 
-/// What the row `Install updates automatically` says (b3517): when the update that was downloaded and checked goes on by itself, where, and what stays. Only a PC has the row: a build that runs from the folders
-/// of its setup is the one that can bring a new version in beside itself and start it (`workspace/update_window.rs`, `Auto`).
+/// What the row `Install updates automatically` says (b3517): when the update that was downloaded and checked goes on by itself, where, and what stays. Only a build that can bring a new version in beside itself
+/// and start it has the row: a PC that runs from the folders of its setup, a Mac that runs from an app it can replace (`workspace/update_window.rs`, `Auto`; `installs_itself`).
 pub(super) const INSTALL_TITLE: &str = tr_const!("Install updates automatically");
+
+/// Whether this build brings a new version in beside itself and starts it, as the page draws it: a page drawn as Windows draws it, or a Mac whose app can be replaced from where it stands
+/// (`mac_install::here`, none in a test: a test binary is no app).
+fn installs_itself() -> bool {
+    super::mac_only::windows_here() || crate::mac_install::here().app().is_some()
+}
+
+/// What the row `Download updates` says for this build.
+fn download_detail() -> &'static str {
+    #[cfg(not(windows))]
+    if crate::mac_install::here().app().is_some() {
+        return tr!(DOWNLOAD_DETAIL_MAC);
+    }
+    tr!(DOWNLOAD_DETAIL)
+}
 pub(super) const INSTALL_DETAIL: &str =
     tr_const!("When a new version is downloaded and checked, opens it beside this one and starts it while this window cannot be seen; your panes and agents keep running, and a version that would end the panes still asks first");
 pub(super) const INSTALL_WORDS: &str =
@@ -473,7 +492,7 @@ impl SettingsView {
         if self.config.check_updates() {
             let mut download = self.switch("update-download-switch", self.config.download_updates(), Pick::DownloadUpdates, cx);
             download.el = named(download.el, || "about-download".to_string());
-            items.push(self.row(tr!("Download updates"), tr!(DOWNLOAD_DETAIL), DOWNLOAD_WORDS, download));
+            items.push(self.row(tr!("Download updates"), download_detail(), DOWNLOAD_WORDS, download));
         } else {
             let dim = named(
                 named(div().opacity(0.45).child(Switch::new("update-download-dimmed").checked(false)), || "update-download-switch".to_string()),
@@ -481,9 +500,9 @@ impl SettingsView {
             );
             items.push(self.row(tr!("Download updates"), tr!(DOWNLOAD_OFF_DETAIL), DOWNLOAD_WORDS, dim));
         }
-        // The update that goes by itself is a PC's: only a build that runs from the folders of its setup can bring a new version in beside itself and start it (`workspace/update_window.rs`), so a page drawn
-        // as a Mac draws it has no row for it.
-        if super::mac_only::windows_here() {
+        // The update that goes by itself is for a build that can bring a new version in beside itself and start it (`workspace/update_window.rs`): a PC that runs from the folders of its setup, a Mac that runs from an
+        // app it can replace. A page drawn as a Mac draws it in a test, or a Mac that runs from no app, has no row for it.
+        if installs_itself() {
             let press = self.switch("settings-install-updates", self.config.install_updates, Pick::InstallUpdates, cx);
             items.push(self.row(tr!(INSTALL_TITLE), tr!(INSTALL_DETAIL), INSTALL_WORDS, press));
         }
@@ -686,9 +705,9 @@ impl SettingsView {
             entries.push((tr!("A newer version is out"), self.newer_detail(newest, self.about.download()), NEWER_WORDS, None));
         }
         entries.push((tr!("Look for updates"), tr!(LOOK_DETAIL).to_string(), LOOK_WORDS, None));
-        let download = if self.config.check_updates() { tr!(DOWNLOAD_DETAIL) } else { tr!(DOWNLOAD_OFF_DETAIL) };
+        let download = if self.config.check_updates() { download_detail() } else { tr!(DOWNLOAD_OFF_DETAIL) };
         entries.push((tr!("Download updates"), download.to_string(), DOWNLOAD_WORDS, None));
-        if super::mac_only::windows_here() {
+        if installs_itself() {
             entries.push((tr!(INSTALL_TITLE), tr!(INSTALL_DETAIL).to_string(), INSTALL_WORDS, None));
         }
         entries.push((tr!("Update channel"), channel_detail(self.config.update_channel()).to_string(), CHANNEL_WORDS, None));

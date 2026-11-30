@@ -1,5 +1,5 @@
 //! How far Cursio looks after its own updates, as ONE choice (`Set update automation...`, his b4163). The three switches of Settings, About make a ladder: `Look for updates` is the first, `Download updates`
-//! is the look's own, and `Install updates automatically` goes on from the download (and is a PC's alone: only a build that runs from the folders of its setup can bring a new version in beside itself).
+//! is the look's own, and `Install updates automatically` goes on from the download (and is for a build that can bring a new version in beside itself: a PC that runs from the folders of its setup, a Mac that runs from an app it can replace).
 //! The palette offers the steps of that ladder, the one the file stands on ticked, and a pick writes what the switches write for it (`Pick::UpdateAutomation`): nothing here is a setting of its own.
 
 use super::setting_lists::Value;
@@ -64,9 +64,10 @@ impl Level {
     }
 }
 
-/// Whether this build can bring a new version in beside itself and start it: the PC's, as the page of Settings draws its switch for it (`windows_keys` is yes on Windows, and a test's own pretence of one).
+/// Whether this build can bring a new version in beside itself and start it, as the page of Settings draws its switch for it: a PC's (`windows_keys` is yes on Windows, and a test's own pretence of one), or a Mac's
+/// whose app can be replaced from where it stands (`mac_install::here`).
 pub(super) fn can_install() -> bool {
-    crate::keymap::windows::windows_keys()
+    crate::keymap::windows::windows_keys() || crate::mac_install::here().app().is_some()
 }
 
 /// The steps of the list that `Set update automation...` opens, as the settings are now.

@@ -1,4 +1,4 @@
-//! The update from the window, on Windows (build238, item 4): a press of `Update` brings the new build in beside the one that runs, a press of `Restart to update` makes it current,
+//! The update from the window, on Windows (build238, item 4) and on a Mac (`update_window/mac.rs`): a press of `Update` brings the new build in beside the one that runs, a press of `Restart to update` makes it current,
 //! starts it and ends this window. Nothing restarts by itself unless `install_updates` is on (`Auto`, at the end of this file), and the old build stays in its folder for a way back.
 //!
 //! The steps, each in the background and each said on the card as it goes (`Phase`): the file (`update_download.rs` fetches it and checks its sum; a press that finds it not whole asks
@@ -12,7 +12,13 @@
 //! so that it does not meet the old server. The launcher and the small program at the root of the install are never written here: a release that has to change them says to run the
 //! setup again, and the card says so too.
 //!
-//! Only a window that runs from one of the folders of `win_install` has any of this (`Notice::install`); every other window keeps the button that opens the page of the release.
+//! Only a window that runs from one of the folders of `win_install` (`Notice::install`) or from an app that can be replaced (`Notice::mac`, `mac_install`) has any of this; every other window keeps the button that
+//! opens the page of the release. The steps that differ (the file is a zip opened into a folder, or a dmg opened and its app copied out; the pointer is written, or the app is exchanged; the small program of the
+//! setup is started, or a helper opens the app once this window has ended) are in `win_install::beside` and `mac_install`; the card, the phases and the language of the panes are one.
+
+mod mac;
+#[cfg(test)]
+mod mac_tests;
 
 use super::update_notice::{Action, Newer, Notice};
 use super::*;
@@ -22,6 +28,9 @@ use crate::win_install::says::{self, Language};
 
 /// What the card says besides the state of the update, once the new build is there: what an update from a window does not change.
 pub(super) const LAUNCHER_NOTE: &str = tr_const!("The launcher and the small program that starts Cursio stay as they are. When a release says so, run the setup again.");
+
+/// The same for a Mac, once the new build is there: where the app that was replaced is kept.
+pub(super) const WAY_BACK_NOTE: &str = tr_const!("The old Cursio stays in Cursio's own folder until the next update, for a way back.");
 
 /// What the card says, where the panes keep running, of a Thread that is open: its engine is a program that the server started, so it stays the old build's until a new Thread is
 /// started. Where the panes are ended instead (another language) the engines end with them, and the card does not say it.
@@ -171,10 +180,14 @@ impl Workspace {
         })
     }
 
-    /// The second line of the card's text, where there is one: what an update from a window does not change.
+    /// The second line of the card's text, where there is one: what an update from a window does not change (on a Mac, where the old app is kept), or, on a Mac whose app cannot be replaced from where it
+    /// stands, why the button opens the page.
     pub(super) fn update_inside_note(&self, card: &[Newer]) -> Option<&'static str> {
         match card {
-            [one] if self.update.inside_of(one).is_some_and(|inside| matches!(inside.phase, Phase::Ready(_))) => Some(tr!(LAUNCHER_NOTE)),
+            [one] if self.update.inside_of(one).is_some_and(|inside| matches!(inside.phase, Phase::Ready(_))) => {
+                Some(if self.update.mac.is_some() { tr!(WAY_BACK_NOTE) } else { tr!(LAUNCHER_NOTE) })
+            }
+            [one] if matches!(one.action, Action::OpenPage(_)) => self.update.mac_why,
             _ => None,
         }
     }
@@ -235,7 +248,7 @@ impl Workspace {
 
     /// The zip is opened beside the build that runs, and the new program is asked who it is: two steps in the background, each said on the card when it begins.
     fn update_inside_open(&mut self, zip: PathBuf, cx: &mut Context<Self>) {
-        let Some(install) = self.update.install.clone() else { return };
+        let Some(install) = self.update.install.clone() else { return self.update_inside_open_mac(zip, cx) };
         // The version is the newest that the record names now: the file that is whole is the one of that version.
         let Some(version) = self.update.record.newer_than(&self.update.installed).map(str::to_string) else {
             self.update.inside = None;
@@ -303,7 +316,7 @@ impl Workspace {
     /// started and this window ends. Where the panes are to end they end first, so that the new build does not meet the old server; where they stay, the layout is saved first,
     /// so that the new window reads what this one leaves.
     pub(super) fn update_inside_leave(&mut self, end_panes: bool, cx: &mut Context<Self>) {
-        let Some(install) = self.update.install.clone() else { return };
+        let Some(install) = self.update.install.clone() else { return self.update_inside_leave_mac(end_panes, cx) };
         let Some(inside) = self.update.inside.as_mut().filter(|inside| matches!(inside.phase, Phase::Ready(_))) else { return };
         let version = inside.version.clone();
         inside.phase = Phase::Leaving;
@@ -448,7 +461,7 @@ impl Workspace {
         }
         let rows = self.update_rows();
         let Some(row) = rows.iter().find(|row| row.action == Action::InWindow).cloned() else {
-            // Cursio's own row that opens a page instead is a build that cannot do it (a Mac, or a build that runs from no folder of the setup); no row of it is no update.
+            // Cursio's own row that opens a page instead is a build that cannot do it (a build that runs from no folder of the setup, or from no app that can be replaced); no row of it is no update.
             return if rows.iter().any(|row| row.action.agent().is_none()) {
                 tr!("This build cannot install an update by itself")
             } else {
