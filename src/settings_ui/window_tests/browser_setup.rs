@@ -104,6 +104,33 @@ fn the_search_finds_the_card_by_what_a_person_would_type(cx: &mut TestAppContext
     assert!(detail.starts_with("Google Chrome is used"), "what the row says is what a search is matched against: {detail}");
 }
 
+/// `pack_settings_same_thing_twice_1129`: one chip is the browser that the row `Browser` already names in its sentence, so `Browsers found` is a row only where two or more are listed, and the
+/// search lists it by the same rule.
+#[gpui_kit::test]
+fn the_browsers_found_are_a_row_only_where_there_are_two_to_choose_between_and_the_search_agrees(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    let titles = |cx: &mut TestAppContext| -> Vec<&'static str> { cx.update(|cx| view.read(cx).tools_searchable().into_iter().map(|(title, ..)| title).collect()) };
+    let found = |name: &str, path: &str| browser_card::Found { name: name.to_string(), path: path.into() };
+    let says = |cx: &mut TestAppContext, browsers: Vec<browser_card::Found>, standing: Standing| {
+        browser_card::set_test_browsers(Some((browsers, standing)));
+        cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.look_at_browser(cx))).expect("the window is open");
+        (drawn(cx, handle).has("settings-row-browsers-found"), titles(cx).contains(&"Browsers found"))
+    };
+    // The Mac of these tests has two browsers and Chrome is the one used: the row is drawn and the search has it.
+    let at_rest = drawn(cx, handle);
+    assert!(at_rest.has("settings-row-browsers-found") && titles(cx).contains(&"Browsers found"), "two browsers: {:?}", at_rest.0.keys().collect::<Vec<_>>());
+    // One browser, the one that is used: the row above names it, so there is nothing to add.
+    assert_eq!(says(cx, vec![found("Google Chrome", CHROME)], ready()), (false, false), "one found, and it is the one used");
+    // No browser found and one that the file names: still one chip.
+    assert_eq!(says(cx, Vec::new(), Standing::Chosen { path: "/opt/brave/brave".into() }), (false, false), "only the one that was chosen");
+    // None at all.
+    assert_eq!(says(cx, Vec::new(), Standing::NotFound), (false, false), "none");
+    // The one that was chosen and is not among the two found makes three chips.
+    let two = vec![found("Google Chrome", CHROME), found("Brave Browser", "/stand-in/Brave Browser.app/Contents/MacOS/Brave Browser")];
+    assert_eq!(says(cx, two.clone(), Standing::Chosen { path: "/opt/other/chromium".into() }), (true, true), "two found and a third chosen");
+    assert_eq!(says(cx, two, ready()), (true, true), "two found");
+}
+
 #[gpui_kit::test]
 fn choose_use_the_one_cursio_finds_and_install_do_what_they_say(cx: &mut TestAppContext) {
     let config = Config { browser_path: Some("/gone/chrome".to_string()), ..Config::default() };
