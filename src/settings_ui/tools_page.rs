@@ -440,7 +440,7 @@ impl SettingsView {
             self.browser_search_searchable(None),
             self.browser_zoom_searchable(None),
         ];
-        if !self.browser_chips().is_empty() {
+        if self.browsers_are_listed() {
             rows.push((
                 tr!("Browsers found"),
                 browser_card::FOUND_ABOUT.to_string(),

@@ -407,6 +407,13 @@ impl SettingsView {
         chips
     }
 
+    /// Whether the row `Browsers found` is drawn: only where there are at least two chips. One chip is the browser the row `Browser` above it already names in its
+    /// sentence ("Google Chrome is used: ..."), so the row said it twice; with two or more it is the one place that shows what else there is. The page and its search ask this
+    /// one place, so that they never differ (the way `chrome_away_applies` does it for the bar of a list that is away).
+    pub(super) fn browsers_are_listed(&self) -> bool {
+        self.browser_chips().len() >= 2
+    }
+
     fn browser_colour(&self, tone: Tone) -> Hsla {
         match tone {
             Tone::Quiet => self.theme.text_dim,
@@ -478,7 +485,7 @@ impl SettingsView {
             // How far a page is zoomed when it opens (`browser_zoom_row.rs`).
             self.browser_zoom_row(cx),
         ];
-        if !chips.is_empty() {
+        if self.browsers_are_listed() {
             items.push(self.row_told(
                 tr!("Browsers found"),
                 Some((SharedString::from(tr!(FOUND_ABOUT)), theme.text_dim)),
