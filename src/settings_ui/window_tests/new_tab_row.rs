@@ -98,14 +98,14 @@ fn the_row_fits_a_narrow_page_and_its_words_stay_inside_it(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 fn a_press_just_over_or_under_a_word_of_the_pill_picks_it_as_the_words_are_18_high_in_a_root_of_24(cx: &mut TestAppContext) {
-    // The exception of `settings-new-tab-*` in `agents.rs` (a named control under 24 points a side) rests on this: the pill that carries the name is 18 high in
-    // the middle of the tab's root, which is 24, and a point and a half out from the pill's edge is the root's.
+    // MENDED to the new fact (rule 8): the named box is the whole choice, as high as the track (24), and the pill that carries the word is 18 high in the middle of it, three points in from each
+    // edge; a point and a half in from the box's edge is over the pill's rim, on the choice (the exception of `settings-new-tab-*` in `agents.rs` is not needed for a box of 24 any more).
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let word = super::cursor_rows::into_view(cx, handle, &view, "settings-new-tab-thread").at("settings-new-tab-thread");
-    press(cx, handle, word.x + word.w / 2.0, word.y - 1.5);
+    press(cx, handle, word.x + word.w / 2.0, word.y + 1.5);
     assert_eq!(*picked.borrow(), [Pick::NewTab(NewTabOpens::Thread)], "a press over the word is a press on the choice");
-    press(cx, handle, word.x + word.w / 2.0, word.bottom() + 1.5);
+    press(cx, handle, word.x + word.w / 2.0, word.bottom() - 1.5);
     assert_eq!(picked.borrow().len(), 2, "and so is one under it: {:?}", picked.borrow());
 }
 

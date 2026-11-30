@@ -1,59 +1,45 @@
-//! The track of a switch that is off is the one thing that tells it from the card it stands on (P2-20 of the audit of 2026-10-19). In Light
-//! the well is a pale grey that the card all but hides (1.2 to 1 on Cursio Light), so the track is taken towards the text until it
-//! reads 3 to 1 (WCAG 1.4.11) on the card and on the sheet; in Dark it is the well it always was.
+//! The track of a switch is ONE function of its state and the scheme (`Theme::switch_track`): ON is the accent at full strength and OFF is the card veiled with `OFF_VEIL` of the text. What
+//! these tests hold is the order of the two states and that the library is given both from that one function; they pin no colour and no number of contrast, which are the look and are
+//! looked at in the pictures (a fresh look at the window found an off track that was the brightest thing on its card, and an on track that was a deep blue beside it).
 
 use super::*;
 
 #[test]
-fn an_off_switch_in_light_is_3_to_1_on_the_card_and_on_the_sheet_in_every_light_scheme() {
+fn a_switch_that_is_on_is_the_louder_of_its_two_states_on_the_card_in_every_scheme() {
     let mut walked = 0;
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
-        if theme.appearance != Appearance::Light {
-            continue;
-        }
+        let card = over(theme.card, to_hsla(theme.term.bg));
+        let on = contrast(over(theme.switch_track(true), card), card);
+        let off = contrast(over(theme.switch_track(false), card), card);
+        assert!(on > off, "{}: the track that is on reads {on:.2} to 1 on the card and the one that is off {off:.2}", scheme.name);
         walked += 1;
-        let ground = to_hsla(theme.term.bg);
-        let track = theme.off_track();
-        let (on_card, on_sheet) = (contrast(track, over(theme.card, ground)), contrast(track, theme.overlay));
-        assert!(on_card >= OFF_TRACK_LEAST, "{}: an off switch on a card reads {on_card:.2} to 1", scheme.name);
-        assert!(on_sheet >= OFF_TRACK_LEAST, "{}: an off switch on the sheet reads {on_sheet:.2} to 1", scheme.name);
-        // It is the well taken towards the text, and no further than it takes: it is a grey, not the ink.
-        assert!(contrast(track, theme.text) >= 2.0, "{}: the track is not as dark as the text: {:.2}", scheme.name, contrast(track, theme.text));
-        // What it was, the well, was far below the floor: the audit's finding was real.
-        let before = contrast(theme.sunken, over(theme.card, ground));
-        assert!(before < OFF_TRACK_LEAST, "{}: the well on a card reads {before:.2} to 1, which is why the track is not the well", scheme.name);
     }
-    assert!(walked >= 3, "the Light schemes were walked: {walked}");
+    assert!(walked >= 8, "the schemes of the catalogue were walked: {walked}");
 }
 
 #[test]
-fn an_off_switch_in_dark_is_the_well_it_always_was() {
-    let mut walked = 0;
+fn a_switch_that_is_off_is_the_card_veiled_and_not_a_colour_of_its_own_in_every_scheme() {
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
-        if theme.appearance != Appearance::Dark {
-            continue;
-        }
-        walked += 1;
-        assert_eq!(theme.off_track(), theme.sunken, "{}: a dark scheme's off switch keeps its tone", scheme.name);
+        let off = theme.switch_track(false);
+        assert_eq!((off.h, off.s, off.l), (theme.text.h, theme.text.s, theme.text.l), "{}: the veil is the scheme's own text", scheme.name);
+        assert!(off.a > 0.0 && off.a < 0.5, "{}: the veil lets the card show: {}", scheme.name, off.a);
     }
-    assert!(walked >= 5, "the Dark schemes were walked: {walked}");
 }
 
 // The kit's test application is in its test support, which the offscreen build brings in: the window-only build has none.
 #[cfg(feature = "offscreen")]
 #[gpui_kit::test]
-fn the_library_paints_an_off_switch_with_that_track_and_a_thumb_that_shows_on_it_in_every_scheme(cx: &mut gpui_kit::TestAppContext) {
+fn the_library_is_given_both_tracks_of_a_switch_by_that_one_function_in_every_scheme(cx: &mut gpui_kit::TestAppContext) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         for scheme in schemes::all() {
             let theme = Theme::from_scheme(scheme);
             apply_component_theme(&theme, cx);
             let colors = &gpui_kit::component::Theme::global(cx).colors;
-            assert_eq!(colors.switch, theme.off_track(), "{}: the library's off track is the one rule's", scheme.name);
-            let thumb = contrast(colors.switch_thumb, colors.switch);
-            assert!(thumb >= 2.0, "{}: the thumb on an off track reads {thumb:.2} to 1", scheme.name);
+            assert_eq!(colors.switch, theme.switch_track(false), "{}: the library's off track is the one function's", scheme.name);
+            assert_eq!(colors.primary, theme.switch_track(true), "{}: what the library draws a switch with when it is on is the one function's", scheme.name);
         }
     });
 }

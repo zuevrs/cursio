@@ -7,14 +7,13 @@
 //! This file reads them. For each scheme of the catalogue, as it is (Classic) and on the Glass (the Mac's, and the glass of macOS 26 that the system tints itself), over a
 //! black, a mid grey and a white desktop, it works out the colour the track SHOWS (the well over what it stands on: the Settings card, a pane, a panel beside the panes) and
 //! the colour the chosen choice SHOWS (its fill over the track), reading both fills from the elements that paint them (`segmented`, `chosen_fill`, `picture_track`,
-//! `picture_choice`), so that a change of what the code paints is what the table sees. The rows of the Settings are drawn by the component library (`TabBar::segmented`), which
-//! fills the chosen choice with its own `background`; they are read from the library's colours as `apply_component_theme` paints them, with what `chosen_lift` lays over the
-//! chosen tab, and next to them (`Kind::Was`) the same cells as the library alone drew them. A row of the table is one scheme, one style and one desktop with the ratio on each
-//! surface; the rule is that the chosen fill reads `FLOOR` against its track, the words on it 4.5 to 1, and the words of the choices that are not chosen on the track 4.5 to 1.
+//! `picture_choice`), so that a change of what the code paints is what the table sees. Every row of choices of the window, the pages of the Settings included, is drawn by that one recipe
+//! (`segmented`, `words_track`; the component library's tab bar was the other drawing of it until it was deleted), so the table reads the one fill. A row of the table is one scheme,
+//! one style and one desktop with the ratio on each surface; the rule is that the chosen fill reads `FLOOR` against its track, the words on it 4.5 to 1, and the words of the choices that are not chosen on the track 4.5 to 1.
 //! The same rule is asked of the other places that tell "this one": the row of a menu or a list that the keys are on, the page that is open in the Settings, and the ring of the
 //! colour that is picked.
 //!
-//! `CURSIO_CHOSEN_TABLE=/path/table.md` (and `CURSIO_CHOSEN_LIBRARY_TABLE` for the rows of the library) `cargo test ... chosen_tests` writes the whole table, so that a change of a
+//! `CURSIO_CHOSEN_TABLE=/path/table.md` `cargo test ... chosen_tests` writes the whole table, so that a change of a
 //! step is read in numbers and not guessed. It is no `#[ignore]` (the Windows lint counts the ignored tests and never lets that count grow): without the variable the test only
 //! asks the rule.
 
@@ -56,11 +55,6 @@ enum Kind {
     Segment,
     /// A row of choices that are pictures (`picture_track`, `picture_choice`): Tabs, Horizontal | Vertical, and the look of the window.
     Picture,
-    /// A row of the Settings, which the component library draws (`TabBar::segmented`): Density, Pane style and every other row of choices of the pages, with `chosen_lift` over
-    /// its chosen tab.
-    Library,
-    /// The same cells as the library alone drew them (its `background` for the chosen tab): what the Settings showed before the lift. It is read, never asked.
-    Was,
     /// The row of a menu or of a list that the keys are on and the pointer was last on (`select`, the palette).
     MenuRow,
     /// The page that is open in the list of the Settings window (`picked_page_fill`), on the card of the list: the window's panel, which the Glass lets the desktop show through. The chip
@@ -71,25 +65,22 @@ enum Kind {
 }
 
 impl Kind {
-    const ALL: [Kind; 7] = [Kind::Segment, Kind::Picture, Kind::Library, Kind::Was, Kind::MenuRow, Kind::Page, Kind::Swatch];
+    const ALL: [Kind; 5] = [Kind::Segment, Kind::Picture, Kind::MenuRow, Kind::Page, Kind::Swatch];
 
     fn name(self) -> &'static str {
         match self {
             Kind::Segment => "segment",
             Kind::Picture => "picture",
-            Kind::Library => "settings row",
-            Kind::Was => "settings row, library alone",
             Kind::MenuRow => "menu row",
             Kind::Page => "page",
             Kind::Swatch => "swatch ring",
         }
     }
 
-    /// What the ratio of this kind has to be: nothing of what is only read.
+    /// What the ratio of this kind has to be.
     fn least(self) -> f32 {
         match self {
             Kind::Swatch => RING,
-            Kind::Was => 0.0,
             _ => FLOOR,
         }
     }
@@ -120,7 +111,7 @@ impl Row {
     fn kept(&self) -> bool {
         let light_track = self.light
             && self.style != "Classic"
-            && matches!(self.kind, Kind::Segment | Kind::Picture | Kind::Library)
+            && matches!(self.kind, Kind::Segment | Kind::Picture)
             && self.worst() >= LIGHT_GLASS_TODAY - SLACK;
         let dark_page = !self.light && self.style == "Glass macOS 26" && self.kind == Kind::Page && self.worst() >= DARK_TINTED_PAGE_TODAY - SLACK;
         (light_track || dark_page) && self.worst() < self.kind.least() - SLACK
@@ -132,13 +123,9 @@ impl Row {
     }
 
     fn verdict(&self) -> &'static str {
-        match (self.kind, self.red(), self.kept()) {
-            (Kind::Was, _, _) if self.words_on < WORDS - SLACK || self.words_off < WORDS - SLACK => "RED",
-            (Kind::Was, _, _) => {
-                if self.worst() < FLOOR - SLACK { "was red" } else { "was ok" }
-            }
-            (_, true, _) => "RED",
-            (_, _, true) => "KEPT",
+        match (self.red(), self.kept()) {
+            (true, _) => "RED",
+            (_, true) => "KEPT",
             _ => "ok",
         }
     }
@@ -299,40 +286,6 @@ fn rows(was: bool) -> Vec<Row> {
     rows
 }
 
-/// The rows of the Settings, from the library's own colours (`apply_component_theme` paints them): the chosen tab is filled with its `background` and, in a dark look, the lift
-/// of `chosen_lift_colour` is laid over it; the track is its `tab_bar_segmented`. For each cell the row of what the library alone drew (`Kind::Was`) comes first.
-#[cfg(feature = "offscreen")]
-fn library_rows(cx: &mut gpui_kit::App) -> Vec<Row> {
-    let mut rows = Vec::new();
-    for scheme in schemes::all() {
-        let light = scheme.family == Appearance::Light;
-        for (style, theme) in looks(Theme::from_scheme(scheme)) {
-            crate::theme::apply_component_theme(&theme, cx);
-            let (background, track, words_on, words_off) = {
-                let colors = &gpui_kit::component::Theme::global(cx).colors;
-                (colors.background, colors.tab_bar_segmented, colors.tab_active_foreground, colors.tab_foreground)
-            };
-            // The sheet of the Settings is solid, whatever the window is: the one surface a row of it stands on is the card of its group, on every desktop alike.
-            let under: Vec<_> = surfaces(&theme, hsla(0.0, 0.0, 0.5, 1.0)).into_iter().filter(|(name, _)| *name == "card").collect();
-            for (kind, lift) in [(Kind::Was, None), (Kind::Library, chosen_lift_colour(&theme))] {
-                let (mut on, mut off) = (f32::MAX, f32::MAX);
-                let ratios = under
-                    .iter()
-                    .map(|(name, under)| {
-                        let track = over(track, *under);
-                        let chosen = lift.map_or(background, |lift| over(lift, background));
-                        on = on.min(contrast(over(words_on, chosen), chosen));
-                        off = off.min(contrast(over(words_off, track), track));
-                        (*name, contrast(chosen, track))
-                    })
-                    .collect();
-                rows.push(Row { kind, scheme: scheme.name, style, desktop: "-", light, ratios, words_on: on, words_off: off });
-            }
-        }
-    }
-    rows
-}
-
 /// The table as text: the worst cell of each kind in each style first, then every row.
 fn table(rows: &[Row]) -> String {
     let mut text = String::from("# The chosen choice against its track, every scheme\n\n");
@@ -351,7 +304,7 @@ fn table(rows: &[Row]) -> String {
                 worst.scheme,
                 worst.desktop,
                 worst.worst(),
-                of.iter().filter(|row| row.red() || (row.kind == Kind::Was && row.worst() < FLOOR - SLACK)).count(),
+                of.iter().filter(|row| row.red()).count(),
                 of.iter().filter(|row| row.kept()).count(),
                 of.len()
             );
@@ -402,25 +355,8 @@ fn the_chosen_choice_reads_against_its_track_and_its_words_read_in_every_scheme_
     assert!(red.is_empty(), "{} of {} rows read under their number:\n{}", red.len(), rows.len(), red.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
 }
 
-// The kit's test application is in its test support, which the offscreen build brings in: the window-only build has none.
-#[cfg(feature = "offscreen")]
-#[gpui_kit::test]
-fn the_rows_of_the_settings_read_their_chosen_tab_against_the_track_with_the_lift_laid_over_it_in_every_scheme(cx: &mut gpui_kit::TestAppContext) {
-    let rows = cx.update(|cx| {
-        gpui_kit::init(cx);
-        library_rows(cx)
-    });
-    if let Some(path) = std::env::var_os("CURSIO_CHOSEN_LIBRARY_TABLE") {
-        std::fs::write(path, table(&rows)).expect("the table is written where it was asked");
-    }
-    // Two rows (what the library drew and what is drawn now) for each scheme in each of the three looks.
-    assert_eq!(rows.len(), schemes::all().len() * 2 * 3, "rows read: {}", rows.len());
-    let red = red(&rows);
-    assert!(red.is_empty(), "{} of {} rows read under their number:\n{}", red.len(), rows.len(), red.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
-}
-
 #[test]
-fn a_look_of_the_light_family_is_what_it_was_the_chosen_choice_is_the_panel_tone_itself_and_the_library_row_has_no_lift() {
+fn a_look_of_the_light_family_is_what_it_was_the_chosen_choice_is_the_panel_tone_itself() {
     for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Light) {
         for (style, theme) in looks(Theme::from_scheme(scheme)).into_iter().take(2) {
             for (kind, _, chosen) in painted(&theme, false) {
@@ -428,14 +364,12 @@ fn a_look_of_the_light_family_is_what_it_was_the_chosen_choice_is_the_panel_tone
             }
             assert_eq!(painted(&theme, true), painted(&theme, false), "{} {style}: what the table calls `was` is what a light look paints", scheme.name);
             assert_eq!(design::chosen(&theme), design::fill(&theme, Tone::Panel), "{} {style}: the chosen fill of a light look is the panel tone", scheme.name);
-            assert!(chosen_lift_colour(&theme).is_none(), "{} {style}: a light look lays nothing over the chosen tab of the library", scheme.name);
-            assert!(chosen_lift(&theme, 1, Some(1)).is_none(), "{} {style}: and no element", scheme.name);
         }
     }
 }
 
 #[test]
-fn the_chosen_fill_of_a_dark_look_is_the_panel_tone_taken_by_the_step_of_the_open_tab_and_the_lift_of_the_library_row_is_the_same_colour() {
+fn the_chosen_fill_of_a_dark_look_is_the_panel_tone_taken_by_the_step_of_the_open_tab() {
     for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Dark) {
         for (style, theme) in looks(Theme::from_scheme(scheme)) {
             // The step of the open tab everywhere but on the glass that macOS 26 tints itself (fix454): the pane there is the list's own tone, 15 per cent no longer reads `FLOOR`, and the fill takes `CHOSEN_STEP_TINTED`.
@@ -452,21 +386,14 @@ fn the_chosen_fill_of_a_dark_look_is_the_panel_tone_taken_by_the_step_of_the_ope
             for (kind, _, chosen) in painted(&theme, false) {
                 assert_eq!(chosen, design::chosen(&theme), "{} {style} {}: the chosen choice is filled with `design::chosen`", scheme.name, kind.name());
             }
-            // The library's chosen tab is the raised tone; the lift laid over it is the colour that the step of the open tab gives a choice of ours on a solid ground. The sheet of the Settings is
-            // solid, so the lift keeps `PRESSED_STEP` also where `design::chosen` takes `CHOSEN_STEP_TINTED` (fix454).
-            let lifted = over(chosen_lift_colour(&theme).expect("a dark look has a lift"), Hsla { a: 1.0, ..design::fill(&theme, Tone::Raised) });
-            let ours = Hsla { a: 1.0, ..design::pressed(&theme, Tone::Panel) };
-            let (a, b) = (lifted.to_rgb(), ours.to_rgb());
-            assert!((a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs() < 1e-4, "{} {style}: the lifted tab {a:?} is the chosen fill {b:?}", scheme.name);
-            assert!(chosen_lift(&theme, 2, Some(2)).is_some() && chosen_lift(&theme, 1, Some(2)).is_none() && chosen_lift(&theme, 0, None).is_none());
         }
     }
 }
 
-/// Every file that has a row of the library (`.segmented()`) says what its chosen tab is lifted with (`chosen_lift`): a new row that does not is a row that
-/// reads as one fill on a dark look.
+/// A row of choices is ONE recipe (`segmented`, `words_track`): no file draws one with the component library's tab bar again, which had its own track, its own pill and its own corners
+/// (four drawings of one control, found side by side by a fresh look at the Settings).
 #[test]
-fn every_file_that_draws_a_row_of_the_library_lays_the_lift_over_its_chosen_tab() {
+fn no_file_draws_a_row_of_choices_with_the_libraries_tab_bar() {
     fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).expect("the source folder is read").flatten() {
             let path = entry.path();
@@ -479,21 +406,14 @@ fn every_file_that_draws_a_row_of_the_library_lays_the_lift_over_its_chosen_tab(
     }
     let mut files = Vec::new();
     walk(&crate::testkit::tree::root().join("src"), &mut files);
-    let mut rows = 0;
+    assert!(files.len() > 500, "the source files are found: {}", files.len());
+    let (bar, segmented) = (["Tab", "Bar::new("].concat(), [".segment", "ed()"].concat());
     for path in files {
         // This file names both words in its strings.
         if path.ends_with("controls/chosen_tests.rs") {
             continue;
         }
         let source = std::fs::read_to_string(&path).expect("a source file is read");
-        let bars = source.matches("TabBar::new(").count();
-        let segmented = source.matches(".segmented()").count();
-        if bars == 0 || segmented == 0 {
-            continue;
-        }
-        rows += segmented;
-        let lifts = source.matches("controls::chosen_lift(").count();
-        assert!(lifts >= 1, "{}: {segmented} row(s) of the library with no `controls::chosen_lift(` over the chosen tab", path.display());
+        assert!(!(source.contains(&bar) && source.contains(&segmented)), "{}: a row of choices drawn by the library's tab bar, which is not a recipe of this window: `controls::words_track` or `controls::segmented`", path.display());
     }
-    assert!(rows >= 7, "the rows of the Settings are found by their text: {rows}");
 }

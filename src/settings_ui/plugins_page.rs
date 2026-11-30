@@ -891,22 +891,19 @@ impl SettingsView {
                 let values = setting.choices.clone();
                 let (keyed, keyed_plugin, keyed_key) = (values.clone(), plugin.clone(), key.clone());
                 let theme = self.theme;
-                let tabs = setting.choices.iter().enumerate().map(|(ix, choice)| {
-                    let slug = probe::slug(choice, || ix.to_string());
-                    let name = format!("{probe_name}-{slug}");
-                    named(Tab::new().label(SharedString::from(choice.clone())).children(controls::chosen_lift(&theme, ix, chosen)), move || name)
+                let words = setting
+                    .choices
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, choice)| controls::Word { label: SharedString::from(choice.clone()), probe: format!("{probe_name}-{}", probe::slug(choice, || ix.to_string())), tip: None })
+                    .collect();
+                let this = cx.entity();
+                let bar = controls::words_track(SharedString::from(probe_name.clone()), words, chosen, theme, move |ix, _, cx| {
+                    if let Some(value) = values.get(ix) {
+                        let change = PluginDo::Setting { id: plugin.clone(), key: key.clone(), value: Value::String(value.clone()) };
+                        this.update(cx, |this, cx| this.plugin_do(change, cx));
+                    }
                 });
-                let bar_id = SharedString::from(probe_name.clone());
-                let bar = TabBar::new(bar_id)
-                    .segmented()
-                    .with_size(Size::Small)
-                    .when_some(chosen, |bar, chosen| bar.selected_index(chosen))
-                    .on_click(cx.listener(move |this, ix: &usize, _, cx| {
-                        if let Some(value) = values.get(*ix) {
-                            this.plugin_do(PluginDo::Setting { id: plugin.clone(), key: key.clone(), value: Value::String(value.clone()) }, cx);
-                        }
-                    }))
-                    .children(tabs);
                 // One stop of the Tab key for the row, and the arrows choose inside it by the one rule (`controls::walk`).
                 let stop = self.stop_of(
                     &probe_name,

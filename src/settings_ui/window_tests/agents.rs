@@ -236,9 +236,10 @@ fn a_press_just_over_or_under_a_choice_picks_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let segment = drawn(cx, handle).at("density-compact");
-    // The pill is 18 high in the middle of the tab's root, which is 24: a point and a half out from the pill's edge is the root's.
-    press(cx, handle, segment.x + segment.w / 2.0, segment.y - 1.5);
+    // MENDED to the new fact (rule 8): the named box is the choice's whole box, as high as the track (24), and the pill is 18 high in the middle of it, three points in from each edge
+    // (`controls::segment_corners`); a point and a half in from the box's edge is over the pill's rim, on the choice.
+    press(cx, handle, segment.x + segment.w / 2.0, segment.y + 1.5);
     assert_eq!(picked.borrow().len(), 1, "a press over the pill is a press on the choice: {:?}", picked.borrow());
-    press(cx, handle, segment.x + segment.w / 2.0, segment.bottom() + 1.5);
+    press(cx, handle, segment.x + segment.w / 2.0, segment.bottom() - 1.5);
     assert_eq!(picked.borrow().len(), 2, "and so is one under it: {:?}", picked.borrow());
 }

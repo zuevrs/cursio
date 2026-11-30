@@ -171,41 +171,15 @@ fn the_quiet_button_and_the_chosen_choice_read_their_words_in_every_state_on_the
     assert_eq!(pairs, schemes::all().len() * 3 * 2 * (3 + 2), "pairs read: {pairs}");
 }
 
+/// The ink of a button of the frame at rest is held on the tinted glass as the words are: over the two worst desktops UNDER the tint that the system lays (`Theme::held_desktop`), which is what its
+/// grounds are on that glass (build298). Every dark look: the ink on each ground of `chrome_grounds`. Without that reading the ink of the frame's buttons would be asked to read on a sidebar of 47 over a
+/// bare white desktop, which no ink can. (It held the track of an off switch as well, until the track became the card veiled, `Theme::switch_track`: a colour of the look and not held to a number.)
 #[test]
-fn an_off_switch_on_the_glass_reads_3_to_1_on_the_pane_and_on_a_panel_over_both_desktops_in_every_scheme() {
-    let mut pairs = 0;
-    for scheme in schemes::all() {
-        let glass = Theme::from_scheme(scheme).glassy_with(Strength::Calm);
-        let track = glass.off_track();
-        for (desktop_name, desktop) in [("white", white()), ("black", black())] {
-            for (under_name, under) in [("the pane", over(glass.card, desktop)), ("a panel", over(glass.glass_fills.panel, desktop))] {
-                let read = contrast(track, under);
-                assert!(read >= OFF_TRACK_LEAST - SLACK, "{}: an off switch on {under_name} over {desktop_name} reads {read:.2} to 1", scheme.name);
-                pairs += 1;
-            }
-        }
-    }
-    assert_eq!(pairs, schemes::all().len() * 4, "pairs read: {pairs}");
-}
-
-/// The track of an off switch and the ink of a button of the frame at rest are held on the tinted glass as the words are: over the two worst desktops UNDER the tint that the system lays
-/// (`Theme::held_desktop`), which is what their grounds are on that glass (build298). Every dark look: the track on the pane and on a panel, the ink on each ground of `chrome_grounds`. Without that
-/// reading the ink of the frame's buttons would be asked to read on a sidebar of 47 over a bare white desktop, which no ink can, and the track would be pushed far from the well for a desktop that is never shown.
-#[test]
-fn an_off_switch_and_a_button_of_the_frame_read_on_the_tinted_glass_over_both_desktops_under_its_tint_in_every_dark_look() {
+fn a_button_of_the_frame_reads_on_the_tinted_glass_over_both_desktops_under_its_tint_in_every_dark_look() {
     let mut pairs = 0;
     for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Dark) {
         let glass = Theme::from_scheme(scheme).glassy_on(Platform::MacTinted, Strength::Calm);
         assert!(glass.tint_counted, "{}: the glass of macOS 26 counts its tint", scheme.name);
-        let track = glass.off_track();
-        for desktop in [white(), black()] {
-            let desktop = glass.held_desktop(desktop);
-            for (under_name, under) in [("the pane", over(glass.card, desktop)), ("a panel", over(glass.glass_fills.panel, desktop))] {
-                let read = contrast(track, under);
-                assert!(read >= OFF_TRACK_LEAST - SLACK, "{}: an off switch on {under_name} reads {read:.2} to 1", scheme.name);
-                pairs += 1;
-            }
-        }
         for ground in glass.chrome_grounds() {
             let read = contrast(over(glass.chrome_rest, ground), ground);
             assert!(read >= CHROME_REST_LEAST - SLACK, "{}: a button of the frame at rest reads {read:.2} to 1 on {ground:?}", scheme.name);
@@ -213,25 +187,6 @@ fn an_off_switch_and_a_button_of_the_frame_read_on_the_tinted_glass_over_both_de
         }
     }
     assert!(pairs > 0, "no dark look was read");
-}
-
-/// The track of an off switch on the pane that the screen draws, in a dark look on the glass that the system tints itself (fix453, his A937a: build323 made that pane the list's own tone, `card_on_ground` paints nothing
-/// there). `off_track` held the track to 3 to 1 on the card over the desktop and on a panel, and that pane is neither: it is the ground alone, a good deal lighter than the card was over the same desktop, so the
-/// track read 2.11 to 2.45 to 1 on it (`the_table_of_the_pane_for_the_report`, `track new`). Over both desktops as the hold reads them (`held_desktop`), in every dark look.
-#[test]
-fn an_off_switch_reads_3_to_1_on_the_one_tone_pane_of_the_tinted_glass_over_both_desktops_in_every_dark_look() {
-    let mut pairs = 0;
-    for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Dark) {
-        let glass = Theme::from_scheme(scheme).glassy_on(Platform::MacTinted, Strength::Calm);
-        assert!(glass.tint_counted, "{}: the glass of macOS 26 counts its tint", scheme.name);
-        let track = glass.off_track();
-        for (desktop_name, desktop) in [("white", white()), ("black", black())] {
-            let read = contrast(track, glass.pane_over(glass.held_desktop(desktop)));
-            assert!(read >= OFF_TRACK_LEAST - SLACK, "{}: an off switch on the pane the screen draws, over {desktop_name} under the tint, reads {read:.2} to 1", scheme.name);
-            pairs += 1;
-        }
-    }
-    assert!(pairs >= 2 * 10, "the dark looks of the catalogue were read: {pairs}");
 }
 
 #[test]

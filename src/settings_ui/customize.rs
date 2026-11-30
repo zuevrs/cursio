@@ -715,7 +715,7 @@ impl SettingsView {
                 controls::segment(SharedString::from(id.clone()), "", on, theme)
                     .px(px(6.0))
                     .gap(px(6.0))
-                    .child(mark(card, 18.0, theme))
+                    .child(mark(card, controls::SEGMENT_PILL - 4.0, theme))
                     .when(on, |segment| segment.child(div().text_size(px(12.5)).child(card.display_name)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.customize.filter = Some(agent);

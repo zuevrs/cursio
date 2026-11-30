@@ -277,16 +277,15 @@ impl SettingsView {
         let labels = [SharedString::from(tr!("All projects")), SharedString::from(this_label(&front.name))];
         let chosen = usize::from(self.scope == Scope::This);
         let theme = self.theme;
-        let tabs = labels.into_iter().enumerate().map(|(ix, label)| {
-            let slug = if ix == 0 { "all" } else { "this" };
-            named(Tab::new().label(label).children(controls::chosen_lift(&theme, ix, Some(chosen))), move || format!("settings-scope-{slug}"))
+        let words = labels
+            .into_iter()
+            .enumerate()
+            .map(|(ix, label)| controls::Word { label, probe: format!("settings-scope-{}", if ix == 0 { "all" } else { "this" }), tip: None })
+            .collect();
+        let this = cx.entity();
+        let bar = controls::words_track("settings-scope", words, Some(chosen), theme, move |ix, _, cx| {
+            this.update(cx, |this, cx| this.choose_scope(if ix == 1 { Scope::This } else { Scope::All }, cx))
         });
-        let bar = TabBar::new("settings-scope")
-            .segmented()
-            .with_size(Size::Small)
-            .selected_index(chosen)
-            .on_click(cx.listener(|this, ix: &usize, _, cx| this.choose_scope(if *ix == 1 { Scope::This } else { Scope::All }, cx)))
-            .children(tabs);
         let stop = self.stop_of(
             "settings-scope",
             Form::Control.corner(),

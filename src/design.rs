@@ -312,8 +312,7 @@ pub fn selected(theme: &Theme, tone: Tone) -> Hsla {
 /// `controls::chosen_tests` (1.15). This is the least step of one point at which that pin finds no row under its floor, in every dark look over a black, a grey and a white desktop (0.15 leaves those
 /// four, and 0.16 was the least until the panels of this glass went from 80 to 60 per cent, b1598: a see-through choice stands nearer to its track as the panel lets more of the desktop through, and over a white
 /// desktop 0.16 left Cursio Dark at 1.113 : 1 and GitHub Dark at 1.117, 0.17 left Cursio Dark at 1.136, and 0.18 leaves the worst cell at 1.161). The words on the choice still read what the pin asks of them, and
-/// nothing else of the glass moves with it: the hold of its words reads this fill as one of its surfaces and finds them all readable as they are. The lift of the library's row in the Settings
-/// (`controls::chosen_lift_colour`) stands on the solid sheet, reads the floor without more, and keeps `PRESSED_STEP`.
+/// nothing else of the glass moves with it: the hold of its words reads this fill as one of its surfaces and finds them all readable as they are.
 pub const CHOSEN_STEP_TINTED: f32 = 0.18;
 
 /// What the choice that is chosen in a track is filled with (`controls::chosen_fill`, and the picture that is chosen in a row of pictures): the panel tone itself on a light look,

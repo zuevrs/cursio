@@ -151,7 +151,7 @@ fn fill_of(theme: &Theme) -> Style {
 fn paint_fill(theme: &Theme, at: Bounds<Pixels>, pill: bool, window: &mut Window, cx: &mut gpui_kit::App) {
     fill_of(theme).paint(at, window, cx, |_, _| {});
     if theme.glass {
-        let stand_in = scale::px(super::lit_corner(super::HAIR).points() * 0.6);
+        let stand_in = scale::px(super::segment_corners().1.points() * 0.6);
         let line = Bounds::new(point(at.origin.x + stand_in, at.origin.y), size(at.size.width - stand_in - stand_in, scale::px(1.0)));
         window.paint_quad(gpui_kit::fill(line, theme.glass_fills.top));
     }
@@ -207,7 +207,7 @@ pub(super) fn close(window: &mut Window) {
     }
 }
 
-/// A child of a choice that is chosen, at its corner and the size of it: it tells the track that holds the choice where it stands. The fill is the pill's where a track
+/// A child of a choice that is chosen, the box of its pill (the choice's own width, `SEGMENT_INSET` in from it above and below): it tells the track that holds the choice where the pill stands. The fill is the pill's where a track
 /// holds it, and its own where none does.
 pub(super) fn chosen_mark(id: u64, theme: Theme) -> AnyElement {
     canvas(
@@ -229,8 +229,9 @@ pub(super) fn chosen_mark(id: u64, theme: Theme) -> AnyElement {
         },
     )
     .absolute()
-    .top_0()
+    .top(scale::px(super::SEGMENT_INSET))
+    .bottom(scale::px(super::SEGMENT_INSET))
     .left_0()
-    .size_full()
+    .right_0()
     .into_any_element()
 }

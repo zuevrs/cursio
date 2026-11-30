@@ -45,12 +45,20 @@ pub use crate::design::{LG, MD, SM, XL, XS};
 /// How far a raised choice is inset in the track it is raised in.
 pub const HAIR: f32 = 2.0;
 
-/// How far inside the corner of its track the library's row of choices draws the tab that is chosen (`TabBar::segmented`: its radius less 2).
-const LIBRARY_INSET: f32 = 2.0;
+/// THE RECIPE OF A CHOICE OF A FEW WORDS, the one every row of choices of the window is drawn by (a page of Settings, the Agents list, Customize, a card): a track `SEGMENT_TRACK` high, and in it the
+/// choice that is chosen as a pill `SEGMENT_PILL` high, `SEGMENT_INSET` from the track on every side, with the corner of the track less that inset (`segment_corners`). Cursor's small segmented control is
+/// the same arithmetic: 24 with an 18 pill and a 3 point outline, the pill's radius the track's less 3. A choice is as high as its track, so that a hand finds it where the pill is not.
+pub const SEGMENT_TRACK: f32 = 24.0;
+/// How far the pill of a choice stands from its track, on every side.
+pub const SEGMENT_INSET: f32 = 3.0;
+/// How high the pill of the choice that is chosen is.
+pub const SEGMENT_PILL: f32 = SEGMENT_TRACK - 2.0 * SEGMENT_INSET;
 
-/// The corner of a choice that is lit in the well of its track `gap` points inside the track's own (a `Control`): concentric with it, so that the line between them is one width all the way.
-fn lit_corner(gap: f32) -> Corner {
-    Form::Chip.within(Form::Control.corner().points(), gap)
+/// The corners of a choice of a few words: the track's (a `Control`) and its pill's, the track's less `SEGMENT_INSET` (`Form::within`), so that the line between the two is one width all the way
+/// round. The one place that says it: the track, the pill that is raised in it and the tile of a picture that is raised in its track all take theirs from here.
+pub fn segment_corners() -> (Corner, Corner) {
+    let track = Form::Control.corner();
+    (track, Form::Chip.within(track.points(), SEGMENT_INSET))
 }
 
 /// What `IconButton::shown_with` is given where the picture is to stay drawn: no group to wait for.
@@ -1032,7 +1040,7 @@ impl RenderOnce for Chip {
 
 // ---- the choice of a few -----------------------------------------------------------------------------------------------
 
-/// The track that holds a row of choices (see `segment`): 28 points tall with its choices, a well. A choice is a control and no
+/// The track that holds a row of choices (see `segment` and `SEGMENT_TRACK`): a well, `SEGMENT_TRACK` high, with its choices in it and `SEGMENT_INSET` of room at each end. A choice is a control and no
 /// state or count, so the well is a rectangle with the corner of a `Control`, not a capsule.
 ///
 /// The raised fill of the choice that is chosen belongs to the track: it is drawn under the choices, and where another is chosen it slides there
@@ -1044,8 +1052,8 @@ pub fn segmented(theme: Theme) -> Div {
         .flex_none()
         .flex()
         .items_center()
-        .gap(px(HAIR))
-        .p(px(HAIR))
+        .h(px(SEGMENT_TRACK))
+        .px(px(SEGMENT_INSET))
         .shaped(Form::Control)
         .tone(&theme, Tone::Well)
         // On the Glass the well is see-through, so it has the line that tells where it ends: the edge of the design on its own fill, as every well has (his A1085c: it was the rim of 3 : 1, 147 of 255).
@@ -1062,30 +1070,10 @@ pub fn top_edge(theme: &Theme, corner: Corner) -> Option<Div> {
 }
 
 /// What the choice that is chosen is filled with: what `design::chosen` says (the tone of a panel, a step lighter on a dark look so that it is not the colour of its track)
-/// and what that tone casts, with the corner of a choice. It is made for its style: the track paints it under the choices (`segment_glide`), and a choice that is chosen and
+/// and what that tone casts, with the corner of the pill (`segment_corners`). It is made for its style: the track paints it under the choices (`segment_glide`), and a choice that is chosen and
 /// stands in no track paints it for itself.
 fn chosen_fill(theme: &Theme) -> Div {
-    div().rounded_by(lit_corner(HAIR)).tone(theme, Tone::Panel).bg(design::chosen(theme))
-}
-
-/// The colour `chosen_lift` lays over the chosen tab of the library's row of choices: the text's own colour at `PRESSED_STEP` (0.15, which `src/theme.rs` holds) of an alpha, over the library's fill
-/// (`colors.background`, which `apply_component_theme` paints with the raised tone, solid), which is the colour `design::chosen` gives a choice of ours on a dark look that is not the glass
-/// that macOS 26 tints itself, to the last bit on a solid ground. On that glass `design::chosen` takes `CHOSEN_STEP_TINTED` (which `src/design.rs` holds) and this lift still takes 0.15: the
-/// Settings sheet that the library's row stands on is solid, and 0.15 reads the floor there. None on a light look: the raised tone is the lightest there is, and it reads 1.22 : 1 against its well as it is.
-pub fn chosen_lift_colour(theme: &Theme) -> Option<Hsla> {
-    (theme.appearance == crate::theme::Appearance::Dark).then_some(Hsla { a: crate::theme::PRESSED_STEP, ..theme.text })
-}
-
-/// What the library's row of choices (`TabBar::segmented`: every row of choices on the pages of the Settings) lays over its chosen tab, for the tab at `at` of a row whose chosen
-/// tab is `chosen`. The library fills that tab with its `background`, the raised tone alone, and on a dark look the well it stands in is a third of that tone, so the two were one
-/// colour (Cursio Dark 1.09 : 1; the Settings on the Glass 1.0 to 1.1): the tab takes the lift of `chosen_lift_colour` over its fill, as a choice of ours takes `design::chosen`.
-/// It is the tab's own box with the corner that the library draws the tab with, the track's less `LIBRARY_INSET` (10 - 2 = 8: `lit_corner`), so that it lies exactly over the library's fill and is concentric
-/// with the track. It had a control's 10 over a tab 18 tall, which GPUI clamps to half the height: a capsule lit in a rectangle. No part of the layout and no target of a press, and the words come under it,
-/// which they cannot tell: the text over the text's own colour at 15 per cent is the text. The library slides its own fill from the tab it leaves, so for a moment the lift
-/// is on the tab and the fill is on its way. Nothing for a tab that is not chosen, and nothing on a light look. A new row of the library says it too (a test reads every file).
-pub fn chosen_lift(theme: &Theme, at: usize, chosen: Option<usize>) -> Option<Div> {
-    let colour = chosen_lift_colour(theme).filter(|_| chosen == Some(at))?;
-    Some(div().absolute().top_0().left_0().size_full().rounded_by(lit_corner(LIBRARY_INSET)).bg(colour))
+    div().rounded_by(segment_corners().1).tone(theme, Tone::Panel).bg(design::chosen(theme))
 }
 
 /// What the page that is open in the list of the Settings window is filled with (`SettingsView::sidebar`), `on` being the tone of the card of the list. A dark look lights it as everything that
@@ -1100,8 +1088,8 @@ pub(crate) fn picked_page_fill(theme: &Theme, on: Tone) -> Hsla {
     }
 }
 
-/// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. Its corner
-/// is the track's less the gap (`HAIR`): 10 - 2 = 8 (`lit_corner`), as the library's own chosen tab is.
+/// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. It is as high as the track (`SEGMENT_TRACK`), so that a hand finds it, and what
+/// is raised or lit under the pointer is its pill (`SEGMENT_PILL`, `segment_corners`), `SEGMENT_INSET` in from the track above and below.
 ///
 /// The raised fill is the track's and not the choice's (`segment_glide`): the choice that is chosen only says where it stands, and its id says which it is, so a
 /// track that is made with no id of its own needs none. A choice that is chosen and stands in no track fills itself, as it always did.
@@ -1109,23 +1097,62 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
     let id = id.into();
     let label: SharedString = label.into();
     let chosen = segment_glide::id_of(&id);
+    let plate = ElementId::from((id.clone(), "plate"));
     let segment = div()
         .id(id)
-        .h(px(ICON_BUTTON))
+        .relative()
+        .h(px(SEGMENT_TRACK))
         .px(px(MD))
-        // The room a line of one point was: the choice is as wide as it was when it had one.
-        .mx(px(1.0))
         .flex()
         .items_center()
-        .rounded_by(lit_corner(HAIR))
         .cursor_pointer()
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
         .when(active, |segment| segment.text_color(ink(State::Active, &theme)))
-        .when(!active, |segment| segment.text_color(ink(State::Rest, &theme)).eased_hover_press_tone(&theme, Tone::Well))
+        // What lights under the pointer is the pill's own size and corner, and lies under the words: the first child.
+        .when(!active, |segment| segment.text_color(ink(State::Rest, &theme)).child(pill_plate(plate, &theme)))
         .children(active.then(|| segment_glide::chosen_mark(chosen, theme)))
         .child(label.clone());
     announce_choice(segment, &label, active)
+}
+
+/// The plate of a choice that is not chosen: its pill's place and corner, eased in under the pointer and pressed with the button (`eased_hover_press_tone`), a box of its own because the choice it lies in
+/// is as high as the track and the pill is not.
+fn pill_plate(id: ElementId, theme: &Theme) -> Stateful<Div> {
+    div()
+        .id(id)
+        .absolute()
+        .top(px(SEGMENT_INSET))
+        .bottom(px(SEGMENT_INSET))
+        .left_0()
+        .right_0()
+        .rounded_by(segment_corners().1)
+        .eased_hover_press_tone(theme, Tone::Well)
+}
+
+/// One word of a row of choices that a page draws with `words_track`: what it says, the name that a script calls it by, and what resting on it tells (the one line of `widgets::tip`).
+pub struct Word {
+    pub label: SharedString,
+    pub probe: String,
+    pub tip: Option<&'static str>,
+}
+
+/// A row of choices of a few words, drawn by the recipe, for a page: the track with a choice for each word of `words`, the one at `chosen` raised in it, and a press on a choice calls `pick` with its place (also the one
+/// that is chosen, as a press on a word of a track always did). Each word is known to a script by its `probe`. The track is known between two frames by the line that called this (`track_caller`).
+#[track_caller]
+pub fn words_track(id: impl Into<SharedString>, words: Vec<Word>, chosen: Option<usize>, theme: Theme, pick: impl Fn(usize, &mut Window, &mut App) + 'static) -> Div {
+    let id: SharedString = id.into();
+    let pick = Rc::new(pick);
+    let choices = words.into_iter().enumerate().map(|(at, word)| {
+        let pick = pick.clone();
+        let choice = segment((id.clone(), at), word.label, chosen == Some(at), theme).on_click(move |_: &gpui_kit::ClickEvent, window, cx| pick(at, window, cx));
+        let choice = match word.tip {
+            Some(words) => choice.tooltip(crate::widgets::tip(words, None, None, theme)),
+            None => choice,
+        };
+        crate::probe::named(choice, move || word.probe)
+    });
+    segmented(theme).children(choices)
 }
 
 /// The track that holds a row of choices that are pictures (see `picture_choice`): the well of `segmented`, with the corners of
@@ -1140,7 +1167,7 @@ pub fn picture_track(theme: &Theme) -> Div {
         .min_w_0()
         .items_start()
         .gap(px(XS))
-        .p(px(XS))
+        .p(px(SEGMENT_INSET))
         .shaped(Form::Panel)
         .tone(theme, Tone::Well)
         .when(theme.glass, |track| track.edge(theme, Tone::Well))
@@ -1158,7 +1185,7 @@ pub fn picture_choice(id: impl Into<ElementId>, label: &'static str, active: boo
         .items_center()
         .gap(px(SM))
         .p(px(SM))
-        .shaped_in(Form::Control, Form::Panel.corner().points(), XS)
+        .shaped_in(Form::Control, Form::Panel.corner().points(), SEGMENT_INSET)
         .cursor_pointer()
         .when(active, |choice| choice.tone(theme, Tone::Panel).bg(design::chosen(theme)).children(top_edge(theme, Form::Control.corner())))
         .when(!active, |choice| choice.eased_hover_press_tone(theme, Tone::Well))
@@ -2279,11 +2306,11 @@ mod tests {
     }
 
     #[test]
-    fn a_choice_that_is_lit_in_its_track_is_concentric_with_it() {
-        let track = Form::Control.corner().points();
-        // The library's tab and ours lie the same 2 points inside the track, so both are the track's corner less 2.
-        assert_eq!(lit_corner(HAIR), lit_corner(LIBRARY_INSET));
-        assert_eq!(lit_corner(HAIR).points(), track - HAIR);
+    fn the_pill_of_a_choice_is_concentric_with_its_track() {
+        let (track, pill) = segment_corners();
+        // Arithmetic and no size: the pill stands the inset inside its track on every side, so its corner is the track's less the inset and its height the track's less both.
+        assert_eq!(pill.points(), track.points() - SEGMENT_INSET);
+        assert_eq!(SEGMENT_PILL, SEGMENT_TRACK - 2.0 * SEGMENT_INSET);
     }
 
     #[test]

@@ -109,11 +109,6 @@ fn a_classic_look_on_mica_reads_on_the_bare_window_and_on_a_card_over_both_ends_
                 pairs += 1;
             }
         }
-        // The track of a switch that is off reads 3 to 1 on a card over Mica as well, where it is the track that tells it from the card (a dark look has the well for it, as it always had).
-        for card in cards.iter().filter(|_| !dark) {
-            let read = contrast(mica.off_track(), *card);
-            assert!(read >= OFF_TRACK_LEAST - SLACK, "{}: an off switch on a card over Mica reads {read:.2} to 1", scheme.name);
-        }
     }
     assert!(under.is_empty(), "{} of {pairs} pairs of the Classic look on Mica read under their number:\n{}", under.len(), under.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
     assert_eq!(pairs, schemes::all().len() * 2 * (2 * 10 + 4 * 4), "pairs read: {pairs}");

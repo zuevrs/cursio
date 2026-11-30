@@ -1,5 +1,5 @@
 //! The page of one agent in Settings, Agents (`agent_page`): the list of the nine at the left, 176 points
-//! wide, that stays while the page scrolls, the head of 56 over a column of 360 with its one button only where the agent cannot be used as it is, the strip of nine
+//! wide, that stays while the page scrolls, the head over a column of 360 with its one button only where the agent cannot be used as it is, the strip of nine
 //! marks in a window narrower than 760, and the one door to Customize. Each window has the files of the agents in a home of the test's own (`Places::under`) and a list
 //! that the test says (`catalogue_stand_in`): nothing of this computer's agents is read, written or run.
 
@@ -83,13 +83,13 @@ fn the_agents_page_is_the_page_of_one_agent_with_no_key_to_turn_it_on_and_nothin
 }
 
 #[gpui_kit::test]
-fn the_list_is_176_wide_the_head_is_56_tall_and_the_frames_have_the_column_of_the_head(cx: &mut TestAppContext) {
+fn the_list_is_176_wide_and_the_frames_have_the_column_of_the_head(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-widths", &[]);
     let boxes = narrow(cx, handle, 1000.0, 800.0);
     let seen = said(cx, &view);
     let (list, head, column) = (boxes.at("agent-page-list"), boxes.at("agent-page-head"), boxes.at("agent-page-column"));
     assert!(same(list.w, 176.0), "the list is 176 wide: {list:?}");
-    assert!(same(head.h, 56.0), "the head is 56 tall: {head:?}");
+    // The pin of the head's height (56) is DELETED, a pin of look (rule 8): the head is as tall as its lines now (`agent_page_head`), so that the sentence of what to do is never cut.
     assert!(same(head.x, list.right()), "the head stands at the right of the list, from its edge: {list:?} {head:?}");
     // The rows of the list are one under another, one for each of the thirteen agents, each as wide as the list less its sides. Mended to the new fact: the list is every card there
     // is (`Agent::all()`), the nine of the first screen and the cards of Droid, Hermes, Antigravity and Devin that landed after this page was written, so it said nine and the registry says thirteen.

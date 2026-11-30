@@ -751,7 +751,7 @@ impl Theme {
 
     /// A desktop as the hold reads it, behind the window: itself, or, for a dark look on the glass that the system tints itself (`tint_counted`, macOS 26), the desktop UNDER the window's tint, which is what that
     /// glass shows (a white desktop under 34 per cent of the look's own near-black tone is a mid grey, never white). This is the one place that says it: the words, the pill of the picked tab, the ground of the
-    /// frame's buttons and the track of an off switch are all read through it. A light look is read on the bare desktop here too: its tint is white, which only lifts the black desktop that its words are held to,
+    /// frame's buttons are all read through it. A light look is read on the bare desktop here too: its tint is white, which only lifts the black desktop that its words are held to,
     /// its numbers did not move, and counting the tint would move its words.
     pub fn held_desktop(&self, desktop: Hsla) -> Hsla {
         if !self.tint_counted || self.appearance != Appearance::Dark {
@@ -927,9 +927,9 @@ pub const OUTLINE_LEAST: f32 = 1.3;
 /// "visual information required to identify user interface components and states".
 pub const FOCUS_LEAST: f32 = 3.0;
 
-/// The least that the track of a switch that is off may read on the card or the sheet it stands on (the same WCAG 1.4.11 3 : 1: the track
-/// is the one thing that tells an off switch from the card). A dark scheme's well is told by its edge of light and keeps its tone.
-pub const OFF_TRACK_LEAST: f32 = 3.0;
+/// How much of the scheme's text a switch that is off is veiled with: its track is the card with this much of the ink laid over it, so the state that
+/// is off recedes into the card and the one that is on (`Theme::switch_track`) is the louder. 14 per cent is Cursor's own veil of its off track.
+pub const OFF_VEIL: f32 = 0.14;
 
 /// Where the keyboard is, as one colour: the scheme's own text at the alpha that reads `FOCUS_LEAST` to 1 on every one of the
 /// `surfaces` a field lies on (the four tones of the Calm design and the composer's own fill, `field_ground_of`). It starts at
@@ -1103,34 +1103,15 @@ fn chrome_rest_of(dim: Hsla, grounds: &[Hsla]) -> Hsla {
 }
 
 impl Theme {
-    /// The track of a switch that is off. On a dark scheme it is the well (`sunken`), as it always was. On a paper one the well is a pale grey
-    /// that the card all but hides (1.2 to 1 on Cursio Light), so the track is the well taken towards the text, as little as it takes to
-    /// read `OFF_TRACK_LEAST` to 1 on the card and on the sheet; the thumb on it is the raised white and reads on it too.
-    pub fn off_track(&self) -> Hsla {
-        if self.appearance == Appearance::Dark && !self.glass {
-            return self.sunken;
-        }
-        let mut stands_on = vec![over(self.card, to_hsla(self.term.bg)), self.overlay];
-        if self.backdrop == Backdrop::Mica {
-            stands_on.extend(crate::glass_style::mica_bounds(self.appearance == Appearance::Dark).map(|level| over(self.card, to_hsla(Rgb { r: level, g: level, b: level }))));
-        }
-        if self.glass {
-            // The Glass has no fixed colour behind a card: the track reads 3 : 1 on the pane and on the panel over each of the two worst
-            // desktops as well, which on a dark look takes it a good way from the well (white behind a dark pane is a mid grey). The pane
-            // is read twice: as the table's card over the desktop and as the screen draws it (`pane_over`), which on the glass of macOS 26
-            // is the ground alone for a dark look (the card paints nothing there) and so is lighter than the card was.
-            for desktop in [white(), black()] {
-                let desktop = self.held_desktop(desktop);
-                stands_on.extend([over(self.card, desktop), over(self.glass_fills.panel, desktop), self.pane_over(desktop)]);
-            }
-        }
-        let mut step = 0.0;
-        loop {
-            let track = mix(self.sunken, self.text, step);
-            if step >= 1.0 || stands_on.iter().all(|surface| contrast(track, *surface) >= OFF_TRACK_LEAST + 0.05) {
-                return track;
-            }
-            step += 0.02;
+    /// The track of a switch in the state it is in: ON is the accent at full strength, the louder of the two states, and OFF is the card veiled with `OFF_VEIL` of the
+    /// scheme's text, so it is a tone of the card (lighter on a dark scheme, darker on a light one: a white veil on a light card could not be seen) and over the Glass it
+    /// stays see-through as the card is. ONE function for both looks of every scheme: the library's off track (`apply_component_theme`) and its on colour take it both,
+    /// so the two cannot drift apart again (an off track that was the brightest thing on its card and an on track that was a deep blue were the fault).
+    pub fn switch_track(&self, on: bool) -> Hsla {
+        if on {
+            self.accent
+        } else {
+            Hsla { a: OFF_VEIL, ..self.text }
         }
     }
 
@@ -1415,9 +1396,9 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.list_active_border = transparent_black();
     colors.list_even = transparent_black();
     colors.list_head = transparent_black();
-    // The one thing to do: the primary button's fill (see `design::primary`). What is on, a switch, is the accent made deep
-    // enough for white to be read on it, as a picked row has.
-    colors.primary = ours.pick;
+    // The one thing to do: the primary button's fill (see `design::primary`, which is `button_primary` below). The library reads `primary` for what is ON in a switch and for nothing
+    // that the window draws, so it is the accent at full strength, as `Theme::switch_track` says.
+    colors.primary = ours.switch_track(true);
     colors.primary_hover = primary.hover;
     colors.primary_active = primary.pressed;
     colors.primary_foreground = ours.on_pick;
@@ -1451,21 +1432,13 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.success_foreground = ours.on_fill;
     colors.warning = ours.waiting;
     colors.warning_foreground = ours.on_fill;
-    // A switch is a well when it is off, with a thumb that is lit; the accent when it is on.
-    colors.switch = ours.off_track();
+    // A switch is the card veiled when it is off, with a thumb that is lit; the accent when it is on (`primary` above).
+    colors.switch = ours.switch_track(false);
     colors.switch_thumb = if dark { ours.text } else { ours.raised };
     colors.scrollbar = transparent_black();
     colors.scrollbar_thumb = ours.text_faint;
     colors.scrollbar_thumb_hover = ours.text_dim;
-    // The row of choices: a well, and the choice that is chosen is raised in it.
-    colors.tab_bar = transparent_black();
-    // (On the Glass the two are the well and the panel with the alpha the glass gave them; everywhere else `design::fill` is `sunken` and
-    // `raised` as they were.)
-    colors.tab_bar_segmented = design::fill(ours, Tone::Well);
-    colors.tab = transparent_black();
-    colors.tab_active = design::fill(ours, Tone::Panel);
-    colors.tab_active_foreground = ours.text;
-    colors.tab_foreground = ours.text_dim;
+    // A row of choices is drawn by `controls::segmented` and no longer by the library's tab bar, so the library's tab colours are not mapped.
     colors.sidebar = ours.sidebar;
     colors.sidebar_foreground = ours.text;
     colors.sidebar_border = transparent_black();
@@ -1866,11 +1839,6 @@ mod tests {
         pairs.push(("on_fill on the accent".to_string(), theme.on_fill, theme.accent, 4.5));
         pairs.push(("on_fill on the danger red".to_string(), theme.on_fill, theme.danger, 4.5));
         pairs.push(("on_pick on the picked row".to_string(), theme.on_pick, theme.pick, 4.5));
-        // A switch that is off: on a paper scheme its track is the one thing that tells it from the card.
-        if theme.appearance == Appearance::Light {
-            pairs.push(("an off switch on a card".to_string(), theme.off_track(), over(theme.card, ground), OFF_TRACK_LEAST));
-            pairs.push(("an off switch on the sheet".to_string(), theme.off_track(), theme.overlay, OFF_TRACK_LEAST));
-        }
         pairs.push(("the focus ring on the terminal".to_string(), theme.focus, ground, FOCUS_LEAST));
         pairs.push(("the focus ring on the sheet".to_string(), theme.focus, theme.overlay, FOCUS_LEAST));
         pairs.push(("the line round the focused pane".to_string(), theme.pane_focus, ground, 1.5));
