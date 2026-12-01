@@ -236,6 +236,21 @@ fn what_is_kept_is_read_back_whole_and_a_file_that_is_not_ours_is_an_empty_one()
 }
 
 #[test]
+fn what_a_drag_leaves_is_written_without_a_wait_for_the_disk() {
+    // The end of a drag is on the window's own thread, with the panel under the pointer: a wait for the disk there (a full flush on a Mac) is a stall that the person feels, and what is kept is
+    // three numbers that the next drag writes again.
+    let folder = crate::testkit::scratch::dir("quick-terminal-kept-quick");
+    let path = folder.join(KEPT_FILE);
+    let displays = two_displays();
+    let mut kept = Kept::default();
+    kept.keep(&displays[0], QuickEdge::Top, 100, 30);
+    let before = crate::atomic_file::kit::synced_here();
+    kept.write(&path).unwrap();
+    assert_eq!(crate::atomic_file::kit::synced_here(), before, "the write did not wait for the disk");
+    assert_eq!(Kept::read(&path), kept, "and what it wrote is whole");
+}
+
+#[test]
 fn a_press_shows_hides_takes_the_keyboard_or_waits_for_the_window_that_is_coming() {
     assert_eq!(press(false, false, false), Press::Show);
     assert_eq!(press(true, true, false), Press::Hide);

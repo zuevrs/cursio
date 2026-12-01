@@ -1213,12 +1213,18 @@ pub fn plugin_kv_path(data_dir: &Path, id: &str) -> PathBuf {
     plugin_data_dir(data_dir, id).join("kv.json")
 }
 
-/// Appends a line to `<data_dir>/plugins/<id>/log.txt`, keeping the file at or below `MAX_LOG_BYTES` (256 KiB): over it, the end stays (`log_tail`).
+/// One writer of a log at a time: each reads the file, adds its line and writes the whole of it again, so two that did it together would each leave the file without the other's line.
+static LOG_LINES: Mutex<()> = Mutex::new(());
+
+/// Appends a line to `<data_dir>/plugins/<id>/log.txt`, keeping the file at or below `MAX_LOG_BYTES` (256 KiB): over it, the end stays (`log_tail`). A line is written for each one that a
+/// plugin prints on its error output, each one that the host has to say (on the supervisor's thread, which serves every plugin) and each message of a plugin that the window dropped (on the
+/// window's own thread), so the write does not wait for the disk (`atomic_file::write_quick`): what a power cut may take of the last lines of a log is not worth a wait at each of them.
 pub fn append_plugin_log(data_dir: &Path, id: &str, line: &str) {
     let path = plugin_log_path(data_dir, id);
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
+    let _one_at_a_time = LOG_LINES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut existing = std::fs::read(&path).unwrap_or_default();
     if !existing.is_empty() && !existing.ends_with(b"\n") {
         existing.push(b'\n');
@@ -1228,7 +1234,7 @@ pub fn append_plugin_log(data_dir: &Path, id: &str, line: &str) {
     if existing.len() > MAX_LOG_BYTES {
         existing = log_tail(existing, MAX_LOG_BYTES * 3 / 4);
     }
-    let _ = crate::scrollsave::write_atomic_file(&path, &existing, 0o600);
+    let _ = crate::atomic_file::write_quick(&path, &existing, crate::atomic_file::PRIVATE);
 }
 
 /// The end of a log that is not more than `keep` bytes, which the log is longer than: from the start of the first line that begins in what can be kept,

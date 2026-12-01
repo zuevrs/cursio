@@ -154,10 +154,11 @@ impl Kept {
         std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
     }
 
-    /// Writes it whole or not at all (`atomic_file`), for the person alone.
+    /// Writes it whole or not at all (`atomic_file`), for the person alone, and without a wait for the disk: it is written where a drag ends, on the window's own thread, and the next drag
+    /// writes it again.
     pub fn write(&self, path: &Path) -> std::io::Result<()> {
         let bytes = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
-        crate::atomic_file::write(path, &bytes, crate::atomic_file::PRIVATE)
+        crate::atomic_file::write_quick(path, &bytes, crate::atomic_file::PRIVATE)
     }
 
     /// The shares left for this display against this edge, or none where nothing was left for that edge.

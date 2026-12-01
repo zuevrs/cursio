@@ -1549,15 +1549,23 @@ impl Library {
 
     // -- servers
 
+    /// The servers that the library lists: the first `MAX_SERVERS` of the file.
     pub fn servers(&self) -> Result<Vec<Server>, String> {
+        let mut servers = self.all_servers()?;
+        servers.truncate(MAX_SERVERS);
+        Ok(servers)
+    }
+
+    /// Every server that the file holds, however many: a file that a person wrote by hand, or that a longer list left, may hold more than the library lists, and a change that starts from
+    /// the listed ones would write the file again without the rest.
+    fn all_servers(&self) -> Result<Vec<Server>, String> {
         let path = self.servers_file();
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
         };
-        let mut file: ServerFile = toml::from_str(&text).map_err(|error| format!("{} is not valid ({})", path.display(), error.message()))?;
-        file.servers.truncate(MAX_SERVERS);
+        let file: ServerFile = toml::from_str(&text).map_err(|error| format!("{} is not valid ({})", path.display(), error.message()))?;
         Ok(file.servers)
     }
 
@@ -1578,7 +1586,7 @@ impl Library {
     /// Adds a server; `replace` lets it take the place of one of that name (an edit).
     pub fn add_server(&self, server: Server, replace: bool) -> Result<(), String> {
         server.check()?;
-        let mut servers = self.servers()?;
+        let mut servers = self.all_servers()?;
         match servers.iter().position(|known| known.name == server.name) {
             Some(_) if !replace => return Err(format!("there is a server called {} already", server.name)),
             Some(at) => servers[at] = server,
@@ -1593,7 +1601,7 @@ impl Library {
     }
 
     pub fn remove_server(&self, name: &str) -> Result<(), String> {
-        let mut servers = self.servers()?;
+        let mut servers = self.all_servers()?;
         let before = servers.len();
         servers.retain(|server| server.name != name);
         if servers.len() == before {
@@ -1918,6 +1926,8 @@ mod sandbox_note_tests;
 mod staging_tests;
 #[cfg(test)]
 mod device_names_tests;
+#[cfg(test)]
+mod servers_past_the_bound_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
