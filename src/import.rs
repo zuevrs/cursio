@@ -1256,14 +1256,7 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
         }
         None => {
             // There was no config before: the one the import made goes, unless it has been used since.
-            let now = match std::fs::read(&config) {
-                Ok(bytes) => Some(bytes),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                Err(error) => return Err(crate::io_words::cannot("read", config.display(), &error)),
-            };
-            let unchanged = now.as_deref().map(crate::sha256::hex) == after;
-            if unchanged {
-                std::fs::remove_file(&config).map_err(|error| crate::io_words::cannot("remove", config.display(), &error))?;
+            if take_away_what_the_import_made(&config, after.as_deref(), || {})? {
                 said.push(format!("{} was made by the import, and is taken away.", crate::install::shown(&config)));
             } else {
                 said.push(format!("{} was changed since the import, so it is left as it is.", crate::install::shown(&config)));
@@ -1289,6 +1282,28 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     }
     let _ = std::fs::remove_file(&record_path);
     Ok(said.join(" "))
+}
+
+/// Takes away the config that the import made when it is still what the import left, which `after` (the record's hash) is of: whether it went. The look and the removal are one step, as the write of the
+/// branch that has a backup is (`install::rewrite`): under the turn of the folder (`install::hold`, which a save of Cursio's own waits for) the file is read, and read again just before it is removed, so that
+/// a save of the person's in the moment between is not taken away with the rest (b4626: the two calls had all the time of a disk between them). `between` runs after the first look and before the second,
+/// and a test makes it that save.
+fn take_away_what_the_import_made(config: &Path, after: Option<&str>, between: impl FnOnce()) -> Result<bool, String> {
+    let _turn = crate::install::hold(config);
+    let left = || match std::fs::read(config) {
+        Ok(bytes) => Ok(Some(crate::sha256::hex(&bytes)).as_deref() == after),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(after.is_none()),
+        Err(error) => Err(crate::io_words::cannot("read", config.display(), &error)),
+    };
+    if !left()? {
+        return Ok(false);
+    }
+    between();
+    if !left()? {
+        return Ok(false);
+    }
+    std::fs::remove_file(config).map_err(|error| crate::io_words::cannot("remove", config.display(), &error))?;
+    Ok(true)
 }
 
 /// Whether `text` is the config exactly as the import left it, which `hash` (the record's `after`) is of. A Windows reads past the mark of UTF-8 that an editor puts in front
@@ -1870,6 +1885,8 @@ mod disk_failure_tests;
 mod undo_look_tests;
 #[cfg(test)]
 mod scheme_undo_tests;
+#[cfg(test)]
+mod undo_race_tests;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]

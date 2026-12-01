@@ -16,6 +16,9 @@
 
 use crate::zone::{DAY, Unix, Wall, Zone, civil_from_days, days_from_civil, days_in_month, weekday};
 
+/// The days of 400 years of the Gregorian calendar: after them the months, the leap years and the days of the week stand as they stood.
+const CYCLE_DAYS: i64 = 146_097;
+
 /// What is wrong with a spec, and where: a character of it, counted from 0.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpecError {
@@ -78,8 +81,9 @@ impl Calendar {
     fn next_after(&self, after: Unix, zone: &Zone) -> Option<Unix> {
         // A day early: the wall clock may be a day behind the instant.
         let first = zone.local_of(after).div_euclid(crate::zone::DAY) - 1;
-        // Eight years reach every 29th of February.
-        for day in first..first + 366 * 8 {
+        // The calendar comes round to the same days after 400 years (`CYCLE_DAYS`, a whole number of weeks), so a date that comes at all comes within that. Eight years did not reach every date that is
+        // named with a day of the week: a 1st of February that is a Friday is eleven years from the one before it, and a 29th of February that is a Sunday twenty-eight (b4607).
+        for day in first..first + CYCLE_DAYS + 2 {
             if !self.day_matches(day) {
                 continue;
             }

@@ -243,6 +243,37 @@ fn a_file_that_is_damaged_or_newer_is_kept_beside_and_the_server_starts_with_no_
     }
 }
 
+// ---- a file that cannot be read when the server begins ---------------------------------------------------------------------------
+
+/// A file that another program holds is read when it lets go, and the server may have no run of its own by then (b4584): a link that leads to itself stands for the file that is held, since a read of it fails for whoever asks.
+#[cfg(unix)]
+#[test]
+fn a_memory_that_began_over_a_file_it_could_not_read_reads_it_when_it_can_though_it_has_no_run_of_its_own() {
+    // An earlier server left one run in a file, in a folder of its own.
+    let left_in = scratch::fresh("workflow-left");
+    let earlier = Server::new_test_server();
+    earlier.workflows_in(&left_in);
+    manager(&earlier, 1, "mgr-0001");
+    ask(&earlier, Some(1), start("Release", &["Plan"]));
+    earlier.workflows_shutdown();
+    let left = std::fs::read(left_in.join(workflow_run::FILE)).expect("the file that the earlier server left");
+
+    let dir = scratch::fresh("workflow-unread-then-read");
+    let path = dir.join(workflow_run::FILE);
+    std::os::unix::fs::symlink(&path, &path).expect("a link that leads to itself");
+    let server = Server::new_test_server();
+    assert_eq!(server.workflows_in(&dir), Read::Unreadable);
+    server.workflow_tick_at(scrollsave::now());
+    assert!(server.workflows_snapshot().runs().is_empty(), "nothing is known of the file yet, and nothing is made up");
+
+    // The file can be read now. The memory has no run of its own that would make a tick go on, and the tick still reads it.
+    std::fs::remove_file(&path).expect("the link goes");
+    std::fs::write(&path, &left).expect("the file is there");
+    server.workflow_tick_at(scrollsave::now());
+    let titles: Vec<String> = server.workflows_snapshot().runs().iter().map(|run| run.title.clone()).collect();
+    assert_eq!(titles, ["Release"], "the run that the file has is the memory's after one tick, with no run started");
+}
+
 // ---- the windows ----------------------------------------------------------------------------------------------------------------
 
 #[test]
@@ -307,6 +338,46 @@ fn a_run_whose_agent_is_in_no_pane_is_interrupted_after_a_few_seconds_and_the_wi
     let news = told(&queue);
     let [Reply::Workflow { runs, .. }] = news.as_slice() else { panic!("one frame of news: {news:?}") };
     assert_eq!((runs[0].state, runs[0].calls[0].how), (State::Interrupted, Some(crate::lineage::End::Lost)));
+}
+
+/// The race of b4585, held still: a request has made its news and is about to tell it (the gate), and in that moment a tick makes newer news and tells it. Nothing waits for a time: the request
+/// is at the gate before the tick begins, and it is let go of after the tick has told.
+#[test]
+fn news_that_a_tick_made_and_told_after_a_request_made_its_own_is_not_followed_by_the_older_news_of_the_request() {
+    let server = Server::new_test_server();
+    manager(&server, 1, "mgr-0001");
+    let (window, queue) = seat(&server, 20, true);
+    server.handle(&window, Request::Workflow { verb: WorkflowVerb::Watch, pane: None });
+    ask(&server, Some(1), start("Release", &["Plan", "Build"]));
+    let now = scrollsave::now();
+    server.workflow_tick_at(now);
+    let _ = told(&queue);
+    let (line, _answers) = seat(&server, 30, false);
+    let (reached, at_the_gate) = mpsc::channel::<()>();
+    let (open, gate) = mpsc::channel::<()>();
+    let asking = {
+        let (server, line) = (server.clone(), line.clone());
+        std::thread::spawn(move || {
+            server_workflow::BEFORE_TELLING.with(|slot| {
+                *slot.borrow_mut() = Some(Box::new(move || {
+                    let _ = reached.send(());
+                    // Let go by a word, or by the sender going away (a test that failed before it said so).
+                    let _ = gate.recv();
+                }));
+            });
+            server.handle(&line, Request::Workflow { verb: WorkflowVerb::Phase { id: None, to: None }, pane: Some(1) });
+        })
+    };
+    at_the_gate.recv().expect("the request made its news and stopped at the gate");
+    // The pane of the agent goes in the moment between, and the tick sees it: newer news, made and told while the request waits.
+    lock(&server.panes).remove(&1);
+    server.workflow_tick_at(now + 1);
+    open.send(()).expect("the request is still at the gate");
+    asking.join().expect("the request ended");
+    let news = told(&queue);
+    let Some(Reply::Workflow { runs, .. }) = news.last() else { panic!("the window was told the runs: {news:?}") };
+    assert_eq!(runs[0].pane, None, "what the window was told last is the newest, the run with no pane, and not the older state that the request made: {news:?}");
+    assert_eq!(news.len(), 1, "the older news is not told after the newer: {news:?}");
 }
 
 #[test]

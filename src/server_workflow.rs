@@ -6,7 +6,9 @@
 //! agent is gone be interrupted) and as the server ends, never under a pane: the disk is waited for.
 //!
 //! Lock order: no pane's lock is held while `Workflows::book` is. What a pane says of itself (`lead_of`) and the copy of the lineage are read first, and the book's lock is taken
-//! after them, so no order between the two is ever asked for. Frames go to the windows with no lock held.
+//! after them, so no order between the two is ever asked for. Frames go to the windows with no lock held but `Workflows::telling`, which is taken only after the book's lock is let go
+//! (the book is never waited for behind a window's line): news is numbered under the book's lock, and `telling` holds the number of the newest that was told, so that news made first is
+//! never told after news made later (b4585).
 
 use super::*;
 use crate::lineage::{Lead, Lineage};
@@ -27,6 +29,9 @@ const TOLD_FOR: u64 = 24 * 60 * 60;
 #[derive(Default)]
 pub(super) struct Workflows {
     book: Mutex<Book>,
+    /// Held while the windows are told, and what it holds is the number of the newest news that was told: news is numbered as it is made (`Book::news`, under the book's lock), and
+    /// told one at a time in that order, so that a window is never sent older news after newer (b4585).
+    telling: Mutex<u64>,
     /// Held while the file is written, so that two writes are never in flight and the one that ends last is the newest.
     writing: Mutex<()>,
 }
@@ -44,17 +49,23 @@ struct Book {
     readers: HashSet<u64>,
     /// What the windows were last told, so that a second with no news says nothing.
     told: Vec<WorkflowRun>,
+    /// The number of the news that was made last: each is one more than the one before, in the order that the book's lock was taken for them.
+    serial: u64,
 }
+
+/// What the windows are to be told: the runs, the windows (by `Client::id`) that watch, and the number that says which news is newer.
+type News = (Vec<WorkflowRun>, Vec<u64>, u64);
 
 impl Book {
     /// What the windows are to be told, and who they are, when it is not what they were told last.
-    fn news(&mut self, lineage: &Lineage, live: &[Lead], now: u64) -> Option<(Vec<WorkflowRun>, Vec<u64>)> {
+    fn news(&mut self, lineage: &Lineage, live: &[Lead], now: u64) -> Option<News> {
         let views = told_runs(&self.runs, lineage, live, now);
         if views == self.told {
             return None;
         }
         self.told = views.clone();
-        Some((views, self.readers.iter().copied().collect()))
+        self.serial += 1;
+        Some((views, self.readers.iter().copied().collect(), self.serial))
     }
 }
 
@@ -185,13 +196,22 @@ impl Server {
             }
         };
         client.reply(&answer);
-        if let Some((runs, readers)) = news {
-            self.workflow_tell(&runs, &readers, now);
+        if let Some((runs, readers, serial)) = news {
+            self.workflow_tell(&runs, &readers, now, serial);
         }
     }
 
     /// Tells the windows that watch the runs as they stand now.
-    fn workflow_tell(&self, runs: &[WorkflowRun], readers: &[u64], now: u64) {
+    fn workflow_tell(&self, runs: &[WorkflowRun], readers: &[u64], now: u64, serial: u64) {
+        #[cfg(test)]
+        pause_before_telling();
+        // One at a time, and never older news after newer: the news was numbered as it was made, under the book's lock, and when news with a higher number was told in the moment since, this says less than
+        // what the windows were told, and a window that kept it would keep the older state.
+        let mut newest = lock(&self.workflows.telling);
+        if serial <= *newest {
+            return;
+        }
+        *newest = serial;
         let frame = Arc::new(wire::control(&Reply::Workflow { runs: runs.to_vec(), id: None, now }));
         let windows: Vec<Arc<Client>> = lock(&self.clients).iter().filter(|client| readers.contains(&client.id)).cloned().collect();
         for client in windows {
@@ -200,14 +220,22 @@ impl Server {
     }
 
     /// What the saving thread does every second: the helpers that the agents of the runs started are put in their runs, a run whose agent is gone is interrupted, the windows are
-    /// told what changed, and the file is written. A server with no run does none of it, and does not even look at the panes.
+    /// told what changed, and the file is written. A server with no run does none of it, and does not even look at the panes: it only reads a file again that it could not read when it
+    /// began, and that is no run of its own to wait for (b4584).
     pub(super) fn workflow_tick(&self) {
         self.workflow_tick_at(scrollsave::now());
     }
 
     /// `workflow_tick` at the time `now`, which a test chooses (a run whose agent is gone is interrupted a few seconds after, and a test does not wait for them).
     pub(super) fn workflow_tick_at(&self, now: u64) {
-        if lock(&self.workflows.book).runs.runs().is_empty() {
+        let (none, unread) = {
+            let book = lock(&self.workflows.book);
+            (book.runs.runs().is_empty(), book.unread)
+        };
+        if none {
+            if unread {
+                let _ = self.workflows_flush();
+            }
             return;
         }
         let (lineage, live) = (self.lineage_copy(), self.workflow_live());
@@ -218,8 +246,8 @@ impl Server {
             book.dirty |= book.runs.sync(&lineage, &lives, now);
             book.news(&lineage, &live, now)
         };
-        if let Some((runs, readers)) = news {
-            self.workflow_tell(&runs, &readers, now);
+        if let Some((runs, readers, serial)) = news {
+            self.workflow_tell(&runs, &readers, now, serial);
         }
         let _ = self.workflows_flush();
     }
@@ -243,5 +271,19 @@ impl Server {
     #[cfg(test)]
     pub(super) fn workflows_snapshot(&self) -> Runs {
         lock(&self.workflows.book).runs.clone()
+    }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// What a test makes THIS thread do once, just before it tells the windows what it made (`workflow_tell`): stop at a gate, so that another thread can make and tell newer news in the moment between.
+    pub(super) static BEFORE_TELLING: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs what `BEFORE_TELLING` holds for this thread, if it holds anything.
+#[cfg(test)]
+fn pause_before_telling() {
+    if let Some(pause) = BEFORE_TELLING.with(|slot| slot.borrow_mut().take()) {
+        pause();
     }
 }

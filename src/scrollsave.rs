@@ -356,6 +356,9 @@ pub fn replay(saved: &Saved) -> Vec<u8> {
 
 /// The most bytes a composer draft file holds (64 KiB).
 pub const DRAFT_MAX_BYTES: usize = 64 * 1024;
+/// The most bytes a structured draft file (`ChatDraft`: the header and the JSON) is: the one limit that `write_chat_draft_in` fits what it writes to and that `read_chat_draft_in` reads up to, so that the
+/// reader never skips a file that the writer made (b4583). A text of `DRAFT_MAX_BYTES` is at most six times that in JSON (a control character is `\u001b`), and the 64 KiB over it are the room of the rest.
+const DRAFT_FILE_MAX_BYTES: usize = DRAFT_MAX_BYTES * 6 + 64 * 1024;
 /// How many draft files are kept at most before the oldest go.
 const DRAFT_MAX_FILES: usize = 256;
 
@@ -481,7 +484,52 @@ impl ChatDraft {
     }
 }
 
-/// Writes a structured `ChatDraft` for each key in `keys`, or removes the files when `draft` is empty.
+/// How many bytes `value` is in JSON.
+fn json_len(value: &impl serde::Serialize) -> std::io::Result<usize> {
+    serde_json::to_vec(value).map(|json| json.len()).map_err(std::io::Error::other)
+}
+
+/// What of `draft` is written as a structured file: never more than the reader of the file takes (`DRAFT_FILE_MAX_BYTES`, b4583). The text of the composer and of each edit is cut to `DRAFT_MAX_BYTES`; when
+/// that is still more, the oldest edits are given up one after another (the least `ix` first, and the edit that was open is no longer open when its own is given up), and when the words of the composer with
+/// what is named beside them are more by themselves, the chips go (their words stay in the text) and then the attached files, from the last. What stays is whole, and what is left in order is the order it came in.
+fn fitted_draft(draft: &ChatDraft) -> std::io::Result<ChatDraft> {
+    let cut = |text: &str| cap_draft_str(text, DRAFT_MAX_BYTES).to_string();
+    let mut fit = ChatDraft { text: cut(&draft.text), files: draft.files.clone(), edits: Vec::new(), open_edit: draft.open_edit, chips: draft.chips.clone() };
+    // What is left of the file's room once the draft is written without its edits. 16 bytes are kept back for the `"edits":[` and the `]` that a draft with edits has more than one with none, and each edit
+    // is counted with its comma.
+    let room_left = |fit: &ChatDraft| json_len(fit).map(|json| DRAFT_FILE_MAX_BYTES as i64 - (CHAT_DRAFT_HEADER.len() + json + 16) as i64);
+    let mut room = room_left(&fit)?;
+    if room < 0 {
+        fit.chips.clear();
+        room = room_left(&fit)?;
+    }
+    while room < 0 && !fit.files.is_empty() {
+        fit.files.truncate(fit.files.len() / 2);
+        room = room_left(&fit)?;
+    }
+    let mut newest_first: Vec<usize> = (0..draft.edits.len()).collect();
+    newest_first.sort_by_key(|&at| std::cmp::Reverse(draft.edits[at].ix));
+    let mut kept: Vec<Option<SavedEdit>> = vec![None; draft.edits.len()];
+    for at in newest_first {
+        let edit = SavedEdit { ix: draft.edits[at].ix, text: cut(&draft.edits[at].text), files: draft.edits[at].files.clone() };
+        room -= json_len(&edit)? as i64 + 1;
+        if room < 0 {
+            // This one does not fit, so none older does: the oldest are the ones that go.
+            break;
+        }
+        kept[at] = Some(edit);
+    }
+    if let Some(open) = fit.open_edit
+        && draft.edits.iter().zip(&kept).any(|(edit, kept)| edit.ix == open && kept.is_none())
+    {
+        fit.open_edit = None;
+    }
+    fit.edits = kept.into_iter().flatten().collect();
+    Ok(fit)
+}
+
+/// Writes a structured `ChatDraft` for each key in `keys`, or removes the files when `draft` is empty. What does not fit in a file of `DRAFT_FILE_MAX_BYTES` is left out, the oldest edits first (`fitted_draft`);
+/// a draft of which nothing fits leaves no file, so that an older one is not read in its place.
 pub fn write_chat_draft_in(state: &Path, keys: &[String], draft: &ChatDraft) -> std::io::Result<()> {
     if draft.is_empty() {
         clear_draft_in(state, keys);
@@ -490,8 +538,11 @@ pub fn write_chat_draft_in(state: &Path, keys: &[String], draft: &ChatDraft) -> 
     if draft.files.is_empty() && draft.edits.is_empty() && draft.open_edit.is_none() && draft.chips.is_empty() {
         return write_draft_in(state, keys, &draft.text);
     }
-    let mut capped = draft.clone();
-    capped.text = cap_draft_str(&capped.text, DRAFT_MAX_BYTES).to_string();
+    let capped = fitted_draft(draft)?;
+    if capped.is_empty() {
+        clear_draft_in(state, keys);
+        return Ok(());
+    }
     let json = serde_json::to_vec(&capped).map_err(std::io::Error::other)?;
     let mut bytes = Vec::with_capacity(CHAT_DRAFT_HEADER.len() + json.len());
     bytes.extend_from_slice(CHAT_DRAFT_HEADER);
@@ -519,7 +570,7 @@ pub fn read_chat_draft_in(state: &Path, keys: &[String]) -> Option<ChatDraft> {
         let Ok(meta) = fs::metadata(&target) else {
             continue;
         };
-        if meta.len() == 0 || meta.len() > DRAFT_MAX_BYTES as u64 * 4 {
+        if meta.len() == 0 || meta.len() > DRAFT_FILE_MAX_BYTES as u64 {
             continue;
         }
         let Ok(bytes) = fs::read(&target) else {
@@ -659,16 +710,28 @@ pub fn queue_path(state: &Path, key: &str) -> PathBuf {
     queues_folder(state).join(format!("{:016x}.queue.json", checksum(key.as_bytes())))
 }
 
-/// Writes the queue of a chat for each key in `keys`, or removes the files when `items` is empty.
+/// How many of the lines of `items`, from the oldest, a queue file of `QUEUE_MAX_BYTES` holds: they are sent in that order, so the ones that do not fit are the newest.
+fn queue_lines_that_fit(items: &[QueuedLine]) -> std::io::Result<usize> {
+    // The JSON of a list is its `[`, and each line with the `,` or the `]` after it.
+    let mut size = 1u64;
+    for (kept, item) in items.iter().enumerate() {
+        size += json_len(item)? as u64 + 1;
+        if size > QUEUE_MAX_BYTES {
+            return Ok(kept);
+        }
+    }
+    Ok(items.len())
+}
+
+/// Writes the queue of a chat for each key in `keys`, or removes the files when `items` is empty. A queue that is more than a file of `QUEUE_MAX_BYTES` holds is written as far as its oldest lines go, the
+/// reader of the file being the one that takes no more (b4583); when not even the oldest line fits, the file that was there (lines of which some were sent since) is removed and not left to bring them back.
 pub fn write_queue_in(state: &Path, keys: &[String], items: &[QueuedLine]) -> std::io::Result<()> {
-    if items.is_empty() {
+    let kept = queue_lines_that_fit(items)?;
+    if kept == 0 {
         clear_queue_in(state, keys);
         return Ok(());
     }
-    let bytes = serde_json::to_vec(items).map_err(std::io::Error::other)?;
-    if bytes.len() as u64 > QUEUE_MAX_BYTES {
-        return Ok(());
-    }
+    let bytes = serde_json::to_vec(&items[..kept]).map_err(std::io::Error::other)?;
     for key in keys {
         if key.is_empty() {
             continue;
@@ -959,5 +1022,7 @@ mod link_tests;
 mod link_part_tests;
 #[cfg(test)]
 mod draft_cut_tests;
+#[cfg(test)]
+mod fit_tests;
 #[cfg(test)]
 mod restore_tests;

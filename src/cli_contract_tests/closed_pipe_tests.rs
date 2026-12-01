@@ -102,9 +102,13 @@ fn a_child_prints_to_its_reader_when_the_test_that_started_it_asks() {
     let _ = std::io::stdout().flush();
     let mut line = String::new();
     let _ = std::io::stdin().read_line(&mut line);
-    println!("said to a reader that is not there");
-    // Not reached when the hook ended the program at the closed pipe, as it must.
-    std::process::exit(86);
+    // It prints until a print is refused, as a program with more to say does, and the hook ends it there. One print was no test of that: where a program that another test started at the very
+    // moment that this child's pipe was made holds a copy of the reading end (macOS makes the two ends of a pipe in two steps and marks them to be closed in a started program in a third), the
+    // reader that was let go of is not the last, the print is taken, and the child ended with its own code 86 and the gate was red for it (b4531).
+    loop {
+        println!("said to a reader that is not there");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// A child that is ended, and waited for, when this is dropped, so that a test that fails leaves no program behind it.
@@ -117,10 +121,8 @@ impl Drop for Held {
     }
 }
 
-/// The whole of it, at a real pipe: a program that prints after the reader of its output has gone leaves as the signal of a closed pipe leaves it (the code 141 on
-/// Windows, which has no signal; the signal itself on a Unix), and not by the panic of the print (the code 101) or by reaching the end of what it was doing.
-#[test]
-fn a_program_that_prints_after_its_reader_has_gone_ends_quietly_as_a_closed_pipe_does() {
+/// The child that prints (`PRINTER`), started and waited for until it says that it is ready, and the end of its output that the test reads.
+fn start_the_printer() -> (Held, std::process::ChildStdout) {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command.args(["--exact", PRINTER_TEST, "--nocapture", "--test-threads=1"]).env(PRINTER, "1");
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -134,19 +136,36 @@ fn a_program_that_prints_after_its_reader_has_gone_ends_quietly_as_a_closed_pipe
             break;
         }
     }
-    // The reader goes, as `head -1` does, and then the child is told to print.
-    drop(reader);
+    (child, reader.into_inner())
+}
+
+/// Tells the child to print, which is what it waits for.
+fn tell_it_to_print(child: &mut Held) {
     let mut input = child.0.stdin.take().unwrap();
     input.write_all(b"go\n").unwrap();
-    drop(input);
+}
+
+/// How the child ended, waited for with a deadline that only ends a hang.
+fn how_it_ended(child: &mut Held) -> std::process::ExitStatus {
     let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
-    let status = loop {
+    loop {
         if let Some(status) = child.0.try_wait().unwrap() {
-            break status;
+            return status;
         }
         assert!(Instant::now() < until, "the child did not end in 30 seconds");
         std::thread::sleep(Duration::from_millis(25));
-    };
+    }
+}
+
+/// The whole of it, at a real pipe: a program that prints after the reader of its output has gone leaves as the signal of a closed pipe leaves it (the code 141 on
+/// Windows, which has no signal; the signal itself on a Unix), and not by the panic of the print (the code 101) or by reaching the end of what it was doing.
+#[test]
+fn a_program_that_prints_after_its_reader_has_gone_ends_quietly_as_a_closed_pipe_does() {
+    let (mut child, reader) = start_the_printer();
+    // The reader goes, as `head -1` does, and then the child is told to print.
+    drop(reader);
+    tell_it_to_print(&mut child);
+    let status = how_it_ended(&mut child);
     #[cfg(windows)]
     assert_eq!(status.code(), Some(141), "{status:?}");
     #[cfg(unix)]
@@ -154,4 +173,28 @@ fn a_program_that_prints_after_its_reader_has_gone_ends_quietly_as_a_closed_pipe
         use std::os::unix::process::ExitStatusExt as _;
         assert_eq!(status.signal(), Some(libc::SIGPIPE), "{status:?}");
     }
+}
+
+/// The same, where a copy of the reading end is still open when the reader has gone (what a program that another test starts on its own thread at the wrong moment leaves, see `PRINTER_TEST`):
+/// the child's first print is accepted and read, and what it does then is go on until the copy is closed, and end as a closed pipe ends it. Before the mend it printed once and left by its own
+/// code, 86 (b4531: the flake of the gate).
+#[cfg(unix)]
+#[test]
+fn a_program_that_prints_while_a_copy_of_its_reader_is_open_goes_on_until_the_copy_is_closed_and_then_ends_as_a_closed_pipe_does() {
+    use std::os::fd::OwnedFd;
+    use std::os::unix::process::ExitStatusExt as _;
+    let (mut child, reader) = start_the_printer();
+    let first = OwnedFd::from(reader);
+    let copy = first.try_clone().expect("a copy of the reading end");
+    // The reader goes, as `head -1` does, and the copy stays.
+    drop(first);
+    tell_it_to_print(&mut child);
+    // What the child printed is read from the copy: it was not refused, and it must not take that for the end of what it was doing.
+    let mut copy = std::io::BufReader::new(std::fs::File::from(copy));
+    let mut said = String::new();
+    assert!(copy.read_line(&mut said).unwrap() > 0 && said.starts_with("said to a reader"), "{said:?}");
+    // The copy is closed: the next print is refused, and the child ends as the signal of a closed pipe ends it.
+    drop(copy);
+    let status = how_it_ended(&mut child);
+    assert_eq!(status.signal(), Some(libc::SIGPIPE), "{status:?}");
 }

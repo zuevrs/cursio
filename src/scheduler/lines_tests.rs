@@ -76,6 +76,27 @@ fn a_send_that_fails_over_the_new_line_too_is_not_made_a_third_time_and_leaves_n
 }
 
 #[test]
+fn a_call_that_fails_over_a_line_lets_the_line_go_so_that_the_next_call_opens_a_new_one() {
+    let (net, mut lines) = (Net::new(), Lines::new());
+    assert_eq!(lines.call("pc", || net.connect(), |line| net.send(line)), Some(1));
+    // The connection drops while the line is held: nothing says so until it is used.
+    lines.open.get_mut("pc").unwrap().alive = false;
+    assert_eq!(lines.call("pc", || net.connect(), |line| net.send(line)), None, "a call over a dead line is lost, and is not made again over another");
+    assert!(lines.open.is_empty(), "the dead line is not kept for the calls that come before the next look at the panes");
+    assert_eq!(lines.call("pc", || net.connect(), |line| net.send(line)), Some(2), "the next call opens a new line");
+    assert_eq!(*net.sent.borrow(), [1, 1, 2]);
+    assert_eq!(net.opened.get(), 2);
+}
+
+#[test]
+fn a_call_over_a_line_that_cannot_be_opened_is_lost_and_keeps_nothing() {
+    let (net, mut lines) = (Net::new(), Lines::<Fake>::new());
+    net.unreachable.set(true);
+    assert_eq!(lines.call("pc", || net.connect(), |line| net.send(line)), None);
+    assert!(net.sent.borrow().is_empty() && lines.open.is_empty());
+}
+
+#[test]
 fn a_line_that_cannot_be_opened_is_one_try_and_nothing_is_kept() {
     let (net, mut lines) = (Net::new(), Lines::<Fake>::new());
     net.unreachable.set(true);

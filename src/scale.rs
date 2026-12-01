@@ -275,9 +275,8 @@ mod tests {
 
     #[test]
     fn a_row_of_one_line_is_32_points_and_one_of_two_lines_36_and_compact_takes_4_off_both_in_both_densities() {
-        for row in [Row::Palette] {
-            assert_eq!((Density::Comfortable.row_height(row), Density::Compact.row_height(row)), (32.0, 28.0), "{row:?} has one line");
-        }
+        let row = Row::Palette;
+        assert_eq!((Density::Comfortable.row_height(row), Density::Compact.row_height(row)), (32.0, 28.0), "{row:?} has one line");
         // A session's row and a tab's are one row of the list, one height (the old 32 of the session's pin is gone with the second recipe of the list).
         assert_eq!(Density::Comfortable.row_height(Row::Session), Density::Comfortable.row_height(Row::Tab));
         assert_eq!(Density::Compact.row_height(Row::Session), Density::Compact.row_height(Row::Tab));

@@ -4,7 +4,10 @@
 
 use std::time::Duration;
 
-pub use crate::loadmeter::gpu::{Client, Reading};
+pub use crate::loadmeter::gpu::Reading;
+// Only what stands in for the registry (`stand_in`, a picture or a script) and the tests make a `Client`: the shipped program reads whole readings (`loadmeter::gpu`), and on Windows this was an unused import.
+#[cfg(any(feature = "offscreen", test))]
+pub use crate::loadmeter::gpu::Client;
 
 /// How many programs a sample lists: the ones that used the most.
 pub const MOST_LISTED: usize = 8;

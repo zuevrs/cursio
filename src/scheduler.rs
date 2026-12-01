@@ -816,6 +816,21 @@ impl<L> Lines<L> {
         self.open.remove(machine);
     }
 
+    /// One call over the line of `machine`, which is opened with `connect` when there is none, and not made again: it is for what is not worth a second try. A call
+    /// that fails is the sign of a dead line (a connection that dropped while it was held says so only when it is used), so the line is let go of, and the next call
+    /// opens a new one instead of finding this one dead until the next look at the panes lets it go (b4608). The answer is none when the line could not be had or
+    /// the call failed.
+    fn call<T, E>(&mut self, machine: &str, connect: impl FnOnce() -> Result<L, String>, attempt: impl FnOnce(&mut L) -> Result<T, E>) -> Option<T> {
+        let line = self.get(machine, connect).ok()?;
+        match attempt(line) {
+            Ok(done) => Some(done),
+            Err(_) => {
+                self.forget(machine);
+                None
+            }
+        }
+    }
+
     /// Lets go of the lines of every machine but the ones that are asked about: a line that nothing is waiting on would only be kept open, and kept
     /// dead when its connection has dropped.
     fn keep_only(&mut self, machines: &[Option<String>]) {
@@ -970,10 +985,9 @@ impl Host for Live {
 
     fn close(&mut self, seats: &[Seat]) {
         for seat in seats {
-            let machine = seat.machine.clone();
-            if let Ok(line) = self.line(machine.as_deref()) {
-                let _ = line.call(&Request::Close { pane: seat.pane });
-            }
+            let (socket, config, machine) = (&self.socket, &self.config, seat.machine.as_deref());
+            let request = Request::Close { pane: seat.pane };
+            self.lines.call(machine.unwrap_or_default(), || connect_line(socket, config, machine), |line| line.call(&request));
         }
     }
 

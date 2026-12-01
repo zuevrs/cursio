@@ -490,13 +490,27 @@ impl Slot {
     }
 }
 
+/// Puts the handler of the system's hot-key events in place with `install`, unless an earlier call did, and says what that call answered: 0 when it worked or was done already. What `installed`
+/// remembers is that it WORKED. A `Once` is spent by a call that failed, so the next key was registered with the system while nothing listened for it, and the key was taken from every other
+/// program and did nothing when it was pressed (b4601).
+#[cfg(any(target_os = "macos", test))]
+fn install_until_it_works(installed: &std::sync::Mutex<bool>, install: impl FnOnce() -> i32) -> i32 {
+    let mut done = installed.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *done {
+        return 0;
+    }
+    let failure = install();
+    *done = failure == 0;
+    failure
+}
+
 /// The system's own way to listen for a key everywhere. It needs no
 /// permission: the system tells us only about these combinations.
 #[cfg(target_os = "macos")]
 mod carbon {
     use super::{Hotkey, Slot};
     use std::ffi::c_void;
-    use std::sync::{Mutex, Once};
+    use std::sync::Mutex;
 
     #[repr(C)]
     struct EventTypeSpec {
@@ -556,7 +570,8 @@ mod carbon {
     /// 'Crsi'
     const SIGNATURE: u32 = 0x4372_7369;
 
-    static INSTALLED: Once = Once::new();
+    /// Whether the handler of the system's events is in place (`install_until_it_works`).
+    static INSTALLED: Mutex<bool> = Mutex::new(false);
     type Callback = fn(bool);
     /// What to call for each slot: with `true` when its key goes down, and
     /// with `false` when it comes up.
@@ -616,8 +631,7 @@ mod carbon {
     /// (with `false`), whoever has the keyboard.
     pub fn register(slot: Slot, hotkey: Hotkey, on_key: fn(bool)) -> Result<Registration, String> {
         CALLBACKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())[slot as usize] = Some(on_key);
-        let mut failure = 0;
-        INSTALLED.call_once(|| {
+        let failure = super::install_until_it_works(&INSTALLED, || {
             let specs = [
                 EventTypeSpec {
                     event_class: CLASS_KEYBOARD,
@@ -629,7 +643,7 @@ mod carbon {
                 },
             ];
             // SAFETY: the handler is a plain function that lives forever.
-            failure = unsafe {
+            unsafe {
                 InstallEventHandler(
                     GetApplicationEventTarget(),
                     pressed,
@@ -638,7 +652,7 @@ mod carbon {
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
                 )
-            };
+            }
         });
         if failure != 0 {
             return Err(tr_f!("the system would not listen for keys (error {failure})", failure = failure));
@@ -841,6 +855,8 @@ mod press_tests;
 mod russian_tests;
 #[cfg(test)]
 mod language_tests;
+#[cfg(test)]
+mod install_tests;
 #[cfg(all(test, windows))]
 mod key_place_tests;
 #[cfg(test)]

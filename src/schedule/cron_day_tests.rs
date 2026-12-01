@@ -52,6 +52,19 @@ fn a_day_of_the_month_with_a_star_and_a_step_and_a_day_of_the_week_are_both_aske
 }
 
 #[test]
+fn a_date_that_comes_round_less_than_once_in_eight_years_is_found_and_is_not_taken_for_one_that_never_comes() {
+    let zone = Zone::utc();
+    let nine = |year, month, day| days_from_civil(year, month, day) * DAY + 9 * 3600;
+    // The 1st of February that is a Friday: 2030, 2036, 2041, 2047 and then 2058. After the one of 2047 the next is eleven years off, which a search that stopped at eight years never reached: the
+    // line was kept, never ran again and said nothing (b4607).
+    let friday = Spec::parse("0 9 */31 2 fri").unwrap();
+    assert_eq!(upcoming(&friday, nine(2036, 2, 1), &zone, 3), [nine(2041, 2, 1), nine(2047, 2, 1), nine(2058, 2, 1)], "each run is found from the one before it, the eleven years too");
+    // The 29th of February that is a Sunday (a step of seven names Sunday alone): 2032 and 2060, twenty-eight years apart.
+    let sunday = Spec::parse("0 9 29 2 */7").unwrap();
+    assert_eq!(upcoming(&sunday, nine(2032, 2, 29), &zone, 1), [nine(2060, 2, 29)], "twenty-eight years on is a run and not none");
+}
+
+#[test]
 fn a_day_of_the_month_and_a_day_of_the_week_that_neither_begins_with_a_star_are_either() {
     // The 1st, the 15th and every Friday.
     assert_eq!(

@@ -1888,6 +1888,8 @@ pub struct Server {
     tabs: Mutex<Vec<TabGroup>>,
     /// State carried over by `ReplacePane` for a replacement pane whose `Spawn` has not arrived yet.
     pending_replacements: Mutex<HashMap<u32, PendingReplacement>>,
+    /// The panes whose shell is being restarted now (`restart_shell`).
+    restarting: restart::Restarting,
     /// Shared timer for trailing stop-watch checks across all panes (`stop_watch::Look::Later`).
     stop_timer: Mutex<StopTimer>,
     stop_wake: Condvar,
@@ -2182,6 +2184,7 @@ impl Server {
             explained: AtomicU64::new(0),
             tabs: Mutex::new(Vec::new()),
             pending_replacements: Mutex::new(HashMap::new()),
+            restarting: restart::Restarting::default(),
             stop_timer: Mutex::new(StopTimer::default()),
             stop_wake: Condvar::new(),
             memory: server_lineage::Memory::default(),
@@ -7450,6 +7453,11 @@ mod restart;
 #[cfg(test)]
 #[path = "server_restart_tests.rs"]
 mod restart_tests;
+
+/// What two asks, or an ask and a close, at the same moment do to a restart (b4585).
+#[cfg(test)]
+#[path = "server_restart_race_tests.rs"]
+mod restart_race_tests;
 
 /// A Stop that an agent says while a helper of its own is still at work is kept until the last helper ends (b226): the pane is not Done, and
 /// the person is not told it finished, while the work goes on.
