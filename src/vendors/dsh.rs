@@ -3,7 +3,7 @@
 use super::{StoppedCall, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, other_step, text};
-use crate::install::{Hooked, backup_path, change, read_for_status, shown};
+use crate::install::{Hooked, backup_path, change_keeping_first, read_for_status, shown};
 use crate::plugins;
 use crate::wire::AgentState;
 use serde_json::Value;
@@ -632,16 +632,17 @@ pub(crate) fn dsh_command_in(folder: &Path, verb: &str, dry: bool) -> (Vec<Strin
 
 /// The plugin goes in first, so that the patch file never names a file that is not there (dsh does not start with a
 /// plugin it cannot load), and nothing is written at all when the patch file cannot be added to.
+/// The copy that stays beside the patch file is the file as the person had it before Cursio first changed it (`change_keeping_first`), through the uninstall and the install after it.
 pub(crate) fn dsh_install(patch: &Path, plugin: &Path, dry: bool) -> (Vec<String>, Option<String>) {
     // The two files are in one folder, and its turn is kept from the first to the last: an uninstall that came between the two steps
     // took the plugin away, and the block that followed it then named a plugin that is not there.
     let _turn = crate::install::hold(patch);
     // The patch file is met as the real change will meet it, a link to nowhere and a file made read only included: the plugin goes in only
     // when the block can follow it.
-    if let Err(problem) = change(patch, true, plugins::dsh::add) {
+    if let Err(problem) = change_keeping_first(patch, true, plugins::dsh::add) {
         return (Vec::new(), Some(problem));
     }
-    let plugin_done = change(plugin, dry, |text| match text {
+    let plugin_done = change_keeping_first(plugin, dry, |text| match text {
         Some(text) if !plugins::dsh::plugin_is_ours(text) => {
             Err("is somebody else's file, not Cursio's; it is left as it is (move it away, and Cursio puts its own)".into())
         }
@@ -652,7 +653,7 @@ pub(crate) fn dsh_install(patch: &Path, plugin: &Path, dry: bool) -> (Vec<String
         Ok(done) => done,
         Err(problem) => return (Vec::new(), Some(problem)),
     };
-    let patch_done = match change(patch, dry, plugins::dsh::add) {
+    let patch_done = match change_keeping_first(patch, dry, plugins::dsh::add) {
         Ok(done) => done,
         Err(problem) => {
             // The check above could not know that the patch file would not take the block (another program holds it, and Windows does not let
@@ -725,7 +726,7 @@ fn dsh_unpatch(patch: &Path, dry: bool) -> Result<String, String> {
             shown(&backup)
         ));
     }
-    let done = change(patch, dry, |text| {
+    let done = change_keeping_first(patch, dry, |text| {
         plugins::dsh::remove(text).map(|after| after.map(|after| if after.trim().is_empty() { "[]\n".to_string() } else { after }))
     })?;
     Ok(done.says(patch, "took Cursio's plugin out of", "has none of Cursio's plugin"))

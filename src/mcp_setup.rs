@@ -546,17 +546,21 @@ fn shown(words: &[String]) -> String {
 
 /// Puts Cursio on the list of an agent that has no command for it, or takes it
 /// off, by writing its file: the rest of the file is as it was, and the file
-/// itself is kept beside the new one.
+/// as it was before Cursio first changed it is kept beside the new one, and
+/// stays there through every change after (`install::rewrite_keeping_first`: a copy
+/// made again at each change was the file with Cursio's own entry in it by the
+/// second, and a JSON file that is written again whole has lost its mark, its
+/// tabs and its line ends by then).
 pub(crate) fn write_entry(agent: Agent, file: &Path, entry: Option<Value>) -> Result<Wrote, String> {
     // A file of YAML is not written again whole: Cursio's entry is one block of lines in it, and every other byte stays (`yaml_mcp.rs`).
     if agent.spec().mcp_shape == Some(McpConfigShape::YamlMcpServers) {
-        return install::rewrite(file, |before| match &entry {
+        return install::rewrite_keeping_first(file, |before| match &entry {
             Some(entry) => crate::vendors::yaml_mcp::put_entry(before, NAME, entry),
             None => crate::vendors::yaml_mcp::take_entry(before),
         });
     }
     let key = agent.key();
-    install::rewrite(file, |before| {
+    install::rewrite_keeping_first(file, |before| {
         let mut root: Value = match before.map(str::trim).filter(|text| !text.is_empty()) {
             None => json!({}),
             Some(text) => match parse_lenient(text) {
@@ -805,6 +809,9 @@ pub fn config(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod scope_tests;
+
+#[cfg(test)]
+mod first_copy_tests;
 
 #[cfg(test)]
 mod tests {

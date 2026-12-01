@@ -3236,6 +3236,8 @@ impl Server {
                         pane_number,
                         &[(crate::switch_timeline::Stage::of_shell(shell == pty::ShellWait::Slow), shell_up), (crate::switch_timeline::Stage::LineTyped, typed)],
                     );
+                    // What a window typed meanwhile follows the line once its program is in front, and not before (`release_early_keys`).
+                    server.release_early_keys(&target);
                 })
                 .map_err(|e| self.undo_start(spec.pane, &e))?;
         }
@@ -4167,12 +4169,22 @@ impl Server {
         }
     }
 
-    /// Types the line that starts a pane's program and, straight after it, what a window typed while the line waited for the shell (`window_typed`).
-    /// Both go under the lock of the hold, so that no key slips in between, and a key that comes after goes on behind them.
+    /// Types the line that starts a pane's program. What a window types from now on, as before, waits in the hold (`window_typed`) until `release_early_keys` types it behind the line.
     fn type_start_line(&self, pane: &Pane, line: String) {
-        let mut early = lock(&self.early);
+        let _early = lock(&self.early);
         pane.write(start_bytes(&line));
-        if let Some(keys) = early.remove(&pane.id) {
+    }
+
+    /// Types what a window typed while the start line waited for the shell and since (`window_typed`), once the program of the line has the terminal in front (`pty::wait_for_program`), or
+    /// when the wait ends without one (a line that starts no program). Typed straight behind the line, the keys were read WITH it by the line editor of some shells (bash and fish take
+    /// whatever stands in the terminal's queue while they take a line) and were not given to the program the line started. Under the lock of the hold, so that no key slips in between, and a
+    /// key that comes after goes on behind them.
+    fn release_early_keys(&self, pane: &Pane) {
+        let _ = pty::wait_for_program(&pane.master, pane.pid, pty::FRONT_WAIT);
+        let mut early = lock(&self.early);
+        if let Some(keys) = early.remove(&pane.id)
+            && !keys.is_empty()
+        {
             pane.write(keys);
         }
     }

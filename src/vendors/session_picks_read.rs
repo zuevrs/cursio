@@ -268,6 +268,9 @@ pub(crate) fn has_sqlite3() -> bool {
 /// gone it is made again as an immutable one (`?immutable=1`), which reads the file as it lies and needs neither. That is right only where the file is ALL of the database: a log with frames in
 /// it holds what was written last, and an immutable open does not read it, so with such a log (or a rollback journal) beside the file nothing is read at all (`lies_whole`) and the Thread
 /// keeps the words it had, rather than a tail that lacks the newest exchange.
+///
+/// Where neither side file stands and the file lies whole, the immutable open is the FIRST way, not the second: a SQLite from 3.22 on (the one of Linux, seen on a hosted runner) does not fail
+/// there, it MAKES the two files beside the agent's database, and a reading would leave the agent's folder changed.
 pub(crate) fn sqlite_json(db: &Path, query: &str, within: Duration) -> Option<Vec<u8>> {
     let started = std::time::Instant::now();
     let program = crate::agents::on_path("sqlite3");
@@ -276,6 +279,13 @@ pub(crate) fn sqlite_json(db: &Path, query: &str, within: Duration) -> Option<Ve
         command.args(["-readonly", "-json"]).arg(target).arg(query);
         crate::sessions::codex::run_within(command, within)
     };
+    if !stands_beside(db, "-wal")
+        && !stands_beside(db, "-shm")
+        && lies_whole(db)
+        && let Some(uri) = immutable_uri(db)
+    {
+        return ask(uri.as_ref(), within);
+    }
     if let Some(answer) = ask(db.as_os_str(), within) {
         return Some(answer);
     }
@@ -285,6 +295,13 @@ pub(crate) fn sqlite_json(db: &Path, query: &str, within: Duration) -> Option<Ve
     // A first try that used up the time leaves none for a second.
     let left = within.checked_sub(started.elapsed()).filter(|left| *left >= Duration::from_millis(25))?;
     ask(immutable_uri(db)?.as_ref(), left)
+}
+
+/// Whether a file named `db` plus `suffix` stands beside the database at all (empty or not, a link too).
+fn stands_beside(db: &Path, suffix: &str) -> bool {
+    let mut name = db.as_os_str().to_os_string();
+    name.push(suffix);
+    std::fs::symlink_metadata(PathBuf::from(name)).is_ok()
 }
 
 /// Whether the database file is all of the database: no write-ahead log beside it with anything in it, and no rollback journal (what a program that was cut off in the middle of a write leaves).

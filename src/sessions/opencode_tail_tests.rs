@@ -197,6 +197,16 @@ fn a_database_with_its_files_as_the_system_leaves_them_is_read_the_first_way() {
     let mut db = Db::new();
     db.exchange("ses_p", 1, 5_000);
     assert!(db.make(&file, true));
+    // The SQLite of Linux removes both files when the connection that wrote the database closes it (the one of the Mac leaves them); one read-only open makes them again, as the program that reads
+    // a database in this mode does there, and the files then stand as they do after the system's own SQLite has been at the database.
+    let beside = |suffix: &str| file.with_file_name(format!("opencode.db{suffix}"));
+    if !beside("-shm").exists() && !beside("-wal").exists() {
+        let _ = std::process::Command::new("sqlite3").arg("-readonly").arg(&file).arg("select count(*) from message;").output();
+    }
+    if !beside("-shm").exists() && !beside("-wal").exists() {
+        eprintln!("SKIPPED a_database_with_its_files_as_the_system_leaves_them: no way here to leave the two files beside the database");
+        return;
+    }
     let names = |folder: &std::path::Path| {
         let mut names: Vec<_> = std::fs::read_dir(folder).unwrap().filter_map(|entry| entry.ok()).map(|entry| entry.file_name()).collect();
         names.sort();
