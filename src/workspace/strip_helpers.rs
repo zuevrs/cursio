@@ -96,6 +96,11 @@ impl Workspace {
         let width = f32::from(crate::scale::viewport(window).width);
         let strip = self.side_width(width) == 0.0 && !self.list_hides(width);
         self.strip_nests = if strip { self.strip_nests_now(cx) } else { Vec::new() };
+        // What was measured is of the chips that stand: a Manager that is gone leaves none. Where the strip is not drawn the memory is left as it is, for the strip that comes back.
+        if strip {
+            let heads: Vec<u64> = self.strip_nests.iter().map(|nest| nest.head).collect();
+            self.strip_moves.keep_chips(&heads);
+        }
     }
 
     fn strip_nests_now(&self, cx: &gpui_kit::App) -> Vec<Nest> {

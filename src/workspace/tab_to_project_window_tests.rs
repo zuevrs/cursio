@@ -158,6 +158,25 @@ fn the_menu_of_chosen_tabs_moves_them_together(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_line_counts_the_tabs_that_moved_and_not_the_chosen_ones_that_were_in_the_project_already(cx: &mut TestAppContext) {
+    // Projects 0, 1, 2 with the tabs 0 and 1 chosen: the second is in project 1 already, so only the first comes to it, and the line names that one tab as a tab that went alone is named.
+    let (_guard, handle, view, _clock) = open(cx, &[0, 1, 2], 0, true);
+    let first = cx.update(|cx| {
+        let ws = view.read(cx);
+        ws.tab_named(ws.tabs[0].id, cx)
+    });
+    choose(cx, handle, &view, &[0, 1]);
+    right_press(cx, handle, "side-tab-0");
+    kit::click(cx, handle, "tab-menu-", "tab-menu-move-to-project");
+    settle(cx, handle);
+    assert_eq!(page(cx, handle).len(), 3, "each project can take one of the two tabs, so each is a row");
+    pick(cx, handle, 1);
+    assert_eq!(kept(cx, &view), projects(&[Some("1"), Some("1"), Some("2")]), "the first tab came to project 1, after the tab that is there, and the third stayed in project 2");
+    let line = said(cx, &view).expect("a line says that a tab moved");
+    assert!(line.contains(&first) && line.contains("move-project-1"), "it names the tab that moved and the project it went to, and does not count two: {line}");
+}
+
+#[gpui_kit::test]
 fn the_field_of_the_page_names_the_tab_it_is_for_or_counts_the_tabs_that_go_together(cx: &mut TestAppContext) {
     // The page opens from the menu of any tab, and the list lights the tab in front, so what the field says must tell which tab goes: the one that was pressed, or how many go together.
     let (_guard, handle, view, _clock) = open(cx, &[0, 1, 2], 0, true);

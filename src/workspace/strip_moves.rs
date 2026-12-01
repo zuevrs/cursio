@@ -73,6 +73,18 @@ impl StripMoves {
         self.chips.borrow().get(&head).filter(|(held, _)| held == key).map(|(_, width)| *width)
     }
 
+    /// The memory keeps the chips that stand now (`heads`, the numbers of their Managers' tabs): the width of a chip whose tab is gone, or that has nothing behind a chip any more, is forgotten,
+    /// so that the memory does not grow with every Manager that the window has had.
+    pub(super) fn keep_chips(&self, heads: &[u64]) {
+        self.chips.borrow_mut().retain(|head, _| heads.contains(head));
+    }
+
+    /// How many chips the memory holds: what a test reads to see that the memory is the chips that stand now.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn chips_remembered(&self) -> usize {
+        self.chips.borrow().len()
+    }
+
     /// Whether the plate is still on its way to the chip that it will wear.
     pub(super) fn flying(&self) -> bool {
         self.plate.flying()
@@ -260,5 +272,42 @@ mod tests {
         let both = run_outline(both_run, view, room);
         assert!(both.origin.x <= view.origin.x - both.size.height && both.origin.x + both.size.width >= view.origin.x + view.size.width + both.size.height);
         assert_eq!((both.origin.y, both.size.height), (left.origin.y, left.size.height), "the line keeps its height");
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+mod window_tests {
+    use crate::config::TabsLayout;
+    use crate::workspace::Workspace;
+    use crate::workspace::door_tests::{quiet_workspace, tab_of};
+    use crate::workspace::popover_kit::window;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, Entity, TestAppContext};
+
+    fn remembered(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
+        cx.update(|cx| view.read(cx).strip_moves.chips_remembered())
+    }
+
+    #[gpui_kit::test]
+    fn the_memory_of_chip_widths_is_the_chips_that_stand_and_forgets_the_chip_of_a_tab_that_is_gone(cx: &mut TestAppContext) {
+        let (_guard, handle, view) = window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            ws.config.tabs = TabsLayout::Horizontal;
+            tab_of(&mut ws, &[1], "one", window, cx);
+            tab_of(&mut ws, &[2], "two", window, cx);
+            ws.active = 0;
+            ws
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(gpui_kit::px(1440.0), gpui_kit::px(900.0)));
+            window.bounds_changed(cx);
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+        // A chip of helpers was drawn for a Manager's tab that is closed since: no tab has its number now, and no tab has helpers behind a chip.
+        cx.update(|cx| view.read(cx).strip_moves.chip_drawn(9_000, "2 helpers", 80.0));
+        assert_eq!(remembered(cx, &view), 1, "the width of the chip was kept when it was drawn");
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+        assert_eq!(remembered(cx, &view), 0, "the next frame draws no such chip, so it does not keep the width of one");
     }
 }

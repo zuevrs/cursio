@@ -16,6 +16,7 @@
 
 use super::*;
 use crate::asked;
+use gpui_kit::{EntityId, WeakEntity};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -31,8 +32,10 @@ thread_local! {
 struct Ahead {
     /// A run that a script or a test drives asks ahead only where it asked for it (`ahead_for_test`).
     wanted: bool,
-    /// For each pane, the line that it was asked ahead of (the moment it was sent into the screen): one ask for each line.
-    lines: HashMap<PaneId, Instant>,
+    /// For each screen, the line that it was asked ahead of (the moment it was sent into it): one ask for each line. A screen is its terminal and not the number of its pane: this memory is the
+    /// app's and a window looks at its own panes only, so a number that a look does not find among its panes is as likely a screen of another window (a pane that is torn out into a window of
+    /// its own is looked at by that window and no other), and a window that forgot it would have its own look ask for that line again.
+    lines: HashMap<EntityId, (WeakEntity<Terminal>, Instant)>,
     /// How many agents are being asked ahead now.
     out: usize,
 }
@@ -45,9 +48,9 @@ fn on() -> bool {
     !driven || AHEAD.with(|ahead| ahead.borrow().wanted)
 }
 
-/// What one ask ahead needs: the pane and the line it was asked ahead of, and what to ask whom, where.
+/// What one ask ahead needs: the screen and the line it was asked ahead of, and what to ask whom, where.
 struct Ask {
-    pane: PaneId,
+    screen: Entity<Terminal>,
     line: Instant,
     folder: PathBuf,
     asker: asked::Asker,
@@ -64,14 +67,14 @@ impl Workspace {
         if self.panes.values().any(|pane| pane.switching.is_some() || pane.terminal.read(cx).finding_the_conversation()) {
             return;
         }
-        // A pane that is gone is forgotten, so that the list does not outgrow the window.
-        AHEAD.with(|ahead| ahead.borrow_mut().lines.retain(|id, _| self.panes.contains_key(id)));
+        // A screen that is gone is forgotten, so that the list does not outgrow the windows: by its terminal being dropped, which says nothing of whose pane it is.
+        AHEAD.with(|ahead| ahead.borrow_mut().lines.retain(|_, (screen, _)| screen.upgrade().is_some()));
         let (dir, now) = (crate::config::data_dir(), asked::unix_now());
         let mut due: Vec<Ask> = Vec::new();
         for (&id, pane) in &self.panes {
             let terminal = pane.terminal.read(cx);
             let Some(line) = terminal.last_line_sent().filter(|_| terminal.sent_into_program()) else { continue };
-            let done = AHEAD.with(|ahead| ahead.borrow().lines.get(&id).is_some_and(|before| *before >= line));
+            let done = AHEAD.with(|ahead| ahead.borrow().lines.get(&pane.terminal.entity_id()).is_some_and(|(_, before)| *before >= line));
             if done || terminal.silent_for() < QUIET {
                 continue;
             }
@@ -86,16 +89,16 @@ impl Workspace {
             }
             let chat = self.chat_command_for(product, None, None);
             let Some(asker) = chat.and_then(|chat| asked::asker_of(product.name(), &chat)).filter(|asker| !asker.on_click) else { continue };
-            due.push(Ask { pane: id, line, folder, asker });
+            due.push(Ask { screen: pane.terminal.clone(), line, folder, asker });
         }
         let ceiling = lookup_ceiling();
-        for ask in due {
+        for Ask { screen, line, folder, asker } in due {
             if AHEAD.with(|ahead| ahead.borrow().out) >= asked::AT_ONCE {
                 break;
             }
             AHEAD.with(|ahead| {
                 let mut ahead = ahead.borrow_mut();
-                ahead.lines.insert(ask.pane, ask.line);
+                ahead.lines.insert(screen.entity_id(), (screen.downgrade(), line));
                 ahead.out += 1;
             });
             let dir = dir.clone();
@@ -103,7 +106,7 @@ impl Workspace {
                 // What the agent says is kept by `refresh_direct`; an agent that ends at once, or says nothing, costs nobody anything, and the press that comes asks it itself.
                 cx.background_executor()
                     .spawn(async move {
-                        let _ = asked::refresh_direct(&dir, &ask.folder, &ask.asker, ceiling);
+                        let _ = asked::refresh_direct(&dir, &folder, &asker, ceiling);
                     })
                     .await;
                 AHEAD.with(|ahead| {

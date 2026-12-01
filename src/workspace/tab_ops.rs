@@ -953,17 +953,17 @@ impl Workspace {
     /// The tab `id`, or the tabs chosen with it, goes to the project `root` as a drop on its heading does, and a line says so: the way of the tab's menu and of the palette, which have no
     /// drop to show where the tab went.
     pub(super) fn move_tab_to_project(&mut self, id: u64, root: &Path, cx: &mut Context<Self>) {
-        if !self.can_join_project(id, root) {
+        let Some(joining) = self.joining(id, root) else {
             self.say_here(tr!("The tab is in that project already").to_string(), true, cx);
             return;
-        }
+        };
         let name = self.config.project_label(root);
-        // The line names what moved: the page that was opened from the menu of a tab that is not in front, or for chosen tabs, never says which tab it is for.
-        let carried = self.block_of(id).len();
-        let said = if carried > 1 {
-            tr_n!(carried, "Moved {n} tab to {name}", "Moved {n} tabs to {name}", name = name)
-        } else {
-            tr_f!("Moved {tab} to {name}", tab = self.tab_named(id, cx), name = name)
+        // The line names what moved: the page that was opened from the menu of a tab that is not in front, or for chosen tabs, never says which tab it is for. It counts the tabs that join the
+        // project and not the tabs that were chosen: a chosen tab that is in the project already, or is pinned, stays where it stands and has not moved.
+        let moved: Vec<u64> = joining.joined.iter().filter_map(|at| self.tabs.get(*at)).map(|tab| tab.id).collect();
+        let said = match moved[..] {
+            [only] => tr_f!("Moved {tab} to {name}", tab = self.tab_named(only, cx), name = name),
+            _ => tr_n!(moved.len(), "Moved {n} tab to {name}", "Moved {n} tabs to {name}", name = name),
         };
         self.drop_tab_on_project(id, root, cx);
         self.say_here(said, false, cx);

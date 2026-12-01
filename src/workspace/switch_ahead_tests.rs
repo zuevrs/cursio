@@ -3,7 +3,7 @@
 //! stand-in answers `session/list` after the seconds the test gives it, and a press that waited for it would take them.
 
 use super::switch_ahead::{ahead_for_test, asks_out, lines_asked};
-use super::switch_lookup_slow_tests::{FIRST, Ground, WRITTEN_AGO, open, outcome, press};
+use super::switch_lookup_slow_tests::{FIRST, Ground, WRITTEN_AGO, open, open_beside, outcome, press};
 use super::switch_unwritten_tests::{Scene, goes_back_to, with};
 use super::*;
 use crate::sessions::Product;
@@ -139,6 +139,28 @@ fn a_screen_is_asked_once_for_each_line_and_a_folder_that_was_asked_within_the_m
     cx.run_until_parked();
     assert!(!slow_list::was_asked(&program), "an answer that is a moment old is not asked for again");
     assert_eq!(asks_out(), 0);
+}
+
+#[gpui_kit::test]
+fn a_look_of_another_window_does_not_make_a_window_ask_again_for_a_line_that_it_asked_ahead_of(cx: &mut TestAppContext) {
+    let _ahead = ahead_for_test(true);
+    let (mine, program) = ground("beside", Product::Antigravity, Duration::ZERO);
+    let (other, _) = ground("beside-other", Product::Grok, Duration::ZERO);
+    let scene = open(cx, &[&mine]);
+    let (beside, beside_ws) = open_beside(cx, &other, FIRST + 1);
+    quiet(cx, &scene, FIRST);
+    look(cx, &scene);
+    cx.run_until_parked();
+    assert!(slow_list::was_asked(&program), "the first window asked its screen ahead");
+    // The second window looks, as each window does every second: its own screen is young, so it asks nobody, and the first window's screen is none of its panes.
+    with(cx, beside, &beside_ws, |ws, _, cx| ws.ask_ahead_of_the_press(cx));
+    assert_eq!(lines_asked(), 1, "what the first window asked is not forgotten by the look of a window that does not hold that screen");
+    // A minute on, the folder is due again; the screen has taken no line since, so it is not asked for the line that it was asked for already.
+    mine.minute_passed();
+    forget_the_ask(&program);
+    look(cx, &scene);
+    cx.run_until_parked();
+    assert!(!slow_list::was_asked(&program), "the screen was asked ahead of this line already, and the look of the other window did not make it new");
 }
 
 #[gpui_kit::test]

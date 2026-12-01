@@ -60,6 +60,14 @@ impl Ground {
     }
 }
 
+impl Ground {
+    /// What the agent last said of this folder is forgotten, as when the minute that it is kept for before an ask ahead repeats has passed.
+    #[cfg(unix)]
+    pub(super) fn minute_passed(&self) {
+        let _ = std::fs::remove_file(crate::asked::cache_file(&crate::config::data_dir(), None, self.product.name(), &self.root));
+    }
+}
+
 impl Drop for Ground {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(crate::asked::cache_file(&crate::config::data_dir(), None, self.product.name(), &self.root));
@@ -100,6 +108,27 @@ fn open_with(cx: &mut TestAppContext, grounds: &[&Ground], touched: bool) -> Sce
         ws.config.chat_tools = Some(crate::config::ChatTools::Panes);
         ws.active = 0;
         ws
+    })
+}
+
+/// A second window beside the one that `open` made (the lock that one window test holds is that one's), with one tab for `ground`: the agent's own screen `pane`, with a line sent into it. It is
+/// what another window of the same app is, the torn-out window of an agent for one, whose panes are not the first window's.
+#[cfg(unix)]
+pub(super) fn open_beside(cx: &mut TestAppContext, ground: &Ground, pane: PaneId) -> (gpui_kit::AnyWindowHandle, Entity<Workspace>) {
+    let (product, line, root, staged) = (ground.product, ground.line.clone(), ground.root.clone(), ground.staged);
+    cx.update(|cx| {
+        gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                let mut ws = quiet_workspace(window, cx);
+                ws.config.agents.push(crate::config::AgentConfig { name: product.name().to_string(), command: line });
+                tab_of(&mut ws, &[pane], product.name(), window, cx);
+                screen_up(&ws, pane, product, &root, staged, true, cx);
+                ws.config.chat_tools = Some(crate::config::ChatTools::Panes);
+                ws.active = 0;
+                ws
+            })
+        })
+        .expect("a second window")
     })
 }
 
