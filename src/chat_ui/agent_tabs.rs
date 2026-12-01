@@ -22,8 +22,11 @@ use crate::chat_options::{ModelControl, ModelRow};
 use model_search::Line;
 use std::time::{Duration, Instant};
 
-/// What a tab of an agent that has told no models says on its one row, before the agent's name.
-pub(super) const CONTINUE_WITH: &str = "Continue with";
+/// What the one row of a tab of an agent that has told no models says (`Continue with Codex`), in the language of the window with the agent's name where the translation puts it. It is the
+/// row of the translation that the limit line's button of the same name has (`chat_states::Action::ContinueWith`): a name put after a bare English `Continue with` stayed English in every language.
+pub(super) fn continue_words(agent: &str) -> String {
+    tr_f!("Continue with {agent}", agent = agent)
+}
 /// What the star tab says while nothing is starred in the lists that are known.
 pub(super) const NO_STARS: &str = tr_const!("Star a model to keep it here");
 /// What the lit tab says where its agent has no model to choose.

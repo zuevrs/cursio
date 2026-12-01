@@ -1607,7 +1607,9 @@ mod translations {
         // of an environment variable; the row is 752 to 645 (the scanner of this file said so).
         // Lowered by 7 with `pack_thread_blocks_like_cursor_1129` (his A1161c): the text badge of a changed file's row (`chat_ui/cursor.rs`, `file_badge`: its letters were bare English) and the old well of a
         // command's output went, and what takes their place says nothing bare (the file's own picture, and one box); 161 to 154 (the scanner of this file said so).
-        ("Thread", 154),
+        // Lowered by 1 with the one row of a model-menu tab that goes on with an agent (`chat_ui/agent_tabs.rs`, `continue_words`): the bare `Continue with` that the agent's name was put after is the
+        // sentence `Continue with {agent}` now, asked for as the limit line's button asks for it; 154 to 153 (the scanner of this file said so).
+        ("Thread", 153),
         // Lowered by 1 where the sheet of an agent's settings left (`agent_page_retire`): one bare text of a window file that is not Settings, Thread or Workspace went with it (the scanner of this file
         // said so); 941 to 940.
         // Lowered by 20 with the group B of `i18n_other_a` (his A1033, the editor's lines and the dictation's `Heard nothing`): 21 texts went behind `tr!`, `tr_f!` and `tr_const!` and one

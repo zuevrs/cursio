@@ -48,6 +48,14 @@ pub(crate) const TERMINAL_NOTE: &str = tr_const!("a plain shell, no agent");
 pub(crate) const BROWSER: &str = "browser";
 /// The second line of the tile `Browser`: it is the one browser of the window, which an agent drives with its browser tool as well.
 pub(crate) const BROWSER_NOTE: &str = tr_const!("the web, in a tab that an agent can use too");
+/// `TERMINAL_NOTE` in the language of the window, for the places that show it besides this list's own row: the `+` tab of the model menu and the tile of the first screen, which said the English key.
+pub(super) fn terminal_note() -> &'static str {
+    tr!(TERMINAL_NOTE)
+}
+/// `BROWSER_NOTE` in the language of the window, for the tile of the first screen, which said the English key.
+pub(super) fn browser_note() -> &'static str {
+    tr!(BROWSER_NOTE)
+}
 
 /// What `New Thread on computer...` asks a window to start (b3539, `WorkspaceEvent::StartOnComputer`): no agent of the catalogue has this id. The window of that computer starts the Thread
 /// that its New Thread starts (`Workspace::start_choice`).

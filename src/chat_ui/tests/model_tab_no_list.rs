@@ -88,3 +88,17 @@ fn the_field_stays_where_there_is_something_to_search() {
     }
     assert!(agent_tabs::shows_field(&[]), "a tab with no lines draws the field it always had");
 }
+
+/// The row that goes on with the agent says its words in the language of the window, with the agent's name where the translation puts it: it is the same row of the translation as the
+/// limit line's button of that name, beside which it was written as bare English (the name was put after the English words, and a Russian window read `Continue with Codex`).
+#[test]
+fn the_row_that_goes_on_with_the_agent_says_it_in_the_language_of_the_window() {
+    let codex = crate::vendors::by_name("Codex").expect("Codex is a card");
+    let name = codex.spec().display_name;
+    let button = crate::chat_states::Action::ContinueWith(codex);
+    let english = button.label().to_string();
+    assert_eq!(agent_tabs::continue_words(name), english, "in English the row says what the button says");
+    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    assert_ne!(button.label(), english, "the button has Russian words, so a row that is equal to it has them too");
+    assert_eq!(agent_tabs::continue_words(name), button.label(), "one row of the translation serves both the button of the limit line and this row");
+}

@@ -63,6 +63,34 @@ fn the_text_of_a_const_is_asked_for_where_it_is_shown_and_stays_the_english_key_
     assert_eq!(tr!(agent_list::TERMINAL_NOTE), "обычная оболочка, без агента");
 }
 
+/// What a new tab's choices say of the Terminal and of the Browser is asked for through the language where it is shown: the tip of each tile of the first screen and the Terminal's row in the `+` tab
+/// said the English key of the note in every language, as the row of the list never did. The words are compared with what the layer gives for the key, never written here.
+#[test]
+fn the_notes_of_the_terminal_and_the_browser_are_asked_for_where_a_new_tab_is_chosen() {
+    use crate::chat_ui::agent_list::{AgentList, AgentRow};
+    use crate::chat_ui::start_page::{self, Tile};
+    let list = AgentList {
+        rows: vec![AgentRow { id: "codex".into(), name: "Codex".into(), word: String::new(), command: "codex".into(), note: String::new(), lacks: String::new(), in_use: true, open: 0 }],
+        current: "Codex".into(),
+        terminal: true,
+        browser: true,
+        ..AgentList::default()
+    };
+    // The tip's first row is the note as a sentence, so it differs from the note by its first letter only.
+    let tip_of = |pick: fn(&Tile) -> bool| start_page::tiles(&list).into_iter().find(pick).expect("the page has the tile").says[0].to_lowercase();
+    assert_eq!(tip_of(|tile| tile.shell), tr!(agent_list::TERMINAL_NOTE));
+    assert_eq!(tip_of(|tile| tile.browser), tr!(agent_list::BROWSER_NOTE));
+    assert_eq!(agent_list::terminal_note(), tr!(agent_list::TERMINAL_NOTE));
+
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    for key in [agent_list::TERMINAL_NOTE, agent_list::BROWSER_NOTE] {
+        assert_ne!(tr!(key), key, "{key:?} has a row of Russian: a text that is equal to its key was not asked for");
+    }
+    assert_eq!(tip_of(|tile| tile.shell), tr!(agent_list::TERMINAL_NOTE), "the tile of the Terminal");
+    assert_eq!(tip_of(|tile| tile.browser), tr!(agent_list::BROWSER_NOTE), "the tile of the Browser");
+    assert_eq!(agent_list::terminal_note(), tr!(agent_list::TERMINAL_NOTE), "the Terminal's row of the `+` tab");
+}
+
 /// The files of the Thread that were put behind the language by this slice.
 const FILES: [&str; 47] = [
     "src/chat_checkpoint.rs",

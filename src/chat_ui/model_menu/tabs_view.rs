@@ -591,7 +591,7 @@ impl AgentTabs {
                     place += 1;
                     let tile = widgets::disc(ROW_MARK, crate::mark::auto_rgb(&who.name), agent_list::face_of(&who.name), None, *theme);
                     let words = named(
-                        div().min_w_0().truncate().text_size(px(MENU_WORDS)).text_color(theme.text).child(SharedString::from(format!("{} {}", agent_tabs::CONTINUE_WITH, who.name))),
+                        div().min_w_0().truncate().text_size(px(MENU_WORDS)).text_color(theme.text).child(SharedString::from(agent_tabs::continue_words(&who.name))),
                         {
                             let slug = who.slug();
                             move || format!("chat-model-continue-{slug}-title")
@@ -665,7 +665,7 @@ fn door_row(door: &Door, theme: &Theme) -> AnyElement {
             let shell = crate::mark::head_tile(None, None);
             let tile = crate::mark::tile(ROW_MARK + 2.0, shell.tint, shell.face, None, *theme, "agent-list-terminal-mark");
             let keys = agent_list::terminal_keys().map(|keys| quiet(SharedString::from(keys)));
-            named(row.child(tile).child(words(SharedString::from(tr!("Terminal")))).child(quiet(SharedString::from(agent_list::TERMINAL_NOTE))).children(keys), || "chat-agent-terminal".to_string())
+            named(row.child(tile).child(words(SharedString::from(tr!("Terminal")))).child(quiet(SharedString::from(agent_list::terminal_note()))).children(keys), || "chat-agent-terminal".to_string())
                 .into_any_element()
         }
         Door::Add => named(
