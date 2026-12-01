@@ -122,6 +122,17 @@ pub(super) struct Tabs {
     pub(super) more: More,
 }
 
+/// The agents of the tabs other than the Thread's own that are a card of the vendors, as the key of the card and the name: the ones whose tab has a foot of its own (`model_menu::next_foot`).
+pub(super) fn others_of(tabs: &Tabs) -> Vec<(&'static str, String)> {
+    tabs.items
+        .iter()
+        .filter_map(|tab| match tab {
+            Tab::Agent(who) if !who.own => who.key.map(|key| (key, who.name.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The tabs of a Thread's first menu, from the list of agents the window gives (`agent_list`). None where fewer than two agents are ready: a menu with nobody to
 /// switch to has no tab row and is the menu it was. A ready agent is one the list has with no word at its right (`Sign in`, `Failed`); the agent in use is
 /// one whatever its word, because the Thread is with it. An agent that waits for a sign-in has no tab and is a row of the `+` tab, with the Terminal and `Add an agent`.
@@ -245,6 +256,9 @@ pub(super) enum Entry {
     /// A quiet line that is no row: another agent's tab has no list to show (no Thread of it has told one and none is being read), so it says why and what to do, and the row that
     /// goes on with the agent stays under it. A tab with this line has no field, there being nothing to search (`shows_field`).
     NoList(String),
+    /// A quiet line that is no row: the read of another agent's models gave no list, and the line says why in a person's words (`models_probe::Why::words`). The row that goes on with the agent
+    /// stays under it. A tab with this line has no field either (`shows_field`).
+    Failed { words: String, who: Who },
 }
 
 impl Entry {
@@ -288,6 +302,17 @@ impl Door {
     }
 }
 
+/// What the window knows of the read of another agent's models, for its tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Told {
+    /// Nothing is going on and nothing went wrong: a card that has no way to ask, a read that is not allowed here, one that has not been asked.
+    Quiet,
+    /// The read is going on.
+    Reading,
+    /// The read gave no list: why, in a person's words.
+    Failed(String),
+}
+
 /// What the window knows when it plans a tab's list: the models the Thread's own agent lists now, what another agent listed in this run (by the key of its card:
 /// `small_jobs::listed`) and the values starred for an agent (by its key, in the order they were starred).
 pub(super) struct Facts<'a> {
@@ -296,8 +321,8 @@ pub(super) struct Facts<'a> {
     pub(super) starred: &'a dyn Fn(&str) -> Vec<String>,
     /// How long ago the list of another agent was seen, in words (`3d ago`), for the agent with this key where its list is from an earlier run and not from a Thread of this one.
     pub(super) when: &'a dyn Fn(&str) -> Option<String>,
-    /// Whether the models of the agent with this key are being read now (`models_probe::reading`).
-    pub(super) reading: &'a dyn Fn(&str) -> bool,
+    /// What is going on with the read of the models of the agent with this key and this name in the window: it is being read (`models_probe::reading`), it failed and why, or neither.
+    pub(super) read: &'a dyn Fn(&str, &str) -> Told,
     /// How many models the Thread's own agent listed and how many of them the window was told, where its list was more than a window takes (`ChatLog::models_cut`): its tab says so once.
     pub(super) cut: Option<(usize, usize)>,
 }
@@ -315,10 +340,10 @@ pub(super) fn entries(tabs: &Tabs, at: usize, query: &str, facts: &Facts<'_>) ->
     }
 }
 
-/// Whether the head draws its field over the lit tab's list. Every tab has it but the one that says it has no list (`Entry::NoList`): a field over a row that goes on with the agent
+/// Whether the head draws its field over the lit tab's list. Every tab has it but the one that says it has no list (`Entry::NoList`, `Entry::Failed`): a field over a row that goes on with the agent
 /// searches nothing, and read as models that had not loaded.
 pub(super) fn shows_field(entries: &[Entry]) -> bool {
-    !entries.iter().any(|entry| matches!(entry, Entry::NoList(_)))
+    !entries.iter().any(|entry| matches!(entry, Entry::NoList(_) | Entry::Failed { .. }))
 }
 
 fn pick_of(who: &Who, row: &ModelRow) -> Pick {
@@ -337,7 +362,8 @@ fn own(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
             Line::Rule => Some(Entry::Rule),
             Line::Fast(_) => Some(Entry::Fast),
             Line::Nothing => Some(Entry::Nothing),
-            // The levels, the sizes of the window and the note belong to other lists: the plan of the models has none of them.
+            // The levels, the sizes of the window and the note are the foot under the list, made by one function for every tab (`model_menu::rows`, from the live Thread's settings under its own tab and
+            // from what the agent said the last time under another: `model_menu::next_foot`): the plan of the models has none of them.
             Line::Level(_) | Line::Context(_) | Line::Note(_) => None,
         })
         .collect();
@@ -354,17 +380,23 @@ fn cut_words(offered: usize, held: usize) -> String {
     tr_f!("The agent offered {} models; the list has the first {}", crate::diff::thousands(offered), crate::diff::thousands(held))
 }
 
+/// What the tab of an agent that has no way to be asked for its models says (the five cards with `ModelList::None`): when they come. A tab never shows this where the read of its agent failed (`Entry::Failed`
+/// says why and has `Try again`) or goes on (`Entry::Reading`); a test that wants this entry asks for the sentence here and never writes it out.
+pub(crate) fn no_list_words() -> String {
+    tr!("Models appear when a Thread opens.").to_string()
+}
+
 fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
     let listed = who.key.map(|key| (facts.seen)(key)).unwrap_or_default();
     if listed.is_empty() {
         // The models are being read: the list says so, and the row that goes on with the agent stays under the line (a person who has no need of a model need not wait for them).
-        let reading = who.key.is_some_and(|key| (facts.reading)(key));
-        return if reading {
-            vec![Entry::Reading, Entry::Continue(who.clone())]
-        } else {
-            // Nothing is kept and nothing is being read (a card that has no way to ask for the models, or a read that gave none): a field over the one row searched nothing and read as models
-            // that had not loaded, so the tab says why and what to do, over the row.
-            vec![Entry::NoList(tr!("No list until a Thread of it opens.").to_string()), Entry::Continue(who.clone())]
+        let told = who.key.map_or(Told::Quiet, |key| (facts.read)(key, &who.name));
+        return match told {
+            Told::Reading => vec![Entry::Reading, Entry::Continue(who.clone())],
+            // The read gave none: a field over the one row searched nothing and read as models that had not loaded, so the tab says why, over the row.
+            Told::Failed(words) => vec![Entry::Failed { words, who: who.clone() }, Entry::Continue(who.clone())],
+            // Nothing is kept and nothing is being read (a card that has no way to ask for the models): the tab says when they come, over the row.
+            Told::Quiet => vec![Entry::NoList(no_list_words()), Entry::Continue(who.clone())],
         };
     }
     let stars = who.key.map(|key| (facts.starred)(key)).unwrap_or_default();

@@ -832,6 +832,10 @@ impl Workspace {
             // What the settings leave out of the lists of models is what every Thread leaves out from now on, with no restart.
             self.model_hidden_pushed(cx);
         }
+        if new.agent_start != old.agent_start {
+            // What a new Thread of each agent starts with (the page of the agent in Settings, or the foot of another agent's tab) is what the menu of an open Thread says, with no restart.
+            self.start_words_pushed(cx);
+        }
         if new.terminal.suggest != old.terminal.suggest {
             let suggest = new.terminal.suggest;
             for pane in self.panes.values() {

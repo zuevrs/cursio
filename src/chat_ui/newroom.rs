@@ -264,6 +264,9 @@ pub(super) struct Placing {
     /// Whether the first menu of the model has its row of tabs, as the list of agents said when the button of the chip last asked, and when (`menu_tabbed`). The button writes
     /// it from its own draw, which runs after the Thread's has returned; the Thread's own draw cannot ask the list itself (it reads every Thread of the window, this one too).
     pub(super) tabbed: Rc<Cell<Option<(std::time::Instant, bool)>>>,
+    /// The other agents that have a tab in the first menu (the key of the card and the name), as the list of agents said at the same asking as `tabbed`: the plan of the menu is made for the
+    /// tallest of their feet (`ChatView::other_feet`), and the Thread's own draw cannot ask the list for them.
+    pub(super) others: Rc<RefCell<Vec<(&'static str, String)>>>,
     /// Whether the first menu of the model is to open by itself for this Thread (`agent_tabs::Wish`): the window asks after it switched the Thread with a row of the tabs that
     /// carried no model, and the button of the chip does it when it is drawn.
     pub(super) wish: Rc<Cell<super::agent_tabs::Wish>>,
@@ -474,6 +477,7 @@ impl ChatView {
     /// the agent in the row over the field of the empty Thread is the door to the same list.
     pub fn set_agents_source(&mut self, source: super::agent_list::AgentsSource) {
         self.placing.tabbed.set(None);
+        self.placing.others.borrow_mut().clear();
         self.placing.agents = Some(source);
     }
 

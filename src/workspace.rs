@@ -43,6 +43,7 @@ mod peek;
 mod project_follow;
 mod open_from_outside;
 mod auto_clean;
+mod model_reads;
 mod open_repo;
 mod prompts;
 mod recent_path_list;
@@ -245,6 +246,12 @@ mod open_folder_tests;
 mod open_repo_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod auto_clean_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod model_reads_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod model_feet_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod start_words_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod omp_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1252,6 +1259,8 @@ mod open_services_window_tests;
 mod agent_menu_tests;
 // The models that the person left out of an agent's list of models (`[model_hidden]`): the Threads that are open are told when the file changes.
 mod model_hidden;
+// What a new Thread of each agent starts with (`[agent_start.KEY]`): a level chosen in the foot of another agent's tab in the first menu is written there, and the Threads are told.
+mod start_words;
 // Quick Look of the links on the screen, in a window (b3544).
 #[cfg(all(test, feature = "offscreen"))]
 mod quick_look_window_tests;
@@ -3057,6 +3066,8 @@ pub struct Workspace {
     open_repo: open_repo::State,
     /// The look that cleans away the Worktree of a Task whose pull request was merged, when the setting is on (`auto_clean.rs`, b872).
     auto_clean: auto_clean::State,
+    /// The loop that reads the models of the agents with a tab, soon after the first paint (`model_reads.rs`).
+    model_reads: model_reads::State,
     /// What Run, Test and Build started for each Task, so that a second start goes into the same tab on the same port (`tasks/run.rs`, b1720).
     task_runs: crate::worktree::run::Runs,
     /// The command lines of the keys that run a program that were said yes to, and the question that is open (`key_run.rs`; kept in the layout file).

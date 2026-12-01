@@ -14,6 +14,8 @@
 //! tab of ANOTHER agent (`agent_tabs`), which lists what that agent listed when a Thread of it last said, with when (`kept_ago`), where this run has seen none. The Settings
 //! row's claim ("the agent does not list it now") still reads only what THIS run saw (`is_listed`), so a list from an earlier run never says a model is gone.
 //!
+//! What an agent last said of how much it thinks (the levels of effort, for the foot of that agent's tab: `foot`) is kept in the same file, in the same record as its models.
+//!
 //! A list can also come from a READ with no Thread (`models_probe`, build322: the first menu's tab of an agent that no Thread of this window ran). `read` keeps it in memory for the
 //! run and on disk in the same file as a Thread's list, with the time of the read; `listed` gives a Thread's list first, a read's second and the disk's last, and `age_of` says how
 //! old the list that the tab would show is, so that a list that is a week old is shown at once and asked again. A read says that a model IS listed (`is_listed` is `Some(true)`, which
@@ -28,6 +30,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+mod foot;
+pub(crate) use foot::{heard, levels_in, levels_of};
 
 /// The longest a model's name is shown on a chip of the row, in characters (`graphemes::head` cuts it whole).
 pub(crate) const CHIP_CHARS: usize = 28;
@@ -53,10 +58,13 @@ const KEPT_FILE: &str = "agent_models_seen.json";
 const PROBED_FILE: &str = "agent_models_probed.json";
 
 /// The list of one agent on disk, and when it was seen (seconds since 1970).
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 struct OnDisk {
     at: u64,
     models: Vec<(String, String)>,
+    /// What the agent last said of its levels of effort (`foot`), kept with its models: left out of the file where nothing was said, as a file of an earlier version has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    foot: Option<foot::Foot>,
 }
 
 /// The agents' lists on disk, by the key of each card, as they were read from `path` last (a test points `path` at a folder of its own, so the lists are read again then).
@@ -88,15 +96,20 @@ fn kept_file() -> Option<PathBuf> {
 
 /// What the file at `path` holds, as it was read last or read now; nothing where there is no file or it says nothing that can be read.
 fn on_disk(path: &Path) -> BTreeMap<String, OnDisk> {
+    on_disk_with(path, BTreeMap::clone)
+}
+
+/// What the file at `path` holds, looked at where it is kept and not copied: the first menu asks for the levels of every other agent at each draw of a Thread, which is a look at one entry.
+fn on_disk_with<T>(path: &Path, look: impl FnOnce(&BTreeMap<String, OnDisk>) -> T) -> T {
     let mut held = held(&DISK);
-    if let Some((was, lists)) = held.as_ref()
-        && was == path
-    {
-        return lists.clone();
+    if !held.as_ref().is_some_and(|(was, _)| was == path) {
+        let lists: BTreeMap<String, OnDisk> = std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        *held = Some((path.to_path_buf(), lists));
     }
-    let lists: BTreeMap<String, OnDisk> = std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    *held = Some((path.to_path_buf(), lists.clone()));
-    lists
+    match held.as_ref() {
+        Some((_, lists)) => look(lists),
+        None => look(&BTreeMap::new()),
+    }
 }
 
 /// The seconds since 1970 now; none where the clock is before it.
@@ -116,7 +129,14 @@ fn keep(agent: &str, models: &[(String, String)], at: u64) {
 
 /// Puts the list of `agent` into `lists` with the time `at` and the whole of them on disk at `path`, whether or not the disk had this very list.
 fn write_list(path: &Path, mut lists: BTreeMap<String, OnDisk>, agent: &str, models: &[(String, String)], at: u64) {
-    lists.insert(agent.to_string(), OnDisk { at, models: models.to_vec() });
+    // What the agent said of its levels stays with it: a list that is made again is no reason to forget them.
+    let foot = lists.get(agent).and_then(|kept| kept.foot.clone());
+    lists.insert(agent.to_string(), OnDisk { at, models: models.to_vec(), foot });
+    write_all(path, lists);
+}
+
+/// Puts the whole of `lists` on disk at `path`, and takes it for what the disk holds now.
+fn write_all(path: &Path, lists: BTreeMap<String, OnDisk>) {
     let Ok(bytes) = serde_json::to_vec(&lists) else { return };
     // The window's own thread asks, so the write does not wait for the disk: what is lost to a power cut is a list that the next Thread of the agent says again.
     if crate::atomic_file::write_quick(path, &bytes, crate::atomic_file::PRIVATE).is_ok() {
@@ -163,6 +183,7 @@ pub(crate) fn forget(agent: &str) {
     held(&LISTED).remove(agent);
     held(&READ).remove(agent);
     held(&LEFT_OUT).remove(agent);
+    foot::forget(agent);
 }
 
 /// The words of one model list, as `seen` is given them: `(value, label)`.
@@ -181,6 +202,7 @@ pub(crate) struct Kept {
     listed: Vec<(&'static str, Option<List>)>,
     read: Vec<(&'static str, Option<List>)>,
     left_out: Vec<(&'static str, Option<String>)>,
+    heard: Vec<(&'static str, Option<Option<crate::chat::Setting>>)>,
 }
 
 #[cfg(test)]
@@ -200,7 +222,11 @@ impl Kept {
             let tries = held(&LEFT_OUT);
             keys.iter().map(|&key| (key, tries.get(key).cloned())).collect()
         };
-        Kept { listed, read, left_out }
+        let heard = {
+            let said = held(&foot::HEARD);
+            keys.iter().map(|&key| (key, said.get(key).cloned())).collect()
+        };
+        Kept { listed, read, left_out, heard }
     }
 }
 
@@ -243,6 +269,18 @@ impl Drop for Kept {
                 }
             }
         }
+        drop(tries);
+        let mut said = held(&foot::HEARD);
+        for (key, was) in self.heard.drain(..) {
+            match was {
+                Some(levels) => {
+                    said.insert(key, levels);
+                }
+                None => {
+                    said.remove(key);
+                }
+            }
+        }
     }
 }
 
@@ -275,7 +313,8 @@ pub(crate) fn kept_ago(agent: &str, now: SystemTime) -> Option<String> {
     if held(&LISTED).contains_key(agent) || held(&READ).contains_key(agent) {
         return None;
     }
-    let kept = on_disk(&kept_file()?).remove(agent)?;
+    // A record that holds only what the agent said of its levels (`foot`) is no list.
+    let kept = on_disk(&kept_file()?).remove(agent).filter(|kept| !kept.models.is_empty())?;
     // `at` is a number of a file that a person may have edited: one that no clock holds is 1970 here, and no panic (`asked::time_of`).
     Some(crate::elapsed::ago_at(now, crate::asked::time_of(kept.at)))
 }
@@ -286,7 +325,7 @@ pub(crate) fn age_of(agent: &str, now: SystemTime) -> Option<Duration> {
     if held(&LISTED).contains_key(agent) || held(&READ).contains_key(agent) {
         return Some(Duration::ZERO);
     }
-    let kept = on_disk(&kept_file()?).remove(agent)?;
+    let kept = on_disk(&kept_file()?).remove(agent).filter(|kept| !kept.models.is_empty())?;
     Some(now.duration_since(crate::asked::time_of(kept.at)).unwrap_or_default())
 }
 
@@ -387,6 +426,8 @@ pub(crate) fn chip_words(agent: &str, value: &str) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod foot_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -6363,8 +6363,19 @@ Search agents…	Искать агентов…
 Search starred models…	Искать среди отмеченных моделей…
 Add an agent	Добавить агента
 The agent offered {} models; the list has the first {}	Агент предложил моделей: {}; в списке первые {}
-No list until a Thread of it opens.	Списка не будет, пока не откроется его Тред.
+Models appear when a Thread opens.	Модели появятся, когда откроется Тред.
 As {} listed them {ago}	Так их перечислил {} — {ago}
+# src/models_probe/why.rs
+{agent} did not answer in {secs} s	Нет ответа от {agent} за {secs} с
+{agent} is not on this computer yet; its first Thread puts it there	{agent} ещё нет на этом компьютере; его первый Тред поставит его
+{agent} was not found on this computer	{agent} не найден на этом компьютере
+{agent} could not be started: {said}	{agent} не удалось запустить: {said}
+Sign in to {agent}, then try again	Войдите в {agent}, потом повторите
+{agent} said: {said}	Ответ {agent}: {said}
+{agent} stopped before it listed its models	Работа {agent} прервалась до списка моделей
+{agent} stopped before it listed its models: {said}	Работа {agent} прервалась до списка моделей: {said}
+No model came from {agent}	От {agent} не пришло ни одной модели
+{agent}: {said}	{agent}: {said}
 # src/chat_ui/annotation_chip.rs
 Finish editing the message first, then pick an element	Сначала закончите правку сообщения, потом выберите элемент
 This Thread runs on another computer, which cannot read an element picked here	Этот Тред работает на другом компьютере, который не может прочитать выбранный здесь элемент
@@ -6779,6 +6790,7 @@ diagram	диаграмма
 Model fallback	Запасная модель
 # src/chat_ui/model_menu.rs
 Context	Контекст
+Settings appear when a Thread opens.	Настройки появятся, когда откроется Тред.
 # src/chat_ui/model_menu/tabs_view.rs
 Starred models	Отмеченные модели
 More agents	Другие агенты

@@ -322,6 +322,7 @@ impl Workspace {
             finish_told: HashSet::new(),
             open_repo: Default::default(),
             auto_clean: Default::default(),
+            model_reads: Default::default(),
             task_runs: Default::default(),
             key_run: key_run::Here::from_state(&state.key_runs_allowed),
             isolation: isolation::State::from_state(state.task_worktree_told),

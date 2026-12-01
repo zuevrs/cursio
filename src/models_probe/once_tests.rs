@@ -285,9 +285,9 @@ fn every_way_a_read_can_end_says_whether_a_session_may_be_there_and_the_words_ar
     assert!(before[0].1.as_ref().is_err_and(|why| why.starts_with("cannot run")), "{:?}", before[0].1);
     assert!(before[4].1.as_ref().is_err_and(|why| why.starts_with("the agent did not answer in")), "{:?}", before[4].1);
     // The two that `read_in` says itself, before it starts anything.
-    assert!(!may_have_left_a_session(&Err(not_here_yet("dsh")), "dsh"), "an adapter that is not here yet is not started");
-    assert!(!may_have_left_a_session(&Err(format!("{NO_FOLDER}: permission denied")), "dsh"));
-    assert!(may_have_left_a_session(&Err(not_here_yet("dsh")), "another name"), "words that are about another agent are no word of this read");
+    assert!(!may_have_left_a_session::<()>(&Err(not_here_yet("dsh")), "dsh"), "an adapter that is not here yet is not started");
+    assert!(!may_have_left_a_session::<()>(&Err(format!("{NO_FOLDER}: permission denied")), "dsh"));
+    assert!(may_have_left_a_session::<()>(&Err(not_here_yet("dsh")), "another name"), "words that are about another agent are no word of this read");
 
     // After it was answered: a session may be there, whatever dsh said, and so may it where the reason is not known.
     for (what, reply) in [("a list", SIX), ("no model", NO_MODEL), ("a refusal", REFUSED)] {
@@ -295,7 +295,7 @@ fn every_way_a_read_can_end_says_whether_a_session_may_be_there_and_the_words_ar
         let read = read_in(&plan_of(&dsh, quick), "dsh", &[], None);
         assert!(may_have_left_a_session(&read, "dsh"), "{what}: session/new was answered, so the ask is used up: {read:?}");
     }
-    assert!(may_have_left_a_session(&Err("something that nobody has said yet".to_string()), "dsh"));
+    assert!(may_have_left_a_session::<()>(&Err("something that nobody has said yet".to_string()), "dsh"));
 }
 
 // ---- the note ------------------------------------------------------------------------------------------------

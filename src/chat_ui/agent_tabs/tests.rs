@@ -41,6 +41,8 @@ struct World {
     ago: BTreeMap<&'static str, String>,
     /// The agents whose models are being read now.
     reading: BTreeSet<&'static str>,
+    /// The agents whose read gave no list, with the words that say why.
+    failed: BTreeMap<&'static str, String>,
     /// How many models the own agent listed and how many the window was told, where the list was cut (`ChatLog::models_cut`).
     cut: Option<(usize, usize)>,
 }
@@ -68,6 +70,12 @@ impl World {
         self
     }
 
+    /// The read of the models of `agent` gave no list, for the reason that `why` says.
+    fn fails(mut self, agent: &str, why: &str) -> World {
+        self.failed.insert(key_of(agent), why.to_string());
+        self
+    }
+
     /// The list of the own agent was cut to what a window takes: the agent listed `offered` models and the window has `held` of them.
     fn cut(mut self, offered: usize, held: usize) -> World {
         self.cut = Some((offered, held));
@@ -78,12 +86,16 @@ impl World {
         let seen = |key: &str| self.seen.get(key).cloned().unwrap_or_default();
         let starred = |key: &str| self.stars.get(key).cloned().unwrap_or_default();
         let when = |key: &str| self.ago.get(key).cloned();
-        let reading = |key: &str| self.reading.contains(key);
-        entries(tabs, at, query, &Facts { own, seen: &seen, starred: &starred, when: &when, reading: &reading, cut: self.cut })
+        let read = |key: &str, _name: &str| match (self.reading.contains(key), self.failed.get(key)) {
+            (true, _) => Told::Reading,
+            (false, Some(why)) => Told::Failed(why.clone()),
+            (false, None) => Told::Quiet,
+        };
+        entries(tabs, at, query, &Facts { own, seen: &seen, starred: &starred, when: &when, read: &read, cut: self.cut })
     }
 }
 
-/// A line of a tab as one word: the model's title, `[group]`, `-`, `(fast)`, `continue:Name`, `nolist:words`, `<none>` or `"quiet"`; a model of another agent than the tab's is
+/// A line of a tab as one word: the model's title, `[group]`, `-`, `(fast)`, `continue:Name`, `nolist`, `<none>` or `"quiet"`; a model of another agent than the tab's is
 /// told as `Agent/title`.
 fn words(lines: &[Entry], with_agent: bool) -> Vec<String> {
     lines
@@ -96,7 +108,8 @@ fn words(lines: &[Entry], with_agent: bool) -> Vec<String> {
             Entry::Model(pick) => pick.title.clone(),
             Entry::Continue(who) => format!("continue:{}", who.name),
             Entry::Reading => "reading".to_string(),
-            Entry::NoList(words) => format!("nolist:{words}"),
+            Entry::NoList(_) => "nolist".to_string(),
+            Entry::Failed { words, .. } => format!("failed:{words}"),
             Entry::Door(door) => format!("door:{}", door.id()),
             Entry::Said { words, probe } => format!("{probe}:{words}"),
             Entry::Nothing => "<none>".to_string(),
@@ -250,7 +263,8 @@ fn a_tab_of_an_agent_that_told_no_models_has_one_row_that_goes_on_with_it_for_ev
                 // MENDED to the new fact (his A986f, «дсх чет не подгружает модели»): the pin said that the tab of an agent that told nothing is the one row alone. A field over one row read as models
                 // that had not loaded, so the row now stands under a quiet line that says why, and the tab has no field (`model_tab_no_list` pins the rest). Still no list is made up.
                 // MENDED again (his A1013d, `pack_cards_text_walls_1119`): the line no longer begins with the agent's name, which the tab and the row under it say already, so it is the same for every agent.
-                let said = Entry::NoList("No list until a Thread of it opens.".to_string());
+                // MENDED (the owner's A1196: the sentence is «Models appear when a Thread opens.»): the pin asks the code for the sentence and no longer writes it out, a word being a pin of LOOK.
+                let said = Entry::NoList(no_list_words());
                 assert_eq!(lines, [said, Entry::Continue(other.clone())], "{who}: {} has told nothing, so no list is made up for it", other.name);
                 assert!(!shows_field(&lines), "{who}: {} has nothing to search", other.name);
                 // The query changes nothing there: the row is not a model.
@@ -444,7 +458,7 @@ fn a_tab_of_another_agent_says_when_a_list_of_an_earlier_run_was_seen_and_says_n
     // MENDED to the new fact (his A986f): an agent that never listed has the row that goes on with it under the line that says why it has no list.
     assert_eq!(
         words(&World::default().entries(&tabs, at, "", &control), false),
-        ["nolist:No list until a Thread of it opens.", "continue:Codex"],
+        ["nolist", "continue:Codex"],
         "an agent that never listed has the one row that goes on with it"
     );
 }
@@ -475,8 +489,27 @@ fn a_tab_whose_models_are_being_read_says_so_and_keeps_the_row_that_goes_on_with
     assert!(!lines[0].is_row() && lines[1].is_row(), "{lines:?}");
     // Another agent's tab has no part in it, and an agent whose read is not going on (never asked, failed, or ended with nothing) has only the row.
     // MENDED to the new fact (his A986f): the row of such an agent stands under the line that says it has no list, as `model_tab_no_list` pins; the line is no row, so the row is still the one place a press does something.
-    assert_eq!(words(&reading.entries(&tabs, gemini, "", &control), false), ["nolist:No list until a Thread of it opens.", "continue:Gemini CLI"]);
-    assert_eq!(words(&World::default().entries(&tabs, codex, "", &control), false), ["nolist:No list until a Thread of it opens.", "continue:Codex"]);
+    assert_eq!(words(&reading.entries(&tabs, gemini, "", &control), false), ["nolist", "continue:Gemini CLI"]);
+    assert_eq!(words(&World::default().entries(&tabs, codex, "", &control), false), ["nolist", "continue:Codex"]);
+}
+
+#[test]
+fn a_tab_whose_read_failed_says_why_over_the_row_that_goes_on_and_has_no_field() {
+    let control = model_of("Claude Code", &fixtures::claude_code());
+    let tabs = tabs(&with_others("Claude Code", &["Codex", "Gemini CLI"])).unwrap();
+    let (codex, gemini) = (position_of(&tabs, "Codex"), position_of(&tabs, "Gemini CLI"));
+    let failed = World::default().fails("Codex", "Codex did not answer in 30 s");
+    let lines = failed.entries(&tabs, codex, "", &control);
+    assert_eq!(words(&lines, false), ["failed:Codex did not answer in 30 s", "continue:Codex"]);
+    assert!(!lines[0].is_row() && lines[1].is_row(), "the line is no row; the one row goes on with the agent: {lines:?}");
+    assert!(!shows_field(&lines), "a field over one row searches nothing");
+    // The reason is of that agent's tab and no other's, and a list that is kept beats a failure that came after it (a Thread's list is never taken away by a read that went wrong).
+    assert_eq!(words(&failed.entries(&tabs, gemini, "", &control), false), ["nolist", "continue:Gemini CLI"]);
+    let kept = World::default().lists("Codex", &[("gpt-5", "GPT-5")]).fails("Codex", "Codex did not answer in 30 s");
+    assert_eq!(words(&kept.entries(&tabs, codex, "", &control), false), ["GPT-5"]);
+    // A read that is going on says so before it says anything of an earlier try.
+    let again = World::default().fails("Codex", "Codex did not answer in 30 s").reads("Codex");
+    assert_eq!(words(&again.entries(&tabs, codex, "", &control), false), ["reading", "continue:Codex"]);
 }
 
 #[test]

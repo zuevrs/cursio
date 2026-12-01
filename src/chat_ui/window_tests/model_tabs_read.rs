@@ -151,12 +151,15 @@ fn codex_key() -> &'static str {
 }
 
 #[gpui_kit::test]
-fn a_read_that_fails_leaves_the_row_that_goes_on_and_is_not_asked_again_in_the_run(cx: &mut TestAppContext) {
+fn a_read_that_fails_leaves_the_row_that_goes_on_says_why_and_is_not_asked_a_third_time_by_itself(cx: &mut TestAppContext) {
     let scratch = Scratch::new("model-tabs-read-fails");
     let dir = scratch.create();
     let line = crate::catalogue::shown_line(&crate::testkit::agent_program::staged(dir, "codex.sh", "read -r init\necho 'not signed in' >&2\nexit 1\n"));
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
     let _allowed = crate::models_probe::allow_in_test();
+    // MENDED to the new fact (the owner's A1196: a read that failed is asked once more after a pause, and the tab says why and has `Try again`): the pause is not waited for here, so both tries are over
+    // when the test looks. It was `no reading line, no second ask, and the row that goes on is all there is`; the row stays, and the quiet line says why where it said nothing.
+    let _pause = crate::models_probe::retry_after_in_test(std::time::Duration::ZERO);
     let list = agents(&line);
     view.update(cx, |view, _| view.set_agents_source(Rc::new(move |_: &gpui_kit::App| Some(list.clone()))));
     let (asked, _listening) = watch_picks(&view, cx);
@@ -166,18 +169,19 @@ fn a_read_that_fails_leaves_the_row_that_goes_on_and_is_not_asked_again_in_the_r
     cx.run_until_parked();
     let after = seen(cx, handle);
     assert!(!after.contains_key("chat-model-reading"), "the line is gone: {after:?}");
-    assert!(after.contains_key("chat-model-continue-codex"), "the row that goes on with Codex is all there is: {after:?}");
+    assert!(after.contains_key("chat-model-failed"), "the tab says why the read gave no list: {after:?}");
+    assert!(after.contains_key("chat-model-continue-codex"), "the row that goes on with Codex is there: {after:?}");
     assert!(rows_of(&after, "codex").is_empty(), "no model is made up: {after:?}");
     assert!(crate::models_probe::failed("codex").is_some_and(|why| why.contains("not signed in")), "{:?}", crate::models_probe::failed("codex"));
     assert!(crate::small_jobs::listed(codex_key()).is_empty(), "a read that found nothing leaves no list");
-    // The row is a press that switches with no model, and the tab lit again asks nothing more in this run.
+    // The row is a press that switches with no model, and the tab lit again asks nothing more by itself in this run.
     click(cx, handle, "chat-model-continue-codex");
     assert_eq!(*asked.borrow(), ["agent codex alt=false"]);
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     opened(cx, handle, &terminal, &view);
     click(cx, handle, "chat-model-tab-gemini-cli");
     click(cx, handle, "chat-model-tab-codex");
-    assert!(!seen(cx, handle).contains_key("chat-model-reading"), "a failed read is not asked again in the run");
+    assert!(!seen(cx, handle).contains_key("chat-model-reading"), "a read that failed twice is not asked again in the run but by a press on `Try again`");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }
 

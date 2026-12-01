@@ -140,6 +140,8 @@ impl Workspace {
                 ChatEvent::HandOff(at) => this.open_head_door(id, *at, window, cx),
                 // A star in the list of models: written to the config, and told to the other Threads that are open.
                 ChatEvent::ModelStars { agent, values } => this.model_stars_changed(agent, values.clone(), cx),
+                // A level chosen in the foot of another agent's tab of the first menu: the word that its next Thread starts with, written to the config and told to the Threads.
+                ChatEvent::StartWith { agent, word, value } => this.start_word_changed(agent, *word, value.clone(), cx),
                 // `Zoom pane` on the card of a Thread that has no room in its pane: the pane is given the whole of its tab.
                 ChatEvent::ZoomPane => {
                     this.note_focus(id, cx);

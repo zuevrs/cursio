@@ -292,7 +292,10 @@ impl ChatView {
                 // rows up before the menu gives up its place over the chip (`menu_fit`).
                 let (way, rows, tall) = if agents.is_some() && self.menu_tabbed() {
                     let (least, most) = (agent_tabs::LEAST_ROWS, agent_tabs::list_rows(control));
-                    let (way, rows, tall) = self.menu_fit(at, least..=most.max(least), |rows| newroom::menus::first_tabbed(control, extras.len(), rows));
+                    // The tabs of the other agents have a foot of their own now (`model_menu::next_foot`), and the menu is planned for the tallest of them, so that none is cut off or moves the chip's menu.
+                    let others = self.other_feet(cx);
+                    let tallest = |rows: usize| others.iter().fold(newroom::menus::first_tabbed(control, extras.len(), rows), |tall, (foot, quiet)| tall.max(newroom::menus::first_tabbed(foot, *quiet, rows)));
+                    let (way, rows, tall) = self.menu_fit(at, least..=most.max(least), tallest);
                     (way, Some(rows), tall)
                 } else {
                     let tall = newroom::menus::first(control, extras.len(), agents.is_some());
@@ -305,7 +308,7 @@ impl ChatView {
                     .gap(newroom::model_menu_gap(way, self.row.shape, self.card_now()))
                     .agents(agents)
                     .list_rows(rows)
-                    .tabbed_in(self.placing.tabbed.clone())
+                    .tabbed_in(self.placing.tabbed.clone(), self.placing.others.clone())
                     .wish_in(self.placing.wish.clone(), self.has_draft(cx) && !self.row.model_by_key.get())
                     .on_open_change(move |open, _, cx| {
                         told.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, rows, limit, cx)).ok();
@@ -340,8 +343,8 @@ impl ChatView {
         let Some(source) = self.agents_source() else { return own };
         let memo = self.placing.tabbed.clone();
         if memo.get().is_none_or(|(at, _)| at.elapsed() >= newroom::TABS_KEEP) {
-            let (asked, view) = (memo.clone(), view.clone());
-            cx.defer(move |cx| model_menu::refresh_tabbed(&asked, &source, &view, cx));
+            let (asked, others, view) = (memo.clone(), self.placing.others.clone(), view.clone());
+            cx.defer(move |cx| model_menu::refresh_tabbed(&asked, &others, &source, &view, cx));
         }
         let tabbed = memo.get().map(|(_, tabbed)| tabbed);
         // A wish that cannot be served is let go here, as the button lets it go when it is drawn: the person has begun to write (a menu would take what they type), or it is old.

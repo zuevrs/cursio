@@ -1234,6 +1234,9 @@ pub enum ChatEvent {
     /// `Stop` on the row of a workflow run in the card of the agents (`family_bar::run_block`): the window says in the server's record that the person stopped run `id`
     /// (`Request::Workflow` with `Stop`). The helpers that the run started are not stopped by it: each has its own row and its own Stop.
     WorkflowStop(u64),
+    /// A level was chosen in the foot of ANOTHER agent's tab of the first menu (`model_menu::next_foot`): the word that the next Thread of that agent starts with, by the key of its card. The window
+    /// writes it to the config (`[agent_start.KEY]`, `Workspace::start_word_changed`) and tells the Threads; the Thread that is open is not touched.
+    StartWith { agent: &'static str, word: crate::config::StartWord, value: Option<String> },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1638,6 +1641,9 @@ pub struct ChatView {
     /// The models that the lists of models leave out for each agent (`model_hidden`, `[model_hidden]`): what the config says when the Thread is made, and what the window says after that
     /// (`set_model_hidden`).
     hidden: std::collections::BTreeMap<String, Vec<String>>,
+    /// What a new Thread of each agent starts with (`[agent_start.KEY]`): what the config says when the Thread is made, and what the window says after that (`set_agent_starts`). The foot of another agent's
+    /// tab in the first menu shows the effort that this says (`model_menu::next_foot`).
+    starts: std::collections::BTreeMap<String, crate::config::AgentStart>,
     /// The field of glyphs behind the room of the empty Thread: what it has heard, when it came on the screen, the task that wakes it and what its
     /// layer keeps from one frame to the next (see `glyph_field`).
     glyphs: glyph_field::rhythm::Glyphs,
@@ -2292,6 +2298,7 @@ impl ChatView {
             show_status_bar: config_of_the_thread().show_status_bar,
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),
             hidden: config_of_the_thread().model_hidden.clone(),
+            starts: config_of_the_thread().agent_start.clone(),
             glyphs: Default::default(),
             live: Default::default(),
             seek: Default::default(),

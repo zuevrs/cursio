@@ -186,10 +186,16 @@ impl ChatView {
     }
 
     /// The models that this Thread's agent lists, told to the Settings row of the model for small jobs (`small_jobs`) so that it can say that a model
-    /// it was set to is no longer listed. An agent that is none of the cards, or that lists no model, tells nothing.
+    /// it was set to is no longer listed. An agent that is none of the cards, or that lists no model, tells nothing. What the agent says of how much it thinks goes with them, kept beside its models
+    /// (`small_jobs::heard`), so that the foot of its tab in the first menu has its levels where no Thread of it is open (`model_menu::next_foot`).
     pub(super) fn model_list_seen(&self, cx: &App, control: &chat_options::ModelControl) {
-        let Some(vendor) = self.terminal.read(cx).chat().and_then(|log| crate::vendors::by_name(&log.who)) else { return };
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        let Some(vendor) = crate::vendors::by_name(&log.who) else { return };
         crate::small_jobs::seen(vendor.spec().key, control.rows.iter().map(|row| (row.value.clone(), row.title.clone())).collect());
+        // A Thread that has said no settings yet tells nothing: that is no word of "no levels".
+        if !log.settings.is_empty() {
+            crate::small_jobs::heard(vendor.spec().key, crate::small_jobs::levels_in(&log.settings));
+        }
     }
 
     /// A star was pressed in a list of this Thread: the window writes it to the config and tells the other Threads.

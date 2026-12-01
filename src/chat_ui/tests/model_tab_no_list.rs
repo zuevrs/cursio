@@ -5,7 +5,7 @@
 
 use crate::chat_options::{self, fixtures};
 use crate::chat_ui::agent_list::{AgentList, AgentRow};
-use crate::chat_ui::agent_tabs::{self, Entry, Facts, Tab, Tabs};
+use crate::chat_ui::agent_tabs::{self, Entry, Facts, Tab, Tabs, Told};
 
 fn ready(name: &str, in_use: bool) -> AgentRow {
     AgentRow { id: crate::catalogue::slug(name), name: name.into(), word: String::new(), command: String::new(), note: String::new(), lacks: String::new(), in_use, open: 0 }
@@ -37,8 +37,8 @@ fn lines(tabs: &Tabs, at: usize, query: &str, kept: &[(&str, &[(&str, &str)])], 
     };
     let starred = |_: &str| -> Vec<String> { Vec::new() };
     let when = |_: &str| -> Option<String> { None };
-    let being_read = |key: &str| reading.iter().any(|agent| key_of(agent) == key);
-    agent_tabs::entries(tabs, at, query, &Facts { own: &own, seen: &seen, starred: &starred, when: &when, reading: &being_read, cut: None })
+    let read = |key: &str, _name: &str| if reading.iter().any(|agent| key_of(agent) == key) { Told::Reading } else { Told::Quiet };
+    agent_tabs::entries(tabs, at, query, &Facts { own: &own, seen: &seen, starred: &starred, when: &when, read: &read, cut: None })
 }
 
 #[test]
@@ -51,7 +51,8 @@ fn a_tab_of_an_agent_with_no_list_says_why_in_one_quiet_line_keeps_its_row_and_h
         assert_eq!(
             said,
             // MENDED (his A1013d, `pack_cards_text_walls_1119`): the line does not say the agent's name again, so it is one line for a name of ten letters as for three.
-            [Entry::NoList("No list until a Thread of it opens.".to_string()), Entry::Continue(who.clone())],
+            // MENDED (the owner's A1196: the sentence changed): the pin asks the code for the sentence and no longer writes it out, a word being a pin of LOOK.
+            [Entry::NoList(agent_tabs::no_list_words()), Entry::Continue(who.clone())],
             "{name}: nothing kept and nothing being read, so the one line that says why and the row that goes on with it"
         );
         assert!(!said[0].is_row() && said[1].is_row(), "{name}: the line is no row, so the arrows rest on the row alone: {said:?}");

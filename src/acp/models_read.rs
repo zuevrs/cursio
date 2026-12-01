@@ -8,6 +8,9 @@
 //! session is let go of, `session/delete` where the agent says in `initialize` that it can delete one and `session/close` where it says it can close one, and the program
 //! and the processes of its group are ended. No prompt is sent, so no turn is made and no model is used.
 //!
+//! The answer to `session/new` says more than the models: the level of effort that the agent is at and the ones it has (`thought_level`), which the foot of the agent's tab in the first menu
+//! is made of (`small_jobs::heard`). They are read from the same `configOptions` by the same function as a Thread's (`settings_of`), and a read that made no session (`initialize` only) heard none.
+//!
 //! An agent whose answer to `initialize` lists its models (Grok CLI, `ModelList::Initialize`) is read by the same state machine told to stop at that answer (`Reader::from_initialize`): the models are taken
 //! from `_meta.modelState` and no session is made, so there is nothing to let go of.
 
@@ -50,6 +53,16 @@ pub(super) struct Reader {
     why: Option<String>,
     /// The read stops at the answer to `initialize`, which lists the models: no session is made.
     from_initialize: bool,
+    /// What the answer to `session/new` said of the agent's levels: none while no answer was heard, and `Some(None)` where the answer has none.
+    levels: Option<Option<crate::chat::Setting>>,
+}
+
+/// What a read heard: the models, and the levels of effort the answer to `session/new` said (`Reader::levels`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heard {
+    pub models: Vec<(String, String)>,
+    /// The setting of the agent's levels as the agent said it: none where no session was made (a read that went no further than `initialize`), `Some(None)` where the answer has no levels.
+    pub levels: Option<Option<crate::chat::Setting>>,
 }
 
 impl Reader {
@@ -67,6 +80,7 @@ impl Reader {
             rows: Vec::new(),
             why: None,
             from_initialize: false,
+            levels: None,
         }
     }
 
@@ -156,6 +170,7 @@ impl Reader {
             Err(failure) => return self.stop(format!("it would not make a session: {}", failure.said())),
         };
         self.rows = model_rows(&self.who, &made);
+        self.levels = Some(crate::small_jobs::levels_in(&settings_of(made.get("configOptions"))));
         self.session = text(&made, "sessionId").filter(|id| !id.is_empty()).map(str::to_string);
         // The session that was made is let go of whatever the models were, so that it is not left in the agent's list. The next to be said is the last of `to_say`: delete
         // first, while the session is alive, and close after.
@@ -223,6 +238,12 @@ impl Reader {
         self.stop(format!("the agent did not answer in {}", crate::elapsed::span(within.as_secs())));
     }
 
+    /// What is read, with what the answer said of the levels: the models and the levels, or why there are no models.
+    fn finish_heard(self) -> Result<Heard, String> {
+        let levels = self.levels.clone();
+        self.finish().map(|models| Heard { models, levels })
+    }
+
     /// What is read: the models as a value and a title each, or why there are none.
     pub(super) fn finish(self) -> Result<Vec<(String, String)>, String> {
         if !self.rows.is_empty() {
@@ -266,25 +287,33 @@ fn initialize_rows(who: &str, result: &Value) -> Vec<(String, String)> {
 
 // ---- the world -------------------------------------------------------------------------------
 
-/// The models of the agent that `command` starts, read with no Thread: the program is started in `cwd` (a folder of Cursio's own that the caller takes away) and ended,
-/// with the processes of its group, when the read is over or `within` is up. `who` is what the agent is called in the window.
+/// The models alone of `read_models_heard_within`, which is what the window reads with: the program that `command` starts is started in `cwd` (a folder of Cursio's own that the caller
+/// takes away) and ended, with the processes of its group, when the read is over or `within` is up. `who` is what the agent is called in the window. The tests of the reader ask for no more.
+#[cfg(test)]
 pub fn read_models_within(command: &[String], cwd: &Path, who: &str, within: Duration) -> Result<Vec<(String, String)>, String> {
     read_with(command, cwd, who, within, LETTING_GO_WAITS)
+}
+
+/// The models of the agent that `command` starts, read with no Thread, and what the answer of `session/new` said of the agent's levels (`Heard`): the program is started in `cwd` (a folder of
+/// Cursio's own that the caller takes away) and ended, with the processes of its group, when the read is over or `within` is up. `who` is what the agent is called in the window.
+pub fn read_models_heard_within(command: &[String], cwd: &Path, who: &str, within: Duration) -> Result<Heard, String> {
+    read_by(command, cwd, within, LETTING_GO_WAITS, Reader::new(&cwd.to_string_lossy(), who))
 }
 
 /// The models of an agent that lists them in its answer to `initialize`, read with no Thread and no session: the program is started in `cwd`, asked `initialize` and nothing else, and ended with the
 /// processes of its group, when its answer is in or `within` is up.
 pub fn read_models_from_initialize_within(command: &[String], cwd: &Path, who: &str, within: Duration) -> Result<Vec<(String, String)>, String> {
-    read_by(command, cwd, within, LETTING_GO_WAITS, Reader::from_initialize(&cwd.to_string_lossy(), who))
+    read_by(command, cwd, within, LETTING_GO_WAITS, Reader::from_initialize(&cwd.to_string_lossy(), who)).map(|heard| heard.models)
 }
 
 /// `read_models_within`, with the time that the answers of `session/delete` and `session/close` are waited for each (a test gives a short one).
+#[cfg(test)]
 fn read_with(command: &[String], cwd: &Path, who: &str, within: Duration, waits: Duration) -> Result<Vec<(String, String)>, String> {
-    read_by(command, cwd, within, waits, Reader::new(&cwd.to_string_lossy(), who))
+    read_by(command, cwd, within, waits, Reader::new(&cwd.to_string_lossy(), who)).map(|heard| heard.models)
 }
 
 /// The program is started and `reader` talks to it until the read is over.
-fn read_by(command: &[String], cwd: &Path, within: Duration, waits: Duration, reader: Reader) -> Result<Vec<(String, String)>, String> {
+fn read_by(command: &[String], cwd: &Path, within: Duration, waits: Duration, reader: Reader) -> Result<Heard, String> {
     if command.is_empty() {
         return Err("missing agent command".to_string());
     }
@@ -316,7 +345,7 @@ fn read_by(command: &[String], cwd: &Path, within: Duration, waits: Duration, re
 
 /// Talks to the agent that runs until the models are read and the session is let go of, it has ended, or `within` is over, and ends it (as `list` does: what is said to it
 /// is written from a thread of its own, `Agent::to`).
-fn gather(mut reader: Reader, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &Backlog, within: Duration, waits: Duration) -> Result<Vec<(String, String)>, String> {
+fn gather(mut reader: Reader, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &Backlog, within: Duration, waits: Duration) -> Result<Heard, String> {
     let _ = agent.to.send(reader.begin());
     let until = Instant::now() + within;
     let mut said_last: Vec<String> = Vec::new();
@@ -369,10 +398,12 @@ fn gather(mut reader: Reader, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &B
     } else {
         end_group(pid, rx);
     }
-    reader.finish()
+    reader.finish_heard()
 }
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod initialize_tests;
+#[cfg(test)]
+mod levels_tests;

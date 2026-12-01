@@ -69,6 +69,16 @@ pub enum CardEvent {
     Walk(isize),
 }
 
+/// Whose levels the card draws, and where a choice of it goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Aim {
+    /// The Thread's own agent: the levels it says now, and a choice is asked of the agent at once (`ChatView::set`).
+    Thread,
+    /// Another agent's foot in the first menu (`model_menu::next_foot`), by the key and the name of its card: the levels it said the last time, and a choice is the word that its next Thread starts
+    /// with (`ChatView::start_effort`), which asks nobody.
+    Next { key: &'static str, name: String },
+}
+
 /// The look of the agent named `who`, from its card, or the default look where no card is its own.
 pub fn look_of(who: &str) -> EffortLook {
     crate::vendors::acp_vendor(&[], who, false).map_or(DEFAULT_EFFORT_LOOK, |spec| spec.effort_look)
@@ -157,6 +167,8 @@ struct Sweep {
 /// The card, a small view of its own so that it keeps the hand, the keys and the clock it is given between frames.
 pub struct EffortCard {
     view: WeakEntity<ChatView>,
+    /// Whose levels it draws (`control`).
+    aim: Aim,
     live: LiveTheme,
     slider: Entity<SliderState>,
     focus: FocusHandle,
@@ -218,7 +230,7 @@ impl Focusable for EffortCard {
 }
 
 impl EffortCard {
-    pub fn new(view: WeakEntity<ChatView>, live: LiveTheme, stops: usize, cx: &mut Context<Self>) -> Self {
+    pub fn new(view: WeakEntity<ChatView>, live: LiveTheme, stops: usize, aim: Aim, cx: &mut Context<Self>) -> Self {
         let slider = cx.new(|_| SliderState::new().min(0.0).max(stops.saturating_sub(1).max(1) as f32).step(1.0));
         let _events = cx.subscribe(&slider, |this, _, event: &SliderEvent, cx| match event {
             // The handle follows the hand and says the stop under it; nothing is asked of the agent yet.
@@ -232,6 +244,7 @@ impl EffortCard {
         let _watch = cx.observe(&slider, |_, _, cx| cx.notify());
         EffortCard {
             view,
+            aim,
             live,
             slider,
             focus: cx.focus_handle(),
@@ -265,6 +278,18 @@ impl EffortCard {
         }
     }
 
+    /// The agent's name and its control as this card draws them: the live settings of the Thread's own agent, or what another agent said of its levels the last time, with the word that its next Thread
+    /// starts with (`ChatView::next_foot`).
+    fn control(&self, cx: &App) -> Option<(String, chat_options::ModelControl)> {
+        match &self.aim {
+            Aim::Thread => live_control(&self.view, cx),
+            Aim::Next { key, name } => {
+                let foot = self.view.upgrade()?.read(cx).next_foot(key, name, cx);
+                (!foot.control.levels.is_empty()).then(|| (name.clone(), foot.control))
+            }
+        }
+    }
+
     /// The menu's arrows have come to the block: the ring of its focus is drawn round the track from now on, as for a control that a key has
     /// reached (the keyboard itself is given by the menu, with the focus handle).
     pub fn hold(&mut self, cx: &mut Context<Self>) {
@@ -284,7 +309,7 @@ impl EffortCard {
         self.hand = None;
         // What was asked before, and what the agent said of it, is no longer what the card is about.
         self.sent = None;
-        let Some((_, control)) = live_control(&self.view, cx) else { return };
+        let Some((_, control)) = self.control(cx) else { return };
         let Some(stops) = Stops::of(&control) else { return };
         let Some(stop) = stops.stops.get(index) else { return };
         cx.notify();
@@ -292,6 +317,14 @@ impl EffortCard {
             return;
         }
         let (id, value) = (stops.id.clone(), stop.value.clone());
+        // The levels of another agent are the word that its next Thread starts with: the window writes it (`ChatView::start_effort`) and nobody is asked. The handle stays at the stop until the foot says it.
+        if let Aim::Next { key, .. } = self.aim {
+            if let Some(chat) = self.view.upgrade() {
+                chat.update(cx, |chat, cx| chat.start_effort(key, value.clone(), cx));
+            }
+            self.sent = Some(Sent { index, id, value, after: 0, confirmed: false, at: rhythm::clock(cx) });
+            return;
+        }
         // The Thread says the level in the words of `/thinking`: a slider moved over five stops leaves one line, with the last (`ChatLog::note_setting`).
         let called = Called { what: WHAT_THINKING, title: stop.label.clone() };
         let Some(chat) = self.view.upgrade() else { return };
@@ -318,6 +351,10 @@ impl EffortCard {
 
     /// What the agent said when it refused the level that this card asked for last, with a capital.
     fn refusal(&self, cx: &App) -> Option<String> {
+        // The agent of another tab is asked nothing, so it refuses nothing.
+        if self.aim != Aim::Thread {
+            return None;
+        }
         let sent = self.sent.as_ref()?;
         let chat = self.view.upgrade()?;
         let terminal = chat.read(cx).terminal.clone();
@@ -333,7 +370,7 @@ impl EffortCard {
 
     /// One stop towards more (`1`) or less (`-1`): an arrow key. At an end the key has nowhere to take the handle and nothing is sent.
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
-        let Some((_, control)) = live_control(&self.view, cx) else { return };
+        let Some((_, control)) = self.control(cx) else { return };
         let Some(stops) = Stops::of(&control) else { return };
         let now = self.stop_now(&stops, cx);
         self.keys = true;
@@ -345,7 +382,7 @@ impl EffortCard {
 
     /// Home and End.
     fn jump(&mut self, to_top: bool, cx: &mut Context<Self>) {
-        let Some((_, control)) = live_control(&self.view, cx) else { return };
+        let Some((_, control)) = self.control(cx) else { return };
         let Some(stops) = Stops::of(&control) else { return };
         let now = self.stop_now(&stops, cx);
         self.keys = true;
@@ -457,7 +494,7 @@ impl EffortCard {
 impl Render for EffortCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.live.get();
-        let Some((who, control)) = live_control(&self.view, cx) else { return div().into_any_element() };
+        let Some((who, control)) = self.control(cx) else { return div().into_any_element() };
         let Some(stops) = Stops::of(&control) else { return div().into_any_element() };
         let (count, last) = (stops.len(), stops.top() as f32);
         self.slider.update(cx, |state, cx| {

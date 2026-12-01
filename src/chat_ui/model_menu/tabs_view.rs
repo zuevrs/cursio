@@ -8,7 +8,7 @@
 //! (`side_row`, `switch_element`), drawn here in a line of their own, because the library's menu frames itself and a frame inside the frame would be a second one.
 
 use super::*;
-use crate::chat_ui::agent_tabs::{self, Door, Entry, Facts, LEAST_ROWS, ROW_PITCH, TAB_BOX, TAB_GAP, TAB_MARK, Tab, Tabs, Who};
+use crate::chat_ui::agent_tabs::{self, Door, Entry, Facts, LEAST_ROWS, ROW_PITCH, TAB_BOX, TAB_GAP, TAB_MARK, Tab, Tabs, Told, Who};
 use gpui_kit::ScrollHandle;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use crate::design::{Form, Shaped};
@@ -20,6 +20,9 @@ const REST_OF_MENU: f32 = 420.0;
 /// How many draws a list waits for its own layout before it gives up scrolling to the model in use (`AgentTabs::to_in_use`): a menu that has just opened lays its list out a few
 /// draws after the first (three to five in a window that draws only when it is told to), and a list that is not laid out by then is not going to be.
 const DRAWS_TO_IN_USE: u8 = 12;
+/// How often a head that waits for a read looks whether it is over, and how long it waits at the most (a read of a cold program has a limit of its own, and a retry comes after a pause).
+const WAIT_EVERY: std::time::Duration = std::time::Duration::from_millis(500);
+const WAIT_AT_MOST: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// What the head tells the menu it sits in.
 pub(in crate::chat_ui) enum TabsEvent {
@@ -33,9 +36,9 @@ pub(in crate::chat_ui) enum TabsEvent {
     Switch { who: Who, model: Option<String>, alt: bool },
     /// A row of the `+` tab was pressed: an agent that waits for a sign-in, the Terminal or `Add an agent`, by the id that the window is told (`agent_list`).
     Door { id: String, alt: bool },
-    /// The lit tab changed: whether it is the Thread's own agent's. The rows of the menu under the head are that agent's (its access, its levels), so they stand under
-    /// its tab only.
-    Lit { own: bool },
+    /// The lit tab changed: whether it is the Thread's own agent's, and the agent where it is an agent's tab. The rows of the menu under the head are that agent's: the Thread's own (its access, its
+    /// levels, its window) under its tab, and under another agent's tab what that agent said last, which is its levels only (`next_foot`).
+    Lit { own: bool, who: Option<Who> },
 }
 
 pub(in crate::chat_ui) struct AgentTabs {
@@ -62,6 +65,8 @@ pub(in crate::chat_ui) struct AgentTabs {
     /// the agents' tabs stand their starred models first in THIS order, and not in the order of the stars now, so that a press on a star moves no row of the open list (`model_stars`: where the list is made, and not
     /// while it is open). The star tab and the fill of each star ask for what is starred now.
     opened_with: std::cell::OnceCell<std::collections::BTreeMap<&'static str, Vec<String>>>,
+    /// The agents whose read this head waits for (`wait_for_read`): one wait for each, however often its tab is lit.
+    waiting_for: std::collections::BTreeSet<&'static str>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     _field: Subscription,
@@ -113,7 +118,7 @@ impl AgentTabs {
             focus.focus(window, cx);
             told.update(cx, |chat, _| chat.model_search = Some(known)).ok();
         });
-        AgentTabs { full: tabs, tabs: shown, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), to_in_use: DRAWS_TO_IN_USE, width, cap, opened_with: std::cell::OnceCell::new(), live, view, _field: query, _keys: keys }
+        AgentTabs { full: tabs, tabs: shown, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), to_in_use: DRAWS_TO_IN_USE, width, cap, opened_with: std::cell::OnceCell::new(), waiting_for: Default::default(), live, view, _field: query, _keys: keys }
     }
 
     /// Where the keyboard is while it is in the head: in the field.
@@ -140,6 +145,11 @@ impl AgentTabs {
     /// Whether the lit tab is the Thread's own agent's.
     pub(in crate::chat_ui) fn lit_is_own(&self) -> bool {
         matches!(self.tabs.items.get(self.at), Some(Tab::Agent(who)) if who.own)
+    }
+
+    /// Whether the lit tab lists models of its agent: the menu says that the settings of an agent are not known yet only under a tab that has some, and a tab with no list says its own sentence alone.
+    pub(in crate::chat_ui) fn lit_lists_models(&self, cx: &App) -> bool {
+        self.plan(cx).iter().any(|entry| matches!(entry, Entry::Model(_)))
     }
 
     /// What the Thread's own agent says of its models now: a choice made in the list leaves the menu, but a star or the agent's own report can change a row.
@@ -183,10 +193,16 @@ impl AgentTabs {
             chat.read(cx).stars.list(vendor.spec().key).values()
         };
         let when = |key: &str| crate::small_jobs::kept_ago(key, std::time::SystemTime::now());
-        let reading = |key: &str| crate::models_probe::reading(key);
+        // A read that is going on, and one that failed the first time and is asked once more, are `Reading the models`; the reason is told when the second try failed too (`Try again`).
+        let read = |key: &str, name: &str| {
+            if crate::models_probe::pending(key) {
+                return Told::Reading;
+            }
+            crate::models_probe::failure(key).map_or(Told::Quiet, |failure| Told::Failed(failure.why.words(name)))
+        };
         // The list of the Thread's own agent was cut to what a window takes: the engine told how many models there were and how many it kept (`ChatLog::models_cut`).
         let cut = chat.as_ref().and_then(|chat| chat.read(cx).terminal.read(cx).chat().and_then(|log| log.models_cut));
-        agent_tabs::entries(&self.tabs, self.at, query, &Facts { own: &self.control, seen: &seen, starred: &starred, when: &when, reading: &reading, cut })
+        agent_tabs::entries(&self.tabs, self.at, query, &Facts { own: &self.control, seen: &seen, starred: &starred, when: &when, read: &read, cut })
     }
 
     /// The words in the field are different: the list is the one for the new words, and with words typed the first row that is left is lit, so that Return takes it.
@@ -204,7 +220,6 @@ impl AgentTabs {
             return;
         }
         let changed = ix != self.at;
-        let was_own = self.lit_is_own();
         self.at = ix;
         self.lit = None;
         self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
@@ -216,9 +231,12 @@ impl AgentTabs {
         });
         self.field.read(cx).focus.clone().focus(window, cx);
         if changed {
-            if was_own != self.lit_is_own() {
-                cx.emit(TabsEvent::Lit { own: self.lit_is_own() });
-            }
+            // Every change of tab is told with the agent that is lit: the foot under the head is made for it (`ModelMenu::light_foot`).
+            let who = match self.tabs.items.get(self.at) {
+                Some(Tab::Agent(who)) => Some(who.clone()),
+                _ => None,
+            };
+            cx.emit(TabsEvent::Lit { own: self.lit_is_own(), who });
             self.read_lit(cx);
             cx.notify();
         }
@@ -234,23 +252,72 @@ impl AgentTabs {
 
     /// The lit tab is another agent's and the window knows no models of it, or models that are a week old: asks for the read of them (`models_probe::begin`: once for an agent in a run, and
     /// only where reading is allowed), on a thread of its own, and draws the list again when it is done. While it goes on the tab says so (`Entry::Reading`); a read that gave nothing leaves the
-    /// row that goes on with the agent. The result is kept (`small_jobs::read`) whether or not the menu is still open.
+    /// row that goes on with the agent. The result is kept (`small_jobs::read`) whether or not the menu is still open. Where the window asked already (its own reads, soon after its first paint, or
+    /// the first try of this one that failed and is asked once more), the tab waits for that (`wait_for_read`).
     fn read_lit(&mut self, cx: &mut Context<Self>) {
         let Some(Tab::Agent(who)) = self.tabs.items.get(self.at) else { return };
         let (Some(key), false) = (who.key, who.own) else { return };
-        let Some(job) = crate::models_probe::begin(key, &who.name, &who.command, std::time::SystemTime::now()) else { return };
+        let (name, command) = (who.name.clone(), who.command.clone());
+        match crate::models_probe::begin(key, &name, &command, std::time::SystemTime::now()) {
+            Some(job) => self.run_read(key, name, command, job, cx),
+            None if crate::models_probe::pending(key) => self.wait_for_read(key, name, command, cx),
+            None => {}
+        }
+    }
+
+    /// Runs the read `job` on a thread of its own and draws the list again when it is done. A read that failed the first time is to be asked once more after its pause: the head waits for that.
+    fn run_read(&mut self, key: &'static str, name: String, command: String, job: crate::models_probe::Job, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().spawn(async move { job.run() }).await;
             let _ = this.update(cx, |this, cx| {
-                // A row that was lit while the line stood in its place is not what is in that place now: nobody takes a model they did not point at. With words typed the
-                // first row that is left is lit, as it is whenever the words change.
-                if this.lit_agent() == Some(key) {
-                    this.lit = if this.query.trim().is_empty() { None } else { this.plan(cx).iter().position(Entry::is_row) };
+                this.read_over(key, cx);
+                if crate::models_probe::pending(key) {
+                    this.wait_for_read(key, name, command, cx);
                 }
-                cx.notify();
             });
         })
         .detach();
+    }
+
+    /// The read of the agent with this key is over, whoever asked for it: a row that was lit while the line stood in its place is not what is in that place now (nobody takes a model they did not
+    /// point at), and with words typed the first row that is left is lit, as it is whenever the words change.
+    fn read_over(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        if self.lit_agent() == Some(key) {
+            self.lit = if self.query.trim().is_empty() { None } else { self.plan(cx).iter().position(Entry::is_row) };
+        }
+        cx.notify();
+    }
+
+    /// The models of this agent are being read by somebody else (the window's own reads), or the first try failed and is asked once more after its pause: the tab waits, looks now and then, asks
+    /// the second try itself when the pause is over (the window's timetable may have asked already: only one of the two gets the job), and draws the list again when nothing is left to wait for.
+    fn wait_for_read(&mut self, key: &'static str, name: String, command: String, cx: &mut Context<Self>) {
+        if !self.waiting_for.insert(key) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let began = std::time::Instant::now();
+            while crate::models_probe::pending(key) && began.elapsed() < WAIT_AT_MOST {
+                let again = crate::models_probe::Turn::Retry { now: std::time::Instant::now() };
+                match crate::models_probe::begin_turn(key, &name, &command, std::time::SystemTime::now(), again) {
+                    Some(job) => cx.background_executor().spawn(async move { job.run() }).await,
+                    None => cx.background_executor().timer(WAIT_EVERY).await,
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.waiting_for.remove(key);
+                this.read_over(key, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// A press on `Try again`: the read of the agent is asked at once, as many times as it has failed, and the tab says `Reading the models` until it is over.
+    fn try_again(&mut self, who: &Who, cx: &mut Context<Self>) {
+        let Some(key) = who.key else { return };
+        if let Some(job) = crate::models_probe::begin_turn(key, &who.name, &who.command, std::time::SystemTime::now(), crate::models_probe::Turn::Press) {
+            self.run_read(key, who.name.clone(), who.command.clone(), job, cx);
+        }
+        cx.notify();
     }
 
     /// Left and Right: the next tab, coming round at the ends. Only the field's keys are taken, and only while nothing is typed: with words in the field the keys are
@@ -544,6 +611,17 @@ impl AgentTabs {
                     lines.push(div().w_full().px(px(8.0)).py(px(S1)).child(label).into_any_element());
                     continue;
                 }
+                Entry::Failed { words, who } => {
+                    let label = quiet_label_element(words, "chat-model-failed".to_string(), self.live.clone())(window, cx);
+                    let who = who.clone();
+                    let again = named(
+                        // Filled, as a chosen chip is: a word with nothing round it, set under the reason, read as more of the reason and not as the one thing that can be pressed there.
+                        widgets::chip(("chat-model-try-again", ix), tr!("Try again"), true, *theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_again(&who, cx))),
+                        || "chat-model-try-again".to_string(),
+                    );
+                    lines.push(div().w_full().px(px(8.0)).flex().flex_col().items_start().gap(px(2.0)).child(label).child(again).into_any_element());
+                    continue;
+                }
                 Entry::Door(door) => {
                     place += 1;
                     door_row(door, theme)
@@ -637,7 +715,8 @@ impl AgentTabs {
         // room for a field either.
         let most = self.list_rows(window);
         let floor = if agent_tabs::shows_field(plan) { LEAST_ROWS.min(most) } else { 1 };
-        let shown = entries.clamp(floor, most) as f32;
+        // The line that says why a read failed is the reason (up to two lines) and the `Try again` under it: two rows.
+        let shown = (entries + plan.iter().filter(|entry| matches!(entry, Entry::Failed { .. })).count()).clamp(floor, most) as f32;
         let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0)).h(px(shown * ROW_PITCH - 2.0)).overflow_y_scroll().track_scroll(&self.scroll).children(lines);
         named(div().relative().w_full().child(area).vertical_scrollbar(&self.scroll), || "chat-model-inline-list".to_string()).into_any_element()
     }

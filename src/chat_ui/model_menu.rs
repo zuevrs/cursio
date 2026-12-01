@@ -18,8 +18,12 @@
 //! more hairline, as a block of the same panel (`block`, the owner's "Перенести внутрь меню", the second way of `design17_first_run_and_menu`,
 //! as Synara's). The block is the body of what was a card beside the row (`effort_card`), and the panel is as wide as it needs. An agent whose
 //! levels are not such an order keeps the row and its list.
+//!
+//! Under the tab of ANOTHER agent the foot is made by the same functions from what that agent said the last time (`next_foot`): its levels, and a choice is the word that its next Thread starts with. The
+//! Thread's own foot is put aside while it stands (`Parked`) and comes back with its tab.
 
 mod inside;
+pub(in crate::chat_ui) mod next_foot;
 mod repeats;
 #[cfg(test)]
 mod repeats_tests;
@@ -29,7 +33,7 @@ mod stand;
 mod tabs_view;
 
 use super::agent_list::AgentsSource;
-use super::effort_card::{self, CardEvent, EffortCard};
+use super::effort_card::{self, Aim, CardEvent, EffortCard};
 use super::*;
 use crate::chat::setting_notes::{Called, WHAT_CONTEXT, WHAT_MODEL, WHAT_THINKING};
 use inside::Inside;
@@ -226,6 +230,7 @@ fn list_items(
     stars: Option<&model_stars::StarList>,
     card: Option<&dyn crate::vendors::VendorAcpQuirks>,
     most: f32,
+    next: Option<&'static str>,
 ) -> PopupMenu {
     use model_search::Line;
     let lines = match part {
@@ -257,7 +262,7 @@ fn list_items(
                       range: Option<&chat_options::ModelRange>,
                       starred: Option<&model_stars::StarList>| {
         place += 1;
-        side_item(view, what, id, value, title, tip, current, thinks, lead, id_note, range, live.clone(), place - 1, starred, most)
+        side_item(view, what, id, value, title, tip, current, thinks, lead, id_note, range, live.clone(), place - 1, starred, most, next)
     };
     for line in &lines {
         let item = match line {
@@ -301,13 +306,20 @@ fn side_item(
     place: usize,
     stars: Option<&model_stars::StarList>,
     most: f32,
+    next: Option<&'static str>,
 ) -> PopupMenuItem {
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let called = Called { what, title: title.to_string() };
     PopupMenuItem::element(side_row(&view, &id, &value, title, tip, thinks, lead, id_note, range, live, place, stars, most))
         .checked(current)
-        .on_click(move |_, _, cx| {
-            view.update(cx, |this, cx| this.set(id.clone(), value.clone(), Some(called.clone()), cx)).ok();
+        .on_click(move |_, _, cx| match next {
+            // A level in the foot of another agent's tab: the word that its next Thread starts with, and nobody is asked.
+            Some(agent) => {
+                view.update(cx, |this, cx| this.start_effort(agent, value.clone(), cx)).ok();
+            }
+            None => {
+                view.update(cx, |this, cx| this.set(id.clone(), value.clone(), Some(called.clone()), cx)).ok();
+            }
         })
 }
 
@@ -501,16 +513,30 @@ pub(super) fn list_menu(
     live: LiveTheme,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    list_menu_for(part, control, live, view, None)
+}
+
+/// `list_menu`, for the foot of another agent's tab where `next` is the key of its card (`next_foot`): a choice in the list is the word that the agent's next Thread starts with, and no setting of the
+/// Thread that is open is asked for or watched.
+fn list_menu_for(
+    part: Part,
+    control: &chat_options::ModelControl,
+    live: LiveTheme,
+    view: &WeakEntity<ChatView>,
+    next: Option<&'static str>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let control = Arc::new(control.clone());
     let view = view.clone();
     move |menu, window, cx| {
-        shut_for_other_lists(part, &control, &view, cx);
+        if next.is_none() {
+            shut_for_other_lists(part, &control, &view, cx);
+        }
         // In a pane under 300 points the list is as wide as the pane's room, and its rows cut their words to it (`room_of`).
         let room = room_of(view.upgrade().and_then(|chat| chat.read(cx).rest.marks.pane_span()));
         let (least, most) = (within(least_width(part, &control), room), within(MODEL_MENU_MAX, room));
         if part != Part::Model {
             let menu = menu.min_w(px(least)).max_w(px(most)).max_h(px(360.0)).scrollable(true);
-            return list_items(menu, part, &control, "", &live, &view, None, None, most);
+            return list_items(menu, part, &control, "", &live, &view, None, None, most, next);
         }
         let menu = menu.min_w(px(least)).max_w(px(most)).max_h(px(360.0)).scrollable(true);
         // The stars of the agent that this Thread is with, read once as the list is made: the rows are drawn from the same shared list, so a press shows at once.
@@ -521,7 +547,7 @@ pub(super) fn list_menu(
         let walk = in_use_walk(&control, stars.as_ref());
         let fill = {
             let (control, live, view) = (control.clone(), live.clone(), view.clone());
-            move |menu: PopupMenu, query: &str| list_items(menu, part, &control, query, &live, &view, stars.as_ref(), card, most)
+            move |menu: PopupMenu, query: &str| list_items(menu, part, &control, query, &live, &view, stars.as_ref(), card, most, next)
         };
         if control.searchable { model_search::with_field(menu, window, cx, live.clone(), view.clone(), walk, fill) } else { fill(menu, "") }
     }
@@ -589,6 +615,15 @@ struct Side {
     _dismissed: Subscription,
 }
 
+/// The Thread's own foot, put aside while the foot of another agent's tab stands in its place.
+struct Parked {
+    control: Arc<chat_options::ModelControl>,
+    rows: Vec<Row>,
+    extras: Rc<Vec<Extra>>,
+    block: Option<Entity<EffortCard>>,
+    block_events: Option<Subscription>,
+}
+
 /// The first menu: its rows, which one is lit, and the list that is open beside it. A row is numbered from the top: the rows of the parts
 /// first, then the `extras` below the second hairline.
 pub(super) struct ModelMenu {
@@ -606,6 +641,12 @@ pub(super) struct ModelMenu {
     /// the body of the card that stood beside the row of `Effort`. It is made with the menu and lasts as long as the menu is open.
     block: Option<Entity<EffortCard>>,
     _block_events: Option<Subscription>,
+    /// The agent whose foot stands under the lit tab where that is not the Thread's own (`light_foot`): the key and the name of its card. None while the Thread's own agent's tab is lit.
+    next: Option<(&'static str, String)>,
+    /// The Thread's own foot while another agent's stands in its place: it comes back with its tab (`restore_own`).
+    parked: Option<Parked>,
+    /// Nothing is known of the levels of the agent whose foot stands (`NextFoot::unknown`): one quiet line says that they appear when a Thread opens, on a tab that has models (a tab that has none says its own sentence and no second one).
+    unknown: bool,
     /// The head, where more than one agent is ready (`agent_tabs`): the row of tabs, the field and the lit tab's models, above all the rows. The keyboard is in
     /// it (`in_head`) or in the rows; the rows are then without the row `Model`, which the lit tab's list is.
     head: Option<Entity<AgentTabs>>,
@@ -614,6 +655,9 @@ pub(super) struct ModelMenu {
     /// Whether the rows under the head are drawn: they are the Thread's own agent's (its access, its levels, its window), so they stand under its tab only; under the tab of another
     /// agent, the star or the plus the menu is as tall as the head's list is (it follows its rows, `AgentTabs::list`) and the plan of the menu is its tallest state.
     foot_shown: bool,
+    /// The panel is as wide as the block of the levels needs under EVERY tab, once the Thread's own foot or the foot of another agent has a block: the row of tabs would move sideways each
+    /// time the lit tab gained or lost its block, and the pointer that walks along the row would miss the next tab.
+    wide: bool,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     /// The row that the pointer or the arrows are on. The list that is open is always the lit row's.
@@ -673,23 +717,10 @@ impl ModelMenu {
             agent_who = view.upgrade().and_then(|chat| chat.read(cx).terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();
         }
         // Levels that go from less to more stand under the rows as a slider and are no row: the plan (`rows`) says Effort, and the menu leaves it out.
-        let (block, _block_events) = if effort_card::takes_a_card(&control) {
+        let (block, _block_events) = Self::levels_block(&control, Aim::Thread, &live, &view, window, cx);
+        if block.is_some() {
             rows.retain(|row| row.part != Part::Effort);
-            let (card_view, card_live, stops) = (view.clone(), live.clone(), control.levels.len());
-            let card = cx.new(|cx| EffortCard::new(card_view, card_live, stops, cx));
-            let events = cx.subscribe_in(&card, window, |this: &mut Self, _, event: &CardEvent, window, cx| match event {
-                // Return: the choice is made and the whole menu is done, as it is on a row of a list.
-                CardEvent::Done => cx.emit(DismissEvent),
-                // Up or Down: the keyboard goes back to the rows, and the lit row is the next one in that direction.
-                CardEvent::Walk(step) => {
-                    this.focus.focus(window, cx);
-                    this.walk(*step, window, cx);
-                }
-            });
-            (Some(card), Some(events))
-        } else {
-            (None, None)
-        };
+        }
         let (head, _head_events) = match tabs {
             Some(tabs) => {
                 let head = cx.new(|cx| AgentTabs::new(tabs, control.clone(), live.clone(), view.clone(), list_rows, window, cx));
@@ -722,10 +753,14 @@ impl ModelMenu {
             extras,
             block,
             _block_events,
+            next: None,
+            parked: None,
+            unknown: false,
             in_head: head.is_some(),
             head,
             _head_events,
             foot_shown: true,
+            wide: false,
             live,
             view,
             lit: None,
@@ -742,7 +777,12 @@ impl ModelMenu {
     /// Says what is on now in each row again, from the agent's settings as they are at this draw: a choice that is made on the block of the
     /// levels leaves the menu open (so that the choice and the show of the top stop are seen), and a choice in a list of the agent's own can
     /// change what a row says as well. Only the values change: the rows are the same ones while the menu is open (where the agent lists other parts the menu shuts).
-    fn read_values(&mut self, cx: &mut Context<Self>) {
+    fn read_values(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The foot of another agent's tab is made of what that agent said, and is read on its own (`read_next`).
+        if self.next.is_some() {
+            self.read_next(window, cx);
+            return;
+        }
         let Some(chat) = self.view.upgrade() else { return };
         let Some(live) = live_control(&chat, cx) else { return };
         // The block was made for levels that go from less to more. Where the agent lists others now (two of them, none, or no order) it has no track to show, and the row that
@@ -782,6 +822,117 @@ impl ModelMenu {
         // The head's own list says what the agent says now, too.
         if let Some(head) = self.head.clone() {
             head.update(cx, |head, cx| head.set_control(&live, cx));
+        }
+    }
+
+    /// The block of the levels where they go from less to more (`effort_card::takes_a_card`): its card for `aim`, and what the card says to the menu. None for levels that have no such order.
+    fn levels_block(
+        control: &chat_options::ModelControl,
+        aim: Aim,
+        live: &LiveTheme,
+        view: &WeakEntity<ChatView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Option<Entity<EffortCard>>, Option<Subscription>) {
+        if !effort_card::takes_a_card(control) {
+            return (None, None);
+        }
+        let (card_view, card_live, stops) = (view.clone(), live.clone(), control.levels.len());
+        let card = cx.new(|cx| EffortCard::new(card_view, card_live, stops, aim, cx));
+        let events = cx.subscribe_in(&card, window, |this: &mut Self, _, event: &CardEvent, window, cx| match event {
+            // Return: the choice is made and the whole menu is done, as it is on a row of a list.
+            CardEvent::Done => cx.emit(DismissEvent),
+            // Up or Down: the keyboard goes back to the rows, and the lit row is the next one in that direction.
+            CardEvent::Walk(step) => {
+                this.focus.focus(window, cx);
+                this.walk(*step, window, cx);
+            }
+        });
+        (Some(card), Some(events))
+    }
+
+    /// The tab that is lit changed (`TabsEvent::Lit`): under the Thread's own agent's tab stands the Thread's own foot, under another agent's what that agent said last (`next_foot`), and under the
+    /// star, the `+` and the tab of an agent that is no card none. The Thread's own foot is put aside for the other tabs and comes back with its own.
+    fn light_foot(&mut self, own: bool, who: Option<&agent_tabs::Who>, window: &mut Window, cx: &mut Context<Self>) {
+        if own {
+            self.foot_shown = true;
+            self.restore_own();
+            return;
+        }
+        let Some((key, who)) = who.and_then(|who| Some((who.key?, who))) else {
+            self.foot_shown = false;
+            return;
+        };
+        self.foot_shown = true;
+        self.next = Some((key, who.name.clone()));
+        self.make_next(window, cx);
+    }
+
+    /// The Thread's own foot comes back where its tab is lit again.
+    fn restore_own(&mut self) {
+        self.next = None;
+        self.unknown = false;
+        if let Some(own) = self.parked.take() {
+            self.control = own.control;
+            self.rows = own.rows;
+            self.extras = own.extras;
+            self.block = own.block;
+            self._block_events = own.block_events;
+        }
+    }
+
+    /// The foot of the agent whose tab is lit, made from what it said last (`ChatView::next_foot`) by the plan that makes the Thread's own: its rows, the block of its levels where they go from less to
+    /// more, and the one quiet line where nothing is known of them. The Thread's own is put aside the first time.
+    fn make_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((key, name)) = self.next.clone() else { return };
+        let Some(chat) = self.view.upgrade() else { return };
+        let foot = chat.read(cx).next_foot(key, &name, cx);
+        if self.parked.is_none() {
+            self.parked = Some(Parked {
+                control: self.control.clone(),
+                rows: std::mem::take(&mut self.rows),
+                extras: self.extras.clone(),
+                block: self.block.take(),
+                block_events: self._block_events.take(),
+            });
+        }
+        let mut rows = agent_tabs::rows_for(&foot.control, true);
+        let (block, events) = Self::levels_block(&foot.control, Aim::Next { key, name }, &self.live, &self.view, window, cx);
+        if block.is_some() {
+            rows.retain(|row| row.part != Part::Effort);
+        }
+        self.rows = rows;
+        self.extras = Rc::new(Vec::new());
+        self.block = block;
+        self._block_events = events;
+        self.unknown = foot.unknown;
+        self.control = Arc::new(foot.control);
+    }
+
+    /// Says what the foot of the lit agent says now (a level was chosen, a Thread or a read said more of the agent): where its shape is the one that was made the values are changed in place, as a
+    /// card that is open keeps its hand, and where it is another the foot is made again.
+    fn read_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((key, name)) = self.next.clone() else { return };
+        let Some(chat) = self.view.upgrade() else { return };
+        let foot = chat.read(cx).next_foot(key, &name, cx);
+        if *self.control == foot.control && self.unknown == foot.unknown {
+            return;
+        }
+        let card = effort_card::takes_a_card(&foot.control);
+        let mut rows = agent_tabs::rows_for(&foot.control, true);
+        if card {
+            rows.retain(|row| row.part != Part::Effort);
+        }
+        let same = card == self.block.is_some()
+            && self.control.levels.len() == foot.control.levels.len()
+            && rows.len() == self.rows.len()
+            && rows.iter().zip(&self.rows).all(|(now, was)| now.part == was.part);
+        if same {
+            self.rows = rows;
+            self.unknown = foot.unknown;
+            self.control = Arc::new(foot.control);
+        } else {
+            self.make_next(window, cx);
         }
     }
 
@@ -849,7 +1000,7 @@ impl ModelMenu {
                     return;
                 }
             },
-            (Some(part), _) => Rc::new(list_menu(part, &self.control, self.live.clone(), &self.view)),
+            (Some(part), _) => Rc::new(list_menu_for(part, &self.control, self.live.clone(), &self.view, self.next.as_ref().map(|(key, _)| *key))),
             (None, Some(Extra { how: How::List(menu, width), .. })) => squeezed(menu.clone(), *width, room),
             _ => {
                 self.close_side(window, cx);
@@ -953,7 +1104,7 @@ impl ModelMenu {
         match event {
             TabsEvent::Done => cx.emit(DismissEvent),
             // The arrows came off an end of the head's list: the keyboard is the rows', and the walk goes on from where it came. Where the rows are not drawn there is nowhere to go.
-            TabsEvent::Walk(_) if !self.foot_shown => {}
+            TabsEvent::Walk(_) if !self.foot_shown || self.count() == 0 => {}
             TabsEvent::Walk(step) => {
                 self.lit = None;
                 self.leave_head(window, cx);
@@ -979,9 +1130,9 @@ impl ModelMenu {
                 self.view.update(cx, |_, cx| cx.emit(event)).ok();
                 cx.emit(DismissEvent);
             }
-            // The tab that is lit is another's: the rows under the head are drawn for the Thread's own agent's tab only. A list that is open beside one is shut with them.
-            TabsEvent::Lit { own } => {
-                self.foot_shown = *own;
+            // The tab that is lit changed: the rows under the head are the lit agent's (the Thread's own, or what another agent said last: `light_foot`). A list that is open beside one is shut with them.
+            TabsEvent::Lit { own, who } => {
+                self.light_foot(*own, who.as_ref(), window, cx);
                 self.lit = None;
                 self.close_side(window, cx);
                 cx.notify();
@@ -1085,6 +1236,10 @@ impl ModelMenu {
     /// menu; a list that is open goes with the lit row. Where the walk comes to the block the keyboard is the block's.
     fn walk(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.count() as isize;
+        // A foot with no place in it (the tab of an agent whose levels are not known) has nowhere to walk to.
+        if count == 0 {
+            return;
+        }
         // Where there is a head, the arrows come round through it: up from the first place is the end of the head's list, down from the last is its field.
         if let (Some(head), Some(at)) = (self.head.clone(), self.lit)
             && (step < 0 && at == 0 || step > 0 && at as isize + 1 == count)
@@ -1201,7 +1356,7 @@ impl Render for ModelMenu {
             // Dispatched from the draw, it is run when the draw is over, and the list that this draw has put on the screen is there to take it.
             window.dispatch_action(Box::new(SelectDown), cx);
         }
-        self.read_values(cx);
+        self.read_values(window, cx);
         let theme = self.live.get();
         // The room the menu was clamped to where it fits neither over its chip nor under it (`ChatView::menu_clamped`): it is held to it and scrolls, and the field stays.
         let limit = self.view.upgrade().and_then(|view| view.read(cx).open_limit());
@@ -1213,8 +1368,12 @@ impl Render for ModelMenu {
         let pane = self.view.upgrade().and_then(|view| view.read(cx).rest.marks.pane_span());
         // In a pane under 300 points the menu, its block of the levels and the lists beside it are made as wide as the pane's room (`room_of`).
         let room = room_of(pane);
-        // The panel is as wide as the block needs (it is as wide as the card was, and the air of the panel at each side of it) where there is one.
-        let panel = within(if self.block.is_some() { effort_card::CARD_W + 8.0 } else { PANEL }, room);
+        // The panel is as wide as the block needs (it is as wide as the card was, and the air of the panel at each side of it) where there is one. A menu with tabs is that wide under every tab as soon
+        // as one of them has a block (`wide`): the Thread's own, or another agent's that has said its levels (`ChatView::other_feet`).
+        if self.head.is_some() && !self.wide {
+            self.wide = self.block.is_some() || self.view.upgrade().is_some_and(|view| view.read(cx).other_feet(cx).iter().any(|(foot, _)| effort_card::takes_a_card(foot)));
+        }
+        let panel = within(if self.block.is_some() || self.wide { effort_card::CARD_W + 8.0 } else { PANEL }, room);
         let list_place = match &self.side {
             Some(side) => self.side_place(within(self.list_width(side.at), room), window),
             None => Place::Beside(Anchor::TopLeft, px(0.0)),
@@ -1236,6 +1395,9 @@ impl Render for ModelMenu {
         let mut shown: Vec<Shown> = Vec::with_capacity(self.count());
         // The rows under the head are the Thread's own agent's: another tab has none of them (`foot_shown`), and its menu is that much shorter.
         let foot = self.foot_shown;
+        // The quiet line that says the settings of the lit agent are not known yet stands under a tab that has models. A tab with none (no list, a read going on, one that failed) says its own sentence
+        // and no second one.
+        let unknown = self.unknown && foot && self.head.as_ref().is_none_or(|head| head.read(cx).lit_lists_models(cx));
         for (ix, row) in self.rows.iter().enumerate().filter(|_| foot) {
             shown.push(Shown {
                 key: format!("chat-model-row-{}", row.part.probe()),
@@ -1267,7 +1429,7 @@ impl Render for ModelMenu {
         if let Some(head) = &self.head {
             head.update(cx, |head, _| head.set_width(panel));
             items.push(head.clone().into_any_element());
-            if !shown.is_empty() || (foot && self.block.is_some()) {
+            if !shown.is_empty() || (foot && self.block.is_some()) || unknown {
                 items.push(named(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)), || "chat-model-head-rule".to_string()).into_any_element());
             }
         }
@@ -1397,6 +1559,18 @@ impl Render for ModelMenu {
                 .child(SharedString::from(words.clone()));
             items.push(named(said, || "chat-effort-ran".to_string()).into_any_element());
         }
+        // Where nothing is known of the levels of the agent whose tab is lit (no Thread of it has said them and no read of it opened a session), ONE quiet line says when they will be: nothing is made up.
+        if unknown {
+            let said = div()
+                .id("chat-model-foot-unknown")
+                .w_full()
+                .px(gpui_kit::px(8.0))
+                .py(px(S1))
+                .text_size(px(META))
+                .text_color(theme.text_dim)
+                .child(SharedString::from(tr!("Settings appear when a Thread opens.")));
+            items.push(named(said, || "chat-model-foot-unknown".to_string()).into_any_element());
+        }
         if let Some(block) = &self.block {
             block.update(cx, |block, _| block.set_width(panel - 8.0));
         }
@@ -1447,18 +1621,25 @@ struct HostState {
 type OpenChange = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 /// What the button of the first menu keeps of whether its menu had a row of agent tabs, and when it learned it (`ChatView::menu_tabbed` reads it).
 pub(super) type TabbedMemo = Rc<std::cell::Cell<Option<(std::time::Instant, bool)>>>;
+/// What the button keeps of the other agents that have a tab, as the key of the card and the name (`ChatView::other_feet` plans the menu for the tallest of their feet).
+pub(super) type OthersMemo = Rc<std::cell::RefCell<Vec<(&'static str, String)>>>;
 
-/// Asks the list of agents whether the first menu has its row of tabs (`agent_tabs::tabs`: two agents are ready) and keeps the answer for `TABS_KEEP`, since the list is a look at the disk and a
-/// chip is drawn at every frame. A change is a reason to draw the Thread again with the new plan. The list reads every Thread of the window, so this is asked where none is being drawn: by the
-/// button of a chip that is the first menu when it is drawn, and, for a chip that is not (`ChatView::chip_opens`), after the draw.
-pub(super) fn refresh_tabbed(memo: &TabbedMemo, source: &AgentsSource, view: &WeakEntity<ChatView>, cx: &mut App) {
+/// Asks the list of agents whether the first menu has its row of tabs (`agent_tabs::tabs`: two agents are ready) and which agents the other tabs are, and keeps the answer for `TABS_KEEP`, since the list
+/// is a look at the disk and a chip is drawn at every frame. A change is a reason to draw the Thread again with the new plan. The list reads every Thread of the window, so this is asked where none is
+/// being drawn: by the button of a chip that is the first menu when it is drawn, and, for a chip that is not (`ChatView::chip_opens`), after the draw.
+pub(super) fn refresh_tabbed(memo: &TabbedMemo, others: &OthersMemo, source: &AgentsSource, view: &WeakEntity<ChatView>, cx: &mut App) {
     if memo.get().is_some_and(|(at, _)| at.elapsed() < super::newroom::TABS_KEEP) {
         return;
     }
     let was = memo.get().map(|(_, tabbed)| tabbed);
-    let tabbed = source(cx).as_ref().and_then(agent_tabs::tabs).is_some();
+    let list = source(cx);
+    let tabs = list.as_ref().and_then(agent_tabs::tabs);
+    let tabbed = tabs.is_some();
+    let now = tabs.as_ref().map(agent_tabs::others_of).unwrap_or_default();
+    let moved = *others.borrow() != now;
+    *others.borrow_mut() = now;
     memo.set(Some((std::time::Instant::now(), tabbed)));
-    if was != Some(tabbed) {
+    if was != Some(tabbed) || moved {
         view.update(cx, |_, cx| cx.notify()).ok();
     }
 }
@@ -1473,8 +1654,8 @@ pub(super) struct ModelMenuButton {
     control: Arc<chat_options::ModelControl>,
     extras: Rc<Vec<Extra>>,
     agents: Option<AgentsSource>,
-    /// Where the button tells whether the menu has its row of tabs (`ChatView::menu_tabbed` reads it for the plan of the menu's height).
-    tabbed: Option<TabbedMemo>,
+    /// Where the button tells whether the menu has its row of tabs, and which agents the other tabs are (`ChatView::menu_tabbed` and `other_feet` read them for the plan of the menu's height).
+    tabbed: Option<(TabbedMemo, OthersMemo)>,
     /// Whether the menu is to open by itself (`agent_tabs::Wish`), and whether the person has begun to write in the field, which a menu that opens by itself must not interrupt.
     wish: Option<(Rc<std::cell::Cell<agent_tabs::Wish>>, bool)>,
     /// How many rows tall the head's list is made, where the plan of the menu gave it fewer than the agent lists (`newroom::menu_fit`).
@@ -1522,9 +1703,10 @@ impl ModelMenuButton {
         self
     }
 
-    /// Where to tell whether the menu has its row of tabs: the button asks the list of agents when it is drawn (once a second at most), which the Thread's own draw cannot do.
-    pub(super) fn tabbed_in(mut self, memo: TabbedMemo) -> Self {
-        self.tabbed = Some(memo);
+    /// Where to tell whether the menu has its row of tabs and which agents the other tabs are: the button asks the list of agents when it is drawn (once a second at most), which the Thread's own
+    /// draw cannot do.
+    pub(super) fn tabbed_in(mut self, memo: TabbedMemo, others: OthersMemo) -> Self {
+        self.tabbed = Some((memo, others));
         self
     }
 
@@ -1542,8 +1724,8 @@ impl RenderOnce for ModelMenuButton {
         let (control, extras, agents, list_rows, live, view) = (self.control, self.extras, self.agents, self.list_rows, self.live, self.view);
         // Whether there is a row of tabs is told to the Thread, for the plan of the menu's height. The list of agents reads every Thread of the window, so it is asked here, where the
         // Thread's own draw is over, and once a second at most; a change is a reason to draw the chip again with the new plan.
-        if let (Some(memo), Some(source)) = (&self.tabbed, &agents) {
-            refresh_tabbed(memo, source, &view, cx);
+        if let (Some((memo, others)), Some(source)) = (&self.tabbed, &agents) {
+            refresh_tabbed(memo, others, source, &view, cx);
         }
         // A menu the window wished open opens at this draw (the Thread is told, as a press tells it, so that the room makes way) and is held open until it is dismissed.
         let mut held = false;

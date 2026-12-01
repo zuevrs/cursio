@@ -605,6 +605,17 @@ impl Workspace {
         self.start_rows(named.as_deref(), Lit::NewTab { last })
     }
 
+    /// The agents that have a tab in the first menu, each as the key of its card, its name and the line that starts it: the ready agents of the window's list, in its order (the page's rows,
+    /// `start_rows`, kept for a second). What the window reads the models of by itself (`model_reads.rs`).
+    pub(super) fn agents_to_read(&self) -> Vec<(&'static str, String, String)> {
+        let list = self.start_rows(None, Lit::Shell);
+        list.rows
+            .iter()
+            .filter(|row| row.word.is_empty() && !row.command.is_empty())
+            .filter_map(|row| crate::vendors::by_name(&row.name).map(|vendor| (vendor.spec().key, row.name.clone(), row.command.clone())))
+            .collect()
+    }
+
     /// The rows of the page's tiles, with `lit` marked. The look at the agents is made once a second (`StartKept`): the page is drawn at every frame.
     fn start_rows(&self, named: Option<&str>, lit: Lit) -> AgentList {
         let mut kept = self.start_kept.borrow_mut();

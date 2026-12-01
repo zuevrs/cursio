@@ -537,6 +537,8 @@ mod composer_row_window;
 mod model_agent_tabs;
 mod agent_strip_fits_card;
 mod model_tabs_read;
+mod model_tabs_retry;
+mod model_tabs_foot;
 mod composer_one_row;
 mod slow_frames_told;
 mod scroll_cost;

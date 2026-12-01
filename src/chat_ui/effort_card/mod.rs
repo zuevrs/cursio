@@ -30,7 +30,7 @@ mod sparkles;
 mod sprite;
 mod stops;
 
-pub(super) use card::{CardEvent, EffortCard, STRIP_BLOCK};
+pub(super) use card::{Aim, CardEvent, EffortCard, STRIP_BLOCK};
 pub(super) use paint::CARD_W;
 #[cfg(all(test, feature = "offscreen"))]
 pub(super) use arrival::{LONGEST as ARRIVAL_LONGEST, SWEEP_IN, SWEEP_OUT};

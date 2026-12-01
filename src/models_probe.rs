@@ -6,7 +6,7 @@
 //! only for an agent whose card says that it makes none that stays, and it lets go of the one it made. Both run in a folder of Cursio's own that is taken away, in a group of processes that
 //! is ended, and the one file that is written is the list itself (`small_jobs::read`, through `atomic_file`). A read is asked once for an agent in a run, only for an agent whose tab is
 //! lit, and only where there is no list or the list is older than a week; a list that is older is shown at once and asked again behind it. A read that cannot be read is no list: the tab
-//! keeps its one row that goes on with the agent (`Continue with`).
+//! keeps its one row that goes on with the agent (`Continue with`) and says why in one plain line (`why::Why`, kept in `Failure`); the window's log gets one line of it as well (`why::log_line`).
 //!
 //! The exception is an agent that can close a session and not delete one (dsh): its read leaves ONE empty session in the agent's own history, and nothing else. It is asked once for a home,
 //! only where no list is known at all (never to refresh one: a Thread of the agent keeps the list fresh), and a note beside the lists (`small_jobs::probe_noted`) says that it was made, so that
@@ -15,9 +15,13 @@
 //! An agent that lists its models in its answer to `initialize` (Grok CLI, `ModelList::Initialize`) is read over the same kind of connection, which goes no further than that answer: no session is made, so
 //! nothing is left in the agent's history and no note is kept, and a list that is old is asked again behind itself as for the others.
 //!
+//! What the answer of `session/new` says of the levels of effort that the agent has is heard with the models (`Heard`, `small_jobs::heard`): the foot of the agent's tab in the first menu is made of it.
+//! A list that an earlier version kept, with no word of the levels, is read once more for a card whose read opens a session (`known_for_reads`), so that the tab has its foot without a Thread.
+//!
 //! The window is what asks, so the whole module is of the window's build (the session server of a computer far away never reads a list).
 #![cfg(feature = "gui")]
 
+use crate::acp::Heard;
 use crate::vendors::VendorSpec;
 use crate::vendors::model_list::{ModelList, Parse};
 use std::collections::BTreeMap;
@@ -31,6 +35,11 @@ use std::time::{Duration, Instant, SystemTime};
 pub(crate) const COMMAND_WITHIN: Duration = Duration::from_secs(10);
 /// How long a one-shot connection is given, all in all: a program that starts an agent cold took 12.5, 10.1 and 7.8 seconds to answer `session/new` where it was recorded.
 pub(crate) const ONE_SHOT_WITHIN: Duration = Duration::from_secs(30);
+/// How long a command is given where this is the FIRST read for the agent (no list is known): a program that has not run for a while takes longer than one that has.
+pub(crate) const COLD_COMMAND_WITHIN: Duration = Duration::from_secs(25);
+/// How long a one-shot connection is given where this is the first read for the agent: an adapter that is started cold (its package unpacked, a login read) answered `session/new` in 12.5 seconds where it was
+/// recorded, and a person's computer that has just woken is slower than the one that recorded it.
+pub(crate) const COLD_ONE_SHOT_WITHIN: Duration = Duration::from_secs(90);
 /// How old a list may be before it is read again, in the background.
 pub(crate) const STALE_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// The most that is read of what a command prints: more is no list of models.
@@ -55,6 +64,27 @@ pub(crate) enum Plan {
     Nothing { why: &'static str },
     /// The agent is started as a Thread starts it and asked `initialize` and nothing more: its models are in that answer, so no session is made and nothing is left behind.
     Initialize { command: Vec<String>, within: Duration },
+}
+
+impl Plan {
+    /// The same plan with the longer limit of a read that is the first for the agent (`COLD_COMMAND_WITHIN`, `COLD_ONE_SHOT_WITHIN`).
+    pub(crate) fn cold(self) -> Plan {
+        match self {
+            Plan::Command { program, argv, parse, .. } => Plan::Command { program, argv, parse, within: COLD_COMMAND_WITHIN },
+            Plan::OneShot { command, .. } => Plan::OneShot { command, within: COLD_ONE_SHOT_WITHIN },
+            Plan::OneShotOnce { command, .. } => Plan::OneShotOnce { command, within: COLD_ONE_SHOT_WITHIN },
+            Plan::Initialize { command, .. } => Plan::Initialize { command, within: COLD_ONE_SHOT_WITHIN },
+            nothing @ Plan::Nothing { .. } => nothing,
+        }
+    }
+
+    /// How long the read is given: none for a plan that reads nothing.
+    pub(crate) fn within(&self) -> Duration {
+        match self {
+            Plan::Command { within, .. } | Plan::OneShot { within, .. } | Plan::OneShotOnce { within, .. } | Plan::Initialize { within, .. } => *within,
+            Plan::Nothing { .. } => Duration::ZERO,
+        }
+    }
 }
 
 /// What the card of an agent says about how its models are read, with the line that starts it (empty for an agent that cannot start: it has no row in the tabs either).
@@ -364,9 +394,17 @@ fn ended_badly(code: Option<i32>, stderr: &[u8]) -> String {
 }
 
 /// Reads the models by `plan`, where the programs are looked for in `dirs` and, for one that is not in them, in the PATH of `shell` (the person's login shell, `by_login_shell`): a command
-/// is run, a one-shot connection is made. The models, or why there are none. The folder that is run in is made for this and taken away after it.
+/// is run, a one-shot connection is made. The models, or why there are none. The folder that is run in is made for this and taken away after it. The window reads with `read_heard_in`, which says
+/// more; the tests of the places where a read ends ask for no more than the models.
+#[cfg(test)]
 pub(crate) fn read_in(plan: &Plan, who: &str, dirs: &[PathBuf], shell: Option<&Path>) -> Result<Vec<(String, String)>, String> {
-    let rows = match plan {
+    read_heard_in(plan, who, dirs, shell).map(|heard| heard.models)
+}
+
+/// `read_in` with what the answer of `session/new` said of the agent's levels as well (`Heard::levels`), which the foot of the agent's tab is made of: a read over a one-shot connection hears them, a
+/// command and a read that stops at `initialize` hear none.
+pub(crate) fn read_heard_in(plan: &Plan, who: &str, dirs: &[PathBuf], shell: Option<&Path>) -> Result<Heard, String> {
+    let heard = match plan {
         Plan::Nothing { why } => return Err((*why).to_string()),
         Plan::Command { program, argv, parse: kind, within } => {
             let args: Vec<String> = argv.iter().map(|word| (*word).to_string()).collect();
@@ -380,7 +418,7 @@ pub(crate) fn read_in(plan: &Plan, who: &str, dirs: &[PathBuf], shell: Option<&P
             let words: Vec<&str> = args.iter().map(String::as_str).collect();
             let folder = Folder::new()?;
             let said = run_command(&path, &words, &folder.0, *within)?;
-            parse(*kind, &said)
+            Heard { models: parse(*kind, &said), levels: None }
         }
         Plan::OneShot { command, within } | Plan::OneShotOnce { command, within } | Plan::Initialize { command, within } => {
             // An adapter that is not on this computer yet is fetched by `npx` at its first start: that is a download, and a list of models is no reason for one. Its first Thread puts it
@@ -395,13 +433,13 @@ pub(crate) fn read_in(plan: &Plan, who: &str, dirs: &[PathBuf], shell: Option<&P
             };
             // An agent that lists its models in `initialize` is read as far as that answer and no further: no session is made.
             if matches!(plan, Plan::Initialize { .. }) {
-                crate::acp::read_models_from_initialize_within(&command, &folder.0, who, *within)?
+                Heard { models: crate::acp::read_models_from_initialize_within(&command, &folder.0, who, *within)?, levels: None }
             } else {
-                crate::acp::read_models_within(&command, &folder.0, who, *within)?
+                crate::acp::read_models_heard_within(&command, &folder.0, who, *within)?
             }
         }
     };
-    if rows.is_empty() { Err("it listed no model that could be read".to_string()) } else { Ok(rows) }
+    if heard.models.is_empty() { Err("it listed no model that could be read".to_string()) } else { Ok(heard) }
 }
 
 // ---- what a run knows --------------------------------------------------------------------------------
@@ -409,12 +447,27 @@ pub(crate) fn read_in(plan: &Plan, who: &str, dirs: &[PathBuf], shell: Option<&P
 /// What this run knows of the read of one agent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Read {
-    /// Asked, and not answered yet.
-    Reading,
+    /// Asked, and not answered yet: this is the `tries`th ask of the run for the agent.
+    Reading { tries: u8 },
     /// Answered with a list (`small_jobs::read` has it).
     Done,
     /// Answered with no list, and why. It is not asked again in this run.
-    Failed(String),
+    Failed(Failure),
+}
+
+/// A read that gave no list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Failure {
+    /// The line that the place that failed said (what the tests of those places pin).
+    pub(crate) raw: String,
+    /// The reason in the shape that the tab and the log are made from.
+    pub(crate) why: Why,
+    /// How many seconds the read took.
+    pub(crate) secs: u64,
+    /// How many times the agent was asked in this run, this ask included.
+    pub(crate) tries: u8,
+    /// When it failed.
+    pub(crate) at: Instant,
 }
 
 /// The agents that were asked in this run, by the key of the card: an agent is asked once.
@@ -424,24 +477,76 @@ fn held<T>(slot: &Mutex<T>) -> MutexGuard<'_, T> {
     slot.lock().unwrap_or_else(|gone| gone.into_inner())
 }
 
-/// Whether the read of this agent is going on: its tab says `Reading the models`.
+/// Whether the read of this agent is going on: its tab says `Reading the models`. The tab asks `pending`, which also waits for the second try; the tests ask this one.
+#[cfg(test)]
 pub(crate) fn reading(key: &str) -> bool {
-    held(&READS).get(key) == Some(&Read::Reading)
+    matches!(held(&READS).get(key), Some(Read::Reading { .. }))
 }
 
-/// Why the last read of this agent gave no list, where it did not.
-#[cfg(test)]
-pub(crate) fn failed(key: &str) -> Option<String> {
+/// Whether a list of this agent is to come without anybody asking: its read is going on, or it failed fewer times than the window tries by itself (`schedule::MOST_TRIES`) and is asked once more
+/// after the pause. Its tab says `Reading the models` until then, and not why the first try failed.
+pub(crate) fn pending(key: &str) -> bool {
     match held(&READS).get(key) {
-        Some(Read::Failed(why)) => Some(why.clone()),
+        Some(Read::Reading { .. }) => true,
+        Some(Read::Failed(failure)) => failure.tries < schedule::MOST_TRIES,
+        _ => false,
+    }
+}
+
+/// How long since the last read of any agent ended, where one has: the timetable leaves a gap (`schedule::GAP`).
+pub(crate) fn since_last_end() -> Option<Duration> {
+    last_end().map(|at| at.elapsed())
+}
+
+/// When the last read ended.
+#[cfg(not(test))]
+static LAST_END: Mutex<Option<Instant>> = Mutex::new(None);
+
+#[cfg(not(test))]
+fn last_end() -> Option<Instant> {
+    *held(&LAST_END)
+}
+
+#[cfg(not(test))]
+fn ended_now() {
+    *held(&LAST_END) = Some(Instant::now());
+}
+
+// The tests of a binary run beside each other, and the gap that the timetable leaves after a read must not be the one that a test next to this one made: the time is kept for each test, as the
+// leave to read is (`ALLOWED`).
+#[cfg(test)]
+thread_local! {
+    static LAST_END_HERE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn last_end() -> Option<Instant> {
+    LAST_END_HERE.with(|at| at.get())
+}
+
+#[cfg(test)]
+fn ended_now() {
+    LAST_END_HERE.with(|at| at.set(Some(Instant::now())));
+}
+
+/// How the last read of this agent failed, where it did: the tab says it (`Failure::why`).
+pub(crate) fn failure(key: &str) -> Option<Failure> {
+    match held(&READS).get(key) {
+        Some(Read::Failed(failure)) => Some(failure.clone()),
         _ => None,
     }
+}
+
+/// The line that the last read of this agent failed with, where it did.
+#[cfg(test)]
+pub(crate) fn failed(key: &str) -> Option<String> {
+    failure(key).map(|failure| failure.raw)
 }
 
 /// Whether a read may be asked at all in this process. The window of a person does; a unit test and a scripted run do not unless they say so (a window test that lights a tab
 /// must not start the program of an agent, and a picture must not depend on how long a program takes): a test says it with `allow_in_test`, a script with
 /// `CURSIO_MODEL_READ=1`.
-fn enabled() -> bool {
+pub(crate) fn enabled() -> bool {
     #[cfg(test)]
     {
         ALLOWED.with(|allowed| allowed.get())
@@ -492,6 +597,19 @@ pub(crate) struct Job {
     who: String,
     plan: Plan,
     dirs: Vec<PathBuf>,
+    /// Which ask of this run it is (the first is 1).
+    tries: u8,
+}
+
+/// Which ask of the run it is for an agent.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Turn {
+    /// The first: the agent was never asked in this run.
+    First,
+    /// The window's own second try, at `now`: only where the first failed and the pause (`schedule::RETRY_PAUSE`) has passed by then.
+    Retry { now: Instant },
+    /// A person pressed `Try again`: whenever the last read failed, with no pause and however many times it has.
+    Press,
 }
 
 /// Asks for the read of the agent with this card key, called `who` in the window and started by `start_line`: the job that is to be run, or none where none is to be run. None
@@ -499,16 +617,36 @@ pub(crate) struct Job {
 /// knows no way that leaves nothing behind. For a card whose read makes a session that stays (`ModelList::OneShotOnce`) it is also none where ANY list is known, however old, and where the
 /// note says that the read was made in this home. Where there is one, the agent is marked as being read now (`reading`), at once.
 pub(crate) fn begin(key: &str, who: &str, start_line: &str, now: SystemTime) -> Option<Job> {
+    begin_turn(key, who, start_line, now, Turn::First)
+}
+
+/// `begin` for any ask of the run: the first, the window's second try, or a person's `Try again`.
+pub(crate) fn begin_turn(key: &str, who: &str, start_line: &str, now: SystemTime, turn: Turn) -> Option<Job> {
     if !enabled() {
         return None;
     }
     let spec = crate::vendors::by_key(key)?.spec();
-    ask(spec, who, start_line, crate::small_jobs::age_of(spec.key, now), crate::agents::search_dirs())
+    ask_turn(spec, who, start_line, known_for_reads(spec, now), crate::agents::search_dirs(), turn)
+}
+
+/// How old what the window knows of the agent is, for the question whether to read it: the age of its list, and, for a card whose read opens a session and so hears the agent's levels
+/// (`ModelList::OneShot`), a list that neither a read nor a Thread has said the levels with (one that an earlier version kept) is as old as a week, so that the read is made once more and the tab
+/// has its foot without a Thread (`small_jobs::levels_of`).
+fn known_for_reads(spec: &VendorSpec, now: SystemTime) -> Option<Duration> {
+    let age = crate::small_jobs::age_of(spec.key, now)?;
+    let owes_the_levels = matches!(spec.model_list, ModelList::OneShot) && crate::small_jobs::levels_of(spec.key).is_none();
+    Some(if owes_the_levels { age.max(STALE_AFTER) } else { age })
 }
 
 /// `begin` for the card `spec`, where how old the list that is known is (`small_jobs::age_of`) and the places programs are looked for are given: the part that needs no window and
-/// no clock, which a test asks with a card of its own.
+/// no clock, which a test asks with a card of its own (the window asks `begin_turn`).
+#[cfg(test)]
 pub(crate) fn ask(spec: &'static VendorSpec, who: &str, start_line: &str, age: Option<Duration>, dirs: Vec<PathBuf>) -> Option<Job> {
+    ask_turn(spec, who, start_line, age, dirs, Turn::First)
+}
+
+/// `ask` for any ask of the run (`Turn`). The first read of an agent that no list is known of is given the longer limit of a cold program (`Plan::cold`).
+pub(crate) fn ask_turn(spec: &'static VendorSpec, who: &str, start_line: &str, age: Option<Duration>, dirs: Vec<PathBuf>, turn: Turn) -> Option<Job> {
     let start = crate::catalogue::split_command_line(start_line).unwrap_or_default();
     let plan = plan(spec, &start);
     if matches!(plan, Plan::Nothing { .. }) {
@@ -524,11 +662,70 @@ pub(crate) fn ask(spec: &'static VendorSpec, who: &str, start_line: &str, age: O
         return None;
     }
     let mut asked = held(&READS);
-    if asked.contains_key(spec.key) {
-        return None;
+    let tries = match (asked.get(spec.key), turn) {
+        (None, Turn::First) => 1,
+        (Some(Read::Failed(failure)), Turn::Press) => failure.tries.saturating_add(1),
+        (Some(Read::Failed(failure)), Turn::Retry { now }) if failure.tries < schedule::MOST_TRIES && now.saturating_duration_since(failure.at) >= retry_pause() => failure.tries + 1,
+        _ => return None,
+    };
+    asked.insert(spec.key, Read::Reading { tries });
+    let plan = if age.is_none() { plan.cold() } else { plan };
+    Some(Job { key: spec.key, who: who.to_string(), plan, dirs, tries })
+}
+
+/// How long after a read failed the window asks once more (`schedule::RETRY_PAUSE`; a window test of the retry says a shorter one, `retry_after_in_test`).
+fn retry_pause() -> Duration {
+    #[cfg(test)]
+    if let Some(pause) = RETRY_AFTER.with(|pause| pause.get()) {
+        return pause;
     }
-    asked.insert(spec.key, Read::Reading);
-    Some(Job { key: spec.key, who: who.to_string(), plan, dirs })
+    schedule::RETRY_PAUSE
+}
+
+#[cfg(test)]
+thread_local! {
+    static RETRY_AFTER: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// A test says how long the pause before the second try is, until the guard is dropped.
+#[cfg(test)]
+pub(crate) struct RetryAfter;
+
+#[cfg(test)]
+pub(crate) fn retry_after_in_test(pause: Duration) -> RetryAfter {
+    RETRY_AFTER.with(|after| after.set(Some(pause)));
+    RetryAfter
+}
+
+#[cfg(test)]
+impl Drop for RetryAfter {
+    fn drop(&mut self) {
+        RETRY_AFTER.with(|after| after.set(None));
+    }
+}
+
+/// What the timetable (`schedule`) knows of the agent with this card key, started by `start_line`, at `now` by the wall clock and `at` by the monotonic one.
+pub(crate) fn state_of(key: &str, start_line: &str, now: SystemTime, at: Instant) -> schedule::State {
+    let Some(vendor) = crate::vendors::by_key(key) else { return schedule::State::Settled };
+    let spec = vendor.spec();
+    standing(spec, start_line, known_for_reads(spec, now), at)
+}
+
+/// `state_of` for the card `spec`, where how old the list that is known is (`small_jobs::age_of`) is given. A read that makes a session in the agent's own history (`ModelList::OneShotOnce`) is a person's to light:
+/// it is never one that the window starts by itself. A list that is no older than a week leaves nothing to ask, as `ask_turn` has it.
+pub(crate) fn standing(spec: &'static VendorSpec, start_line: &str, age: Option<Duration>, at: Instant) -> schedule::State {
+    use schedule::State;
+    let fresh = age.is_some_and(|age| age < STALE_AFTER);
+    match held(&READS).get(spec.key) {
+        Some(Read::Reading { .. }) => State::Reading,
+        Some(Read::Done) => State::Settled,
+        Some(Read::Failed(failure)) if fresh || failure.tries >= schedule::MOST_TRIES => State::Settled,
+        Some(Read::Failed(failure)) => State::Failed { tries: failure.tries, ago: at.saturating_duration_since(failure.at) },
+        None => {
+            let start = crate::catalogue::split_command_line(start_line).unwrap_or_default();
+            if fresh || matches!(plan(spec, &start), Plan::Nothing { .. } | Plan::OneShotOnce { .. }) { State::Settled } else { State::Unasked }
+        }
+    }
 }
 
 /// Whether a read of the kind that makes a session (`Plan::OneShotOnce`) that came to `read` may have left one in the agent's own history, so that the note of it is written. It did not where it
@@ -536,7 +733,7 @@ pub(crate) fn ask(spec: &'static VendorSpec, who: &str, start_line: &str, age: O
 /// spoke another version of the protocol), it ended, or it did not answer in time. A list is a session that was made, and so is any other end that follows the answer (no model in it, a refusal of
 /// it). The words are those of `read_in` and of `acp::read_models_within`, and a test runs each through a program that stands in; a reason that is not named here counts as a session that may be
 /// there: a wrong guess that way is a list that is not asked for again, and a wrong guess the other way is one more session in the person's own history at each run.
-fn may_have_left_a_session(read: &Result<Vec<(String, String)>, String>, who: &str) -> bool {
+fn may_have_left_a_session<T>(read: &Result<T, String>, who: &str) -> bool {
     const BEFORE_THE_ANSWER: [&str; 8] = [
         NO_FOLDER,
         "cannot run ",
@@ -554,30 +751,74 @@ fn may_have_left_a_session(read: &Result<Vec<(String, String)>, String>, who: &s
 }
 
 impl Job {
-    /// Runs the read and tells the store what it came to. It ends the read in every way, a panic included: an agent is never left marked as being read.
+    /// Runs the read and tells the store what it came to. It ends the read in every way, a panic included: an agent is never left marked as being read. A read that fails says so in ONE line of
+    /// the window's log (`why::log_line`).
     pub(crate) fn run(self) {
-        struct Settle(&'static str, Option<Read>);
+        struct Settle(&'static str, u8, Option<Read>);
         impl Drop for Settle {
             fn drop(&mut self) {
-                let said = self.1.take().unwrap_or_else(|| Read::Failed("the read was stopped".to_string()));
+                let said = self.2.take().unwrap_or_else(|| {
+                    let raw = "the read was stopped".to_string();
+                    Read::Failed(Failure { why: Why::Other { said: raw.clone() }, raw, secs: 0, tries: self.1, at: Instant::now() })
+                });
                 held(&READS).insert(self.0, said);
+                ended_now();
             }
         }
-        let mut settle = Settle(self.key, None);
-        let read = read_in(&self.plan, &self.who, &self.dirs, login_shell().as_deref());
+        let mut settle = Settle(self.key, self.tries, None);
+        let began = Instant::now();
+        let read = read_heard_in(&self.plan, &self.who, &self.dirs, login_shell().as_deref());
+        let secs = began.elapsed().as_secs();
         // The note comes before the list: a list that cannot be kept must not let a second session be made.
         if matches!(self.plan, Plan::OneShotOnce { .. }) && may_have_left_a_session(&read, &self.who) {
             crate::small_jobs::probe_noted(self.key);
         }
         match read {
-            Ok(models) => {
-                crate::small_jobs::read(self.key, models);
-                settle.1 = Some(Read::Done);
+            Ok(heard) => {
+                crate::small_jobs::read(self.key, heard.models);
+                // What the session said of the levels is the foot of the agent's tab; a read that made no session heard none and leaves what was kept.
+                if let Some(levels) = heard.levels {
+                    crate::small_jobs::heard(self.key, levels);
+                }
+                settle.2 = Some(Read::Done);
             }
-            Err(why) => settle.1 = Some(Read::Failed(why)),
+            Err(raw) => {
+                let why = Why::of(&raw, &self.who, self.plan.within());
+                say(&log_line(self.key, secs, self.tries, &why));
+                settle.2 = Some(Read::Failed(Failure { raw, why, secs, tries: self.tries, at: Instant::now() }));
+            }
         }
     }
 }
+
+/// One line for the window's log. A unit test keeps it for the test (`logged`) and never writes the log of whoever runs it.
+fn say(line: &str) {
+    #[cfg(not(test))]
+    crate::window_log::note(line);
+    #[cfg(test)]
+    LOGGED.with(|logged| logged.borrow_mut().push(line.to_string()));
+}
+
+#[cfg(test)]
+thread_local! {
+    static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The lines that this thread's reads gave the log, oldest first, and none after.
+#[cfg(test)]
+pub(crate) fn logged() -> Vec<String> {
+    LOGGED.with(|logged| std::mem::take(&mut *logged.borrow_mut()))
+}
+
+pub(crate) mod schedule;
+mod why;
+pub(crate) use why::{Why, log_line};
+#[cfg(test)]
+mod schedule_tests;
+#[cfg(test)]
+mod turn_tests;
+#[cfg(test)]
+mod why_tests;
 
 #[cfg(test)]
 mod tests;
