@@ -14,8 +14,9 @@ pub const PROTOCOL_VERSION: u32 = 1;
 
 /// Maximum size in bytes of a single newline-delimited JSON line on plugin stdin/stdout (256 KiB).
 pub const MAX_LINE_BYTES: usize = 256 * 1024;
-/// Maximum size in bytes of a `plugin.toml` manifest file (64 KiB).
-pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
+/// Maximum size in bytes of a `plugin.toml` manifest file (512 KiB). A plugin of painted scenes keeps the table of every part's motion in its manifest: the twenty scenes of Open Scenes, each cut into the
+/// parts that move, come to about 270 KiB (the koi alone are twelve paths of 127 keys), where the sixteen that were one picture a layer came to 33 KiB under the 64 KiB that was the bound.
+pub const MAX_MANIFEST_BYTES: usize = 512 * 1024;
 /// Maximum size in bytes of a plugin's `kv.json` store on disk (1 MiB).
 pub const MAX_KV_BYTES: usize = 1024 * 1024;
 /// Maximum size in bytes of a plugin's rolling `log.txt` file on disk (256 KiB).
@@ -56,10 +57,13 @@ pub const DEFAULT_TOOL_TIMEOUT_MS: u64 = 5_000;
 /// Maximum timeout in milliseconds a plugin tool may declare (`30000`).
 pub const MAX_TOOL_TIMEOUT_MS: u64 = 30_000;
 
-/// Maximum number of background scenes a single plugin may declare in `[[backgrounds]]` of `plugin.toml` (b2697).
-pub const MAX_BACKGROUNDS: usize = 16;
-/// Maximum number of layers of one scene.
-pub const MAX_BACKGROUND_LAYERS: usize = 8;
+/// Maximum number of background scenes a single plugin may declare in `[[backgrounds]]` of `plugin.toml` (b2697; sixteen, and thirty-two since the twenty scenes of Open Scenes are all in one plugin).
+pub const MAX_BACKGROUNDS: usize = 32;
+/// Maximum number of layers of one scene. A part that moves on its own is a layer (a limb, a leaf, a ring), and a part that only carries others (a node) is one too, so a scene made of parts has many.
+pub const MAX_BACKGROUND_LAYERS: usize = 64;
+/// The most pixels of all the pictures of one scene together, which the window decodes at four bytes each: a part is a picture of its own size (`PluginBackgroundLayer::frame`), so a scene of many parts
+/// weighs what the parts cover and not a window's worth for each.
+pub const MAX_SCENE_PIXELS: u64 = 24_000_000;
 /// The longest name of a scene in letters, and the longest path of one of its pictures in bytes.
 pub const MAX_BACKGROUND_NAME: usize = 32;
 pub const MAX_PICTURE_PATH: usize = 128;
@@ -72,11 +76,17 @@ pub const MAX_SCENE_BYTES: u64 = 8 * 1024 * 1024;
 /// What a layer's motion table may hold (`LayerMotion`): the most keys, the shortest and the longest loop in seconds (a loop of a second is a flicker, and one of an hour a layer that is never seen
 /// to move), the furthest a key may take the picture from where it lies at rest in shares of the picture's own width and height (a layer that crosses the room goes from past one edge to past the
 /// other, which is a share and a half at the most), and the most steps between two keys.
-pub const MAX_MOTION_KEYS: usize = 16;
+pub const MAX_MOTION_KEYS: usize = 128;
 pub const MIN_MOTION_PERIOD: f32 = 2.0;
 pub const MAX_MOTION_PERIOD: f32 = 3600.0;
 pub const MAX_MOTION_REACH: f32 = 1.5;
 pub const MAX_MOTION_STEPS: u32 = 240;
+/// What a key may turn, grow and shear a layer by: the most degrees of a turn (two whole turns), the most that a layer may be grown to, and the most degrees of a shear (a shear of ninety is a line).
+pub const MAX_MOTION_TURN: f32 = 720.0;
+pub const MAX_MOTION_SCALE: f32 = 4.0;
+pub const MAX_MOTION_SKEW: f32 = 60.0;
+/// How far from the canvas the pivot of a turn may lie, in shares of its width and height (a part that turns about a point beyond its own edge, as a branch about its root, may have it outside the canvas).
+pub const MAX_PIVOT_REACH: f32 = 1.5;
 /// The most that a layer's picture may hold beyond what the window shows, on each side, in shares of the window's width and height (`PluginBackgroundLayer::bleed`).
 pub const MAX_BLEED: f32 = 0.5;
 /// The first Cursio that reads `[[backgrounds]]`. A manifest that has them names this build, or a newer, in `engines.cursio`, so that an older Cursio refuses the
@@ -648,6 +658,10 @@ pub struct PluginBackgroundSpec {
     /// How the scene answers a hand in the margins beside the reading column: nothing by default (only the spring of the layers that follow the pointer). The window draws it itself (`PointerAnswer`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer: Option<PointerAnswer>,
+    /// The shape of the scene's canvas, its width over its height (1.7778 for 1920 by 1080): the drawing that its parts are cut from (`PluginBackgroundLayer::frame`). A scene whose layers are all whole
+    /// pictures has no use for it (the first picture's own shape is the canvas); a scene with a part or a node must say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<f32>,
 }
 
 /// What the window draws over a scene where the hand is in the margins beside the reading column (`pointer = "ripples"`): a press or a drag raises rings that spread, cross and fade (`ripples`), a press
@@ -697,6 +711,49 @@ pub struct PluginBackgroundLayer {
     /// How the layer answers the session behind the scene (`LayerAnswer`): none by default, a layer that shows nothing of how the agent stands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<LayerAnswer>,
+    /// Where on the scene's canvas the picture lies, where it is a PART cut out of the whole drawing (a limb, a leaf, a ring) and not the whole of it: the picture is only as large as the part is, and the
+    /// window lays it where it was. None by default, a picture that is the whole canvas. A layer with a frame is shifted in shares of the canvas, not of its own picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<LayerFrame>,
+    /// The layer, by its place in `layers` (counting from 0, and an earlier one), that this layer moves WITH: the parent's turn, growth and shift carry this layer along (a flipper goes with the turtle, a
+    /// leaf with its stem), and this layer's own motion is on top of it. None by default, a layer that moves by itself. A layer with no `picture` is a NODE: it draws nothing and only carries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<usize>,
+}
+
+/// Where a part lies on its scene's canvas, in shares of the canvas's width (`x`, `width`) and height (`y`, `height`) from its top left corner: a part lies on the canvas as a part of the drawing does, and
+/// may reach a little beyond an edge where its own shift would show more than the canvas holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LayerFrame {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl LayerFrame {
+    /// What is wrong with a frame, in words that follow "frame": nothing when every number is one, the part has a size and is at most two canvases across and down, and its corner is at most half a canvas beyond
+    /// an edge.
+    pub fn problem(&self) -> Option<&'static str> {
+        if ![self.x, self.y, self.width, self.height].iter().all(|number| number.is_finite()) {
+            return Some("has a number that is not a number");
+        }
+        if self.width <= 0.0 || self.height <= 0.0 {
+            return Some("has no size");
+        }
+        if self.width > 2.0 || self.height > 2.0 {
+            return Some("is more than two canvases across or down");
+        }
+        if !(-0.5..=1.5).contains(&self.x) || !(-0.5..=1.5).contains(&self.y) {
+            return Some("lies more than half a canvas beyond an edge");
+        }
+        None
+    }
+
+    /// The frame as `[x, y, width, height]`.
+    pub fn rect(&self) -> [f32; 4] {
+        [self.x, self.y, self.width, self.height]
+    }
 }
 
 /// What one layer does while its scene moves, as a loop of `period` seconds over a few KEYS: `at` runs from 0 to 1 along the loop, and each key says where the layer's picture is shifted to (`x`, `y`: shares
@@ -705,6 +762,7 @@ pub struct PluginBackgroundLayer {
 /// does not must end where it began, so that neither shows a seam. `phase` (0 to 1) is how far into the loop the layer is at second 0, as a negative delay in a stylesheet. A layer is shifted as a
 /// picture and nothing grows it: a layer that moves and has something at an edge that the shift would show is drawn with a `bleed` (the picture then holds more than the window does), and the base of a
 /// scene, which has, stays where it lies. The window works every pose out from one number, the scene's clock, so a layer is in the same place at the same second on every machine (`plugin_scenes::motion`).
+/// A key may also TURN the layer (`rotate`), GROW it (`scale`) and SHEAR it (`skew`), each about the table's `pivot`, and a layer that `follows` another is carried by what the other does (`plugin_scenes::nest`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayerMotion {
     pub period: f32,
@@ -717,6 +775,10 @@ pub struct LayerMotion {
     #[serde(default)]
     pub phase: f32,
     pub keys: Vec<MotionKey>,
+    /// The point that a turn, a growth and a shear are about, as shares of the canvas's width and height from its top left corner (`[0.5, 0.5]` is the middle of the canvas): the root of a stem, the shoulder of a
+    /// flipper. None by default, the middle of the layer's own picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot: Option<[f32; 2]>,
 }
 
 /// How the pose goes from one key to the next.
@@ -739,6 +801,20 @@ pub struct MotionKey {
     pub y: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f32>,
+    /// How many degrees the layer is turned about the layer's `pivot`, clockwise on the screen where it is more than nothing: none by default.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotate: f32,
+    /// How much the layer is grown about the pivot, 1 for its own size: a key that says none is 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f32>,
+    /// How many degrees the layer is sheared along its width about the pivot, as `skewX` of a stylesheet: none by default.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub skew: f32,
+}
+
+/// Whether a number is nothing, for a table that leaves out what it does not say.
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
 }
 
 /// The points that a layer one step deep follows the pointer across and down (`parallax = { x = 12, y = 6 }`), each from -`MAX_PARALLAX` to `MAX_PARALLAX`.

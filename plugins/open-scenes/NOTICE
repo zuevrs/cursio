@@ -6,16 +6,24 @@ The scenes of this plugin are adapted from the scenes of the theme-examples plug
   Author:   Anthropic (support@anthropic.com)
   Licence:  Apache License, Version 2.0. Its text is the file LICENSE of this folder, as it came with the source.
 
-Twelve of the fourteen scene files of that plugin are used (from classic.ts only the scene aurora, and none of its nine still pictures), and they give the sixteen scenes of this one: where a scene was made for a light window and for a dark one, each is a scene here.
+All fourteen scene files of that plugin are used (from classic.ts the three scenes aurora, deep water and ember, and none of its nine still pictures), and they give the twenty scenes of this one: where a scene was made for a light window and for a dark one, each is a scene here.
 The names are theirs with the look added in brackets.
 
 What was changed (section 4(b) of the licence):
 
   - Each of their scenes is a TypeScript function that returns an SVG whose motion is CSS. Here each function was run once, the SVG was settled at its first frame (at rest, in the colours
     of one look of the window), rendered at 1920 by 1080 and written as WebP pictures. None of their code is in this folder or runs in Cursio: the window moves the pictures.
-  - Each scene was cut into layers (at most eight) where its parts are far and near and where a part moves on its own, so that the layers move against one another with the pointer and each part that
-    moves has a table of motion: a loop of a few keys, each a shift and an opacity, of Cursio's own numbers, written from what their stylesheet does to the same elements. The cuts and the tables are in
-    tools/open_scenes_table.py, with what each layer holds.
-  - The tool that does it, tools/render_open_scenes.py, is Cursio's own. It reads their files from a folder that is not part of this one, and it copies none of them.
+  - Each scene was cut into layers (at most sixty-four). For eighteen of the scenes a tool reads their stylesheet element by element, cuts out each element that it animates (a flipper, a tail, a petal, a
+    flake of snow, a letter of a board) as a picture of its own on the canvas of the scene, and gives it a table of motion of Cursio's own: a loop of keys, each a shift, a turn about a pivot, a growth, a shear
+    and an opacity, written from what their stylesheet does to the same element. A part that is carried by another (a flipper on a turtle that swims) follows it, as it does in their drawing, and parts that do the same
+    thing at the same time are one picture. For the other two (the two halftone scenes) the layers are far and near and the tables are a shift and an
+    opacity, cut by hand in tools/open_scenes_table.py.
+  - In the two plotter scenes each line of the map is drawn along its length by a dash that slides along it. A picture cannot be drawn along its length, so each such line was cut at equal lengths into four
+    parts, each a picture of its own that comes in when the drawing reaches it and goes when the rubbing out has passed it (tools/stages.py); the lines that are drawn about the same time share the parts.
+  - Where their drawing moves a part in a way that a table cannot say, the part stands still or moves in the nearest way that it can: a line that a dash runs along in the other scenes (the beam along the
+    ridges of vector-range, the trail of the comet of blueprint), a ring of dots whose radius swells, the slow turn of the sky of braille-stars, and a fish whose body bends along its path (here a few stiff
+    pieces that follow the path a little apart). tools/auto_scenes.py says for each scene what was left out and why.
+  - The tools that do it (tools/render_open_scenes.py, parts.py, css_motion.py, stages.py, auto_scenes.py, open_scenes_table.py and scene_answers.py) are Cursio's own. They read their files from a folder that is
+    not part of this one, and they copy none of them.
 
 The licence text, as it came, is the file LICENSE. The scenes of this plugin stay under it; the rest of Cursio is under its own licence (see NOTICES.md at the root of the repository).

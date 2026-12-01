@@ -183,6 +183,7 @@ fn a_scene_is_held_to_its_limits_in_words_that_say_which() {
     let id = |text: &str| format!("id = \"{text}\"\nname = \"A\"");
     let name = |text: &str| format!("id = \"a\"\nname = \"{text}\"");
     let many_layers = LAYER.repeat(MAX_BACKGROUND_LAYERS + 1);
+    let too_many = format!("background `a` has {} layers (at most {MAX_BACKGROUND_LAYERS} allowed)", MAX_BACKGROUND_LAYERS + 1);
     let cases: Vec<(String, String, &str)> = vec![
         (id("A"), LAYER.to_string(), "background id `A` must be lower-case letters"),
         (id(""), LAYER.to_string(), "background id `` must be lower-case letters"),
@@ -195,7 +196,7 @@ fn a_scene_is_held_to_its_limits_in_words_that_say_which() {
         (name("a\\nb"), LAYER.to_string(), "needs a name of 1 to 32 letters"),
         (name("a\\u202eb"), LAYER.to_string(), "needs a name of 1 to 32 letters"),
         (HEAD.to_string(), String::new(), "background `a` has no layers"),
-        (HEAD.to_string(), many_layers, "background `a` has 9 layers (at most 8 allowed)"),
+        (HEAD.to_string(), many_layers, &too_many),
     ];
     for (head, layers, wanted) in cases {
         let said = refused(&scene_of(&head, &layers));
@@ -208,11 +209,12 @@ fn a_scene_is_held_to_its_limits_in_words_that_say_which() {
 }
 
 #[test]
-fn a_manifest_has_at_most_sixteen_scenes_and_each_has_its_own_id() {
+fn a_manifest_has_no_more_scenes_than_the_host_reads_and_each_has_its_own_id() {
     let scenes = |count: usize| with_run(&format!("{}{}", engines(), (0..count).map(|n| format!("[[backgrounds]]\nid = \"s{n}\"\nname = \"S\"\n{LAYER}")).collect::<String>()));
     assert_eq!(parsed(&scenes(MAX_BACKGROUNDS)).backgrounds.len(), MAX_BACKGROUNDS);
     let said = refused(&scenes(MAX_BACKGROUNDS + 1));
-    assert!(said.contains("plugin declares 17 backgrounds (at most 16 allowed)"), "{said}");
+    // MENDED to the new fact: the most scenes a plugin may declare went from sixteen to thirty-two, for Open Scenes has twenty; the line names the number that the host reads.
+    assert!(said.contains(&format!("plugin declares {} backgrounds (at most {MAX_BACKGROUNDS} allowed)", MAX_BACKGROUNDS + 1)), "{said}");
     let twice = with_run(&format!("{}[[backgrounds]]\n{HEAD}\n{LAYER}[[backgrounds]]\n{HEAD}\n{LAYER}", engines()));
     let said = refused(&twice);
     assert!(said.contains("duplicate background id `a`") && said.starts_with("line 13:"), "the line of the second: {said}");
@@ -220,8 +222,7 @@ fn a_manifest_has_at_most_sixteen_scenes_and_each_has_its_own_id() {
 
 #[test]
 fn the_path_of_a_picture_stays_below_the_plugins_folder_and_names_a_picture() {
-    let bad: [(String, &str); 16] = [
-        (String::new(), "is empty"),
+    let bad: [(String, &str); 15] = [
         ("/etc/sky.png".to_string(), "must lie inside the plugin's folder"),
         ("../sky.png".to_string(), "must not use `.` or `..`"),
         ("a/../sky.png".to_string(), "must not use `.` or `..`"),
@@ -243,6 +244,9 @@ fn the_path_of_a_picture_stays_below_the_plugins_folder_and_names_a_picture() {
         let said = refused(&scene_of(HEAD, &format!("[[backgrounds.layers]]\npicture = '{path}'\n")));
         assert!(said.starts_with("line ") && said.contains("picture `") && said.contains(wanted), "{path:?}: {said}");
     }
+    // No picture at all is a layer that only carries others (a part of a scene made of parts) and then it must move; with no table it is no layer.
+    let said = refused(&scene_of(HEAD, "[[backgrounds.layers]]\npicture = ''\n"));
+    assert!(said.starts_with("line ") && said.contains("has no picture") && said.contains("needs a table of motion"), "{said}");
     for good in ["a.png", "scenes/dawn/sky.PNG", "x/y.z/w.jpeg", "a b/c d.webp", "ü.jpg", "deep/er/and/er/still.JPG"] {
         let manifest = parsed(&scene_of(HEAD, &format!("[[backgrounds.layers]]\npicture = '{good}'\n")));
         assert_eq!(manifest.backgrounds[0].layers[0].picture, good);
@@ -305,4 +309,54 @@ fn a_plugin_that_is_only_data_is_on_the_moment_it_is_enabled_and_approved_and_no
     let unapproved = engine.sync(vec![disc], &enabled, &ApprovalStore::default(), &BTreeMap::new(), t0 + Duration::from_secs(3));
     assert!(!starts(&unapproved));
     assert_eq!(engine.slots["demo"].status, PluginStatus::NeedsApproval, "and one that is not approved asks for it as any plugin does");
+}
+
+/// The lines of a manifest are counted for a refusal and for nothing else: a scene made of parts has hundreds of layers, a manifest of hundreds of kilobytes, and a count up to each layer before anything was
+/// wrong was most of the seconds that the window took to start. So a manifest of the size that ships is read whole, and the one refusal in it still names the line of the layer that is wrong.
+#[test]
+fn a_manifest_of_many_scenes_of_many_layers_is_read_whole_and_a_refusal_in_it_names_the_line_of_the_layer() {
+    let mut scenes = String::new();
+    for scene in 0..MAX_BACKGROUNDS {
+        scenes.push_str(&format!("[[backgrounds]]\nid = \"s{scene}\"\nname = \"Scene {scene}\"\n"));
+        for layer in 0..MAX_BACKGROUND_LAYERS - 1 {
+            scenes.push_str(&format!("[[backgrounds.layers]]\npicture = \"img/s{scene}-{layer}.png\"\n"));
+        }
+    }
+    let good = data_only(&format!("{}{scenes}", engines()));
+    let manifest = parsed(&good);
+    assert_eq!(manifest.backgrounds.len(), MAX_BACKGROUNDS);
+    assert!(manifest.backgrounds.iter().all(|scene| scene.layers.len() == MAX_BACKGROUND_LAYERS - 1));
+
+    let bad = format!("{good}[[backgrounds.layers]]\npicture = \"../x.png\"\n");
+    let line = good.matches('\n').count() + 2;
+    let said = refused(&bad);
+    assert!(said.starts_with(&format!("line {line}: ")), "the layer is on line {line}: {said}");
+}
+
+/// A refusal about a scene names the line where that scene begins, however far down the manifest it is, and one about a setting that the window answers itself names the line of the setting: the line is
+/// counted when the refusal is printed and from the place of its own scene, not from one that an earlier scene left, and a manifest that is right is not searched for lines at all.
+#[test]
+fn a_refusal_names_the_line_of_its_own_scene_and_of_its_setting_far_down_a_manifest_of_many_scenes() {
+    let mut scenes = String::new();
+    let mut began = Vec::new();
+    for scene in 0..MAX_BACKGROUNDS {
+        began.push(data_only(&format!("{}{scenes}", engines())).matches('\n').count() + 1);
+        let id = if scene == 20 { 3 } else { scene };
+        scenes.push_str(&format!("[[backgrounds]]\nid = \"s{id}\"\nname = \"Scene {scene}\"\n"));
+        for layer in 0..MAX_BACKGROUND_LAYERS - 1 {
+            scenes.push_str(&format!("[[backgrounds.layers]]\npicture = \"img/s{scene}-{layer}.png\"\n"));
+        }
+    }
+    let said = refused(&data_only(&format!("{}{scenes}", engines())));
+    let line = began[20];
+    assert!(said.starts_with(&format!("line {line}: duplicate background id `s3`")), "the twenty-first scene begins on line {line}: {said}");
+
+    let unique = scenes.replacen("id = \"s3\"\nname = \"Scene 20\"", "id = \"s20\"\nname = \"Scene 20\"", 1);
+    let good = data_only(&format!("{}{unique}", engines()));
+    assert_eq!(parsed(&good).backgrounds.len(), MAX_BACKGROUNDS, "with its own id the same manifest is read whole");
+
+    let wrong = format!("{good}\n[[settings]]\nkey = \"motion\"\nkind = \"text\"\ntitle = \"Motion\"\ndefault = \"normal\"\n");
+    let line = good.matches('\n').count() + 3;
+    let said = refused(&wrong);
+    assert!(said.starts_with(&format!("line {line}: setting `motion`")), "the setting is on line {line}: {said}");
 }

@@ -9,7 +9,7 @@
 use crate::plugin_host::{ApprovalStore, discover_one, is_valid_plugin_id, places};
 use crate::plugin_included::Roots;
 use crate::plugin_proto::{
-    LayerAnswer, LayerMotion, MAX_BACKGROUND_LAYERS, MAX_BLEED, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, PointerAnswer, SettingKind,
+    LayerAnswer, LayerFrame, LayerMotion, MAX_BACKGROUND_LAYERS, MAX_BLEED, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, MAX_SCENE_PIXELS, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, PointerAnswer, SettingKind,
 };
 use crate::plugin_proto::picture::MOST_PIXELS;
 use crate::term_images::{MAX_IMAGE_DIM, image_dimensions};
@@ -20,12 +20,18 @@ use std::path::{Path, PathBuf};
 // What a layer does while its scene moves, worked out from the scene's clock; and the choices that the window answers for a scene itself (how fast it moves, the effect it wears).
 #[path = "plugin_scenes_motion.rs"]
 pub mod motion;
+#[path = "plugin_scenes_nest.rs"]
+pub mod nest;
 #[path = "plugin_scenes_steps.rs"]
 pub mod steps;
 pub use steps::{Answers, Pace, Step};
 // Only the window's rows and its painter name these four, so a build with no window has no use for them.
 #[cfg(feature = "gui")]
 pub use steps::{Density, Effect, Offer, Strength};
+
+/// The shapes of canvas that a scene may have, its width over its height: from a tall phone to an ultrawide screen.
+pub const MIN_CANVAS: f32 = 0.25;
+pub const MAX_CANVAS: f32 = 4.0;
 
 /// How far a layer's answer may go: the slowest it may be at the full pace of work (a layer never stands still, so the window keeps a floor under it as well), the quickest, and the furthest it may lean
 /// towards a morsel, in shares of its own width.
@@ -181,6 +187,24 @@ pub struct SceneLayer {
     pub bleed: f32,
     /// How the layer answers the session behind the scene (`LayerAnswer`, each number held to its bounds): nothing where the manifest says none.
     pub answer: LayerAnswer,
+    /// Where the picture lies on the scene's canvas (`PluginBackgroundLayer::frame`), where it is a part of the drawing and not the whole: none for a picture that is the whole canvas.
+    pub frame: Option<LayerFrame>,
+    /// The earlier layer, counted as in `SceneData::layers`, whose turn, growth and shift carry this layer along (`PluginBackgroundLayer::follows`): none for a layer that moves by itself.
+    pub follows: Option<usize>,
+    /// How many pixels the file's own start says the picture has (0 for a node): what the window decodes of it, four bytes each, and what the scene's total is held to (`MAX_SCENE_PIXELS`).
+    pub pixels: u64,
+}
+
+impl SceneLayer {
+    /// Whether the layer draws nothing and only carries the layers that follow it (a layer with no picture).
+    pub fn is_node(&self) -> bool {
+        self.file.as_os_str().is_empty()
+    }
+
+    /// Whether the layer is laid out by the scene's canvas (it is a node, has a frame, or follows another layer) and not as the whole picture that fills the window.
+    pub fn is_part(&self) -> bool {
+        self.is_node() || self.frame.is_some() || self.follows.is_some()
+    }
 }
 
 /// A scene that a plugin gives: everything the window needs to draw it, and nothing that runs.
@@ -205,6 +229,8 @@ pub struct SceneData {
     pub answers: Answers,
     /// What the window draws over the scene where the hand is in the margins beside the reading column (`PointerAnswer`): none where the manifest says none.
     pub pointer: Option<PointerAnswer>,
+    /// The shape of the canvas that the scene's parts are cut from, its width over its height (`PluginBackgroundSpec::canvas`): set for a scene that has a part, a node or a layer that follows another.
+    pub canvas: Option<f32>,
 }
 
 impl SceneData {
@@ -256,13 +282,14 @@ impl SceneData {
             plugin: plugin.to_string(),
             id: id.to_string(),
             name: name.to_string(),
-            layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None, bleed: 0.0, answer: LayerAnswer::default() }],
+            layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None, bleed: 0.0, answer: LayerAnswer::default(), frame: None, follows: None, pixels: 1 }],
             parallax: (14.0, 9.0),
             reduced_motion: ReducedMotion::Still,
             follow: Follow::Normal,
             follow_setting: None,
             answers: Answers::default(),
             pointer: None,
+            canvas: None,
         }
     }
 }
@@ -314,10 +341,36 @@ fn held(value: f32, low: f32, high: f32) -> f32 {
 /// One layer, looked at: the path is written as a manifest's must be, and the file is a plain file that lies inside `root` once every link is followed, of at most `MAX_PICTURE_BYTES`,
 /// starts as a PNG, a JPEG or a WebP does, and says in its head a size of at most `MOST_PIXELS` (b2966): the window decodes what a file says, four bytes for each pixel, and a few dozen bytes can say a hundred thousand
 /// pixels on a side, which the bytes' own bound does not see. It is the bound and the reading of a picture that a plugin's process sends (`plugin_proto::picture`). The file is read once, whole, which its weight bounds.
+/// A layer that names no picture is a NODE, which only carries the layers that follow it, and needs a table of motion that the window can work out.
 fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, String> {
+    let rest = layer.opacity.map_or(1.0, |opacity| held(opacity, 0.0, 1.0));
+    // A table that the window cannot work out is no motion: the manifest's check refuses it when the plugin is turned on, and a manifest that was built by hand is not trusted to have been checked.
+    let motion = layer.motion.clone().filter(|motion| motion.problem(rest).is_none());
+    let depth = held(layer.depth, 0.0, MAX_LAYER_DEPTH);
+    if layer.picture.is_empty() {
+        if motion.is_none() {
+            return Err("a layer with no picture only carries other layers, and has no table of motion that the window can work out".to_string());
+        }
+        return Ok(SceneLayer {
+            file: PathBuf::new(),
+            depth,
+            bytes: 0,
+            format: PictureFormat::Png,
+            rest,
+            motion,
+            bleed: 0.0,
+            answer: LayerAnswer::default(),
+            frame: None,
+            follows: layer.follows,
+            pixels: 0,
+        });
+    }
     let shown = crate::program_status::shown(&layer.picture, 60);
     if let Some(problem) = crate::plugin_host::backgrounds::picture_path_problem(&layer.picture) {
         return Err(format!("picture `{shown}` {problem}"));
+    }
+    if let Some(problem) = layer.frame.as_ref().and_then(|frame| frame.problem()) {
+        return Err(format!("picture `{shown}` has a frame that {problem}"));
     }
     let joined = root.join(&layer.picture);
     let real = std::fs::canonicalize(&joined).map_err(|error| format!("picture `{shown}` cannot be read: {}", crate::io_words::why_at(&joined, &error)))?;
@@ -341,20 +394,30 @@ fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, 
     if u64::from(width) * u64::from(height) > MOST_PIXELS {
         return Err(format!("picture `{shown}` is {width} by {height} pixels (at most {MOST_PIXELS} allowed)"));
     }
-    let rest = layer.opacity.map_or(1.0, |opacity| held(opacity, 0.0, 1.0));
-    // A table that the window cannot work out is no motion: the manifest's check refuses it when the plugin is turned on, and a manifest that was built by hand is not trusted to have been checked.
-    let motion = layer.motion.clone().filter(|motion| motion.problem(rest).is_none());
     let bleed = layer.bleed.map_or(0.0, |bleed| held(bleed, 0.0, MAX_BLEED));
     let answer = layer.answer.map_or_else(LayerAnswer::default, |answer| LayerAnswer {
         busy: held(answer.busy, MIN_BUSY, MAX_BUSY),
         waiting: held(answer.waiting, -1.0, 1.0),
         lure: held(answer.lure, 0.0, MAX_LURE),
     });
-    Ok(SceneLayer { file: real, depth: held(layer.depth, 0.0, MAX_LAYER_DEPTH), bytes: meta.len(), format, rest, motion, bleed, answer })
+    Ok(SceneLayer {
+        file: real,
+        depth,
+        bytes: meta.len(),
+        format,
+        rest,
+        motion,
+        bleed,
+        answer,
+        frame: layer.frame,
+        follows: layer.follows,
+        pixels: u64::from(width) * u64::from(height),
+    })
 }
 
 /// One scene, whole or not at all: its id and name are plain (the manifest's reader says so, and a manifest that was built by hand is asked again), every layer is a picture that
-/// `read_layer` took, and the pictures together weigh at most `MAX_SCENE_BYTES`.
+/// `read_layer` took (or a node), the pictures together weigh at most `MAX_SCENE_BYTES` and hold at most `MAX_SCENE_PIXELS`, and a layer that is a part of a drawing (a frame, a node, a layer that follows
+/// another) lies in a scene that says its canvas, and follows a layer that is before it.
 fn read_scene(plugin: &str, spec: &PluginBackgroundSpec, root: &Path) -> Result<SceneData, String> {
     if !is_valid_scene_id(&spec.id) {
         return Err("its id is not a plain one".to_string());
@@ -365,13 +428,25 @@ fn read_scene(plugin: &str, spec: &PluginBackgroundSpec, root: &Path) -> Result<
     if spec.layers.is_empty() || spec.layers.len() > MAX_BACKGROUND_LAYERS {
         return Err(format!("it has {} layers (from 1 to {MAX_BACKGROUND_LAYERS} are allowed)", spec.layers.len()));
     }
+    let canvas = spec.canvas.filter(|aspect| aspect.is_finite() && (MIN_CANVAS..=MAX_CANVAS).contains(aspect));
     let mut layers = Vec::with_capacity(spec.layers.len());
     let mut weight = 0u64;
-    for layer in &spec.layers {
+    let mut pixels = 0u64;
+    for (number, layer) in spec.layers.iter().enumerate() {
         let layer = read_layer(root, layer)?;
+        if layer.is_part() && canvas.is_none() {
+            return Err(format!("layer {} is a part of a drawing and the scene says no canvas (a shape from {MIN_CANVAS} to {MAX_CANVAS}, its width over its height)", number + 1));
+        }
+        if layer.follows.is_some_and(|parent| parent >= number) {
+            return Err(format!("layer {} follows a layer that is not before it", number + 1));
+        }
         weight += layer.bytes;
         if weight > MAX_SCENE_BYTES {
             return Err(format!("its pictures weigh more than {} MiB together", mib(MAX_SCENE_BYTES)));
+        }
+        pixels += layer.pixels;
+        if pixels > MAX_SCENE_PIXELS {
+            return Err(format!("its pictures hold more than {} million pixels together", MAX_SCENE_PIXELS / 1_000_000));
         }
         layers.push(layer);
     }
@@ -386,6 +461,7 @@ fn read_scene(plugin: &str, spec: &PluginBackgroundSpec, root: &Path) -> Result<
         follow_setting: None,
         answers: Answers::default(),
         pointer: spec.pointer,
+        canvas,
     })
 }
 

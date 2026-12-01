@@ -22,7 +22,8 @@ fn drift(period: f32) -> LayerMotion {
         steps: 0,
         alternate: true,
         phase: 0.25,
-        keys: vec![MotionKey { at: 0.0, x: 0.0, y: 0.0, opacity: None }, MotionKey { at: 1.0, x: 0.04, y: 0.0, opacity: None }],
+        keys: vec![MotionKey { at: 0.0, x: 0.0, y: 0.0, opacity: None, ..MotionKey::default() }, MotionKey { at: 1.0, x: 0.04, y: 0.0, opacity: None, ..MotionKey::default() }],
+        pivot: None,
     }
 }
 
@@ -33,7 +34,7 @@ fn read(opacity: Option<f32>, motion: Option<LayerMotion>) -> SceneLayer {
     fs::create_dir_all(&dir).expect("the plugin's folder");
     fs::write(dir.join("cloud.png"), png_of_one_pixel()).expect("the picture");
     let inside = fs::canonicalize(&dir).expect("the folder");
-    read_layer(&inside, &PluginBackgroundLayer { picture: "cloud.png".to_string(), depth: 1.0, opacity, motion, bleed: None, answer: None }).expect("a layer that reads")
+    read_layer(&inside, &PluginBackgroundLayer { picture: "cloud.png".to_string(), depth: 1.0, opacity, motion, bleed: None, answer: None, frame: None, follows: None }).expect("a layer that reads")
 }
 
 #[test]

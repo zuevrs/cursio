@@ -64,6 +64,16 @@ fn line_after(raw: &str, from: usize, needle: &str) -> usize {
     line_at_offset(raw, found)
 }
 
+/// A line number that is worked out only when a refusal prints it. A scene made of parts has hundreds of layers in a manifest of hundreds of kilobytes, and counting the lines up to each of them,
+/// or to each scene, before anything was wrong was most of the seconds that the window took to start, and it was done again at every look of the host at its plugins.
+struct Lazy<F: Fn() -> usize>(F);
+
+impl<F: Fn() -> usize> std::fmt::Display for Lazy<F> {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "{}", (self.0)())
+    }
+}
+
 /// What the scenes of a manifest may say: no more than `MAX_BACKGROUNDS`, each with an id that is plain and its own, a plain name, one to `MAX_BACKGROUND_LAYERS` layers whose pictures
 /// are paths below the folder and whose depths lie from 0 to `MAX_LAYER_DEPTH`, and a parallax of at most `MAX_PARALLAX` points on each axis; and that the manifest names the Cursio
 /// that reads them. A manifest with no scenes is not looked at.
@@ -71,7 +81,7 @@ pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> 
     if manifest.backgrounds.is_empty() {
         return Ok(());
     }
-    let first = line_at_offset(raw, scene_offset(raw, 0));
+    let first = Lazy(|| line_at_offset(raw, scene_offset(raw, 0)));
     let named = manifest.engines.cursio.as_deref();
     if named.is_none_or(|needs| crate::update_version::is_newer(needs, BACKGROUNDS_SINCE)) {
         let said = named.map(|needs| format!(" (it names {})", shown(needs, 40))).unwrap_or_default();
@@ -84,8 +94,7 @@ pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> 
     }
     let mut seen = HashSet::new();
     for (index, spec) in manifest.backgrounds.iter().enumerate() {
-        let from = scene_offset(raw, index);
-        let here = line_at_offset(raw, from);
+        let here = Lazy(|| line_at_offset(raw, scene_offset(raw, index)));
         if !crate::plugin_scenes::is_valid_scene_id(&spec.id) {
             return Err(format!(
                 "line {here}: background id `{}` must be lower-case letters and digits with `-` and `_`, from a letter or digit, at most 40 long",
@@ -107,10 +116,36 @@ pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> 
         if spec.layers.len() > MAX_BACKGROUND_LAYERS {
             return Err(format!("line {here}: background `{}` has {} layers (at most {MAX_BACKGROUND_LAYERS} allowed)", spec.id, spec.layers.len()));
         }
-        for layer in &spec.layers {
-            let at = line_after(raw, from, &layer.picture);
-            if let Some(problem) = picture_path_problem(&layer.picture) {
+        if let Some(canvas) = spec.canvas
+            && (!canvas.is_finite() || !(crate::plugin_scenes::MIN_CANVAS..=crate::plugin_scenes::MAX_CANVAS).contains(&canvas))
+        {
+            return Err(format!(
+                "line {here}: background `{}`: canvas {canvas} must be from {} to {} (its width over its height)",
+                spec.id,
+                crate::plugin_scenes::MIN_CANVAS,
+                crate::plugin_scenes::MAX_CANVAS
+            ));
+        }
+        for (number, layer) in spec.layers.iter().enumerate() {
+            let at = Lazy(|| line_after(raw, scene_offset(raw, index), &layer.picture));
+            let node = layer.picture.is_empty();
+            if node {
+                if layer.motion.is_none() {
+                    return Err(format!("line {at}: background `{}`: layer {} has no picture, so it only carries other layers, and needs a table of motion", spec.id, number + 1));
+                }
+            } else if let Some(problem) = picture_path_problem(&layer.picture) {
                 return Err(format!("line {at}: background `{}`: picture `{}` {problem}", spec.id, shown(&layer.picture, 60)));
+            }
+            if (node || layer.frame.is_some() || layer.follows.is_some()) && spec.canvas.is_none() {
+                return Err(format!("line {at}: background `{}`: layer {} is a part of a drawing (a frame, no picture, or a layer it follows), so the scene needs a `canvas`", spec.id, number + 1));
+            }
+            if let Some(problem) = layer.frame.as_ref().and_then(|frame| frame.problem()) {
+                return Err(format!("line {at}: background `{}`: the frame of layer {} {problem}", spec.id, number + 1));
+            }
+            if let Some(parent) = layer.follows
+                && parent >= number
+            {
+                return Err(format!("line {at}: background `{}`: layer {} follows layer {}, which is not before it (a layer follows an earlier one, counting from 0)", spec.id, number + 1, parent));
             }
             if !layer.depth.is_finite() || !(0.0..=MAX_LAYER_DEPTH).contains(&layer.depth) {
                 return Err(format!("line {at}: background `{}`: depth {} must be from 0 to {MAX_LAYER_DEPTH}", spec.id, layer.depth));
@@ -131,7 +166,8 @@ pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> 
                 ));
             }
             if let Some(problem) = layer.motion.as_ref().and_then(|motion| motion.problem(layer.opacity.unwrap_or(1.0))) {
-                return Err(format!("line {at}: background `{}`: the motion of picture `{}` {problem}", spec.id, shown(&layer.picture, 60)));
+                let which = if node { format!("layer {}", number + 1) } else { format!("picture `{}`", shown(&layer.picture, 60)) };
+                return Err(format!("line {at}: background `{}`: the motion of {which} {problem}", spec.id));
             }
         }
         for (axis, value) in [("x", spec.parallax.x), ("y", spec.parallax.y)] {
@@ -151,7 +187,7 @@ pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> 
 /// setting and each of them once. `about` says in a few words what the setting is, for the line of the refusal.
 fn check_step<T: Step>(manifest: &PluginManifest, raw: &str, about: &str) -> Result<(), String> {
     let Some(spec) = manifest.settings.iter().find(|spec| spec.key == T::SETTING) else { return Ok(()) };
-    let line = line_of(raw, &format!("\"{}\"", T::SETTING));
+    let line = Lazy(|| line_of(raw, &format!("\"{}\"", T::SETTING)));
     let steps = T::ALL.iter().map(|step| step.word()).collect::<Vec<_>>().join(", ");
     if spec.kind != SettingKind::Choice {
         return Err(format!("line {line}: setting `{}` of a plugin that gives scenes is {about}, and the window reads it itself: it must be `kind = \"choice\"`", spec.key));
@@ -172,7 +208,7 @@ fn check_step<T: Step>(manifest: &PluginManifest, raw: &str, about: &str) -> Res
 /// `plugin_scenes::Follow` and each of them once (a plugin may offer some of the four). Another kind, or a word the window has no step for, would be a setting that nothing answers.
 fn check_follow(manifest: &PluginManifest, raw: &str) -> Result<(), String> {
     let Some(spec) = manifest.settings.iter().find(|spec| spec.key == Follow::SETTING) else { return Ok(()) };
-    let line = line_of(raw, &format!("\"{}\"", Follow::SETTING));
+    let line = Lazy(|| line_of(raw, &format!("\"{}\"", Follow::SETTING)));
     let steps = Follow::ALL.map(Follow::word).join(", ");
     if spec.kind != SettingKind::Choice {
         return Err(format!("line {line}: setting `{}` of a plugin that gives scenes is how far the layers follow the pointer, and the window reads it itself: it must be `kind = \"choice\"`", spec.key));

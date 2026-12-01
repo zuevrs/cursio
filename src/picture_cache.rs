@@ -15,8 +15,10 @@ use gpui_kit::{App, BorrowAppContext as _, Global, ImageCacheError, ImageCacheIt
 use image::{Frame, RgbaImage};
 
 /// Most pictures held at once. A Thread puts a few dozen on the screen at the very most (a row of attachments, the pictures of a long
-/// answer), so this is a screenful and more, to scroll back over without reading a file again.
-pub const MOST: usize = 48;
+/// answer), and a scene made of parts has up to sixty-four pictures of its own, of which the ones in a pose that is not shown for a while are not drawn: with fewer held than the scene has, the
+/// ones that were idle for two seconds were let go and read, decoded and mended again, on the thread that draws, each time the loop of the scene brought them back. So this is a scene and a
+/// screenful besides, to scroll back over without reading a file again.
+pub const MOST: usize = 96;
 
 /// The pictures drawn last that are never let go for the sake of their weight, whatever they weigh. What is on the screen has to stay
 /// loaded: a picture that was let go while it is drawn is read again at the next frame, and would never come to be shown.

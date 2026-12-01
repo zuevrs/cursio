@@ -34,6 +34,8 @@ use gpui_kit::{
 };
 use crate::design::{Form, Shaped};
 
+mod thumb;
+
 // ---- what a picture is made for --------------------------------------------------------------------------------
 
 /// What kind of look a background is made for: the five of ours take the inks of whichever look is worn, and a picture of a plugin is dark or light and is best on a look that is.
@@ -624,6 +626,8 @@ fn made_of(scene: &SceneData, window: &mut Window, cx: &mut App) -> Option<Made>
 pub fn thumbnail(entry: &Backdrop, theme: &Theme) -> AnyElement {
     let edge = || div().absolute().inset_0().shaped(Form::Mark).edged(design::edge(theme, Tone::Floating));
     let inside: Vec<AnyElement> = match &entry.draw {
+        // A scene that is cut into parts has its layers in frames of a canvas, which the tile lays as the Thread does (`thumb`); the layers of the rest are whole pictures that cover the tile.
+        Draw::Scene(scene) if scene.canvas.is_some() => thumb::layers(scene),
         // A layer that shows nothing at rest (the other phase of a pattern that breathes) is no part of the picture, and one that shows part of itself shows as much.
         Draw::Scene(scene) => scene
             .layers

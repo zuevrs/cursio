@@ -3,25 +3,26 @@
 
 Their scenes are TypeScript functions that return an SVG whose motion is CSS. The window paints pictures and moves them, so for each scene this script runs the function once with node (`svg_of.mjs`),
 makes what a browser would work out true by hand (the look of the window, `light-dark()`, the resting state that reduced motion gives, a few custom properties), draws the SVG with rsvg-convert at
-1920 by 1080, and cuts it into layers: a part of the picture that moves on its own (a cloud, a plant, a set of stars that wink together) is a layer, and the rest is a few still ones. Their source stays where
-it is (`--src`): none of it is in this folder, only what the functions draw and the tables of motion that `open_scenes_table.py` and this script write from what their stylesheets do (their keyframes are
-read when the script runs; the periods and the amounts of each table are written in `open_scenes_table.py`, each as that table says).
+1920 by 1080, and cuts it into layers. Their source stays where it is (`--src`): none of it is in this folder, only what the functions draw and the tables of motion that are written from what their
+stylesheets do (their keyframes are read when the script runs).
 
-A layer holds the drawing elements that its selector picks (the top-level child they stand under, a class, a part of an inline style, the phase of an animation delay). Every drawing element is in exactly
-one layer, or is left out on purpose (the pen of the plotter, which is not drawn at rest), and the script stops where one is in two or in none. What does not draw (`<style>`, `<defs>`, a clip, a mask, a
-gradient) goes into every layer. The layers laid back to front at rest are the SVG as it is drawn; `--check` says how near (it is not exact where an element blends with what lies under it, as the halftone
-inks do).
+Eighteen scenes are cut into PARTS (`auto_scenes.py` names them and says what each needs): `parts.py` walks the SVG with its stylesheet (`css_motion.py` reads the keyframes and the selectors, `animation`,
+`translate`, `rotate` and `scale` alike), cuts out every element that an animation moves, with what hangs on it, as a picture of its own on the canvas of the scene (`frame`), and gives it a table of motion:
+a loop of `period` seconds through keys, each a shift, a turn (`rotate`, about a `pivot`), a growth (`scale`), a shear (`skew`) and how much of it shows, in shares of the canvas, written so that a loop starts
+where the picture lies at rest. An element that is carried by another (a flipper on a turtle that swims) is a layer that `follows` the one that carries it; an element that two animations move in different ways
+is a chain of layers with no picture. Parts that do the same thing at the same time are one picture, and small ones of the same animation share a few rhythms, so that a scene stays within the layers, the keys
+and the pixels that the host reads (`MOST_LAYERS`, `MOST_KEYS`, `MOST_PIXELS` of `parts.py`); where one would not, the parts of least size and amplitude stand still, and the run says how many. Each scene is
+checked against the whole drawing (`--check`): the layers laid at rest are the SVG as it is drawn. A line that their stylesheet draws along its length (the plotter's, by `stroke-dashoffset`) is first cut
+into a few parts that come one after another (`stages.py`), each of which is then a part like any other.
 
-The motion of a layer is a table (`plugin_proto::LayerMotion`): a loop of `period` seconds through a few keys, each a shift of the picture and how much of it shows. Their numbers are in the units of the
-view box, 1600 across, and 900 down of the 1000 that the window shows (the picture covers it), and are written as shares of the picture. A loop starts where the picture lies at rest, so that a scene
-that begins to move does not jump. Two things are not reproduced and said so in `--motion`: what needs more than eight layers, and what is not a shift or a fade (a stroke that gets thicker, a limb, a
-turn about a point is worked out as the shift of the layer's own middle).
-A layer that travels far enough to uncover its own edge is drawn on a larger view box about the same centre and holds more picture than the window shows (`bleed`, in steps of a fortieth of the window's width and
-height, as many as its shift needs), so that no edge of it comes into the window; the part the window shows is the same drawing.
+The other two (the halftone scenes) hold their layers by selectors, far and near (`open_scenes_table.py`): a layer holds the drawing elements that its selector picks, every drawing element
+is in exactly one layer or is left out on purpose, and a layer that travels far enough to uncover its own edge is drawn on a larger view box about the same centre and holds more picture than the window shows
+(`bleed`, in steps of a fortieth of the window's width and height), so that no edge of it comes into the window. Their motion is a shift and an opacity; a stroke that gets thicker is not reproduced,
+and `--motion` says so.
 
-    python3 render_open_scenes.py --src PATH/TO/theme-examples [--out DIR] [--manifest FILE] [--preview DIR] [--motion FILE] [--check] [--budget KiB] [SCENE ...]
+    python3 render_open_scenes.py --src PATH/TO/theme-examples [--out DIR] [--manifest FILE] [--preview DIR] [--motion FILE] [--check] [--verbose] [--budget KiB] [SCENE ...]
 
-Needs node 22.18 or newer (it reads TypeScript), rsvg-convert (librsvg) and Python with Pillow that has WebP. Written for theme-examples 0.6.0.
+Needs node 22.18 or newer (it reads TypeScript), rsvg-convert (librsvg) and Python 3.11 or newer with Pillow that has WebP. Written for theme-examples 0.6.0.
 """
 import argparse
 import io
@@ -36,7 +37,10 @@ from typing import Callable, Optional
 
 from PIL import Image, ImageChops, ImageStat
 
+import auto_scenes
+import parts
 import scene_answers
+import stages
 
 HERE = Path(__file__).resolve().parent
 SIZE = (1920, 1080)
@@ -57,8 +61,8 @@ LEAVES = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "t
 
 # The view box is 1600 by 1000 and the picture covers 1920 by 1080 of it (`slice`): 1.2 pixels to a unit, 1600 units across and 900 down, with 50 cut off above and below.
 ACROSS, DOWN, CUT_ABOVE, PIXELS = 1600.0, 900.0, 50.0, 1.2
-# The most layers that the host reads for a scene (`plugin_proto::MAX_BACKGROUND_LAYERS`), the most keys of a table, the shortest and longest period.
-MAX_LAYERS, MAX_KEYS, MIN_PERIOD, MAX_PERIOD = 8, 16, 2.0, 3600.0
+# The most layers that the host reads for a scene (`plugin_proto::MAX_BACKGROUND_LAYERS`), the most keys of a table (`MAX_MOTION_KEYS`), the shortest and longest period.
+MAX_LAYERS, MAX_KEYS, MIN_PERIOD, MAX_PERIOD = 64, 128, 2.0, 3600.0
 # How far a layer of depth 1 follows the pointer across and down, in points, for every scene: against it, as the view from a window does.
 PARALLAX = (-24, -12)
 
@@ -208,7 +212,54 @@ def settle(svg, dark):
     # The halftone dots take their width from a custom property of each path, which rsvg-convert does not read: it becomes the attribute.
     svg = svg.replace("stroke-width:var(--w);", "")
     svg = re.sub(r'style="--w:([\d.]+)px;?"', r'stroke-width="\1"', svg)
-    return svg
+    return rested_dashes(svg)
+
+
+def dash_shows(pattern, offset, length):
+    """What share of a path of `length` (in the units that its `pathLength` gives) a dash pattern shows from `offset`: 0 where none of it, 1 where all, in between where some. SVG starts the pattern `offset` into itself."""
+    if len(pattern) % 2:
+        pattern = pattern * 2
+    period = sum(pattern)
+    if period <= 0 or any(number < 0 for number in pattern):
+        return 1.0
+    shown = 0
+    for step in range(400):
+        at = (step + 0.5) / 400 * length + offset
+        at -= math.floor(at / period) * period
+        for at_dash, number in enumerate(pattern):
+            if at < number:
+                shown += 0 if at_dash % 2 else 1
+                break
+            at -= number
+    return shown / 400
+
+
+def rested_dashes(svg):
+    """A path that a browser draws by its `pathLength` (a line that draws itself, a trace that runs along a ridge) is drawn by rsvg-convert, which ignores that length, in dashes of the plain unit: a line is dotted and a
+    trace that sits beyond the end of its path is a faint dotted line. At rest (no animation) each one is as the pattern and the offset that it has at rest show it in the browser: a pattern that covers the path is a plain
+    line, one that shows nothing is not drawn."""
+    rule = re.search(r"\.(\w+)\{stroke-dasharray:([\d. ]+)\}", svg)
+    classes = {rule.group(1): [float(n) for n in rule.group(2).split()]} if rule else {}
+    # The same rule that the stylesheet gives a class becomes an inline style below, where the pattern is a plain line.
+    for name, pattern in classes.items():
+        if dash_shows(pattern, 0.0, 1.0) >= 1.0:
+            svg = svg.replace(rule.group(0), f".{name}{{stroke-dasharray:none}}", 1)
+
+    def tag(match):
+        text = match.group(0)
+        length = float(re.search(r'pathLength="([\d.]+)"', text).group(1))
+        pattern = re.search(r'stroke-dasharray(?:="|:)([\d. ]+)', text)
+        offset = re.search(r'stroke-dashoffset(?:="|:)(-?[\d.]+)', text)
+        if not pattern:
+            return text
+        shows = dash_shows([float(n) for n in pattern.group(1).split()], float(offset.group(1)) if offset else 0.0, length)
+        if shows <= 0.0:
+            return text.replace("pathLength=", 'display="none" pathLength=', 1)
+        if shows >= 1.0:
+            return re.sub(r'stroke-dasharray(="|:)[\d. ]+', lambda found: "stroke-dasharray" + found.group(1) + "none", text, count=1)
+        return text
+
+    return re.sub(r"<[a-zA-Z]+\s[^>]*pathLength=[^>]*>", tag, svg)
 
 
 def keyframes(svg):
@@ -551,7 +602,8 @@ def svg_of(src, scene):
     done = subprocess.run(["node", "--no-warnings", str(wrapper), str(src / "hooks" / "scenes" / scene.file), scene.function], capture_output=True, text=True)
     if done.returncode != 0 or not done.stdout.strip().startswith("<svg"):
         sys.exit(f"render_open_scenes.py: {scene.file} gives no SVG from {scene.function}:\n{done.stderr.strip()}")
-    return done.stdout
+    # The lines that they draw along their length are cut into parts that come one after another, which a layer can play.
+    return stages.stage_dashes(done.stdout, getattr(scene, "stages", 0))
 
 
 def pictures_of(src, scene):
@@ -564,6 +616,7 @@ def pictures_of(src, scene):
     if len(list(root)) != scene.children:
         sys.exit(f"render_open_scenes.py: {scene.id} has {len(list(root))} top-level children and its cut was made for {scene.children}: the cut has to be looked at again")
     seen = annotate(root)
+    parts.baked(sys.modules[__name__], root)
     leaves = annotate(ET.fromstring(raw))
     if len(leaves) != len(seen):
         sys.exit(f"render_open_scenes.py: {scene.id}: the settled SVG has {len(seen)} drawing elements and the one as it was written {len(leaves)}")
@@ -616,6 +669,46 @@ def laid(layers, scene=None, bleeds=None):
             layer.putalpha(layer.getchannel("A").point(lambda a, rest=rest: round(a * rest)))
         image = layer if image is None else Image.alpha_composite(image, layer)
     return image
+
+
+def pictures_auto(src, auto):
+    """The layers of a scene that `parts.py` cuts, drawn: (the layers, the whole tree)."""
+    raw = svg_of(src, auto)
+    svg = settle(raw, auto.look == "dark")
+    if "var(" in svg:
+        sys.exit(f"render_open_scenes.py: {auto.id} still has a var() after it was settled, which rsvg-convert does not read: {svg[svg.index('var('):][:60]!r}")
+    root = tree_of(svg)
+    if len(list(root)) != auto.children:
+        sys.exit(f"render_open_scenes.py: {auto.id} has {len(list(root))} top-level children and its cut was made for {auto.children}: the cut has to be looked at again")
+    seen = annotate(root)
+    if len(seen) != len(annotate(ET.fromstring(raw))):
+        sys.exit(f"render_open_scenes.py: {auto.id}: the settled SVG and the one as it was written have not the same drawing elements")
+    entries, _ = parts.compile_scene(sys.modules[__name__], auto, ET.fromstring(raw), root)
+    return entries, root
+
+
+def laid_auto(entries):
+    """The layers of a cut scene laid over one another in their order, each as much as it shows at rest (its own and that of what it follows)."""
+    canvas = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+    for ent in entries:
+        if ent.image is None:
+            continue
+        rest = 1.0
+        for link in parts.chain(ent):
+            rest *= link.rest
+        if rest <= 0:
+            continue
+        left, top, right, bottom = ent.box
+        layer = ent.image
+        if rest < 1.0:
+            layer = layer.copy()
+            layer.putalpha(layer.getchannel("A").point(lambda a, rest=rest: round(a * rest)))
+        x0, y0, x1, y1 = max(left, 0), max(top, 0), min(right, SIZE[0]), min(bottom, SIZE[1])
+        if x1 <= x0 or y1 <= y0:
+            continue
+        piece = layer.crop((x0 - left, y0 - top, x1 - left, y1 - top))
+        canvas.alpha_composite(piece, dest=(x0, y0))
+    return canvas
 
 
 # ---- writing ----------------------------------------------------------------------------------------------------------------------------------------
@@ -700,10 +793,13 @@ def toml_of(motion, steps=0):
     return "{ " + out + ", keys = [ " + ", ".join(keys) + " ] }"
 
 
-def manifest_of(scenes, motions, bleeds):
+def manifest_of(scenes, motions, bleeds, texts=None):
     """The `[[backgrounds]]` of plugin.toml for these scenes, as it holds them."""
     out = []
     for scene in scenes:
+        if texts and scene.id in texts:
+            out.append(texts[scene.id])
+            continue
         head = f'[[backgrounds]]\nid = "{scene.id}"\nname = "{scene.name}"\nparallax = {{ x = {PARALLAX[0]}, y = {PARALLAX[1]} }}\n'
         # What the scene says of the hand and of the work is `scene_answers.py`'s: the same lines patch a table that was not drawn again.
         if scene_answers.pointer_line(scene.id):
@@ -753,6 +849,69 @@ def motion_rows(src, scene, motions):
     return rows
 
 
+ORDER = ["halftone-dawn", "halftone-dusk", "plotter-tide", "plotter-tide-night", "paper-garden", "paper-garden-kraft", "dither-dunes", "dither-dunes-night", "braille-stars", "vector-range", "blueprint", "aurora",
+         "block-clouds", "night-reef", "honu-lagoon", "koi-mosaic", "snow-pines", "departure-board", "deep-water", "ember"]
+
+
+def make_auto(arguments, auto, texts, rows):
+    """Draws a scene that `parts.py` cuts: the pictures into `--out`, the scene's text of the manifest into `texts`, its rows of the table of motion into `rows`; returns the bytes of its pictures."""
+    entries, root = pictures_auto(arguments.src, auto)
+    written = set()
+    sizes = []
+    for ent in entries:
+        if ent.image is None:
+            continue
+        path = arguments.out / f"{auto.id}-{ent.name}.webp"
+        how = encode(ent.image, path, arguments.budget * 1024)
+        written.add(path.name)
+        sizes.append(f"{ent.name} {path.stat().st_size} ({how}) {ent.box[2] - ent.box[0]}x{ent.box[3] - ent.box[1]}")
+    # The pictures of an earlier cut of this scene, which no layer holds now, go (a scene is named by the longest id that its file begins with, so that the other scene beside it is left).
+    for old in arguments.out.glob(f"{auto.id}-*.webp"):
+        owner = max((scene_id for scene_id in ORDER + [auto.id] if old.name.startswith(scene_id + "-")), key=len)
+        if owner == auto.id and old.name not in written:
+            old.unlink()
+    weight = sum((arguments.out / name).stat().st_size for name in written)
+    pixels = parts.total_pixels(entries)
+    if len(entries) > MAX_LAYERS or pixels > parts.MOST_PIXELS or weight > parts.MOST_BYTES:
+        sys.exit(f"render_open_scenes.py: {auto.id} has {len(entries)} layers, {pixels} pixels and {weight} bytes of pictures, and the host reads {MAX_LAYERS}, {parts.MOST_PIXELS} and {parts.MOST_BYTES}")
+    texts[auto.id] = auto_text(auto, entries)
+    moving = [ent for ent in entries if ent.keys is not None]
+    print(f"{auto.id}: {len(entries)} layers of which {len(moving)} move, {pixels / 1e6:.1f} Mpx, {weight} bytes")
+    if arguments.preview:
+        laid_auto(entries).convert("RGB").save(arguments.preview / f"{auto.id}.png")
+    if arguments.check:
+        full = parts.baked(sys.modules[__name__], tree_of(settle(svg_of(arguments.src, auto), auto.look == "dark")))
+        gap = ImageChops.difference(laid_auto(entries).convert("RGB"), draw(full).convert("RGB"))
+        print(f"{auto.id}: against the whole: most {max(high for _, high in gap.getextrema())}, mean {sum(ImageStat.Stat(gap).mean) / 3:.3f} of 255")
+        if arguments.preview:
+            gap.point(lambda value: min(255, value * 8)).save(arguments.preview / f"{auto.id}.gap.png")
+    if arguments.verbose:
+        for line in sizes:
+            print("  " + line)
+    for ent in entries:
+        if ent.keys is not None:
+            rows.append(auto_row(arguments.src, auto, ent, entries))
+    return weight
+
+
+def auto_text(auto, entries):
+    """The `[[backgrounds]]` of a scene that `parts.py` cut, with its layers."""
+    head = f'[[backgrounds]]\nid = "{auto.id}"\nname = "{auto.name}"\nparallax = {{ x = {PARALLAX[0]}, y = {PARALLAX[1]} }}\n'
+    if scene_answers.pointer_line(auto.id):
+        head += scene_answers.pointer_line(auto.id) + "\n"
+    out = [head + "canvas = 1.7778\n"]
+    for ent in entries:
+        out.append(parts.layer_toml(auto.id, entries, ent, scene_answers.auto_answer_line(auto.id, ent), scene_answers.auto_kind_of(ent)))
+    return "\n".join(out)
+
+
+def auto_row(src, auto, ent, entries):
+    """One row of the table of motion for a layer that moves."""
+    track = ent.track
+    ease = track.ease + (f"({track.steps})" if track.ease == "steps" else "") + (", there and back" if track.alternate else "")
+    return [auto.id, ent.name, scene_answers.auto_kind_of(ent), f"{number(track.period, 1)} s", ease, parts.what_of(ent, entries), source_line(src, auto, (track.name,))]
+
+
 # ---- the scenes ---------------------------------------------------------------------------------------------------------------------------------------
 
 def main():
@@ -764,6 +923,7 @@ def main():
     parser.add_argument("--preview", type=Path, help="also write ID.png (the layers laid at rest) into this folder")
     parser.add_argument("--motion", type=Path, help="also write the table of what moves in each scene (a TSV) into this file")
     parser.add_argument("--check", action="store_true", help="say how far the layers laid back to front are from the SVG drawn whole")
+    parser.add_argument("--verbose", action="store_true", help="also list the pictures of a scene that is cut into parts, with their sizes")
     parser.add_argument("--budget", type=int, default=DEFAULT_BUDGET // 1024, help="the KiB that a picture may weigh before its quality is lowered (default %(default)s)")
     arguments = parser.parse_args()
     if not (arguments.src / "hooks" / "scenes").is_dir():
@@ -778,7 +938,10 @@ def main():
             cache[key] = keyframes(svg_of(arguments.src, Scene("", "", scene_file, function, "light", 0, [])))
         return cache[key]
 
-    table = make_scenes(sys.modules[__name__], frames_of)
+    autos = auto_scenes.autos()
+    table = [scene for scene in make_scenes(sys.modules[__name__], frames_of) if scene.id not in {auto.id for auto in autos}]
+    # The order of the scenes is the order of the plugin's manifest.
+    table = sorted(table + autos, key=lambda scene: ORDER.index(scene.id) if scene.id in ORDER else len(ORDER))
     known = {scene.id: scene for scene in table}
     unknown = [name for name in arguments.names if name not in known]
     if unknown:
@@ -787,8 +950,11 @@ def main():
     arguments.out.mkdir(parents=True, exist_ok=True)
     if arguments.preview:
         arguments.preview.mkdir(parents=True, exist_ok=True)
-    total, motions, bleeds, rows = 0, {}, {}, []
+    total, motions, bleeds, rows, texts = 0, {}, {}, [], {}
     for scene in scenes:
+        if isinstance(scene, auto_scenes.Auto):
+            total += make_auto(arguments, scene, texts, rows)
+            continue
         if len(scene.parts) > MAX_LAYERS:
             sys.exit(f"render_open_scenes.py: {scene.id} has {len(scene.parts)} layers and the host reads {MAX_LAYERS}")
         layers, moves, steps, root, _ = pictures_of(arguments.src, scene)
@@ -805,7 +971,7 @@ def main():
         if arguments.preview:
             whole.convert("RGB").save(arguments.preview / f"{scene.id}.png")
         if arguments.check:
-            full = tree_of(settle(svg_of(arguments.src, scene), scene.look == "dark"))
+            full = parts.baked(sys.modules[__name__], tree_of(settle(svg_of(arguments.src, scene), scene.look == "dark")))
             gap = ImageChops.difference(whole.convert("RGB"), draw(full).convert("RGB"))
             line += f"; against the whole: most {max(high for _, high in gap.getextrema())}, mean {sum(ImageStat.Stat(gap).mean) / 3:.3f} of 255"
         print(line)
@@ -813,7 +979,7 @@ def main():
     moving = sum(1 for motion in motions.values() if motion)
     print(f"{len(scenes)} scenes, {len(motions)} layers of which {moving} move, {total} bytes of pictures")
     if arguments.manifest:
-        arguments.manifest.write_text(manifest_of(scenes, motions, bleeds))
+        arguments.manifest.write_text(manifest_of(scenes, motions, bleeds, texts))
     if arguments.motion:
         head = ["scene", "part", "kind", "period", "easing", "what moves", "source"]
         arguments.motion.write_text("\n".join("\t".join(row) for row in [head] + rows) + "\n")

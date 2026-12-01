@@ -217,7 +217,7 @@ fn work_shows_as_a_presence_that_grows_with_the_pace_and_goes_home_with_the_work
 fn a_layer_shows_more_in_the_breath_where_its_data_says_so_and_leans_to_a_morsel_only_where_it_says_so() {
     let layer = |answer: LayerAnswer| SceneLayer { answer, ..crate::plugin_scenes::SceneData::sample("p", "s", "S").layers[0].clone() };
     let levels = Levels { waiting: 1.0, breath: BREATH / 2.0, ..Levels::default() };
-    let rest = Pose { x: 0.0, y: 0.0, opacity: 0.4 };
+    let rest = Pose::at_rest(0.4);
     assert_eq!(answered(&layer(LayerAnswer::default()), rest, &levels, [1.0, 1.0]), rest, "a layer with no answer is as its table gave it");
     let glow = answered(&layer(LayerAnswer { waiting: 0.3, ..LayerAnswer::default() }), rest, &levels, [0.0; 2]);
     assert!((glow.opacity - 0.7).abs() < 1e-5, "at the top of the breath it shows its share more");
