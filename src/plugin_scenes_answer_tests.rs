@@ -25,7 +25,7 @@ fn read(answer: Option<LayerAnswer>) -> SceneLayer {
     fs::create_dir_all(&dir).expect("the plugin's folder");
     fs::write(dir.join("fish.png"), png_of_one_pixel()).expect("the picture");
     let inside = fs::canonicalize(&dir).expect("the folder");
-    read_layer(&inside, &PluginBackgroundLayer { picture: "fish.png".to_string(), depth: 1.0, opacity: None, motion: None, bleed: None, answer, frame: None, follows: None }).expect("a layer that reads")
+    read_layer(&inside, &PluginBackgroundLayer { picture: "fish.png".to_string(), depth: 1.0, opacity: None, motion: None, bleed: None, answer, frame: None, follows: None, strokes: None }).expect("a layer that reads")
 }
 
 #[test]
@@ -42,6 +42,26 @@ fn every_number_of_an_answer_is_held_to_its_bounds_and_one_that_is_no_number_say
     let low = read(Some(LayerAnswer { busy: -90.0, waiting: -7.0, lure: -3.0 })).answer;
     assert_eq!((low.busy, low.waiting, low.lure), (MIN_BUSY, -1.0, 0.0), "a layer cannot be made to stand still or to go back, and cannot lean away from a morsel");
     let none = read(Some(LayerAnswer { busy: f32::NAN, waiting: f32::INFINITY, lure: f32::NEG_INFINITY })).answer;
+    assert_eq!((none.busy, none.waiting, none.lure), (0.0, 0.0, 0.0));
+}
+
+/// A layer with no picture: the carrier of a creature's way or of a pen, which only has a table of motion (one that goes and comes back, for a loop that ends where it began).
+fn carrier(answer: Option<LayerAnswer>) -> SceneLayer {
+    use crate::plugin_proto::{LayerMotion, MotionEase, MotionKey};
+    let keys = vec![MotionKey { at: 0.0, ..MotionKey::default() }, MotionKey { at: 1.0, x: 0.5, ..MotionKey::default() }];
+    let motion = LayerMotion { period: 20.0, ease: MotionEase::Linear, steps: 0, alternate: true, phase: 0.0, keys, pivot: None };
+    let layer = PluginBackgroundLayer { picture: String::new(), depth: 1.0, opacity: None, motion: Some(motion), bleed: None, answer, frame: None, follows: None, strokes: None };
+    read_layer(Path::new("/nowhere"), &layer).expect("a layer that only carries others and has a table")
+}
+
+#[test]
+fn a_layer_with_no_picture_keeps_what_it_says_of_the_work_and_of_a_morsel_held_to_the_same_bounds() {
+    assert_eq!(carrier(None).answer, LayerAnswer::default());
+    let said = LayerAnswer { busy: 1.0, waiting: 0.0, lure: 0.06 };
+    assert_eq!(carrier(Some(said)).answer, said, "a creature's way goes quicker with the work and leans to a morsel, with its pieces");
+    let wild = carrier(Some(LayerAnswer { busy: 90.0, waiting: 7.0, lure: 3.0 })).answer;
+    assert_eq!((wild.busy, wild.waiting, wild.lure), (MAX_BUSY, 1.0, MAX_LURE));
+    let none = carrier(Some(LayerAnswer { busy: f32::NAN, waiting: f32::INFINITY, lure: f32::NEG_INFINITY })).answer;
     assert_eq!((none.busy, none.waiting, none.lure), (0.0, 0.0, 0.0));
 }
 

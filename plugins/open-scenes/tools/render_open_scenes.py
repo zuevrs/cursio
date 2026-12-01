@@ -3,7 +3,7 @@
 
 Their scenes are TypeScript functions that return an SVG whose motion is CSS. The window paints pictures and moves them, so for each scene this script runs the function once with node (`svg_of.mjs`),
 makes what a browser would work out true by hand (the look of the window, `light-dark()`, the resting state that reduced motion gives, a few custom properties), draws the SVG with rsvg-convert at
-1920 by 1080, and cuts it into layers. Their source stays where it is (`--src`): none of it is in this folder, only what the functions draw and the tables of motion that are written from what their
+1920 by 1200 (the whole of their view box), and cuts it into layers. Their source stays where it is (`--src`): none of it is in this folder, only what the functions draw and the tables of motion that are written from what their
 stylesheets do (their keyframes are read when the script runs).
 
 Eighteen scenes are cut into PARTS (`auto_scenes.py` names them and says what each needs): `parts.py` walks the SVG with its stylesheet (`css_motion.py` reads the keyframes and the selectors, `animation`,
@@ -38,12 +38,13 @@ from typing import Callable, Optional
 from PIL import Image, ImageChops, ImageStat
 
 import auto_scenes
+import fixed_mask
 import parts
 import scene_answers
 import stages
 
 HERE = Path(__file__).resolve().parent
-SIZE = (1920, 1080)
+SIZE = (1920, 1200)
 SVG = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG)
 ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
@@ -59,10 +60,10 @@ KEEP = {"style", "defs", "clipPath", "mask", "pattern", "linearGradient", "radia
 # What draws.
 LEAVES = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "image", "use"}
 
-# The view box is 1600 by 1000 and the picture covers 1920 by 1080 of it (`slice`): 1.2 pixels to a unit, 1600 units across and 900 down, with 50 cut off above and below.
-ACROSS, DOWN, CUT_ABOVE, PIXELS = 1600.0, 900.0, 50.0, 1.2
+# The view box is 1600 by 1000 and the picture is all of it, 1.2 pixels to a unit: a window shows it as their `slice` does when the canvas is 1.6 wide for each high and is covered, whatever the shape of the window.
+ACROSS, DOWN, CUT_ABOVE, PIXELS = parts.ACROSS, parts.DOWN, parts.CUT_ABOVE, parts.PIXELS
 # The most layers that the host reads for a scene (`plugin_proto::MAX_BACKGROUND_LAYERS`), the most keys of a table (`MAX_MOTION_KEYS`), the shortest and longest period.
-MAX_LAYERS, MAX_KEYS, MIN_PERIOD, MAX_PERIOD = 64, 128, 2.0, 3600.0
+MAX_LAYERS, MAX_KEYS, MIN_PERIOD, MAX_PERIOD = 96, 128, 2.0, 3600.0
 # How far a layer of depth 1 follows the pointer across and down, in points, for every scene: against it, as the view from a window does.
 PARALLAX = (-24, -12)
 
@@ -420,7 +421,8 @@ class Part:
     kind: str = ""  # drift, sway, twinkle, pulse, steps or crossing: what the motion is, for the table `--motion` writes
     what: str = ""  # what moves, in a few words
     anim: tuple = ()  # the names of their keyframes (or of the rule) that the table follows, to find the line of their source, or `file.ts:line` where the name is built by a template
-    like: str = ""  # the name of another layer of the scene whose elements this one draws again, in its own way (wider strokes): it claims none of its own
+    like: str = ""  # the name of another layer of the scene (or names, with commas between) whose elements this one draws again, in its own way (wider strokes): it claims none of its own
+    only: Sel = EVERYTHING  # for a `like` layer: of the elements of that layer it draws only these (the rings of a sun that swell together are one layer of the sun drawn again)
 
 
 @dataclass
@@ -434,6 +436,7 @@ class Scene:
     parts: list
     leave: Sel = NOTHING  # drawing elements that no layer holds because they do not draw at rest
     note: str = ""  # what of their motion is not reproduced, and why
+    crop: bool = False  # every layer is written as the smallest picture that holds what it draws, and says where it lies on the canvas (`frame`)
 
 
 def local(tag):
@@ -480,7 +483,7 @@ def annotate(root):
 # ---- drawing --------------------------------------------------------------------------------------------------------------------------------------------
 
 def tree_of(svg):
-    """The settled SVG as a tree that draws 1920 by 1080 and covers it as a window does (`slice`)."""
+    """The settled SVG as a tree that draws 1920 by 1200, the whole of its view box."""
     root = ET.fromstring(svg)
     if root.get("viewBox", "").split() != ["0", "0", "1600", "1000"]:
         sys.exit(f"render_open_scenes.py: the view box is {root.get('viewBox')!r}, not 0 0 1600 1000, which the numbers of the tables are made for")
@@ -491,7 +494,7 @@ def tree_of(svg):
 
 
 # A layer that moves and has something at an edge that its shift would uncover is drawn with a BLEED: the picture holds more than the window shows, `STEP_BLEED` of the window's width on the left and on
-# the right and of its height above and below for each step (`bleed = k * STEP_BLEED` in the manifest). The window's own share of it is 1920 by 1080 and the picture is that plus 96 by 54 pixels for each
+# the right and of its height above and below for each step (`bleed = k * STEP_BLEED` in the manifest). The canvas's own share of it is 1920 by 1200 and the picture is that plus 96 by 60 pixels for each
 # step, so that the margins are whole pixels; the host reads at most `MOST_PIXELS` of one picture, which is eight steps.
 STEP_BLEED = 0.025
 MOST_STEPS = 8
@@ -499,7 +502,7 @@ MOST_STEPS = 8
 
 def size_of(steps):
     """The size in pixels of a picture that holds `steps` of bleed."""
-    return SIZE[0] + 96 * steps, SIZE[1] + 54 * steps
+    return SIZE[0] + 96 * steps, SIZE[1] + 60 * steps
 
 
 def draw(root, steps=0):
@@ -522,7 +525,7 @@ def core_of(image, steps):
     """What the window shows of a picture that holds `steps` of bleed."""
     if not steps:
         return image
-    return image.crop((48 * steps, 27 * steps, 48 * steps + SIZE[0], 27 * steps + SIZE[1]))
+    return image.crop((48 * steps, 30 * steps, 48 * steps + SIZE[0], 30 * steps + SIZE[1]))
 
 
 def bleed_for(image, motion):
@@ -579,12 +582,21 @@ def layer_tree(root, keep, part):
     return tree
 
 
+def cropped(image):
+    """The smallest picture that holds what a layer draws (a pixel more on each side), and where it lies on the canvas, as shares of it: (picture, (x, y, width, height))."""
+    box = image.getchannel("A").getbbox() or (0, 0, SIZE[0], SIZE[1])
+    left, top = max(box[0] - 1, 0), max(box[1] - 1, 0)
+    right, bottom = min(box[2] + 1, SIZE[0]), min(box[3] + 1, SIZE[1])
+    return image.crop((left, top, right, bottom)), (left / SIZE[0], top / SIZE[1], (right - left) / SIZE[0], (bottom - top) / SIZE[1])
+
+
 def middle_of(image):
     """The middle of what a layer draws, weighted by how much it covers, in units of the view box (what a turn about a point moves)."""
-    small = image.getchannel("A").resize((192, 108), Image.BOX)
+    rows = SIZE[1] // 10
+    small = image.getchannel("A").resize((192, rows), Image.BOX)
     data = small.load()
     total = sx = sy = 0.0
-    for v in range(108):
+    for v in range(rows):
         for u in range(192):
             a = data[u, v]
             if a:
@@ -603,7 +615,7 @@ def svg_of(src, scene):
     if done.returncode != 0 or not done.stdout.strip().startswith("<svg"):
         sys.exit(f"render_open_scenes.py: {scene.file} gives no SVG from {scene.function}:\n{done.stderr.strip()}")
     # The lines that they draw along their length are cut into parts that come one after another, which a layer can play.
-    return stages.stage_dashes(done.stdout, getattr(scene, "stages", 0))
+    return stages.stage_dashes(fixed_mask.prepare(scene.id, done.stdout), getattr(scene, "stages", 0))
 
 
 def pictures_of(src, scene):
@@ -623,7 +635,12 @@ def pictures_of(src, scene):
     by_name = {part.name: part for part in scene.parts}
 
     def pick_of(part):
-        return by_name[part.like].pick if part.like else part.pick
+        if not part.like:
+            return part.pick
+        chosen = NOTHING
+        for name in part.like.split(","):
+            chosen = chosen | by_name[name].pick
+        return chosen & part.only
 
     claims = {}
     for part in scene.parts:
@@ -793,8 +810,8 @@ def toml_of(motion, steps=0):
     return "{ " + out + ", keys = [ " + ", ".join(keys) + " ] }"
 
 
-def manifest_of(scenes, motions, bleeds, texts=None):
-    """The `[[backgrounds]]` of plugin.toml for these scenes, as it holds them."""
+def manifest_of(scenes, motions, bleeds, texts=None, frames=None):
+    """The `[[backgrounds]]` of plugin.toml for these scenes, as it holds them. A scene that is cropped says its canvas and each layer its frame; a layer whose table is another's but for its phase says `like`."""
     out = []
     for scene in scenes:
         if texts and scene.id in texts:
@@ -804,17 +821,28 @@ def manifest_of(scenes, motions, bleeds, texts=None):
         # What the scene says of the hand and of the work is `scene_answers.py`'s: the same lines patch a table that was not drawn again.
         if scene_answers.pointer_line(scene.id):
             head += scene_answers.pointer_line(scene.id) + "\n"
+        if scene.crop:
+            head += f"canvas = {SIZE[0] / SIZE[1]:g}\n"
         out.append(head)
-        for part in scene.parts:
+        seen = {}
+        for index, part in enumerate(scene.parts):
             text = f'[[backgrounds.layers]]\npicture = "img/{scene.id}-{part.name}.webp"\ndepth = {part.depth}\n'
             if part.rest != 1.0:
                 text += f"opacity = {number(part.rest, 3)}\n"
             steps = bleeds[(scene.id, part.name)]
             if steps:
                 text += f"bleed = {number(steps * STEP_BLEED, 3)}\n"
+            if scene.crop:
+                x, y, width, height = frames[(scene.id, part.name)]
+                text += f"frame = {{ x = {number(x)}, y = {number(y)}, width = {number(width)}, height = {number(height)} }}\n"
             motion = motions[(scene.id, part.name)]
             if motion:
-                text += f"motion = {toml_of(motion, steps)}\n"
+                signature = (motion.period, tuple(motion.keys), motion.ease, motion.steps, motion.alternate)
+                if scene.crop and signature in seen:
+                    text += f"motion = {{ like = {seen[signature]}, phase = {number(motion.phase or 0.0, 4)} }}\n"
+                else:
+                    seen.setdefault(signature, index)
+                    text += f"motion = {toml_of(motion, steps)}\n"
             if scene_answers.answer_line(scene.id, part.name):
                 text += scene_answers.answer_line(scene.id, part.name) + "\n"
             out.append(text)
@@ -899,9 +927,17 @@ def auto_text(auto, entries):
     head = f'[[backgrounds]]\nid = "{auto.id}"\nname = "{auto.name}"\nparallax = {{ x = {PARALLAX[0]}, y = {PARALLAX[1]} }}\n'
     if scene_answers.pointer_line(auto.id):
         head += scene_answers.pointer_line(auto.id) + "\n"
-    out = [head + "canvas = 1.7778\n"]
+    out = [head + f"canvas = {SIZE[0] / SIZE[1]:g}\n"]
+    seen = {}
     for ent in entries:
-        out.append(parts.layer_toml(auto.id, entries, ent, scene_answers.auto_answer_line(auto.id, ent), scene_answers.auto_kind_of(ent)))
+        like = None
+        signature = parts.motion_signature(ent) if ent.keys is not None and getattr(ent, "lines", None) is None else None
+        if signature is not None:
+            if signature in seen:
+                like = seen[signature]
+            else:
+                seen[signature] = parts.index_of(entries, ent)
+        out.append(parts.layer_toml(auto.id, entries, ent, scene_answers.auto_answer_line(auto.id, ent), scene_answers.auto_kind_of(ent), like))
     return "\n".join(out)
 
 
@@ -950,7 +986,7 @@ def main():
     arguments.out.mkdir(parents=True, exist_ok=True)
     if arguments.preview:
         arguments.preview.mkdir(parents=True, exist_ok=True)
-    total, motions, bleeds, rows, texts = 0, {}, {}, [], {}
+    total, motions, bleeds, rows, texts, frames = 0, {}, {}, [], {}, {}
     for scene in scenes:
         if isinstance(scene, auto_scenes.Auto):
             total += make_auto(arguments, scene, texts, rows)
@@ -961,7 +997,13 @@ def main():
         made = []
         for part, image, motion, held in zip(scene.parts, layers, moves, steps):
             path = arguments.out / f"{scene.id}-{part.name}.webp"
-            how = encode(image, path, arguments.budget * 1024)
+            if scene.crop:
+                if held:
+                    sys.exit(f"render_open_scenes.py: {scene.id}/{part.name} moves by shifts, and a cropped picture has no bleed to move over")
+                written, frames[(scene.id, part.name)] = cropped(image)
+            else:
+                written = image
+            how = encode(written, path, arguments.budget * 1024)
             motions[(scene.id, part.name)] = motion
             bleeds[(scene.id, part.name)] = held
             made.append(f"{part.name} {path.stat().st_size} ({how}{f', bleed {held * STEP_BLEED:g}' if held else ''})")
@@ -979,7 +1021,7 @@ def main():
     moving = sum(1 for motion in motions.values() if motion)
     print(f"{len(scenes)} scenes, {len(motions)} layers of which {moving} move, {total} bytes of pictures")
     if arguments.manifest:
-        arguments.manifest.write_text(manifest_of(scenes, motions, bleeds, texts))
+        arguments.manifest.write_text(manifest_of(scenes, motions, bleeds, texts, frames))
     if arguments.motion:
         head = ["scene", "part", "kind", "period", "easing", "what moves", "source"]
         arguments.motion.write_text("\n".join("\t".join(row) for row in [head] + rows) + "\n")

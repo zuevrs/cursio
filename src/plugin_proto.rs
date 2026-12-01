@@ -60,10 +60,13 @@ pub const MAX_TOOL_TIMEOUT_MS: u64 = 30_000;
 /// Maximum number of background scenes a single plugin may declare in `[[backgrounds]]` of `plugin.toml` (b2697; sixteen, and thirty-two since the twenty scenes of Open Scenes are all in one plugin).
 pub const MAX_BACKGROUNDS: usize = 32;
 /// Maximum number of layers of one scene. A part that moves on its own is a layer (a limb, a leaf, a ring), and a part that only carries others (a node) is one too, so a scene made of parts has many.
-pub const MAX_BACKGROUND_LAYERS: usize = 64;
+/// Sixty-four until the paper garden stirred every one of its sixty-one groups and the koi bent in many pieces; ninety-six is what those need, and the window's cost grows with the pixels they cover
+/// (`MAX_SCENE_PIXELS`) and with the poses that change in a frame, not with this number.
+pub const MAX_BACKGROUND_LAYERS: usize = 96;
 /// The most pixels of all the pictures of one scene together, which the window decodes at four bytes each: a part is a picture of its own size (`PluginBackgroundLayer::frame`), so a scene of many parts
-/// weighs what the parts cover and not a window's worth for each.
-pub const MAX_SCENE_PIXELS: u64 = 24_000_000;
+/// weighs what the parts cover and not a window's worth for each. Twenty-four million until the scenes of Open Scenes were drawn on the whole of their view box (1.6 across for each high, a tenth
+/// more pixels for a picture that fills it): the one that holds most, Braille Stars with eight pictures of the whole canvas, is 24.1 million, which is 96 MB of texture.
+pub const MAX_SCENE_PIXELS: u64 = 25_000_000;
 /// The longest name of a scene in letters, and the longest path of one of its pictures in bytes.
 pub const MAX_BACKGROUND_NAME: usize = 32;
 pub const MAX_PICTURE_PATH: usize = 128;
@@ -89,6 +92,15 @@ pub const MAX_MOTION_SKEW: f32 = 60.0;
 pub const MAX_PIVOT_REACH: f32 = 1.5;
 /// The most that a layer's picture may hold beyond what the window shows, on each side, in shares of the window's width and height (`PluginBackgroundLayer::bleed`).
 pub const MAX_BLEED: f32 = 0.5;
+/// What a layer that draws LINES may hold (`LayerStrokes`, the pack `scenes_originals_1to1`): the most lines of one layer, the most points of one line and of one layer together, the widest a line may be (in shares
+/// of the canvas's height: a tenth of it is a band, not a line), how far from the canvas a point may lie (in shares of its width and height), and how far along a line, either way, the start of its visible part
+/// may be (in lengths of the line: a trail that rides a path of two laps starts two laps before it and ends two after).
+pub const MAX_STROKE_LINES: usize = 192;
+pub const MAX_STROKE_POINTS: usize = 512;
+pub const MAX_STROKE_POINTS_TOTAL: usize = 8192;
+pub const MAX_STROKE_WIDTH: f32 = 0.1;
+pub const MAX_STROKE_REACH: f32 = 2.0;
+pub const MAX_MOTION_ALONG: f32 = 4.0;
 /// The first Cursio that reads `[[backgrounds]]`. A manifest that has them names this build, or a newer, in `engines.cursio`, so that an older Cursio refuses the
 /// plugin at the turn-on in words that say which Cursio it needs (`plugin_host::backgrounds`).
 pub const BACKGROUNDS_SINCE: &str = "0.1.0-alpha.5";
@@ -719,6 +731,10 @@ pub struct PluginBackgroundLayer {
     /// leaf with its stem), and this layer's own motion is on top of it. None by default, a layer that moves by itself. A layer with no `picture` is a NODE: it draws nothing and only carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follows: Option<usize>,
+    /// Lines that the layer DRAWS in place of a picture (`LayerStrokes`): none by default. A layer with lines has no `picture` and is part of a drawing, so the scene needs a `canvas`. Many small things that
+    /// share a loop (the dots of a pen that go along their lines, a beam that runs along a ridge, a trail behind a comet) are one layer with many lines, and not a layer for each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strokes: Option<LayerStrokes>,
 }
 
 /// Where a part lies on its scene's canvas, in shares of the canvas's width (`x`, `width`) and height (`y`, `height`) from its top left corner: a part lies on the canvas as a part of the drawing does, and
@@ -810,6 +826,13 @@ pub struct MotionKey {
     /// How many degrees the layer is sheared along its width about the pivot, as `skewX` of a stylesheet: none by default.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub skew: f32,
+    /// How much more the layer is grown DOWN than across, about the pivot, as `scaleY` of a stylesheet on top of `scale` (a ribbon that stretches, a radius that lengthens): a key that says none is 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_y: Option<f32>,
+    /// For a layer that draws lines (`LayerStrokes`): how far along each of its lines the visible part of it BEGINS, in lengths of the line from its start (below nothing: not yet begun; above 1: past its end), as
+    /// `stroke-dashoffset` of a stylesheet moves a dash. The visible part is `window` of a line long from there. None by default.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub along: f32,
 }
 
 /// Whether a number is nothing, for a table that leaves out what it does not say.
@@ -824,6 +847,89 @@ pub struct PluginParallax {
     pub x: f32,
     #[serde(default)]
     pub y: f32,
+}
+
+/// Lines that a layer draws in place of a picture (`[backgrounds.layers.strokes]`, the pack `scenes_originals_1to1`): a pen's dots that go along the line they draw, a beam that runs along a ridge, a trail behind a
+/// comet, the many strokes of a drawing that is drawn while you watch. They are DATA like the pictures: each line is points on the scene's canvas, the layer says how wide they are, what colour, and how much of a
+/// line shows at once, and the layer's own table of motion says where along its lines that part BEGINS (`MotionKey::along`) and how much of the layer shows, in a loop of one period that every line shares
+/// (each line is `phase` of the loop ahead, as a negative delay in a stylesheet is). So one layer plays many small things from one table, and no program of the plugin runs for any of them. The lines are drawn in
+/// the layer's own place on the canvas, carried by the layers it follows, as a picture would be.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LayerStrokes {
+    /// How wide a line is, in shares of the canvas's height, from more than nothing to `MAX_STROKE_WIDTH`.
+    pub width: f32,
+    /// The colour, red then green then blue, each from 0 to 255; how much of it shows is the layer's own opacity (at rest and in its table of motion) and each line's.
+    pub color: [u8; 3],
+    /// How much of a line shows at once, in lengths of the line, from 0 to 2: 1 is the whole line, a share is a dash that runs along it, and 0 is a dot at the place `along` says (round, as wide as the line).
+    #[serde(default)]
+    pub window: f32,
+    /// Where along its lines the visible part begins when the scene stands still (a window that asks for less motion, or a layer with no table of motion), in lengths of a line from its start: the start by default.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub at_rest: f32,
+    pub lines: Vec<StrokeLine>,
+}
+
+/// One line of a layer that draws lines: its points, and how far into the layer's loop it is.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct StrokeLine {
+    /// The points the line goes through, flat: `x0, y0, x1, y1, ...`, each pair in shares of the canvas's width (`x`) and height (`y`) from its top left corner. At least two points, and at most `MAX_STROKE_POINTS`.
+    pub points: Vec<f32>,
+    /// How far into the layer's loop the line is at second 0, 0 to 1 (the layer's own `phase` is added): none by default.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub phase: f32,
+    /// How much of the layer's own opacity the line has, 0 to 1: all of it by default.
+    #[serde(default = "whole", skip_serializing_if = "is_whole")]
+    pub opacity: f32,
+}
+
+/// The default of a line's opacity: all of the layer's.
+fn whole() -> f32 {
+    1.0
+}
+
+/// Whether a line's opacity is all of the layer's, for a table that leaves out what it does not say.
+fn is_whole(value: &f32) -> bool {
+    *value == 1.0
+}
+
+impl LayerStrokes {
+    /// What is wrong with the lines, in words that follow "lines": nothing when every number is one, the width is a width, the window is from 0 to 2, there are at most `MAX_STROKE_LINES` lines of at least two points
+    /// each (and `MAX_STROKE_POINTS` at the most), the layer holds at most `MAX_STROKE_POINTS_TOTAL` points, each point lies within `MAX_STROKE_REACH` of the canvas, and each phase and opacity is from 0 to 1.
+    pub fn problem(&self) -> Option<String> {
+        if !self.width.is_finite() || self.width <= 0.0 || self.width > MAX_STROKE_WIDTH {
+            return Some(format!("have a width of {}, which must be more than nothing and at most {MAX_STROKE_WIDTH} of the canvas's height", self.width));
+        }
+        if !self.window.is_finite() || !(0.0..=2.0).contains(&self.window) {
+            return Some(format!("show {} of a line at once, which must be from 0 to 2 of its length", self.window));
+        }
+        if !self.at_rest.is_finite() || self.at_rest.abs() > MAX_MOTION_ALONG {
+            return Some(format!("begin at {} of a line at rest, which must be from -{MAX_MOTION_ALONG} to {MAX_MOTION_ALONG} of its length", self.at_rest));
+        }
+        if self.lines.is_empty() || self.lines.len() > MAX_STROKE_LINES {
+            return Some(format!("are {} (from 1 to {MAX_STROKE_LINES} lines are allowed)", self.lines.len()));
+        }
+        let mut total = 0usize;
+        for (number, line) in self.lines.iter().enumerate() {
+            let points = line.points.len() / 2;
+            total += points;
+            if line.points.len() % 2 != 0 || !(2..=MAX_STROKE_POINTS).contains(&points) {
+                return Some(format!("have a line {} of {} numbers, which must be from 2 to {MAX_STROKE_POINTS} points of two numbers each", number + 1, line.points.len()));
+            }
+            if line.points.iter().any(|at| !at.is_finite() || at.abs() > MAX_STROKE_REACH) {
+                return Some(format!("have a line {} with a point that is not a number or lies further than {MAX_STROKE_REACH} of the canvas from its corner", number + 1));
+            }
+            if !line.phase.is_finite() || !(0.0..=1.0).contains(&line.phase) {
+                return Some(format!("have a line {} with a phase of {}, which must be from 0 to 1", number + 1, line.phase));
+            }
+            if !line.opacity.is_finite() || !(0.0..=1.0).contains(&line.opacity) {
+                return Some(format!("have a line {} with an opacity of {}, which must be from 0 to 1", number + 1, line.opacity));
+            }
+        }
+        if total > MAX_STROKE_POINTS_TOTAL {
+            return Some(format!("hold {total} points together (at most {MAX_STROKE_POINTS_TOTAL} are allowed to one layer)"));
+        }
+        None
+    }
 }
 
 /// What a plugin asks of the Cursio that runs it (`[engines]` in `plugin.toml`): the lowest build it runs on. A table that names nothing asks nothing.

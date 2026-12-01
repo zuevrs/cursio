@@ -471,6 +471,9 @@ pub fn parse_manifest(raw: &str, folder_name: &str) -> Result<PluginManifest, St
         }
     }
 
+    // A layer of a scene that is like an earlier one (`like = N`) gets that layer's table before the manifest is read from the text's tables.
+    backgrounds::share_tables(&mut table, raw)?;
+
     let json_val = serde_json::to_value(&table).map_err(|e| format!("line 1: {e}"))?;
     let mut manifest: PluginManifest = serde_json::from_value(json_val).map_err(|err| {
         let msg = err.to_string();

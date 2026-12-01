@@ -18,7 +18,7 @@ fn drift(period: f32, x: f32) -> LayerMotion {
 }
 
 fn layer(rest: f32, motion: Option<LayerMotion>) -> SceneLayer {
-    SceneLayer { file: PathBuf::from("/nowhere/layer.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest, motion, bleed: 0.0, answer: Default::default(), frame: None, follows: None, pixels: 1 }
+    SceneLayer { file: PathBuf::from("/nowhere/layer.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest, motion, bleed: 0.0, answer: Default::default(), frame: None, follows: None, pixels: 1, strokes: None }
 }
 
 fn scene_of(layers: Vec<SceneLayer>) -> SceneData {
@@ -225,13 +225,18 @@ fn the_scenes_that_ship_all_move_and_ask_for_thirty_frames_a_second_at_the_most_
     // More than fifteen frames a second is more than a quiet scene should ask for (the pulses were 1353 and 1072 a minute at a step of a hundredth of the opacity), and a scene made of parts has some
     // that go on moving a pixel in less than a fifteenth of a second all the time (a plant that sways, snow that falls, blocks that travel along a cloud): a frame for each pixel is what such a part
     // needs, so these ask for up to the thirty of the ceiling. They are listed, and the list only shrinks: what the window pays for them is measured by the cost script, not guessed from the frames.
-    const BUSY: [&str; 6] = [
+    // The three that came on the list with the pack `scenes_originals_1to1` (the pen's dots of the two Plotter Tides and the beam of Vector Range) are the pens and the beam of the scenes they are copied from:
+    // a point that runs along a line at tens of pixels a second is a step of a pixel in less than a thirtieth of a second, and a frame for each pixel is what makes it run as theirs does.
+    const BUSY: [&str; 9] = [
         "open-scenes/paper-garden",
         "open-scenes/paper-garden-kraft",
         "open-scenes/block-clouds",
         "open-scenes/night-reef",
         "open-scenes/koi-mosaic",
         "open-scenes/snow-pines",
+        "open-scenes/plotter-tide",
+        "open-scenes/plotter-tide-night",
+        "open-scenes/vector-range",
     ];
     let mut busy = Vec::new();
     for scene in ours {

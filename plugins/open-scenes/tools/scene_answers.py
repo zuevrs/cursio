@@ -29,8 +29,8 @@ BY_KIND = {
 
 # What moves in each scene of Open Scenes, by part (their `motion.tsv`).
 OPEN_SCENES = {
-    "halftone-dawn": {"sun-wide": "pulse", "hills-a-thin": "pulse", "hills-a": "pulse", "hills-b-thin": "pulse", "hills-b": "pulse"},
-    "halftone-dusk": {"sun-wide": "pulse", "hills-a-thin": "pulse", "hills-a": "pulse", "hills-b-thin": "pulse", "hills-b": "pulse"},
+    "halftone-dawn": {**{f"sun-ring-{n}": "pulse" for n in range(11)}, **{f"hills-{n}": "pulse" for n in range(10)}},
+    "halftone-dusk": {**{f"sun-ring-{n}": "pulse" for n in range(11)}, **{f"hills-{n}": "pulse" for n in range(10)}},
     "plotter-tide": {"lines-a": "pulse", "lines-b": "pulse", "lines-c": "pulse"},
     "plotter-tide-night": {"lines-a": "pulse", "lines-b": "pulse", "lines-c": "pulse"},
     "paper-garden": {"left": "sway", "right-a": "sway", "right-b": "sway", "corner-a": "sway", "corner-b": "sway"},
@@ -85,9 +85,11 @@ def auto_kind(label, moves, steps):
 
 def auto_kind_of(ent):
     """The kind of a layer that plays an animation, or None where it plays none."""
+    if getattr(ent, "lines", None) is not None:
+        return ent.kind  # a layer of lines (`strokes.py`) goes at the pace of the work, as the parts of a line of the plotter did
     if ent.track is None or ent.keys is None:
         return None
-    moves = any(key[1] or key[2] or key[4] or key[6] or (key[5] is not None and abs(key[5] - 1.0) > 1e-9) for key in ent.keys)
+    moves = any(key[1] or key[2] or key[4] or key[6] or (key[5] is not None and abs(key[5] - 1.0) > 1e-9) or (key[7] is not None and abs(key[7] - 1.0) > 1e-9) for key in ent.keys)
     return auto_kind(auto_label(ent), moves, ent.track.ease == "steps")
 
 

@@ -93,14 +93,16 @@ fn held(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
     if value.is_finite() { value.clamp(low, high) } else { fallback }
 }
 
-/// The map that a pose makes: the picture grown by `scale`, sheared by `skew` degrees along its width, turned by `rotate` degrees (clockwise where positive, on a screen that counts down) about `pivot`, and
+/// The map that a pose makes: the picture grown by `scale` (and by `scale_y` more down), sheared by `skew` degrees along its width, turned by `rotate` degrees (clockwise where positive, on a screen that counts down) about `pivot`, and
 /// then shifted by `shift`; all in the canvas's units (heights). A pose with a number in it that is not one is a pose with that part at rest.
 pub fn local_of(pose: &Pose, pivot: [f32; 2], shift: [f32; 2]) -> Affine {
     let (turn, scale, skew) = (held(pose.rotate, -1440.0, 1440.0, 0.0).to_radians(), held(pose.scale, 0.0, 16.0, 1.0), held(pose.skew, -80.0, 80.0, 0.0).to_radians());
+    // `scale_y` is the growth down on top of the growth in both ways (a stylesheet's `scaleY` after a `scale`).
+    let down = scale * held(pose.scale_y, 0.0, 16.0, 1.0);
     let (sin, cos, lean) = (turn.sin(), turn.cos(), skew.tan());
     // The matrix is turn . shear . growth, which the columns of it are written out of.
     let (a, b) = (cos * scale, sin * scale);
-    let (c, d) = (scale * (cos * lean - sin), scale * (sin * lean + cos));
+    let (c, d) = (down * (cos * lean - sin), down * (sin * lean + cos));
     let pivot = [held(pivot[0], -8.0, 8.0, 0.0), held(pivot[1], -8.0, 8.0, 0.0)];
     let shift = [held(shift[0], -8.0, 8.0, 0.0), held(shift[1], -8.0, 8.0, 0.0)];
     Affine { a, b, c, d, e: pivot[0] + shift[0] - (a * pivot[0] + c * pivot[1]), f: pivot[1] + shift[1] - (b * pivot[0] + d * pivot[1]) }

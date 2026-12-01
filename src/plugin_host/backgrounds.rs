@@ -64,6 +64,73 @@ fn line_after(raw: &str, from: usize, needle: &str) -> usize {
     line_at_offset(raw, found)
 }
 
+/// The pieces of a koi that follow one path a few seconds apart play ONE table of keys each, and a table is a hundred keys; written out for every piece the manifest of a scene was most of what the host may
+/// read (`MAX_MANIFEST_BYTES`). So a layer's `motion` may say `like = N`, the number of an EARLIER layer of its scene (counting from 0, as `follows` does), and it then plays that layer's table: the whole of it
+/// is copied, and whatever the layer says itself besides (its own `phase` above all, a `pivot`, even a `period`) replaces what was copied. The copy is of the table as it is once the layer it names has been
+/// read, so a layer may be like one that is like another. This is done on the text's own tables before anything is read from them, so that everything after it (the checks, the window) sees plain tables, and a
+/// `like` that cannot be followed is a refusal in the words of the other tables: the scene's line, the scene, the layer and what is wrong.
+pub(super) fn share_tables(table: &mut toml::map::Map<String, toml::Value>, raw: &str) -> Result<(), String> {
+    let Some(toml::Value::Array(scenes)) = table.get_mut("backgrounds") else {
+        return Ok(());
+    };
+    // A manifest with more scenes, or a scene with more layers, than the host reads is refused by `check` whatever is in it: no copy is made for it.
+    for (index, scene) in scenes.iter_mut().enumerate().take(MAX_BACKGROUNDS) {
+        let id = scene.get("id").and_then(toml::Value::as_str).map(|id| shown(id, 40)).unwrap_or_default();
+        let Some(layers) = scene.get_mut("layers").and_then(toml::Value::as_array_mut) else {
+            continue;
+        };
+        // A layer that says only `like` is not a table the reader can refuse by its own words, so the count is refused here, in the words `check` has for it, and no copy is made for it.
+        if layers.len() > MAX_BACKGROUND_LAYERS {
+            let line = line_at_offset(raw, scene_offset(raw, index));
+            return Err(format!("line {line}: background `{id}` has {} layers (at most {MAX_BACKGROUND_LAYERS} allowed)", layers.len()));
+        }
+        let like_of = |layer: &toml::Value| layer.get("motion").and_then(|motion| motion.get("like")).cloned();
+        // Which layers a later one is like, so that only those tables are copied aside.
+        let mut wanted: HashSet<usize> = HashSet::new();
+        for layer in layers.iter() {
+            if let Some(toml::Value::Integer(of)) = like_of(layer)
+                && let Ok(of) = usize::try_from(of)
+            {
+                wanted.insert(of);
+            }
+        }
+        let mut kept: std::collections::HashMap<usize, toml::map::Map<String, toml::Value>> = std::collections::HashMap::new();
+        for (number, layer) in layers.iter_mut().enumerate() {
+            let here = || line_at_offset(raw, scene_offset(raw, index));
+            if let Some(like) = like_of(layer) {
+                let Some(of) = (match like {
+                    toml::Value::Integer(of) => usize::try_from(of).ok(),
+                    _ => None,
+                }) else {
+                    return Err(format!("line {}: background `{id}`: layer {} says `like` of something that is not the number of an earlier layer (a whole number from 0)", here(), number + 1));
+                };
+                if of >= number {
+                    return Err(format!("line {}: background `{id}`: layer {} says `like = {of}`, which is not before it (a layer is like an earlier one, counting from 0)", here(), number + 1));
+                }
+                let Some(source) = kept.get(&of) else {
+                    return Err(format!("line {}: background `{id}`: layer {} says `like = {of}`, and that layer has no table of motion to play", here(), number + 1));
+                };
+                let mut copy = source.clone();
+                if let Some(own) = layer.get_mut("motion").and_then(toml::Value::as_table_mut) {
+                    own.remove("like");
+                    for (key, value) in std::mem::take(own) {
+                        copy.insert(key, value);
+                    }
+                    *own = copy;
+                }
+            }
+            // A table with more keys than the host reads is refused by `check` where it stands, and no layer is made like it.
+            if wanted.contains(&number)
+                && let Some(motion) = layer.get("motion").and_then(toml::Value::as_table)
+                && motion.get("keys").and_then(toml::Value::as_array).is_none_or(|keys| keys.len() <= crate::plugin_proto::MAX_MOTION_KEYS)
+            {
+                kept.insert(number, motion.clone());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A line number that is worked out only when a refusal prints it. A scene made of parts has hundreds of layers in a manifest of hundreds of kilobytes, and counting the lines up to each of them,
 /// or to each scene, before anything was wrong was most of the seconds that the window took to start, and it was done again at every look of the host at its plugins.
 struct Lazy<F: Fn() -> usize>(F);
@@ -130,11 +197,19 @@ pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> 
             let at = Lazy(|| line_after(raw, scene_offset(raw, index), &layer.picture));
             let node = layer.picture.is_empty();
             if node {
-                if layer.motion.is_none() {
-                    return Err(format!("line {at}: background `{}`: layer {} has no picture, so it only carries other layers, and needs a table of motion", spec.id, number + 1));
+                if layer.motion.is_none() && layer.strokes.is_none() {
+                    return Err(format!("line {at}: background `{}`: layer {} has no picture, so it only carries other layers, and needs a table of motion (or lines to draw)", spec.id, number + 1));
                 }
             } else if let Some(problem) = picture_path_problem(&layer.picture) {
                 return Err(format!("line {at}: background `{}`: picture `{}` {problem}", spec.id, shown(&layer.picture, 60)));
+            }
+            if let Some(strokes) = &layer.strokes {
+                if !node {
+                    return Err(format!("line {at}: background `{}`: layer {} has a picture and lines: a layer has the one or the other", spec.id, number + 1));
+                }
+                if let Some(problem) = strokes.problem() {
+                    return Err(format!("line {at}: background `{}`: the lines of layer {} {problem}", spec.id, number + 1));
+                }
             }
             if (node || layer.frame.is_some() || layer.follows.is_some()) && spec.canvas.is_none() {
                 return Err(format!("line {at}: background `{}`: layer {} is a part of a drawing (a frame, no picture, or a layer it follows), so the scene needs a `canvas`", spec.id, number + 1));
@@ -267,3 +342,8 @@ pub(super) fn check_without_run(manifest: &PluginManifest, raw: &str) -> Result<
 #[cfg(test)]
 #[path = "backgrounds_motion_tests.rs"]
 mod motion_tests;
+
+// A layer that is like an earlier one (`like = N`) plays its table.
+#[cfg(test)]
+#[path = "backgrounds_like_tests.rs"]
+mod like_tests;

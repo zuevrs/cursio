@@ -12,24 +12,50 @@ def scenes(e, frames_of):
     Motion, sway, sampled, stops_of, rocked = e.Motion, e.sway, e.sampled, e.stops_of, e.rocked
     out = []
 
-    # ---- Halftone Dawn and Dusk: dots that swell and shrink, the hills in two waves that the other way about --------------------------------------------
-    def halftone(id, name, function, look):
-        def mist(phase):
-            return sampled(40, lambda t: ((0.865 - 0.165 * math.cos(2 * math.pi * (t + phase))) - 0.7) / 0.3)
+    # ---- Halftone Dawn and Dusk: the dots swell and shrink in WAVES that run away from the sun (their `halftone-dawn.ts:35-37, 120-145`) -------------------------------------------------------------------
+    # A dot is a stroke of zero length, so its width is its size, and their stylesheet gives each ring of the sun (12 units of distance from its middle) and each band of the hills (12 units of distance from the
+    # sun's own column) the same loop of widths a little later than the ring or band before it: `lag = ((band + 0.5) * 12 / length) % 1` of the loop. The sun's loop is 24 s and its length 132, so eleven rings
+    # make one wave and the rings that are eleven apart swell together: ELEVEN LAYERS of the sun, each the dots of those rings. The hills' loop is 40 s and its length 560, which is forty-seven bands to a wave;
+    # these are cut into ten layers, a tenth of a wave (four seconds) apart. A width between two drawings is a fade between them (the thinner one under, the wider one over, by the share of the area that
+    # the width asks for), so no dot is wider or thinner than the two drawings, which are the extremes of their loop.
+    RING_WAVE = (0.8, 1.32, 1.4)  # the scale of a dot at the thinnest, at the widest, and how sharp the crest is: `SUN_WAVE` of theirs
+    HILL_WAVE = (1.03, 0.7, 1.5)  # `HILL_WAVE` of theirs: here the crest is the thinnest
+    RINGS, SUN_LOOP, HILL_LOOP, HILL_GROUPS = 11, 24, 40, 10
 
-        steady = Motion(40, [(0.0, 0.0, 0.0, 1.0), (1.0, 0.0, 0.0, 1.0)])
+    def fade(wave, thin, wide, loop, n):
+        """The loop of the wider drawing's opacity over the thinner one: the area of a dot at the width of their keyframes at the place of the loop, as a share of the area between the two drawings."""
+        rest, peak, sharp = wave
+
+        def at(u):
+            size = rest + (peak - rest) * ((1 + math.cos(2 * math.pi * u)) / 2) ** sharp
+            return (size * size - thin * thin) / (wide * wide - thin * thin)
+
+        return sampled(loop, at, n)
+
+    def started(motion, phase):
+        """The loop that begins `phase` of the way round: where their stylesheet's delay puts the elements at the start of the scene."""
+        return Motion(motion.period, motion.keys, motion.ease, motion.steps, motion.alternate, round(phase, 4))
+
+    def halftone(id, name, function, look):
+        steady = lambda loop, opacity: Motion(loop, [(0.0, 0.0, 0.0, opacity), (1.0, 0.0, 0.0, opacity)], "linear", 0, False, 0.0)  # noqa: E731
         sun, hills = tops(3), tops(4)
-        low, high = hills & phased(40, 0.0, 0.5), hills & phased(40, 0.5, 1.0)
+        sun_loop = fade(RING_WAVE, 0.8, 1.32, SUN_LOOP, 24)
+        hill_loop = fade(HILL_WAVE, 0.7, 1.0, HILL_LOOP, 20)
+        # The place of the loop that the elements of a group stand at when the scene begins is the share of a loop that their delay is before it: `(-delay) % loop / loop`.
+        rings = [Part(f"sun-ring-{ring}", e.NOTHING, 0.7, like="sun", only=phased(SUN_LOOP, (RINGS - 0.5 - ring) / RINGS - 0.02, (RINGS - 0.5 - ring) / RINGS + 0.02), rest=0.0, widen=1.32,
+                      motion=started(sun_loop, (RINGS - 0.5 - ring) / RINGS), kind="pulse", what=f"the dots of every {RINGS}th ring, from ring {ring}, swell by two thirds and shrink as the wave of the sun passes them", anim=("breathe",))
+                 for ring in range(RINGS)]
+        bands = [Part(f"hills-{band}", hills & phased(HILL_LOOP, band / HILL_GROUPS, (band + 1) / HILL_GROUPS), 0.7, motion=started(hill_loop, (band + 0.5) / HILL_GROUPS), kind="pulse",
+                      what=f"the dots of a tenth of the hills' wave (number {band}) shrink to the thin ones as the wave passes and swell back", anim=("mist",)) for band in range(HILL_GROUPS)]
         return Scene(id, name, "halftone-dawn.ts", function, look, 5, [
             Part("paper", tops(2), 0.25),
-            Part("sun", sun, 0.7),
-            Part("sun-wide", e.NOTHING, 0.7, like="sun", rest=0.0, widen=1.32, motion=sampled(24, lambda t: (1.06 + 0.26 * math.cos(2 * math.pi * t) - 1.0) / 0.32),
-                 kind="pulse", what="the warm dots swell by a third and settle", anim=("breathe",)),
-            Part("hills-a-thin", e.NOTHING, 0.7, like="hills-a", rest=0.0, widen=0.7, motion=steady, kind="pulse", what="the dots of the first half of the hills at their thinnest, shown while the others are not", anim=("mist",)),
-            Part("hills-a", low, 0.7, motion=mist(0.25), kind="pulse", what="the dots of the first half of the hills swell and shrink to the thin ones", anim=("mist",)),
-            Part("hills-b-thin", e.NOTHING, 0.7, like="hills-b", rest=0.0, widen=0.7, motion=steady, kind="pulse", what="the dots of the second half of the hills at their thinnest", anim=("mist",)),
-            Part("hills-b", high, 0.7, motion=mist(0.75), kind="pulse", what="the dots of the second half swell as the first shrink", anim=("mist",)),
-        ], note="the stroke width of a dot is a fade between two drawings of it, so a dot is never thinner than 0.7 of its width or wider than 1.32")
+            Part("sun", sun, 0.7, motion=steady(SUN_LOOP, 0.0), kind="rest", what="the sun as it is drawn at rest, put away while the scene moves and the thin sun and the rings take its place"),
+            Part("sun-thin", e.NOTHING, 0.7, like="sun", rest=0.0, widen=RING_WAVE[0], motion=steady(SUN_LOOP, 1.0), kind="pulse", what="every dot of the sun at its thinnest, which is what the rings swell from", anim=("breathe",)),
+            *rings,
+            Part("hills-thin", e.NOTHING, 0.7, like=",".join(f"hills-{band}" for band in range(HILL_GROUPS)), rest=0.0, widen=HILL_WAVE[1], motion=steady(HILL_LOOP, 1.0), kind="pulse",
+                 what="every dot of the hills at its thinnest, which the bands fade back to and from", anim=("mist",)),
+            *bands,
+        ], note="the width of a dot is a fade between two drawings of it; the eleven rings and the ten bands of the hills have each their own phase of the loop, and a dot of a band is up to a twentieth of a loop off its own wave's phase", crop=True)
 
     out.append(halftone("halftone-dawn", "Halftone Dawn (light)", "halftoneDawnSvg", "light"))
     out.append(halftone("halftone-dusk", "Halftone Dusk (dark)", "halftoneDuskSvg", "dark"))

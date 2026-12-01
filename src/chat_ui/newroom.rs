@@ -756,6 +756,12 @@ impl ChatView {
         (room > 0.0).then(|| crate::scale::design(room) + lift)
     }
 
+    /// How high the room is over the block that stands in the middle of the empty Thread (the field, the row over it and the starters under it), in points of the design, as the last frame that had the field there
+    /// measured it, and the same room stands under the block: the veil of a scene is a plate round that block and not a band down the whole card (`scene_veil::plate`). None before such a frame.
+    pub(super) fn block_room(&self) -> Option<f32> {
+        self.placing.marks.height.get().map(crate::scale::design)
+    }
+
     /// What the pane has for the starters that hang under the field, as the last frame measured it (`chat_states::starters`): the room under the block, which is as much as the
     /// room over it (`top_mark` reads that one), and the line that the chips wrap in, the column that the field stands in less what it keeps at each side. None until a frame has
     /// laid the block out and measured the pane.

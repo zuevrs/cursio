@@ -23,7 +23,14 @@ pub struct Part<'a> {
 
 /// The colours that `parts` have, a block of the canvas at a time (`BLOCKS`): for each part, each block that it covers by as much as a place is (`MIN_COVER`) is one colour, the mean of what the part shows
 /// there, with its alpha how much of the block the part covers. A part that has no size, no pixels or no frame that is a number lies over nothing.
+#[cfg(test)]
 pub fn tones_of_parts(parts: &[Part<'_>]) -> Vec<Hsla> {
+    blocks_of_parts(parts).into_iter().map(|(_, tone)| tone).collect()
+}
+
+/// The same places as `tones_of_parts`, each with the column of the canvas's blocks it lies in (0 up to `BLOCKS.0`): the words stand in a column of the room, and the veil is measured on the
+/// blocks of that column and no others (`scene_veil`).
+pub fn blocks_of_parts(parts: &[Part<'_>]) -> Vec<(usize, Hsla)> {
     let (cols, rows) = BLOCKS;
     let mut tones = Vec::new();
     // What one part has in each block: the colour multiplied by the alpha, and the alpha, summed over the points of the block.
@@ -31,12 +38,12 @@ pub fn tones_of_parts(parts: &[Part<'_>]) -> Vec<Hsla> {
     for part in parts {
         sums.fill([0.0; 4]);
         read(part, &mut sums);
-        for sum in &sums {
+        for (at, sum) in sums.iter().enumerate() {
             let cover = sum[3] / (READ_ACROSS * READ_ACROSS) as f32;
             if sum[3] <= 0.0 || cover < MIN_COVER {
                 continue;
             }
-            tones.push(Rgba { r: sum[0] / sum[3], g: sum[1] / sum[3], b: sum[2] / sum[3], a: cover }.into());
+            tones.push((at % cols, Rgba { r: sum[0] / sum[3], g: sum[1] / sum[3], b: sum[2] / sum[3], a: cover }.into()));
         }
     }
     tones

@@ -6,7 +6,7 @@ use crate::plugin_proto::LayerFrame;
 use crate::plugin_scenes::{PictureFormat, SceneLayer};
 
 fn layer(file: &str, rest: f32, frame: Option<LayerFrame>, bleed: f32) -> SceneLayer {
-    SceneLayer { file: PathBuf::from(file), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest, motion: None, bleed, answer: Default::default(), frame, follows: None, pixels: 1 }
+    SceneLayer { file: PathBuf::from(file), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest, motion: None, bleed, answer: Default::default(), frame, follows: None, pixels: 1, strokes: None }
 }
 
 fn part(x: f32, y: f32, width: f32, height: f32) -> Option<LayerFrame> {

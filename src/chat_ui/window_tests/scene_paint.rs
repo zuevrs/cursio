@@ -382,6 +382,9 @@ fn the_first_message_does_not_dissolve_a_scene_the_veil_rises_over_half_a_second
     pass(cx, Duration::from_secs(1));
     let arrived = drawn_now(cx, handle, &view).expect("it is painted");
     assert_eq!((arrived.fade, arrived.calm), (1.0, 0.0), "after a second it has arrived whole, at the empty room's strength");
+    // The veil lies under the words only (b4633): the margins beside the reading column show the scene whole whatever the words bear, and the column shows what they bear of it.
+    assert_eq!(arrived.margin, 1.0, "the margins show the scene as it was drawn");
+    assert!((arrived.under - arrived.share).abs() < 1e-4, "{} under the words, where they bear {}", arrived.under, arrived.share);
     // The frame that the message comes in still has it, whole and at that strength: the ramp of the veil begins at this frame.
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&first_message(), cx));
@@ -401,6 +404,10 @@ fn the_first_message_does_not_dissolve_a_scene_the_veil_rises_over_half_a_second
     pass(cx, Duration::from_millis((backdrops::CALM_SECONDS * 500.0) as u64 + 60));
     let calm = cx.update_window(handle, |_, window, cx| frame(&view, window, cx)).unwrap().expect("still drawn after the half second");
     assert_eq!((calm.calm, calm.fade, calm.share), (1.0, 1.0, arrived.share), "calmed, whole, and measured as it was");
+    // The conversation's calm is a veil under the words, and the margins, where no word stands, keep the scene whole.
+    assert_eq!(calm.margin, 1.0, "the margins are not calmed");
+    // (The session's own lift may add a little to what the calm leaves, never more than the words bear.)
+    assert!(calm.under >= calm.share * backdrops::CONVERSATION_SHARE - 1e-4 && calm.under <= calm.share + 1e-4 && calm.under < calm.margin, "{} under the words of a conversation, where they bear {}", calm.under, calm.share);
     assert_eq!(calm.key, arrived.key, "the same scene");
     assert!(box_of(MARK).is_some() && field_painted().is_none(), "known by its name, and no letters in its place");
     // It rests as it does in the empty room: after twenty seconds without input nothing asks for a frame of it, and it is drawn still.
@@ -531,4 +538,112 @@ fn a_scene_that_wears_an_effect_has_one_picture_of_it_over_its_layers_moving_or_
     assert!(arrived(cx).effect.is_none(), "none is no picture");
     backdrops::set_scenes(vec![wearing(Effect::Dither, false)]);
     assert!(arrived(cx).effect.is_none(), "a plugin that does not offer the choice has no effect, whatever a file says");
+}
+
+// A layer that draws lines (a pen's dots, a beam, a comet's trail) is a layer of the scene like another: the frame makes its lines, they run along with the scene's clock, and a window that asked for less
+// motion shows them at rest, where `at_rest` says they begin.
+#[gpui_kit::test]
+fn a_layer_that_draws_lines_has_them_in_every_frame_and_they_run_along_with_the_clock_and_stand_still_where_no_motion_is_wanted(cx: &mut TestAppContext) {
+    use crate::plugin_proto::{LayerAnswer, LayerMotion, LayerStrokes, MotionEase, MotionKey, StrokeLine};
+    use crate::plugin_scenes::{PictureFormat, SceneLayer};
+    let _clock = widgets::step_clock_in_test();
+    let fixture = scene_plugin::install("scene-paint-strokes");
+    let drawing = changed(&fixture, PALE, |scene| {
+        scene.canvas = Some(16.0 / 9.0);
+        // One line across the canvas, a quarter of its length showing, and that quarter runs from its start to past its end in twenty seconds.
+        let keys = vec![MotionKey { at: 0.0, along: 0.0, ..MotionKey::default() }, MotionKey { at: 1.0, along: 1.0, ..MotionKey::default() }];
+        scene.layers.push(SceneLayer {
+            file: std::path::PathBuf::new(),
+            depth: 0.0,
+            bytes: 0,
+            format: PictureFormat::Png,
+            rest: 1.0,
+            motion: Some(LayerMotion { period: 20.0, ease: MotionEase::Linear, steps: 0, alternate: false, phase: 0.0, keys, pivot: None }),
+            bleed: 0.0,
+            answer: LayerAnswer::default(),
+            frame: None,
+            follows: None,
+            pixels: 0,
+            strokes: Some(Arc::new(LayerStrokes { width: 0.004, color: [20, 30, 40], window: 0.25, at_rest: 0.5, lines: vec![StrokeLine { points: vec![0.2, 0.3, 0.8, 0.3], phase: 0.0, opacity: 1.0 }] })),
+        });
+    });
+    let _listed = Listed::new(vec![drawing]);
+    let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
+    let _chosen = Chosen::new(scene_setting(PALE));
+    key_to_the_field(cx, handle, &view);
+    drawn_at(cx, handle, &view, 1440.0, 900.0).expect("the scene is drawn");
+    let arrived = |cx: &mut TestAppContext, span: Duration| {
+        pass(cx, span);
+        drawn_now(cx, handle, &view).expect("the scene is drawn")
+    };
+    let early = arrived(cx, Duration::from_secs(2));
+    let (index, shown, first) = early.stroked.first().cloned().expect("the layer that draws lines drew in the frame");
+    assert_eq!((index, shown), (early.placed.len(), 1), "it is the layer after the picture's own, and its one line showed something");
+    assert!(first.len() >= 2 && first.iter().all(|point| point.iter().all(|at| at.is_finite())), "the part that shows is a line with points of the room: {first:?}");
+    assert!(early.wait.is_some(), "lines that run ask the clock for the next frame, as a layer that moves does");
+    // Four seconds later the quarter that shows has gone a fifth of a length on: the line is the same line, its visible part further along.
+    let later = arrived(cx, Duration::from_secs(4));
+    let (_, _, moved) = later.stroked.first().cloned().expect("and in the later frame too");
+    assert!(moved[0][0] > first[0][0] + 1.0, "the part that shows began at x {} and begins at x {} four seconds on", first[0][0], moved[0][0]);
+    assert!((moved[0][1] - first[0][1]).abs() < 0.01, "along the same line, not off it");
+    // A window that asked for less motion shows the line at rest, where the layer says it begins, and asks for no frame.
+    without_motion(cx, |cx| {
+        key_to_the_field(cx, handle, &view);
+        let still = drawn_at(cx, handle, &view, 1440.0, 900.0).expect("the still scene is drawn");
+        let (_, _, at_rest) = still.stroked.first().cloned().expect("a scene that stands still still shows its lines");
+        assert!(still.still && still.wait.is_none(), "the scene stands still and asks for nothing");
+        assert!(at_rest[0][0] > first[0][0] && at_rest[0][0] < moved[0][0] + 1.0e4, "the visible part begins half way along the line: {at_rest:?}");
+    });
+}
+
+// The veil lies under the words and nowhere else (b4633): in the empty room those are the field and what hangs round it, in the middle of the pane, so the veil is a plate round that block and the scene
+// shows whole over it and under it and beside it; behind a conversation the words are the whole column, and the plate is the band of the column from the top to the foot.
+#[gpui_kit::test]
+fn the_veil_of_an_empty_room_is_a_plate_round_the_block_of_words_and_a_band_the_whole_height_behind_a_conversation(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let fixture = scene_plugin::install("scene-paint-plate");
+    let _listed = Listed::new(fixture.scenes.clone());
+    let (_guard, handle, terminal, view) = slash_window(cx, Vec::new());
+    // The pale scene: it is the one whose light the words of the dark look cannot bear whole, so there is a veil to find under them.
+    let _chosen = Chosen::new(scene_setting(PALE));
+    key_to_the_field(cx, handle, &view);
+    drawn_at(cx, handle, &view, 1440.0, 900.0).expect("the scene is drawn");
+    pass(cx, Duration::from_secs(1));
+    let empty = drawn_now(cx, handle, &view).expect("the scene is drawn in the empty room");
+    assert_eq!((empty.calm, empty.margin), (0.0, 1.0), "the empty room, with the margins whole");
+    let (first, last) = empty.words.expect("the block of the empty room has been measured by now");
+    assert!(first > 100.0 && last > first + 100.0, "the block stands in the middle with room over it: {first} to {last}");
+    let (cols, rows, veil) = empty.plate.clone().expect("the veil is a plate");
+    assert_eq!(veil.len(), cols * rows);
+    let at = |column: usize, y: f32| veil[(((y - empty.card.y) / empty.card.h * rows as f32).floor().max(0.0) as usize).min(rows - 1) * cols + column];
+    let wanted = ((1.0 - empty.under) * 255.0).round() as u8;
+    assert!(wanted > 0, "the words bear something of the scene, so there is a veil to find");
+    let middle = cols / 2;
+    assert_eq!(at(middle, (first + last) / 2.0), wanted, "under the block the veil is what the words bear");
+    assert_eq!(at(middle, empty.card.y + 1.0), 0, "over the block the scene shows whole");
+    assert_eq!(at(middle, empty.card.y + empty.card.h - 1.0), 0, "and under it");
+    for y in [empty.card.y + 1.0, first, (first + last) / 2.0, last, empty.card.y + empty.card.h - 1.0] {
+        assert_eq!(at(0, y), 0, "beside the column the scene shows whole at {y}");
+        assert_eq!(at(cols - 1, y), 0, "at the other side too");
+    }
+    // The first message: the room grows calm, and the plate grows with it until it is the band of the column from the top to the foot.
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&first_message(), cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+    })
+    .unwrap();
+    pass(cx, Duration::from_millis((backdrops::CALM_SECONDS * 500.0) as u64));
+    let half = cx.update_window(handle, |_, window, cx| frame(&view, window, cx)).unwrap().expect("drawn half way");
+    let (_, _, growing) = half.plate.clone().expect("a plate half way");
+    let covered = |plate: &[u8]| (0..rows).filter(|row| plate[row * cols + middle] > 0).count();
+    assert!(covered(&growing) > covered(&veil), "half way through the calm the veil covers more of the column than it did in the empty room");
+    pass(cx, Duration::from_millis((backdrops::CALM_SECONDS * 500.0) as u64 + 60));
+    let talking = cx.update_window(handle, |_, window, cx| frame(&view, window, cx)).unwrap().expect("drawn behind the conversation");
+    assert_eq!(talking.calm, 1.0);
+    let (_, _, band) = talking.plate.clone().expect("a plate behind the conversation");
+    let wanted = ((1.0 - talking.under) * 255.0).round() as u8;
+    assert!(wanted > 0, "the words of a conversation bear something of the scene");
+    assert!((0..rows).all(|row| band[row * cols + middle] == wanted), "behind a conversation the column is under the veil from the top to the foot");
+    assert!((0..rows).all(|row| band[row * cols] == 0), "and the margin beside it is not");
 }

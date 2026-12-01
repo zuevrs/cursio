@@ -9,13 +9,14 @@
 use crate::plugin_host::{ApprovalStore, discover_one, is_valid_plugin_id, places};
 use crate::plugin_included::Roots;
 use crate::plugin_proto::{
-    LayerAnswer, LayerFrame, LayerMotion, MAX_BACKGROUND_LAYERS, MAX_BLEED, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, MAX_SCENE_PIXELS, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, PointerAnswer, SettingKind,
+    LayerAnswer, LayerFrame, LayerMotion, LayerStrokes, MAX_BACKGROUND_LAYERS, MAX_BLEED, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, MAX_SCENE_PIXELS, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, PointerAnswer, SettingKind,
 };
 use crate::plugin_proto::picture::MOST_PIXELS;
 use crate::term_images::{MAX_IMAGE_DIM, image_dimensions};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 // What a layer does while its scene moves, worked out from the scene's clock; and the choices that the window answers for a scene itself (how fast it moves, the effect it wears).
 #[path = "plugin_scenes_motion.rs"]
@@ -193,12 +194,20 @@ pub struct SceneLayer {
     pub follows: Option<usize>,
     /// How many pixels the file's own start says the picture has (0 for a node): what the window decodes of it, four bytes each, and what the scene's total is held to (`MAX_SCENE_PIXELS`).
     pub pixels: u64,
+    /// The lines that the layer draws in place of a picture (`PluginBackgroundLayer::strokes`), where the manifest gave lines that `LayerStrokes::problem` finds nothing wrong with: none for a layer with a picture
+    /// and for a node. A layer with lines has no picture, so it is a node as far as pictures go (`is_node`), and draws.
+    pub strokes: Option<Arc<LayerStrokes>>,
 }
 
 impl SceneLayer {
     /// Whether the layer draws nothing and only carries the layers that follow it (a layer with no picture).
     pub fn is_node(&self) -> bool {
         self.file.as_os_str().is_empty()
+    }
+
+    /// Whether the layer draws lines (`strokes`) and not a picture: it is a node for the pictures, and its lines are what it shows.
+    pub fn draws_lines(&self) -> bool {
+        self.strokes.is_some()
     }
 
     /// Whether the layer is laid out by the scene's canvas (it is a node, has a frame, or follows another layer) and not as the whole picture that fills the window.
@@ -242,7 +251,7 @@ impl SceneData {
     /// Whether some layer of the scene needs an element of its own: it has a table of motion, or it shows only part of itself at rest (an opacity between nothing and the whole). A scene that has none is
     /// painted as one picture of its layers, as the scenes of the first plugins were.
     pub fn blends(&self) -> bool {
-        self.layers.iter().any(|layer| layer.motion.is_some() || (layer.rest > 0.0 && layer.rest < 1.0) || layer.answer.waiting != 0.0 || layer.answer.lure > 0.0)
+        self.layers.iter().any(|layer| layer.motion.is_some() || layer.strokes.is_some() || (layer.rest > 0.0 && layer.rest < 1.0) || layer.answer.waiting != 0.0 || layer.answer.lure > 0.0)
     }
 
     /// Whether some layer answers the session or a morsel (`LayerAnswer`): the scene is then posed even where none of its layers has a table of motion of its own.
@@ -282,7 +291,7 @@ impl SceneData {
             plugin: plugin.to_string(),
             id: id.to_string(),
             name: name.to_string(),
-            layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None, bleed: 0.0, answer: LayerAnswer::default(), frame: None, follows: None, pixels: 1 }],
+            layers: vec![SceneLayer { file: PathBuf::from("/nowhere/back.png"), depth: 0.0, bytes: 1, format: PictureFormat::Png, rest: 1.0, motion: None, bleed: 0.0, answer: LayerAnswer::default(), frame: None, follows: None, pixels: 1, strokes: None }],
             parallax: (14.0, 9.0),
             reduced_motion: ReducedMotion::Still,
             follow: Follow::Normal,
@@ -347,9 +356,18 @@ fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, 
     // A table that the window cannot work out is no motion: the manifest's check refuses it when the plugin is turned on, and a manifest that was built by hand is not trusted to have been checked.
     let motion = layer.motion.clone().filter(|motion| motion.problem(rest).is_none());
     let depth = held(layer.depth, 0.0, MAX_LAYER_DEPTH);
+    // Lines that the window can work out are kept; lines that it cannot are no lines (the manifest's check refuses them when the plugin is turned on, and one built by hand is not trusted to have been checked).
+    let strokes = layer.strokes.as_ref().filter(|strokes| strokes.problem().is_none()).map(|strokes| Arc::new(strokes.clone()));
+    // What the layer says of the work and of a morsel holds for a layer with no picture too: the carrier of a creature's way is a layer of that kind, and a creature whose way did not speed up with the work
+    // while its pieces did (or that did not lean while its pieces did) came apart.
+    let answer = layer.answer.map_or_else(LayerAnswer::default, |answer| LayerAnswer {
+        busy: held(answer.busy, MIN_BUSY, MAX_BUSY),
+        waiting: held(answer.waiting, -1.0, 1.0),
+        lure: held(answer.lure, 0.0, MAX_LURE),
+    });
     if layer.picture.is_empty() {
-        if motion.is_none() {
-            return Err("a layer with no picture only carries other layers, and has no table of motion that the window can work out".to_string());
+        if motion.is_none() && strokes.is_none() {
+            return Err("a layer with no picture only carries other layers, and has no table of motion that the window can work out (and no lines)".to_string());
         }
         return Ok(SceneLayer {
             file: PathBuf::new(),
@@ -359,10 +377,11 @@ fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, 
             rest,
             motion,
             bleed: 0.0,
-            answer: LayerAnswer::default(),
+            answer,
             frame: None,
             follows: layer.follows,
             pixels: 0,
+            strokes,
         });
     }
     let shown = crate::program_status::shown(&layer.picture, 60);
@@ -395,11 +414,6 @@ fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, 
         return Err(format!("picture `{shown}` is {width} by {height} pixels (at most {MOST_PIXELS} allowed)"));
     }
     let bleed = layer.bleed.map_or(0.0, |bleed| held(bleed, 0.0, MAX_BLEED));
-    let answer = layer.answer.map_or_else(LayerAnswer::default, |answer| LayerAnswer {
-        busy: held(answer.busy, MIN_BUSY, MAX_BUSY),
-        waiting: held(answer.waiting, -1.0, 1.0),
-        lure: held(answer.lure, 0.0, MAX_LURE),
-    });
     Ok(SceneLayer {
         file: real,
         depth,
@@ -412,6 +426,7 @@ fn read_layer(root: &Path, layer: &PluginBackgroundLayer) -> Result<SceneLayer, 
         frame: layer.frame,
         follows: layer.follows,
         pixels: u64::from(width) * u64::from(height),
+        strokes: None,
     })
 }
 
@@ -614,6 +629,16 @@ mod motion_tests;
 #[cfg(test)]
 #[path = "plugin_scenes_answer_tests.rs"]
 mod answer_tests;
+
+// The lines that a layer draws in place of a picture, and the two numbers of a table that only they and the tilted ribbons use.
+#[cfg(test)]
+#[path = "plugin_scenes_strokes_tests.rs"]
+mod strokes_tests;
+
+// What the scenes that ship say of their time: the waves of the Halftone scenes (the rings of the sun, one layer for each, and the sun at rest that is put away while they run) and the letters of the departure board.
+#[cfg(test)]
+#[path = "plugin_scenes_shipped_tests.rs"]
+mod shipped_tests;
 
 #[cfg(all(test, windows))]
 #[path = "plugin_scenes_junction_tests.rs"]

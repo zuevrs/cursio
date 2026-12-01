@@ -117,3 +117,42 @@ fn a_picture_that_does_not_show_is_still_a_picture_of_nothing() {
     let turned = turn(&source, 8, 8, quarter(), 10_000).expect("a picture");
     assert!(turned.bgra.iter().all(|byte| *byte == 0));
 }
+
+/// A decoded picture of `width` by `height` of one colour, as the window holds the pictures of a scene.
+fn held(width: u32, height: u32) -> Arc<gpui_kit::RenderImage> {
+    let buffer = image::RgbaImage::from_raw(width, height, picture(width as usize, height as usize, |x, y| [x as u8, y as u8, 9, 255])).expect("a buffer of the right size");
+    Arc::new(gpui_kit::RenderImage::new(vec![image::Frame::new(buffer)]))
+}
+
+/// What a slot holds once the thread has left something in it; it fails after ten seconds, which only a thread that never answered takes.
+fn left_in(slot: &Slot) -> Option<Turned> {
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(done) = slot.lock().expect("the slot").take() {
+            return done;
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "the thread never answered");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn a_picture_made_on_a_thread_is_the_picture_the_window_would_have_made_itself() {
+    let source = held(23, 17);
+    let map = Affine { a: 0.8, b: 0.6, c: -0.6, d: 0.8, e: 0.0, f: 0.0 };
+    let slot = spawn(source.clone(), 23, 17, map, MOST_PIXELS).expect("a thread takes it");
+    let there = left_in(&slot).expect("a picture");
+    let here = turn(source.as_bytes(0).expect("pixels"), 23, 17, map, MOST_PIXELS).expect("a picture");
+    assert_eq!(there, here);
+}
+
+#[test]
+fn a_job_that_has_no_picture_to_work_from_or_no_map_to_work_by_leaves_nothing_and_the_threads_go_on() {
+    // A picture with no frame, a map that flattens the picture, and a picture that would be too big: each leaves an answer of none, and the next job is still done.
+    let empty = Arc::new(gpui_kit::RenderImage::new(Vec::<image::Frame>::new()));
+    assert!(left_in(&spawn(empty, 8, 8, Affine::IDENTITY, MOST_PIXELS).expect("taken")).is_none());
+    let flat = Affine { a: 1.0, b: 1.0, c: 1.0, d: 1.0, e: 0.0, f: 0.0 };
+    assert!(left_in(&spawn(held(8, 8), 8, 8, flat, MOST_PIXELS).expect("taken")).is_none());
+    assert!(left_in(&spawn(held(8, 8), 8, 8, Affine::IDENTITY, 10).expect("taken")).is_none(), "more pixels than the caller may afford");
+    assert!(left_in(&spawn(held(8, 8), 8, 8, Affine::IDENTITY, MOST_PIXELS).expect("taken")).is_some());
+}

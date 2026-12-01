@@ -31,16 +31,19 @@ import css_motion as css
 
 IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
-# The pixels (of the window's 1920 by 1080) that a part may be drawn on: half the window's size beyond each side, which is what a frame may reach (`LayerFrame`).
-FAR = (-960, -540, 2880, 1620)
+# The canvas, in pixels: the whole view box of their scenes (1600 by 1000 units) at 1.2 pixels to a unit, so 1.6 across for each unit down, as their `slice` lays it over a window of any shape.
+CANVAS = (1920, 1200)
+# The pixels (of the canvas's 1920 by 1200) that a part may be drawn on: half the canvas's size beyond each side, which is what a frame may reach (`LayerFrame`).
+FAR = (-960, -600, 2880, 1800)
 # The first look at where a part lies is drawn this many times smaller.
 COARSE = 8
 # What is kept round a part beyond the pixels that it fills, for the soft edge of a stroke.
 PAD = 12
 # What the host reads of a scene (`plugin_proto`): layers, keys of a table, the pixels of all the pictures, the bytes of them.
-MOST_LAYERS, MOST_KEYS, MOST_PIXELS, MOST_BYTES = 64, 128, 24_000_000, 8 * 1024 * 1024
-# The view box, as the window shows it: 1600 units across and 900 down of the 1000 (50 are cut above), drawn at 1.2 pixels to a unit.
-ACROSS, DOWN, CUT_ABOVE, PIXELS = 1600.0, 900.0, 50.0, 1.2
+MOST_LAYERS, MOST_KEYS, MOST_PIXELS, MOST_BYTES = 96, 128, 25_000_000, 8 * 1024 * 1024
+# The view box, whole: 1600 units across and 1000 down, none cut above, drawn at 1.2 pixels to a unit. (Until the pack of 2026-12-01 the canvas was the 1920 by 1080 that a window of 16:9 shows of it, with 50 units cut
+# above and below, so every window that was not 16:9 saw it nearer than theirs does: a window of 1.7 saw 5% too near, one of 1.6 or taller 11%.)
+ACROSS, DOWN, CUT_ABOVE, PIXELS = 1600.0, 1000.0, 0.0, 1.2
 
 
 # ---- matrices -------------------------------------------------------------------------------------------------------------------------------------
@@ -200,10 +203,11 @@ class Entry:
     individual: bool = False  # its table is of the properties `translate`, `rotate` and `scale`, which lie outside the element's own transform
     reach: float = 0.0  # how far in pixels this layer, and what it follows, goes from where it lies at rest
     image: object = None
-    box: Optional[tuple] = None  # the pixels it fills, on the 1920 by 1080 of the window: (left, top, right, bottom)
+    box: Optional[tuple] = None  # the pixels it fills, on the 1920 by 1200 of the canvas: (left, top, right, bottom)
     depth: float = 0.5
     area: int = 0
     lost: list = field(default_factory=list)
+    keeps_rest: bool = False  # a layer of lines says its own rest opacity: a pen is hidden until its animation shows it, and `fill` leaves that as it is
 
     def is_node(self):
         return not self.leaves
@@ -293,6 +297,8 @@ def varies(track):
     for key in track.keys[1:]:
         if abs(key[1] - first[1]) > 1e-6 or abs(key[2] - first[2]) > 1e-6 or abs(key[4] - first[4]) > 1e-6 or abs(key[6] - first[6]) > 1e-6:
             return True
+        if abs((1.0 if key[8] is None else key[8]) - (1.0 if first[8] is None else first[8])) > 1e-6:
+            return True
         if abs((1.0 if key[5] is None else key[5]) - (1.0 if first[5] is None else first[5])) > 1e-6:
             return True
         if key[3] is not None and first[3] is not None and abs(key[3] - first[3]) > 1e-6:
@@ -322,15 +328,16 @@ def poses(el, track, individual=False):
     scale_b = math.hypot(base[0], base[1]) if base is not None else 1.0
     out = []
     turns = False
-    for at, dx, dy, opacity, rotate, scale, skew, moves in track.keys:
+    for at, dx, dy, opacity, rotate, scale, skew, moves, down in track.keys:
         if not moves or inverse is None:
-            out.append((at, 0.0, 0.0, opacity, 0.0, None, 0.0))
+            out.append((at, 0.0, 0.0, opacity, 0.0, None, 0.0, None))
             continue
         c, s = math.cos(math.radians(rotate)), math.sin(math.radians(rotate))
         grown = 1.0 if scale is None else scale
+        deep = 1.0 if down is None else down
         k = math.tan(math.radians(skew))
-        # The turn, then the shear, then the growth, as the window composes them (`plugin_scenes::nest::local_of`): R * K * S.
-        linear = (c * grown, s * grown, (c * k - s) * grown, (s * k + c) * grown)
+        # The turn, then the shear, then the growth (down more than across by `deep`), as the window composes them (`plugin_scenes::nest::local_of`): R * K * S.
+        linear = (c * grown, s * grown, (c * k - s) * grown * deep, (s * k + c) * grown * deep)
         key = (linear[0], linear[1], linear[2], linear[3], dx, dy)
         d = css.multiply(key, inverse)
         # What the parents above turn and stretch the shift by, as it is at rest.
@@ -339,9 +346,9 @@ def poses(el, track, individual=False):
         turn = (rotate - angle_b) * flip
         growth = grown / scale_b
         shear = skew * flip
-        if abs(turn) > 1e-6 or abs(growth - 1.0) > 1e-6 or abs(shear) > 1e-6:
+        if abs(turn) > 1e-6 or abs(growth - 1.0) > 1e-6 or abs(shear) > 1e-6 or abs(deep - 1.0) > 1e-6:
             turns = True
-        out.append((at, x, y, opacity, turn, None if abs(growth - 1.0) < 1e-9 else growth, shear))
+        out.append((at, x, y, opacity, turn, None if abs(growth - 1.0) < 1e-9 else growth, shear, None if abs(deep - 1.0) < 1e-9 else deep))
     pivot = apply(parent_ctm, *el.origin) if turns else None
     return out, pivot
 
@@ -415,7 +422,7 @@ def lay_out(auto, tops):
         return el.entry
 
     def left_out(el):
-        return any(name in auto.leave for name in el.raw.get("class", "").split())
+        return any(name in auto.leave or name in auto.lines for name in el.raw.get("class", "").split())
 
     def add(owner, el):
         if left_out(el):
@@ -470,7 +477,7 @@ def prune_empty(entries):
 def same_table(track):
     """What makes two tables the same: the pictures that play one of them under one carrier are one picture."""
     return (track.name, round(track.period, 4), round(track.phase, 5), track.ease, track.steps, track.alternate, track.opacity_prop,
-            tuple(tuple(None if v is None else round(v, 5) for v in key[:7]) for key in track.keys))
+            tuple(tuple(None if v is None else round(v, 5) for v in key[:7]) + (None if key[8] is None else round(key[8], 5),) for key in track.keys))
 
 
 def unify_twins(entries):
@@ -528,7 +535,9 @@ def chain(ent):
 def fill(entries):
     """The poses, the pivots, the rest opacity and the reach of each layer that has an animation."""
     for ent in entries:
-        ent.keys, ent.pivot, ent.rest = None, None, 1.0
+        ent.keys, ent.pivot = None, None
+        if not ent.keeps_rest:
+            ent.rest = 1.0
         if ent.track is None:
             continue
         keys, pivot = poses(ent.el, ent.track, ent.individual)
@@ -586,6 +595,16 @@ def layer_tree(e, drawn_root, ent, els):
 
     prune(tree)
     for node in tree.iter():
+        # A custom property left in a `style` (`--peak:1`, `--dx:4px`: their sheet reads it through `var()`, which `settle` has done) makes the renderer drop the WHOLE attribute, and with it the
+        # `fill-opacity:1` or `opacity:1` that shows a part that rests invisible (the swell of the departure board, the grains of the dunes were blank pictures for that).
+        style = node.get("style")
+        if style and "--" in style:
+            kept = [item.strip() for item in style.split(";") if item.strip() and not item.strip().startswith("--")]
+            if kept:
+                node.set("style", ";".join(kept))
+            else:
+                del node.attrib["style"]
+    for node in tree.iter():
         prop = node.get("data-force")
         if prop:
             node.set("style", (node.get("style", "").rstrip("; ") + ";" if node.get("style") else "") + f"{prop}:1")
@@ -595,7 +614,7 @@ def layer_tree(e, drawn_root, ent, els):
 
 
 def render(tree, box, scale=1.0):
-    """The tree drawn over the pixels `box` of the window's 1920 by 1080 (which may reach beyond it), at `scale` of their size, as RGBA."""
+    """The tree drawn over the pixels `box` of the canvas's 1920 by 1200 (which may reach beyond it), at `scale` of their size, as RGBA."""
     left, top, right, bottom = box
     width, height = max(round((right - left) * scale), 1), max(round((bottom - top) * scale), 1)
     copy = ET.fromstring(ET.tostring(tree))
@@ -611,7 +630,7 @@ def render(tree, box, scale=1.0):
 
 
 def where(tree, window):
-    """The pixels that a layer fills, as a box on the 1920 by 1080 (None for one that draws nothing): found on a drawing a few times smaller of the far box, then kept to `window`, and a little more."""
+    """The pixels that a layer fills, as a box on the 1920 by 1200 (None for one that draws nothing): found on a drawing a few times smaller of the far box, then kept to `window`, and a little more."""
     small = render(tree, FAR, 1.0 / COARSE)
     found = small.getchannel("A").point(lambda a: 255 if a else 0).getbbox()
     if found is None:
@@ -626,7 +645,8 @@ def where(tree, window):
 def window_of(ent):
     """The pixels that a layer may be drawn on: the window and as far beyond it as the layer, and the layers it follows, can go."""
     reach = min(ent.reach, 960.0)
-    return (max(FAR[0], round(-reach)), max(FAR[1], round(-reach * 9 / 16)), min(FAR[2], round(1920 + reach)), min(FAR[3], round(1080 + reach * 9 / 16)))
+    down = reach * CANVAS[1] / CANVAS[0]
+    return (max(FAR[0], round(-reach)), max(FAR[1], round(-down)), min(FAR[2], round(CANVAS[0] + reach)), min(FAR[3], round(CANVAS[1] + down)))
 
 
 # ---- the budget -----------------------------------------------------------------------------------------------------------------------------------
@@ -719,9 +739,24 @@ def compile_scene(e, auto, raw_root, drawn_root):
     for ent in entries:
         if ent.leaves:
             ent.image = render(layer_tree(e, drawn_root, ent, els), ent.box)
+    # A picture with no pixel in it (the first look at a coarser scale found a speck that the full one does not) is not a layer.
+    blank = {id(ent) for ent in entries if ent.image is not None and ent.image.getchannel("A").getextrema()[1] == 0 and not any(other.parent is ent for other in entries)}
+    if blank:
+        entries = prune_empty([ent for ent in entries if id(ent) not in blank])
     fill(entries)
     for at, ent in enumerate(entries):
         ent.name = name_of(ent, at)
+    if auto.lines:
+        # The lines that their stylesheet draws along their length are layers of lines, laid among the pictures where they come in the document, each carrier of them before them.
+        import strokes
+        extras = strokes.compile_lines(auto, els, raw_root, css.keyframes_of(stylesheet(raw_root)))
+        fill(extras)
+        entries = strokes.laid_among(entries, extras)
+        for at, ent in enumerate(entries):
+            if isinstance(ent, strokes.Stroked):
+                ent.name = strokes.name_of(ent, at)
+            elif ent in extras:
+                ent.name = name_of(ent, at)
     return entries, els
 
 
@@ -777,14 +812,20 @@ def closes(keys, rest, alternate):
     turn = abs(first[4] - last[4]) % 360.0
     return (abs(first[1] - last[1]) < 1e-6 and abs(first[2] - last[2]) < 1e-6 and (turn < 1e-6 or 360.0 - turn < 1e-6)
             and abs((1.0 if first[5] is None else first[5]) - (1.0 if last[5] is None else last[5])) < 1e-6 and abs(first[6] - last[6]) < 1e-6
+            and abs((1.0 if first[7] is None else first[7]) - (1.0 if last[7] is None else last[7])) < 1e-6
             and abs((rest if first[3] is None else first[3]) - (rest if last[3] is None else last[3])) < 1e-6)
 
 
-def motion_toml(ent):
-    """The table of a layer as the manifest has it: the shifts as shares of the canvas, the angles in degrees."""
+# A table of at least this many keys that an earlier layer of the scene plays too is not written out again: the layer says `like = N` and its own phase (`plugin_host::backgrounds::share_tables`).
+SHARE_KEYS = 8
+
+
+def motion_pieces(ent):
+    """The table of a layer as the manifest has it, in the pieces that tell whether two layers play the same one: (what comes before the phase, the pivot, the keys, the phase). The shifts are shares of the
+    canvas, the angles degrees."""
     track = ent.track
     keys = []
-    for at, dx, dy, opacity, rotate, scale, skew in stops(ent):
+    for at, dx, dy, opacity, rotate, scale, skew, down in stops(ent):
         text = f"at = {number(at, 4)}"
         if dx:
             text += f", x = {number(dx / ACROSS)}"
@@ -798,21 +839,42 @@ def motion_toml(ent):
             text += f", scale = {number(scale, 4)}"
         if skew:
             text += f", skew = {number(skew, 3)}"
+        if down is not None:
+            text += f", scale_y = {number(down, 4)}"
         keys.append("{ " + text + " }")
-    out = f"period = {number(track.period, 2)}, ease = \"{track.ease}\""
+    head = f"period = {number(track.period, 2)}, ease = \"{track.ease}\""
     if track.ease == "steps":
-        out += f", steps = {track.steps}"
+        head += f", steps = {track.steps}"
     if track.alternate:
-        out += ", alternate = true"
-    if track.phase:
-        out += f", phase = {number(track.phase, 4)}"
+        head += ", alternate = true"
+    pivot = ""
     if ent.pivot is not None:
-        out += f", pivot = [{number(ent.pivot[0] / ACROSS)}, {number((ent.pivot[1] - CUT_ABOVE) / DOWN)}]"
-    return "{ " + out + ", keys = [ " + ", ".join(keys) + " ] }"
+        pivot = f", pivot = [{number(ent.pivot[0] / ACROSS)}, {number((ent.pivot[1] - CUT_ABOVE) / DOWN)}]"
+    return head, pivot, ", ".join(keys), track.phase
 
 
-def layer_toml(scene_id, entries, ent, answer_line, kind=None):
+def motion_signature(ent):
+    """What two layers must have the same for one to be like the other: everything of the table but the phase. None for a table too short to be worth it."""
+    head, pivot, keys, _ = motion_pieces(ent)
+    return (head, pivot, keys) if keys.count("{ at = ") >= SHARE_KEYS else None
+
+
+def motion_toml(ent, like=None):
+    """The table of a layer as the manifest has it; `like` is the number of the earlier layer whose table it plays (the phase is always its own)."""
+    head, pivot, keys, phase = motion_pieces(ent)
+    if like is not None:
+        return "{ like = " + str(like) + ", phase = " + (number(phase, 4) if phase else "0") + " }"
+    out = head
+    if phase:
+        out += f", phase = {number(phase, 4)}"
+    return "{ " + out + pivot + ", keys = [ " + keys + " ] }"
+
+
+def layer_toml(scene_id, entries, ent, answer_line, kind=None, like=None):
     """One `[[backgrounds.layers]]` of a scene. A layer that plays an animation says its name and kind in a comment (the tool that patches the answers reads it, and a node has no picture to be named by)."""
+    if getattr(ent, "lines", None) is not None:
+        import strokes
+        return strokes.layer_toml(scene_id, entries, ent, answer_line)
     text = "[[backgrounds.layers]]\n"
     if kind or ent.is_node():
         text += f"# part: {ent.name}" + (f" kind: {kind}" if kind else "") + "\n"
@@ -822,11 +884,11 @@ def layer_toml(scene_id, entries, ent, answer_line, kind=None):
         text += f"opacity = {number(ent.rest, 3)}\n"
     if ent.box is not None:
         left, top, right, bottom = ent.box
-        text += f"frame = {{ x = {number(left / 1920.0)}, y = {number(top / 1080.0)}, width = {number((right - left) / 1920.0)}, height = {number((bottom - top) / 1080.0)} }}\n"
+        text += f"frame = {{ x = {number(left / CANVAS[0])}, y = {number(top / CANVAS[1])}, width = {number((right - left) / CANVAS[0])}, height = {number((bottom - top) / CANVAS[1])} }}\n"
     if ent.parent is not None:
         text += f"follows = {index_of(entries, ent.parent)}\n"
     if ent.keys is not None:
-        text += f"motion = {motion_toml(ent)}\n"
+        text += f"motion = {motion_toml(ent, like)}\n"
     if answer_line:
         text += answer_line + "\n"
     return text

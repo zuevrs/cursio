@@ -195,8 +195,8 @@ def animations_of(decls):
 
 @dataclass
 class Track:
-    """One animation as the numbers of a table of ours: `keys` are `(at, dx, dy, opacity or None, rotate, scale or None, skew, moves)`, the shifts in units of the view box (the pivot's shift), the angles in
-    degrees, and `moves` whether the stop says a transform at all (a stop that does not leaves the element as it is drawn)."""
+    """One animation as the numbers of a table of ours: `keys` are `(at, dx, dy, opacity or None, rotate, scale or None, skew, moves, down or None)`, the shifts in units of the view box (the pivot's shift), the
+    angles in degrees, `moves` whether the stop says a transform at all (a stop that does not leaves the element as it is drawn) and `down` how much more the element is grown down than across (`scaleY`)."""
     period: float
     keys: list
     ease: str = "linear"
@@ -233,11 +233,11 @@ def multiply(m, n):
 
 
 def pose_of(functions):
-    """What a list of functions comes to: `(dx, dy, rotate, scale, skew, dropped)`. The shift is that of the pivot (the matrix product's translation), the angles are the sums of what was written (so that a turn of
-    360 degrees stays one), and a growth that is not the same along both axes is dropped (the table has one number) and named in `dropped`."""
+    """What a list of functions comes to: `(dx, dy, rotate, scale, skew, down, dropped)`. The shift is that of the pivot (the matrix product's translation), the angles are the sums of what was written (so
+    that a turn of 360 degrees stays one), and a growth that is not the same along both axes is the growth along the width (`scale`) and the growth down on top of it (`down`, None where it is the same)."""
     matrix = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
     rotate = skew = 0.0
-    scale = None
+    scale = down = None
     dropped = []
     for name, numbers in functions:
         if name == "translate":
@@ -255,13 +255,17 @@ def pose_of(functions):
             skew += numbers[0]
         else:
             x, y = (numbers[0], numbers[1] if len(numbers) > 1 else numbers[0]) if name == "scale" else (numbers[0], 1.0) if name == "scaleX" else (1.0, numbers[0])
-            if abs(x - y) > 1e-6:
+            if x == 0.0:
                 dropped.append(name)
                 continue
-            step = (x, 0.0, 0.0, x, 0.0, 0.0)
-            scale = (scale if scale is not None else 1.0) * x
+            step = (x, 0.0, 0.0, y, 0.0, 0.0)
+            even = abs(y - x) <= 1e-6
+            if even or abs(x - 1.0) > 1e-9:
+                scale = (scale if scale is not None else 1.0) * x
+            if not even:
+                down = (down if down is not None else 1.0) * (y / x)
         matrix = multiply(matrix, step)
-    return matrix[4], matrix[5], rotate, scale, skew, dropped
+    return matrix[4], matrix[5], rotate, scale, skew, down, dropped
 
 
 def ease_of(timing):
@@ -473,6 +477,12 @@ def track_of(frames, anim, custom=None):
     stops, prop, family = found
     ease, steps = ease_of(anim["timing"])
     stops = filled(stops, ease, steps)
+    # A block that leaves out its `from` or its `to` (`@keyframes orbit{to{transform:rotate(-360deg)}}`): the stop that is missing is the element as it is drawn, a pose of nothing, as CSS has it, and not the
+    # pose of the stop that is there (which would be a turn that goes nowhere).
+    if stops and stops[0][0] > 0.0:
+        stops.insert(0, (0.0, nothing_of(stops[0][1]), None, None))
+    if stops and stops[-1][0] < 1.0:
+        stops.append((1.0, nothing_of(stops[-1][1]), None, None))
     # A stop that says `step-end` (or `step-start`) for the way to the next one holds its pose until just before the next and then jumps (or jumps at once): the table has no such step, so it gets a key a hair away.
     held = []
     for i, (at, functions, opacity, hold) in enumerate(stops):
@@ -493,9 +503,9 @@ def track_of(frames, anim, custom=None):
     dropped = []
 
     def key_of(at, functions, opacity):
-        dx, dy, rotate, scale, skew, lost = pose_of(functions)
+        dx, dy, rotate, scale, skew, down, lost = pose_of(functions)
         dropped.extend(lost)
-        return (at, dx, dy, opacity, rotate, scale, skew, bool(functions))
+        return (at, dx, dy, opacity, rotate, scale, skew, bool(functions), down)
 
     keys = []
     if curved and ease != "steps":
@@ -536,6 +546,9 @@ def thinned(keys, most):
         for i, weight in ((1, 1.0), (2, 1.0), (4, 3.0), (6, 3.0)):
             miss += abs(b[i] - lerp(a[i], c[i], u)) * weight
         miss += abs((1.0 if b[5] is None else b[5]) - lerp(1.0 if a[5] is None else a[5], 1.0 if c[5] is None else c[5], u)) * 200.0
+        # (the keys of a layer, as `parts.poses` leaves them, end with the growth down)
+        if len(b) > 7:
+            miss += abs((1.0 if b[7] is None else b[7]) - lerp(1.0 if a[7] is None else a[7], 1.0 if c[7] is None else c[7], u)) * 200.0
         if a[3] is not None and b[3] is not None and c[3] is not None:
             miss += abs(b[3] - lerp(a[3], c[3], u)) * 200.0
         return miss

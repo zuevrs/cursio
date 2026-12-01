@@ -53,7 +53,7 @@ fn the_four_are_applied_as_growth_then_shear_then_turn_then_shift() {
 
 #[test]
 fn a_pose_with_a_number_that_is_not_one_is_a_pose_at_rest_in_that_part_and_a_huge_one_is_held() {
-    let map = local_of(&Pose { rotate: f32::NAN, scale: f32::INFINITY, skew: f32::NAN, x: 0.0, y: 0.0, opacity: 1.0 }, [f32::NAN, 0.5], [f32::INFINITY, 0.0]);
+    let map = local_of(&Pose { rotate: f32::NAN, scale: f32::INFINITY, skew: f32::NAN, x: 0.0, y: 0.0, opacity: 1.0, scale_y: f32::NAN, along: f32::NAN }, [f32::NAN, 0.5], [f32::INFINITY, 0.0]);
     assert!(map.is_finite());
     near(map.apply([0.3, 0.3]), [0.3, 0.3]);
     let huge = local_of(&pose(1.0e30, 1.0e30, 1.0e30), [0.0, 0.0], [1.0e30, -1.0e30]);
@@ -124,4 +124,30 @@ fn a_half_turn_is_not_a_straight_map_since_it_would_be_a_picture_of_no_width_and
     near(half.apply([0.0, 0.0]), [1.0, 1.0]);
     assert!(local_of(&pose(0.0, 2.0, 0.0), [0.5, 0.5], [0.1, 0.0]).is_straight());
     assert!(!local_of(&pose(0.0, 1.0, 20.0), [0.5, 0.5], [0.0, 0.0]).is_straight(), "a shear is not");
+}
+
+#[test]
+fn a_growth_down_stretches_the_picture_along_its_height_alone_and_comes_before_the_shear_as_scale_y_does_in_a_stylesheet() {
+    let down = |scale_y: f32| Pose { scale_y, ..Pose::at_rest(1.0) };
+    // About the top (a ribbon that hangs from its pivot): the foot goes further, the width stays.
+    let stretched = local_of(&down(2.0), [0.5, 0.0], [0.0, 0.0]);
+    near(stretched.apply([0.5, 0.0]), [0.5, 0.0]);
+    near(stretched.apply([0.5, 1.0]), [0.5, 2.0]);
+    near(stretched.apply([1.5, 0.0]), [1.5, 0.0]);
+    // On top of a growth in both ways: scale 2 and scale_y 0.5 grow it across and leave its height alone.
+    let across = local_of(&Pose { scale: 2.0, scale_y: 0.5, ..Pose::at_rest(1.0) }, [0.0, 0.0], [0.0, 0.0]);
+    near(across.apply([1.0, 1.0]), [2.0, 1.0]);
+    // The order of a stylesheet's `skewX() scaleY()`: the picture is grown first, then sheared, so the point that grew to (0, 2) is sheared by 45 degrees to (2, 2).
+    let both = local_of(&Pose { skew: 45.0, scale_y: 2.0, ..Pose::at_rest(1.0) }, [0.0, 0.0], [0.0, 0.0]);
+    near(both.apply([0.0, 1.0]), [2.0, 2.0]);
+    // Numbers that are not numbers are no stretch, and a huge one is held with the growth.
+    for hostile in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let map = local_of(&down(hostile), [0.0, 0.0], [0.0, 0.0]);
+        assert!(map.is_finite());
+        near(map.apply([0.4, 0.6]), [0.4, 0.6]);
+    }
+    assert!(local_of(&down(1.0e30), [0.0, 0.0], [0.0, 0.0]).apply([1.0, 1.0]).iter().all(|n| n.abs() < 1000.0));
+    // A pose that only grows down is a rectangle for the graphics card, and one that also turns is not.
+    assert!(Pose { scale_y: 1.1, ..Pose::at_rest(1.0) }.is_affine());
+    assert!(local_of(&down(1.1), [0.5, 0.0], [0.0, 0.0]).is_straight());
 }

@@ -14,9 +14,12 @@
 //! THE VEIL. The pictures are the plugin's, and the words of the Thread are ours: a picture that lies under them is held to what they need. The window looks at the pictures it has decoded (`tones_of`: the
 //! colours of the blocks they are made of, not of a single pixel, because the words are read against what is round them) and finds, by the very rule that the look's own backgrounds are held to
 //! (`backdrops::bearable`), the most of the scene under which the text, the dim and the faint words still read what the look lint asks of them. The rest is a veil in the pane's own colour laid over
-//! the layers, which is what turns that share of the picture into the share of the plan's arithmetic: the pane with `share` of the picture's alpha on it, exactly. A scene whose tones the words bear
-//! shows whole; a bright one on a dark look, or a dark one on a light look, shows quietly, and the words read in every case. What was measured is kept with the pictures it was measured on and with the
-//! colours of the look (a look that changes measures again), so a frame looks at no pixel. The parts of a drawing (a flipper, a leaf, a flake) are not read each in blocks of its own picture, which would make
+//! the layers, which is what turns that share of the picture into the share of the plan's arithmetic: the pane with `share` of the picture's alpha on it, exactly. The veil lies only where the words
+//! stand (`scene_veil::plate`, one picture over the card): whole under the reading column and coming in over a feather at each side of it, and in the empty room only round the block of the field and
+//! what hangs round it, so the margins and the corners of the room show the scene as it was drawn (a sun that no word touches is a sun in full colour, as in the original), and the share is measured on the
+//! blocks of the canvas that the column stands over and on no other. A scene whose tones the words bear shows
+//! whole; a bright one on a dark look, or a dark one on a light look, shows quietly under the words, and the words read in every case. What was measured is kept with the pictures it was measured on, the
+//! colours of the look and the blocks the column stands over (a look that changes, or a pane that is resized, measures again), so a frame looks at no pixel. The parts of a drawing (a flipper, a leaf, a flake) are not read each in blocks of its own picture, which would make
 //! a crop as strong as a whole block of the canvas: each is laid over the canvas and read in the blocks of the canvas (`scene_tones`).
 //!
 //! THE CLOCK AND THE MOTION. The scene lives by the field's clock (`rhythm`) as the pictures of `backdrops` do: it comes over 0.4 s once its pictures are all read, STAYS behind the Thread when the first message comes (the
@@ -50,8 +53,9 @@ use crate::probe;
 use crate::scale;
 use crate::theme::Theme;
 use crate::widgets;
-use gpui_kit::{AnyElement, App, Bounds, Context, Corners, Hsla, IntoElement, ParentElement, Pixels, RenderImage, Rgba, Styled, WeakEntity, Window, canvas, div, fill, point, px, size};
+use gpui_kit::{AnyElement, App, Bounds, ContentMask, Context, Corners, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, RenderImage, Rgba, Styled, WeakEntity, Window, canvas, div, fill, point, px, size};
 use std::cell::RefCell;
+use std::ops::Range;
 #[cfg(test)]
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -79,6 +83,8 @@ const SWING: f32 = 1.03;
 const MIN_ALPHA: f32 = 0.0025;
 /// How long a scene waits for its next frame while the breath of waiting shows, in seconds, and how much of the scene's colour the cool tint of trouble is at its whole.
 const BREATH_WAIT: f32 = 1.0 / 12.0;
+/// How soon, in seconds, the scene looks again while a picture of a turning part is on its way from the threads that make it, so that it is drawn in the frame after it is made and not at the scene's own next step.
+const PICTURE_WAIT: f32 = 1.0 / 50.0;
 const COOL: f32 = 0.30;
 /// The most seconds one frame moves the scene's own clock by: a window that was not drawn for a minute while the scene ran (it was asked for nothing) does not jump a minute of its loops.
 const LONGEST_GAP: f32 = 30.0;
@@ -168,6 +174,11 @@ pub fn place_posed(card: Rect, layer: &SceneLayer, scene: &SceneData, picture: (
 /// its size. Each block's colour is the mean of the pixels it reads (transparent ones count for nothing in the colour and for what they are in the alpha), and a block that is all but see-through is left
 /// out. The words of the Thread are read against what is round them, so a single bright pixel is not a place and a bright block is.
 pub fn tones_of(bgra: &[u8], width: usize, height: usize) -> Vec<Hsla> {
+    blocks_of(bgra, width, height).into_iter().map(|(_, tone)| tone).collect()
+}
+
+/// The same blocks as `tones_of`, each with the column it lies in (0 up to `BLOCKS.0`): the veil is measured on the columns that the words stand over (`scene_veil`).
+pub fn blocks_of(bgra: &[u8], width: usize, height: usize) -> Vec<(usize, Hsla)> {
     if width == 0 || height == 0 || bgra.len() < width * height * 4 {
         return Vec::new();
     }
@@ -193,7 +204,8 @@ pub fn tones_of(bgra: &[u8], width: usize, height: usize) -> Vec<Hsla> {
             if read == 0.0 || alpha / read < 0.02 {
                 continue;
             }
-            tones.push(Rgba { r: red / alpha, g: green / alpha, b: blue / alpha, a: alpha / read }.into());
+            // A picture narrower than the blocks across it has fewer columns, each as wide as the canvas's own would be.
+            tones.push((col * BLOCKS.0 / cols, Rgba { r: red / alpha, g: green / alpha, b: blue / alpha, a: alpha / read }.into()));
         }
     }
     tones
@@ -206,12 +218,25 @@ pub fn share_for(theme: &Theme, tones: &[Hsla]) -> f32 {
     backdrops::bearable(theme, &places)
 }
 
+/// How much of the scene the words bear where they stand: `share_for` over the places of the columns `columns` of the canvas and no others, which is what the reading column is laid over (`scene_veil`).
+/// The margins have no words and are not asked.
+pub fn share_in(theme: &Theme, blocks: &[(usize, Hsla)], columns: &Range<usize>) -> f32 {
+    let tones: Vec<Hsla> = blocks.iter().filter(|(column, _)| columns.contains(column)).map(|(_, tone)| *tone).collect();
+    share_for(theme, &tones)
+}
+
 /// What was measured of a scene's pictures, with what it was measured on: the pictures (by the number each decoded one has, an unreadable one by none) and the colours of the look that the words read in.
+/// `blocks` are the places the words are read against, each with the column of the canvas it lies in; `shares` what the words bear of the places of a run of columns, kept for the runs that were asked (a
+/// window keeps one width for a long time, and the share is found again only for a run that was not asked yet).
 struct Measured {
     pictures: Vec<usize>,
     look: [Hsla; 4],
-    share: f32,
+    blocks: Vec<(usize, Hsla)>,
+    shares: Vec<(Range<usize>, f32)>,
 }
+
+/// How many runs of columns a measure keeps the share of: the window's width, and a few of the widths it passes through when it is dragged.
+const RUNS_KEPT: usize = 8;
 
 // ---- what one frame is -----------------------------------------------------------------------------------------
 
@@ -236,6 +261,8 @@ pub struct State {
     drawn: Option<Rc<Drawn>>,
     /// The picture of the effect the scene wears, with what it was made from; it stays when the scene changes, so that the next frame can give it up to the window's atlas.
     effect: Option<Held>,
+    /// The plate of the veil, as one picture over the card (`scene_veil::plate`), with what it was made from; kept like the effect's.
+    plate: Option<PlateHeld>,
     /// How the session behind the scene stands and how far the scene shows it (`answer`): they belong to the Thread, so a change of the scene does not start them over.
     session: answer::Session,
     levels: answer::Levels,
@@ -299,6 +326,25 @@ struct Held {
     image: Arc<RenderImage>,
 }
 
+/// What the plate of the veil was made from: the card and the column's place (to half a point), how much of the scene shows beside the column and under the words and how calm it stands (in 255ths, the
+/// plate's own steps), the words' place in the empty room (to half a point) and the pane's colour.
+#[derive(Clone, Debug, PartialEq)]
+struct PlateKey {
+    card: [i32; 4],
+    centre: i32,
+    outside: i32,
+    under: i32,
+    tall: i32,
+    words: Option<[i32; 2]>,
+    ground: [u8; 3],
+}
+
+/// The picture of the plate that is held, with what it was made from.
+struct PlateHeld {
+    key: PlateKey,
+    image: Arc<RenderImage>,
+}
+
 /// The scene a state is of: the plugin's id and the scene's, and its layers as they were read.
 struct Kept {
     plugin: String,
@@ -327,6 +373,14 @@ struct Placed {
     image: Arc<RenderImage>,
 }
 
+/// One layer's lines in a frame: which layer, how wide a line is (points), the colour, and each line that shows something, in the room.
+struct Stroked {
+    index: usize,
+    width: f32,
+    color: [u8; 3],
+    lines: Vec<strokes::Stroke>,
+}
+
 /// What a frame is made of.
 struct Input<'a> {
     scene: &'a SceneData,
@@ -349,12 +403,16 @@ struct Input<'a> {
     runs: bool,
     /// How many device pixels a point is on this screen, which is what the step of a pose that shows is measured in.
     pixels: f32,
+    /// How high the room is over the block of words that stands in the middle of the empty Thread (the field, its row and the starters), in points, as the last frame that had it there measured it; none before one.
+    block: Option<f32>,
 }
 
 /// What a frame paints: the layers, how much of the scene shows and how, and whether anything of it is still on its way (a frame is asked for then). For the tests it also says where the pointer pulled
 /// and where the spring was.
 struct Output {
     placed: Vec<Placed>,
+    /// The lines of the layers that draw lines (`strokes`), as the frame left them.
+    stroked: Vec<Stroked>,
     share: f32,
     /// How calm the scene stands in this frame: `backdrops::calmed` of it is what is left of `share` behind a conversation.
     calm: f32,
@@ -369,6 +427,8 @@ struct Output {
     /// How much more (positive) or less (negative) of the scene shows for the session (`answer::Levels::lift`), and how far it is cooled by trouble, 0 to 1.
     lift: f32,
     trouble: f32,
+    /// What `Input::block` said: where the words of the empty room stand, for the plate of the veil.
+    block: Option<f32>,
 }
 
 fn since(from: Instant, to: Instant) -> f32 {
@@ -396,7 +456,11 @@ impl State {
         }
         // The words are measured against what the scene shows at rest: a layer that only a moving scene shows (it has no opacity at rest) is no part of the picture they read against.
         let at_rest: Vec<Option<&Arc<RenderImage>>> = images.iter().zip(&input.scene.layers).map(|(image, layer)| if layer.rest > 0.0 { *image } else { None }).collect();
-        let share = self.share(input.theme, &at_rest, &input.scene.layers);
+        // The words stand in the reading column, so the veil is measured on the blocks of the canvas that the column is over, and lies there (`scene_veil`): the picture is as wide over the card as the scene's
+        // canvas says, or as its own proportions where it says none.
+        let aspect = input.scene.canvas.or_else(|| images.iter().flatten().next().map(|image| image.size(0)).map(|size| usize::from(size.width) as f32 / usize::from(size.height).max(1) as f32)).unwrap_or(nest::DEFAULT_ASPECT);
+        let columns = veil::block_columns(input.card, aspect, input.room.0 / 2.0, COLUMN, BLOCKS.0);
+        let share = self.share(input.theme, &at_rest, &input.scene.layers, &columns);
         let calm = self.calm.step(input.calm, input.now, input.still);
         let ready = *self.ready.get_or_insert(input.now);
         let arrived = if input.still { 1.0 } else { rhythm::arrival(since(ready, input.now)) };
@@ -415,7 +479,8 @@ impl State {
         // What each layer is once the layers that carry it are put to it: the map of its canvas and how much of it shows.
         let worlds = nest::worlds(input.scene, &poses);
         let device = parts::device_of(input.pixels);
-        self.turns.begin();
+        // While the scene runs the pictures of its turning parts are made on threads of their own and the window draws what it has until they are there (`scene_parts::Turns::begin_live`).
+        self.turns.begin_live(input.runs && !input.still);
         // How many device pixels each placed picture is across and down: what a step of its pose that shows is measured in. A node, and a layer that carries others, move more than their own picture: they
         // are measured in the pixels of the whole canvas.
         let mut sizes: Vec<Option<(f32, f32)>> = vec![None; layers.len()];
@@ -455,15 +520,38 @@ impl State {
                 image: shown,
             });
         }
+        // The lines of the layers that draw lines: each line of a layer is at its own place in the layer's loop, so they are worked out here from the scene's clock and not from the one pose of the layer.
+        let animated = !input.still && (input.scene.moves() || input.scene.reacts());
+        let mut stroked: Vec<Stroked> = Vec::new();
+        for (index, layer) in layers.iter().enumerate() {
+            let Some(lines) = &layer.strokes else { continue };
+            // How much of the layers that carry it shows: the lines' own opacity is each line's, from its own table.
+            let carried = layer.follows.filter(|parent| *parent < index).map_or(1.0, |parent| worlds[parent].1);
+            if carried < MIN_ALPHA {
+                continue;
+            }
+            let aspect = input.scene.canvas.unwrap_or(nest::DEFAULT_ASPECT);
+            let canvas = parts::canvas_of(input.card, layer, input.scene, aspect, self.spring.at());
+            let seconds = self.clock.seconds + self.extra.get(index).copied().unwrap_or(0.0);
+            let motion = if animated { layer.motion.as_ref() } else { None };
+            let drawn = strokes::lines_of(lines, motion, layer.rest, seconds, carried, canvas.to_room().after(worlds[index].0), canvas.aspect);
+            if !drawn.is_empty() {
+                stroked.push(Stroked { index, width: lines.width * canvas.height, color: lines.color, lines: drawn });
+            }
+        }
         let times: Vec<(f64, f32)> = layers.iter().enumerate().map(|(index, layer)| (self.clock.seconds + self.extra.get(index).copied().unwrap_or(0.0), answer::rate_of(layer.answer, &self.levels))).collect();
         let mut wait = next_wait(input.scene, &times, input.runs, &sizes);
         // The breath of waiting changes as the seconds go, and is drawn at a slow pace of its own.
         if !input.still && self.levels.breathes() {
             wait = Some(wait.map_or(BREATH_WAIT, |least| least.min(BREATH_WAIT)));
         }
+        if self.turns.is_waiting() {
+            wait = Some(wait.map_or(PICTURE_WAIT, |least| least.min(PICTURE_WAIT)));
+        }
         let (lift, trouble) = if input.still { (0.0, 0.0) } else { (self.levels.lift(), self.levels.trouble) };
         Some(Output {
             placed,
+            stroked,
             share,
             calm,
             fade: input.fade * arrived,
@@ -475,6 +563,7 @@ impl State {
             wait,
             lift,
             trouble,
+            block: input.block,
         })
     }
 
@@ -489,6 +578,7 @@ impl State {
                 turns,
                 calm: self.calm,
                 effect: self.effect.take(),
+                plate: self.plate.take(),
                 session: self.session,
                 levels: self.levels,
                 levels_at: self.levels_at,
@@ -546,9 +636,10 @@ impl State {
         let half_points = |value: f32| (value * 2.0).round() as i32;
         let worlds = nest::worlds(scene, &self.poses);
         let opacity_of = |index: usize| worlds.get(index).map_or(1.0, |world| world.1);
-        // The effect lies over the veil and is made of the colours the veil leaves: the pane, the share of the layers that the words bear, and how far the scene has come in and how calm it stands.
+        // The effect lies over the veil and is made of the colours the veil leaves: the pane, the share of the layers that the words bear (the effect has its own room kept clear for the column, so what is
+        // beside it is made of the scene whole: `scene_veil`), and how far the scene has come in and how calm it stands.
         let ground = Rgba::from(pane(drawn.theme));
-        let veil = effect::Veil { pane: [ground.r, ground.g, ground.b], share: drawn.output.share, dynamic: backdrops::calmed(drawn.output.calm) * drawn.output.fade };
+        let veil = effect::Veil { pane: [ground.r, ground.g, ground.b], share: 1.0, dynamic: backdrops::calmed(drawn.output.calm) * drawn.output.fade };
         let key = EffectKey {
             look,
             tick,
@@ -582,36 +673,77 @@ impl State {
         Some(image)
     }
 
+    /// The picture of the plate of the veil for the frame `output` over `card`: the one that is held while what it was made from stands, else a new one, and the one that was held is given up to the window's atlas
+    /// when it is replaced. None where the card has no size to make one for.
+    fn plate_picture(&mut self, output: &Output, card: Rect, room: (f32, f32), theme: &Theme, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
+        let (under, shown) = (shown_of(output), margin_of(output));
+        let words = output.block.map(|over| (over, room.1 - over));
+        let ground = Rgba::from(pane(*theme));
+        let half_points = |value: f32| (value * 2.0).round() as i32;
+        let steps = |value: f32| (value * 255.0).round() as i32;
+        let bytes = |value: f32| (value * 255.0).round().clamp(0.0, 255.0) as u8;
+        let key = PlateKey {
+            card: [half_points(card.x), half_points(card.y), half_points(card.w), half_points(card.h)],
+            centre: half_points(room.0 / 2.0),
+            outside: steps(shown),
+            under: steps(under),
+            tall: steps(output.calm),
+            words: words.map(|(first, last)| [half_points(first), half_points(last)]),
+            ground: [bytes(ground.r), bytes(ground.g), bytes(ground.b)],
+        };
+        if let Some(held) = &self.plate
+            && held.key == key
+        {
+            return Some(held.image.clone());
+        }
+        let made = veil::plate(card, room.0 / 2.0, COLUMN, shown, under, words, output.calm)
+            .and_then(|plate| image::RgbaImage::from_raw(plate.cols as u32, plate.rows as u32, plate.bgra(key.ground)))
+            .map(|buffer| Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])));
+        if let Some(old) = self.plate.take() {
+            cx.drop_image(old.image, Some(window));
+        }
+        let image = made?;
+        self.plate = Some(PlateHeld { key, image: image.clone() });
+        Some(image)
+    }
+
     /// The calm of the Thread, which the pictures of `backdrops` that are drawn by code keep here as the scenes do.
     pub fn calm_mut(&mut self) -> &mut backdrops::Calm {
         &mut self.calm
     }
 
-    /// How much of the scene the words bear: what was measured of these pictures in this look, or the measure now (the pictures that were read are looked at once, and again only when they or the colours of
-    /// the look are others).
-    fn share(&mut self, theme: &Theme, images: &[Option<&Arc<RenderImage>>], layers: &[SceneLayer]) -> f32 {
+    /// How much of the scene the words bear where they stand, the columns `columns` of the canvas: what was measured of these pictures in this look, or the measure now (the pictures that were read are looked
+    /// at once, and again only when they or the colours of the look are others; the share of a run of columns is found once for the run).
+    fn share(&mut self, theme: &Theme, images: &[Option<&Arc<RenderImage>>], layers: &[SceneLayer], columns: &Range<usize>) -> f32 {
         let pictures: Vec<usize> = images.iter().map(|image| image.map_or(usize::MAX, |image| image.id.0)).collect();
         let look = [pane(*theme), theme.text, theme.text_dim, theme.text_faint];
-        if let Some(held) = self.measured.as_ref().filter(|held| held.pictures == pictures && held.look == look) {
-            return held.share;
-        }
-        let mut tones = Vec::new();
-        let mut parts = Vec::new();
-        for (image, layer) in images.iter().zip(layers) {
-            let Some(image) = image else { continue };
-            let picture = image.size(0);
-            let Some(bytes) = image.as_bytes(0) else { continue };
-            let (width, height) = (usize::from(picture.width), usize::from(picture.height));
-            // A part of a drawing is read in the blocks of the canvas, a picture that is the whole canvas in the blocks of its own (which are the same).
-            if layer.is_part() {
-                parts.push(tones::Part { bgra: bytes, width, height, frame: nest::frame_of(layer) });
-            } else {
-                tones.extend(tones_of(bytes, width, height));
+        if !self.measured.as_ref().is_some_and(|held| held.pictures == pictures && held.look == look) {
+            let mut blocks = Vec::new();
+            let mut parts = Vec::new();
+            for (image, layer) in images.iter().zip(layers) {
+                let Some(image) = image else { continue };
+                let picture = image.size(0);
+                let Some(bytes) = image.as_bytes(0) else { continue };
+                let (width, height) = (usize::from(picture.width), usize::from(picture.height));
+                // A part of a drawing is read in the blocks of the canvas, a picture that is the whole canvas in the blocks of its own (which are the same).
+                if layer.is_part() {
+                    parts.push(tones::Part { bgra: bytes, width, height, frame: nest::frame_of(layer) });
+                } else {
+                    blocks.extend(blocks_of(bytes, width, height));
+                }
             }
+            blocks.extend(tones::blocks_of_parts(&parts));
+            self.measured = Some(Measured { pictures, look, blocks, shares: Vec::new() });
         }
-        tones.extend(tones::tones_of_parts(&parts));
-        let share = share_for(theme, &tones);
-        self.measured = Some(Measured { pictures, look, share });
+        let Some(held) = self.measured.as_mut() else { return 1.0 };
+        if let Some((_, share)) = held.shares.iter().find(|(run, _)| run == columns) {
+            return *share;
+        }
+        let share = share_in(theme, &held.blocks, columns);
+        if held.shares.len() >= RUNS_KEPT {
+            held.shares.remove(0);
+        }
+        held.shares.push((columns.clone(), share));
         share
     }
 }
@@ -627,9 +759,18 @@ fn next_wait(scene: &SceneData, times: &[(f64, f32)], runs: bool, sizes: &[Optio
     let mut least = LONGEST_WAIT;
     for ((layer, size), (seconds, rate)) in scene.layers.iter().zip(sizes).zip(times) {
         let (Some(motion), Some((width, height))) = (&layer.motion, size) else { continue };
+        let quantum = Quantum::of_picture(*width, *height);
         // A layer that goes quicker with the work is a step away that much sooner: its own seconds are the scene's and the work's.
-        if let Some(gap) = motion.wait(*seconds, layer.rest, Quantum::of_picture(*width, *height)) {
+        if let Some(gap) = motion.wait(*seconds, layer.rest, quantum) {
             least = least.min(gap / (factor * rate));
+        }
+        // The lines of a layer are each at a place of their own in its loop, and one may be on the move while the layer's own place is at rest: each place that a line has is looked at.
+        if let Some(lines) = &layer.strokes {
+            for phase in strokes::phases_of(lines) {
+                if let Some(gap) = motion.wait(*seconds + f64::from(phase) * f64::from(motion.period), layer.rest, quantum) {
+                    least = least.min(gap / (factor * rate));
+                }
+            }
         }
     }
     // The letters of the ascii look change at the field's own rate, so a scene that wears them is looked at as often.
@@ -641,11 +782,17 @@ fn next_wait(scene: &SceneData, times: &[(f64, f32)], runs: bool, sizes: &[Optio
 
 // ---- the painter -----------------------------------------------------------------------------------------------
 
-/// How much of the scene a frame shows: what the words bear of it, what the calm leaves of that, and how far the clock has brought it in.
+/// How much of the scene a frame shows under the words (the reading column): what the words bear of it, what the calm leaves of that, and how far the clock has brought it in.
 fn shown_of(output: &Output) -> f32 {
     let base = output.share * backdrops::calmed(output.calm) * output.fade;
     // The session lifts or dims it, and a lift never goes past what the words bear (the share, as the clock has brought it in).
     (base * (1.0 + output.lift)).clamp(0.0, (output.share * output.fade).max(base))
+}
+
+/// How much of the scene a frame shows where there are no words, in the margins: all of it as far as the clock has brought it in, which is `fade`, and the session may dim it (trouble) but not lift it
+/// past that. No veil lies there, so what the words bear and the calm of a conversation do not touch it (`scene_veil`). It is never less than `shown_of`, so it is also how much of the scene shows anywhere.
+fn margin_of(output: &Output) -> f32 {
+    (output.fade * (1.0 + output.lift)).clamp(0.0, output.fade)
 }
 
 /// Where a rectangle of the room lies in the window, from the bounds of the canvas that stands over the room.
@@ -661,9 +808,10 @@ fn paint_picture(placed: &Placed, card: Rect, radius: f32, bounds: Bounds<Pixels
     let _ = window.paint_image(area_of(bounds, card), area_of(bounds, placed.at), corners, placed.image.clone(), 0, false);
 }
 
-/// Paints the veil in the pane's colour over the card, which leaves `shown_of` of the pictures under it. Nothing is painted where that is less than a quad is worth.
-fn paint_veil(output: &Output, card: Rect, radius: f32, theme: &Theme, bounds: Bounds<Pixels>, window: &mut Window) {
-    let shown = shown_of(output);
+/// Paints the veil in the pane's colour over the card: the plate (`scene_veil::plate`), one picture of how much veil lies over each part of the card, stretched over the card with the card's corners. `shown_of`
+/// of the pictures is left under the words, `margin_of` beside and over and under them, and the veil comes in between over a feather as a smooth step. Nothing is painted where the veil is less than a quad is worth.
+fn paint_veil(output: &Output, card: Rect, radius: f32, theme: &Theme, plate: Option<&Arc<RenderImage>>, bounds: Bounds<Pixels>, window: &mut Window) {
+    let (under, shown) = (shown_of(output), margin_of(output));
     if shown < MIN_ALPHA {
         return;
     }
@@ -673,23 +821,27 @@ fn paint_veil(output: &Output, card: Rect, radius: f32, theme: &Theme, bounds: B
         let lightness = if theme.appearance == crate::theme::Appearance::Dark { 0.16 } else { 0.55 };
         window.paint_quad(fill(area_of(bounds, card), Hsla { h: 0.58, s: 0.42, l: lightness, a: (COOL * output.trouble * shown).min(1.0) }).corner_radii(Corners::all(px(radius * scale::factor()))));
     }
-    let veil = 1.0 - shown;
-    if veil >= MIN_ALPHA {
-        window.paint_quad(fill(area_of(bounds, card), Hsla { a: veil, ..pane(*theme) }).corner_radii(Corners::all(px(radius * scale::factor()))));
+    // No veil anywhere (the scene shows whole under the words and beside them) is no picture to draw.
+    if 1.0 - under < MIN_ALPHA && 1.0 - shown < MIN_ALPHA {
+        return;
+    }
+    if let Some(image) = plate {
+        let area = area_of(bounds, card);
+        let _ = window.paint_image(area, area, Corners::all(px(radius * scale::factor())), image.clone(), 0, false);
     }
 }
 
 /// Paints a frame: the layers from the back to the front, each in the box of its own over the card (the visible part is the card, with its corners), and over them the veil in the pane's colour, which
-/// leaves `share` times `fade` of the pictures, and of that what the calm leaves (`backdrops::calmed`: less behind a conversation than in the empty room). Nothing is painted where that is less than a
-/// quad is worth.
-fn paint(output: &Output, card: Rect, radius: f32, theme: &Theme, bounds: Bounds<Pixels>, window: &mut Window) {
-    if shown_of(output) < MIN_ALPHA {
+/// leaves `share` times `fade` of the pictures under the reading column, and of that what the calm leaves (`backdrops::calmed`: less behind a conversation than in the empty room), and all of them beside
+/// it (`paint_veil`). Nothing is painted where that is less than a quad is worth.
+fn paint(output: &Output, card: Rect, radius: f32, theme: &Theme, plate: Option<&Arc<RenderImage>>, bounds: Bounds<Pixels>, window: &mut Window) {
+    if margin_of(output) < MIN_ALPHA {
         return;
     }
     for placed in &output.placed {
         paint_picture(placed, card, radius, bounds, window);
     }
-    paint_veil(output, card, radius, theme, bounds, window);
+    paint_veil(output, card, radius, theme, plate, bounds, window);
 }
 
 /// What the last frame of the layer painted, for the window tests.
@@ -700,9 +852,12 @@ pub struct Painted {
     /// Each layer's file and where its picture lay, in points from the room's corner, from the back to the front.
     pub placed: Vec<(PathBuf, Rect)>,
     pub card: Rect,
-    /// How much of the scene the words bear, how much of it the clock showed, where the pointer pulled and where the spring was.
+    /// How much of the scene the words bear (in the reading column), how much of it the clock showed, where the pointer pulled and where the spring was.
     pub share: f32,
     pub fade: f32,
+    /// How much of the scene showed in the margins beside the reading column (`margin_of`) and under the words (`shown_of`), after the clock, the calm and the session.
+    pub margin: f32,
+    pub under: f32,
     /// How calm the scene stood: 0 in the empty room, 1 behind a conversation.
     pub calm: f32,
     pub pull: [f32; 2],
@@ -714,6 +869,12 @@ pub struct Painted {
     pub wait: Option<f32>,
     /// The size in pixels of the picture of the effect the scene wore in this frame, none where it wore none.
     pub effect: Option<(usize, usize)>,
+    /// For each layer that drew lines in this frame: the layer, how many lines showed something, and the first of them (its points, in the room).
+    pub stroked: Vec<(usize, usize, Vec<[f32; 2]>)>,
+    /// The plate of the veil as the frame laid it over the card: its samples across and down and the alpha of each (`scene_veil::plate`); none where no veil could be laid.
+    pub plate: Option<(usize, usize, Vec<u8>)>,
+    /// Where the words of the empty room stood in this frame, from the room's top to its foot, as far as the plate knew; none where it knew none.
+    pub words: Option<(f32, f32)>,
 }
 
 #[cfg(test)]
@@ -746,6 +907,8 @@ struct Frame {
     split: bool,
     /// Whether the hand is heard in the margins (the pane may move and the scene names an answer to it).
     hand: bool,
+    /// How high the room is over the block of words in the middle of the empty Thread (`Input::block`).
+    block: Option<f32>,
 }
 
 /// The layer: a canvas over the whole room that reads its pictures through the picture cache, works the spring, and paints the layers and the veil over the card the room stands in as far as the card lets
@@ -787,6 +950,7 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, touches: Rc<
                 now: rhythm::clock(cx),
                 runs: frame.runs,
                 pixels: window.scale_factor(),
+                block: frame.block,
             };
             let output = state.borrow_mut().frame(&input);
             // The pictures made for the parts that turned and have been given up are given up to the window's atlas too.
@@ -815,6 +979,8 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, touches: Rc<
                         card,
                         share: output.share,
                         fade: output.fade,
+                        margin: margin_of(&output),
+                        under: shown_of(&output),
                         calm: output.calm,
                         pull: output.pull,
                         spring: output.spring,
@@ -823,6 +989,9 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, touches: Rc<
                         still: frame.still,
                         wait: output.wait,
                         effect: None,
+                        stroked: output.stroked.iter().map(|stroked| (stroked.index, stroked.lines.len(), stroked.lines.first().map(|line| line.points.clone()).unwrap_or_default())).collect(),
+                        plate: veil::plate(card, room.0 / 2.0, COLUMN, margin_of(&output), shown_of(&output), output.block.map(|over| (over, room.1 - over)), output.calm).map(|plate| (plate.cols, plate.rows, plate.veil)),
+                        words: output.block.map(|over| (over, room.1 - over)),
                     })
                 });
                 backdrops::FRAMES.with(|frames| frames.set(frames.get() + 1));
@@ -830,7 +999,8 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, touches: Rc<
             if frame.split {
                 state.borrow_mut().drawn = Some(Rc::new(Drawn { output, card, radius, theme: frame.theme, room }));
             } else {
-                paint(&output, card, radius, &frame.theme, bounds, window);
+                let plate = state.borrow_mut().plate_picture(&output, card, room, &frame.theme, window, cx);
+                paint(&output, card, radius, &frame.theme, plate.as_ref(), bounds, window);
             }
             if let Some(wait) = next {
                 heard.settle_in(&view, cx, Duration::from_secs_f32(wait));
@@ -858,12 +1028,13 @@ fn moving_layer(index: usize, opacity: f32, state: Rc<RefCell<State>>) -> AnyEle
                 |_, _, _| {},
                 move |bounds, (), window, _| {
                     let Some(drawn) = state.borrow().drawn.clone() else { return };
-                    if shown_of(&drawn.output) < MIN_ALPHA {
+                    if margin_of(&drawn.output) < MIN_ALPHA {
                         return;
                     }
                     if let Some(placed) = drawn.output.placed.iter().find(|placed| placed.index == index) {
                         paint_picture(placed, drawn.card, drawn.radius, bounds, window);
                     }
+                    paint_strokes(&drawn, index, bounds, window);
                 },
             )
             .absolute()
@@ -874,6 +1045,35 @@ fn moving_layer(index: usize, opacity: f32, state: Rc<RefCell<State>>) -> AnyEle
         .into_any_element()
 }
 
+/// Paints the lines that layer `index` drew in the last frame, over the card (they are cut at its edges): each is a stroke of the layer's width and colour, or a round dot where the line shows a point.
+fn paint_strokes(drawn: &Drawn, index: usize, bounds: Bounds<Pixels>, window: &mut Window) {
+    let Some(stroked) = drawn.output.stroked.iter().find(|stroked| stroked.index == index) else { return };
+    let k = scale::factor();
+    let at = |room: [f32; 2]| point(bounds.origin.x + px(room[0] * k), bounds.origin.y + px(room[1] * k));
+    let width = (stroked.width * k).max(0.0);
+    let [red, green, blue] = stroked.color.map(|part| f32::from(part) / 255.0);
+    window.with_content_mask(Some(ContentMask { bounds: area_of(bounds, drawn.card) }), |window| {
+        for line in &stroked.lines {
+            let colour: Hsla = Rgba { r: red, g: green, b: blue, a: line.alpha }.into();
+            let Some(first) = line.points.first() else { continue };
+            if line.dot {
+                let round = Bounds::centered_at(at(*first), size(px(width), px(width)));
+                window.paint_quad(fill(round, colour).corner_radii(Corners::all(px(width / 2.0))));
+                continue;
+            }
+            let mut builder = PathBuilder::stroke(px(width));
+            builder.move_to(at(*first));
+            for next in &line.points[1..] {
+                builder.line_to(at(*next));
+            }
+            // A line that cannot be made into a path (a number the tessellator refuses) is a line left out, and the others are drawn.
+            if let Ok(path) = builder.build() {
+                window.paint_path(path, colour);
+            }
+        }
+    });
+}
+
 /// The effect a scene wears, as one picture over all of its layers and over the veil (`State::effect_picture`, made of the colours the veil leaves): the card's whole area, with its corners. A scene that wears none, or whose layers are not shown, gives
 /// up the picture it held.
 fn effect_layer(scene: Arc<SceneData>, state: Rc<RefCell<State>>) -> AnyElement {
@@ -881,7 +1081,7 @@ fn effect_layer(scene: Arc<SceneData>, state: Rc<RefCell<State>>) -> AnyElement 
         |_, _, _| {},
         move |bounds, (), window, cx| {
             let wears = scene.answers.wears_effect();
-            let drawn = state.borrow().drawn.clone().filter(|drawn| wears && shown_of(&drawn.output) >= MIN_ALPHA);
+            let drawn = state.borrow().drawn.clone().filter(|drawn| wears && margin_of(&drawn.output) >= MIN_ALPHA);
             let Some(drawn) = drawn else {
                 let held = state.borrow_mut().effect.take();
                 if let Some(held) = held {
@@ -915,9 +1115,10 @@ fn effect_layer(scene: Arc<SceneData>, state: Rc<RefCell<State>>) -> AnyElement 
 fn veil(state: Rc<RefCell<State>>) -> AnyElement {
     canvas(
         |_, _, _| {},
-        move |bounds, (), window, _| {
+        move |bounds, (), window, cx| {
             let Some(drawn) = state.borrow().drawn.clone() else { return };
-            paint_veil(&drawn.output, drawn.card, drawn.radius, &drawn.theme, bounds, window);
+            let plate = state.borrow_mut().plate_picture(&drawn.output, drawn.card, drawn.room, &drawn.theme, window, cx);
+            paint_veil(&drawn.output, drawn.card, drawn.radius, &drawn.theme, plate.as_ref(), bounds, window);
         },
     )
     .absolute()
@@ -965,7 +1166,7 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
     state.borrow().field.borrow_mut().keep_for(if hand { scene.pointer } else { None });
     let poses = if split { state.borrow_mut().poses(&scene, animated, runs, now) } else { Vec::new() };
     let theme = view.theme;
-    let frame = Frame { scene, theme, awake: moment.lit, fade, calm, follows, still, runs, split, hand };
+    let frame = Frame { scene, theme, awake: moment.lit, fade, calm, follows, still, runs, split, hand, block: view.block_room() };
     let (touches, field) = {
         let kept = state.borrow();
         (kept.touches.clone(), kept.field.clone())
@@ -974,7 +1175,10 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
     if split {
         // Each layer's own element shows as much as the layers that carry it leave of it (a node has none: it draws nothing).
         let shown = nest::worlds(&worn, &poses);
-        elements.extend(shown.iter().enumerate().filter(|(index, (_, opacity))| *opacity >= MIN_ALPHA && !worn.layers[*index].is_node()).map(|(index, (_, opacity))| moving_layer(index, *opacity, state.clone())));
+        // A layer that draws lines shows each line as its own table says (the lines carry what the layers above them leave), so its element is whole.
+        elements.extend(shown.iter().enumerate().filter(|(index, (_, opacity))| worn.layers[*index].draws_lines() || (*opacity >= MIN_ALPHA && !worn.layers[*index].is_node())).map(|(index, (_, opacity))| {
+            moving_layer(index, if worn.layers[index].draws_lines() { 1.0 } else { *opacity }, state.clone())
+        }));
         elements.push(veil(state.clone()));
         if wears || state.borrow().effect.is_some() {
             elements.push(effect_layer(worn, state));
@@ -1019,6 +1223,10 @@ mod parts;
 mod turn;
 #[path = "scene_tones.rs"]
 mod tones;
+#[path = "scene_veil.rs"]
+mod veil;
+#[path = "scene_strokes.rs"]
+mod strokes;
 #[path = "scene_answer.rs"]
 mod answer;
 
