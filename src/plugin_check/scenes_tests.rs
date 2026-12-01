@@ -49,6 +49,10 @@ fn every_scene_of_every_plugin_folder_is_within_the_limits_of_the_host_and_every
             for layer in &scene.layers {
                 assert!(layer.picture.len() <= MAX_PICTURE_PATH, "{at}: the path {} is longer than {MAX_PICTURE_PATH} bytes", layer.picture);
                 assert!((0.0..=MAX_LAYER_DEPTH).contains(&layer.depth), "{at}: the depth {} of {} is outside 0 to {MAX_LAYER_DEPTH}", layer.depth, layer.picture);
+                // A layer with no picture only carries the parts that follow it: there is no file to find.
+                if layer.picture.is_empty() {
+                    continue;
+                }
                 let bytes = fs::metadata(dir.join(&layer.picture)).unwrap_or_else(|why| panic!("{at}: the picture {} is not there: {why}", layer.picture)).len();
                 assert!(bytes <= MAX_PICTURE_BYTES, "{at}: {} is {bytes} bytes, and a picture is at most {MAX_PICTURE_BYTES}", layer.picture);
                 together += bytes;

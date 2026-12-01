@@ -125,7 +125,7 @@ fn what_was_read_of_a_scene_is_told_in_one_line_for_the_scripts() {
     let one = SceneData::sample("forest", "dawn", "Forest dawn");
     assert_eq!(one.dump_line(), "forest/dawn \"Forest dawn\" layers [back.png depth 0 png 1 bytes] parallax 14 9 reduced motion still");
     let mut two = SceneData::sample("forest", "dusk", "Forest dusk");
-    two.layers.push(SceneLayer { file: PathBuf::from("/nowhere/trees.webp"), depth: 1.5, bytes: 2048, format: PictureFormat::Webp, rest: 1.0, motion: None, bleed: 0.0, answer: Default::default() });
+    two.layers.push(SceneLayer { file: PathBuf::from("/nowhere/trees.webp"), depth: 1.5, bytes: 2048, format: PictureFormat::Webp, rest: 1.0, motion: None, bleed: 0.0, answer: Default::default(), frame: None, follows: None, pixels: 1 });
     two.parallax = (-12.5, 0.0);
     two.reduced_motion = ReducedMotion::Off;
     assert_eq!(two.dump_line(), "forest/dusk \"Forest dusk\" layers [back.png depth 0 png 1 bytes; trees.webp depth 1.5 webp 2048 bytes] parallax -12.5 0 reduced motion off");
@@ -249,7 +249,7 @@ fn a_path_that_a_manifest_would_not_have_let_through_is_refused_again_when_the_p
     // A manifest that was built by hand and not read: the reader does not trust it.
     let mut built = manifest("forest", &scene("by-hand", "By hand", &[("ok.png", 0.0)]));
     let template = built.backgrounds[0].clone();
-    for (picture, wanted) in [("../other.png", "must not use"), ("/etc/hosts.png", "must lie inside"), ("ok.gif", "must be a PNG"), ("", "is empty")] {
+    for (picture, wanted) in [("../other.png", "must not use"), ("/etc/hosts.png", "must lie inside"), ("ok.gif", "must be a PNG"), ("", "only carries other layers")] {
         let mut spec = template.clone();
         spec.layers[0].picture = picture.to_string();
         built.backgrounds = vec![spec];

@@ -36,8 +36,8 @@ source = "plugins/reviewer"
 [[plugin]]
 id = "open-scenes"
 name = "Open Scenes"
-version = "0.2.0"
-description = "Sixteen painted scenes in layers that move as the originals do, quietly, and drift with the pointer, adapted from the theme-examples plugin of Anthropic (Apache-2.0); each can wear an effect of the field of letters"
+version = "0.3.0"
+description = "Twenty painted scenes in parts that move as the originals do, each part in its own way, quietly, and drift with the pointer, adapted from the theme-examples plugin of Anthropic (Apache-2.0); each can wear an effect of the field of letters"
 author = "Anthropic, adapted for Cursio"
 license = "Apache-2.0"
 capabilities = ["places"]

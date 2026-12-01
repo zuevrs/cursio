@@ -47,6 +47,68 @@ OPEN_SCENES = {
     "koi-mosaic": {"swell": "drift", "ripples-a": "pulse", "ripples-b": "pulse", "koi-right": "crossing", "koi-left": "crossing", "stones": "sway"},
 }
 
+# What a part of a scene that `parts.py` cut does, by the name of the animation it plays (their keyframes, lower case): the kinds are the same as above, so a part answers the work as the older layers did.
+# A creature's way, its headings and its poses go at one pace (they are the same clock, so they all say `crossing` and stay in step); a plant's sway and the things that hang on it say `sway`.
+AUTO_KIND = {
+    "turtleway": "crossing", "rayway": "crossing", "swim": "crossing", "honux": "crossing", "honuy": "crossing", "cometrun": "crossing", "shoot": "crossing",
+    "legup": "crossing", "legdown": "crossing", "legleft": "crossing", "legright": "crossing", "pose2a": "crossing", "pose2b": "crossing", "pose3a": "crossing", "pose3b": "crossing", "pose3c": "crossing",
+    "turn": "crossing", "flipa": "crossing", "flipb": "crossing", "glide": "crossing",
+    "sway": "sway", "swaywide": "sway", "swayback": "sway", "flex": "sway", "stir": "sway", "nod": "sway", "open": "sway", "openback": "sway", "lift": "sway", "rockx": "sway", "rocky": "sway", "wave": "sway",
+    "speck": "twinkle", "twinkle": "twinkle", "star": "twinkle", "small": "twinkle", "medium": "twinkle", "large": "twinkle",
+    "rim": "pulse", "ember": "pulse", "halo": "pulse", "breathe": "pulse", "dim": "pulse", "ring": "pulse",
+    "drift": "drift", "caustic": "drift", "swell": "drift",
+}
+# A line of the plotter that is drawn in parts (`stages.py`): each part goes quicker with the work and is no lighter for the waiting, for a part that is not there yet is not to be seen as a ghost.
+AUTO_KIND.update({f"ink-{job}-s{part}": "sway" for job in "ewifgj" for part in range(8)})
+
+# The creatures that lean to a morsel in a scene that `parts.py` cut, by the name of the animation that carries them (the layer that carries leans, and what follows it goes with it), in shares of the canvas.
+AUTO_LURE = {
+    ("koi-mosaic", "swim"): 0.06,
+    ("honu-lagoon", "honux"): 0.06,
+    ("night-reef", "rayway"): 0.05, ("night-reef", "turtleway"): 0.06,
+    ("deep-water", "glide"): 0.05,
+}
+
+
+def auto_label(ent):
+    """The name that a part's kind and lean are found by: the animation it plays."""
+    return re.sub(r"[^a-z0-9]+", "-", ent.track.name.lower()).strip("-") if ent.track is not None else ""
+
+
+def auto_kind(label, moves, steps):
+    if label in AUTO_KIND:
+        return AUTO_KIND[label]
+    if steps:
+        return "steps"
+    return "drift" if moves else "pulse"
+
+
+def auto_kind_of(ent):
+    """The kind of a layer that plays an animation, or None where it plays none."""
+    if ent.track is None or ent.keys is None:
+        return None
+    moves = any(key[1] or key[2] or key[4] or key[6] or (key[5] is not None and abs(key[5] - 1.0) > 1e-9) for key in ent.keys)
+    return auto_kind(auto_label(ent), moves, ent.track.ease == "steps")
+
+
+def answer_by_kind(scene, label, kind):
+    answer = dict(BY_KIND.get(kind, {}))
+    if POINTER.get(scene) == "lure" and (scene, label) in AUTO_LURE:
+        answer["lure"] = AUTO_LURE[(scene, label)]
+    return answer
+
+
+def answer_text(answer):
+    if not answer:
+        return None
+    return "answer = { " + ", ".join(f"{key} = {number(answer[key])}" for key in ("busy", "waiting", "lure") if key in answer) + " }"
+
+
+def auto_answer_line(scene, ent):
+    kind = auto_kind_of(ent)
+    return answer_text(answer_by_kind(scene, auto_label(ent), kind)) if kind else None
+
+
 # What each Project Grounds scene moves: the far and the near layer drift, the sky stands.
 PROJECT_GROUNDS = {name: {"far": "drift", "near": "drift"} for name in ("dawn", "dusk", "night", "paper", "fjord", "dunes", "harbor", "forest", "inkwash", "cloudsea", "lanterns", "city")}
 
@@ -60,6 +122,8 @@ POINTER = {
     "dawn": "sparkle", "dusk": "sparkle", "night": "sparkle", "paper": "sparkle", "forest": "sparkle", "lanterns": "sparkle", "city": "sparkle", "cloudsea": "sparkle",
     "fjord": "ripples", "harbor": "ripples", "inkwash": "ripples",
     "dunes": "grains",
+    # The four that were not here: water that takes a morsel for the turtle to lean to, and points of light for snow, the lamps of a board and embers.
+    "deep-water": "lure", "snow-pines": "sparkle", "departure-board": "sparkle", "ember": "sparkle",
 }
 
 # The creatures that lean to a morsel, by scene and part, in shares of their own width.
@@ -129,10 +193,16 @@ def patched(text):
                 lines.insert(at + 1, line)
         elif lines[0].strip() == "[[backgrounds.layers]]":
             lines = [line for line in lines if not line.startswith("answer = ")]
-            found = re.search(r'(?m)^picture = "img/([^"]+)\.(?:webp|png)"$', core)
-            stem = found.group(1) if found else ""
-            part = stem[len(scene) + 1:] if scene and stem.startswith(scene + "-") else stem
-            line = answer_line(scene, part)
+            comment = re.search(r"(?m)^# part: (\S+)(?: kind: (\w+))?$", core)
+            if comment:
+                # A layer of a scene that `parts.py` cut says its own name and kind in a comment, as it may have no picture to be named by.
+                label = re.sub(r"^\d+-", "", comment.group(1))
+                line = answer_text(answer_by_kind(scene, label, comment.group(2))) if comment.group(2) else None
+            else:
+                found = re.search(r'(?m)^picture = "img/([^"]+)\.(?:webp|png)"$', core)
+                stem = found.group(1) if found else ""
+                part = stem[len(scene) + 1:] if scene and stem.startswith(scene + "-") else stem
+                line = answer_line(scene, part)
             if line:
                 lines.append(line)
         out.append("\n".join(lines) + newlines + gap + rest)

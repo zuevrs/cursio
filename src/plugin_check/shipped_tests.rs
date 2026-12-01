@@ -17,11 +17,12 @@ use crate::testkit::scratch::Scratch;
 /// The programs that the repository keeps beside the plugins of Luau code: none of them comes with the app, because a program is started by a person's say-so and never by the app's.
 const PROGRAMS: [&str; 3] = ["open-prs", "test-watch", "reviewer"];
 
-/// Together, what the pictures of the plugins that come with the app may weigh: ten mebibytes, where it was six, since the app carries twenty-eight scenes now (the twelve painted ones of
-/// project-grounds and the sixteen of open-scenes), which weigh a little under eight.
+/// Together, what the pictures of the plugins that come with the app may weigh: ten mebibytes, where it was six, since the app carries thirty-two scenes now (the twelve painted ones of
+/// project-grounds and the twenty of open-scenes), which weigh a little under eight and a half.
 const PICTURES_TOGETHER: u64 = 10 * 1024 * 1024;
 
-/// The least a picture of a scene is across and down, so that it covers a pane of an ordinary window without being blown up.
+/// The least a picture of a scene is across and down, so that it covers a pane of an ordinary window without being blown up: of a layer that is the whole picture, its own size, and of a part, the size of the
+/// canvas it is cut from (its own over the share of the canvas that its frame covers).
 const AT_LEAST: (u32, u32) = (1600, 900);
 
 pub(super) fn plugins() -> PathBuf {
@@ -110,12 +111,22 @@ fn every_scene_of_a_plugin_that_comes_with_the_app_has_its_layers_and_each_pictu
             assert!(depths.iter().any(|depth| *depth > back), "{name}/{}: every layer lies as deep as the back one, so nothing moves against another: {depths:?}", scene.id);
             assert!(scene.travels(), "{name}/{}: a scene that cannot move with the pointer is no scene of this plugin", scene.id);
             for layer in &scene.layers {
+                // A layer with no picture only carries the parts that follow it.
+                if layer.is_node() {
+                    continue;
+                }
                 let bytes = fs::read(&layer.file).unwrap_or_else(|why| panic!("{}: {why}", layer.file.display()));
                 let (width, height) = crate::term_images::image_dimensions(&bytes).unwrap_or_else(|| panic!("{} is no picture that the window knows", layer.file.display()));
+                // MENDED to the new fact (rule 8): a part is a cut of the canvas and lies in a frame of it, so the size that is asked of it is the size of the canvas it was cut from, which is its own size over the share of
+                // the canvas that its frame covers; the layer that is the whole picture is asked as it was.
+                let (across, down) = layer.frame.map_or((1.0, 1.0), |frame| (frame.width, frame.height));
+                let canvas = (width as f32 / across, height as f32 / down);
                 assert!(
-                    width >= AT_LEAST.0 && height >= AT_LEAST.1,
-                    "{} is {width} by {height}: a picture of a scene is at least {} by {}",
+                    canvas.0 >= AT_LEAST.0 as f32 && canvas.1 >= AT_LEAST.1 as f32,
+                    "{} is {width} by {height} for {across} by {down} of its canvas, which makes the canvas {:.0} by {:.0}: a picture of a scene is cut from at least {} by {}",
                     layer.file.display(),
+                    canvas.0,
+                    canvas.1,
                     AT_LEAST.0,
                     AT_LEAST.1
                 );

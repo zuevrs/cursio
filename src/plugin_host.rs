@@ -161,10 +161,10 @@
 //!
 //! ## Scenes (what a plugin gives for the ground behind an empty Thread)
 //!
-//! `[[backgrounds]]` (`id`, `name`, `layers`, `parallax`, `reduced_motion`, at most 16 for a plugin) is DATA ONLY. Each scene is layers of pictures from the plugin's own folder
+//! `[[backgrounds]]` (`id`, `name`, `layers`, `parallax`, `reduced_motion`, at most 32 for a plugin) is DATA ONLY. Each scene is layers of pictures from the plugin's own folder
 //! (`[[backgrounds.layers]]`: `picture`, a PNG, JPEG or WebP path below the folder, and `depth` from 0 to 8, how far it follows the pointer), `parallax = { x, y }` in points (from -40 to 40)
 //! for a layer one step deep, and `reduced_motion = "still"` (the layers stand at rest, the default) or `"off"` (nothing is drawn) for a window that asks for less motion. A scene has from one
-//! to eight layers, a picture weighs at most 2 MiB and the pictures of a scene 8 MiB together (`plugin_scenes` looks at the files when the window reads them). No program of the plugin runs
+//! to sixty-four layers (a part that moves is a layer of its own), a picture weighs at most 2 MiB and the pictures of a scene 8 MiB together (`plugin_scenes` looks at the files when the window reads them). No program of the plugin runs
 //! for a scene and the plugin sends nothing for it: a plugin may have no `run`, and is then data only (it declares no `[[commands]]`, `[[rail]]`, `[[panels]]` or anything else that a program
 //! would answer; it is `running` as soon as it is on and approved, with no process).
 //!
@@ -432,7 +432,7 @@ fn cut_at(text: &str, most: usize) -> &str {
 /// Converts a byte offset into a 1-based line number in `raw`.
 fn line_at_offset(raw: &str, offset: usize) -> usize {
     let clamped = offset.min(raw.len());
-    raw[..clamped].bytes().filter(|&b| b == b'\n').count() + 1
+    raw.as_bytes()[..clamped].iter().filter(|&&b| b == b'\n').count() + 1
 }
 
 /// Parses and validates a `plugin.toml` string for a plugin living in folder `folder_name`.

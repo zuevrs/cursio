@@ -16,7 +16,8 @@
 //! (`backdrops::bearable`), the most of the scene under which the text, the dim and the faint words still read what the look lint asks of them. The rest is a veil in the pane's own colour laid over
 //! the layers, which is what turns that share of the picture into the share of the plan's arithmetic: the pane with `share` of the picture's alpha on it, exactly. A scene whose tones the words bear
 //! shows whole; a bright one on a dark look, or a dark one on a light look, shows quietly, and the words read in every case. What was measured is kept with the pictures it was measured on and with the
-//! colours of the look (a look that changes measures again), so a frame looks at no pixel.
+//! colours of the look (a look that changes measures again), so a frame looks at no pixel. The parts of a drawing (a flipper, a leaf, a flake) are not read each in blocks of its own picture, which would make
+//! a crop as strong as a whole block of the canvas: each is laid over the canvas and read in the blocks of the canvas (`scene_tones`).
 //!
 //! THE CLOCK AND THE MOTION. The scene lives by the field's clock (`rhythm`) as the pictures of `backdrops` do: it comes over 0.4 s once its pictures are all read, STAYS behind the Thread when the first message comes (the
 //! veil then rises from the empty room's strength to a conversation's over half a second: `backdrops::Calm`, `CONVERSATION_SHARE`; a state or a sheet over the pane dissolves it), follows
@@ -41,6 +42,7 @@ use super::{COLUMN, ChatView, pane};
 use crate::layout::Rect;
 use crate::picture_cache::{self, Picture};
 use crate::plugin_scenes::motion::{LONGEST_WAIT, MOST_FRAMES, Pose, Quantum};
+use crate::plugin_scenes::nest;
 #[cfg(test)]
 use crate::plugin_scenes::Pace;
 use crate::plugin_scenes::{Effect, ReducedMotion, SceneData, SceneLayer};
@@ -228,6 +230,8 @@ pub struct State {
     clock: SceneClock,
     /// The pose of each layer as `poses` worked it out when the Thread was last built; none (every layer at rest) before that.
     poses: Vec<Pose>,
+    /// The pictures made for the parts that turn or shear, kept while they serve (`parts::Turns`).
+    turns: parts::Turns,
     /// What the last frame of a scene whose layers are canvases of their own left to paint (`layer`, `moving_layer`, `veil`), with the card it was worked for.
     drawn: Option<Rc<Drawn>>,
     /// The picture of the effect the scene wears, with what it was made from; it stays when the scene changes, so that the next frame can give it up to the window's atlas.
@@ -284,7 +288,7 @@ struct EffectKey {
     look: effect::Look,
     tick: u32,
     card: [i32; 4],
-    layers: Vec<[i32; 4]>,
+    layers: Vec<[i32; 5]>,
     veil: [i32; 5],
 }
 
@@ -392,7 +396,7 @@ impl State {
         }
         // The words are measured against what the scene shows at rest: a layer that only a moving scene shows (it has no opacity at rest) is no part of the picture they read against.
         let at_rest: Vec<Option<&Arc<RenderImage>>> = images.iter().zip(&input.scene.layers).map(|(image, layer)| if layer.rest > 0.0 { *image } else { None }).collect();
-        let share = self.share(input.theme, &at_rest);
+        let share = self.share(input.theme, &at_rest, &input.scene.layers);
         let calm = self.calm.step(input.calm, input.now, input.still);
         let ready = *self.ready.get_or_insert(input.now);
         let arrived = if input.still { 1.0 } else { rhythm::arrival(since(ready, input.now)) };
@@ -408,24 +412,47 @@ impl State {
         }
         let layers = &input.scene.layers;
         let poses: Vec<Pose> = if self.poses.len() == layers.len() { self.poses.clone() } else { layers.iter().map(|layer| Pose::at_rest(layer.rest)).collect() };
-        // How many device pixels each placed picture is across and down: what a step of its pose that shows is measured in.
+        // What each layer is once the layers that carry it are put to it: the map of its canvas and how much of it shows.
+        let worlds = nest::worlds(input.scene, &poses);
+        let device = parts::device_of(input.pixels);
+        self.turns.begin();
+        // How many device pixels each placed picture is across and down: what a step of its pose that shows is measured in. A node, and a layer that carries others, move more than their own picture: they
+        // are measured in the pixels of the whole canvas.
         let mut sizes: Vec<Option<(f32, f32)>> = vec![None; layers.len()];
         let mut placed: Vec<Placed> = Vec::with_capacity(layers.len());
         for (index, (layer, image)) in layers.iter().zip(&images).enumerate() {
+            let (world, opacity) = worlds[index];
+            let carries = layers.iter().any(|other| other.follows == Some(index));
+            if layer.is_node() || carries {
+                let canvas = parts::canvas_of(input.card, layer, input.scene, input.scene.canvas.unwrap_or(nest::DEFAULT_ASPECT), self.spring.at());
+                sizes[index] = Some((canvas.height * canvas.aspect * device, canvas.height * device));
+            }
             // A layer that shows nothing in this pose is not placed.
             let Some(image) = *image else { continue };
-            if poses[index].opacity < MIN_ALPHA {
+            if opacity < MIN_ALPHA {
                 continue;
             }
             let picture = image.size(0);
-            let Some(at) = place_posed(input.card, layer, input.scene, (usize::from(picture.width) as f32, usize::from(picture.height) as f32), self.spring.at(), poses[index]) else { continue };
-            sizes[index] = Some((at.w * scale::factor() * input.pixels, at.h * scale::factor() * input.pixels));
+            let picture = (usize::from(picture.width) as f32, usize::from(picture.height) as f32);
+            let (at, shown) = if layer.is_part() || poses[index].is_affine() {
+                // A part of a drawing, or a layer that turns, grows or shears: it lies where its map says on the canvas.
+                let canvas = parts::canvas_of(input.card, layer, input.scene, input.scene.canvas.unwrap_or(picture.0 / picture.1), self.spring.at());
+                let Some(map) = nest::laid(canvas, nest::frame_of(layer), picture, world) else { continue };
+                let Some(pair) = self.turns.place(index, image, map, device) else { continue };
+                pair
+            } else {
+                let Some(at) = place_posed(input.card, layer, input.scene, picture, self.spring.at(), poses[index]) else { continue };
+                (at, image.clone())
+            };
+            if sizes[index].is_none() {
+                sizes[index] = Some((at.w * device, at.h * device));
+            }
             placed.push(Placed {
                 index,
                 #[cfg(test)]
                 file: layer.file.clone(),
                 at,
-                image: image.clone(),
+                image: shown,
             });
         }
         let times: Vec<(f64, f32)> = layers.iter().enumerate().map(|(index, layer)| (self.clock.seconds + self.extra.get(index).copied().unwrap_or(0.0), answer::rate_of(layer.answer, &self.levels))).collect();
@@ -455,8 +482,11 @@ impl State {
     /// belongs to the Thread.
     fn keep_for(&mut self, scene: &SceneData) {
         if !self.pictures.as_ref().is_some_and(|held| held.is_of(scene)) {
+            let mut turns = parts::Turns::default();
+            turns.adopt(self.turns.give_up());
             *self = State {
                 pictures: Some(Kept::of(scene)),
+                turns,
                 calm: self.calm,
                 effect: self.effect.take(),
                 session: self.session,
@@ -514,7 +544,8 @@ impl State {
         let look = effect::Look { effect: answers.effect, strength: answers.strength, density: answers.density };
         let tick = if look.effect == Effect::Ascii { effect::tick_of(self.clock.seconds) } else { 0 };
         let half_points = |value: f32| (value * 2.0).round() as i32;
-        let opacity_of = |index: usize| self.poses.get(index).map_or(1.0, |pose| pose.opacity);
+        let worlds = nest::worlds(scene, &self.poses);
+        let opacity_of = |index: usize| worlds.get(index).map_or(1.0, |world| world.1);
         // The effect lies over the veil and is made of the colours the veil leaves: the pane, the share of the layers that the words bear, and how far the scene has come in and how calm it stands.
         let ground = Rgba::from(pane(drawn.theme));
         let veil = effect::Veil { pane: [ground.r, ground.g, ground.b], share: drawn.output.share, dynamic: backdrops::calmed(drawn.output.calm) * drawn.output.fade };
@@ -522,7 +553,7 @@ impl State {
             look,
             tick,
             card: [half_points(drawn.card.x), half_points(drawn.card.y), half_points(drawn.card.w), half_points(drawn.card.h)],
-            layers: drawn.output.placed.iter().map(|placed| [placed.index as i32, half_points(placed.at.x), half_points(placed.at.y), (opacity_of(placed.index) * 50.0).round() as i32]).collect(),
+            layers: drawn.output.placed.iter().map(|placed| [placed.index as i32, half_points(placed.at.x), half_points(placed.at.y), (opacity_of(placed.index) * 50.0).round() as i32, (placed.image.id.0 & 0x7fff_ffff) as i32]).collect(),
             veil: [(veil.share * 100.0).round() as i32, (veil.dynamic * 50.0).round() as i32, (ground.r * 255.0).round() as i32, (ground.g * 255.0).round() as i32, (ground.b * 255.0).round() as i32],
         };
         if let Some(held) = &self.effect {
@@ -558,19 +589,27 @@ impl State {
 
     /// How much of the scene the words bear: what was measured of these pictures in this look, or the measure now (the pictures that were read are looked at once, and again only when they or the colours of
     /// the look are others).
-    fn share(&mut self, theme: &Theme, images: &[Option<&Arc<RenderImage>>]) -> f32 {
+    fn share(&mut self, theme: &Theme, images: &[Option<&Arc<RenderImage>>], layers: &[SceneLayer]) -> f32 {
         let pictures: Vec<usize> = images.iter().map(|image| image.map_or(usize::MAX, |image| image.id.0)).collect();
         let look = [pane(*theme), theme.text, theme.text_dim, theme.text_faint];
         if let Some(held) = self.measured.as_ref().filter(|held| held.pictures == pictures && held.look == look) {
             return held.share;
         }
         let mut tones = Vec::new();
-        for image in images.iter().flatten() {
+        let mut parts = Vec::new();
+        for (image, layer) in images.iter().zip(layers) {
+            let Some(image) = image else { continue };
             let picture = image.size(0);
-            if let Some(bytes) = image.as_bytes(0) {
-                tones.extend(tones_of(bytes, usize::from(picture.width), usize::from(picture.height)));
+            let Some(bytes) = image.as_bytes(0) else { continue };
+            let (width, height) = (usize::from(picture.width), usize::from(picture.height));
+            // A part of a drawing is read in the blocks of the canvas, a picture that is the whole canvas in the blocks of its own (which are the same).
+            if layer.is_part() {
+                parts.push(tones::Part { bgra: bytes, width, height, frame: nest::frame_of(layer) });
+            } else {
+                tones.extend(tones_of(bytes, width, height));
             }
         }
+        tones.extend(tones::tones_of_parts(&parts));
         let share = share_for(theme, &tones);
         self.measured = Some(Measured { pictures, look, share });
         share
@@ -731,7 +770,7 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, touches: Rc<
             let past = reach(bounds, window.content_mask().bounds);
             let card = Rect::new(-past.left, -past.top, room.0 + past.left + past.right, room.1 + past.top + past.bottom);
             let radius = if past == Reach::default() { 0.0 } else { crate::design::Form::Card.corner().points() - 1.0 };
-            let pictures: Vec<Picture> = frame.scene.layers.iter().map(|layer| picture_cache::loaded_layer(&layer.file, window, cx)).collect();
+            let pictures: Vec<Picture> = frame.scene.layers.iter().map(|layer| if layer.is_node() { Picture::Unreadable } else { picture_cache::loaded_layer(&layer.file, window, cx) }).collect();
             let pointer = if frame.follows { heard.pointer() } else { None };
             let input = Input {
                 scene: &frame.scene,
@@ -749,7 +788,13 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, touches: Rc<
                 runs: frame.runs,
                 pixels: window.scale_factor(),
             };
-            let Some(output) = state.borrow_mut().frame(&input) else {
+            let output = state.borrow_mut().frame(&input);
+            // The pictures made for the parts that turned and have been given up are given up to the window's atlas too.
+            let retired = state.borrow_mut().turns.take_retired();
+            for old in retired {
+                cx.drop_image(old, Some(window));
+            }
+            let Some(output) = output else {
                 // Nothing to show yet: the pictures are being read (the window is told when they are), or none of them can be.
                 backdrops::forget();
                 return;
@@ -927,7 +972,9 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
     };
     let mut elements = vec![layer(frame, view.glyphs.heard(), state.clone(), touches.clone(), cx.entity().downgrade())];
     if split {
-        elements.extend(poses.iter().enumerate().filter(|(_, pose)| pose.opacity >= MIN_ALPHA).map(|(index, pose)| moving_layer(index, pose.opacity, state.clone())));
+        // Each layer's own element shows as much as the layers that carry it leave of it (a node has none: it draws nothing).
+        let shown = nest::worlds(&worn, &poses);
+        elements.extend(shown.iter().enumerate().filter(|(index, (_, opacity))| *opacity >= MIN_ALPHA && !worn.layers[*index].is_node()).map(|(index, (_, opacity))| moving_layer(index, *opacity, state.clone())));
         elements.push(veil(state.clone()));
         if wears || state.borrow().effect.is_some() {
             elements.push(effect_layer(worn, state));
@@ -966,6 +1013,12 @@ fn hand_layer(field: Rc<RefCell<answer::Field>>, touches: Rc<RefCell<answer::Tou
 
 #[path = "scene_effect.rs"]
 mod effect;
+#[path = "scene_parts.rs"]
+mod parts;
+#[path = "scene_turn.rs"]
+mod turn;
+#[path = "scene_tones.rs"]
+mod tones;
 #[path = "scene_answer.rs"]
 mod answer;
 

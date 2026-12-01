@@ -1,4 +1,4 @@
-"""The sixteen scenes of Open Scenes: for each, the layers from the back to the front, what each holds, and how each moves (`render_open_scenes.py` draws and writes them).
+"""The scenes of Open Scenes that are not cut into parts by `parts.py` (and the older tables of the ones that are, which `auto_scenes.py` puts in their place): for each, the layers from the back to the front, what each holds, and how each moves (`render_open_scenes.py` draws and writes them).
 
 A layer's table follows what the stylesheet of their scene does to the same elements, in numbers of our own: a period is theirs where a calm scene should keep it and is made shorter where theirs is
 so long that nothing could be seen to move in a minute, and an amount is theirs. The names of their keyframes that a table follows are in `anim`, so that `--motion` can say where each comes from.
@@ -33,23 +33,6 @@ def scenes(e, frames_of):
 
     out.append(halftone("halftone-dawn", "Halftone Dawn (light)", "halftoneDawnSvg", "light"))
     out.append(halftone("halftone-dusk", "Halftone Dusk (dark)", "halftoneDuskSvg", "dark"))
-
-    # ---- Plotter Tide: the map that the pen draws and rubs out, in three sets of lines that do it at their own pace ---------------------------------------
-    def plotter(id, name, function, look):
-        ink, pen = cls("ink"), cls("pen")
-
-        def drawn(period):
-            return stops_of(period, [(0.0, 0.0), (0.06, 1.0), (0.14, 0.74), (0.80, 0.74), (0.86, 0.0), (1.0, 0.0)], "linear")
-
-        return Scene(id, name, "plotter-tide.ts", function, look, 14, [
-            Part("paper", ~(ink | pen), 0.25),
-            Part("lines-a", ink & phased(None, 0.0, 1 / 3), 0.7, motion=drawn(104), kind="pulse", what="a third of the lines are drawn, held and rubbed out", anim=("plotter-tide.ts:300",)),
-            Part("lines-b", ink & phased(None, 1 / 3, 2 / 3), 0.7, motion=drawn(130), kind="pulse", what="the second third, on a longer loop, so the three are not in step", anim=("plotter-tide.ts:300",)),
-            Part("lines-c", ink & phased(None, 2 / 3, 1.01), 0.7, motion=drawn(150), kind="pulse", what="the last third, the longest loop", anim=("plotter-tide.ts:300",)),
-        ], leave=pen, note="a line fades in and out as a whole and is not drawn along its length by the pen, whose dot is not shown; the tide's shift of 5 to 17 units is left out")
-
-    out.append(plotter("plotter-tide", "Plotter Tide (light)", "plotterTideSvg", "light"))
-    out.append(plotter("plotter-tide-night", "Plotter Tide Night (dark)", "plotterTideNightSvg", "dark"))
 
     # ---- Paper Garden: the plants sway about their roots ------------------------------------------------------------------------------------------------
     def garden(id, name, function, look):

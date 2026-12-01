@@ -6,29 +6,41 @@
 //! loop that does not must end where it began (`plugin_host::backgrounds` says so when the plugin is turned on), so that neither has a seam. `phase` (0 to 1) says how far into the loop the layer is
 //! at second 0, as a negative delay does in a stylesheet, so that two layers of one period are not in step.
 //!
-//! The pose is a shift of the layer's picture in shares of the picture's own width and height (so that it is the same for a picture of any size, and of any size on screen), and how much of the picture
-//! shows. Nothing else moves: a layer is a picture and the window can place it and fade it, which is what clouds that drift, stars that wink, water that goes to and fro and a fish that crosses are made of.
+//! The pose is a shift of the layer's picture in shares of the picture's own width and height (so that it is the same for a picture of any size, and of any size on screen), how much of the picture
+//! shows, and, since a scene may be made of PARTS, how far the picture is turned, grown and sheared about the table's pivot (`rotate` in degrees, `scale`, `skew` in degrees: what a flipper that strokes, a leaf that
+//! sways about its stem and a ribbon that leans are made of). A layer is a picture and the window can place it, fade it and, for a part, turn it: which is what clouds that drift, stars that wink, water that goes
+//! to and fro, a fish that crosses and a limb that moves are made of.
 //! A layer that is not drawn at rest (`opacity = 0` in the manifest) is a picture that only a moving scene shows, such as the other phase of a pattern that breathes.
 //!
 //! WHEN A FRAME IS WANTED. A layer that glides by a share of a pixel between two frames needs no frame between them, so the window does not ask for thirty a second of a slow cloud: `wait` says
 //! how long the scene may go before some layer's pose is a step that the eye can see away from this one (a pixel of the screen, three hundredths of the opacity), looked for among the frames of thirty
 //! a second at the most, and, for the jumps of a table of `steps`, right to the second of the jump.
 
-use crate::plugin_proto::{LayerMotion, MAX_MOTION_KEYS, MAX_MOTION_PERIOD, MAX_MOTION_REACH, MAX_MOTION_STEPS, MIN_MOTION_PERIOD, MotionEase};
+use crate::plugin_proto::{
+    LayerMotion, MAX_MOTION_KEYS, MAX_MOTION_PERIOD, MAX_MOTION_REACH, MAX_MOTION_SCALE, MAX_MOTION_SKEW, MAX_MOTION_STEPS, MAX_MOTION_TURN, MAX_PIVOT_REACH, MIN_MOTION_PERIOD, MotionEase,
+};
 
-/// Where a layer is at one moment, from where it lies at rest: its picture shifted by `x` of its own width and `y` of its own height (to the right and down are positive), and how much of it
-/// shows, 0 to 1.
+/// Where a layer is at one moment, from where it lies at rest: its picture shifted by `x` of its own width and `y` of its own height (to the right and down are positive), how much of it shows, 0 to 1,
+/// and how far it is turned (`rotate`, degrees, clockwise where positive), grown (`scale`, 1 for its own size) and sheared (`skew`, degrees along its width) about the table's pivot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub x: f32,
     pub y: f32,
     pub opacity: f32,
+    pub rotate: f32,
+    pub scale: f32,
+    pub skew: f32,
 }
 
 impl Pose {
-    /// A layer at rest: where it lies, showing as much as its manifest says.
+    /// A layer at rest: where it lies, showing as much as its manifest says, neither turned nor grown nor sheared.
     pub fn at_rest(opacity: f32) -> Pose {
-        Pose { x: 0.0, y: 0.0, opacity }
+        Pose { x: 0.0, y: 0.0, opacity, rotate: 0.0, scale: 1.0, skew: 0.0 }
+    }
+
+    /// Whether the pose turns, grows or shears the picture: a picture that is only shifted is placed as a rectangle, one that is not has to be drawn again (`chat_ui::scene_turn`).
+    pub fn is_affine(&self) -> bool {
+        self.rotate != 0.0 || self.scale != 1.0 || self.skew != 0.0
     }
 }
 
@@ -38,6 +50,9 @@ pub struct Quantum {
     /// A device pixel across and down, in shares of the picture's width and height.
     pub x: f32,
     pub y: f32,
+    /// The degrees of a turn or a shear that move the farthest point of the picture by a device pixel, and the share of growth that does.
+    pub angle: f32,
+    pub scale: f32,
     /// The least change of the opacity that shows: three hundredths. A fade is a glow or a layer of dots whose own alpha is low, so a step of a hundredth was a frame for a change of a level or two of the
     /// screen's own 255, and the pulses of the scenes asked for twice and three times the frames that the eye could tell from the next.
     pub opacity: f32,
@@ -46,7 +61,8 @@ pub struct Quantum {
 impl Quantum {
     /// The pixel's share of a picture that is `width` by `height` pixels on the screen (a picture that has no size is looked at as one pixel).
     pub fn of_picture(width: f32, height: f32) -> Quantum {
-        Quantum { x: 1.0 / width.max(1.0), y: 1.0 / height.max(1.0), opacity: 0.03 }
+        let reach = width.hypot(height).max(1.0);
+        Quantum { x: 1.0 / width.max(1.0), y: 1.0 / height.max(1.0), angle: (1.0 / reach).to_degrees(), scale: 1.0 / reach, opacity: 0.03 }
     }
 }
 
@@ -91,10 +107,14 @@ impl LayerMotion {
         let local = if span > 0.0 { ((at - f64::from(from.at)) / span).clamp(0.0, 1.0) } else { 1.0 };
         let share = eased(self.ease, self.steps, local) as f32;
         let (from_opacity, to_opacity) = (from.opacity.unwrap_or(rest), to.opacity.unwrap_or(rest));
+        let (from_scale, to_scale) = (from.scale.unwrap_or(1.0), to.scale.unwrap_or(1.0));
         Pose {
             x: from.x + (to.x - from.x) * share,
             y: from.y + (to.y - from.y) * share,
             opacity: (from_opacity + (to_opacity - from_opacity) * share).clamp(0.0, 1.0),
+            rotate: from.rotate + (to.rotate - from.rotate) * share,
+            scale: from_scale + (to_scale - from_scale) * share,
+            skew: from.skew + (to.skew - from.skew) * share,
         }
     }
 
@@ -137,9 +157,36 @@ impl LayerMotion {
             {
                 return Some(format!("has an opacity of {opacity}, which must be from 0 to 1"));
             }
+            if !key.rotate.is_finite() || key.rotate.abs() > MAX_MOTION_TURN {
+                return Some(format!("has a turn of {} degrees, which must be from -{MAX_MOTION_TURN} to {MAX_MOTION_TURN}", key.rotate));
+            }
+            if let Some(scale) = key.scale
+                && (!scale.is_finite() || !(0.0..=MAX_MOTION_SCALE).contains(&scale))
+            {
+                return Some(format!("has a scale of {scale}, which must be from 0 to {MAX_MOTION_SCALE}"));
+            }
+            if !key.skew.is_finite() || key.skew.abs() > MAX_MOTION_SKEW {
+                return Some(format!("has a skew of {} degrees, which must be from -{MAX_MOTION_SKEW} to {MAX_MOTION_SKEW}", key.skew));
+            }
+        }
+        if let Some([x, y]) = self.pivot
+            && (!x.is_finite() || !y.is_finite() || x.abs() > MAX_PIVOT_REACH || y.abs() > MAX_PIVOT_REACH)
+        {
+            return Some(format!("has a pivot further than {MAX_PIVOT_REACH} of the canvas from its corner"));
         }
         let alike = |a: f32, b: f32| (a - b).abs() <= 1.0e-5;
-        if !self.alternate && !(alike(first.x, last.x) && alike(first.y, last.y) && alike(first.opacity.unwrap_or(rest), last.opacity.unwrap_or(rest))) {
+        // A turn of a whole number of rounds ends where it began (a compass that goes round once), so two turns are alike where they differ by a multiple of 360 degrees.
+        let turn_alike = |a: f32, b: f32| {
+            let gap = (a - b).rem_euclid(360.0);
+            gap <= 1.0e-3 || 360.0 - gap <= 1.0e-3
+        };
+        let ends_as_it_began = alike(first.x, last.x)
+            && alike(first.y, last.y)
+            && alike(first.opacity.unwrap_or(rest), last.opacity.unwrap_or(rest))
+            && turn_alike(first.rotate, last.rotate)
+            && alike(first.scale.unwrap_or(1.0), last.scale.unwrap_or(1.0))
+            && alike(first.skew, last.skew);
+        if !self.alternate && !ends_as_it_began {
             return Some("does not end where it began: its last key must be as its first, or the loop must `alternate`".to_string());
         }
         None
@@ -150,7 +197,12 @@ impl LayerMotion {
         let Some(first) = self.keys.first() else { return false };
         self.keys.len() >= 2
             && self.keys.iter().any(|key| {
-                (key.x - first.x).abs() > f32::EPSILON || (key.y - first.y).abs() > f32::EPSILON || (key.opacity.unwrap_or(rest) - first.opacity.unwrap_or(rest)).abs() > f32::EPSILON
+                (key.x - first.x).abs() > f32::EPSILON
+                    || (key.y - first.y).abs() > f32::EPSILON
+                    || (key.opacity.unwrap_or(rest) - first.opacity.unwrap_or(rest)).abs() > f32::EPSILON
+                    || (key.rotate - first.rotate).abs() > f32::EPSILON
+                    || (key.scale.unwrap_or(1.0) - first.scale.unwrap_or(1.0)).abs() > f32::EPSILON
+                    || (key.skew - first.skew).abs() > f32::EPSILON
             })
     }
 
@@ -164,7 +216,12 @@ impl LayerMotion {
         let here = self.pose(seconds, rest);
         let shows = |gap: f64| {
             let there = self.pose(seconds + gap, rest);
-            (there.x - here.x).abs() >= quantum.x || (there.y - here.y).abs() >= quantum.y || (there.opacity - here.opacity).abs() >= quantum.opacity
+            (there.x - here.x).abs() >= quantum.x
+                || (there.y - here.y).abs() >= quantum.y
+                || (there.opacity - here.opacity).abs() >= quantum.opacity
+                || (there.rotate - here.rotate).abs() >= quantum.angle
+                || (there.skew - here.skew).abs() >= quantum.angle
+                || (there.scale - here.scale).abs() >= quantum.scale
         };
         let first = 1.0 / f64::from(MOST_FRAMES);
         let mut before = 0.0;
@@ -196,17 +253,17 @@ mod tests {
     use crate::plugin_proto::MotionKey;
 
     fn key(at: f32, x: f32, y: f32, opacity: Option<f32>) -> MotionKey {
-        MotionKey { at, x, y, opacity }
+        MotionKey { at, x, y, opacity, ..MotionKey::default() }
     }
 
     fn drift() -> LayerMotion {
-        LayerMotion { period: 40.0, ease: MotionEase::Linear, steps: 0, alternate: true, phase: 0.0, keys: vec![key(0.0, 0.0, 0.0, None), key(1.0, 0.04, 0.0, None)] }
+        LayerMotion { period: 40.0, ease: MotionEase::Linear, steps: 0, alternate: true, phase: 0.0, keys: vec![key(0.0, 0.0, 0.0, None), key(1.0, 0.04, 0.0, None)], pivot: None }
     }
 
     #[test]
     fn an_alternating_loop_goes_there_and_back_in_one_period() {
         let motion = drift();
-        assert_eq!(motion.pose(0.0, 1.0), Pose { x: 0.0, y: 0.0, opacity: 1.0 });
+        assert_eq!(motion.pose(0.0, 1.0), Pose::at_rest(1.0));
         assert!((motion.pose(10.0, 1.0).x - 0.02).abs() < 1e-6);
         assert!((motion.pose(20.0, 1.0).x - 0.04).abs() < 1e-6);
         assert!((motion.pose(30.0, 1.0).x - 0.02).abs() < 1e-6);
@@ -361,3 +418,7 @@ mod tests {
         assert!(crossing.wait(542.0, 1.0, quantum).is_some());
     }
 }
+
+#[cfg(test)]
+#[path = "plugin_scenes_turn_tests.rs"]
+mod turn_tests;

@@ -44,7 +44,7 @@ The looks that come with Cursio are written out in `src/theme/schemes.rs`, each 
 ## Scenes that come with the app
 
 - Project Grounds (`plugins/project-grounds/`): the twelve painted scenes were drawn for Cursio by `plugins/project-grounds/tools/make_scenes.py` and are under the same licence as the code.
-- Open Scenes (`plugins/open-scenes/`): sixteen scenes adapted from the `theme-examples` plugin of [Anthropic](https://github.com/anthropics/claude-plugins-official) (version 0.6.0, Apache License 2.0). Each was drawn once as pictures and cut into layers; none of their code is in the app. The licence is in `plugins/open-scenes/LICENSE` as it came, `plugins/open-scenes/NOTICE` says what was changed, and the text of the Apache License 2.0 is given in full below, with the licences of the font.
+- Open Scenes (`plugins/open-scenes/`): twenty scenes adapted from the `theme-examples` plugin of [Anthropic](https://github.com/anthropics/claude-plugins-official) (version 0.6.0, Apache License 2.0). Each was drawn once as pictures and cut into layers, one for each part that moves; none of their code is in the app. The licence is in `plugins/open-scenes/LICENSE` as it came, `plugins/open-scenes/NOTICE` says what was changed, and the text of the Apache License 2.0 is given in full below, with the licences of the font.
 
 ## Files in the source that are not in the app
 

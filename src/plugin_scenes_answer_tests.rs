@@ -25,7 +25,7 @@ fn read(answer: Option<LayerAnswer>) -> SceneLayer {
     fs::create_dir_all(&dir).expect("the plugin's folder");
     fs::write(dir.join("fish.png"), png_of_one_pixel()).expect("the picture");
     let inside = fs::canonicalize(&dir).expect("the folder");
-    read_layer(&inside, &PluginBackgroundLayer { picture: "fish.png".to_string(), depth: 1.0, opacity: None, motion: None, bleed: None, answer }).expect("a layer that reads")
+    read_layer(&inside, &PluginBackgroundLayer { picture: "fish.png".to_string(), depth: 1.0, opacity: None, motion: None, bleed: None, answer, frame: None, follows: None }).expect("a layer that reads")
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn shipped() -> Vec<SceneData> {
 #[test]
 fn every_scene_that_ships_names_one_answer_to_the_hand_and_goes_with_the_work() {
     let scenes = shipped();
-    assert_eq!(scenes.len(), 28, "sixteen Open Scenes and twelve Project Grounds: {:?}", scenes.iter().map(SceneData::key).collect::<Vec<_>>());
+    assert_eq!(scenes.len(), 32, "twenty Open Scenes and twelve Project Grounds: {:?}", scenes.iter().map(SceneData::key).collect::<Vec<_>>());
     for scene in &scenes {
         assert!(scene.pointer.is_some(), "{} names no answer to the hand", scene.key());
         assert!(scene.layers.iter().any(|layer| layer.motion.is_some() && layer.answer.busy > 0.0), "{} has no layer that goes quicker with the work", scene.key());
