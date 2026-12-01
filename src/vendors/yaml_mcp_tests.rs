@@ -180,8 +180,8 @@ fn cursios_tools_are_put_on_the_list_and_taken_off_again_through_the_installer_a
     assert_eq!(std::fs::read_to_string(&file).unwrap(), FRESH, "byte for byte as it was");
     assert!(matches!(mcp_setup::write_entry(agent, &file, None).unwrap(), crate::install::Wrote::Nothing));
     assert_eq!(mcp_setup::listed_in(agent, &file), Listed::Not);
-    // The copy that was kept beside the file is the file as it was before the change.
-    assert_eq!(std::fs::read_to_string(crate::install::backup_path(&file)).unwrap(), text, "the copy kept at the last change");
+    // The copy beside the file is the FIRST one, the file as the person had it before Cursio's first change (mended to the new fact, b4622: it was made again at every change, so after the removal it held Cursio's own block).
+    assert_eq!(std::fs::read_to_string(crate::install::backup_path(&file)).unwrap(), FRESH, "the copy kept at the first change stays through the removal");
 }
 
 #[test]
