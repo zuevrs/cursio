@@ -215,3 +215,75 @@ fn home_folder_thread_draws_and_attaches_relative_suggested_file_chip(cx: &mut T
     }
 }
 
+
+/// What the agent read in its last turn, newest last: a Thread of an agent that takes no pictures (`Event::Takes`), in `dir`.
+fn read_events(who: &str, dir: &Path, takes_pictures: bool, read: &[&Path]) -> Vec<Event> {
+    let mut events = vec![
+        Event::Hello { who: who.into(), cwd: dir.to_string_lossy().into_owned(), ready: true, session: Some("s-suggest-refused".into()) },
+        Event::Takes { image: takes_pictures },
+        Event::User { text: "read these".into(), queued: false, files: Vec::new() },
+    ];
+    for (n, path) in read.iter().enumerate() {
+        let (id, title) = (format!("t{n}"), format!("Read {}", path.file_name().unwrap().to_string_lossy()));
+        events.push(Event::ToolBegan { id: id.clone(), title: title.clone(), kind: "read".into(), parent: None, agent: None, args: None });
+        events.push(Event::ToolEnded { id, title, ok: true, details: vec![Detail::File(path.to_string_lossy().into_owned())], stopped: false });
+    }
+    events.push(Event::Said { text: "Read them.".into(), fresh: true });
+    events.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    events
+}
+
+#[gpui_kit::test]
+fn pressing_a_suggested_file_is_attaching_it_a_file_over_the_most_and_a_picture_for_an_agent_that_takes_none_are_refused(cx: &mut TestAppContext) {
+    let dir = crate::testkit::scratch::fresh("suggest-refused");
+    let (note, shot, huge) = (dir.join("note.txt"), dir.join("shot.png"), dir.join("huge.log"));
+    std::fs::write(&note, "hello\n").unwrap();
+    std::fs::write(&shot, [0x89, b'P', b'N', b'G']).unwrap();
+    // A sparse file: over the most that goes with a message, and no room on the disk.
+    std::fs::File::create(&huge).unwrap().set_len(crate::chat::MOST_FILE + 1).unwrap();
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+
+    // The newest read stands first among the chips: the large file, then the picture, then the note.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, read_events("Cursor Agent", &dir, false, &[&note, &shot, &huge]));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let drawn = frames_with_card(window, cx, &view, "chat-foot-chip-files");
+        assert!(drawn.contains_key("chat-suggest-file-2"), "the three files are offered: {:?}", view.read(cx).active_suggestions(cx).0);
+
+        click_named(window, cx, "chat-suggest-file-0");
+        assert!(view.read(cx).attached().is_empty(), "a file over the most is not attached: {:?}", view.read(cx).attached());
+
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-files");
+        click_named(window, cx, "chat-suggest-file-0");
+        assert!(view.read(cx).attached().is_empty(), "a picture is not attached for an agent that takes none: {:?}", view.read(cx).attached());
+        assert_eq!(view.read(cx).path_offers, vec![text(&shot)], "the picture is offered as its path instead, as an attached one is");
+
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-files");
+        click_named(window, cx, "chat-suggest-file-0");
+        assert_eq!(view.read(cx).attached(), vec![text(&note)], "a file that may go along goes");
+
+        let log = terminal.read(cx).chat().unwrap();
+        let said: Vec<&str> = log.items.iter().filter_map(|item| if let Item::Note { text, .. } = item { Some(text.as_str()) } else { None }).collect();
+        assert!(said.contains(&"huge.log is larger than 50 MB, so it was not attached"), "{said:?}");
+        assert!(said.contains(&"Cursor Agent takes no pictures, so shot.png was not attached"), "{said:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_suggested_file_of_a_thread_on_another_computer_is_not_attached_from_this_one(cx: &mut TestAppContext) {
+    let dir = crate::testkit::scratch::fresh("suggest-remote");
+    let same_name = dir.join("config.toml");
+    std::fs::write(&same_name, "[local]\n").unwrap();
+    // The agent's computer has a file of the same path: what it read is not the file that this disk has under that name.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, read_events("Claude", &dir, true, &[&same_name]));
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.local = false;
+            view.accept_suggested_file(same_name.to_string_lossy().into_owned(), cx);
+            assert!(view.attached().is_empty(), "the files of this Thread are on another computer: {:?}", view.attached());
+        });
+    })
+    .unwrap();
+}

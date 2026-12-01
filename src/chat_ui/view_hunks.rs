@@ -646,8 +646,13 @@ impl ChatView {
         if self.hunk_state(&tool_id, h) == chat_tools::HunkState::Rejected {
             return;
         }
-        if self.local
-            && let Some((cwd, fallback, hunk)) = self.find_tool_hunk(&tool_id, h, cx)
+        // The files of a Thread on another computer are not here to be put back: nothing is written, so nothing is marked as put back, as `revert_turn_changes` does for a whole turn.
+        if !self.local {
+            let words = tr!("Nothing was put back: the files of this Thread are on another computer");
+            self.terminal.update(cx, |terminal, cx| terminal.note(words, cx));
+            return;
+        }
+        if let Some((cwd, fallback, hunk)) = self.find_tool_hunk(&tool_id, h, cx)
             && let Some(raw_path) = hunk.path.as_deref().or(fallback.as_deref())
         {
             let cleaned = raw_path.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
@@ -679,6 +684,10 @@ impl ChatView {
     }
 
     pub(crate) fn keep_turn_changes(&mut self, footer_ix: usize, cx: &mut Context<Self>) {
+        // What was put back is not kept: `Keep all` stays on the card where `Undone` stands, and `keep_last_turn` already refuses a turn that was put back.
+        if undo::footer_undone_in(self, footer_ix, cx) {
+            return;
+        }
         let tool_hunks: Vec<(String, usize, usize)> = self
             .terminal
             .read(cx)

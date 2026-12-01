@@ -115,3 +115,36 @@ fn keeping_or_finishing_undo_on_an_edits_card_clears_its_conflict_line_and_undo_
     })
     .unwrap();
 }
+
+/// A turn that was put back keeps nothing: `Undo all` leaves `Keep all` on the card where `Undone` stands, and a press on it must not turn the card to `Kept` (the key of it, Command and
+/// Return on an empty field, already refuses a turn that was put back: `keep_last_turn`). The files stay as the undo left them.
+#[gpui_kit::test]
+fn keep_all_on_a_turn_that_was_put_back_keeps_nothing_and_the_card_does_not_say_kept(cx: &mut TestAppContext) {
+    let dir = temp_repo("keep-after-undo");
+    let scope = "chat-keep-after-undo";
+    let a = dir.join("a.txt");
+    std::fs::write(&a, "a-before\n").unwrap();
+    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    std::fs::write(&a, "a-turn\n").unwrap();
+    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+
+    let events = edit_turn_events(&dir, scope, &[("a.txt", "a-before\n", "a-turn\n")]);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, events);
+    let footer = cx.update(|cx| view.read(cx).terminal.read(cx).chat().unwrap().items.iter().rposition(|item| matches!(item, Item::Footer { .. })).unwrap());
+    let (revert, keep) = (format!("turn-revert-{footer}"), format!("turn-keep-all-{footer}"));
+
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, &revert);
+        assert_eq!(view.read(cx).turn_change_state(footer), chat_tools::HunkState::Rejected, "Undo all puts the turn back");
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "a-before\n");
+
+        let _ = frames_of(window, cx);
+        click_named(window, cx, &keep);
+        assert_eq!(view.read(cx).turn_change_state(footer), chat_tools::HunkState::Rejected, "what was put back is not kept");
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "a-before\n");
+    })
+    .unwrap();
+}

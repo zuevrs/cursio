@@ -1175,42 +1175,17 @@ impl ChatView {
         (files, error)
     }
 
-    /// Accepts a suggested file chip (`chat-suggest-file-{ix}`), promoting it into an attached file pill.
+    /// Accepts a suggested file chip (`chat-suggest-file-{ix}`), promoting it into an attached file pill. It is attached as a file that is dropped on the field is (`attach`), so what
+    /// the agent cannot be given is refused there, and said: a file over the most that goes with a message, a picture for an agent that takes none. And a Thread on another computer
+    /// attaches nothing from here: the path that its agent named is a path of that disk, and a file of this one that has the same path is not the file.
     pub(crate) fn accept_suggested_file(&mut self, path: String, cx: &mut Context<Self>) {
         self.dismissed_suggestions.insert(path.clone());
         self.suggested_files.retain(|item| item != &path);
-        let Some((resolved, size)) = (if Path::new(&path).is_relative() {
-            let base = self.suggestion_base(cx);
-            let cand = match base {
-                Some(b) => b.join(&path),
-                None => PathBuf::from(&path),
-            };
-            std::fs::metadata(&cand)
-                .ok()
-                .filter(|meta| meta.is_file())
-                .map(|meta| {
-                    let display = if cand == Path::new(&path) {
-                        path.clone()
-                    } else {
-                        cand.to_string_lossy().into_owned()
-                    };
-                    (display, meta.len())
-                })
-        } else {
-            std::fs::metadata(&path)
-                .ok()
-                .filter(|meta| meta.is_file())
-                .map(|meta| (path, meta.len()))
-        }) else {
-            cx.notify();
-            return;
+        let file = match self.suggestion_base(cx) {
+            Some(base) if Path::new(&path).is_relative() => base.join(&path),
+            _ => PathBuf::from(&path),
         };
-        if self.room_for(&resolved) && !self.files.iter().any(|file| file.path == resolved) {
-            let lines = count_lines(Path::new(&resolved), size);
-            self.files.push(Attached { path: resolved, size, lines, pill: None });
-            self.draft_edited = true;
-            self.draft_save_now(cx);
-        }
+        self.attach(&[file], cx);
         cx.notify();
     }
 

@@ -105,3 +105,50 @@ fn undo_all_in_a_thread_on_another_computer_does_not_put_back_a_folder_of_this_o
     .unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "one-after\n", "the folder of this computer was not put back from the checkpoints");
 }
+
+/// The `Reject` of one hunk is the same press as Undo All for that hunk: a hunk is marked as put back where its file was written, and the window of another computer writes none. So a hunk
+/// that is rejected from there is not marked `Reverted` while its file is as the agent left it, and the person is told that nothing was put back, in the words of Undo All. The same
+/// press with the files here puts the hunk back and marks it.
+#[gpui_kit::test]
+fn rejecting_one_hunk_in_a_thread_on_another_computer_marks_nothing_as_put_back_and_says_that_nothing_was(cx: &mut TestAppContext) {
+    let dir = crate::testkit::scratch::fresh("reject-hunk-remote");
+    let file = dir.join("one.txt");
+    std::fs::write(&file, "one-after\n").unwrap();
+    let said = vec![
+        Event::Hello { who: "Claude Code".into(), cwd: dir.to_string_lossy().into_owned(), ready: true, session: Some("s-reject-remote".into()) },
+        Event::User { text: "update the file".into(), queued: false, files: Vec::new() },
+        Event::ToolBegan { id: "t1".into(), title: "Edit one.txt".into(), kind: "edit".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded {
+            id: "t1".into(),
+            title: "Edit one.txt".into(),
+            ok: true,
+            details: vec![Detail::File("one.txt".into()), Detail::Removed("one-before".into()), Detail::Added("one-after".into())],
+            stopped: false,
+        },
+        Event::Said { text: "Updated.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        view.update(cx, |view, _| view.local = false);
+        let _ = frames_of(window, cx);
+        view.update(cx, |view, cx| view.reject_hunk("t1".into(), 0, 1, cx));
+        assert_eq!(view.read(cx).hunk_state("t1", 0), chat_tools::HunkState::Pending, "nothing was put back from here, and the hunk is not marked as if it were");
+        let told = terminal.read(cx).chat().unwrap().items.iter().any(|item| matches!(item, Item::Note { text, bad: true } if text.contains("another computer")));
+        assert!(told, "the person is told that the files are on another computer and that nothing was put back");
+    })
+    .unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "one-after\n", "the file of this folder is as it was");
+
+    // The same press with the files here puts the hunk back: the press from another computer left the hunk as it was.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| view.local = true);
+        let _ = frames_of(window, cx);
+        view.update(cx, |view, cx| view.reject_hunk("t1".into(), 0, 1, cx));
+        assert_eq!(view.read(cx).hunk_state("t1", 0), chat_tools::HunkState::Rejected, "put back, and marked so");
+    })
+    .unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "one-before\n");
+}
