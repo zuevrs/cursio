@@ -33,3 +33,23 @@ fn an_unreadable_terminal_says_nothing_and_a_wait_of_no_time_still_looks_once() 
     assert_eq!((ready, looks), (ShellWait::Ready, 1));
     assert_eq!(waited_for_echo_off(Duration::ZERO, Duration::from_millis(1), || Some(false)), ShellWait::Slow);
 }
+
+#[test]
+fn the_wait_for_the_program_of_a_line_ends_when_one_has_the_terminal_and_at_the_limit_when_none_has() {
+    let mut looks = 0;
+    let came = waited_for_front(Duration::from_secs(5), Duration::from_millis(1), || {
+        looks += 1;
+        Some(looks >= 3)
+    });
+    assert_eq!((came, looks), (true, 3));
+    let started = Instant::now();
+    assert!(!waited_for_front(Duration::from_millis(60), Duration::from_millis(5), || Some(false)), "a line that starts no program lets the keys go at the limit");
+    assert!(started.elapsed() >= Duration::from_millis(60), "the wait ended before its limit: {:?}", started.elapsed());
+    assert!(!waited_for_front(Duration::from_secs(5), Duration::from_millis(1), || None), "a terminal that cannot be read is not waited for");
+    let mut once = 0;
+    assert!(waited_for_front(Duration::ZERO, Duration::from_millis(1), || {
+        once += 1;
+        Some(true)
+    }));
+    assert_eq!(once, 1, "a wait of no time still looks once");
+}

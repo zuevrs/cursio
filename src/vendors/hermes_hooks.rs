@@ -22,7 +22,7 @@
 use super::VendorHooks;
 use super::yaml_block::{self, Block};
 use crate::hooks::{ScreenMark, Told, Verdict, other_step, session_of, text};
-use crate::install::{Done, Hooked, change, parse_json, read_for_status, shown};
+use crate::install::{Done, Hooked, change_keeping_first, parse_json, read_for_status, shown};
 use crate::wire::AgentState;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -331,6 +331,8 @@ pub(crate) fn command_at_on(windows: bool, folder: &Path, verb: &str, dry: bool)
     }
 }
 
+/// The copy that stays beside each of the two files is the file as the person had it before Cursio first changed it (`change_keeping_first`), through the uninstall and the install after it:
+/// a copy made again at each change was the file with Cursio's own block in it by the second.
 fn install(config: &Path, allowlist: &Path, dry: bool) -> (Vec<String>, Option<String>) {
     let command = match program_here() {
         Ok(program) => command_for(&program),
@@ -340,11 +342,11 @@ fn install(config: &Path, allowlist: &Path, dry: bool) -> (Vec<String>, Option<S
         return (Vec::new(), Some(format!("{} is not there yet: Hermes makes it when it first runs, so start it once and set it up again", shown(config))));
     }
     // The settings are looked at first and nothing is written: a `hooks:` of the person's refuses the install before the allowlist has been touched.
-    if let Err(problem) = change(config, true, |text| config_add(text, &command)) {
+    if let Err(problem) = change_keeping_first(config, true, |text| config_add(text, &command)) {
         return (Vec::new(), Some(problem));
     }
     let now = utc_now();
-    let allowed = with_hermes_lock(allowlist, dry, || change(allowlist, dry, |text| allowlist_add(text, &command, &now)));
+    let allowed = with_hermes_lock(allowlist, dry, || change_keeping_first(allowlist, dry, |text| allowlist_add(text, &command, &now)));
     let allowed = match allowed {
         Ok(allowed) => allowed,
         Err(problem) => return (Vec::new(), Some(problem)),
@@ -353,7 +355,7 @@ fn install(config: &Path, allowlist: &Path, dry: bool) -> (Vec<String>, Option<S
         // Hermes saves the file for the person alone; a file that Cursio makes is the same.
         let _ = crate::os_fs::set_mode(allowlist, 0o600);
     }
-    let hooked = match change(config, dry, |text| config_add(text, &command)) {
+    let hooked = match change_keeping_first(config, dry, |text| config_add(text, &command)) {
         Ok(hooked) => hooked,
         Err(problem) => return (vec![allowed.says(allowlist, ADDED_CONSENT.0, ADDED_CONSENT.1)], Some(problem)),
     };
@@ -362,11 +364,11 @@ fn install(config: &Path, allowlist: &Path, dry: bool) -> (Vec<String>, Option<S
 
 fn uninstall(config: &Path, allowlist: &Path, dry: bool) -> (Vec<String>, Option<String>) {
     // The hooks first, then the consent for them: a pair left without its hook does nothing, and a hook without its pair asks the person at the next start.
-    let hooks = match change(config, dry, config_remove) {
+    let hooks = match change_keeping_first(config, dry, config_remove) {
         Ok(hooks) => hooks,
         Err(problem) => return (Vec::new(), Some(problem)),
     };
-    let consent = with_hermes_lock(allowlist, dry, || change(allowlist, dry, allowlist_remove));
+    let consent = with_hermes_lock(allowlist, dry, || change_keeping_first(allowlist, dry, allowlist_remove));
     match consent {
         Ok(consent) => (vec![hooks.says(config, crate::install::TOOK, crate::install::HAS_NONE), consent.says(allowlist, TOOK_CONSENT.0, TOOK_CONSENT.1)], None),
         Err(problem) => (vec![hooks.says(config, crate::install::TOOK, crate::install::HAS_NONE)], Some(problem)),

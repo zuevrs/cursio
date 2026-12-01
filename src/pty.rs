@@ -557,6 +557,46 @@ fn waited_for_echo_off(limit: std::time::Duration, every: std::time::Duration, m
     }
 }
 
+/// How long the keys of a person wait for the program of a start line to take the terminal over (`wait_for_program`): longer than the wait for the prompt, for a shell on a busy computer
+/// forks late; a line that starts no program (`cd`, a function of the shell's own) lets them go after it.
+pub const FRONT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Waits, for at most `limit`, until the program that a line typed into the shell started has the terminal in front, and says whether it came: the foreground process group of the pty is no
+/// longer the shell's own (`shell` is the number of the shell, the leader of its session and of its group). A shell's line editor takes whatever stands in the terminal's queue while it takes
+/// the line (readline of bash does, and fish): keys typed right behind a line were read WITH it, kept for the shell's next prompt, and the program that the line started was given none
+/// (seen on a hosted Linux runner, bash 5.2: `keys_typed_before_the_agents_screen_reach_it_in_order`). Typed after the program is in front they stand in the queue of the program. False where
+/// no program came in the time, or the terminal cannot be read (the pane is gone).
+#[cfg(unix)]
+pub fn wait_for_program(master: &File, shell: u32, limit: std::time::Duration) -> bool {
+    waited_for_front(limit, std::time::Duration::from_millis(5), || {
+        crate::procinfo::foreground_group(master.as_raw_fd()).map(|group| group != shell as libc::pid_t)
+    })
+}
+
+/// A pseudo-console keeps no queue for a line editor to empty into its own, and the console that the keys go to is the one of the program that is in front: nothing is waited for there.
+#[cfg(windows)]
+pub fn wait_for_program(master: &WinPtyHandle, shell: u32, limit: std::time::Duration) -> bool {
+    let _ = (master, shell, limit);
+    true
+}
+
+/// The loop of `wait_for_program` over any reading of whether a program is in front (`None`: it cannot be read), looking every `every` and at least once.
+#[cfg(unix)]
+fn waited_for_front(limit: std::time::Duration, every: std::time::Duration, mut in_front: impl FnMut() -> Option<bool>) -> bool {
+    let started = std::time::Instant::now();
+    loop {
+        match in_front() {
+            None => return false,
+            Some(true) => return true,
+            Some(false) => {}
+        }
+        if started.elapsed() >= limit {
+            return false;
+        }
+        std::thread::sleep(every);
+    }
+}
+
 /// A pseudo-console has no echo flag to read: whether the shell on it is ready is told by what it prints. The wait ends when the shell has begun
 /// to print and has been quiet for a moment (it has drawn its prompt), or at `limit`, or when its screen has ended; which of them is not said.
 #[cfg(windows)]

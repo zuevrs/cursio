@@ -58,10 +58,20 @@ fn judged(server: &Server, manager: u32) -> Result<(), String> {
     check_orchestration_caps(&orch(1), &server.relations(&config::Config::default()), Some(manager))
 }
 
+/// The real interactive shells with no startup files of their own, with the flags that say so: zsh and bash.
+#[cfg(unix)]
+const REAL_SHELLS: [&str; 2] = ["/bin/zsh -f -i", "/bin/bash --norc --noprofile -i"];
+
+/// The shells of `REAL_SHELLS` that this computer has.
+#[cfg(unix)]
+fn real_shells() -> Vec<&'static str> {
+    REAL_SHELLS.into_iter().filter(|line| line.split(' ').next().is_some_and(|program| Path::new(program).exists())).collect()
+}
+
 /// A real interactive shell with no startup files of its own, and the flags that say so: the first of zsh and bash that this computer has.
 #[cfg(unix)]
 fn real_shell() -> Option<&'static str> {
-    ["/bin/zsh -f -i", "/bin/bash --norc --noprofile -i"].into_iter().find(|line| line.split(' ').next().is_some_and(|program| Path::new(program).exists()))
+    real_shells().into_iter().next()
 }
 
 /// A shell that takes `seconds` to start: it does nothing for that long, as one that reads a big startup file does (the terminal as the system made
@@ -70,11 +80,27 @@ fn real_shell() -> Option<&'static str> {
 /// its clock.
 #[cfg(unix)]
 pub(super) fn slow_shell(name: &str, seconds: u64) -> Option<String> {
-    let shell = real_shell()?;
+    Some(slow_shell_of(name, seconds, real_shell()?))
+}
+
+/// `slow_shell` for each of the real shells that this computer has, with the program's name (`zsh`, `bash`), for a test whose fault is one of a shell's own line editor.
+#[cfg(unix)]
+pub(super) fn slow_shells(name: &str, seconds: u64) -> Vec<(&'static str, String)> {
+    real_shells()
+        .into_iter()
+        .map(|shell| {
+            let program = shell.split(' ').next().and_then(|path| path.rsplit('/').next()).unwrap_or("shell");
+            (program, slow_shell_of(&format!("{name}-{program}"), seconds, shell))
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+fn slow_shell_of(name: &str, seconds: u64, shell: &str) -> String {
     let dir = scratch::fresh(&format!("slow-shell-{name}"));
     let path = stage::executable(&dir.join("slowshell"), format!("#!/bin/sh\n[ -t 0 ] || exit 0\nsleep {seconds}\nexec {shell}\n"));
     stage::first_run(&path);
-    Some(path.to_string_lossy().into_owned())
+    path.to_string_lossy().into_owned()
 }
 
 /// Runs `launch` with panes that this thread starts given `shell` in place of the user's.

@@ -53,6 +53,28 @@ fn a_copy_that_is_there_from_an_earlier_change_is_replaced_by_the_whole_one_of_t
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What a person wrote in their patch file before Cursio first changed it (b4623).
+const THEIRS: &str = "# my patches\n- insert:\n    - id: mine\n      name: ./mine.mjs\n\n# and this\n- remove: [other]\n";
+
+#[test]
+fn the_copy_beside_a_patch_file_that_stays_is_the_one_of_the_first_change_through_uninstall_and_install_again() {
+    let dir = kit::folder("dsh-kept-first");
+    let patch = dir.join(plugins::dsh::PATCH_FILE);
+    std::fs::write(&patch, THEIRS).unwrap();
+    let kept = || std::fs::read(backup_path(&patch)).unwrap();
+    let (_, problem) = dsh_command_in(&dir, "install", false);
+    assert!(problem.is_none(), "{problem:?}");
+    assert_eq!(kept(), THEIRS.as_bytes(), "the file as it was before Cursio first changed it, to the byte");
+    // The block comes out and goes in again, and the copy is still the person's own: a copy made again at each change was the file with Cursio's block by the second.
+    for verb in ["uninstall", "install", "uninstall"] {
+        let (_, problem) = dsh_command_in(&dir, verb, false);
+        assert!(problem.is_none(), "{verb}: {problem:?}");
+        assert_eq!(kept(), THEIRS.as_bytes(), "{verb}: the first copy stays");
+    }
+    assert_eq!(std::fs::read(&patch).unwrap(), THEIRS.as_bytes(), "and the file itself is as the person had it");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_copy_that_cannot_be_completed_leaves_the_file_where_it_was_and_says_why_in_the_disks_words() {
     let dir = kit::folder("dsh-kept-refused");

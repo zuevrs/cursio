@@ -571,6 +571,23 @@ fn uninstalling_takes_only_cursios_lines_and_pairs_out_and_the_folder_is_as_it_w
 
 #[cfg(not(windows))]
 #[test]
+fn the_copies_beside_the_config_and_the_allowlist_stay_the_first_ones_through_uninstall_and_install_again() {
+    let folder = home("hermes_hooks_first_copy");
+    let config = write(&folder, CONFIG_FILE, CONFIG);
+    let allowlist = write(&folder, ALLOWLIST_FILE, THEIRS);
+    command_at(&folder, "install", false);
+    let kept = || (read(&backup_path(&config)), read(&backup_path(&allowlist)));
+    assert_eq!(kept(), (CONFIG.to_string(), THEIRS.to_string()), "the files as the person had them before Cursio first changed them");
+    // Taken out and put in again: a copy made again at each change was the file with Cursio's own block and pairs in it by the second (b4623).
+    for verb in ["uninstall", "install", "uninstall"] {
+        let (_, problem) = command_at(&folder, verb, false);
+        assert_eq!(problem, None, "{verb}");
+        assert_eq!(kept(), (CONFIG.to_string(), THEIRS.to_string()), "{verb}: the first copies stay");
+    }
+}
+
+#[cfg(not(windows))]
+#[test]
 fn a_file_that_was_made_for_the_install_has_no_pair_of_cursios_after_it_goes_and_the_config_is_as_it_was() {
     let folder = home("hermes_hooks_made");
     let config = write(&folder, CONFIG_FILE, CONFIG);
