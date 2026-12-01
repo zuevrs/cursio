@@ -64,7 +64,9 @@ fn the_template_is_the_list_and_the_reader_says_where_each_key_stands() {
 #[test]
 fn a_key_whose_reader_refuses_nothing_stays_in_the_table_that_the_template_puts_it_under() {
     // These readers take any value and answer one they do not know with the default and a line in the log, so asking the reader where they stand gets no answer.
-    for id in ["font.cell_width", "font.thicken", "terminal.cursor_shape", "terminal.app_links", "terminal.web_links", "terminal.tab_title"] {
+    // MENDED to the new fact (his A1163d): `font.thicken` is not a line of the template any more. `font.stroke_weight` is the one key of how thick the strokes are, and its reader refuses a
+    // word it does not know, so it is not one of these.
+    for id in ["font.cell_width", "terminal.cursor_shape", "terminal.app_links", "terminal.web_links", "terminal.tab_title"] {
         assert_eq!(entry(id).id(), id);
     }
     // The tables that keep a key for each agent take a key of any name: a key is in one of them only when the template shows it under that header.
