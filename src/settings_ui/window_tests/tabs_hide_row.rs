@@ -59,8 +59,8 @@ fn the_row_stands_after_the_details_in_the_group_of_the_tabs_and_moves_no_row_th
     let config = Config::parse("tabs = \"vertical\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
     let first = drawn(cx, handle);
-    let (body, density) = (first.at("settings-body"), first.at("density-compact"));
-    assert!(density.bottom() - body.y <= 543.0, "Density is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
+    let (body, density) = (first.at("settings-body"), first.at("compact-layout"));
+    assert!(density.bottom() - body.y <= 543.0, "Compact layout is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
     let boxes = into_view(cx, handle, &view, "tabs-hide-on-hover");
     // MENDED (his A980b): `Sidebar swipe` is not a row of this page any more, so the row that stood after it, `Auto-hide the tab list`, is the one row `Tab list`; with `Tab position` gone from this group
     // (his A1163d) nothing stands between it and `Tab details`.

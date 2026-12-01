@@ -182,7 +182,7 @@ fn the_more_of_agents_is_shut_for_a_file_that_says_nothing_or_what_is_so_already
         let (_guard, handle, view) = settings_window(cx, Page::Agents, &config);
         let boxes = drawn(cx, handle);
         assert!(boxes.has("settings-advanced-agents"), "{what}: the line of More is there");
-        for row in ["settings-show-thoughts", "settings-new-page", "resume-agents", "keep-checkpoints", "agents-may-start", "add-program"] {
+        for row in ["select-settings-thread-calls", "settings-new-page", "resume-agents", "keep-checkpoints", "agents-may-start", "add-program"] {
             assert!(!boxes.has(row), "{what}: {row} is drawn while More is shut");
         }
         assert!(!is_open(cx, &view, ADVANCED_AGENTS), "{what}: More is shut");
@@ -198,7 +198,7 @@ fn the_more_of_agents_opens_for_thoughts_that_are_off_and_for_a_page_that_is_off
         let (_guard, handle, view) = settings_window(cx, Page::Agents, &config);
         let boxes = drawn(cx, handle);
         assert!(is_open(cx, &view, ADVANCED_AGENTS), "{what}: More is open from the first frame");
-        for row in ["settings-show-thoughts", "settings-new-page", "resume-agents", "keep-checkpoints"] {
+        for row in ["select-settings-thread-calls", "settings-new-page", "resume-agents", "keep-checkpoints"] {
             assert!(boxes.has(row), "{what}: {row} is in More, which is open: {:?}", boxes.0.keys().collect::<Vec<_>>());
         }
     }

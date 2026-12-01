@@ -1,5 +1,5 @@
 //! The fold at the end of the Agents page, `More`: everything that is not the list of agents. What agents are told at the start of a
-//! session and how far they may go in starting agents of their own, Undo's checkpoints, whether a Thread shows its thinking, whether a
+//! session and how far they may go in starting agents of their own, Undo's checkpoints, what a Thread shows of the agent's work, whether a
 //! message you send rises to the top of it, the restart, an agent of your own, the programs that are followed and the ones the palette
 //! starts. Nothing is gone from the page: it is behind one line that says what is in it, a search finds each row and opens the fold on the
 //! hit (the group is `ADVANCED_AGENTS`, whose line a script presses as `settings-advanced-agents`), and a fold that holds something the
@@ -14,20 +14,25 @@ use crate::keymap::live::chord_or;
 /// What the line of the fold says is in it, under its title.
 pub(in crate::settings_ui) const MORE_ABOUT: &str = tr_const!("What agents are told, Undo, thinking, restarts, agents of your own");
 
-/// The rows of the page that are about a Thread and not about an agent: what is shown of its thinking, where a message you send goes, and the
+/// The rows of the page that are about a Thread and not about an agent: what it shows of the agent's work, where a message you send goes, and the
 /// restart. Each is spelled once, for the row and for the search.
-pub(in crate::settings_ui) const SHOW_THINKING: &str = tr_const!("Show thinking");
-pub(in crate::settings_ui) const SHOW_THINKING_ABOUT: &str = tr_const!("One line for each thought; press it to read the words. Off: they are not shown.");
-pub(in crate::settings_ui) const SHOW_THINKING_WORDS: &str = "thinking thoughts thought reasoning think fold folded hide hidden show shown";
-pub(in crate::settings_ui) const CALLS: &str = tr_const!("Calls in a Thread");
-pub(in crate::settings_ui) const CALLS_ABOUT: &str =
-    tr_const!("Grouped: while the agent works, a run of calls is one line; press it to see them. Every call: a row for each. Diff focus: edits open. Detailed: commands too.");
-pub(in crate::settings_ui) const CALLS_WORDS: &str = "calls call grouped group grouping every each run line rows tools thread chat work works working files read fold folded one many diff focus detailed density edits shells output";
-/// Which calls leave the rows of a Thread: the ones that worked, all of them, or all of them and the thinking. The one that failed or that asks is never one of them.
-pub(in crate::settings_ui) const HIDE_CALLS: &str = tr_const!("Hide calls");
-pub(in crate::settings_ui) const HIDE_CALLS_ABOUT: &str =
-    tr_const!("The ones that worked: only those leave the Thread. All: every call does. Answers only: the calls and the thinking. A call that failed or that asks always stays.");
-pub(in crate::settings_ui) const HIDE_CALLS_WORDS: &str = "hide hidden calls call tools tool worked failed errors all answers only show shown rows thread work quiet clean verbose";
+/// What a Thread shows of the agent's work, in ONE choice (his A1163d: `Show thinking`, `Calls in a Thread` and `Hide calls` were one fact in three rows): from the answers alone to every call
+/// open to what it printed. The words of the three old titles stay among the words of the search (`in` too, which no other field of the row has), so a person who types one whole finds this row.
+pub(in crate::settings_ui) const THREAD_SHOWS: &str = tr_const!("What a Thread shows");
+/// What the row says under its title: what the word that stands does, so that a person reads one short sentence for the choice he has made and not a line about seven words (the row `Tab list` says what its
+/// choice does the same way). No full stop, and short enough to stay in a line or two beside the choice in a window of 900 points. The page and the index of its search both read this one function.
+pub(in crate::settings_ui) fn thread_shows_says(shows: ThreadCalls) -> &'static str {
+    match shows {
+        ThreadCalls::Answers => tr!("No thinking or calls; failures and asks stay"),
+        ThreadCalls::Quiet => tr!("Calls that worked leave; thinking stays"),
+        ThreadCalls::NoThinking => tr!("Calls as grouped, with no thinking"),
+        ThreadCalls::Grouped => tr!("A run of calls is one line"),
+        ThreadCalls::Every => tr!("Each call has a line of its own"),
+        ThreadCalls::DiffFocus => tr!("Each call a line; edits open to their diff"),
+        ThreadCalls::Detailed => tr!("Edits and commands open to what they show"),
+    }
+}
+pub(in crate::settings_ui) const THREAD_SHOWS_WORDS: &str = "show shown shows thinking thoughts thought reasoning think hide hidden calls call thread chat agent work works working answers only quiet clean verbose worked failed errors all tools tool grouped group grouping every each run line rows files read fold folded one many diff focus detailed density edits shells output in";
 pub(in crate::settings_ui) const SWITCH_CARRIES: &str = tr_const!("When I switch agent, carry");
 pub(in crate::settings_ui) const SWITCH_CARRIES_ABOUT: &str =
     tr_const!("Summary includes the changes. The palette's hand-off chooses for one Thread.");
@@ -257,27 +262,30 @@ impl SettingsView {
         // The words said in the Threads, which the one search finds a message by: an index on the disk, kept apart from the checkpoints' above.
         let search_threads = self.switch("search-threads", config.search_threads(), Pick::SearchThreads, cx);
         inside.push(words_named(self.row(tr!(SEARCH_THREADS), search_threads_about(), SEARCH_THREADS_WORDS, search_threads), "settings-words-search-threads"));
-        // What a Thread shows of the agent: its own choice, beside the one for Undo above it. (Whether an agent thinks, and how deeply,
-        // is the agent's own: this is only whether the Thread has a row for what it thought.)
-        let show_thoughts = self.switch("settings-show-thoughts", config.show_thoughts(), Pick::ShowThoughts, cx);
-        inside.push(self.row(tr!(SHOW_THINKING), tr!(SHOW_THINKING_ABOUT), SHOW_THINKING_WORDS, show_thoughts));
-        let calls = self.segments(
+        // What a Thread shows of the agent's work, in ONE choice that stands beside the one for Undo above it (his A1163d: it was three rows, `Show thinking`, `Calls in a Thread` and `Hide calls`; whether an agent
+        // thinks, and how deeply, is the agent's own: this is only whether the Thread has a row for what it thought and for its calls). The words go from the least shown to the most. A press writes
+        // the one key and takes the two older ones out of the file; the Reset is the row's own (the weighing of a pick gives none to one that takes a key out), there while any of the three keys is not as a file that says
+        // nothing reads, and it takes the three out.
+        let shows = self.segments(
             "settings-thread-calls",
-            &[(tr!("Grouped"), ThreadCalls::Grouped), (tr!("Every call"), ThreadCalls::Every), (tr!("Diff focus"), ThreadCalls::DiffFocus), (tr!("Detailed"), ThreadCalls::Detailed)],
-            config.thread_calls(),
+            &[
+                (tr!("Answers only"), ThreadCalls::Answers),
+                (tr!("Quiet"), ThreadCalls::Quiet),
+                (tr!("No thinking"), ThreadCalls::NoThinking),
+                (tr!("Grouped"), ThreadCalls::Grouped),
+                (tr!("Every call"), ThreadCalls::Every),
+                (tr!("Diff focus"), ThreadCalls::DiffFocus),
+                (tr!("Detailed"), ThreadCalls::Detailed),
+            ],
+            config.thread_shows(),
             Pick::ThreadCalls,
             cx,
         );
-        inside.push(self.row(tr!(CALLS), tr!(CALLS_ABOUT), CALLS_WORDS, calls));
-        // Which of the calls have a row at all: beside the choice of how they are set, which it follows. Four words are a select, as the page's other long choices are.
-        let hide_calls = self.segments(
-            "settings-hide-calls",
-            &[(tr!("Off"), HideCalls::Nothing), (tr!("The ones that worked"), HideCalls::Worked), (tr!("All"), HideCalls::All), (tr!("Answers only"), HideCalls::Answers)],
-            config.hide_calls(),
-            Pick::HideCalls,
-            cx,
-        );
-        inside.push(self.row(tr!(HIDE_CALLS), tr!(HIDE_CALLS_ABOUT), HIDE_CALLS_WORDS, hide_calls));
+        let start = Config::default();
+        let shows_moved = config.thread_shows() != start.thread_shows() || config.show_thoughts() != start.show_thoughts() || config.hide_calls() != HideCalls::Nothing;
+        let shows_reset = shows_moved.then(|| Pick::ResetRow(vec![("", "thread_calls"), ("", "show_thoughts"), ("", "hide_calls")]));
+        let shows = self.with_reset("settings-thread-calls", shows, shows_reset, cx);
+        inside.push(self.row(tr!(THREAD_SHOWS), thread_shows_says(config.thread_shows()), THREAD_SHOWS_WORDS, shows));
         let new_page = self.switch("settings-new-page", config.new_page(), Pick::NewPage, cx);
         inside.push(self.row(tr!(NEW_PAGE), tr!(NEW_PAGE_ABOUT), NEW_PAGE_WORDS, new_page));
         let retry_turns = self.switch("settings-retry-turns", config.retry_failed_turns(), Pick::RetryTurns, cx);

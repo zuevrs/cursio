@@ -456,16 +456,6 @@ impl FontWeight {
         Some((weight, held != number))
     }
 
-    /// How the file says it: the word, and for a number the word `custom` (the number is `number`; a file says it as that number).
-    pub fn word(self) -> &'static str {
-        match self {
-            FontWeight::Light => "light",
-            FontWeight::Regular => "regular",
-            FontWeight::Medium => "medium",
-            FontWeight::Custom(_) => "custom",
-        }
-    }
-
     /// The weight as the number the text system is asked for: 300, 400 and 500 for the three words, as they always were.
     pub fn number(self) -> u16 {
         match self {
@@ -523,7 +513,7 @@ impl<'de> Deserialize<'de> for FontWeight {
 }
 
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-pub use crate::font_cells::{BoldItalic, CELL_WIDTH_PERCENT, CellWidth, Thicken, Thin};
+pub use crate::font_cells::{BoldItalic, CELL_WIDTH_PERCENT, CellWidth, StrokeWeight, Thicken, Thin};
 pub use crate::resize_look::ResizeRewrap;
 
 impl<'de> Deserialize<'de> for CellWidth {
@@ -576,6 +566,19 @@ impl<'de> Deserialize<'de> for Thin {
     }
 }
 
+impl<'de> Deserialize<'de> for StrokeWeight {
+    /// A word of the three and no other: a value that is none is an error that names the key, so that the file is read without it (the loader takes the one key out and says so) and the
+    /// older `weight`, `thicken` and `thin` stand as they were.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        let read = match &value {
+            toml::Value::String(word) => StrokeWeight::from_word(word),
+            _ => None,
+        };
+        read.ok_or_else(|| <D::Error as serde::de::Error>::custom("font.stroke_weight is thinner, normal or thicker"))
+    }
+}
+
 impl<'de> Deserialize<'de> for BoldItalic {
     /// A word that is no setting, or a value that is no word, is `both` with a note: a face is not a reason to refuse the whole file. `true` and `false` are read as the switch they were.
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -586,7 +589,7 @@ impl<'de> Deserialize<'de> for BoldItalic {
             _ => None,
         };
         Ok(read.unwrap_or_else(|| {
-            note!("config: font.bold_italic {value} is not both, bold, italic or neither; both is used");
+            note!("config: font.bold_italic {value} is not both, drawn, bold, italic or neither; both is used");
             BoldItalic::Both
         }))
     }
@@ -1212,7 +1215,8 @@ pub struct FontConfig {
     pub ligatures: Option<bool>,
     /// The height of a line as a multiple of what the panes have always used (1.32 of the font size): 1.0 moves nothing.
     pub line_height: f32,
-    /// light, regular or medium, or a number from 100 to 900.
+    /// light, regular or medium, or a number from 100 to 900. Read as it always was while `stroke_weight` is not in the file, never written by Settings (his A1163d: `stroke_weight` is the one
+    /// row of how thick the strokes are).
     pub weight: FontWeight,
     /// The face of the family that the text is set in, by the name a font menu gives it (`"Regular"`, `"Italic"`, `"Light"`, `"Light Italic"`, `"Book"`): what is read from
     /// it is the weight and the lean of that face, which is all the text system chooses a face by. Said, it wins over `weight`; left out or empty, `weight` decides and
@@ -1221,14 +1225,20 @@ pub struct FontConfig {
     /// How wide a cell is drawn, as a share of the width the font gives it (`"110%"`) or in points more or less (`"+1pt"`): 80 to 130
     /// percent. The text stands in the middle of its cell.
     pub cell_width: CellWidth,
-    /// off, light or strong: a second stroke laid beside the text, a quarter or a half of a device pixel to its right.
+    /// off, light or strong: a second stroke laid beside the text, a quarter or a half of a device pixel to its right. Read as it always was while `stroke_weight` is not in the file, never written
+    /// by Settings.
     pub thicken: Thicken,
-    /// off, light or strong: the text is drawn one or two steps of a hundred lighter than `weight` says, in the lighter face of a family that has one.
+    /// off, light or strong: the text is drawn one or two steps of a hundred lighter than `weight` says, in the lighter face of a family that has one. Read as `thicken` is, never written by Settings.
     pub thin: Thin,
+    /// How thick the strokes of the text are: `thinner`, `normal` or `thicker` (his A1163d, the one row of what `weight`, `thicken` and `thin` said in three). Said, it is the whole word: the three older
+    /// keys are not looked at; left out, they are read as they always were (`stroke`).
+    pub stroke_weight: Option<StrokeWeight>,
     /// Whether a family that has no bold face, or no italic one, gets them drawn by hand (Rex Beta's `Force bold and italic styles`): the text laid twice a little apart for bold, the
-    /// letters leaned in steps for italic. Off unless the file says so; a family that has the faces is not changed either way.
+    /// letters leaned in steps for italic. Off unless the file says so; a family that has the faces is not changed either way. Read, never written by Settings: `bold_italic = "drawn"` says it
+    /// in the one row of the faces (his A1163d).
     pub force_styles: bool,
-    /// both, bold, italic or neither: which of the bold and italic faces of the font a pane draws a program's bold and italic text in. Both is what a pane has always drawn.
+    /// both, drawn, bold, italic or neither: which of the bold and italic faces of the font a pane draws a program's bold and italic text in, and `drawn` that the ones the family has no face for
+    /// are made by hand. Both is what a pane has always drawn.
     pub bold_italic: BoldItalic,
     /// The family that the code of a Thread, its diffs and the files that are previewed are set in. Left out, or empty, it is `family`: the code is set in
     /// the letters of the panes, as it always was.
@@ -1251,6 +1261,7 @@ impl Default for FontConfig {
             cell_width: CellWidth::default(),
             thicken: Thicken::default(),
             thin: Thin::default(),
+            stroke_weight: None,
             force_styles: false,
             bold_italic: BoldItalic::default(),
             code_family: String::new(),
@@ -1263,6 +1274,27 @@ impl Default for FontConfig {
 pub const CODE_SIZES: (f32, f32) = (70.0, 200.0);
 
 impl FontConfig {
+    /// How thick the strokes are, as the row of Settings says it: the word of `stroke_weight`, or what the three older keys come to while it is not in the file (`StrokeWeight::from_old`: each is read
+    /// once, here, and none is written again).
+    pub fn stroke(&self) -> StrokeWeight {
+        self.stroke_weight.unwrap_or_else(|| StrokeWeight::from_old(self.weight.number(), self.thicken, self.thin))
+    }
+
+    /// How much lighter than the weight the text is drawn, on the scale of the text system, and the second stroke laid beside it: from the word of `stroke_weight` where the file says one, and from
+    /// `thin` and `thicken` as they always were where it does not. The weight itself is what `weight` says, unless the word is said, which stands for the usual one.
+    pub fn strokes(&self) -> (FontWeight, u16, Thicken) {
+        match self.stroke_weight {
+            Some(word) => (FontWeight::Regular, word.lighter_by(), word.thicken()),
+            None => (self.weight, self.thin.steps(), self.thicken),
+        }
+    }
+
+    /// The faces of a bold and italic text: the word that stands for them (`BoldItalic::shown`: `drawn` for `both` with the older switch `force_styles` on, the word of the file otherwise), and whether the
+    /// ones the family has no face for are made by hand (`bold_italic = "drawn"`, or the older `force_styles`).
+    pub fn faces(&self) -> (BoldItalic, bool) {
+        (self.bold_italic.shown(self.force_styles).unwrap_or(self.bold_italic), self.bold_italic.made_by_hand(self.force_styles))
+    }
+
     /// The family that code is set in: the one the file names for it, and the family of the panes where it names none.
     pub fn code_mono(&self) -> &str {
         let named = self.code_family.trim();
@@ -3789,6 +3821,11 @@ impl NewTabOpens {
 /// them is ONE closed line while the agent works (a press opens its rows), or `every`, where each call is a row of its own, open while the turn goes on
 /// and folded into a line at its end, as a Thread was set before the choice. The two ways that Cursor has beside them (b3269): `diff-focus`, a row for each call as `every` has it, with an edit open to its
 /// diff, and `detailed`, the same with a command open to what it printed too; neither folds its rows into a line when the turn ends, since what they are for is to leave the diffs and the output in sight.
+///
+/// The one key says what a Thread shows of the agent's work at all (his A1163d: the rows `Show thinking`, `Calls in a Thread` and `Hide calls` of Settings were one fact in three), so it has three
+/// words more that are no way to set calls: `quiet` (a call that worked has no row, as `hide_calls = "worked"`), `no-thinking` (the thoughts have none, as `show_thoughts = false`) and `answers`
+/// (no call has a row and no thought has, as `hide_calls = "answers"`). They set the calls that are left as `grouped` does. A Thread is never given one of them: it asks `Config::thread_calls`, which
+/// answers the way the calls are set (`layout`), and `Config::hide_calls` and `Config::show_thoughts`, which answer from these three words when the key has one and from their own older keys as ever when it has not.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ThreadCalls {
@@ -3798,6 +3835,13 @@ pub enum ThreadCalls {
     #[serde(rename = "diff-focus")]
     DiffFocus,
     Detailed,
+    /// A call that worked has no row; one that is at work, was stopped or failed keeps its one, and the thoughts are shown.
+    Quiet,
+    /// Calls have their rows, grouped, and the thoughts have none.
+    #[serde(rename = "no-thinking")]
+    NoThinking,
+    /// What the agent says and what the person says: no call has a row (but one that failed or asks) and no thought has.
+    Answers,
 }
 
 impl ThreadCalls {
@@ -3815,7 +3859,23 @@ impl ThreadCalls {
             ThreadCalls::Every => "every",
             ThreadCalls::DiffFocus => "diff-focus",
             ThreadCalls::Detailed => "detailed",
+            ThreadCalls::Quiet => "quiet",
+            ThreadCalls::NoThinking => "no-thinking",
+            ThreadCalls::Answers => "answers",
         }
+    }
+
+    /// The way the calls that have a row are set: the word itself for the four ways, and `grouped` for the three words that only say which rows there are (`quiet`, `no-thinking`, `answers`).
+    pub fn layout(self) -> ThreadCalls {
+        match self {
+            ThreadCalls::Quiet | ThreadCalls::NoThinking | ThreadCalls::Answers => ThreadCalls::Grouped,
+            way => way,
+        }
+    }
+
+    /// Whether the word is one of the three that say which rows a Thread has (`quiet`, `no-thinking`, `answers`) and no way of setting the calls: it then answers for `hide_calls` and `show_thoughts` too.
+    pub fn says_what_shows(self) -> bool {
+        self.layout() != self
     }
 
     /// Whether an edit is open to its diff at rest (`diff-focus` and `detailed`).
@@ -3851,7 +3911,8 @@ pub enum HideCalls {
 }
 
 impl HideCalls {
-    /// The word that the file has for it (`hide_calls = "worked"`), as the settings row writes it.
+    /// The word that the file has for it (`hide_calls = "worked"`); the tests read it back, and no row writes it since the one choice `What a Thread shows` took its place.
+    #[cfg(test)]
     pub fn word(self) -> &'static str {
         match self {
             HideCalls::Nothing => "none",
@@ -5167,7 +5228,8 @@ pub struct Config {
     /// written out).
     pub dock_badge_counts: Option<DockCounts>,
     /// Whether a Thread shows what the agent thought, as one line for each thought (the words are behind a press), which it does unless this
-    /// says `false` (`show_thoughts()` is the answer; the file's own word is kept so that a default is not written out).
+    /// says `false` (`show_thoughts()` is the answer; the file's own word is kept so that a default is not written out). Read as ever, never written by Settings since his A1163d: the one
+    /// key `thread_calls` says it with the words `no-thinking` and `answers`, and wins over this where it has one of them.
     pub show_thoughts: Option<bool>,
     /// Whether a Thread says, in one quiet line, how the checks of a pull request that its agent opened or pushed to ended (`CI green on #37`, or
     /// `CI failing on #37` with a `Fix`), which it does unless this says `false` (`thread_ci_lines()` is the answer; the file's own word is kept
@@ -5175,10 +5237,12 @@ pub struct Config {
     pub thread_ci_lines: Option<bool>,
     /// How the work of a turn is set in a Thread: `grouped` (a run of two or more thoughts or calls is one closed line while the agent works) or
     /// `every` (a row for each call, folded at the end of the turn), `diff-focus` (as `every`, with an edit open to its diff and no fold) or `detailed` (as `diff-focus`, with a command open to what it
-    /// printed). Not said, `grouped` (and `every` in a window that a script drives). Read it through `thread_calls`.
+    /// printed). Not said, `grouped` (and `every` in a window that a script drives). Read it through `thread_calls`. It is also the one key of what a Thread shows of the agent's work (his A1163d): `quiet`,
+    /// `no-thinking` and `answers` say which calls and thoughts have rows (see `ThreadCalls`), and Settings writes this key alone, taking `show_thoughts` and `hide_calls` out of the file.
     pub thread_calls: Option<ThreadCalls>,
     /// Which calls a Thread leaves out of its rows: `none` (every call has a row), `worked` (the calls that ended well have none), `all` (none has, but a
-    /// call that failed or that asks) or `answers` (as `all`, and the thoughts have none either). Not said, `none`. Read it through `hide_calls`.
+    /// call that failed or that asks) or `answers` (as `all`, and the thoughts have none either). Not said, `none`. Read it through `hide_calls`. Read as ever, never written by Settings since
+    /// his A1163d: `thread_calls` says it with `quiet` and `answers`, and wins over this where it has one of those words.
     pub hide_calls: Option<HideCalls>,
     /// Whether a message sent from the end of a Thread rises to the top of the list like a new page, with the answer growing under it, which
     /// it does unless this says `false` (`new_page()` is the answer; the file's own word is kept so that a default is not written out).
@@ -5394,7 +5458,7 @@ pub struct Config {
     pub update_channel: Option<UpdateChannel>,
     /// Whether the window moves less than it would: `auto` (the default) follows System Settings, Accessibility, Display, Reduce motion;
     /// `on` and `off` are Cursio's own word over the system's (`access.rs`). Less motion keeps what only fades and drops what travels: a card comes up clear and does not rise, and a
-    /// busy mark pulses slowly where it stands (`widgets::fades`, `widgets/quiet.rs`).
+    /// busy mark pulses slowly where it stands (`widgets::fades`, `widgets/quiet.rs`). Read, never written by Settings (his A1163d: `animation_style` is the one row of motion).
     pub reduce_motion: ReduceMotion,
     /// How the panes, the line round the pane that has the keyboard and the list of tabs move (`animation_style`): `snappy` (the default, the way they always moved), `natural`
     /// (a little slower, with a slight swing past the end) or `off` (at once). `reduce_motion` is stronger than all three.
@@ -6162,9 +6226,14 @@ impl Config {
         instructions_of(&self.custom_instructions)
     }
 
-    /// Whether a Thread has a row for what the agent thought. The thoughts are kept in the session either way.
+    /// Whether a Thread has a row for what the agent thought. The thoughts are kept in the session either way. A `thread_calls` that says what shows (his A1163d) answers for it (`quiet` shows them,
+    /// `no-thinking` and `answers` do not); any other word, or none, leaves it to the older `show_thoughts` as ever.
     pub fn show_thoughts(&self) -> bool {
-        self.show_thoughts.unwrap_or(true)
+        match self.thread_calls {
+            Some(ThreadCalls::Quiet) => true,
+            Some(ThreadCalls::NoThinking | ThreadCalls::Answers) => false,
+            _ => self.show_thoughts.unwrap_or(true),
+        }
     }
 
     /// Whether a Thread has the line that says how the checks of its agent's pull request ended. The checks themselves are the pull request's, either way.
@@ -6175,12 +6244,39 @@ impl Config {
     /// How the work of a turn is set in a Thread (`thread_calls`): what the config says, else `grouped`, and `every` in a window that a script drives
     /// (the harness sets `CURSIO_SCRIPT`) and in a test.
     pub fn thread_calls(&self) -> ThreadCalls {
-        self.thread_calls.unwrap_or_else(|| ThreadCalls::unsaid(cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some()))
+        self.thread_calls.unwrap_or_else(|| ThreadCalls::unsaid(cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some())).layout()
     }
 
-    /// Which calls a Thread leaves out of its rows (`hide_calls`): what the config says, else none of them.
+    /// Which calls a Thread leaves out of its rows: what `thread_calls` says where it is `quiet`, `no-thinking` or `answers` (his A1163d), else what `hide_calls` says, else none of them.
     pub fn hide_calls(&self) -> HideCalls {
-        self.hide_calls.unwrap_or_default()
+        match self.thread_calls {
+            Some(ThreadCalls::Quiet) => HideCalls::Worked,
+            Some(ThreadCalls::Answers) => HideCalls::Answers,
+            Some(ThreadCalls::NoThinking) => HideCalls::Nothing,
+            _ => self.hide_calls.unwrap_or_default(),
+        }
+    }
+
+    /// The word of the one choice `What a Thread shows of the work` that reads as the file stands (his A1163d). A `thread_calls` of `quiet`, `no-thinking` or `answers` is that word; else the older keys are
+    /// read as ever and the nearest word is the one: `answers` for `hide_calls = "answers"`, `quiet` for the calls that are left out in part or in all, `no-thinking` for thoughts that are off while the calls are
+    /// grouped, and the way the calls are set otherwise. A file that says more than one word has can say (every call and no thinking) shows the way of the calls, and what it says still holds until the
+    /// choice is pressed, which writes the one word and takes the older keys out.
+    pub fn thread_shows(&self) -> ThreadCalls {
+        match self.thread_calls.filter(|calls| calls.says_what_shows()) {
+            Some(word) => word,
+            None => match self.hide_calls() {
+                HideCalls::Answers => ThreadCalls::Answers,
+                HideCalls::Worked | HideCalls::All => ThreadCalls::Quiet,
+                HideCalls::Nothing if !self.show_thoughts() && self.thread_calls() == ThreadCalls::Grouped => ThreadCalls::NoThinking,
+                HideCalls::Nothing => self.thread_calls(),
+            },
+        }
+    }
+
+    /// Whether the switch of the compact layout reads on (his A1163d): the rows of the lists (`density`) or the head of a pane (`pane_style`) are compact. Both keys are still read each by itself, so a file
+    /// or a line of the palette that says only one of them shows the switch on, and a press of the switch puts both the same way.
+    pub fn compact_layout(&self) -> bool {
+        self.density == Density::Compact || self.pane_style == PaneStyle::Compact
     }
 
     /// Whether a message that is sent from the end of a Thread may get a page: it does unless the file says it does not (see `chat_ui::page`).
@@ -6697,7 +6793,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Display, Reduce motion), "on" and "off" are Cursio's own word over it. Read
 # when Cursio starts or the file changes. Less motion keeps what only fades and drops
 # what travels: a card comes up clear and does not rise, and a busy mark pulses slowly
-# where it stands.
+# where it stands. Settings has no row for it: its row of motion is animation_style.
 # reduce_motion = "auto"
 
 # How the panes, the line round the pane in front and the list of tabs move: "snappy" (quick, no swing, as they always did), "natural" (a little
@@ -6716,12 +6812,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # "comfortable" or "compact": how tall the rows of the lists are (the
 # sessions, the files, the changes, the tabs of the sidebar, the palette and
-# the settings).
+# the settings). The switch Compact layout of Settings puts this and pane_style
+# the same way.
 # density = "comfortable"
 
 # "comfortable" or "compact": how tall the head of a pane is (its tile, name and buttons) and how much
 # room it keeps round them. Compact is one step lower with narrower padding; the words of the head and of
 # the panes are the same size. The rows of the lists are density's, not this key's.
+# The switch Compact layout of Settings writes both.
 # pane_style = "comfortable"
 
 # The family that the words of the window are drawn in (the menus, the lists, the tabs and the settings). Empty is the system's own
@@ -6958,8 +7056,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # buttons, the way back for the list and Sessions in the head of the first pane. "hover" draws none of those buttons, keeps their place clear in the head of the first pane and
 # brings them, as a pill over the top left corner, while the pointer is in the top row of the window; the pill goes as soon as the pointer has left that row and the 12 points under it. While the
 # list is shown at the left edge, "hover" hides the list's title row the same way (the window's own buttons, the button that puts the list away and the search; the list stands at the top of the window at rest and moves down to make room for them). A window in
-# full screen or under 700 points wide keeps "always", and so does a list at the right edge. Settings, Appearance, "Bar when the list
-# is away" and the palette's "Show the top buttons only on hover while the tab list is away" write this.
+# full screen or under 700 points wide keeps "always", and so does a list at the right edge. Settings has no row of its own for it; the palette's "Show the top buttons only on hover while the tab list
+# is away" and "Always show the top buttons while the tab list is away" write this.
 # chrome_when_list_away = "hover"
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
@@ -7140,30 +7238,23 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # ligatures = false
 # The height of a line, as a multiple of what the panes have always used (1.32 times the size): 0.75 to 2.
 # line_height = 1.0
-# light, regular or medium, or a number from 100 to 900 in steps of 10 (300 is light, 400 regular, 500 medium); a family that has no face
-# of that weight is drawn in the nearest one it has, and a family with one face only is not changed by a number.
-# weight = "regular"
+# How thick the strokes of the text are: "thinner" (a step lighter, in the lighter face of a family that has one), "normal" (as the font draws
+# it) or "thicker" (a second stroke is laid beside the first, a quarter of a device pixel to its right). Said, it is the whole word. An older
+# file may have weight ("light", "regular", "medium", or a number from 100 to 900 in steps of 10), thicken and thin ("off", "light" or
+# "strong") instead: they are still read as they always were while this is not said, and Settings takes them out when its row is pressed.
+# stroke_weight = "normal"
 # The face of the family that the text is set in, by the name a font menu gives
 # it: "Regular", "Italic", "Light", "Light Italic", "Book", "Medium", "Bold" ...
-# It is the weight and the lean of that face, and said, it wins over weight. A
-# family without that face is drawn in the nearest one it has.
+# It is the weight and the lean of that face, and said, it wins over the older
+# weight. A family without that face is drawn in the nearest one it has.
 # style = ""
 # How wide a cell is, as a share of the width the font gives it ("110%", or a bare 110) or in points more or less ("+1pt",
 # "-0.5pt"): 80 to 130 percent. The text stands in the middle of its cell. 100% changes nothing.
 # cell_width = "100%"
-# Heavier text: off, light or strong. A second stroke is laid beside the first, a quarter (light) or a half (strong) of a
-# device pixel to its right; the family and the weight are not changed.
-# thicken = "off"
-
-# Thinner text: off, light or strong. The text is drawn one (light) or two (strong) steps of a hundred lighter than
-# weight says, in the lighter face of a family that has one; a family with a single weight shows the same text.
-# thin = "off"
-# Force bold and italic styles. A family with no bold face, or no italic one,
-# gets them drawn by hand: the text laid twice a little apart for bold, the
-# letters leaned in steps for italic. A family that has the faces is unchanged.
-# force_styles = false
-# Which faces of the font a program's bold and italic text is drawn in: both, bold, italic or neither. Both is what has always been drawn;
-# a face that is left out leaves that text in the regular one.
+# Which faces of the font a program's bold and italic text is drawn in: "both", "bold", "italic" or "neither", and "drawn" for both with the
+# ones that a family has no face for made by hand (the text laid twice a little apart for bold, the letters leaned in steps for italic; a
+# family that has the faces is unchanged). Both is what has always been drawn; a face that is left out leaves that text in the regular one.
+# An older file may have the switch force_styles on for what "drawn" says: it is still read, and Settings takes it out when its row is pressed.
 # bold_italic = "both"
 # The family that the code of a Thread, its diffs and the files that are previewed are set in. Left out, or empty, it is the family above.
 # code_family = ""
@@ -7698,7 +7789,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # is written; after it, the title that the thought gave itself and how long it took, `Mapping the
 # loader 4s`, or `Thought 4s` where it had no title; press the line to read the words). false shows
 # none of it: the thoughts are kept in the session, and true shows them again. (The settings,
-# Agents, switch it on or off.)
+# Agents, More, say it with the one word "no-thinking" of thread_calls, below, which wins over this
+# where it is there, and take this out of the file when that choice is pressed.)
 # show_thoughts = true
 # How a thread sets the work of a turn while the agent works. "grouped": a run of two or more
 # thoughts or calls with nothing said between them is one closed line that counts them (`Explored 4
@@ -7706,14 +7798,20 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the turn ends. "every": a row for each call, open while the turn goes on and folded into one line at
 # its end. "diff-focus": as "every", with an edit open to its diff, and nothing folds when the turn
 # ends. "detailed": as "diff-focus", with a command open to what it printed. What the agent says
-# between two calls ends a run any way. (The settings, Agents, More, choose it. A window that a
-# script drives has "every" where this says nothing.)
+# between two calls ends a run any way. Three words more say which rows a thread has at all, and
+# set the calls that are left as "grouped" does: "quiet" (a call that worked has no row, as "worked"
+# of hide_calls), "no-thinking" (the thoughts have none, as false of show_thoughts) and "answers"
+# (no call has a row and no thought has, as "answers" of hide_calls). Where thread_calls has one
+# of the three it wins over those two keys. (The settings, Agents, More, choose it, and take the
+# two out of the file. A window that a script drives has "every" where this says nothing.)
 # thread_calls = "grouped"
 # Which calls a thread leaves out of its rows. "none": every call has a row. "worked": a call that
 # ended well has none (one that is at work, that was stopped or that failed keeps its row). "all":
 # no call has a row. "answers": as "all", and the thoughts have none either, so that what the agent
 # says and what you say is what is left. A call that failed or that asks is never left out. The
-# session keeps every call: "none" brings the rows back. (The settings, Agents, More, choose it.)
+# session keeps every call: "none" brings the rows back. (The settings, Agents, More, say it with
+# the words "quiet" and "answers" of thread_calls, above, which win over this where they are
+# there, and take this out of the file when that choice is pressed.)
 # hide_calls = "none"
 # Whether a message that you send from the end of a thread rises to the top of the list like a
 # new page, with the answer growing under it (in a window that is tall enough). false keeps the
@@ -12274,6 +12372,9 @@ mod computer_looks_keys_tests;
 // `thread_calls = "diff-focus"` and `"detailed"`, the two ways of setting the calls that Cursor has beside the two that were (b3269).
 #[cfg(test)]
 mod thread_density_tests;
+// `thread_calls` as the one choice of what a Thread shows (his A1163d): the words `quiet`, `no-thinking` and `answers`, the older keys beside them, and what a press writes.
+#[cfg(test)]
+mod thread_shows_tests;
 
 // `palette_keeps_text` (b3632): the palette that opens with the words of the last time, off unless the file says `true`; the key, what Settings writes, the template and the reference.
 #[cfg(test)]
@@ -12449,3 +12550,7 @@ mod names_folded_tests;
 // The quick terminal (`[quick_terminal]`): off until it is turned on, no key until one is set, its display, edge and percents, and what Settings writes for each.
 #[cfg(test)]
 mod quick_terminal_tests;
+
+// `font.stroke_weight` (his A1163d): the one word of how thick the strokes are, the older `weight`, `thicken` and `thin` read as they were while it is not said, and what a press writes and takes out.
+#[cfg(test)]
+mod stroke_weight_tests;

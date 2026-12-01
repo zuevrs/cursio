@@ -1,4 +1,4 @@
-//! Settings, Appearance: the row `Animation style`, right after `Reduce motion`: Snappy, Natural and Off in a track. A press on a word that is not chosen picks it and nothing else, the file
+//! Settings, Appearance: the row `Animation style`, the one row of motion (`motion_one_row.rs`): Snappy, Natural and Off in a track. A press on a word that is not chosen picks it and nothing else, the file
 //! decides which word is lit (and the dump says it), and the search finds the row by the words of a person who wants the panes to bounce or to stop moving.
 
 use super::keyboard_page::touch;

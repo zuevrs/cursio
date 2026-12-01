@@ -408,16 +408,17 @@ Type a line height adjustment in percent, from {least} to {most} (0 is the spaci
 Type a number of percent	Введите число процентов
 {typed} is not a number of percent	{typed} — не число процентов
 {why}. Type it again, or press Esc to leave.	{why}. Введите ещё раз или нажмите Esc, чтобы выйти.
-Custom {number}	Своя {number}
 Regular	Обычная
 Medium	Средняя
 Quiet	Тихо
 Normal	Нормально
 Loud	Громко
-light thin	светлая тонкая лёгкая
-regular normal	обычная нормальная обычный
-medium	средняя средний
-custom number	своя число номер
+thinner thin light lighter fine	тоньше тонкий тонкая лёгкий светлый
+normal regular usual default	обычный нормальный обычная по умолчанию
+thicker thick heavy heavier bolder medium	толще толстый жирнее плотный жирный
+own both bold italic all font faces	из шрифта свой оба жирный курсив все начертания
+drawn hand force forced faux fake synthetic missing bold italic	дорисовать вручную принудительно искусственный жирный курсив нет начертания
+regular only plain neither none no bold no italic	только обычный без жирного без курсива никакого
 quiet softer low	тихо тише ниже
 normal default	нормально обычная стандартная умолчанию
 loud louder high	громко громче выше
@@ -486,12 +487,12 @@ Tab behaviour	Поведение вкладок
 Size and text	Размер и текст
 Interface size	Размер интерфейса
 Scales the whole window; panes keep their own text size	Масштабирует всё окно; панели сохраняют свой размер текста
-Density	Плотность
 Comfortable	Свободно
 Compact	Компактно
-Compact makes list and palette rows lower	«Компактно» делает строки списков и палитры ниже
+Compact layout	Компактный вид
+Tighter list rows and pane head	Плотнее строки списков и заголовок панели
+Top buttons stay drawn; the palette can change it	Верхние кнопки остаются на месте; это меняет палитра
 Pane style	Стиль панелей
-Compact: a lower pane head and less room	«Компактно»: заголовок панели ниже, а места меньше
 Interface font	Шрифт интерфейса
 The words of the window, not the panes	Слова окна, а не панелей
 Icons	Значки
@@ -532,8 +533,6 @@ Left	Слева
 Right	Справа
 Switch tabs with the wheel	Переключать вкладки колесом
 A turn of the wheel over the list goes to the next tab	Поворот колеса над списком переключает на следующую вкладку
-Bar when the list is away	Верхняя панель, когда списка нет
-Top buttons stay drawn, or come with the pointer and the list moves down	Верхние кнопки остаются на месте или появляются с указателем, а список сдвигается вниз
 The edge the list stands at; Files and Changes go to the other	Край, у которого стоит список; «Файлы» и «Изменения» уходят к другому
 Model under Threads	Модель под Тредами
 The agent and its model under the name, in the tab list and in Sessions	Агент и его модель под названием — в списке вкладок и в панели сессий
@@ -565,8 +564,6 @@ Higher	Выше
 Higher makes the window’s words stand out	«Выше» делает слова окна заметнее
 Tint with theme	Оттенок от темы
 Off keeps the list and bars neutral under a coloured pane	Если выключено, список и панели остаются нейтральными под цветной панелью
-Reduce motion	Меньше движения
-On changes tabs and panels at once	Если включено, вкладки и панели меняются сразу
 Animation style	Стиль анимации
 Snappy	Быстрая
 Natural	Естественная
@@ -917,8 +914,6 @@ Flash copied text	Подсвечивать скопированный текст
 The cells you copied light up for a moment; not where the system is asked for less motion	Скопированные ячейки на миг загораются; не действует там, где система просит меньше движения
 Terminal font	Шрифт терминала
 Family	Семейство
-Fixed by the font	Задаётся шрифтом
-A family without that weight is drawn regular	Семейство без такой толщины рисуется обычным
 Size	Размер
 Line height	Высота строки
 1.00 is the default; box lines still join	1.00 — по умолчанию; линии рамок по-прежнему соединяются
@@ -928,20 +923,17 @@ Spacing and weight	Интервалы и толщина
 Font style	Начертание
 Cell width	Ширина ячейки
 100% is the font’s own width; the text stays in the middle of its cell	100% — собственная ширина шрифта; текст остаётся в середине ячейки
-Thicker text	Более жирный текст
-Adds a second stroke: light is a quarter pixel, strong is half	Добавляет второй штрих: «Светлая» — четверть пикселя, «Сильно» — половина
-Thinner text	Более тонкий текст
-Light and strong draw a lighter weight, where the font has one	«Светлая» и «Сильно» рисуют более лёгкую толщину, если она есть в шрифте
 Strong	Сильно
-Force bold and italic styles	Принудительно жирный и курсив
-A family with no bold or italic gets them drawn by hand	Если у семейства нет жирного или курсива, они дорисовываются вручную
-A face of the family by name; it wins over the weight	Начертание семейства по названию; оно главнее толщины
+Stroke weight	Толщина штриха
+Thinner draws a lighter face if the font has one; Thicker adds a stroke	«Тоньше» рисует более лёгкое начертание, если оно есть в шрифте; «Толще» добавляет штрих
+Thicker	Толще
+A face of the family by name; Stroke weight goes on top of it	Начертание семейства по названию; «Толщина штриха» накладывается поверх него
+Font’s own	Из шрифта
+Drawn by hand	Дорисовать вручную
+Regular only	Только обычный
+Drawn by hand adds the faces the font lacks	«Дорисовать вручную» добавляет начертания, которых нет в шрифте
 Bold and italic	Жирный и курсив
-Which faces bold and italic text is drawn in; one that is left out is drawn regular	Какими начертаниями рисуется жирный и курсивный текст; пропущенное рисуется обычным
 Both	Оба
-Bold only	Только жирный
-Italic only	Только курсив
-Neither	Никакого
 Fallback fonts	Запасные шрифты
 Drawn in place of a glyph the font lacks, like Nerd Font symbols	Рисуются вместо знака, которого нет в шрифте, например символов Nerd Font
 Looking for more…	Ищем ещё…
@@ -989,6 +981,7 @@ The fill is the colour of the text and the text is the colour behind it	Зали
 Round selection corners	Скруглять углы выделения
 Selection colours	Цвета выделения
 Visual bell	Визуальный звонок
+The pane flashes when a program rings its bell	Панель мигает, когда программа подаёт звонок
 Horizontal padding	Горизонтальные отступы
 The room at the two sides of the text of a pane; 10 is the usual	Место по двум сторонам текста панели; обычно 10
 Vertical padding	Вертикальные отступы
@@ -1297,9 +1290,6 @@ Take Cursio out of it	Убрать Cursio из него
 Take-out removes only what Cursio added to this agent’s own settings folder.	«Убрать» удаляет только то, что Cursio добавил в собственную папку настроек этого агента.
 Agents on another computer are set up from Computers.	Агенты на другом компьютере настраиваются на странице «Компьютеры».
 # Settings: the Thread rows of the Agents page and the profile card (src/settings_ui/catalogue_page/more.rs, profiles_card.rs, ask_words.rs)
-Hide calls	Скрывать вызовы
-The ones that worked: only those leave the Thread. All: every call does. Answers only: the calls and the thinking. A call that failed or that asks always stays.	«Удавшиеся»: из Треда уходят только они. «Все»: уходят все вызовы. «Только ответы»: вызовы и размышления. Вызов, который не удался или который задаёт вопрос, остаётся всегда.
-The ones that worked	Удавшиеся
 All	Все
 Answers only	Только ответы
 Send a message with	Отправлять сообщение через
@@ -1390,13 +1380,11 @@ Looking at this computer…	Смотрим на этот компьютер…
 What Cursio finds here: how many of the agents it knows are installed, the session server that keeps your panes running when the window is closed, the log files and the plugins.	Что Cursio находит здесь: сколько из известных ему агентов установлено, сервер сессий, который держит ваши панели работающими при закрытом окне, файлы журналов и плагины.
 Each agent on this computer: its version against the newest one known, and whether Cursio is told when it works or waits.	Каждый агент на этом компьютере: его версия в сравнении с самой новой из известных и сообщает ли он Cursio, когда работает или ждёт.
 What the libraries under the window say is kept in the window log from this level on. Off keeps nothing.	То, что говорят библиотеки под окном, сохраняется в журнале окна, начиная с этого уровня. Если выключено, не сохраняется ничего.
-Where the window writes what happens to it, and what the libraries say at the level chosen above	Где окно записывает, что с ним происходит, и что говорят библиотеки на выбранном выше уровне
 Everything on this page as one text for an issue. Your home folder is written as ~, and no key, token or environment is in it.	Всё на этой странице одним текстом для сообщения о проблеме. Ваша домашняя папка записана как ~, а ключей, токенов и окружения в нём нет.
 On this computer	На этом компьютере
 Session server	Сервер сессий
 Logs	Журналы
 Log level	Уровень журнала
-Window log	Журнал окна
 Plugin check	Проверка плагинов
 Look again	Посмотреть снова
 Report for an issue	Отчёт для сообщения о проблеме
@@ -1490,7 +1478,7 @@ Runs	Запуски
 Schemes you made or brought from another terminal	Схемы, которые вы сделали или принесли из другого терминала
 Filter your schemes	Фильтр ваших схем
 No scheme of your own yet	Своих схем пока нет
-Choose New scheme above, or import another terminal’s colours below	Выберите «Новая схема» выше или импортируйте цвета другого терминала ниже
+Choose + New over a strip above, or import another terminal’s colours below	Нажмите «+ Новая» над полосой выше или импортируйте цвета другого терминала ниже
 No scheme matches	Нет подходящих схем
 Clear the filter to see all of yours	Очистите фильтр, чтобы увидеть все свои
 Couldn’t import a theme: {why}	Не удалось импортировать тему: {why}
@@ -2174,10 +2162,6 @@ top right corner	верх право правый верхний угол
 bottom left corner foot	низ лево левый нижний угол
 bottom center middle foot default	низ центр середина по умолчанию
 bottom right corner foot	низ право правый нижний угол
-both bold italic all	оба жирный курсив все
-bold heavy no italic	жирный полужирный без курсива
-italic oblique slanted no bold	курсив наклонный без жирного
-neither none plain regular	ни один нет обычный без
 off none floating centre center middle	выкл нет плавающая по центру центр середина
 top dropdown quake	верх верхний выпадающая сверху квейк
 left side	лево левый слева сбоку
@@ -4050,10 +4034,15 @@ Version {version}	Версия {version}
 
 # Settings: src/settings_ui/catalogue_page/more.rs
 What agents are told, Undo, thinking, restarts, agents of your own	Что сообщается агентам, отмена, размышления, перезапуски, свои агенты
-Show thinking	Показывать размышления
-One line for each thought; press it to read the words. Off: they are not shown.	Одна строка на каждую мысль; нажмите на неё, чтобы прочитать слова. Выключено: они не показываются.
-Calls in a Thread	Вызовы в Треде
-Grouped: while the agent works, a run of calls is one line; press it to see them. Every call: a row for each. Diff focus: edits open. Detailed: commands too.	Группами: пока агент работает, серия вызовов — одна строка; нажмите на неё, чтобы увидеть их. Каждый вызов: отдельная строка для каждого. Фокус на изменениях: правки открыты. Подробно: команды тоже.
+What a Thread shows	Что показывает Тред
+No thinking or calls; failures and asks stay	Без размышлений и вызовов; остаются сбои и вопросы
+Calls that worked leave; thinking stays	Удавшиеся вызовы уходят; размышления остаются
+Calls as grouped, with no thinking	Вызовы группами, без размышлений
+A run of calls is one line	Серия вызовов — одна строка
+Each call has a line of its own	У каждого вызова своя строка
+Each call a line; edits open to their diff	Строка на вызов; правки открыты до изменений
+Edits and commands open to what they show	Правки и команды открыты вместе с выводом
+No thinking	Без размышлений
 When I switch agent, carry	При смене агента переносить
 Summary includes the changes. The palette's hand-off chooses for one Thread.	Сводка включает изменения. Передача из палитры выбирает для одного Треда.
 New message at the top	Новое сообщение — вверху
@@ -4429,9 +4418,8 @@ An automation	Автоматизация без имени
 Not read	Не прочитано
 
 # Settings: src/settings_ui/scheme_editor_row.rs
-Change the colours of the scheme in use, or start one of your own from it	Измените цвета используемой схемы или начните свою на её основе
+The colours of the scheme in use; a new scheme starts with + New below	Цвета используемой схемы; новая схема создаётся кнопкой «+ Новая» ниже
 Edit…	Изменить…
-New scheme…	Новая схема…
 
 # Settings: src/settings_ui/selection_rows.rs
 Round where the outline of the selection turns	Скругление там, где поворачивает контур выделения
@@ -4508,7 +4496,6 @@ cursor fade	затухание курсора
 cursor trail	след курсора
 cursor glow	свечение курсора
 font ligatures	лигатуры шрифта
-forcing of bold and italic styles	принудительное жирное и курсивное начертание
 history on disk	историю на диске
 recently used paths	недавно использованные пути
 last line anchoring while resizing	удержание последней строки при изменении размера
@@ -4553,7 +4540,7 @@ On: the settings below stand as you set them.	Включено: настройк
 Off: no agent can start agents, bring a tab to the front, or be given Cursio's tools in a Thread, whatever the settings below say.	Выключено: ни один агент не может запускать агентов, выводить вкладку вперёд или получать инструменты Cursio в Треде — что бы ни говорили настройки ниже.
 On: agents are asked to name their tab in two to four words. A name that you typed stays.	Включено: агентов просят назвать свою вкладку в два–четыре слова. Имя, которое вы ввели, остаётся.
 Off: agents leave the names of your tabs alone. A name that you typed always stays.	Выключено: агенты не трогают названия ваших вкладок. Имя, которое вы ввели, остаётся всегда.
-Tell it where it is	Сказать, где он находится
+Tell it where it is, in the note	Сказать, где он находится, в заметке
 That it is in a Cursio pane, with other agents in the tab	Что он в панели Cursio, рядом с другими агентами во вкладке
 Tell it how to act	Сказать, как действовать
 When it may start other agents, and the commands for it	Когда ему можно запускать других агентов и какие для этого есть команды
@@ -4614,7 +4601,7 @@ Show Claude Code's limits	Показывать лимиты Claude Code
 Allow in System Settings	Разрешить в системных настройках
 Take away	Отозвать
 Shows the 5-hour and weekly limits. Off puts your own status line back	Показывает пятичасовой и недельный лимиты. Если выключить, возвращается ваша собственная строка состояния
-Tell the agent where it runs	Сказать агенту, где он работает
+Tell a Thread’s agent where it runs	Сказать агенту в Треде, где он работает
 When a Thread begins, each agent is told that it is in Cursio and which of its tools it has: in its system prompt for {names}, in a note with its first message for every other agent	При начале Треда каждый агент узнаёт, что он в Cursio и какие у него есть его инструменты: в системном промпте у {names}, в заметке с первым сообщением у всех остальных агентов
 When a Thread begins, each agent is told that it is in Cursio and which of its tools it has, in a note with its first message	При начале Треда каждый агент узнаёт, что он в Cursio и какие у него есть его инструменты, из заметки с первым сообщением
 

@@ -80,18 +80,24 @@ fn the_six_switches_of_the_tabs_stand_in_one_card_after_the_icons_and_the_idle_o
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let rows = rows_under_the_heading(cx, handle, &view);
     let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
-    assert_eq!(titles, ["Idle processes in activity", "Each process in a tab", "Fill the strip", "Tab numbers", "Tab icon bounce", "Words on tabs"], "the rows of the card, in order");
+    // Mended to the new fact (his A1163d, row 6): `Show activity in tabs` stood in the card of the icons and is the third row here, the first about how a tab shows itself.
+    assert_eq!(
+        titles,
+        ["Idle processes in activity", "Each process in a tab", "Show activity in tabs", "Fill the strip", "Tab numbers", "Tab icon bounce", "Words on tabs"],
+        "the rows of the card, in order"
+    );
     let all = appearance_rows(cx, handle, &view);
     let all_titles: Vec<&str> = all.iter().map(|(title, _)| *title).collect();
     let first = all_titles.iter().position(|title| *title == "Idle processes in activity").expect("the page has the row");
     assert_eq!(all_titles[first - 1], "Tab icon count", "the card follows the card of the icons, the strip of sample tabs over which it changes");
-    assert_eq!(all_titles[first + 6], "Tab details", "and the rows of the tab list follow the card");
+    assert_eq!(all_titles[first + 7], "Tab details", "and the rows of the tab list follow the card");
+    assert!(!all_titles[..first].contains(&"Show activity in tabs"), "and the card of the icons no longer holds the dot of a tab");
     let (_, detail) = rows.first().cloned().expect("a row under the heading");
     let detail = detail.expect("the row says what it does");
     assert!(detail.contains("program running") && detail.contains("ended") && detail.contains("see it"), "{detail}");
     let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tab-words");
     let card = card_holding(&boxes, "activity-idle");
-    for name in SIX_SWITCHES {
+    for name in SIX_SWITCHES.into_iter().chain(["tab-status"]) {
         let switch = boxes.at(name);
         assert!(switch.y >= card.y && switch.bottom() <= card.bottom() + 1.0, "{name} is in the one card: {switch:?} {card:?}");
     }

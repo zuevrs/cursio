@@ -151,7 +151,7 @@ mod style_cards;
 mod tab_icons_preview;
 // The agents that are here, as chips over the field of the agent of an Automation (build140, t2).
 mod schedule_agents;
-// The row `Scheme editor` of the Appearance page: the two buttons that open the sheet that edits a colour scheme (`build185_rex_theme_editor`).
+// The row `Scheme editor` of the Appearance page: the button that opens the sheet that edits a colour scheme (`build185_rex_theme_editor`).
 mod scheme_editor_row;
 // The list `Your schemes` of the Appearance page: the looks of a person's own, with the field that narrows them (b3509).
 mod own_themes;
@@ -267,7 +267,8 @@ pub enum SettingsEvent {
     Show(Place),
     /// The settings' own door to Customize was pressed (the button at the head of the Agents page): the sheet opens over the first window, and the settings window stays where it is.
     OpenCustomize,
-    /// The sheet that edits a colour scheme is asked for (`Edit...` is `new: false`, `New scheme...` is `new: true`): it opens over the first window, which is the preview
+    /// The sheet that edits a colour scheme is asked for (`Edit...` is `new: false`; `new: true` starts a copy of the look in use, which no row asks for since his A1163d took the
+    /// second button out: a new scheme starts with `NewLook`): it opens over the first window, which is the preview
     /// (`build185_rex_theme_editor`), and the settings window stays open beside it.
     EditLook { new: bool },
     /// A kind of link that opens another program was taken off the list of the trusted ones (`Trusted links` of the Terminal page, `links::apps`): the
@@ -2157,15 +2158,15 @@ impl SettingsView {
         let font = &self.config.font;
         let installed = self.installed_names();
         format!(
-            "  terminal font: {} {} pt, line height {:.2}, ligatures {} ({}), weight {}, style {}, force styles {}, fallback [{}], monospace {}\n",
+            "  terminal font: {} {} pt, line height {:.2}, ligatures {} ({}), stroke weight {}, style {}, bold and italic {}, fallback [{}], monospace {}\n",
             font.family,
             font.size,
             font.line_height,
             if crate::termfont::ligatures_on(font) { "on" } else { "off" },
             if font.ligatures.is_some() { "set" } else { "by the family" },
-            font.weight.word(),
+            font.stroke().word(),
             if font.style.is_empty() { "by the weight" } else { font.style.as_str() },
-            if font.force_styles { "on" } else { "off" },
+            font.faces().0.word(),
             crate::termfont::fallbacks(font, &installed).join(", "),
             self.mono.as_ref().map_or("not measured".to_string(), |list| format!("{} families", list.len())),
         )
@@ -2380,10 +2381,6 @@ impl SettingsView {
         self.problem = None;
         if self.recording.is_some() {
             self.stop_recording(cx);
-        }
-        // The weight of a family that has one weight only is not for a key to choose either: the row is off (`weight_is_fixed`).
-        if matches!(pick, Pick::FontWeight(_)) && self.weight_is_fixed(cx) {
-            return;
         }
         // A look of the cursor's trail that is picked is seen at work at once: the cursor of the sample hops, in the look that was picked.
         if let Pick::CursorTrailStyle(style) = &pick {
@@ -4593,6 +4590,10 @@ impl SettingsView {
         // thing (`mac_only::ABSENT`).
         let focus = self.switch("told-focus-mute", told.focus_mute, Pick::NotifyFocusMute, cx);
         items.push(self.row(tr!("Stay quiet in a Focus"), tr!(page_words::FOCUS_MUTE_ABOUT), page_words::FOCUS_MUTE_WORDS, focus));
+        // The flash of a pane when a program rings the bell stands beside the banner for the same bell (his A1163d: it was a row of the Terminal page, a page about panes). It needs no
+        // banner, so it is drawn while Banners are off too, where `Bell` is not.
+        let visual_bell_switch = self.switch("visual-bell", self.config.terminal.visual_bell, Pick::VisualBell, cx);
+        let visual_bell = self.row(tr!("Visual bell"), tr!(page_words::VISUAL_BELL_ABOUT), page_words::VISUAL_BELL_WORDS, visual_bell_switch);
         if told.enabled {
             let told_bell = self.switch("told-bell", told.bell, Pick::NotifyBell, cx);
             let told_programs = self.switch("told-programs", told.programs, Pick::NotifyPrograms, cx);
@@ -4621,6 +4622,7 @@ impl SettingsView {
             let told_limit = self.switch("told-limit-reset", told.limit_reset, Pick::NotifyLimitReset, cx);
             items.extend([
                 self.differing(&view, Key::NotifyBell, self.row(tr!("Bell"), tr!("A program’s bell, while you are elsewhere"), "beep sound", told_bell), cx),
+                visual_bell,
                 self.differing(
                     &view,
                     Key::NotifyPrograms,
@@ -4648,6 +4650,8 @@ impl SettingsView {
                 self.row(tr!("Buttons on banners"), page_words::BANNER_BUTTONS_ABOUT, page_words::BANNER_BUTTONS_WORDS, told_buttons),
                 self.row(tr!("Tell me when a limit resets"), page_words::LIMIT_RESET_ABOUT, page_words::LIMIT_RESET_WORDS, told_limit),
             ]);
+        } else {
+            items.push(visual_bell);
         }
         // Going on by itself needs no banner, so the row is not one of those that hang under them.
         let go_on = self.switch("settings-limit-go-on", self.config.limit_go_on, Pick::LimitGoOn, cx);
@@ -4727,21 +4731,13 @@ impl SettingsView {
                     "ui scale zoom interface size bigger smaller chrome magnify percent display retina text of the panes has its own size",
                     None,
                 ),
-                (
-                    tr!("Density"),
-                    tr!(terminal_page::DENSITY_ABOUT).to_string(),
-                    "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette",
-                    None,
-                ),
-                (tr!("Pane style"), tr!(terminal_page::PANE_STYLE_ABOUT).to_string(), terminal_page::PANE_STYLE_WORDS, None),
-                // The last row of the card, right after `Pane style` (the page's order, `terminal_page.rs`).
+                (tr!("Compact layout"), tr!(terminal_page::COMPACT_ABOUT).to_string(), terminal_page::COMPACT_WORDS, None),
+                // The last row of the card, right after `Compact layout` (the page's order, `terminal_page.rs`).
                 (tr!("Interface font"), tr!(terminal_page::INTERFACE_FONT.0).to_string(), terminal_page::INTERFACE_FONT.1, None),
                 (tr!("Agent icons"), tr!(terminal_page::AGENT_ICONS_ABOUT).to_string(), terminal_page::AGENT_ICONS_WORDS, None),
                 (rail_page::COLOUR_ROW.0, rail_page::COLOUR_ROW.1.to_string(), rail_page::COLOUR_ROW.2, None),
                 (rail_page::SHELL_ROW.0, rail_page::SHELL_ROW.1.to_string(), rail_page::SHELL_ROW.2, None),
                 (tr!("File icons"), tr!(terminal_page::FILE_ICONS_ABOUT).to_string(), terminal_page::FILE_ICONS_WORDS, None),
-                // The marks on the tabs, right after the icons (the page's order, `terminal_page.rs`; b3179).
-                (tr!("Show activity in tabs"), tr!(terminal_page::TAB_STATUS_ABOUT).to_string(), terminal_page::TAB_STATUS_WORDS, None),
                 // The colour of the pictures on the tab icons, right after them (b3324).
                 (tr!("Tab icon tint"), tr!(terminal_page::TAB_ICON_TINT_ABOUT).to_string(), terminal_page::TAB_ICON_TINT_WORDS, None),
                 // How many pane icons a tab shows, the last row of the card (b3483).
@@ -4793,9 +4789,8 @@ impl SettingsView {
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Tint with theme"), tr!(terminal_page::TINT_WITH_THEME_ABOUT).to_string(), terminal_page::TINT_WITH_THEME_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
-                (tr!("Reduce motion"), terminal_page::reduce_motion_about().to_string(), terminal_page::REDUCE_MOTION_WORDS, None),
                 (tr!("Animation style"), terminal_page::animation_style_words(&self.config, self.motion_less), terminal_page::ANIMATION_STYLE_WORDS, None),
-                // After `Reduce motion` and before the import (the page's order, `terminal_page.rs`).
+                // After `Animation style` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Diff colours"), terminal_page::diff_colours_about().to_string(), terminal_page::DIFF_COLOURS_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Pane head"), tr!(terminal_page::PANE_HEAD_ABOUT).to_string(), terminal_page::PANE_HEAD_WORDS, None),
@@ -4813,12 +4808,6 @@ impl SettingsView {
                     None,
                 ),
                 ];
-                // The row `Bar when the list is away` stands before `Model under Threads` (design40; the page's order, `terminal_page.rs`), and only where the page draws it: with the tabs along the top it could never act
-                // (`chrome_away_applies`, his A1144d), so a search does not find it.
-                if terminal_page::chrome_away_applies(&self.config) {
-                    let at = rows.iter().position(|(title, ..)| *title == tr!("Model under Threads")).unwrap_or(rows.len());
-                    rows.insert(at, (tr!("Bar when the list is away"), terminal_page::chrome_away_words().to_string(), terminal_page::CHROME_AWAY_WORDS, None));
-                }
                 // The row `Text smoothing` is a Mac's, after `Text contrast` (the page's order, `terminal_page.rs`).
                 if cfg!(target_os = "macos") {
                     let at = rows.iter().position(|(title, ..)| *title == tr!("Text contrast")).map_or(rows.len(), |row| row + 1);
@@ -4829,6 +4818,8 @@ impl SettingsView {
                 let behaviour = [
                     rail_page::IDLE_ROW,
                     rail_page::EACH_ROW,
+                    // The dot of a tab is the third of the rows, the first about how a tab shows itself (the page's order, `terminal_page.rs`; b3179).
+                    (tr!("Show activity in tabs"), tr!(terminal_page::TAB_STATUS_ABOUT), terminal_page::TAB_STATUS_WORDS),
                     rail_page::FILL_ROW,
                     rail_page::numbers_row(),
                     rail_page::BOUNCE_ROW,
@@ -4858,9 +4849,11 @@ impl SettingsView {
                 // The four rows of what each state sounds like stand under the grid and over the Focus row, as the page has them (`tone_rows.rs`).
                 let at = entries.iter().position(|(title, ..)| *title == tr!("Stay quiet in a Focus")).unwrap_or(entries.len());
                 entries.splice(at..at, tone_rows::searchable());
+                let visual_bell = (tr!("Visual bell"), tr!(page_words::VISUAL_BELL_ABOUT).to_string(), page_words::VISUAL_BELL_WORDS, None);
                 if self.config.notifications.enabled {
                     entries.extend([
                         (tr!("Bell"), tr!("A program\u{2019}s bell, while you are elsewhere").to_string(), "beep sound", None),
+                        visual_bell,
                         (
                             tr!("Messages from programs"),
                             tr!("A program\u{2019}s own notices, while you are elsewhere").to_string(),
@@ -4878,6 +4871,8 @@ impl SettingsView {
                         (tr!("Buttons on banners"), page_words::BANNER_BUTTONS_ABOUT.to_string(), page_words::BANNER_BUTTONS_WORDS, None),
                         (tr!("Tell me when a limit resets"), page_words::LIMIT_RESET_ABOUT.to_string(), page_words::LIMIT_RESET_WORDS, None),
                     ]);
+                } else {
+                    entries.push(visual_bell);
                 }
                 entries.push((tr!("Go on when a limit resets"), page_words::LIMIT_GO_ON_ABOUT.to_string(), page_words::LIMIT_GO_ON_WORDS, None));
                 entries.push((tr!(page_words::LIMIT_NEAR), tr!(page_words::LIMIT_NEAR_ABOUT).to_string(), page_words::LIMIT_NEAR_WORDS, None));
@@ -5028,7 +5023,6 @@ impl SettingsView {
                     None,
                 ),
                 (tr!("Force theme palette for text"), tr!(terminal_page::FORCE_PALETTE.0).to_string(), terminal_page::FORCE_PALETTE.1, None),
-                (tr!("Visual bell"), String::new(), "flash beep sound the pane flashes when a program rings the bell", None),
                 (tr!("Horizontal padding"), tr!(terminal_page::PADDING_X.0).to_string(), terminal_page::PADDING_X.1, None),
                 (tr!("Vertical padding"), tr!(terminal_page::PADDING_Y.0).to_string(), terminal_page::PADDING_Y.1, None),
                 (tr!("Smooth scrolling"), tr!(terminal_page::SMOOTH_SCROLL.0).to_string(), terminal_page::SMOOTH_SCROLL.1, None),
@@ -5106,14 +5100,10 @@ impl SettingsView {
                     "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
                     None,
                 ),
-                (tr!("Weight"), tr!("A family without that weight is drawn regular").to_string(), terminal_page::WEIGHT_WORDS, None),
                 (tr!("Font style"), tr!(terminal_page::FONT_STYLE.0).to_string(), terminal_page::FONT_STYLE.1, None),
+                (tr!("Stroke weight"), tr!(terminal_page::STROKE_WEIGHT.0).to_string(), terminal_page::STROKE_WEIGHT.1, None),
                 (tr!("Cell width"), tr!(terminal_page::CELL_WIDTH.0).to_string(), terminal_page::CELL_WIDTH.1, None),
-                (tr!("Thicker text"), tr!(terminal_page::THICKEN.0).to_string(), terminal_page::THICKEN.1, None),
-                // Right after `Thicker text` (the page's order, `terminal_page.rs`).
-                (tr!("Thinner text"), tr!(terminal_page::THIN.0).to_string(), terminal_page::THIN.1, None),
-                (tr!("Force bold and italic styles"), tr!(terminal_page::FORCE_STYLES.0).to_string(), terminal_page::FORCE_STYLES.1, None),
-                // After the weight's rows (the page's order, `terminal_page.rs`).
+                // After `Cell width` (the page's order, `terminal_page.rs`).
                 (tr!("Bold and italic"), tr!(terminal_page::BOLD_ITALIC.0).to_string(), terminal_page::BOLD_ITALIC.1, None),
                 (
                     tr!("Fallback fonts"),
@@ -5254,9 +5244,7 @@ impl SettingsView {
                         more,
                     ),
                     (catalogue_page::more::SEARCH_THREADS, catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
-                    (catalogue_page::more::SHOW_THINKING, catalogue_page::more::SHOW_THINKING_ABOUT.to_string(), catalogue_page::more::SHOW_THINKING_WORDS, more),
-                    (catalogue_page::more::CALLS, catalogue_page::more::CALLS_ABOUT.to_string(), catalogue_page::more::CALLS_WORDS, more),
-                    (tr!(catalogue_page::more::HIDE_CALLS), tr!(catalogue_page::more::HIDE_CALLS_ABOUT).to_string(), catalogue_page::more::HIDE_CALLS_WORDS, more),
+                    (tr!(catalogue_page::more::THREAD_SHOWS), catalogue_page::more::thread_shows_says(self.config.thread_shows()).to_string(), catalogue_page::more::THREAD_SHOWS_WORDS, more),
                     (catalogue_page::more::NEW_PAGE, catalogue_page::more::NEW_PAGE_ABOUT.to_string(), catalogue_page::more::NEW_PAGE_WORDS, more),
                     (catalogue_page::more::RETRY_TURNS, catalogue_page::more::RETRY_TURNS_ABOUT.to_string(), catalogue_page::more::RETRY_TURNS_WORDS, more),
                     (catalogue_page::more::LET_SLEEP, catalogue_page::more::LET_SLEEP_ABOUT.to_string(), catalogue_page::more::LET_SLEEP_WORDS, more),

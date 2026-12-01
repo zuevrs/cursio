@@ -103,7 +103,9 @@ fn the_reference_says_what_the_two_words_do_and_do_not_do() {
         "the moment the pointer is past those 12 points",
         "full screen",
         "700 points",
-        "`Bar when the list is away`",
+        // MENDED to the new fact (his A1163d, rule 8): Settings has no row of its own for the key, and the manual says where its old title went.
+        "Settings has no row of its own for it",
+        "the one row `Tab list`",
         "`Show the top buttons only on hover while the tab list is away`",
     ] {
         assert!(row.contains(word), "the row of chrome_when_list_away in REFERENCE.md does not say {word}");

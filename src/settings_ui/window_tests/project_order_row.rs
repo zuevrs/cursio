@@ -37,8 +37,8 @@ fn the_appearance_page_has_a_row_for_the_order_of_the_projects_and_a_press_picks
 fn the_row_stands_after_the_row_about_the_model_and_moves_no_row_that_a_script_clicks(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::parse("tabs = \"vertical\"\n").unwrap());
     let first = drawn(cx, handle);
-    let (body, density) = (first.at("settings-body"), first.at("density-compact"));
-    assert!(density.bottom() - body.y <= 520.0, "Density is where the scripts click it, in a page of 520: {density:?} in {body:?}");
+    let (body, density) = (first.at("settings-body"), first.at("compact-layout"));
+    assert!(density.bottom() - body.y <= 520.0, "Compact layout is where the scripts click it, in a page of 520: {density:?} in {body:?}");
     let boxes = into_view(cx, handle, &view, "project-order-recent");
     let (model, order, import) = (boxes.at("settings-row-model-under-threads"), boxes.at("settings-row-project-order"), boxes.at("import-terminal"));
     assert!(order.y > model.bottom() - 1.0, "the row is under the row about the model: {model:?} {order:?}");

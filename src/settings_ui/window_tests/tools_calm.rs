@@ -334,7 +334,7 @@ fn more_holds_the_pointing_and_the_limits_the_browser_has_a_card_on_the_page_and
     for (typed, title, drawn_as) in [
         ("frame", "Try it now", "region-now"),
         ("weekly", "Show Claude Code's limits", "claude-limits"),
-        ("where it runs", "Tell the agent where it runs", "client-prompt"),
+        ("where it runs", "Tell a Thread’s agent where it runs", "client-prompt"),
     ] {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
         assert!(said(cx, &view).contains("more shut"), "{typed}: More is shut when the page opens");

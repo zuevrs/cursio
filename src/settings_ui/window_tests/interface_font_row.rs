@@ -1,4 +1,4 @@
-//! Settings, Appearance, `Interface font`: the row after `Pane style` in the card of the size and the text (`ui_font`). A list of families that has the system's own first and the one that the file names ticked, though no
+//! Settings, Appearance, `Interface font`: the row after `Compact layout` in the card of the size and the text (`ui_font`). A list of families that has the system's own first and the one that the file names ticked, though no
 //! scan of this machine found it; a choice picks that family, and the file it writes names it (the system's own is the empty one); the readout says it; and the search finds the row by what a person who wants
 //! another font for the window would type.
 
@@ -7,11 +7,11 @@ use super::keyboard_page::touch;
 use super::*;
 
 #[gpui_kit::test]
-fn the_row_stands_right_after_pane_style_in_the_card_of_the_size_and_the_text_and_never_first(cx: &mut TestAppContext) {
+fn the_row_stands_right_after_compact_layout_in_the_card_of_the_size_and_the_text_and_never_first(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
-    assert_eq!(at("Interface font"), at("Pane style") + 1, "the row is the one after Pane style, in the card with Interface size and Density");
+    assert_eq!(at("Interface font"), at("Compact layout") + 1, "the row is the one after Compact layout, in the card with Interface size");
     assert!(at("Interface font") > 2, "it is not one of the first rows of the page");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("settings-row-interface-font"), "the row has a probe name; what is: {:?}", boxes.0.keys().filter(|name| name.contains("font")).collect::<Vec<_>>());

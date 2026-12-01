@@ -109,8 +109,7 @@ fn the_palette_lists_a_door_for_each_row_of_the_table_that_has_no_command_once(c
     let o = open(cx);
     let entries = cx.update(|cx| o.view.read(cx).palette_entries(cx));
     let doors: Vec<&Entry> = entries.iter().filter(|entry| matches!(entry.choice, Choice::SettingRow { .. })).collect();
-    // MENDED to the new fact (his A1144d, rule 8): a window whose tabs are along the top, as the window of a test is, has no door to `Bar when the list is away` (the page draws no such row there), so the
-    // count is of the doors for this window's config (`listed_for`) and not of every door of the table; the test after this one says which door goes, and when it comes back.
+    // The count is of the doors for this window's config (`listed_for`) and not of every door of the table: a row that the page leaves out for this window's settings has no door.
     let for_this_window = cx.update(|cx| rows::listed_for(&o.view.read(cx).config).len());
     assert_eq!(doors.len(), for_this_window, "a line for each row that no switch and no command is the door to, and that the page draws for this window");
     assert!(doors.len() > 150, "{} doors", doors.len());
@@ -121,10 +120,10 @@ fn the_palette_lists_a_door_for_each_row_of_the_table_that_has_no_command_once(c
     assert_eq!(keys.len(), all, "no two doors are the same row");
 }
 
-/// His A1144d (`pack_top_bar_like_rex_1127`): `Bar when the list is away` is a row only while the tabs are in a list at the side, so a window with the tabs along the top has no door to it (a row typed
-/// by its name must never take Settings to a row that is not there), and the door is there again with the list at the side.
+/// His A1163d (`settings_dups`, rule 8: the test of his A1144d, which said the door to `Bar when the list is away` came with the tabs in a list at the side, is mended to the new fact): the row is gone, so a window of
+/// either layout has no door to it; the palette's own line for the key (`Command::ChromeOnHover`) is the one way, and it is listed while the tabs are in a list at the side (`chrome_on_hover_tests`).
 #[gpui_kit::test]
-fn the_door_to_the_bar_when_the_list_is_away_is_there_only_while_the_tabs_are_in_a_list_at_the_side(cx: &mut TestAppContext) {
+fn there_is_no_door_to_the_bar_when_the_list_is_away_with_the_tabs_at_the_side_or_along_the_top(cx: &mut TestAppContext) {
     let o = open(cx);
     let has_the_door = |cx: &mut TestAppContext, tabs: TabsLayout| {
         cx.update(|cx| {
@@ -134,6 +133,6 @@ fn the_door_to_the_bar_when_the_list_is_away_is_there_only_while_the_tabs_are_in
             })
         })
     };
-    assert!(!has_the_door(cx, TabsLayout::Horizontal), "no door to a row that the page does not draw with the tabs along the top");
-    assert!(has_the_door(cx, TabsLayout::Vertical), "and its door with the tabs in a list at the side");
+    assert!(!has_the_door(cx, TabsLayout::Horizontal), "no door to a row that the page does not draw");
+    assert!(!has_the_door(cx, TabsLayout::Vertical), "and none with the tabs in a list at the side: the row is gone, the list put away is the one row `Tab list`");
 }

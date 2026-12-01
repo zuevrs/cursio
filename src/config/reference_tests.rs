@@ -26,7 +26,9 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("match_program_head", "| `[terminal]` |", &["`match_program_head` (on unless turned off)", "does nothing while `match_program_background` is off"]),
     ("remote_echo", "| `[terminal]` |", &["`remote_echo` (on unless turned off)", "80 ms", "dim and underlined", "password", "never in a pane on this Mac"]),
     ("cell_width", "| `[font]` |", &["`cell_width`", "80 to 130 percent", "`\"100%\"` as it always was", "middle of its cell"]),
-    ("force_styles", "| `[font]` |", &["`force_styles` (off unless turned on)", "no face of its own", "`Force bold and italic styles`"]),
+    // MENDED to the new fact (his A1163d): the row `Force bold and italic styles` is the word `drawn` of `Bold and italic`; the key is read as it always was and the reference says which word says the same.
+    ("force_styles", "| `[font]` |", &["`force_styles` (off unless turned on)", "no face of its own", "`bold_italic = \"drawn\"` says the same"]),
+    ("stroke_weight", "| `[font]` |", &["`stroke_weight` (`thinner`, `normal` or `thicker`)", "the three older keys are not looked at", "`Stroke weight`"]),
     ("style", "| `[font]` |", &["`style` is the name of a face of the family", "it wins over `weight`", "`Font style`"]),
     ("thicken", "| `[font]` |", &["`thicken`", "`off`, `light` or `strong`", "a quarter or a half of a device pixel"]),
     (

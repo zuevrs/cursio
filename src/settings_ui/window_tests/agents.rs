@@ -39,17 +39,15 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // MENDED to the new fact (b3482): the choice of the shell icons has a fourth word, Ink, so it is a list under the chip `select-shell-icons`, and `shell-icons-*` are the words of that list while it is open (they were
     // the pills of a segment, build117, t5: how a pane with no agent is drawn on its tab).
     ("shell-icons-*", "a word of the open list under the chip `select-shell-icons` (Drawn, Plain, Themed and Ink: how a pane with no agent is drawn on its tab)"),
-    ("density-*", "a segment: the pill of a tab whose root is 24 high"),
-    // build104 t7: the row `Pane style` stands beside Density and is the same kind of control (two segments, 18 high in a root of 24); the rule is not loosened.
-    ("pane-style-*", "a segment: the pill of a tab whose root is 24 high"),
+    // MENDED to the new fact (his A1163d): `Density` and `Pane style` are the one switch `Compact layout` (`compact-layout`), which is a switch and has no pill, so their two entries are out of the table.
     ("option-as-meta-*", "a segment: the pill of a tab whose root is 24 high"),
-    ("font-weight-*", "a segment: the pill of a tab whose root is 24 high"),
+    // MENDED to the new fact (his A1163d, rule 8): the rows `Weight`, `Thicker text` and `Thinner text` are the one row `Stroke weight`, whose three segments are of the kind that the others are, 18 high in a root of 24
+    // that takes the press; and `Bold and italic` is three words now (a track, not a list), as `Force bold and italic styles` is its middle word. The rule is not loosened.
+    ("font-stroke-weight-*", "a segment: the pill of a tab whose root is 24 high (Thinner, Normal and Thicker: how thick the strokes of a pane's text are)"),
+    ("font-bold-italic-*", "a segment: the pill of a tab whose root is 24 high (Font's own, Drawn by hand and Regular only: which faces bold and italic text is drawn in)"),
     ("cursor-shape-*", "a segment: the pill of a tab whose root is 24 high"),
     ("cursor-blink-*", "a segment: the pill of a tab whose root is 24 high"),
     ("scroll-speed-*", "a segment: the pill of a tab whose root is 24 high"),
-    ("font-thicken-*", "a segment: the pill of a tab whose root is 24 high"),
-    // MENDED to the new fact (the row `Thinner text`, rule 8): its three segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
-    ("font-thin-*", "a segment: the pill of a tab whose root is 24 high (Off, Light and Strong: how much lighter than its weight the text of a pane is drawn)"),
     ("terminal-scrollbar-*", "a segment: the pill of a tab whose root is 24 high"),
     ("menubar-click-*", "a segment: the pill of a tab whose root is 24 high"),
     // MENDED to the new fact (Automatic is the fourth word of the language of dictation): the row is a list under the chip `select-voice-language`, and `voice-language-*` are the words of that
@@ -81,7 +79,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // MENDED to the new fact (his A980b): `sidebar-swipe-*` (Off, Option and Always of the swipe of the tab list, build118 t4) went with its row; `tabs-hide-*` are the two segments of the row `Tab list`.
     ("tabs-hide-*", "a segment: the pill of a tab whose root is 24 high (his A980b: whether the tab list hides until the pointer touches its edge; his A1039f: the words are Always and On hover, and the strip hides by them too; his A1046b: and Hidden, a third)"),
     ("helpers-open-*", "a segment: the pill of a tab whose root is 24 high (In tabs and Beside the Manager: where a helper opens, `helpers_open`)"),
-    ("chrome-when-list-away-*", "a segment: the pill of a tab whose root is 24 high (design40: Always and On hover, what the window's top buttons do while the tab list is away)"),
+    // Taken out (his A1163d, "the same thing twice", rule 8): the row `Bar when the list is away` and its two segments are gone, `Tab list` is the one row for the list put away.
     // MENDED to the new fact (the row `Button order`, rule 8): its two segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
     ("list-buttons-*", "a segment: the pill of a tab whose root is 24 high (Standard and Reversed: which way round the buttons at the head and the foot of the tab list stand)"),
     // MENDED to the new fact (the rows `Thread text size` and `Diff view` of the page of an agent, rule 8): their segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
@@ -133,8 +131,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("sheet-line-tone-*", "a segment: the pill of a tab whose root is 24 high (Automatic, Darker and Lighter: what tone the thin lines of a sheet are)"),
     // Mended to the new fact (his A1062f, rule 8): the track of the row `Display language` is a track of segments like the four above.
     ("language-*", "a segment: the pill of a tab whose root is 24 high (his A1062f: English, Русский and Automatic, the language of the window's words)"),
-    // MENDED to the new fact (the row `Reduce motion`, rule 8): its three segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
-    ("reduce-motion-*", "a segment: the pill of a tab whose root is 24 high (Automatic, On and Off: whether the tabs and the panels glide)"),
+    // Taken out (his A1163d, "the same thing twice", rule 8): the row `Reduce motion` and its three segments are gone, `Animation style` is the one row of motion.
     // New fact (the row `Animation style`): its three segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
     ("animation-style-*", "a segment: the pill of a tab whose root is 24 high (Snappy, Natural and Off: how the panes, the line round the pane in front and the list of tabs move)"),
     ("trusted-kind-*", "how the links of a trusted kind begin, inside its row of the list `Trusted links` (build186, l1): words, and its Remove is `trusted-link-remove-*`, which is held to the rule"),
@@ -235,7 +232,7 @@ fn a_press_on_the_points_over_and_under_a_switch_flips_it_and_is_heard_once(cx: 
 fn a_press_just_over_or_under_a_choice_picks_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let segment = drawn(cx, handle).at("density-compact");
+    let segment = drawn(cx, handle).at("agent-icons-colour");
     // MENDED to the new fact (rule 8): the named box is the choice's whole box, as high as the track (24), and the pill is 18 high in the middle of it, three points in from each edge
     // (`controls::segment_corners`); a point and a half in from the box's edge is over the pill's rim, on the choice.
     press(cx, handle, segment.x + segment.w / 2.0, segment.y + 1.5);

@@ -143,7 +143,8 @@ fn a_switch_that_hangs_under_a_switch_that_is_off_says_so_under_its_title() {
     let told = rows.iter().find(|row| matches!(&row.entry.choice, Choice::Setting { id, .. } if id == "told-bell")).expect("it is listed");
     assert_eq!(told.entry.detail.as_deref(), Some("Banners are off, so a press changes nothing"));
     let visual = rows.iter().find(|row| matches!(&row.entry.choice, Choice::Setting { id, .. } if id == "visual-bell")).expect("it is listed");
-    assert_eq!(visual.entry.detail.as_deref(), Some("Terminal settings"), "a switch that hangs under nothing says only the page it is on");
+    // Mended to the NEW fact (his A1163d): the visual bell is a switch of the Notifications page, beside the bell's banner.
+    assert_eq!(visual.entry.detail.as_deref(), Some("Notifications settings"), "a switch that hangs under nothing says only the page it is on");
 }
 
 #[test]

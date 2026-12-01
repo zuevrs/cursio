@@ -226,7 +226,7 @@ pub(super) struct TellLineWords {
 pub(super) fn tell_line_words(line: Line) -> TellLineWords {
     match line {
         Line::Where => TellLineWords {
-            title: tr!("Tell it where it is"),
+            title: tr!("Tell it where it is, in the note"),
             about: tr!("That it is in a Cursio pane, with other agents in the tab"),
             probe: "tell-where",
             search: "tell agents note line where pane tab location tell_where",

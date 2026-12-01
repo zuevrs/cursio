@@ -1,40 +1,40 @@
 //! The two font rows that change how a glyph sits in its cell: a row for the cell width, with arrows that move it five per cent at a time and stop
-//! at the ends of what a cell may be, and a row for thicker text with three choices, each with a sentence that says what it does, a press that
-//! picks its key, and a search that finds both.
+//! at the ends of what a cell may be, and a row for the stroke weight (his A1163d: it stands for the three rows of the weight, thicker text and thinner text) with three choices, a sentence
+//! that says what it does, a press that picks its key, and a search that finds both.
 
 use super::cursor_rows::into_view;
 use super::*;
-use crate::config::{CellWidth, Thicken};
+use crate::config::{CellWidth, StrokeWeight};
 
 #[gpui_kit::test]
-fn the_terminal_page_has_a_row_for_the_cell_width_and_one_for_thicker_text_and_a_press_picks_each_key(cx: &mut TestAppContext) {
+fn the_terminal_page_has_a_row_for_the_cell_width_and_one_for_the_stroke_weight_and_a_press_picks_each_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
     for name in [
         "font-cell-width-down",
         "font-cell-width-up",
-        "font-thicken-off",
-        "font-thicken-light",
-        "font-thicken-strong",
+        "font-stroke-weight-thinner",
+        "font-stroke-weight-normal",
+        "font-stroke-weight-thicker",
         "settings-row-cell-width",
-        "settings-row-thicker-text",
+        "settings-row-stroke-weight",
     ] {
         assert!(boxes.has(name), "{name} is on the Terminal page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("font")).collect::<Vec<_>>());
     }
     // The three choices stand in one row, inside the card.
     let body = boxes.at("settings-body");
-    let steps = into_view(cx, handle, &view, "font-thicken-light");
-    let same_row = ["off", "light", "strong"].map(|name| steps.at(&format!("font-thicken-{name}")).y);
+    let steps = into_view(cx, handle, &view, "font-stroke-weight-normal");
+    let same_row = ["thinner", "normal", "thicker"].map(|name| steps.at(&format!("font-stroke-weight-{name}")).y);
     assert!(same_row.iter().all(|y| (*y - same_row[0]).abs() < 0.5), "the three stand in one row: {same_row:?}");
-    let ends = ["font-thicken-off", "font-thicken-strong"].map(|name| steps.at(name));
+    let ends = ["font-stroke-weight-thinner", "font-stroke-weight-thicker"].map(|name| steps.at(name));
     assert!(ends.iter().all(|end| end.x >= body.x && end.right() <= body.right() + 0.5), "inside the card {body:?}: {ends:?}");
     let presses = [
         ("font-cell-width-up", Pick::FontCellWidth(CellWidth::Percent(105.0))),
         ("font-cell-width-down", Pick::FontCellWidth(CellWidth::Percent(95.0))),
-        ("font-thicken-light", Pick::FontThicken(Thicken::Light)),
-        ("font-thicken-strong", Pick::FontThicken(Thicken::Strong)),
-        ("font-thicken-off", Pick::FontThicken(Thicken::Off)),
+        ("font-stroke-weight-thicker", Pick::StrokeWeight(StrokeWeight::Thicker)),
+        ("font-stroke-weight-thinner", Pick::StrokeWeight(StrokeWeight::Thinner)),
+        ("font-stroke-weight-normal", Pick::StrokeWeight(StrokeWeight::Normal)),
     ];
     for (name, pick) in &presses {
         into_view(cx, handle, &view, name);
@@ -72,7 +72,7 @@ fn the_arrows_of_the_width_stop_at_the_ends_and_a_width_in_points_is_shown_as_th
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &config);
     let (picked, _listening) = listen(cx, &view);
     let line = said(cx, &view);
-    assert!(line.contains("cell: width +2pt (126%), thicker text off"), "{line}");
+    assert!(line.contains("cell: width +2pt (126%), stroke weight normal"), "{line}");
     into_view(cx, handle, &view, "font-cell-width-up");
     click(cx, handle, "font-cell-width-up");
     assert_eq!(*picked.borrow(), [Pick::FontCellWidth(CellWidth::Percent(130.0))]);
@@ -81,30 +81,34 @@ fn the_arrows_of_the_width_stop_at_the_ends_and_a_width_in_points_is_shown_as_th
 #[gpui_kit::test]
 fn the_window_says_what_the_two_rows_are_set_to_and_the_sentences_are_in_the_words_of_the_page(cx: &mut TestAppContext) {
     let (guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    assert!(said(cx, &view).contains("cell: width 100% (100%), thicker text off"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("cell: width 100% (100%), stroke weight normal"), "{}", said(cx, &view));
     drop(guard);
+    // A file that still says the older `thicken` is read as it always was, and the one row shows the word that it comes to.
     let config = Config::parse("[font]\ncell_width = \"110%\"\nthicken = \"strong\"\n").unwrap();
     let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &config);
-    assert!(said(cx, &view).contains("cell: width 110% (110%), thicker text strong"), "{}", said(cx, &view));
-    use super::super::terminal_page::{CELL_WIDTH, THICKEN};
-    for sentence in [CELL_WIDTH.0, THICKEN.0] {
+    assert!(said(cx, &view).contains("cell: width 110% (110%), stroke weight thicker"), "{}", said(cx, &view));
+    use super::super::terminal_page::{CELL_WIDTH, STROKE_WEIGHT};
+    for sentence in [CELL_WIDTH.0, STROKE_WEIGHT.0] {
         assert!(!sentence.ends_with('.'), "the page's sentences have no full stop: {sentence:?}");
         assert!(sentence.chars().count() <= 72, "a sentence that does not wrap in the page: {sentence:?}");
     }
     assert!(CELL_WIDTH.0.contains("100%") && CELL_WIDTH.0.contains("middle of its cell"), "{}", CELL_WIDTH.0);
-    assert!(THICKEN.0.contains("second") && THICKEN.0.contains("quarter") && THICKEN.0.contains("half"), "{}", THICKEN.0);
+    assert!(STROKE_WEIGHT.0.contains("lighter") && STROKE_WEIGHT.0.contains("stroke"), "{}", STROKE_WEIGHT.0);
 }
 
 #[gpui_kit::test]
 fn a_search_for_the_width_of_a_character_or_for_thicker_text_finds_the_two_rows(cx: &mut TestAppContext) {
+    // MENDED to the new fact (his A1163d): the words of the row `Thicker text` are the words of `Stroke weight`, the one row of how thick the strokes are.
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for (query, title) in [
         ("cell width", "Cell width"),
         ("letter spacing", "Cell width"),
         ("adjust-cell-width", "Cell width"),
-        ("thicker text", "Thicker text"),
-        ("embolden", "Thicker text"),
-        ("font-thicken", "Thicker text"),
+        ("thicker text", "Stroke weight"),
+        ("embolden", "Stroke weight"),
+        ("font-thicken", "Stroke weight"),
+        ("thinner", "Stroke weight"),
+        ("font-thin", "Stroke weight"),
     ] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {

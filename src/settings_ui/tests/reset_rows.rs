@@ -23,12 +23,27 @@ fn a_pick_that_does_more_than_set_keys_has_no_weight_and_so_no_button() {
 
 #[test]
 fn a_row_of_choices_has_a_reset_while_the_word_that_is_chosen_is_not_the_default_one() {
-    use crate::config::Thicken::{Light, Off, Strong};
-    let words = [Off, Light, Strong];
-    assert_eq!(Config::default().font.thicken, Off, "the row of this test starts from the shipped word");
-    assert_eq!(row_reset::of_choice(&words, &Off, Pick::FontThicken), None);
-    for moved in [Light, Strong] {
-        assert_eq!(row_reset::of_choice(&words, &moved, Pick::FontThicken), Some(Pick::ResetRow(vec![("font", "thicken")])), "{moved:?}");
+    // MENDED (his A1163d): the row of this test was `Thicker text`, which is a word of `Stroke weight` now; the blink of the cursor is three words that set one key.
+    use crate::config::CursorBlink;
+    let words = [CursorBlink::Off, CursorBlink::On, CursorBlink::Auto];
+    let shipped = Config::default().terminal.cursor_blink;
+    assert!(words.contains(&shipped), "the row of this test starts from a shipped word");
+    assert_eq!(row_reset::of_choice(&words, &shipped, Pick::CursorBlink), None);
+    for moved in words.into_iter().filter(|word| *word != shipped) {
+        assert_eq!(row_reset::of_choice(&words, &moved, Pick::CursorBlink), Some(Pick::ResetRow(vec![("terminal", "cursor_blink")])), "{moved:?}");
+    }
+}
+
+#[test]
+fn a_pick_that_takes_the_older_keys_out_is_not_weighed_so_the_merged_rows_keep_a_reset_of_their_own() {
+    // The weight of the strokes and the faces of bold and italic each stand for rows that said it more than once; a press writes the one word and takes the older keys out, which a weighing does not
+    // know as a row's value, so the page gives these two rows the Reset by hand (`terminal_page`).
+    use crate::config::{BoldItalic, StrokeWeight};
+    for how in StrokeWeight::ALL {
+        assert_eq!(row_reset::weigh(&Pick::StrokeWeight(how)), None, "{how:?}");
+    }
+    for how in [BoldItalic::Both, BoldItalic::Drawn, BoldItalic::Neither] {
+        assert_eq!(row_reset::weigh(&Pick::FontBoldItalic(how)), None, "{how:?}");
     }
 }
 

@@ -359,12 +359,11 @@ impl Imported {
         }
     }
 
-    /// Thicker text where another terminal draws it so. Its strokes are heavier than a quarter of a pixel, so it comes as `light`, the gentler of
-    /// the two, and the note says where the other is.
+    /// Thicker text where another terminal draws it so. It comes as the one word of Settings, Terminal, Terminal font, Stroke weight that says it (`Thicker`, his A1163d: the row has no
+    /// second strength to say), and `thicken` keeps the older word that the report and the JSON of `cursio import` have always said.
     pub(crate) fn set_thicken(&mut self, on: bool) {
         if on {
             self.thicken = Some(Thicken::Light);
-            self.notes.push("the thicker text comes as Light; Settings, Terminal, Terminal font, Thicker text has Strong".to_string());
         }
     }
 
@@ -505,8 +504,8 @@ impl Imported {
         if let Some(width) = self.cell_width {
             lines.push(("Cell width", width.word()));
         }
-        if let Some(how) = self.thicken {
-            lines.push(("Thicker text", how.word().to_string()));
+        if self.thicken.is_some() {
+            lines.push(("Stroke weight", crate::config::StrokeWeight::Thicker.word().to_string()));
         }
         if let Some(on) = self.extended_palette {
             lines.push((
@@ -1097,8 +1096,8 @@ pub fn plan(imported: &Imported) -> Plan {
     if let Some(width) = imported.cell_width {
         picks.push(Pick::FontCellWidth(width));
     }
-    if let Some(how) = imported.thicken {
-        picks.push(Pick::FontThicken(how));
+    if imported.thicken.is_some() {
+        picks.push(Pick::StrokeWeight(crate::config::StrokeWeight::Thicker));
     }
     if let Some(on) = imported.extended_palette {
         picks.push(Pick::ExtendedPalette(on));

@@ -70,22 +70,43 @@ fn a_number_that_was_moved_has_a_reset_to_the_left_of_its_arrows_and_a_press_tak
 #[gpui_kit::test]
 fn a_track_has_a_reset_for_every_word_but_the_default_one(cx: &mut TestAppContext) {
     let _lock = lock_window();
-    // The words of the row `Thicken`: off is the default.
-    for (word, moved) in [("off", false), ("light", true), ("strong", true)] {
-        let config = Config::parse(&format!("[font]\nthicken = \"{word}\"\n")).unwrap();
+    // MENDED (his A1163d): the row was `Thicker text`, whose words are words of `Stroke weight` now: Normal is the default, and a file that still has an older key off its usual value has the Reset too,
+    // since the row shows what the older keys come to.
+    for (text, moved) in [
+        ("stroke_weight = \"normal\"", false),
+        ("stroke_weight = \"thinner\"", true),
+        ("stroke_weight = \"thicker\"", true),
+        ("thicken = \"off\"", false),
+        ("thicken = \"light\"", true),
+        ("thin = \"strong\"", true),
+        ("weight = \"medium\"", true),
+        ("weight = \"medium\"\nthin = \"light\"", true),
+        ("stroke_weight = \"normal\"\nthin = \"light\"", false),
+    ] {
+        let config = Config::parse(&format!("[font]\n{text}\n")).unwrap();
         let names = resets(cx, Page::Terminal, &config);
-        assert_eq!(names.iter().any(|name| name == "font-thicken-reset"), moved, "thicken = {word}: {names:?}");
+        assert_eq!(names.iter().any(|name| name == "font-stroke-weight-reset"), moved, "{text:?}: {names:?}");
     }
 }
 
 #[gpui_kit::test]
 fn a_press_on_the_reset_of_a_track_names_its_key_and_only_its_key(cx: &mut TestAppContext) {
-    let config = Config::parse("[font]\nthicken = \"strong\"\nsize = 17\n").unwrap();
+    // MENDED (his A1163d): the row is `Stroke weight`, and its Reset takes the word and the three older keys out, whichever the file has.
+    let file = "[font]\nstroke_weight = \"thicker\"\nthicken = \"strong\"\nthin = \"light\"\nweight = \"medium\"\nsize = 17\n";
+    let config = Config::parse(file).unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &config);
     let (picked, _listening) = listen(cx, &view);
-    into_view(cx, handle, &view, "font-thicken-reset");
-    click(cx, handle, "font-thicken-reset");
-    assert_eq!(*picked.borrow(), [Pick::ResetRow(vec![("font", "thicken")])], "the size that was moved too is left where it is");
+    into_view(cx, handle, &view, "font-stroke-weight-reset");
+    click(cx, handle, "font-stroke-weight-reset");
+    assert_eq!(
+        *picked.borrow(),
+        [Pick::ResetRow(vec![("font", "stroke_weight"), ("font", "weight"), ("font", "thicken"), ("font", "thin")])],
+        "the size that was moved too is left where it is"
+    );
+    let after = apply(file, &picked.borrow()[0].changes()).expect("the file is a config");
+    let font = Config::parse(&after).unwrap().font;
+    assert_eq!((font.stroke(), font.size), (crate::config::StrokeWeight::Normal, 17.0), "{after}");
+    assert!(!after.contains("stroke_weight") && !after.contains("thicken") && !after.contains("thin =") && !after.contains("weight ="), "{after}");
 }
 
 #[gpui_kit::test]

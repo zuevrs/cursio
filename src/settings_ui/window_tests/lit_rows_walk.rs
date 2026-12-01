@@ -301,7 +301,7 @@ fn the_walk_sees_rows_under_the_fold_where_the_page_goes_to_the_head_of_the_grou
     for size in [WIDE, NARROW] {
         let walk = walk(cx, &Config::default(), size, false, Which::Pages(&[Page::Agents]));
         eprintln!("the old way, Agents at {size:?}: {} rows, {} in sight, {} not", walk.rows, walk.seen, walk.failed.len());
-        assert!(walk.failed.iter().any(|line| line.starts_with("agents/Show thinking: Under(")), "{size:?}: {:?}", walk.failed);
+        assert!(walk.failed.iter().any(|line| line.starts_with("agents/What a Thread shows: Under(")), "{size:?}: {:?}", walk.failed);
         assert!(walk.failed.len() >= 5, "{size:?}: the rows of More are out of sight, and not one of them alone: {:?}", walk.failed);
     }
 }

@@ -99,21 +99,15 @@ pub(crate) fn listed() -> Vec<&'static Door> {
     open.iter().filter(|door| !mac_only::absent_on(windows, door.page, door.title)).collect()
 }
 
-/// The doors of `listed` for a window that has this config: a row that its page leaves out for the tabs the window has has no door either, so that a row typed by its name never takes Settings to a
-/// row that is not there (his A1144d: `Bar when the list is away` is drawn only with the tabs in a list at the side, `terminal_page::chrome_away_applies`; the palette's own line for the same
-/// write, `Command::ChromeOnHover`, is listed only while the tabs are vertical as well).
+/// The doors of `listed` for a window that has this config: a row that its page leaves out for the settings the window has has no door either, so that a row typed by its name never takes Settings to a
+/// row that is not there (the row `Click on the menu bar icon` is drawn only while Cursio has an icon in the menu bar).
 pub(crate) fn listed_for(config: &Config) -> Vec<&'static Door> {
-    let no_list_to_be_away = !super::terminal_page::chrome_away_applies(config);
     let no_icon_to_click = !super::general_page::menu_bar_click_applies(config);
     listed()
         .into_iter()
-        .filter(|door| !(no_list_to_be_away && door.page == Page::Appearance && door.title == LIST_AWAY_ROW))
         .filter(|door| !(no_icon_to_click && door.page == Page::Shortcuts && door.title == MENU_CLICK_ROW))
         .collect()
 }
-
-/// The title of the one row that its page draws only while the tabs are in a list at the side, in English as the table has it (the page asks for its words through `tr!`).
-const LIST_AWAY_ROW: &str = tr_const!("Bar when the list is away");
 
 /// The title of the row of the Keyboard page that is drawn only while Cursio has an icon in the menu bar (`general_page::menu_bar_click_applies`), in English as the table has it.
 const MENU_CLICK_ROW: &str = tr_const!("Click on the menu bar icon");

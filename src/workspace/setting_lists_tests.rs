@@ -5,7 +5,7 @@
 use super::palette_scene_tests::{find_command, list_is_open, open, palette_says, press, type_words};
 use super::setting_lists::values_of;
 use super::*;
-use crate::config::{BoldItalic, FontWeight, NoticePosition, PutAwayAt, QuickEdge, SoundVolume};
+use crate::config::{BoldItalic, NoticePosition, PutAwayAt, QuickEdge, SoundVolume, StrokeWeight};
 use crate::palette::Command;
 use gpui_kit::TestAppContext;
 
@@ -40,14 +40,23 @@ fn each_list_has_one_value_in_use_and_each_pick_is_written_and_read_back_as_that
     }
 }
 
+// MENDED to the new fact (his A1163d, "the same thing twice"): the list of the weight is the three words of `Stroke weight` and has no row for a number of the file's own; the older `weight`, `thicken` and
+// `thin` of a file light the word that they come to, as the row of the page does.
 #[test]
-fn a_weight_that_the_file_gives_a_number_of_its_own_is_a_row_while_it_says_so() {
-    let config = Config::parse("[font]\nweight = 350\n").unwrap();
-    assert_eq!(config.font.weight, FontWeight::Custom(350));
-    let values = values_of(Command::ChangeFontWeight, &config).unwrap();
-    assert_eq!(values.len(), 4, "the three words and the number");
-    assert!(values[3].on && values[3].pick == Pick::FontWeight(FontWeight::Custom(350)));
-    assert!(values[..3].iter().all(|value| !value.on), "no word is in use");
+fn a_weight_that_the_file_gives_a_number_of_its_own_lights_the_word_it_comes_to() {
+    for (text, lit_word) in [
+        ("[font]\nweight = 350\n", StrokeWeight::Thinner),
+        ("[font]\nweight = 500\n", StrokeWeight::Thicker),
+        ("[font]\nthicken = \"strong\"\n", StrokeWeight::Thicker),
+        ("[font]\nthin = \"light\"\n", StrokeWeight::Thinner),
+        ("[font]\nstroke_weight = \"thicker\"\nthin = \"light\"\n", StrokeWeight::Thicker),
+        ("", StrokeWeight::Normal),
+    ] {
+        let values = values_of(Command::ChangeFontWeight, &Config::parse(text).unwrap()).unwrap();
+        assert_eq!(values.len(), 3, "the three words, and no row for a number: {text:?}");
+        let on: Vec<&Pick> = values.iter().filter(|value| value.on).map(|value| &value.pick).collect();
+        assert_eq!(on, [&Pick::StrokeWeight(lit_word)], "{text:?}");
+    }
 }
 
 #[test]
@@ -69,17 +78,18 @@ fn lit(said: &str) -> String {
 
 #[gpui_kit::test]
 fn the_font_weight_list_lights_the_weight_in_use_and_a_pick_hands_on_what_the_page_writes(cx: &mut TestAppContext) {
+    // MENDED to the new fact (his A1163d): the older `weight = "light"` of this file is the word Thinner, which is what is lit.
     let o = open(cx, "[font]\nweight = \"light\"\n");
     find_command(cx, &o, Command::ChangeFontWeight);
     press(cx, &o, "enter");
     let said = palette_says(cx, &o);
     assert!(said.starts_with("palette: values"), "the page of the values: {said}");
     assert!(said.contains("3 results"), "{said}");
-    assert!(lit(&said).contains("FontWeight(Light), in use"), "the weight in use is the one that is lit: {said}");
+    assert!(lit(&said).contains("StrokeWeight(Thinner), in use"), "the weight in use is the one that is lit: {said}");
     press(cx, &o, "down");
-    assert!(lit(&palette_says(cx, &o)).contains("FontWeight(Regular)"));
+    assert!(lit(&palette_says(cx, &o)).contains("StrokeWeight(Normal)"));
     press(cx, &o, "enter");
-    assert_eq!(*o.heard.borrow(), [Pick::FontWeight(FontWeight::Regular)]);
+    assert_eq!(*o.heard.borrow(), [Pick::StrokeWeight(StrokeWeight::Normal)]);
     assert!(!list_is_open(cx, &o), "the page is gone");
 }
 
@@ -91,9 +101,9 @@ fn the_words_of_a_value_find_it_and_escape_leaves_the_page_without_a_pick(cx: &m
     type_words(cx, &o, "medium");
     let said = palette_says(cx, &o);
     assert!(said.contains("1 result\n"), "{said}");
-    assert!(lit(&said).contains("FontWeight(Medium)"), "{said}");
+    assert!(lit(&said).contains("StrokeWeight(Thicker)"), "{said}");
     press(cx, &o, "enter");
-    assert_eq!(*o.heard.borrow(), [Pick::FontWeight(FontWeight::Medium)]);
+    assert_eq!(*o.heard.borrow(), [Pick::StrokeWeight(StrokeWeight::Thicker)]);
     o.heard.borrow_mut().clear();
     find_command(cx, &o, Command::ChangeFontWeight);
     press(cx, &o, "enter");
@@ -142,16 +152,18 @@ fn every_place() -> Vec<NoticePosition> {
 #[gpui_kit::test]
 fn the_lists_of_the_notice_place_the_font_style_and_the_put_away_corner_have_every_value_of_their_enum_and_a_pick_hands_on_the_value_picked(cx: &mut TestAppContext) {
     // The file says a value that is neither the first nor the last of its list, so that the tick is not on a row only because the list starts there, and a key can reach a row from it.
-    let file = "put_away_at = \"top_right\"\n[notifications]\nposition = \"top_right\"\n[font]\nbold_italic = \"bold\"\n[quick_terminal]\nedge = \"left\"\n";
+    // MENDED to the new fact (his A1163d, "the same thing twice"): the list of the faces has the three words of the row `Bold and italic` (the font's own, drawn by hand, regular only), and the file says the
+    // middle one; a file that says bold only, or italic only, lights none of the three.
+    let file = "put_away_at = \"top_right\"\n[notifications]\nposition = \"top_right\"\n[font]\nbold_italic = \"drawn\"\n[quick_terminal]\nedge = \"left\"\n";
     let o = open(cx, file);
     let places: Vec<Pick> = every_place().into_iter().map(Pick::NoticePosition).collect();
-    let styles: Vec<Pick> = BoldItalic::ALL.into_iter().map(Pick::FontBoldItalic).collect();
+    let styles: Vec<Pick> = [BoldItalic::Both, BoldItalic::Drawn, BoldItalic::Neither].into_iter().map(Pick::FontBoldItalic).collect();
     let corners: Vec<Pick> = [PutAwayAt::BottomLeft, PutAwayAt::TopLeft, PutAwayAt::TopRight, PutAwayAt::BottomRight].into_iter().map(Pick::PutAwayAt).collect();
     let edges: Vec<Pick> = QuickEdge::ALL.into_iter().map(Pick::QuickEdge).collect();
     // The command, every pick its enum has, the pick that the file says is in use, the key that goes from it to the next row to be picked, and the pick of that row.
     let cases = [
         (Command::ChangeNoticePosition, places, Pick::NoticePosition(NoticePosition::TopRight), "up", Pick::NoticePosition(NoticePosition::TopCenter)),
-        (Command::ChangeFontStyle, styles, Pick::FontBoldItalic(BoldItalic::Bold), "down", Pick::FontBoldItalic(BoldItalic::Italic)),
+        (Command::ChangeFontStyle, styles, Pick::FontBoldItalic(BoldItalic::Drawn), "down", Pick::FontBoldItalic(BoldItalic::Neither)),
         (Command::MovePutAwayWindows, corners, Pick::PutAwayAt(PutAwayAt::TopRight), "up", Pick::PutAwayAt(PutAwayAt::TopLeft)),
         // The edge that the Quick Terminal is pinned to: the file says the left, the middle one of the five, and a step up is the top.
         (Command::PinQuickTerminalTo, edges, Pick::QuickEdge(QuickEdge::Left), "up", Pick::QuickEdge(QuickEdge::Top)),
@@ -175,7 +187,7 @@ fn the_lists_of_the_notice_place_the_font_style_and_the_put_away_corner_have_eve
     // What those picks write is read back as the values that were picked.
     let written = |pick: &Pick| Config::parse(&crate::config_edit::apply(file, &pick.changes()).unwrap()).unwrap();
     assert_eq!(written(&Pick::NoticePosition(NoticePosition::TopCenter)).notifications.position, NoticePosition::TopCenter);
-    assert_eq!(written(&Pick::FontBoldItalic(BoldItalic::Italic)).font.bold_italic, BoldItalic::Italic);
+    assert_eq!(written(&Pick::FontBoldItalic(BoldItalic::Neither)).font.bold_italic, BoldItalic::Neither);
     assert_eq!(written(&Pick::PutAwayAt(PutAwayAt::TopLeft)).put_away_at, PutAwayAt::TopLeft);
     assert_eq!(written(&Pick::QuickEdge(QuickEdge::Top)).quick_terminal.edge, QuickEdge::Top);
 }

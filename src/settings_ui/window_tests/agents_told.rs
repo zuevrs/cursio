@@ -84,7 +84,7 @@ fn the_five_lines_of_the_note_have_a_row_each_under_the_note_and_say_what_the_li
     use crate::hint::Line;
     use crate::settings_ui::teach_page::tell_line_words;
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    let (titles, words) = rows_of_more(cx, handle, &view, "Tell it where it is");
+    let (titles, words) = rows_of_more(cx, handle, &view, "Tell it where it is, in the note");
     let note = titles.iter().position(|title| *title == "Note at the start of a session").expect("the row of the note is there");
     let rows: Vec<&str> = Line::SWITCHED.iter().map(|line| tell_line_words(*line).title).collect();
     assert_eq!(&titles[note + 1..note + 6], rows.as_slice(), "the five rows come right under the note, in the order of its lines: {titles:?}");
@@ -96,7 +96,7 @@ fn the_five_lines_of_the_note_have_a_row_each_under_the_note_and_say_what_the_li
     // The note is on: the row says what the line tells and no more.
     let on = Config { tell_agents: true, ..Config::default() };
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &on);
-    let (_, words) = rows_of_more(cx, handle, &view, "Tell it where it is");
+    let (_, words) = rows_of_more(cx, handle, &view, "Tell it where it is, in the note");
     assert_eq!(words.as_deref(), Some("That it is in a Cursio pane, with other agents in the tab"));
 }
 

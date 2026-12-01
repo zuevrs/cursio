@@ -174,14 +174,15 @@ fn the_card_that_lists_the_agents_has_no_heading_over_it_and_its_note_is_under_i
 #[gpui_kit::test]
 fn a_bare_word_that_was_found_through_its_card_says_the_card(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    // "font" is the card's word: "Size", "Family", "Weight", "Ligatures" and "Line height" were found by it and say nothing of it
+    // "font" is the card's word: "Size", "Family", "Ligatures" and "Line height" were found by it and say nothing of it
+    // (MENDED to the new fact, his A1163d, rule 8: the row of the weight is `Stroke weight` and stands in `Spacing and weight`, where it says its own).
     // themselves; "Fallback fonts" and "Font preview" say their own.
     let found = cx.update(|cx| view.read(cx).found_rows("font"));
     let card = |title: &str| found.iter().find(|hit| hit.page == Page::Terminal && hit.title == title).map(|hit| hit.card);
-    for bare in ["Family", "Size", "Line height", "Ligatures", "Weight"] {
+    for bare in ["Family", "Size", "Line height", "Ligatures"] {
         assert_eq!(card(bare), Some(Some("Terminal font")), "{bare}");
     }
-    for named in ["Fallback fonts", "Font preview"] {
+    for named in ["Fallback fonts", "Font preview", "Stroke weight"] {
         assert_eq!(card(named), Some(None), "{named} says what it is");
     }
     // There is no other "size" to tell apart: the pane's text size is a row of the Terminal page alone since the one place for fonts
@@ -194,7 +195,7 @@ fn a_bare_word_that_was_found_through_its_card_says_the_card(cx: &mut TestAppCon
     let boxes = drawn(cx, handle);
     for (at, (page, title)) in listed.iter().enumerate() {
         let said = boxes.has(&format!("settings-result-{at}-card"));
-        let bare = *page == Page::Terminal && ["Family", "Size", "Line height", "Ligatures", "Weight"].contains(title);
+        let bare = *page == Page::Terminal && ["Family", "Size", "Line height", "Ligatures"].contains(title);
         assert_eq!(said, bare, "{page:?} {title}: the card is {}said", if said { "" } else { "not " });
         if bare {
             let (line, word) = (boxes.at(&format!("settings-result-{at}")), boxes.at(&format!("settings-result-{at}-card")));

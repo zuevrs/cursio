@@ -22,7 +22,7 @@ pub(super) const LAUNCH_WORDS: &str = "show window on launch startup start open 
 pub(super) const APP_ICON_WORDS: &str = "show app icon dock menu bar tray status hide hidden only both background accessory";
 /// Whether the row `Click on the menu bar icon` (the Keyboard page) is for this window: only where there is an icon in the menu bar to click. `Show app icon: Dock only` takes that icon away
 /// (`ShowAppIcon::DockOnly`), so a choice on the row could never do anything: it is not drawn there, not found by the search and has no door. The page, the table of the search and the doors ask this
-/// one answer (`terminal_page::chrome_away_applies` does the same for the bar of a list that is away).
+/// one answer.
 pub(super) fn menu_bar_click_applies(config: &Config) -> bool {
     config.menubar.app_icon() != config::ShowAppIcon::DockOnly
 }

@@ -197,7 +197,7 @@ pub struct Look {
     pub weight: crate::config::FontWeight,
     /// Whether the letters of the face that `font.style` names lean: the text of the pane is drawn in the leaning face of the family, and bold in its bold leaning one.
     pub italic: bool,
-    /// Whether the bold and the italic that the family has no face for are drawn by hand (`font.force_styles`, `faux`).
+    /// Whether the bold and the italic that the family has no face for are drawn by hand (`font.bold_italic = "drawn"` or the older `font.force_styles`, `faux`).
     pub force_styles: bool,
     pub fallbacks: Vec<String>,
     /// How wide a cell is drawn, and how heavy the text is (`cells`).
@@ -228,19 +228,22 @@ impl Default for Look {
 impl Look {
     pub fn of(font: &FontConfig, installed: &[String]) -> Look {
         let face = crate::font_face::parse(&font.style);
+        // How thick the strokes are is read ONCE, here (his A1163d): from the word of `stroke_weight`, or from `weight`, `thin` and `thicken` as they always were where the file has no such word.
+        let (weight, lighter, thicken) = font.strokes();
+        let (faces, by_hand) = font.faces();
         Look {
             line_height: font.line_height,
             ligatures: ligatures_on(font),
-            // The weight the text is drawn at: the one the file says, and `thin` lighter than that (nothing at `off`). A face that the file names (`font.style`) says its own
+            // The weight the text is drawn at: the one the file says, and `lighter` lighter than that (nothing at `normal`). A face that the file names (`font.style`) says its own
             // weight in place of the weight row's, and whether it leans.
-            weight: face.map_or(font.weight, |face| face.weight).lighter(font.thin.steps()),
+            weight: face.map_or(weight, |face| face.weight).lighter(lighter),
             italic: face.is_some_and(|face| face.italic),
-            force_styles: font.force_styles,
+            force_styles: by_hand,
             fallbacks: fallbacks(font, installed),
             cell_width: font.cell_width,
-            thicken: font.thicken,
-            draws_bold: font.bold_italic.bold(),
-            draws_italic: font.bold_italic.italic(),
+            thicken,
+            draws_bold: faces.bold(),
+            draws_italic: faces.italic(),
         }
     }
 
@@ -280,11 +283,10 @@ pub fn has_weights(text_system: &gpui_kit::TextSystem, family: &gpui_kit::Shared
     })
 }
 
-/// A test has no fonts to ask (the text system of a window test gives one face to every name), so there every family has weights except the ones that the
-/// test says have one (`one_weight_in_test`).
+/// A test has no fonts to ask (the text system of a window test gives one face to every name), so there every family has weights.
 #[cfg(test)]
-pub fn has_weights(_text_system: &gpui_kit::TextSystem, family: &gpui_kit::SharedString) -> bool {
-    !ONE_WEIGHT_TEST.with(|names| names.borrow().iter().any(|name| name.eq_ignore_ascii_case(family)))
+pub fn has_weights(_text_system: &gpui_kit::TextSystem, _family: &gpui_kit::SharedString) -> bool {
+    true
 }
 
 /// Whether this family and number are told for the first time in `said`; they are put there, so the next ask is no longer the first.
@@ -326,24 +328,6 @@ fn listed(text_system: &gpui_kit::TextSystem) -> Vec<String> {
 std::thread_local! {
     static FONT_LOOKUP_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static MONO_TEST: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
-    static ONE_WEIGHT_TEST: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// While it is held, the families that it names have one weight to a test (`has_weights`); every other family has more. Put away when it is let go.
-#[cfg(test)]
-pub struct OneWeightInTest;
-
-#[cfg(test)]
-impl Drop for OneWeightInTest {
-    fn drop(&mut self) {
-        ONE_WEIGHT_TEST.with(|names| names.borrow_mut().clear());
-    }
-}
-
-#[cfg(test)]
-pub fn one_weight_in_test(families: &[&str]) -> OneWeightInTest {
-    ONE_WEIGHT_TEST.with(|names| *names.borrow_mut() = families.iter().map(|name| name.to_string()).collect());
-    OneWeightInTest
 }
 
 #[cfg(test)]

@@ -1,11 +1,11 @@
 //! The rows that the Rex-list pack (`build116`) put on the Terminal page, as a person meets them: the five choices of the Option key in one row,
-//! a weight that is a number of the file's own, the speed and the time of the cursor's blink, the switch of the copy flash, the switch of the generated titles,
+//! the speed and the time of the cursor's blink, the switch of the copy flash, the switch of the generated titles,
 //! and the switch that holds the text to the theme's sixteen colours (while it is on, the contrast row says it is included).
 
 use super::cursor_rows::{how_clear, into_view};
 use super::select::choose;
 use super::*;
-use crate::config::{FontWeight, OptionKey, TabTitle};
+use crate::config::{OptionKey, TabTitle};
 
 /// A config that says what the text says and nothing else.
 fn said(text: &str) -> Config {
@@ -43,35 +43,8 @@ fn the_five_choices_of_the_option_key_are_one_select_inside_the_card_and_each_pr
     assert_eq!(picked.borrow().len(), keys.len(), "one pick for each press: {:?}", picked.borrow());
 }
 
-#[gpui_kit::test]
-fn the_weight_row_has_three_steps_and_a_fourth_only_while_the_file_says_a_number_of_its_own(cx: &mut TestAppContext) {
-    let (guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    let (picked, _listening) = listen(cx, &view);
-    let boxes = into_view(cx, handle, &view, "font-weight-light");
-    for name in ["font-weight-light", "font-weight-regular", "font-weight-medium"] {
-        assert!(boxes.has(name), "{name} is on the Terminal page");
-    }
-    assert!(!boxes.0.keys().any(|name| name.starts_with("font-weight-custom")), "no Custom step while the file says a word: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    click(cx, handle, "font-weight-light");
-    assert_eq!(picked.borrow().last(), Some(&Pick::FontWeight(FontWeight::Light)));
-
-    // One window at a time: the guard is the lock of the window tests, and a second window opened while it is held waits for it for ever.
-    drop(guard);
-    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[font]\nweight = 350\n"));
-    let (picked, _listening) = listen(cx, &view);
-    // Mended to the new fact (`build169`, k2): the fourth step makes the row four words, which are a select, so it is the chip `select-font-weight` while the
-    // file says a number of its own and the four stand in its list (the three words alone are a track, above).
-    let boxes = into_view(cx, handle, &view, "select-font-weight");
-    assert!(boxes.has("select-font-weight") && !boxes.has("font-weight-light"), "four steps are one chip: {:?}", boxes.0.keys().filter(|name| name.contains("font-weight")).collect::<Vec<_>>());
-    click(cx, handle, "select-font-weight");
-    let list = drawn(cx, handle);
-    assert!(list.has("font-weight-custom-350"), "the file's own number is a step: {:?}", list.0.keys().filter(|name| name.starts_with("font-weight")).collect::<Vec<_>>());
-    click(cx, handle, "font-weight-medium");
-    assert_eq!(picked.borrow().last(), Some(&Pick::FontWeight(FontWeight::Medium)), "a press on font-weight-medium");
-    into_view(cx, handle, &view, "select-font-weight");
-    choose(cx, handle, "select-font-weight", "font-weight-regular");
-    assert_eq!(picked.borrow().last(), Some(&Pick::FontWeight(FontWeight::Regular)), "a press on font-weight-regular");
-}
+// Taken out (his A1163d, "the same thing twice"): the test of the row `Weight` with its three steps and the fourth of a number of its own. The row stands for the three of weight, thicker text and
+// thinner text, and its tests are `font_stroke_weight_row.rs`; a file's own number is still read as it always was (`config/stroke_weight_tests.rs`).
 
 // MENDED to the new fact (his A1163d, "the same thing twice"): the row of four speeds is gone (a chip and a list that said what the time below it said); the blink has ONE row, the time, which moves from the rate in force.
 #[gpui_kit::test]
@@ -177,66 +150,5 @@ fn the_forced_palette_is_a_switch_that_is_off_and_while_it_is_on_the_contrast_ro
     assert_eq!(picked.borrow().last(), Some(&Pick::ForcePalette(false)));
 }
 
-/// What the Weight row says under its title, as the page builds it now.
-fn weight_line(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> String {
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| {
-            view.items(Page::Terminal, window, cx)
-                .into_iter()
-                .find_map(|item| match item {
-                    Item::Row(row) if row.title == "Weight" => row.detail.map(|(text, _)| text.to_string()),
-                    _ => None,
-                })
-                .unwrap_or_default()
-        })
-    })
-    .expect("the window is open")
-}
-
-#[gpui_kit::test]
-fn a_family_that_has_one_weight_turns_the_weight_row_off_with_a_line_and_one_that_has_more_leaves_it_on(cx: &mut TestAppContext) {
-    // The text system of a window test has no fonts to ask: the test says which family has one weight (`termfont::one_weight_in_test`).
-    let _one = crate::termfont::one_weight_in_test(&["Monaco"]);
-    let (guard, handle, view) = settings_window(cx, Page::Terminal, &said("[font]\nfamily = \"Monaco\"\n"));
-    let (picked, _listening) = listen(cx, &view);
-    let boxes = into_view(cx, handle, &view, "font-weight-light");
-    assert!(boxes.has("font-weight-fixed"), "the row is covered, which is how it is off: {:?}", boxes.0.keys().filter(|name| name.contains("font-weight")).collect::<Vec<_>>());
-    assert_eq!(weight_line(cx, handle, &view), terminal_page::weight_words(true), "the line says the font fixes it");
-    click(cx, handle, "font-weight-light");
-    assert!(picked.borrow().is_empty(), "a press on a step of the row that is off picks nothing: {:?}", picked.borrow());
-    // A key that reaches the row is no more heard than the mouse: the pick itself is refused.
-    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.pick(Pick::FontWeight(FontWeight::Medium), cx))).expect("the window is open");
-    assert!(picked.borrow().is_empty(), "a pick that is made for a family of one weight is not made: {:?}", picked.borrow());
-
-    // One window at a time: the guard is the lock of the window tests.
-    drop(guard);
-    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[font]\nfamily = \"Menlo\"\n"));
-    let (picked, _listening) = listen(cx, &view);
-    let boxes = into_view(cx, handle, &view, "font-weight-light");
-    assert!(!boxes.has("font-weight-fixed"), "a family with more than one weight has the row on");
-    assert_ne!(weight_line(cx, handle, &view), terminal_page::weight_words(true), "and the line it had");
-    click(cx, handle, "font-weight-light");
-    assert_eq!(picked.borrow().last(), Some(&Pick::FontWeight(FontWeight::Light)), "a press picks");
-}
-
-/// A person looks for the Weight row by a word of the line it says under its title, and the line is one of two (`weight_words`): the one for a family that has one weight is not the one for a family that
-/// has more. The table of the search is made with no text system to ask which family the panes are drawn in has, so it holds the words of both lines, and a word of either finds the row.
-#[gpui_kit::test]
-fn the_weight_row_is_found_by_a_word_of_the_line_it_says_in_either_of_its_states(cx: &mut TestAppContext) {
-    let _one = crate::termfont::one_weight_in_test(&["Monaco"]);
-    for (family, fixed) in [("Monaco", true), ("Menlo", false)] {
-        let (guard, handle, view) = settings_window(cx, Page::Terminal, &said(&format!("[font]\nfamily = \"{family}\"\n")));
-        assert_eq!(weight_line(cx, handle, &view), terminal_page::weight_words(fixed), "{family}: the page says the line of its state");
-        for word in terminal_page::weight_words(fixed).split_whitespace().filter(|word| word.chars().count() > 4) {
-            let found = cx.update(|cx| view.read(cx).found_rows(word));
-            assert!(
-                found.iter().any(|hit| hit.page == Page::Terminal && hit.title == "Weight"),
-                "{family}: `{word}` is a word of what the row says ({:?}) and the search does not find the row by it: {:?}",
-                terminal_page::weight_words(fixed),
-                found.iter().map(|hit| hit.title).collect::<Vec<_>>()
-            );
-        }
-        // One window at a time: the guard is the lock of the window tests.
-        drop(guard);
-    }
-}
+// Taken out (his A1163d): `Weight` is `Stroke weight`, which has no state that a family with one weight covers (Thinner says "if the font has one" and Thicker works on any font), so the two tests of that
+// state and of the words of its line went with the row, as did `termfont::one_weight_in_test`, which only they used.

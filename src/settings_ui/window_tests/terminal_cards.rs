@@ -16,7 +16,9 @@ fn no_card_of_the_terminal_page_has_more_rows_than_the_rule_allows_with_no_excep
         .collect();
     assert!(long.is_empty(), "a card has no more than {} rows: {long:?}", rules::CARD_ROWS.1);
     // Cut in two, the rows of the font are the same and stand in the order that they had.
-    let font = ["Family", "Size", "Line height", "Ligatures", "Weight", "Font style", "Cell width", "Thicker text", "Thinner text", "Force bold and italic styles", "Bold and italic"];
+    // MENDED to the new fact (his A1163d): the weight, thicker text and thinner text are the one row `Stroke weight`, and the switch of forcing is a word of `Bold and italic`.
+    // MENDED to the new fact (his A1163d, the criticism of the pack, rule 8): the weight stands under the face that it goes on top of, in the second card, so it moved from before `Font style` to after it.
+    let font = ["Family", "Size", "Line height", "Ligatures", "Font style", "Stroke weight", "Cell width", "Bold and italic"];
     let rows: Vec<&str> = pieces.iter().filter_map(|piece| if let rules::Piece::Row(title) = piece { Some(title.as_str()) } else { None }).filter(|title| font.contains(title)).collect();
     assert_eq!(rows, font, "the rows of the font are all there, in the order that they had");
 }

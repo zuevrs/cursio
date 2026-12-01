@@ -1,4 +1,4 @@
-//! The sheet that edits a colour scheme (build185, e1). It opens from Settings, Appearance (`Edit...` and `New scheme...`), and it is a
+//! The sheet that edits a colour scheme (build185, e1). It opens from Settings, Appearance (`Edit...` and `+ New`), and it is a
 //! card at the right of the window with a name and five colours: each colour is a swatch and a field for its `#rrggbb`. Under them are the sixteen colours of
 //! the terminal (b3355), in two rows of eight swatches, ANSI Standard and ANSI Bright: the one that is pressed has a field under the rows, which is how it is
 //! typed in, and what is typed in it is worn by the window like the rest. A swatch that is pressed, of the five or of the sixteen, also opens a picker under its

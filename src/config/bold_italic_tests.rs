@@ -25,6 +25,9 @@ fn it_is_read_as_a_word_or_as_the_true_and_false_of_a_switch() {
         ("\"bold\"", BoldItalic::Bold),
         ("\"italic\"", BoldItalic::Italic),
         ("\"neither\"", BoldItalic::Neither),
+        // `drawn` (his A1163d: the faces made by hand where a family has none, which the switch `force_styles` said).
+        ("\"drawn\"", BoldItalic::Drawn),
+        ("\" Drawn \"", BoldItalic::Drawn),
         ("\"BOLD\"", BoldItalic::Bold),
         ("\" Italic \"", BoldItalic::Italic),
         ("\"none\"", BoldItalic::Neither),
@@ -45,7 +48,14 @@ fn each_word_says_which_of_the_two_faces_a_pane_may_use() {
     let faces: Vec<(BoldItalic, bool, bool)> = BoldItalic::ALL.iter().map(|how| (*how, how.bold(), how.italic())).collect();
     assert_eq!(
         faces,
-        [(BoldItalic::Both, true, true), (BoldItalic::Bold, true, false), (BoldItalic::Italic, false, true), (BoldItalic::Neither, false, false)]
+        [
+            (BoldItalic::Both, true, true),
+            (BoldItalic::Bold, true, false),
+            (BoldItalic::Italic, false, true),
+            (BoldItalic::Neither, false, false),
+            // MENDED to the new fact (his A1163d): `drawn` is both faces, made by hand where the family has none.
+            (BoldItalic::Drawn, true, true),
+        ]
     );
     for how in BoldItalic::ALL {
         assert_eq!(BoldItalic::from_word(how.word()), Some(how), "{} reads back", how.word());
@@ -61,7 +71,7 @@ fn keys(text: &str) -> usize {
 fn the_setting_writes_one_key_under_font_and_nothing_else_moves() {
     for start in [TEMPLATE, "theme = \"dark\"\n\n[font]\nsize = 15\nthin = \"light\"\n"] {
         let before = Config::parse(start).unwrap();
-        for how in [BoldItalic::Bold, BoldItalic::Italic, BoldItalic::Neither] {
+        for how in [BoldItalic::Bold, BoldItalic::Italic, BoldItalic::Neither, BoldItalic::Drawn] {
             let text = apply(start, &Pick::FontBoldItalic(how).changes()).unwrap();
             let config = Config::parse(&text).unwrap();
             assert_eq!(config.font.bold_italic, how);

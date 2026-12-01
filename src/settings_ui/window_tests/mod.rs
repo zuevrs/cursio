@@ -349,7 +349,7 @@ mod thread_sleep_row;
 mod keep_awake_row;
 // The row `Language` of General: three words, one quiet line, the key `language` (his A1062f).
 mod language_row;
-// The switch `Tell the agent where it runs` of the Tools page (b1544).
+// The switch `Tell a Thread’s agent where it runs` of the Tools page (b1544).
 mod client_prompt_row;
 mod plugin_turn_on;
 mod plugin_remove;
@@ -382,7 +382,7 @@ mod visits_walk;
 mod terminal_command;
 mod settings_path_row;
 mod this_mac_name;
-mod pane_style_row;
+mod compact_layout_row;
 mod theme_pair_fit;
 mod theme_modes_hostile;
 mod rex_text_rows;
@@ -446,7 +446,7 @@ mod terminal_calm;
 mod keyboard_extras;
 // The font rows of the Terminal page are two cards, none of more rows than the rule allows (b3894).
 mod terminal_cards;
-// The row `Scheme editor` of Appearance: two buttons that ask the window for the sheet that edits a colour scheme (build185).
+// The row `Scheme editor` of Appearance: one button that asks the window for the sheet that edits a colour scheme (build185; the second, `New scheme...`, went with his A1163d).
 mod scheme_editor_row;
 // The choice `Tab list side`: Left or Right, in the group of the list (`tabs_side`, build187, b673).
 mod tabs_side_row;
@@ -477,7 +477,7 @@ mod rail_labels;
 mod about_server_row;
 // The General page, first in the list: its four rows and where scripts find them, and the rows that Appearance no longer has (`build242`, item 3).
 mod general_first;
-// The row `Bar when the list is away` of Appearance: Always or On hover, in the group of the list (`chrome_when_list_away`, design40).
+// The row `Bar when the list is away` is gone (his A1163d): the tests say that the page has none, and that a search for its title or its words lands on `Tab list`.
 mod chrome_away_row;
 // What Appearance says in a person's own window over a config with no word of the bar, the tabs or the look (his A960, A979c and A979e), and in a window that a script drives.
 mod own_window_defaults;
@@ -536,8 +536,6 @@ mod work_limit_stepper;
 mod send_keys_rows;
 // The rows `Thread width` and `Wrap long lines` of More: three words and a switch, found by the words a person looks for them by, and what a press picks.
 mod column_look_rows;
-// The row `Hide calls` of More: four words that are a select, found by the words a person looks for it by, and what a press on a word picks.
-mod hide_calls_row;
 // The row `Close finished helpers` of More, after `Helpers open`: four words that are a select, the sentence that says what the time does, and what a press on a word picks.
 mod helpers_close_row;
 // The block `Custom instructions` of the fold `More` of the Agents page: one text for every agent, 4,000 letters at most (b2751).
@@ -608,21 +606,20 @@ mod offer_compact_row;
 mod fence_agents_row;
 // The Accounts page (b2756): each agent's accounts in the order the rotation tries them, a bar for each window an account was told, and `Sign in again` that moves nothing.
 mod accounts_page;
-// The row `Reduce motion` of the group `Window style`: the key the file has had since b269, said in Settings: a press picks a word, and what the window does with it.
-mod reduce_motion_row;
-// The row `Diff colours` of the group `Window style`, after `Reduce motion`: Standard, Colour-blind and High contrast, a press picks a word, and what a change is drawn in.
+// The one row of motion (his A1163d: `Reduce motion` is gone from the page, and the key the file has had since b269 is read as ever): the page has `Animation style` and no second row, and the readout and the search still know the file's word.
+mod motion_one_row;
+// The row `Diff colours` of the group `Window style`, after `Animation style`: Standard, Colour-blind and High contrast, a press picks a word, and what a change is drawn in.
 mod diff_colours_row;
 // The row `Glass amount` under the two cards of `Interface style`: a stepper from -4 to 4, `0` the Glass as it was; a press picks the next step, and the file says how far the glass goes.
 mod glass_amount_row;
-// The row `Thinner text` after `Thicker text` in `Spacing and weight`: Off, Light and Strong; a press picks the word of `font.thin`, and a pane is drawn at a lighter weight.
-mod font_thin_row;
+// The row `Stroke weight` of `Spacing and weight`, under `Font style` (the weight, `Thicker text` and `Thinner text` were three rows of it; his A1163d): Thinner, Normal and Thicker; a press picks the word of `font.stroke_weight`, and a pane is drawn by it.
+mod font_stroke_weight_row;
 // The switch `Hide emails and custom model names`, the last row of the card of General: a press picks `hide_private`, and the search finds it.
 mod hide_private_row;
 // The rows `Code font` and `Code size` in the card `Code, diffs and previews` under the font of the Terminal page: a choice of a family and the arrows of the size pick the keys of `font`, and the search finds them.
 mod code_font_row;
 mod font_style_row;
-mod font_force_styles;
-// The row `Interface font` after `Pane style` on the Appearance page: a choice of a family picks `ui_font`, the list ticks the one the file names, and the search finds it.
+// The row `Interface font` after `Compact layout` on the Appearance page: a choice of a family picks `ui_font`, the list ticks the one the file names, and the search finds it.
 mod interface_font_row;
 // The row `Button order`, the last of the card `Tab list` on the Appearance page: a press on one of its two words picks `list_buttons`, the readout says it, and the search finds the row.
 mod list_buttons_row;
@@ -671,7 +668,7 @@ mod docs_link;
 // The number on a page of the list that has something to look at (b3524).
 mod page_badges;
 
-// The rows `Log level` and `Window log` of the Diagnostics page (b3638).
+// The rows `Log level` and `Logs` (with `Open log`, once `Window log`) of the Diagnostics page (b3638).
 mod log_level_row;
 // The picture of a tab's marks under the heading `Icons` of the Appearance page (b3327): drawn, with three cards, over the rows that choose the marks.
 mod tab_icons_preview;
@@ -685,7 +682,7 @@ mod keys_undo;
 mod worktree_caps;
 // The switch and the number of the clean-up of a Task that nobody has used (b1554), and the four rows of the clean-up where `This project` is chosen.
 mod idle_rows;
-// The row `Show activity in tabs` of the card `Icons` on the Appearance page: a switch, on until the file says otherwise.
+// The row `Show activity in tabs` of the card `Tab behaviour` on the Appearance page (of the card `Icons` until his A1163d): a switch, on until the file says otherwise.
 mod tab_status_row;
 // The row `Tab icon tint` of the card `Icons`: Off, Accent or Terminal.
 mod tab_icon_tint_row;
@@ -706,7 +703,7 @@ mod queue_send_now_row;
 mod spoken_choices;
 // The rows `Highlight the pane in front` and `Opacity of the line` of the Terminal page: the switch and the stepper of tenths pick their keys, the dump says them, and the search finds them.
 mod focus_line_rows;
-// The row `Animation style` of Appearance, right after `Reduce motion`: Snappy, Natural and Off pick `animation_style`, the dump says it, and the search finds the row.
+// The row `Animation style` of Appearance, the one place of motion: Snappy, Natural and Off pick `animation_style`, the dump says it, and the search finds the row.
 mod animation_style_row;
 // The row `App icon artwork` of General, right after `Show app icon`: Automatic, Light and Dark pick `app_icon_art`, the dump says it, the search finds it, and a Windows page has none.
 mod app_icon_art_row;
@@ -732,7 +729,7 @@ mod ask_words_row;
 mod project_order_row;
 // The row `Trail style` of the Cursor rows of the Terminal page and the sample under them: ten looks, the one key, the cursor that hops when a look is picked (b3458).
 mod trail_style_row;
-// The row `Bold and italic` after `Thinner text`: which of the two faces a program's text is drawn in (b3496).
+// The row `Bold and italic` after `Cell width`: which of the two faces a program's text is drawn in, and whether the missing ones are drawn by hand (b3496; the switch of forcing is its middle word since his A1163d).
 mod font_bold_italic_row;
 // The row `Words on tabs` of the Appearance page (b3318; the Rail page's until his A1163d): a press picks `tab_words`, the readout says how it stands, and the search finds the row.
 mod tab_words;
@@ -801,3 +798,7 @@ mod tab_strip;
 mod russian_names;
 // The rows of the Quick Terminal on the page of the keys: the switch alone while it is off, the seven rows under it while it is on, what each picks, the key's refusal, the search, and none on a PC.
 mod quick_terminal_rows;
+// The row `Tab list` says where the top buttons are changed while the file keeps them drawn with the list away: the page has no row for the choice (his A1163d).
+mod tab_list_chrome_line;
+// The older titles of the rows that were joined each find the row that took their place (his A1163d): a person who types one, and a script, meets ONE row
+mod older_titles_found;

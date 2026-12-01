@@ -191,34 +191,36 @@ fn a_weight_of_the_wrong_kind_costs_that_key_and_not_the_file() {
     }
 }
 
+// MENDED to the new fact (his A1163d, "the same thing twice"): `weight` is read as it always was and Settings never writes it again (`stroke_weight` is the one row of how thick the strokes are), so what was
+// "a number is written as a number" is "a number is read as a number, and a press of the stroke weight takes the key out".
 #[test]
-fn the_three_words_ask_for_the_numbers_they_always_asked_for_and_a_number_is_written_as_a_number() {
+fn the_three_words_ask_for_the_numbers_they_always_asked_for_and_a_number_is_read_as_a_number_and_never_written() {
     assert_eq!((FontWeight::Light.number(), FontWeight::Regular.number(), FontWeight::Medium.number()), (300, 400, 500));
     assert_eq!(FontWeight::default(), FontWeight::Regular);
-    for (pick, line) in [
-        (FontWeight::Light, "weight = \"light\""),
-        (FontWeight::Medium, "weight = \"medium\""),
-        (FontWeight::Custom(350), "weight = 350"),
-        (FontWeight::Custom(100), "weight = 100"),
+    for (line, want) in [
+        ("weight = \"light\"", FontWeight::Light),
+        ("weight = \"medium\"", FontWeight::Medium),
+        ("weight = 350", FontWeight::Custom(350)),
+        ("weight = 100", FontWeight::Custom(100)),
     ] {
-        let text = config_edit::apply("", &Pick::FontWeight(pick).changes()).unwrap();
-        assert!(text.contains(line), "{pick:?}: {text}");
-        assert_eq!(Config::parse(&text).unwrap().font.weight, pick, "{pick:?}: read back as itself");
+        assert_eq!(Config::parse(&format!("[font]\n{line}\n")).unwrap().font.weight, want, "{line}");
     }
-    // A number that replaces a word in a file that has one: the file has the one key.
-    let text = config_edit::apply("[font]\nweight = \"light\"\nsize = 14\n", &Pick::FontWeight(FontWeight::Custom(650)).changes()).unwrap();
-    assert_eq!(text.matches("weight").count(), 1, "{text}");
-    assert_eq!(Config::parse(&text).unwrap().font.weight, FontWeight::Custom(650));
+    // A press of the stroke weight takes the key out of a file that has it, and the file keeps the rest.
+    let text = config_edit::apply("[font]\nweight = \"light\"\nsize = 14\n", &Pick::StrokeWeight(crate::config::StrokeWeight::Thicker).changes()).unwrap();
+    assert_eq!(text.matches("weight = \"light\"").count(), 0, "{text}");
+    let font = Config::parse(&text).unwrap().font;
+    assert_eq!((font.weight, font.size, font.stroke_weight), (FontWeight::Regular, 14.0, Some(crate::config::StrokeWeight::Thicker)), "{text}");
 }
 
 #[test]
-fn the_reference_says_the_weight_as_a_number_and_the_template_too() {
+fn the_reference_says_the_weight_as_a_number_and_the_template_tells_it_in_a_comment() {
     let row = REFERENCE.lines().find(|line| line.starts_with("| `[font]` |")).expect("REFERENCE.md has the row of [font]");
-    for word in ["`weight` is `\"light\"`", "100 to 900", "steps of 10", "nearest step", "`Custom`"] {
+    // MENDED to the new fact (his A1163d): the row no longer says that Settings has a `Custom` step, for Settings has no row of its own for the weight; it says it is read while `stroke_weight` is not said.
+    for word in ["`weight` is `\"light\"`", "100 to 900", "steps of 10", "nearest step", "while `stroke_weight` is not said"] {
         assert!(row.contains(word), "the row of [font] does not say {word}");
     }
-    assert!(TEMPLATE.contains("# weight = \"regular\""), "the template does not show the usual weight");
-    assert!(TEMPLATE.contains("100 to 900"), "the template does not say the numbers");
+    assert!(!TEMPLATE.lines().any(|line| line.starts_with("# weight = ")), "the template has no line of its own for the older weight");
+    assert!(TEMPLATE.contains("weight (\"light\", \"regular\", \"medium\", or a number from 100 to 900"), "the template does not tell the older weight and its numbers");
     assert_eq!(Config::parse("").unwrap().font.weight, FontWeight::Regular, "the default that is written is the one of an empty file");
 }
 

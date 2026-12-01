@@ -101,7 +101,8 @@ fn the_thicker_text_is_read_as_a_word_or_as_the_true_and_false_of_ghostty() {
 
 #[test]
 fn the_template_and_the_reference_name_both_keys_and_the_lines_of_the_template_are_valid_when_they_are_turned_on() {
-    for key in ["cell_width", "thicken"] {
+    // MENDED to the new fact (his A1163d): the template names `stroke_weight` where it named `thicken`; the older key is told in a comment, never as a line to turn on.
+    for key in ["cell_width", "stroke_weight"] {
         let line = TEMPLATE.lines().find(|line| line.starts_with(&format!("# {key} = "))).unwrap_or_else(|| panic!("{key} is in the template"));
         // The line as a person turns it on: the `# ` taken off.
         let text = format!("[font]\n{}\n", &line[2..]);
@@ -109,5 +110,5 @@ fn the_template_and_the_reference_name_both_keys_and_the_lines_of_the_template_a
         assert_eq!((font.cell_width, font.thicken), (CellWidth::Percent(100.0), Thicken::Off), "{line}");
     }
     let reference = include_str!("../../docs/REFERENCE.md");
-    assert!(reference.contains("`cell_width`") && reference.contains("`thicken`"), "docs/REFERENCE.md names both keys");
+    assert!(reference.contains("`cell_width`") && reference.contains("`stroke_weight`"), "docs/REFERENCE.md names both keys");
 }

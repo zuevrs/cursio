@@ -49,9 +49,10 @@ fn the_template_names_the_key_with_no_face_between_the_weight_and_the_width_and_
     let line = TEMPLATE.lines().find(|line| line.starts_with("# style = ")).expect("the template names the key");
     assert_eq!(line, "# style = \"\"");
     assert_eq!(Config::parse(&format!("[font]\n{}\n", &line[2..])).unwrap().font.style, "");
+    // MENDED to the new fact (his A1163d): the key before it in the template is `stroke_weight`, which took the place of `weight`, `thicken` and `thin`.
     let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
-    assert!(at("# weight = ") < at("# style = ") && at("# style = ") < at("# cell_width = "));
-    for line in TEMPLATE.lines().skip(at("# weight = ") + 1).take(at("# style = ") - at("# weight = ")) {
+    assert!(at("# stroke_weight = ") < at("# style = ") && at("# style = ") < at("# cell_width = "));
+    for line in TEMPLATE.lines().skip(at("# stroke_weight = ") + 1).take(at("# style = ") - at("# stroke_weight = ")) {
         assert!(line.chars().count() <= 80, "a line of the template is at most 80 wide: {line:?}");
     }
 }
@@ -88,23 +89,28 @@ fn force_styles_is_off_until_the_file_turns_it_on_and_is_a_yes_or_a_no_on_its_ow
     assert!(left_out.len() == 1 && left_out[0].line == 3 && left_out[0].key.contains("force_styles"), "{left_out:?}");
 }
 
+// MENDED to the new fact (his A1163d, "the same thing twice"): the template names `stroke_weight` and `bold_italic`, which say what `weight`, `thicken`, `thin` and `force_styles` said, and tells those four in a comment
+// (they are read as they always were and never written again); a press of the word of the faces writes the one key and takes the older switch out.
 #[test]
-fn the_template_names_force_styles_at_its_default_after_thin_and_a_pick_writes_only_that_key() {
-    let line = TEMPLATE.lines().find(|line| line.starts_with("# force_styles = ")).expect("the template names the key");
-    assert_eq!(line, "# force_styles = false");
-    assert!(!Config::parse(&format!("[font]\n{}\n", &line[2..])).unwrap().font.force_styles);
-    let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
-    assert!(at("# thin = ") < at("# force_styles = ") && at("# force_styles = ") < at("# code_family = "));
-    for line in TEMPLATE.lines().skip(at("# thin = ")).take(at("# force_styles = ") - at("# thin = ") + 1) {
-        assert!(line.chars().count() <= 80, "a line of the template is at most 80 wide: {line:?}");
+fn the_template_names_the_two_words_that_stand_for_the_older_four_and_a_pick_writes_only_its_key_and_takes_the_older_out() {
+    let line = TEMPLATE.lines().find(|line| line.starts_with("# stroke_weight = ")).expect("the template names the key");
+    assert_eq!(line, "# stroke_weight = \"normal\"");
+    assert_eq!(Config::parse(&format!("[font]\n{}\n", &line[2..])).unwrap().font.stroke_weight, Some(crate::config::StrokeWeight::Normal));
+    for older in ["# force_styles = ", "# thin = ", "# thicken = ", "# weight = "] {
+        assert!(!TEMPLATE.lines().any(|line| line.starts_with(older)), "the template no longer has a line that names {older}");
     }
+    for older in ["force_styles", "thicken", "thin"] {
+        assert!(TEMPLATE.lines().any(|line| line.starts_with('#') && line.contains(older)), "the template still tells {older} in a comment");
+    }
+    let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
+    assert!(at("# stroke_weight = ") < at("# bold_italic = ") && at("# bold_italic = ") < at("# code_family = "));
     assert_eq!(
-        Pick::FontForceStyles(true).changes(),
-        [Change::Set { table: "font", key: "force_styles", value: Setting::Bool(true) }]
+        Pick::FontBoldItalic(BoldItalic::Drawn).changes(),
+        [Change::Set { table: "font", key: "bold_italic", value: Setting::Text("drawn".into()) }, Change::Unset { table: "font", key: "force_styles" }]
     );
-    let own = "# mine\n[font]\nsize = 14 # points\nstyle = \"Light\"\n";
-    let chosen = apply(own, &Pick::FontForceStyles(true).changes()).unwrap();
+    let own = "# mine\n[font]\nsize = 14 # points\nstyle = \"Light\"\nforce_styles = true\n";
+    let chosen = apply(own, &Pick::FontBoldItalic(BoldItalic::Drawn).changes()).unwrap();
     let font = Config::parse(&chosen).unwrap().font;
-    assert_eq!((font.force_styles, font.style.as_str(), font.size), (true, "Light", 14.0), "{chosen}");
-    assert!(chosen.contains("# mine") && chosen.contains("# points"), "{chosen}");
+    assert_eq!((font.bold_italic, font.force_styles, font.style.as_str(), font.size), (BoldItalic::Drawn, false, "Light", 14.0), "{chosen}");
+    assert!(chosen.contains("# mine") && chosen.contains("# points") && !chosen.contains("force_styles"), "{chosen}");
 }

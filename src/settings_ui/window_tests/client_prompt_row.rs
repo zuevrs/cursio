@@ -1,4 +1,4 @@
-//! The switch `Tell the agent where it runs` of the Tools page, the last row of More (b1544): one row with the words that say what is sent, a switch
+//! The switch `Tell a Thread’s agent where it runs` of the Tools page, the last row of More (b1544): one row with the words that say what is sent, a switch
 //! that is on until the file says `off`, one pick for a press on the switch or on the row's words, and a search that finds it by what a person types for
 //! it. What the key does to a session is in `acp/tests/system_paragraph.rs`.
 
@@ -7,7 +7,7 @@ use super::*;
 use crate::settings_ui::tools_page::{client_prompt_about, client_prompt_about_of};
 use crate::vendors::VendorId;
 
-const TITLE: &str = "Tell the agent where it runs";
+const TITLE: &str = "Tell a Thread’s agent where it runs";
 
 /// More is open: pressed open where it is shut, and left as it is where it is open already (a page that is shown again keeps its folds).
 fn open_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
@@ -50,7 +50,7 @@ fn it_is_under_more_and_the_page_at_rest_says_nothing_of_it(cx: &mut TestAppCont
     assert!(!rest.has("client-prompt"), "More is shut, so the page at rest is as it was");
     assert!(!said(cx, &view).contains("client prompt"), "{}", said(cx, &view));
     let open = press_on(cx, handle, &view, "settings-advanced-tools");
-    assert!(open.has("client-prompt") && open.has("settings-row-tell-the-agent-where-it-runs"), "{:?}", open.0.keys().collect::<Vec<_>>());
+    assert!(open.has("client-prompt") && open.has("settings-row-tell-a-thread-s-agent-where-it-runs"), "{:?}", open.0.keys().collect::<Vec<_>>());
     assert!(said(cx, &view).contains("tools client prompt: on\n"), "{}", said(cx, &view));
     // The switch is a control of the size of every control of the page, and is inside the page's window once the page is taken down to it.
     let switch = open.at("client-prompt");
@@ -66,7 +66,7 @@ fn the_switch_is_on_until_the_file_says_off_and_a_press_picks_the_other_end_once
     press_on(cx, handle, &view, "client-prompt");
     assert_eq!(*picked.borrow(), [Pick::ClientPrompt(false)]);
     // A press on the row's words is a press on the switch, once.
-    press_on(cx, handle, &view, "settings-row-tell-the-agent-where-it-runs");
+    press_on(cx, handle, &view, "settings-row-tell-a-thread-s-agent-where-it-runs");
     assert_eq!(*picked.borrow(), [Pick::ClientPrompt(false), Pick::ClientPrompt(false)], "the row's words are the switch's");
     // The file says it is off: a press turns it on, and the page says what the file says.
     let off = Config { client_prompt: config::ClientPrompt::Off, ..Config::default() };

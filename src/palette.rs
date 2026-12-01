@@ -479,7 +479,7 @@ pub enum Command {
     /// One line with the version, the build, the system and the chip, on the clipboard, to paste into an issue: the item of the Help menu of the
     /// same name (`version_info.rs`).
     CopyVersionInfo,
-    /// The head of a pane one step lower with narrower padding, or as it was: the row `Pane style` beside Density on the Appearance page (`pane_style`).
+    /// The head of a pane one step lower with narrower padding, or as it was: half of the switch `Compact layout` on the Appearance page (`pane_style`; the switch writes it together with `density`).
     TogglePaneStyle,
     /// The settings, at the row that says which Option key sends Alt and which types the layout's characters (`terminal.option_as_meta`), the
     /// page taken to the row and the row lit: Alt, Special, Left, Right or Auto (`build116`, t1).
@@ -609,8 +609,8 @@ pub enum Command {
     ToggleFullScreen,
     /// The window's top buttons come only under the pointer while the list of the vertical tabs is put away (`chrome_when_list_away`, design40): `Show the top
     /// buttons only on hover while the tab list is away` while they stay drawn, `Always show the top buttons while the tab list is away` while they hide
-    /// (`title_while_on`, the same way as the other switches). Listed while the tabs are vertical. It has no key of its own, and it is the same write as
-    /// the choice `Bar when the list is away` of Settings, Appearance.
+    /// (`title_while_on`, the same way as the other switches). Listed while the tabs are vertical. It has no key of its own, and it is the one door to
+    /// the key `chrome_when_list_away`: Settings has no row for it since his A1163d, the bar follows the list.
     ChromeOnHover,
     /// The sessions of the agents that run right now, whoever started them, as a list to open the agent's own screen on one of them in a new pane, for an agent that has a
     /// door onto a session that runs; a press on one that cannot be joined says in one line why (`workspace/card/join.rs`, `build273`). It never starts a second agent on a
@@ -741,16 +741,16 @@ pub enum Command {
     /// The terminal's line height set by a typed percentage (Rex Beta's `Change Line Height`): the palette asks for one number, 0 is the spacing the font gives, and Enter writes it as the stepper of
     /// Settings, Terminal does (`workspace/setting_asks.rs`). It has no key of its own.
     ChangeLineHeight,
-    /// The weight of the terminal's text, picked from a list (Rex Beta's `Change Terminal Font Style`, which this setting is the nearest thing to): Light, Regular or Medium, with the one in use
-    /// ticked, and a pick writes what the control of Settings, Terminal writes (`workspace/setting_lists.rs`). It has no key of its own.
+    /// How thick the strokes of the terminal's text are, picked from a list (Rex Beta's `Change Terminal Font Style`, which this setting is the nearest thing to): Thinner, Normal or Thicker, with the one
+    /// in use ticked, and a pick writes what the row `Stroke weight` of Settings, Terminal writes (`workspace/setting_lists.rs`). It has no key of its own.
     ChangeFontWeight,
     /// How loud Cursio's own sounds are, picked from a list: Quiet, Normal or Loud, with the one in use ticked (`workspace/setting_lists.rs`). It has no key of its own.
     ChangeSoundVolume,
     /// Where the line that says what the window just did stands over the panes, picked from a list: the six places of `notifications.position`, with the one in use ticked
     /// (`workspace/setting_lists.rs`). It has no key of its own.
     ChangeNoticePosition,
-    /// Which of the bold and italic faces the terminal's text is drawn in, picked from a list: Both, Bold only, Italic only or Neither, with the one in use ticked (`font.bold_italic`, the row
-    /// `Bold and italic` of Settings, Terminal; `workspace/setting_lists.rs`). The row `Font style` of that page (`font.style`) is a face of the family by its name, which is a list that the text
+    /// Which of the bold and italic faces the terminal's text is drawn in, picked from a list: the font's own, drawn by hand where the font has none, or plain, with the one in use ticked
+    /// (`font.bold_italic`, the row `Bold and italic` of Settings, Terminal; `workspace/setting_lists.rs`). The row `Font style` of that page (`font.style`) is a face of the family by its name, which is a list that the text
     /// system makes and not a few words, so it stays on its page. It has no key of its own.
     ChangeFontStyle,
     /// The keys of the window as one page to read (Cursor's `keybindingHelp`, Rex Beta's list of its keys): every command that has a key now, under the heading of its group on the Keyboard page of

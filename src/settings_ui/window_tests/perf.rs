@@ -136,9 +136,9 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             // b2751, MENDED to the new fact: the block `Custom instructions` (Agents, under More) has `system prompt` among its words and not in its title, so
             // the word finds it too, in the fold of its page and before the Tools row that is found the same way (the Agents page comes before Tools).
             (Page::Agents, "Custom instructions", Some("agents")),
-            // b1544, mended to the NEW fact: the switch `Tell the agent where it runs` (Tools, under More) has `system prompt` among its words and
+            // b1544, mended to the NEW fact: the switch `Tell a Thread’s agent where it runs` (Tools, under More) has `system prompt` among its words and
             // not in its title, so the word finds it, after every row that says it in its title; it is the one row of a fold in this list.
-            (Page::Tools, "Tell the agent where it runs", Some("tools")),
+            (Page::Tools, "Tell a Thread’s agent where it runs", Some("tools")),
         ]
     );
 

@@ -31,7 +31,7 @@ fn a_pane_takes_the_faces_the_setting_names_when_it_moves_and_has_both_when_it_g
         ws
     });
     assert_eq!(faces_of(cx, &workspace), (true, true), "a pane has both faces to begin with");
-    for how in [BoldItalic::Bold, BoldItalic::Italic, BoldItalic::Neither] {
+    for how in [BoldItalic::Bold, BoldItalic::Italic, BoldItalic::Neither, BoldItalic::Drawn] {
         follow(cx, &workspace, how);
         assert_eq!(faces_of(cx, &workspace), (how.bold(), how.italic()), "{}", how.word());
     }

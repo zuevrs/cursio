@@ -53,7 +53,8 @@ fn the_sentence_for_hidden_says_how_the_tabs_come_back_and_the_other_two_keep_th
     }
 }
 
-/// The switch of the window's width: its row stands right after `Tab list` and before `Bar when the list is away`, it is off until the file says it is on, and a press picks the other end of the key.
+/// The switch of the window's width: its row stands right after `Tab list`, it is off until the file says it is on, and a press picks the other end of the key. Mended to the new fact (his A1163d, rule 8): the row
+/// `Bar when the list is away` that stood after it is gone, so the assertion that it comes after is out.
 #[gpui_kit::test]
 fn the_switch_of_the_windows_width_stands_after_the_tab_list_row_is_off_until_the_file_says_it_is_on_and_a_press_picks_the_other_end(cx: &mut TestAppContext) {
     let config = Config::parse("tabs = \"vertical\"\n").unwrap();
@@ -61,10 +62,8 @@ fn the_switch_of_the_windows_width_stands_after_the_tab_list_row_is_off_until_th
     let (picked, _listening) = listen(cx, &view);
     let boxes = into_view(cx, handle, &view, "window-follows-list");
     assert!(boxes.has("settings-row-resize-the-window-with-the-tab-list"), "the row is named for the scripts: {:?}", boxes.0.keys().filter(|name| name.starts_with("settings-row-")).collect::<Vec<_>>());
-    let (list, follows, bar) =
-        (boxes.at("settings-row-tab-list"), boxes.at("settings-row-resize-the-window-with-the-tab-list"), boxes.at("settings-row-bar-when-the-list-is-away"));
+    let (list, follows) = (boxes.at("settings-row-tab-list"), boxes.at("settings-row-resize-the-window-with-the-tab-list"));
     assert!(follows.y > list.bottom() - 1.0, "the row is under Tab list: {list:?} {follows:?}");
-    assert!(bar.y > follows.bottom() - 1.0, "and before Bar when the list is away: {follows:?} {bar:?}");
     // The file says nothing: the window keeps its width, so a press turns it on.
     click(cx, handle, "window-follows-list");
     assert_eq!(*picked.borrow(), [Pick::WindowFollowsList(true)]);

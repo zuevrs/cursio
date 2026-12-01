@@ -1,8 +1,7 @@
 //! `hide_calls`: which calls of a turn a Thread leaves out of its rows. What the key says, that a default is not written out, that a word it does not know is an error and
 //! never a quiet default, and what the Settings' pick writes. What a Thread does with it is `chat_ui/tests/calls_hidden.rs` (the rows) and
-//! `chat_ui/window_tests/calls_hidden.rs` (a window); the row is `settings_ui/window_tests/hide_calls_row.rs`.
+//! `chat_ui/window_tests/calls_hidden.rs` (a window); the choice that says it in Settings (his A1163d: with the words `quiet` and `answers` of `thread_calls`) is `settings_ui/window_tests/calls_row.rs`.
 use super::*;
-use crate::config_edit::{Pick, apply};
 
 const ALL_WORDS: [(&str, HideCalls); 4] = [("none", HideCalls::Nothing), ("worked", HideCalls::Worked), ("all", HideCalls::All), ("answers", HideCalls::Answers)];
 
@@ -40,20 +39,7 @@ fn the_template_says_the_key_in_as_many_words_as_the_default_and_beside_the_choi
     assert!(at("# thread_calls") < at("# hide_calls") && at("# hide_calls") < at("# new_page"), "it stands with the Thread's own choices, after how calls are set");
 }
 
-#[test]
-fn the_pick_of_the_settings_writes_the_key_once_and_it_is_read_back() {
-    for start in [TEMPLATE, ""] {
-        for (_, choice) in ALL_WORDS {
-            let text = apply(start, &Pick::HideCalls(choice).changes()).unwrap();
-            assert_eq!(Config::parse(&text).unwrap().hide_calls(), choice, "{text}");
-            assert_eq!(text.lines().filter(|line| line.starts_with("hide_calls = ")).count(), 1, "{text}");
-            // Another pick of it again changes the one line and adds none, and the key beside it is not touched.
-            let again = apply(&text, &Pick::HideCalls(HideCalls::All).changes()).unwrap();
-            assert_eq!(Config::parse(&again).unwrap().hide_calls(), HideCalls::All, "{again}");
-            assert_eq!(again.lines().filter(|line| line.starts_with("hide_calls = ")).count(), 1, "{again}");
-        }
-    }
-}
+// Mended to the new fact (his A1163d): Settings has no pick of this key any more; the choice `What a Thread shows` writes `thread_calls` and takes this key out (`thread_shows_tests.rs`).
 
 #[test]
 fn the_keys_beside_it_keep_their_own_words() {

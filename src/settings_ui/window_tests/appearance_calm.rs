@@ -1,6 +1,6 @@
 //! Settings, Appearance, calmed (`build170_settings_pages_calm` p1_appearance, rows 13, 14 and 14b of `research40`): no card of the page
-//! has more than eight rows, the pictures of Theme and Tabs end inside their card in the narrowest windows, and Density and Pane style say
-//! in one line what they change. (The two controls `Light` and `Dark` that this file began with are the strips of `theme_modes_block.rs` now.)
+//! has more than eight rows, the pictures of Theme and Tabs end inside their card in the narrowest windows, and Compact layout says
+//! in one line what it changes. (The two controls `Light` and `Dark` that this file began with are the strips of `theme_modes_block.rs` now.)
 
 use super::kit_rules::pieces_of;
 use super::welcome_settings::narrow;
@@ -28,8 +28,8 @@ fn no_card_of_the_appearance_page_has_more_than_eight_rows_and_every_card_but_th
         assert!(card.head.is_some(), "a card with no head: {}", named(card));
     }
     // What was one card of twelve rows is two, each under the word that says what its rows are for: the third, `Startup`, is a card of General since build242.
-    // How many rows the `Tab list` card and the `Icons` card hold is not pinned: each was mended to the row that came (`Bar when the list is away`, `Resize the window with the tab list`,
-    // `Switch tabs with the wheel`, b1850 B3; and for `Icons`: `Show activity in tabs`, `Tab icon tint`, `Tab icon count`, b3179, b3324, b3483) and what a card holds is what the window looks like;
+    // How many rows the `Tab list` card and the `Icons` card hold is not pinned: each was mended to the row that came (`Resize the window with the tab list`,
+    // `Switch tabs with the wheel`, b1850 B3; `Bar when the list is away` came and went, his A1163d; and for `Icons`: `Show activity in tabs`, `Tab icon tint`, `Tab icon count`, b3179, b3324, b3483) and what a card holds is what the window looks like;
     // the cap of eight above and the head that every card has are the rule. MENDED to the new fact, as a presence and not a count (rule 8, his A1051a): the `Icons` card had its count asserted as four.
     let rows_of = |head: &str| cards.iter().find(|card| card.head.as_deref() == Some(head)).map(|card| card.rows);
     assert!(rows_of("Startup").is_none() && rows_of("Icons").is_some(), "{:?}", cards.iter().map(named).collect::<Vec<_>>());
@@ -68,18 +68,15 @@ fn the_pictures_of_theme_and_tabs_end_inside_their_card_in_the_narrowest_windows
 }
 
 #[gpui_kit::test]
-fn density_and_pane_style_say_in_one_line_what_they_change(cx: &mut TestAppContext) {
+fn compact_layout_says_in_one_line_what_it_changes(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
-    let boxes = drawn(cx, handle);
-    for title in ["Density", "Pane style"] {
-        let row = items.iter().find_map(|item| if let Item::Row(row) = item && row.title == title { Some(row) } else { None }).expect("the row is on the page");
-        let help = row.detail.as_ref().map(|detail| detail.0.to_string()).unwrap_or_default();
-        // The words' column is 328 points where the app opens, and the test's font takes up to 7.6 of them for a letter: 42 letters are one line.
-        assert!(!help.is_empty() && help.chars().count() <= 42 && !help.contains('\n'), "{title}: one short line of help, and not {help:?}");
-    }
-    // The box of `settings-row-NAME` is the title's. A row of a title (22) and one line of help (17) with 2 between them and 9 over and under
-    // is 59 high: that is the way from the title of Density to the title of Pane style, which stands under it.
-    let (density, pane) = (boxes.at("settings-row-density"), boxes.at("settings-row-pane-style"));
-    assert!((pane.y - density.y - 59.0).abs() <= 3.0, "Density is a title and one line of help: {density:?} {pane:?}");
+    // MENDED to the new fact (his A1163d): `Density` and `Pane style` are the one switch `Compact layout`, and the one line of help is held for it.
+    let title = "Compact layout";
+    let row = items.iter().find_map(|item| if let Item::Row(row) = item && row.title == title { Some(row) } else { None }).expect("the row is on the page");
+    let help = row.detail.as_ref().map(|detail| detail.0.to_string()).unwrap_or_default();
+    // The words' column is 328 points where the app opens, and the test's font takes up to 7.6 of them for a letter: 42 letters are one line.
+    assert!(!help.is_empty() && help.chars().count() <= 42 && !help.contains('\n'), "{title}: one short line of help, and not {help:?}");
+    // DELETED (his A1163d, a pin of look, rule 8): the way from the title of Density to the title of Pane style under it (59, a title and one line of help with 2 between and 9 over and under), for
+    // the two rows are one row now and there is no second title to measure to.
 }

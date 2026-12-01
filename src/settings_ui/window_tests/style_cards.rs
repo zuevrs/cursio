@@ -65,7 +65,7 @@ fn in_a_wide_window_the_two_cards_stand_side_by_side_with_the_note_under_them(cx
         }
     }
     // The row stands at the end of the page, after every row that a script clicks without scrolling and before the import.
-    assert!(boxes.at("density-compact").bottom() <= glass.y + 1.0, "the density is above the cards");
+    assert!(boxes.at("compact-layout").bottom() <= glass.y + 1.0, "the compact switch is above the cards");
     assert!(boxes.at("tab-facts-last").bottom() <= glass.y + 1.0, "the last of the tab details is above the cards");
     assert!(boxes.at("import-terminal").y >= note.bottom() - 1.0, "the import is under the note");
 }

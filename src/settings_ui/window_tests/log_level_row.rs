@@ -1,6 +1,6 @@
-//! The rows `Log level` and `Window log` of the Diagnostics page (b3638, after Rex Beta's `Set Log Level` and its output channel): the level is a choice of four words that writes `log_level` (off unless the file says another), `Open log`
-//! has the system open the window's own log in the person's editor for text, and the search finds both rows by what a person would type. The windows are GPUI's test platform: nothing is written and nothing is started
-//! (`files::opened`).
+//! The rows `Log level` and `Logs` of the Diagnostics page (b3638, after Rex Beta's `Set Log Level` and its output channel): the level is a choice of four words that writes `log_level` (off unless the file says another), `Open log`
+//! (a button of the row `Logs` since his A1163d, beside `Show folder`; the row `Window log` was its own) has the system open the window's own log in the person's editor for text, and the search finds both rows by what a person
+//! would type. The windows are GPUI's test platform: nothing is written and nothing is started (`files::opened`).
 
 use super::cursor_rows::into_view;
 use super::*;
@@ -47,7 +47,7 @@ fn open_log_has_the_system_open_the_window_log_and_nothing_else_is_started(cx: &
 #[gpui_kit::test]
 fn the_rows_are_found_by_the_search_by_the_words_a_person_would_type(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    for (query, title) in [("log level", "Log level"), ("verbosity", "Log level"), ("window log", "Window log"), ("output channel", "Window log"), ("open log", "Window log")] {
+    for (query, title) in [("log level", "Log level"), ("verbosity", "Log level"), ("window log", "Logs"), ("output channel", "Logs"), ("open log", "Logs")] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 // The field keeps what was typed before: each query is typed into an empty one.

@@ -10,14 +10,17 @@ fn opens(file: &str) -> bool {
 }
 
 /// Every row that `More` has a state of, as a file would move it, with the row it is.
-const MOVED: [(&str, &str); 26] = [
+const MOVED: [(&str, &str); 28] = [
     ("Programs to follow", "agent_programs = [\"my-agent\"]"),
     ("Agents in the palette", "[[agents]]\nname = \"mine\"\ncommand = \"mine --go\""),
     ("Let agents bring a tab to the front", "agents_may_focus = true"),
     ("Keep a checkpoint at each turn", "checkpoints = false"),
     ("Checkpoint limits, the files", "checkpoints_max_files = 1000"),
     ("Checkpoint limits, the size", "checkpoints_max_mib = 64"),
-    ("Show thinking", "show_thoughts = false"),
+    // Mended to the new fact (his A1163d): `Show thinking`, `Calls in a Thread` and `Hide calls` are the one choice `What a Thread shows`, which still reads the two older keys beside its own.
+    ("What a Thread shows, by the older key of the thoughts", "show_thoughts = false"),
+    ("What a Thread shows, by the older key of the calls left out", "hide_calls = \"worked\""),
+    ("What a Thread shows", "thread_calls = \"answers\""),
     ("New message at the top", "new_page = false"),
     ("Let idle Threads sleep", "thread_sleep = \"off\""),
     ("Carry on agents after a restart", "resume_agents = false"),
@@ -42,7 +45,7 @@ const MOVED: [(&str, &str); 26] = [
 ];
 
 /// What a file says when it says what is already so, in as many words: not a change.
-const SAID: [&str; 18] = [
+const SAID: [&str; 19] = [
     "",
     "diff_view = \"unified\"",
     "thread_text = \"normal\"",
@@ -51,6 +54,7 @@ const SAID: [&str; 18] = [
     "sticky_todos = true",
     "computer_card = true",
     "show_thoughts = true",
+    "hide_calls = \"none\"",
     "new_page = true",
     "thread_sleep = \"30m\"",
     "checkpoints = true",
@@ -98,4 +102,15 @@ fn what_is_set_in_more_opens_no_fold_of_another_page_and_the_other_pages_setting
     // And what the other pages' folds are about leaves the Agents fold shut.
     let elsewhere = Config::parse("browser_panel = \"manual\"\n[terminal]\nhistory_file = \"~/.cache/zsh/history\"").unwrap();
     assert!(advanced_set(Page::Agents, &elsewhere, true).is_empty());
+}
+
+/// Each of the seven words of `What a Thread shows` has a sentence of its own under the title, and no two say the same: the row says what the word that stands does.
+#[test]
+fn each_word_of_what_a_thread_shows_says_its_own_sentence() {
+    use crate::config::ThreadCalls::*;
+    let said: Vec<&str> = [Answers, Quiet, NoThinking, Grouped, Every, DiffFocus, Detailed].into_iter().map(crate::settings_ui::catalogue_page::more::thread_shows_says).collect();
+    for (at, one) in said.iter().enumerate() {
+        assert!(!one.is_empty(), "word {at} says something");
+        assert!(said.iter().enumerate().all(|(other, text)| other == at || text != one), "no two words say the same: {said:?}");
+    }
 }

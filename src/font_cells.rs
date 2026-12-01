@@ -225,15 +225,6 @@ impl Thin {
         }
     }
 
-    /// How the file says it.
-    pub fn word(self) -> &'static str {
-        match self {
-            Thin::Off => "off",
-            Thin::Light => "light",
-            Thin::Strong => "strong",
-        }
-    }
-
     /// How far the weight goes down, on the scale of 100 to 900 that the text system is asked in: none for `off`.
     pub fn steps(self) -> u16 {
         match self {
@@ -244,8 +235,69 @@ impl Thin {
     }
 }
 
+/// How thick the strokes of the text of a pane are (`[font] stroke_weight`, his A1163d: `thicken`, `thin` and `weight` were one fact in three rows): as the font draws them (`normal`), one step
+/// lighter than that (`thinner`, the lighter face of a family that has one, as `thin = "light"` was) or a second stroke laid beside the first (`thicker`, as `thicken = "light"` was). The
+/// older three keys are read as they always were while this one is not in the file, and `from_old` says which word they come to for the row that shows it; a press of that row writes this key
+/// alone and takes the three out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StrokeWeight {
+    Thinner,
+    #[default]
+    Normal,
+    Thicker,
+}
+
+impl StrokeWeight {
+    /// The three, in the order the row lists them (the tests walk them; the row names its own words).
+    #[cfg(test)]
+    pub const ALL: [StrokeWeight; 3] = [StrokeWeight::Thinner, StrokeWeight::Normal, StrokeWeight::Thicker];
+
+    /// The setting a word names, in any case; what is not one is none.
+    pub fn from_word(word: &str) -> Option<StrokeWeight> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "thinner" => Some(StrokeWeight::Thinner),
+            "normal" => Some(StrokeWeight::Normal),
+            "thicker" => Some(StrokeWeight::Thicker),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            StrokeWeight::Thinner => "thinner",
+            StrokeWeight::Normal => "normal",
+            StrokeWeight::Thicker => "thicker",
+        }
+    }
+
+    /// How far the weight goes down, on the scale of the text system: the step that `thin = "light"` was.
+    pub fn lighter_by(self) -> u16 {
+        if self == StrokeWeight::Thinner { Thin::Light.steps() } else { 0 }
+    }
+
+    /// The second stroke of the text: the one that `thicken = "light"` was.
+    pub fn thicken(self) -> Thicken {
+        if self == StrokeWeight::Thicker { Thicken::Light } else { Thicken::Off }
+    }
+
+    /// The word that the three older keys come to, for the row that shows it: the direction they push the strokes in. A weight below 400 (light, or a number) and a lighter face (`thin`) push
+    /// them thinner, a weight above 400 and a second stroke (`thicken`) thicker, whatever the step; keys that push both ways come to `normal`, and none at all is `normal`.
+    pub fn from_old(weight: u16, thicken: Thicken, thin: Thin) -> StrokeWeight {
+        let thinner = weight < 400 || thin != Thin::Off;
+        let thicker = weight > 400 || thicken != Thicken::Off;
+        match (thinner, thicker) {
+            (true, false) => StrokeWeight::Thinner,
+            (false, true) => StrokeWeight::Thicker,
+            _ => StrokeWeight::Normal,
+        }
+    }
+}
+
 /// Which of the bold and italic faces of the font a pane draws a program's bold and italic text in (`[font] bold_italic`): both, which is what a pane always did, only the bold, only the
 /// italic, or neither. A face that is not drawn leaves the text in the regular one, which is what a program that makes much of its bold wants held back and what a font with a poor italic needs.
+/// `drawn` is both, and the ones that the family has no face for are drawn by hand (his A1163d: `force_styles`, a switch of its own, said it beside this choice): Settings shows three words,
+/// the font's own, drawn by hand and regular only, and the file may still say the two that have no word there (`bold`, `italic`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BoldItalic {
     #[default]
@@ -253,12 +305,13 @@ pub enum BoldItalic {
     Bold,
     Italic,
     Neither,
+    Drawn,
 }
 
 impl BoldItalic {
-    /// The four, in the order the setting lists them. Only the tests of the setting walk the four, so no other build has it.
+    /// The five, in the order the setting lists them. Only the tests of the setting walk them, so no other build has it.
     #[cfg(test)]
-    pub const ALL: [BoldItalic; 4] = [BoldItalic::Both, BoldItalic::Bold, BoldItalic::Italic, BoldItalic::Neither];
+    pub const ALL: [BoldItalic; 5] = [BoldItalic::Both, BoldItalic::Bold, BoldItalic::Italic, BoldItalic::Neither, BoldItalic::Drawn];
 
     /// The setting a word names, in any case; what is not one is none. `true` and `false` are read as the switch they were: both faces, and none.
     pub fn from_word(word: &str) -> Option<BoldItalic> {
@@ -267,6 +320,7 @@ impl BoldItalic {
             "bold" => Some(BoldItalic::Bold),
             "italic" => Some(BoldItalic::Italic),
             "neither" | "none" | "off" | "no" | "false" => Some(BoldItalic::Neither),
+            "drawn" => Some(BoldItalic::Drawn),
             _ => None,
         }
     }
@@ -278,17 +332,33 @@ impl BoldItalic {
             BoldItalic::Bold => "bold",
             BoldItalic::Italic => "italic",
             BoldItalic::Neither => "neither",
+            BoldItalic::Drawn => "drawn",
         }
     }
 
     /// Whether the bold face is drawn for text that asks for bold.
     pub fn bold(self) -> bool {
-        matches!(self, BoldItalic::Both | BoldItalic::Bold)
+        matches!(self, BoldItalic::Both | BoldItalic::Bold | BoldItalic::Drawn)
     }
 
     /// Whether the italic face is drawn for text that asks for italic.
     pub fn italic(self) -> bool {
-        matches!(self, BoldItalic::Both | BoldItalic::Italic)
+        matches!(self, BoldItalic::Both | BoldItalic::Italic | BoldItalic::Drawn)
+    }
+
+    /// Whether the faces that the family has no face for are made by hand: this word says so, or the older switch `force_styles` (`forced`, which the file may still say) does, as it always did.
+    pub fn made_by_hand(self, forced: bool) -> bool {
+        self == BoldItalic::Drawn || forced
+    }
+
+    /// The word the row of Settings lights for this choice and the older switch together: the font's own faces, drawn by hand where the family has none, or none; a word of one face only
+    /// (`bold`, `italic`) has no word in the row, and nothing is lit for it.
+    pub fn shown(self, forced: bool) -> Option<BoldItalic> {
+        match self {
+            BoldItalic::Both | BoldItalic::Drawn => Some(if self.made_by_hand(forced) { BoldItalic::Drawn } else { BoldItalic::Both }),
+            BoldItalic::Neither => Some(BoldItalic::Neither),
+            BoldItalic::Bold | BoldItalic::Italic => None,
+        }
     }
 }
 

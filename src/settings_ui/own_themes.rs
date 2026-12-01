@@ -16,7 +16,7 @@ pub(super) const WORDS: &str = "your schemes own custom themes looks colours col
 pub(super) const FILTER_HINT: &str = tr_const!("Filter your schemes");
 
 const NONE_TITLE: &str = tr_const!("No scheme of your own yet");
-const NONE_HINT: &str = tr_const!("Choose New scheme above, or import another terminal\u{2019}s colours below");
+const NONE_HINT: &str = tr_const!("Choose + New over a strip above, or import another terminal\u{2019}s colours below");
 const NO_MATCH_TITLE: &str = tr_const!("No scheme matches");
 const NO_MATCH_HINT: &str = tr_const!("Clear the filter to see all of yours");
 

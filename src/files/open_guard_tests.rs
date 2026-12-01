@@ -164,7 +164,7 @@ const FILE_DOORS: [(&str, &str, usize, &str); 19] = [
          sessions when they cannot be listed, shown in Finder (`Open::Show`, `-R`: the Mac selects it and runs nothing)",
     ),
     // MENDED to the new fact (b3375): the group Storage has a second `Show folder`, on the folder of Cursio's state.
-    // Mended to the NEW fact (b3638): the row `Window log` has `Open log`, a third place, on the window's own log.
+    // Mended to the NEW fact (b3638): the row `Logs` has `Open log` (the row `Window log` until his A1163d), a third place, on the window's own log.
     (
         "files::open(",
         "src/settings_ui/diagnostics_page.rs",

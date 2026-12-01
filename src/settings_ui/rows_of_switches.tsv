@@ -26,7 +26,6 @@ cursor-fade	Fade
 cursor-trail	Cursor trail
 cursor-glow	Cursor glow
 font-ligatures	Ligatures
-font-force-styles	Force bold and italic styles
 scrollback-saved	Keep each pane’s history on disk
 pane-tape	Keep a tape of each agent pane
 recent-paths	Show recently used paths

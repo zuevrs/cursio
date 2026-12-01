@@ -1,5 +1,5 @@
 //! The sheet that edits a colour scheme, as the shell holds it (`build185_rex_theme_editor`, e1). Settings, Appearance, asks for it (`Edit...`,
-//! `New scheme...`), and it is the shell's because it is put over the window like the import is, and because the colours it makes are worn by the
+//! and `+ New` over a strip of looks), and it is the shell's because it is put over the window like the import is, and because the colours it makes are worn by the
 //! window in front: the sheet hands each whole colour up as it is typed (`ThemeEditorEvent::Preview`) and the shell has that workspace wear it, the way
 //! the picker of schemes has it try one on (`workspace/look_editor.rs`). Closing puts the window back in the look it wore. A save is written by the sheet
 //! (`theme::custom::save`, a file of the folder of looks) and the shell only keeps the look it made as the window's own.
@@ -19,8 +19,8 @@ pub(super) struct OpenEditor {
 
 impl Shell {
     /// Opens the sheet over the window in front, on the look that window keeps: `Edit...` is that look where it stands when it is the
-    /// person's own, and a copy of it when it is a built-in one or came from another terminal (no press of a button changes those), and `New scheme...`
-    /// is always a copy. With the sheet open already the keyboard comes back to it.
+    /// person's own, and a copy of it when it is a built-in one or came from another terminal (no press of a button changes those), and a
+    /// new scheme (`new`) is always a copy. With the sheet open already the keyboard comes back to it.
     pub(super) fn open_theme_editor(&mut self, new: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.open_theme_editor_from(new, None, window, cx);
     }

@@ -112,7 +112,7 @@ fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &
     const PAGE_AT_700: f32 = 520.0;
     // `glass` (the switch of the translucent window) was a control of the first screen. Since build119 it is the two cards `style-card-glass` and
     // `style-card-classic`, which stand at the END of the page (`Window style`): a tall row above `ui-scale-up` pushed it to 624 down a page of 543.
-    for name in ["theme-light", "ui-scale-up", "density-compact", "density-comfortable"] {
+    for name in ["theme-light", "ui-scale-up", "compact-layout"] {
         let seen = boxes.at(name).bottom() - body.y;
         assert!(seen <= PAGE_AT_700, "{name} ends {seen} down the page; a page of 520 shows no more");
     }
@@ -286,7 +286,7 @@ fn the_best_row_of_a_search_is_the_first_and_so_is_its_page(cx: &mut TestAppCont
     let results = seen.lines().find_map(|line| line.trim_start().strip_prefix("results: ")).expect("a search lists what it found");
     let first = results.split(';').next().unwrap_or_default();
     assert!(first.to_lowercase().contains("thread"), "the first of the results is about threads: {results}");
-    assert!(!results.contains("Density"), "a near miss of a hidden word is not a result: {results}");
+    assert!(!results.contains("Compact layout"), "a near miss of a hidden word is not a result: {results}");
 }
 
 #[gpui_kit::test]
@@ -410,7 +410,8 @@ fn terminal_page_lists_the_option_key_choices_paste_confirm_and_min_contrast_and
         ("font", "Family"),
         ("size", "Size"),
         ("family", "Family"),
-        ("weight", "Weight"),
+        // MENDED to the new fact (his A1163d): the row of the weight is `Stroke weight`, the one row of how thick the strokes are.
+        ("weight", "Stroke weight"),
         ("line height", "Line height"),
     ] {
         cx.update_window(handle, |_, window, cx| {

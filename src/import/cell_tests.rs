@@ -1,5 +1,5 @@
 //! The width of a cell and the thicker text in what comes from Ghostty: `adjust-cell-width` (a share added, or pixels added, which Cursio
-//! takes as points) and `font-thicken`, brought as `font.cell_width` and `font.thicken`, written by the same picks as the Settings window,
+//! takes as points) and `font-thicken`, brought as `font.cell_width` and `font.stroke_weight` (the word Thicker), written by the same picks as the Settings window,
 //! and said, with a reason, where a value is not one that Cursio draws.
 
 use super::*;
@@ -67,12 +67,14 @@ fn a_width_that_is_no_width_is_skipped_with_its_reason_and_nothing_else_is_lost(
 }
 
 #[test]
-fn thicker_text_comes_as_light_and_the_note_says_where_strong_is() {
+fn thicker_text_comes_as_the_word_thicker_and_needs_no_note_since_the_row_has_no_second_strength() {
+    // MENDED to the new fact (his A1163d): Settings has one row of how thick the strokes are, Thinner, Normal and Thicker, so the thicker text of the other terminal is the word Thicker and there is no
+    // stronger one to tell of in a note.
     let on = ghostty("font-thicken = true\n");
     assert_eq!(on.thicken, Some(Thicken::Light));
-    assert!(on.notes.iter().any(|note| note.contains("Light") && note.contains("Strong")), "{:?}", on.notes);
+    assert!(on.notes.is_empty(), "{:?}", on.notes);
     assert!(!on.is_empty());
-    assert!(on.comes().contains(&("Thicker text", "light".to_string())), "{:?}", on.comes());
+    assert!(on.comes().contains(&("Stroke weight", "thicker".to_string())), "{:?}", on.comes());
     assert_eq!(ghostty("font-thicken = TRUE\n").thicken, Some(Thicken::Light));
     for said in ["false", "no", "", "maybe"] {
         let off = ghostty(&format!("font-thicken = {said}\n"));
@@ -89,9 +91,9 @@ fn both_are_written_by_the_picks_of_the_settings_window_and_read_back() {
     let text = config_edit::apply("", &written.changes).unwrap();
     let font = Config::parse(&text).unwrap().font;
     assert_eq!(font.cell_width, CellWidth::Percent(110.0), "{text}");
-    assert_eq!(font.thicken, Thicken::Light, "{text}");
+    assert_eq!(font.stroke(), crate::config::StrokeWeight::Thicker, "{text}");
     assert_eq!(font.size, 14.0, "{text}");
-    assert!(text.contains("cell_width = \"110%\"") && text.contains("thicken = \"light\""), "{text}");
+    assert!(text.contains("cell_width = \"110%\"") && text.contains("stroke_weight = \"thicker\"") && !text.contains("thicken"), "{text}");
     // Pixels are written as points, the way the file says a width in points.
     let points = ghostty("adjust-cell-width = 2\n").finish();
     let text = config_edit::apply("", &plan(&points).changes).unwrap();
@@ -99,7 +101,7 @@ fn both_are_written_by_the_picks_of_the_settings_window_and_read_back() {
     assert_eq!(Config::parse(&text).unwrap().font.cell_width, CellWidth::Points(2.0));
     // The report and the JSON of `cursio import` say both.
     let report = report(&imported, Path::new("/tmp/x/config"));
-    assert!(report.contains("Cell width") && report.contains("110%") && report.contains("Thicker text") && report.contains("light"), "{report}");
+    assert!(report.contains("Cell width") && report.contains("110%") && report.contains("Stroke weight") && report.contains("thicker"), "{report}");
     let value = json_of(&imported, Path::new("/tmp/x/config"));
     assert_eq!(value["font"]["cell_width"], "110%");
     assert_eq!(value["font"]["thicken"], "light");

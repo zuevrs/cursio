@@ -49,14 +49,13 @@ pub(super) const COPY_FLASH: (&str, &str) = (
     "copy flash shine glow highlight copied text selection fade animation motion reduce flash terminal pane",
 );
 
-/// What the Weight row says under its title: that a family without the weight asked for draws regular, or, for a family that has one weight only, that there is nothing to choose.
-pub(super) fn weight_words(fixed: bool) -> &'static str {
-    if fixed { tr!("Fixed by the font") } else { tr!("A family without that weight is drawn regular") }
-}
-
-/// The words a search for the Weight row goes by: the row's own and the ones of the line it says when the family has one weight only (`weight_words`). Which of the two lines the row says is told by the
-/// text system, which the table of the search is made without, so both are held here and a word of either finds the row.
-pub(super) const WEIGHT_WORDS: &str = "font weight light medium regular thin heavy terminal fixed by the font";
+/// What the row `Stroke weight` says under its title (`font.stroke_weight`, his A1163d: a row of the weight, one of thicker text and one of thinner text said how thick the strokes are three times), and
+/// what the search matches it against: thinner is a lighter face of the family, where it has one; thicker is a second stroke beside the first, which every family can have. The sentence is one line with no full
+/// stop, as the rows beside it have, and the words are those of the three rows it stands for.
+pub(super) const STROKE_WEIGHT: (&str, &str) = (
+    tr_const!("Thinner draws a lighter face if the font has one; Thicker adds a stroke"),
+    "font stroke weight thickness thick thicker thinner thin lighter light medium regular normal heavy heavier bolder embolden thicken fat fine hairline text smoothing antialiasing retina screen terminal pane font-weight font-thicken font-thin ghostty iterm",
+);
 
 /// What the row of the tape of agent panes says under its title, and the words a search for it goes by.
 pub(super) const PANE_TAPE: (&str, &str) = (
@@ -180,24 +179,9 @@ pub(super) const CELL_WIDTH: (&str, &str) = (
     tr_const!("100% is the font\u{2019}s own width; the text stays in the middle of its cell"),
     "font cell width character width letter spacing tracking wider narrower looser tighter columns grid terminal monospace percent points adjust-cell-width ghostty",
 );
-pub(super) const THICKEN: (&str, &str) = (
-    tr_const!("Adds a second stroke: light is a quarter pixel, strong is half"),
-    "font thicken thicker bolder heavier stroke embolden weight thin text fat retina screen light strong off font-thicken ghostty",
-);
-/// What the row `Thinner text` says under its title (`font.thin`), and what the search matches it against: the other way from `Thicker text`, a lighter weight of the family where it has one. The sentence
-/// is one line with no full stop, as the rows beside it have.
-pub(super) const THIN: (&str, &str) = (
-    tr_const!("Light and strong draw a lighter weight, where the font has one"),
-    "font thin thinner lighter thin strokes smoothing antialiasing anti-aliasing text weight fine hairline retina screen light strong off font-thin iterm",
-);
-/// What the row `Force bold and italic styles` says under its title (`font.force_styles`), and what the search matches it against: a family that has no bold or no italic face gets them drawn by hand.
-pub(super) const FORCE_STYLES: (&str, &str) = (
-    tr_const!("A family with no bold or italic gets them drawn by hand"),
-    "font force bold italic styles faux fake synthetic synthesize synthesise missing face oblique embolden fatten lean slant terminal rex font-force-styles",
-);
-/// What the row `Font style` says under its title (`font.style`), and what the search matches it against: a face of the family by its name, which wins over the weight row.
+/// What the row `Font style` says under its title (`font.style`), and what the search matches it against: a face of the family by its name, whose weight the row `Stroke weight` goes on from.
 pub(super) const FONT_STYLE: (&str, &str) = (
-    tr_const!("A face of the family by name; it wins over the weight"),
+    tr_const!("A face of the family by name; Stroke weight goes on top of it"),
     "font style face italic oblique slant lean regular book light medium bold named typeface terminal weight font-style rex",
 );
 
@@ -216,11 +200,11 @@ fn faces_a_test_says() -> Option<Vec<crate::font_face::Face>> {
     None
 }
 
-/// What the row `Bold and italic` says under its title (`font.bold_italic`, b3496), and what the search matches it against: which of the two faces a program's text is drawn in. The sentence is one line with no
-/// full stop, as the rows beside it have.
+/// What the row `Bold and italic` says under its title (`font.bold_italic`, b3496; his A1163d: a switch `Force bold and italic styles` said the second word beside it), and what the search matches it
+/// against: the faces a program's bold and italic text is drawn in, the font's own or with the ones it lacks drawn by hand, or none. The sentence is one line with no full stop, as the rows beside it have.
 pub(super) const BOLD_ITALIC: (&str, &str) = (
-    tr_const!("Which faces bold and italic text is drawn in; one that is left out is drawn regular"),
-    "font bold italic faces face oblique slanted slant heavy emphasis style render draw program text regular plain both neither font-bold-italic",
+    tr_const!("Drawn by hand adds the faces the font lacks"),
+    "font bold italic faces face oblique slanted slant heavy emphasis style render draw program text regular only plain own drawn hand force styles faux fake synthetic synthesize synthesise missing embolden fatten lean terminal rex both neither font-bold-italic font-force-styles",
 );
 /// What the two rows of the code say under their titles (`font.code_family`, `font.code_size`), and what the search matches them against: the code of a Thread, its diffs and the files that are
 /// previewed, which are set in the panes' font and at the size they have always had until a person says otherwise. Each sentence is one line with no full stop, as the rows beside them have.
@@ -273,11 +257,13 @@ pub(super) const LENS_LONG: &str = "output lens long output fold unfold flood li
 pub(super) const INTERFACE_STYLE_WORDS: &str = "interface style glass classic translucent window blur transparent frosted vibrancy desktop see through contrast text solid look panels sidebar controls";
 /// What the search is matched against for the row `Tab list` (`tabs_hide`), beside its title. The row took the place of two, `Sidebar swipe` (build118 t4) and `Auto-hide the tab list` (build124 t2, fix434), so the
 /// words of BOTH stay (`window_tests/sidebar_swipe_row.rs` holds the two old lists and asks for each word): a person who looks for the swipe, the trackpad, `hide` or the Dock finds the row where they went.
+/// The words of the row `Bar when the list is away` are here too (his A1163d: the list put away is one event and has the one row; what the window's top buttons do with it is the key `chrome_when_list_away`, which the
+/// palette's two lines write), so a search for that title, `top buttons` or `traffic lights` lands on this row.
 /// These are a Mac's words: they name the View menu, whose line `Show or Hide Tab List` brings the tabs back (`app.rs`). A PC has no such menu, so it is given `TAB_LIST_WORDS_PC`.
-pub(super) const TAB_LIST_WORDS: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot hidden reveal the tabs palette view menu f6 never locked out key brings";
+pub(super) const TAB_LIST_WORDS: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot hidden reveal the tabs palette view menu f6 never locked out key brings bar when the list is away top buttons chrome lights traffic pill corner quiet appear";
 /// The same words for a PC, without the View menu. A search is matched word by word, so with `menu` here and `bar` among the old words a search for the `menu bar` found this row, which a PC has no menu bar
 /// for (`window_tests/hidden_rows.rs`: nothing on a PC is found by it).
-const TAB_LIST_WORDS_PC: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot hidden reveal the tabs palette f6 never locked out key brings";
+const TAB_LIST_WORDS_PC: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot hidden reveal the tabs palette f6 never locked out key brings bar when the list is away top buttons chrome lights traffic pill corner quiet appear";
 
 /// The column that the sentences of the row `Tab list` were cut for: two lines of them in 202 points (`tab_list_words`). The row's track has three choices and is 222 points wide, so beside it a window 480 points
 /// wide left the sentence 133 and it was three lines; the track goes under the sentence there (`Row::words_least`), as the control of any row does when it would leave the words less.
@@ -408,18 +394,6 @@ pub(super) fn tabs_side_words(place: config::TabsPlace) -> &'static str {
         config::TabsPlace::Bottom => tr!("The bar and its tabs under the panes, along the bottom"),
     }
 }
-/// What the search is matched against for the row `Bar when the list is away` (`chrome_when_list_away`, design40), beside its title.
-pub(super) const CHROME_AWAY_WORDS: &str =
-    "bar when the list is away top buttons chrome window lights traffic hover pointer mouse over hide show always quiet pill corner tab list put away hidden vertical tabs one row reveal appear rex";
-/// What the row says under its title: what the window does with its top buttons while the list is away. It has the one sentence: the row is drawn only where there is a list to put away.
-pub(super) fn chrome_away_words() -> &'static str {
-    tr!("Top buttons stay drawn, or come with the pointer and the list moves down")
-}
-/// Whether the row `Bar when the list is away` is for this window (his A1144d, `pack_top_bar_like_rex_1127`: «настройки я переключал»): only with the tabs in a list at the side. With the tabs along the top there is no
-/// list to put away, a choice on the row could never do anything, and a row that can never act is not drawn and not found by the search. The page and the table of the search ask this one answer.
-pub(super) fn chrome_away_applies(config: &Config) -> bool {
-    config.tabs == config::TabsLayout::Vertical
-}
 /// What the search is matched against for the row `Model under Threads` (`list_rows`, build138 t3), beside its title.
 pub(super) const MODEL_ROWS_WORDS: &str =
     "model under threads thread rows list second line agent name claude codex sonnet opus haiku vertical tabs sessions panel show hide quiet one more line";
@@ -467,10 +441,11 @@ fn model_rows_pick(on: bool) -> Pick {
 /// What the row `Buttons` says under its title, and what the search matches it against: the page's row and the search's table share them.
 pub(super) const BUTTONS_ABOUT: &str = tr_const!("Which buttons the top bar and a pane\u{2019}s head show");
 pub(super) const BUTTONS_WORDS: &str = "buttons top bar head pane hide show customize customise toolbar icons calm quiet clutter tab buttons pane buttons split float zoom find board new task";
-/// What the rows `Density` and `Pane style` say under their titles, one line each (build170 p1): what the compact choice changes.
-pub(super) const DENSITY_ABOUT: &str = tr_const!("Compact makes list and palette rows lower");
-pub(super) const PANE_STYLE_ABOUT: &str = tr_const!("Compact: a lower pane head and less room");
-pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller";
+/// What the one switch `Compact layout` says under its title (his A1163d: `Density` and `Pane style` were two rows of one choice) and what the search matches it against, the words of both old rows
+/// in it: the rows of the lists and the head of a pane. The line is the page's one sentence: one line in the column that the words have, no full stop.
+pub(super) const COMPACT_ABOUT: &str = tr_const!("Tighter list rows and pane head");
+pub(super) const COMPACT_WORDS: &str =
+    "compact layout density pane style comfortable head header title bar tight spacing dense roomy rows lists sessions files changes tabs palette panes padding lower smaller";
 /// What the row `Text contrast` says under its title (`text_contrast`, b2025), one short line as the rows beside it have, and what the search matches it against: the page's
 /// row and the search's table share them. The text of a pane is not this row's: it has its own switch, `Make hard-to-read colours readable`, on the Terminal page.
 pub(super) fn text_contrast_about() -> &'static str {
@@ -490,19 +465,14 @@ pub(super) const TINT_WITH_THEME_WORDS: &str = "tint with theme colour color col
 pub(super) const TEXT_SMOOTHING_ABOUT: &str = tr_const!("Thinner draws pale text lighter on a dark look, from the next start");
 pub(super) const TEXT_SMOOTHING_WORDS: &str =
     "text smoothing font smoothing antialiased antialiasing system thinner thin lighter weight bold bolder heavy thick stroke strokes dark look pale light text blurry crisp mac macos retina applefontsmoothing cursor";
-/// What the row `Reduce motion` says under its title (`reduce_motion`, a key that the file had before the page had a row for it), one short line as the rows beside it have: what On does to
-/// the tabs and the panels, and that Automatic is the system's own word. The page's row and the search's table share them.
-pub(super) fn reduce_motion_about() -> &'static str {
-    tr!("On changes tabs and panels at once")
-}
 /// What the row `Animation style` says under its title (`animation_style`): what the two words that are not Snappy do, in the page's one short sentence with no full stop. The row and the search's
-/// table share it. It is about the panes, the line round the pane in front and the list of tabs; Reduce motion is stronger.
+/// table share it. It is about the panes, the line round the pane in front and the list of tabs. It is the ONE place for how much the window moves (his A1163d, "the same thing twice"): the row
+/// that said On, Off or Automatic over the system's wish for less motion is gone, and the key `reduce_motion` is read as it always was, so a file that still says it moves less.
 pub(super) const ANIMATION_STYLE_ABOUT: &str = tr_const!("Natural swings a little; Off moves panes and the list at once");
 /// The second line of the row `Animation style` while nothing moves (b3447, the way Rex Beta says it): a person who picks Natural and sees no swing is told why. It has no full stop, as the
 /// page's other sentences have none.
 pub(super) const ANIMATION_DISABLED: &str = tr_const!("Animation is currently disabled");
-pub(super) const ANIMATION_STYLE_WORDS: &str = "animation style snappy natural off bounce spring overshoot swing motion panes pane line border sidebar list tabs glide slide speed quick slow instant none";
-pub(super) const REDUCE_MOTION_WORDS: &str = "reduce motion animations animation animate tabs panels panes glide gliding slide hop fade movement less motion still instant off on automatic system accessibility";
+pub(super) const ANIMATION_STYLE_WORDS: &str = "animation animations animate animation style snappy natural off bounce spring overshoot swing motion reduce reduced less panes pane line border sidebar list tabs panels glide gliding slide hop fade movement still speed quick slow instant none automatic system accessibility";
 /// Whether the panes, the line round the pane in front and the list of tabs stand still now: the style is Off, or the window moves less (`access::motion_reduced`: the file's word for Reduce motion over what the
 /// system asks for). Reduce motion is stronger than the style, so a style that moves is disabled all the same where the window moves less.
 pub(super) fn animation_disabled(style: config::AnimationStyle, reduce: config::ReduceMotion, system_asks_for_less: bool) -> bool {
@@ -675,14 +645,6 @@ impl SettingsView {
             Pick::FontSmoothing,
             cx,
         );
-        // Whether the tabs, the panels and the rest glide or change at once (`reduce_motion`): the system's own word, or On and Off over it.
-        let reduce_motion = self.segments(
-            "reduce-motion",
-            &[(tr!("Automatic"), config::ReduceMotion::Auto), (tr!("On"), config::ReduceMotion::On), (tr!("Off"), config::ReduceMotion::Off)],
-            config.reduce_motion,
-            Pick::ReduceMotion,
-            cx,
-        );
         // How the panes, the line round the pane in front and the list of tabs move (`animation_style`): quick and without a swing, a little slower with a slight swing, or not at all.
         let animation_style = self.segments(
             "animation-style",
@@ -748,20 +710,8 @@ impl SettingsView {
             crate::sidebar_text::stepped(config.sidebar_text_size, system_size, true).map(Pick::SidebarTextSize),
             cx,
         );
-        let density = self.segments(
-            "density",
-            &[(tr!("Comfortable"), config::Density::Comfortable), (tr!("Compact"), config::Density::Compact)],
-            config.density,
-            Pick::Density,
-            cx,
-        );
-        let pane_style = self.segments(
-            "pane-style",
-            &[(tr!("Comfortable"), config::PaneStyle::Comfortable), (tr!("Compact"), config::PaneStyle::Compact)],
-            config.pane_style,
-            Pick::PaneStyle,
-            cx,
-        );
+        // The one switch for how tight the window is (his A1163d): the rows of the lists and the head of a pane were two rows of one choice. It reads on while either key says compact and a press writes both.
+        let compact = self.switch("compact-layout", config.compact_layout(), Pick::Compact, cx);
         // The family that the words of the window are drawn in (`ui_font`): the system's own, or one of the families of this machine's short list that are installed.
         let interface_font = self.interface_font_select(cx);
         let buttons = div().flex().items_center().gap(px(controls::SM)).children(
@@ -788,16 +738,6 @@ impl SettingsView {
         let window_follows_list = self.switch("window-follows-list", config.window_follows_list, Pick::WindowFollowsList, cx);
         let tabs_wheel = self.switch("tabs-wheel", config.tabs_wheel, Pick::TabsWheel, cx);
         let nav_buttons = self.switch("nav-buttons", config.nav_buttons, Pick::NavButtons, cx);
-        // What the window does with its top buttons while the list is put away (`chrome_when_list_away`, design40): drawn as they were, or only under the pointer. Made only where the row is drawn (`chrome_away_applies`).
-        let chrome_away = chrome_away_applies(config).then(|| {
-            self.segments(
-                "chrome-when-list-away",
-                &[(tr!("Always"), config::ChromeWhenListAway::Always), (tr!("On hover"), config::ChromeWhenListAway::Hover)],
-                config.chrome_when_list_away(),
-                Pick::ChromeWhenListAway,
-                cx,
-            )
-        });
         let model_rows = self.switch("model-under-threads", config.list_rows.shows_model(), model_rows_pick, cx);
         // The order of the buttons in the head and in the foot of the list (`list_buttons`): as they have always stood, or turned round.
         let list_buttons = self.segments(
@@ -857,14 +797,8 @@ impl SettingsView {
                 "ui scale zoom interface size bigger smaller chrome magnify percent display retina text of the panes has its own size",
                 ui_scale,
             ),
-            self.row(
-                tr!("Density"),
-                tr!(DENSITY_ABOUT),
-                "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette",
-                density,
-            ),
-            // Beside Density, and like it a choice of two: how tall the head of a pane is. Below the controls that the scripts click unscrolled.
-            self.row(tr!("Pane style"), tr!(PANE_STYLE_ABOUT), PANE_STYLE_WORDS, pane_style),
+            // How tight the lists and the head of a pane are, one switch for both (his A1163d). Below the controls that the scripts click unscrolled.
+            self.row(tr!("Compact layout"), tr!(COMPACT_ABOUT), COMPACT_WORDS, compact),
             // The family of the words of the window (`ui_font`), the last row of the card: the text of the card is what these rows are about, and a row above Density would push the controls that the scripts click
             // without scrolling down the page. It is a list under a chip, as every choice of more than three words is.
             self.row(tr!("Interface font"), tr!(INTERFACE_FONT.0), INTERFACE_FONT.1, interface_font),
@@ -879,9 +813,7 @@ impl SettingsView {
             self.row(super::rail_page::SHELL_ROW.0, super::rail_page::SHELL_ROW.1, super::rail_page::SHELL_ROW.2, shell_icons),
             // The icons of the other two lists stand beside the icons of the tabs: Calm is what they always were (build148).
             self.row(tr!("File icons"), tr!(FILE_ICONS_ABOUT), FILE_ICONS_WORDS, file_icons),
-            // The marks on the tabs go after the icons they are drawn at the corner of (b3179).
-            self.row(tr!("Show activity in tabs"), tr!(TAB_STATUS_ABOUT), TAB_STATUS_WORDS, tab_status),
-            // The colour of the pictures on the tab icons, after the marks on them (b3324).
+            // The colour of the pictures on the tab icons, after the icons themselves (b3324).
             self.row(tr!("Tab icon tint"), tr!(TAB_ICON_TINT_ABOUT), TAB_ICON_TINT_WORDS, tab_icon_tint),
             // How many pane icons a tab shows, the last row of the card of the icons: what the pile of cards is made of, after the colour of the pictures on them (b3483).
             self.row(tr!("Tab icon count"), tr!(TAB_ICON_COUNT_ABOUT), TAB_ICON_COUNT_WORDS, tab_icon_count),
@@ -891,6 +823,8 @@ impl SettingsView {
             Item::About(tr!("The first two say what counts as activity in the funnel at the foot of the list; the rest say how a tab shows itself.")),
             self.row(tr!(super::rail_page::IDLE_ROW.0), tr!(super::rail_page::IDLE_ROW.1), super::rail_page::IDLE_ROW.2, activity_idle),
             self.row(tr!(super::rail_page::EACH_ROW.0), tr!(super::rail_page::EACH_ROW.1), super::rail_page::EACH_ROW.2, activity_each),
+            // The dot on a tab that says how its agent stands is the first of the rows about how a tab shows itself (his A1163d: it stood in the card of the icons, a card about pictures).
+            self.row(tr!("Show activity in tabs"), tr!(TAB_STATUS_ABOUT), TAB_STATUS_WORDS, tab_status),
             self.row(tr!(super::rail_page::FILL_ROW.0), tr!(super::rail_page::FILL_ROW.1), super::rail_page::FILL_ROW.2, tabs_fill),
             self.row(numbers.0, numbers.1, numbers.2, tab_numbers),
             self.row(tr!(super::rail_page::BOUNCE_ROW.0), tr!(super::rail_page::BOUNCE_ROW.1), super::rail_page::BOUNCE_ROW.2, tab_bounce),
@@ -921,7 +855,7 @@ impl SettingsView {
             // How big the text of the rows is (`sidebar_text_size`): after the rows about what the list shows and where it stands, so no row that a script clicks without scrolling moves.
             self.row(tr!("Sidebar text size"), tr!(SIDEBAR_TEXT_ABOUT), SIDEBAR_TEXT_WORDS, sidebar_text),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
-            // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
+            // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Compact layout` does.
             Item::Heading(tr!("Window style")),
             self.row_chips(tr!("Interface style"), "", INTERFACE_STYLE_WORDS, interface_style),
             // How much of the desktop shows through the Glass (`glass_amount`): under the two cards that say what the Glass is, before the rows that open lists (a row above the cards would push
@@ -942,9 +876,8 @@ impl SettingsView {
             self.row(tr!("Text contrast"), text_contrast_about(), TEXT_CONTRAST_WORDS, text_contrast),
             // Beside the contrast of the words, which it is a neighbour of (what the look does to the window), and before the import.
             self.row(tr!("Tint with theme"), tr!(TINT_WITH_THEME_ABOUT), TINT_WITH_THEME_WORDS, tint_with_theme),
-            // How much the window moves (`reduce_motion`, a key that only the file had): beside the other row that is for a person who finds the window hard on the eyes, after the rows that a script clicks.
-            self.row(tr!("Reduce motion"), reduce_motion_about(), REDUCE_MOTION_WORDS, reduce_motion),
-            // How the panes, the line round the pane in front and the list of tabs move, under the row that says whether things move at all.
+            // How the panes, the line round the pane in front and the list of tabs move, and whether they move at all: the one row of motion (his A1163d), beside the other row that is for a person who finds
+            // the window hard on the eyes, after the rows that a script clicks. The system's wish for less motion is read, and the row says so while it holds (`animation_style_words`).
             self.row_told(tr!("Animation style"), Some((animation_style_words(config, self.motion_less).into(), self.theme.text_dim)), ANIMATION_STYLE_WORDS, animation_style),
             // What a line that was added and a line that was taken away are drawn in (`diff_colours`): beside the other rows for a person who has trouble with the window's colours, after the rows that a script clicks.
             self.row(tr!("Diff colours"), diff_colours_about(), DIFF_COLOURS_WORDS, diff_colours),
@@ -968,11 +901,6 @@ impl SettingsView {
                 ),
             ),
         ];
-        // What the window's top buttons do while the list is put away: after the rows about the list, as they all are (design40), before `Model under Threads`. With the tabs along the top there is no list to put away and no row.
-        if let Some(chrome_away) = chrome_away {
-            let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Model under Threads"))).unwrap_or(items.len());
-            items.insert(at, self.row(tr!("Bar when the list is away"), chrome_away_words(), CHROME_AWAY_WORDS, chrome_away));
-        }
         // A Mac's row (`font_smoothing`, b2899), after `Text contrast`, which it is a neighbour of. Another system has no such setting, so it has no row.
         if cfg!(target_os = "macos") {
             let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Text contrast"))).map_or(items.len(), |row| row + 1);
@@ -1002,7 +930,19 @@ impl SettingsView {
             Some(heard) => format!("{says}\n{heard}"),
             None => says,
         };
+        let says = match self.chrome_kept_line() {
+            Some(kept) => format!("{says}\n{kept}"),
+            None => says,
+        };
         words_room(words_named(self.row_told(tr!("Tab list"), Some((says.into(), self.theme.text_dim)), tab_list_keywords(), control), "settings-words-tab-list"), TAB_LIST_WORDS_LEAST)
+    }
+
+    /// The line under the sentence of the row `Tab list` that says where the top buttons are changed, only while the file keeps them drawn while the list is away (`chrome_when_list_away = "always"`, the file's own
+    /// word and not the window's default): the page has no row for that choice since his A1163d (the list put away is one event, and has this one row), so a person who set it is told here, where the list is
+    /// chosen, what changes it now. The default says nothing, and neither does a window whose tabs are along the top, where there is no list to put away.
+    pub(super) fn chrome_kept_line(&self) -> Option<String> {
+        let kept = self.config.chrome_when_list_away == Some(config::ChromeWhenListAway::Always) && self.config.tabs == config::TabsLayout::Vertical;
+        kept.then(|| tr!("Top buttons stay drawn; the palette can change it").to_string())
     }
 
     /// Whether this page waits for a swipe: the list is hidden at the edge, where the swipe is on whatever the file's `sidebar_swipe` says (`Workspace::swipe_mode`), and the tabs are in the list, so there is one
@@ -1083,8 +1023,8 @@ impl SettingsView {
         format!("  tabs side: {}{idle}\n", self.config.tabs_side.word())
     }
 
-    /// What the row `Bar when the list is away` says, for a script: the word the window has (the file's, or what it does until the file says) and, with the tabs along the top, that
-    /// there is no list to put away.
+    /// What the window does with its top buttons while the list is away (`chrome_when_list_away`; Settings has no row for it, the palette's lines write it), for a script: the word the window has (the file's, or what
+    /// it does until the file says) and, with the tabs along the top, that there is no list to put away.
     pub(super) fn describe_chrome_away(&self) -> String {
         let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to put away)" };
         format!("  chrome when list away: {}{idle}\n", self.config.chrome_when_list_away().word())
@@ -1140,7 +1080,6 @@ impl SettingsView {
         let alt_click = self.switch("alt-click-moves-cursor", config.terminal.alt_click_moves_cursor, Pick::AltClickMovesCursor, cx);
         let secure = self.switch("secure-keyboard-entry", config.secure_keyboard_entry, Pick::SecureKeyboardEntry, cx);
         let secure_auto = self.switch("auto-secure-input", config.auto_secure_input, Pick::AutoSecureInput, cx);
-        let bell = self.switch("visual-bell", config.terminal.visual_bell, Pick::VisualBell, cx);
         let suggest = self.switch("suggest", config.terminal.suggest, Pick::Suggest, cx);
         let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
         let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
@@ -1317,7 +1256,6 @@ impl SettingsView {
                 min_contrast,
             ),
             self.row(tr!("Force theme palette for text"), tr!(FORCE_PALETTE.0), FORCE_PALETTE.1, force_palette),
-            self.row(tr!("Visual bell"), "", "flash beep sound the pane flashes when a program rings the bell", bell),
             self.row(tr!("Horizontal padding"), tr!(PADDING_X.0), PADDING_X.1, room_x_stepper),
             self.row(tr!("Vertical padding"), tr!(PADDING_Y.0), PADDING_Y.1, room_y_control),
             Item::Heading(tr!("Scrolling")),
@@ -1621,24 +1559,16 @@ impl SettingsView {
         self.config.terminal.smooth_scroll
     }
 
-    /// Whether the family that the panes are drawn in has one weight only, as the text system tells it (`termfont::has_weights`): then the Weight row has nothing
-    /// to choose, is off, and says that the font fixes it.
-    pub(super) fn weight_is_fixed(&self, cx: &gpui_kit::App) -> bool {
-        let family = SharedString::from(self.config.font.family.clone());
-        !crate::termfont::has_weights(cx.text_system(), &family)
-    }
-
     /// What the font rows that change the cell say, for tests and scripts: the width as the file has it and the share it is shown as, and the
     /// thickness of the text.
     pub(super) fn describe_cells(&self) -> String {
         let font = &self.config.font;
         format!(
-            "  cell: width {} ({:.0}%), thicker text {}\n  thinner text: {}\n  bold and italic: {}\n  code: font {}, size {:.0}%\n",
+            "  cell: width {} ({:.0}%), stroke weight {}\n  bold and italic: {}\n  code: font {}, size {:.0}%\n",
             font.cell_width.word(),
             font.cell_width.approx_percent(font.size).round(),
-            font.thicken.word(),
-            font.thin.word(),
-            font.bold_italic.word(),
+            font.stroke().word(),
+            font.faces().0.word(),
             if font.code_family.trim().is_empty() { "same as the panes" } else { font.code_family.trim() },
             font.code_size,
         )
@@ -1791,29 +1721,24 @@ impl SettingsView {
             || "font-line-height".to_string(),
         );
         let ligatures = self.switch("font-ligatures", crate::termfont::ligatures_on(font), Pick::FontLigatures, cx);
-        // The three words are the steps; a file that says a number of its own (350) gets a fourth, `Custom 350`, while it says so.
-        let mut weights: Vec<(SharedString, config::FontWeight)> = vec![
-            (tr!("Light").into(), config::FontWeight::Light),
-            (tr!("Regular").into(), config::FontWeight::Regular),
-            (tr!("Medium").into(), config::FontWeight::Medium),
-        ];
-        if let config::FontWeight::Custom(number) = font.weight {
-            weights.push((tr_f!("Custom {number}", number = number).into(), font.weight));
-        }
-        let weight = self.choices("font-weight", weights, font.weight, Pick::FontWeight, cx);
+        // How thick the strokes are, in ONE row (his A1163d): the word of `stroke_weight`, or what the older `weight`, `thicken` and `thin` come to while the file has none (`FontConfig::stroke`). A press writes the
+        // word and takes the three older keys out. A family that has one weight only still has the second stroke to choose, so the row is never off. The Reset is the row's own (the weighing of a pick gives none
+        // to one that takes a key out): it is there while the word is not Normal, or while the file has no word and an older key is off its usual value, and it takes the four keys out.
+        let stroke = self.segments(
+            "font-stroke-weight",
+            &[(tr!("Thinner"), config::StrokeWeight::Thinner), (tr!("Normal"), config::StrokeWeight::Normal), (tr!("Thicker"), config::StrokeWeight::Thicker)],
+            font.stroke(),
+            Pick::StrokeWeight,
+            cx,
+        );
+        let stroke_moved = font.stroke_weight.map_or(
+            font.weight != config::FontWeight::Regular || font.thicken != config::Thicken::Off || font.thin != config::Thin::Off,
+            |word| word != config::StrokeWeight::Normal,
+        );
+        let stroke_reset = stroke_moved.then(|| Pick::ResetRow(vec![("font", "stroke_weight"), ("font", "weight"), ("font", "thicken"), ("font", "thin")]));
+        let stroke = self.with_reset("font-stroke-weight", stroke, stroke_reset, cx);
         let faces = self.faces_of_family(cx);
         let style = self.style_select(&faces, cx);
-        let forced = self.switch("font-force-styles", font.force_styles, Pick::FontForceStyles, cx);
-        // A family that has one weight only has nothing to choose here: the control is off (dim, and a press does not reach it), and the line says why.
-        let fixed = self.weight_is_fixed(cx);
-        let weight = if fixed {
-            named(
-                div().relative().opacity(controls::DISABLED).child(weight).child(div().absolute().top_0().left_0().size_full().occlude()),
-                || "font-weight-fixed".to_string(),
-            )
-        } else {
-            weight
-        };
         // The cell's width is shown in per cent, also when the file says points (the nearest share at this size); a press writes per cent.
         let (least, most) = config::CELL_WIDTH_PERCENT;
         let share = font.cell_width.approx_percent(font.size).round();
@@ -1831,34 +1756,22 @@ impl SettingsView {
             ),
             || "font-cell-width".to_string(),
         );
-        let thicken = self.segments(
-            "font-thicken",
-            &[(tr!("Off"), config::Thicken::Off), (tr!("Light"), config::Thicken::Light), (tr!("Strong"), config::Thicken::Strong)],
-            font.thicken,
-            Pick::FontThicken,
-            cx,
-        );
-        // The other way: the text drawn one or two weights lighter than the weight row says (`font.thin`).
-        let thin = self.segments(
-            "font-thin",
-            &[(tr!("Off"), config::Thin::Off), (tr!("Light"), config::Thin::Light), (tr!("Strong"), config::Thin::Strong)],
-            font.thin,
-            Pick::FontThin,
-            cx,
-        );
-        // Which of the two faces a program's text is drawn in (`font.bold_italic`).
+        // Which faces a program's bold and italic text is drawn in, and whether the ones the family lacks are made by hand, in ONE choice of three words (`font.bold_italic`; his A1163d: the switch of the
+        // second thing stood beside it). The older switch is read with the word (`BoldItalic::shown`); a file that says bold only, or italic only, has the word lit by none of the three.
         let bold_italic = self.segments(
             "font-bold-italic",
             &[
-                (tr!("Both"), config::BoldItalic::Both),
-                (tr!("Bold only"), config::BoldItalic::Bold),
-                (tr!("Italic only"), config::BoldItalic::Italic),
-                (tr!("Neither"), config::BoldItalic::Neither),
+                (tr!("Font\u{2019}s own"), config::BoldItalic::Both),
+                (tr!("Drawn by hand"), config::BoldItalic::Drawn),
+                (tr!("Regular only"), config::BoldItalic::Neither),
             ],
-            font.bold_italic,
+            font.faces().0,
             Pick::FontBoldItalic,
             cx,
         );
+        // The Reset is the row's own, as the stroke weight's is: it is there while the word is not the font's own, and it takes the older switch out with the word.
+        let bold_italic_reset = (font.faces().0 != config::BoldItalic::Both).then(|| Pick::ResetRow(vec![("font", "bold_italic"), ("font", "force_styles")]));
+        let bold_italic = self.with_reset("font-bold-italic", bold_italic, bold_italic_reset, cx);
         // The code of a Thread, its diffs and the files that are previewed, in a card of their own under the font: a list of families, and a size as a share of the usual one.
         let code_font = self.code_font_select(&families, cx);
         let code_percent = font.code_size.round();
@@ -1896,16 +1809,13 @@ impl SettingsView {
                 "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
                 ligatures,
             ),
-            self.row(tr!("Weight"), weight_words(fixed), WEIGHT_WORDS, weight),
-            // The font is two cards, the first of the five rows that the result cards keep bare (`result_cards::BARE_ROWS`) and the second of what follows them, each under a head and of no more rows than the rule of the kit allows.
+            // The font is two cards, the first of the four rows that the result cards keep bare (`result_cards::BARE_ROWS`) and the second of what follows them, each under a head and of no more rows than the rule of the kit allows.
             Item::Heading(tr!("Spacing and weight")),
             self.row(tr!("Font style"), tr!(FONT_STYLE.0), FONT_STYLE.1, style),
+            // The weight goes on top of the face above it (`FONT_STYLE` says so), so it stands under `Font style` and not in the card of the family.
+            self.row(tr!("Stroke weight"), tr!(STROKE_WEIGHT.0), STROKE_WEIGHT.1, stroke),
             self.row(tr!("Cell width"), tr!(CELL_WIDTH.0), CELL_WIDTH.1, width_stepper),
-            self.row(tr!("Thicker text"), tr!(THICKEN.0), THICKEN.1, thicken),
-            // The other way, right after it: the text drawn lighter than its weight (`font.thin`).
-            self.row(tr!("Thinner text"), tr!(THIN.0), THIN.1, thin),
-            self.row(tr!("Force bold and italic styles"), tr!(FORCE_STYLES.0), FORCE_STYLES.1, forced),
-            // The faces of the text, after the weight's rows: which of the bold and italic a program's text is drawn in (`font.bold_italic`).
+            // The faces of the text, after the cell's width: which of the bold and italic a program's text is drawn in (`font.bold_italic`).
             self.row(tr!("Bold and italic"), tr!(BOLD_ITALIC.0), BOLD_ITALIC.1, bold_italic),
             Item::Block {
                 label: tr!("Fallback fonts"),

@@ -78,8 +78,8 @@ fn the_row_stands_under_the_theme_where_the_tabs_row_stood_and_moves_no_row_that
     let config = Config::parse("tabs = \"vertical\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
     let first = drawn(cx, handle);
-    let (body, density) = (first.at("settings-body"), first.at("density-compact"));
-    assert!(density.bottom() - body.y <= 543.0, "Density is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
+    let (body, density) = (first.at("settings-body"), first.at("compact-layout"));
+    assert!(density.bottom() - body.y <= 543.0, "Compact layout is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
     let boxes = into_view(cx, handle, &view, "tabs-side-top");
     // MENDED to the new fact (his A1163d): it was the row that stood between `Tab details` and `Tab list` (his A980b, A1039f); the row `Tabs`, whose place it takes, is gone, so it follows `Theme` with nothing
     // between and `Interface size` follows it. Its title box is `settings-row-tab-position`, and its choice is the four cards `tabs-side-*` (his A1119).

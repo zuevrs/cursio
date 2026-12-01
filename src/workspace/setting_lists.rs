@@ -4,7 +4,7 @@
 //! nothing else: the page, the tick and the pick are the same for every list.
 
 use super::*;
-use crate::config::{BoldItalic, FontWeight, NoticePosition, PutAwayAt, QuickEdge, SoundVolume, UpdateChannel};
+use crate::config::{BoldItalic, NoticePosition, PutAwayAt, QuickEdge, SoundVolume, StrokeWeight, UpdateChannel};
 use crate::palette::{Command, Entry, Palette};
 
 /// One value of a list.
@@ -22,20 +22,15 @@ pub(super) struct Value {
 /// The values of the list that `command` opens, as the settings are now; none for a command that opens no list of values.
 pub(super) fn values_of(command: Command, config: &Config) -> Option<Vec<Value>> {
     match command {
+        // How thick the strokes of the terminal's text are (`font.stroke_weight`): the three words of the row `Stroke weight` of Settings (his A1163d: the weight, thicker text and thinner text were one row's work).
         Command::ChangeFontWeight => {
-            let weight = config.font.weight;
+            let stroke = config.font.stroke();
             let words = [
-                (tr!("Light"), FontWeight::Light, tr_const!("light thin")),
-                (tr!("Regular"), FontWeight::Regular, tr_const!("regular normal")),
-                (tr!("Medium"), FontWeight::Medium, tr_const!("medium")),
+                (tr!("Thinner"), StrokeWeight::Thinner, tr_const!("thinner thin light lighter fine")),
+                (tr!("Normal"), StrokeWeight::Normal, tr_const!("normal regular usual default")),
+                (tr!("Thicker"), StrokeWeight::Thicker, tr_const!("thicker thick heavy heavier bolder medium")),
             ];
-            let mut values: Vec<Value> =
-                words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::FontWeight(value), on: weight == value, words }).collect();
-            // A file that says a number of its own (350) has a row for it while it says so, as the page of Settings has.
-            if let FontWeight::Custom(number) = weight {
-                values.push(Value { label: tr_f!("Custom {number}", number = number), pick: Pick::FontWeight(weight), on: true, words: tr_const!("custom number") });
-            }
-            Some(values)
+            Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::StrokeWeight(value), on: stroke == value, words }).collect())
         }
         Command::ChangeSoundVolume => {
             let volume = config.notifications.sound_volume;
@@ -58,13 +53,13 @@ pub(super) fn values_of(command: Command, config: &Config) -> Option<Vec<Value>>
             ];
             Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::NoticePosition(value), on: place == value, words }).collect())
         }
+        // The faces of bold and italic text, with the ones a font lacks drawn by hand where it is said: the three words of the row `Bold and italic` of Settings (his A1163d: a switch of forcing stood beside it).
         Command::ChangeFontStyle => {
-            let faces = config.font.bold_italic;
+            let faces = config.font.faces().0;
             let words = [
-                (tr!("Both"), BoldItalic::Both, tr_const!("both bold italic all")),
-                (tr!("Bold only"), BoldItalic::Bold, tr_const!("bold heavy no italic")),
-                (tr!("Italic only"), BoldItalic::Italic, tr_const!("italic oblique slanted no bold")),
-                (tr!("Neither"), BoldItalic::Neither, tr_const!("neither none plain regular")),
+                (tr!("Font\u{2019}s own"), BoldItalic::Both, tr_const!("own both bold italic all font faces")),
+                (tr!("Drawn by hand"), BoldItalic::Drawn, tr_const!("drawn hand force forced faux fake synthetic missing bold italic")),
+                (tr!("Regular only"), BoldItalic::Neither, tr_const!("regular only plain neither none no bold no italic")),
             ];
             Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::FontBoldItalic(value), on: faces == value, words }).collect())
         }

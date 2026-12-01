@@ -71,7 +71,7 @@ fn the_readout_says_the_family_and_the_size_the_file_has(cx: &mut TestAppContext
         let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::parse(text).unwrap());
         assert!(said(cx, &view).contains(&format!("code: font {family}, size {size}\n")), "{text:?}: {}", said(cx, &view));
         // The row beside it says what it said.
-        assert!(said(cx, &view).contains("thinner text: off"), "{}", said(cx, &view));
+        assert!(said(cx, &view).contains("stroke weight normal"), "{}", said(cx, &view));
     }
 }
 
@@ -81,7 +81,7 @@ fn the_rows_are_a_card_of_their_own_after_the_font(cx: &mut TestAppContext) {
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Terminal, window, cx))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
     assert_eq!(at("Code size"), at("Code font") + 1, "the size is the row after the family");
-    assert!(at("Code font") > at("Thinner text"), "the card stands under the font and not in it");
+    assert!(at("Code font") > at("Bold and italic"), "the card stands under the font and not in it");
     assert!(matches!(items[at("Code font") - 1], Item::Heading(_)), "the card has a word over it");
 }
 

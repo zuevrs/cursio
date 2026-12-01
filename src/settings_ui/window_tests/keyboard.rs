@@ -55,7 +55,7 @@ fn tab_goes_from_the_search_to_the_list_of_pages_to_the_file_and_on_to_the_page_
     }
     // The pages are one stop between the search and the file; the controls of the page come after them.
     assert_eq!(walked[..3].iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["search", "pages", "open-config"], "{walked:?}");
-    assert!(walked[3..].iter().any(|(name, _)| name == "density"), "the controls of the page are stops too: {walked:?}");
+    assert!(walked[3..].iter().any(|(name, _)| name == "compact-layout"), "the controls of the page are stops too: {walked:?}");
     assert!(walked[3..].iter().any(|(name, _)| name == "ui-scale"), "the steppers are stops too: {walked:?}");
     // The ring is drawn wherever a key put the keyboard, and it never leaves the settings: it comes round to the search again.
     assert!(walked.iter().skip(1).all(|(_, ring)| *ring), "{walked:?}");
@@ -106,17 +106,18 @@ fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_
     press(cx, handle, "down");
     assert_eq!(page(cx), "appearance");
     // On a row of choices the arrows choose inside the row, and the page stays.
-    assert!(tab_to(cx, handle, &view, "density", round), "a row of choices is a stop");
+    // MENDED to the new fact (his A1163d): `Density` was the row of choices that this walked to; it is the switch `Compact layout` now, and the next row of choices on the page is `Agent icons` (Plain, Colour).
+    assert!(tab_to(cx, handle, &view, "agent-icons", round), "a row of choices is a stop");
     press(cx, handle, "right");
-    assert_eq!(*picked.borrow(), [Pick::Density(config::Density::Compact)]);
+    assert_eq!(*picked.borrow(), [Pick::AgentIcons(config::AgentIcons::Colour)]);
     assert_eq!(page(cx), "appearance", "the arrows did not turn the page");
     press(cx, handle, "left");
     // The picks are only listened to here, so the row is still at its first choice: a left arrow comes round to the last (the one rule of
     // the arrows, `controls::walk`: they go round everywhere, and a held key stops), and it is the row's: the page stays.
-    assert_eq!(*picked.borrow(), [Pick::Density(config::Density::Compact), Pick::Density(config::Density::Compact)]);
+    assert_eq!(*picked.borrow(), [Pick::AgentIcons(config::AgentIcons::Colour), Pick::AgentIcons(config::AgentIcons::Colour)]);
     assert_eq!(page(cx), "appearance");
     // A stepper goes up and down with them.
-    // (It is forward from Density, round the end of the page past the rows that follow it: how many presses that is, is the page's, and the walk is given a round of them: b4004.)
+    // (It is forward from Agent icons, round the end of the page past the rows that follow it: how many presses that is, is the page's, and the walk is given a round of them: b4004.)
     assert!(tab_to(cx, handle, &view, "ui-scale", round), "a stepper is a stop");
     press(cx, handle, "up");
     press(cx, handle, "down");

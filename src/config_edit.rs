@@ -301,12 +301,8 @@ pub enum Pick {
     FontLigatures(bool),
     /// The height of a line, as a multiple of what the panes have always used.
     FontLineHeight(f32),
-    /// How heavy the text of the panes is.
-    FontWeight(config::FontWeight),
-    /// The face of the family that the text is set in (`font.style`), by its name; the empty name takes the key out, and the weight row decides again.
+    /// The face of the family that the text is set in (`font.style`), by its name; the empty name takes the key out, and the stroke weight decides again.
     FontStyle(String),
-    /// Whether the bold and the italic that a family has no face for are drawn by hand (`font.force_styles`: off unless the file says so).
-    FontForceStyles(bool),
     /// A port of a computer made a port of this one (a `[[forward]]`).
     AddForward { machine: String, local: u16, remote: u16, label: Option<String> },
     /// The forward of that name (`devbox:3000`) taken out of the file.
@@ -389,8 +385,6 @@ pub enum Pick {
     TerminalMinContrast(bool),
     /// Whether pasting two or more lines when bracketed paste is off asks for confirmation first (`terminal.paste_confirm`).
     PasteConfirm(bool),
-    /// Whether a Thread has a row for what the agent thought (`show_thoughts`: on unless the file says it is not).
-    ShowThoughts(bool),
     /// Whether a message sent from the end of a Thread rises to the top of the list like a new page (`new_page`: on unless the file says not).
     NewPage(bool),
     /// How long a Thread is quiet before its agent is let go of (`thread_sleep`: `30m` unless the file says otherwise).
@@ -465,8 +459,6 @@ pub enum Pick {
     RemoteControl(bool),
     /// How wide a pane's cell is drawn: a share of the font's width, or points more or less (`font.cell_width`).
     FontCellWidth(config::CellWidth),
-    /// Whether the text of a pane is drawn with a second, fainter stroke beside each letter (`font.thicken`).
-    FontThicken(config::Thicken),
     /// The room at the two sides of the text of a pane, in points: 0 to 48, usually 10 (`terminal.padding_x`; the older `terminal.padding`
     /// is left in the file as it is, and is read for what these two do not say).
     TerminalPaddingX(f32),
@@ -560,10 +552,9 @@ pub enum Pick {
     FocusFollowsMouse(bool),
     /// What a new tab opens (`new_tab`: a Thread unless the file says `terminal`; the row `New tab opens` of the General page).
     NewTab(config::NewTabOpens),
-    /// How the work of a turn is set in a Thread (`thread_calls`: `grouped` unless the file says `every`; the row `Calls in a Thread` of the Agents page).
+    /// What a Thread shows of the agent's work, and how it sets the calls (`thread_calls`: `grouped` unless the file says otherwise; the row `What a Thread shows of the work` of the Agents page). It is the one key
+    /// of three rows that said one thing (his A1163d: `Show thinking`, `Calls in a Thread` and `Hide calls`), so a pick takes the older `show_thoughts` and `hide_calls` out of the file.
     ThreadCalls(config::ThreadCalls),
-    /// Which calls a Thread leaves out of its rows (`hide_calls`: `none` unless the file says otherwise; the row `Hide calls` of the Agents page).
-    HideCalls(config::HideCalls),
     /// Which key sends a message from the field of a Thread (`send_with`: Return unless the file says `command-return`; the row `Send a message with` of the Agents page).
     SendWith(config::SendWith),
     /// What the key that sends does while the agent works (`send_while_working`: `queue` unless the file says `steer`; the row `While the agent works` of the Agents page).
@@ -714,8 +705,8 @@ pub enum Pick {
     /// The command that runs in a Worktree just before it is taken away (`worktree_removed_command`): the same.
     WorktreeRemovedCommand(String),
     /// Whether the window's top buttons stay drawn while the list of the vertical tabs is put away (`chrome_when_list_away`, design40): both words are written,
-    /// `always` too, so that a press and a command that go back and forth change one key in place, and a person's word is kept when what a window does until it
-    /// is said changes.
+    /// `always` too, so that a command that goes back and forth changes one key in place, and a person's word is kept when what a window does until it
+    /// is said changes. The palette's `ChromeOnHover` is its one door: Settings has no row for it (his A1163d), the bar follows the list.
     ChromeWhenListAway(config::ChromeWhenListAway),
     /// The order of the Computers by name (`machine_order`): the whole list, in the order a line of Settings, Computers was let go in. It is one key, and no
     /// line of a `[[machine]]` table moves for it.
@@ -815,8 +806,6 @@ pub enum Pick {
     /// Whether the card that lists what the next key does stands while a prefix or the first chord of a sequence is waited for (`chain_hints`,
     /// `workspace/chain_hint.rs`).
     ChainHints(bool),
-    /// Whether the window moves less (`reduce_motion`): all three words are written, `auto` too, so that a press that goes back and forth changes one key in place.
-    ReduceMotion(config::ReduceMotion),
     /// How the panes, the line round the pane in front and the list of tabs move (`animation_style`).
     AnimationStyle(config::AnimationStyle),
     /// Which artwork of the app's icon the Dock shows (`app_icon_art`).
@@ -825,9 +814,8 @@ pub enum Pick {
     DiffColours(config::DiffColours),
     /// How much of the desktop shows through the Glass (`glass_amount`): the steps, as the stepper of the row goes (`GlassAmount::snapped` keeps a number that the file would not read in range).
     GlassAmount(i32),
-    /// Whether the text of a pane is drawn one or two weights lighter than `font.weight` says (`font.thin`).
-    FontThin(config::Thin),
-    /// Which of the bold and italic faces of the font a pane draws a program's bold and italic text in (`font.bold_italic`): all four words are written, `both` too, so that a file that says it stays as it says.
+    /// Which of the bold and italic faces of the font a pane draws a program's bold and italic text in, and whether the ones that a family has no face for are made by hand (`font.bold_italic`): the word is written,
+    /// `both` too, so that a file that says it stays as it says, and the older switch `font.force_styles` is taken out of the file, as the word says what it said.
     FontBoldItalic(config::BoldItalic),
     /// Whether the window hides an email address and the name of a model of the person's own, for a screen share (`hide_private`).
     HidePrivate(bool),
@@ -901,6 +889,12 @@ pub enum Pick {
     QuickHideOnBlur(bool),
     /// Whether it is left out of screen sharing, recordings and screenshots (`[quick_terminal] hide_during_sharing`): written both ways.
     QuickHideDuringSharing(bool),
+    /// How thick the strokes of the text of the panes are (`font.stroke_weight`, his A1163d): the word is written, and the three older keys that said it in three rows (`font.weight`, `font.thicken`,
+    /// `font.thin`) are taken out of the file, so that nothing else says it.
+    StrokeWeight(config::StrokeWeight),
+    /// The one switch of the compact layout (his A1163d): `density` and `pane_style` were two rows of one choice, the rows of the lists and the head of a pane, and the switch writes both, in
+    /// the same word, so that a file never says one and not the other after a press. The palette's and the menu's own lines for each of the two keys are as they were.
+    Compact(bool),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -934,11 +928,8 @@ impl Pick {
             Pick::FontFallback(names) => one("font", "fallback", Setting::List(names.clone())),
             Pick::FontLigatures(on) => one("font", "ligatures", Setting::Bool(*on)),
             Pick::FontLineHeight(height) => one("font", "line_height", Setting::Float(tidy(*height))),
-            Pick::FontWeight(config::FontWeight::Custom(number)) => one("font", "weight", Setting::Int(i64::from(*number))),
-            Pick::FontWeight(weight) => one("font", "weight", Setting::Text(weight.word().to_string())),
             Pick::FontStyle(name) if name.is_empty() => vec![Change::Unset { table: "font", key: "style" }],
             Pick::FontStyle(name) => one("font", "style", Setting::Text(name.clone())),
-            Pick::FontForceStyles(on) => one("font", "force_styles", Setting::Bool(*on)),
             Pick::CopyOnSelect(on) => one("terminal", "copy_on_select", Setting::Bool(*on)),
             Pick::OptionAsMeta(on) => one("terminal", "option_as_meta", Setting::Bool(*on)),
             Pick::VisualBell(on) => one("terminal", "visual_bell", Setting::Bool(*on)),
@@ -1200,7 +1191,6 @@ impl Pick {
             ),
             Pick::TerminalMinContrast(on) => one("terminal", "terminal_min_contrast", Setting::Bool(*on)),
             Pick::PasteConfirm(on) => one("terminal", "paste_confirm", Setting::Bool(*on)),
-            Pick::ShowThoughts(on) => one("", "show_thoughts", Setting::Bool(*on)),
             Pick::NewPage(on) => one("", "new_page", Setting::Bool(*on)),
             Pick::ThreadSleep(after) => one("", "thread_sleep", Setting::Text(after.word().to_string())),
             Pick::CheckUpdates(on) => one("", "check_updates", Setting::Bool(*on)),
@@ -1239,7 +1229,6 @@ impl Pick {
             Pick::TellLine(line, on) => one("", line.key(), Setting::Bool(*on)),
             Pick::RemoteControl(on) => one("", "remote_control", Setting::Bool(*on)),
             Pick::FontCellWidth(width) => one("font", "cell_width", Setting::Text(width.word())),
-            Pick::FontThicken(how) => one("font", "thicken", Setting::Text(how.word().to_string())),
             // A whole number is written as one, as a person would.
             Pick::TerminalPaddingX(room) if room.fract() == 0.0 => one("terminal", "padding_x", Setting::Int(*room as i64)),
             Pick::TerminalPaddingX(room) => one("terminal", "padding_x", Setting::Float(tidy(*room))),
@@ -1298,8 +1287,11 @@ impl Pick {
             Pick::SheetLineTone(tone) => one("", "sheet_line_tone", Setting::Text(tone.word().to_string())),
             Pick::FocusFollowsMouse(on) => one("", "focus_follows_mouse", Setting::Bool(*on)),
             Pick::NewTab(opens) => one("", "new_tab", Setting::Text(opens.word().to_string())),
-            Pick::ThreadCalls(calls) => one("", "thread_calls", Setting::Text(calls.word().to_string())),
-            Pick::HideCalls(hide) => one("", "hide_calls", Setting::Text(hide.word().to_string())),
+            Pick::ThreadCalls(calls) => vec![
+                Change::Set { table: "", key: "thread_calls", value: Setting::Text(calls.word().to_string()) },
+                Change::Unset { table: "", key: "show_thoughts" },
+                Change::Unset { table: "", key: "hide_calls" },
+            ],
             Pick::SendWith(with) => one("", "send_with", Setting::Text(with.word().to_string())),
             Pick::SendWhileWorking(way) => one("", "send_while_working", Setting::Text(way.word().to_string())),
             Pick::QueueSendNow(way) => one("", "queue_send_now", Setting::Text(way.word().to_string())),
@@ -1449,13 +1441,14 @@ impl Pick {
             Pick::ShowIgnoredFiles(on) => one("", "show_ignored_files", Setting::Bool(*on)),
             Pick::MergeDropAgentLine(on) => one("", "merge_drop_agent_line", Setting::Bool(*on)),
             Pick::ChainHints(on) => one("", "chain_hints", Setting::Bool(*on)),
-            Pick::ReduceMotion(motion) => one("", "reduce_motion", Setting::Text(motion.word().to_string())),
             Pick::AnimationStyle(style) => one("", "animation_style", Setting::Text(style.word().to_string())),
             Pick::AppIconArt(art) => one("", "app_icon_art", Setting::Text(art.word().to_string())),
             Pick::DiffColours(choice) => one("", "diff_colours", Setting::Text(choice.word().to_string())),
             Pick::GlassAmount(steps) => one("", "glass_amount", Setting::Int(i64::from(config::GlassAmount::snapped(i64::from(*steps)).0))),
-            Pick::FontThin(how) => one("font", "thin", Setting::Text(how.word().to_string())),
-            Pick::FontBoldItalic(how) => one("font", "bold_italic", Setting::Text(how.word().to_string())),
+            Pick::FontBoldItalic(how) => vec![
+                Change::Set { table: "font", key: "bold_italic", value: Setting::Text(how.word().to_string()) },
+                Change::Unset { table: "font", key: "force_styles" },
+            ],
             Pick::HidePrivate(on) => one("", "hide_private", Setting::Bool(*on)),
             Pick::FontCodeFamily(family) => one("font", "code_family", Setting::Text(family.clone())),
             Pick::FontCodeSize(percent) => one("font", "code_size", Setting::Int(percent.round() as i64)),
@@ -1493,6 +1486,19 @@ impl Pick {
             Pick::QuickHeight(percent) => one("quick_terminal", "height", Setting::Int(i64::from((*percent).clamp(config::QUICK_SHARE_LEAST, config::QUICK_SHARE_MOST)))),
             Pick::QuickHideOnBlur(on) => one("quick_terminal", "hide_on_blur", Setting::Bool(*on)),
             Pick::QuickHideDuringSharing(on) => one("quick_terminal", "hide_during_sharing", Setting::Bool(*on)),
+            Pick::StrokeWeight(word) => vec![
+                Change::Set { table: "font", key: "stroke_weight", value: Setting::Text(word.word().to_string()) },
+                Change::Unset { table: "font", key: "weight" },
+                Change::Unset { table: "font", key: "thicken" },
+                Change::Unset { table: "font", key: "thin" },
+            ],
+            Pick::Compact(on) => {
+                let (density, style) = if *on { (config::Density::Compact, config::PaneStyle::Compact) } else { (config::Density::Comfortable, config::PaneStyle::Comfortable) };
+                vec![
+                    Change::Set { table: "", key: "density", value: Setting::Text(density.word().to_string()) },
+                    Change::Set { table: "", key: "pane_style", value: Setting::Text(style.word().to_string()) },
+                ]
+            }
         }
     }
 
@@ -2809,19 +2815,21 @@ mod tests {
         }
     }
 
+    // Mended to the new fact (his A1163d): there is no switch for the thoughts any more; the one choice of what a Thread shows writes `thread_calls` (`no-thinking`) and takes `show_thoughts` out of the file.
     #[test]
-    fn the_switch_for_the_thoughts_writes_its_key_once_and_it_is_read_back() {
-        // A file that does not say shows them, and the template's line is a comment: nothing is written until the switch is pressed.
+    fn the_one_choice_of_what_a_thread_shows_writes_its_key_once_and_takes_the_older_keys_out() {
+        // A file that does not say shows them, and the template's line is a comment: nothing is written until the choice is pressed.
         assert!(Config::parse(SAMPLE).unwrap().show_thoughts());
         assert!(Config::parse(config::TEMPLATE).unwrap().show_thoughts());
         assert!(!config::TEMPLATE.lines().any(|line| line.starts_with("show_thoughts")));
-        for start in [config::TEMPLATE, SAMPLE, ""] {
-            let off = apply(start, &Pick::ShowThoughts(false).changes()).unwrap();
+        for start in [config::TEMPLATE, SAMPLE, "", "show_thoughts = false\nhide_calls = \"all\"\n"] {
+            let off = apply(start, &Pick::ThreadCalls(config::ThreadCalls::NoThinking).changes()).unwrap();
             assert!(!Config::parse(&off).unwrap().show_thoughts(), "{off}");
-            assert_eq!(off.lines().filter(|line| line.starts_with("show_thoughts = ")).count(), 1, "{off}");
-            let on = apply(&off, &Pick::ShowThoughts(true).changes()).unwrap();
+            assert_eq!(off.lines().filter(|line| line.starts_with("thread_calls = ")).count(), 1, "{off}");
+            assert!(!off.lines().any(|line| line.starts_with("show_thoughts") || line.starts_with("hide_calls")), "the older keys are out of the file: {off}");
+            let on = apply(&off, &Pick::ThreadCalls(config::ThreadCalls::Grouped).changes()).unwrap();
             assert!(Config::parse(&on).unwrap().show_thoughts(), "{on}");
-            assert_eq!(on.lines().filter(|line| line.starts_with("show_thoughts = ")).count(), 1, "{on}");
+            assert_eq!(on.lines().filter(|line| line.starts_with("thread_calls = ")).count(), 1, "{on}");
         }
     }
 
@@ -2851,15 +2859,15 @@ mod tests {
                 Pick::FontFallback(vec!["Symbols Nerd Font Mono".to_string(), "Apple Color Emoji".to_string()]),
                 Pick::FontLigatures(true),
                 Pick::FontLineHeight(1.15),
-                Pick::FontWeight(config::FontWeight::Light),
+                Pick::StrokeWeight(config::StrokeWeight::Thinner),
             ] {
                 text = apply(&text, &pick.changes()).unwrap();
             }
             let font = Config::parse(&text).unwrap().font;
             assert_eq!(font.fallback, Some(vec!["Symbols Nerd Font Mono".to_string(), "Apple Color Emoji".to_string()]), "{text}");
-            assert_eq!((font.ligatures, font.line_height, font.weight), (Some(true), 1.15, config::FontWeight::Light), "{text}");
+            assert_eq!((font.ligatures, font.line_height, font.stroke_weight), (Some(true), 1.15, Some(config::StrokeWeight::Thinner)), "{text}");
             // Each is one key, and the others of the table are as they were.
-            for key in ["fallback", "ligatures", "line_height", "weight"] {
+            for key in ["fallback", "ligatures", "line_height", "stroke_weight"] {
                 assert_eq!(text.lines().filter(|line| line.starts_with(&format!("{key} = "))).count(), 1, "{key} in {text}");
             }
             assert_eq!(font.size, Config::parse(start).unwrap().font.size);

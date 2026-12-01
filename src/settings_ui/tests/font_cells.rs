@@ -3,7 +3,7 @@
 //! `window_tests/font_cells.rs`.)
 
 use super::*;
-use crate::config::{CellWidth, Thicken};
+use crate::config::{CellWidth, StrokeWeight};
 use crate::config_edit::{Change, Setting};
 
 /// A file of someone's own: its comments, and the keys it has besides, must be what they were after any change of ours.
@@ -19,8 +19,18 @@ fn each_row_writes_its_key_into_the_font_table_in_the_words_the_file_reads_back(
         Pick::FontCellWidth(CellWidth::Points(-1.0)).changes(),
         [Change::Set { table: "font", key: "cell_width", value: Setting::Text("-1pt".into()) }]
     );
-    for (how, word) in [(Thicken::Off, "off"), (Thicken::Light, "light"), (Thicken::Strong, "strong")] {
-        assert_eq!(Pick::FontThicken(how).changes(), [Change::Set { table: "font", key: "thicken", value: Setting::Text(word.into()) }], "{word}");
+    // MENDED to the new fact (his A1163d): the three rows of the weight, thicker text and thinner text are the one row `Stroke weight`: a press writes its word and takes the three older keys out.
+    for (how, word) in [(StrokeWeight::Thinner, "thinner"), (StrokeWeight::Normal, "normal"), (StrokeWeight::Thicker, "thicker")] {
+        assert_eq!(
+            Pick::StrokeWeight(how).changes(),
+            [
+                Change::Set { table: "font", key: "stroke_weight", value: Setting::Text(word.into()) },
+                Change::Unset { table: "font", key: "weight" },
+                Change::Unset { table: "font", key: "thicken" },
+                Change::Unset { table: "font", key: "thin" },
+            ],
+            "{word}"
+        );
     }
 }
 
@@ -34,10 +44,10 @@ fn every_share_of_the_stepper_and_every_thickness_is_read_back_as_itself_from_a_
             assert_eq!(font.cell_width, width, "{share}: {text}");
             assert_eq!(text.lines().filter(|line| line.trim_start().starts_with("cell_width = ")).count(), 1, "the key is in the file once: {text}");
         }
-        for how in [Thicken::Off, Thicken::Light, Thicken::Strong] {
-            let text = crate::config_edit::apply(start, &Pick::FontThicken(how).changes()).unwrap();
-            assert_eq!(Config::parse(&text).unwrap().font.thicken, how, "{text}");
-            assert_eq!(text.lines().filter(|line| line.trim_start().starts_with("thicken = ")).count(), 1, "the key is in the file once: {text}");
+        for how in StrokeWeight::ALL {
+            let text = crate::config_edit::apply(start, &Pick::StrokeWeight(how).changes()).unwrap();
+            assert_eq!(Config::parse(&text).unwrap().font.stroke_weight, Some(how), "{text}");
+            assert_eq!(text.lines().filter(|line| line.trim_start().starts_with("stroke_weight = ")).count(), 1, "the key is in the file once: {text}");
         }
     }
 }
@@ -45,11 +55,11 @@ fn every_share_of_the_stepper_and_every_thickness_is_read_back_as_itself_from_a_
 #[test]
 fn what_a_person_wrote_of_their_own_is_still_there_after_either_choice_and_the_other_keys_are_as_they_were() {
     let mut text = crate::config_edit::apply(OWN, &Pick::FontCellWidth(CellWidth::Percent(115.0)).changes()).unwrap();
-    text = crate::config_edit::apply(&text, &Pick::FontThicken(Thicken::Strong).changes()).unwrap();
+    text = crate::config_edit::apply(&text, &Pick::StrokeWeight(StrokeWeight::Thicker).changes()).unwrap();
     assert!(text.contains("# my own settings") && text.contains("# I like it so") && text.contains("# history") && text.contains("scrollback = 5000"), "{text}");
     let (before, after) = (Config::parse(OWN).unwrap().font, Config::parse(&text).unwrap().font);
     assert_eq!((after.size, after.line_height, after.family.clone()), (before.size, before.line_height, before.family.clone()));
-    assert_eq!((after.cell_width, after.thicken), (CellWidth::Percent(115.0), Thicken::Strong));
+    assert_eq!((after.cell_width, after.stroke_weight), (CellWidth::Percent(115.0), Some(StrokeWeight::Thicker)));
 }
 
 #[test]

@@ -53,8 +53,7 @@ const A_MACS: [&str; 1] = ["appearance\t-\tText smoothing"];
 fn wanted(cx: &mut TestAppContext) -> Vec<String> {
     let commands: BTreeSet<&str> = ROWS.iter().map(|row| row.title()).collect();
     // One window for each way the settings can be; the pages list what they list for those settings.
-    // MENDED to the new fact (his A1144d, rule 8): the window of a test has the tabs along the top, where the page draws no `Bar when the list is away` (it could never act there), so the way with the tabs
-    // in a list at the side is a window of its own: the row, and its door in the table, are listed there.
+    // The way with the tabs in a list at the side is a window of its own, for a row that only a list at the side draws (`Bar when the list is away` was one until his A1163d, rule 8; no row is now, and the way stays).
     let mut listed: Vec<Vec<Planned>> = Vec::new();
     for config in [Config::default(), everything_on(), Config::parse("tabs = \"vertical\"\n").expect("a config with the tabs at the side")] {
         let (_guard, _handle, view) = settings_window(cx, Page::General, &config);
@@ -136,9 +135,12 @@ fn the_rows_that_a_page_shows_only_in_some_state_have_doors_and_the_commands_of_
 
 #[test]
 fn a_row_that_a_switch_or_a_command_is_the_door_to_has_no_second_line() {
-    for title in ["Visual bell", "Copy on select", "Prefer generated titles", "Flash copied text"] {
+    for title in ["Copy on select", "Prefer generated titles", "Flash copied text"] {
         assert!(rows::covered_by_a_switch(Page::Terminal, title), "{title}: the palette has `Enable` or `Disable` for it");
     }
+    // Mended to the NEW fact (his A1163d): the visual bell is a row of the Notifications page, beside the bell's banner.
+    assert!(rows::covered_by_a_switch(Page::Notifications, "Visual bell"), "Visual bell: the palette has `Enable` or `Disable` for it");
+    assert!(!rows::covered_by_a_switch(Page::Terminal, "Visual bell"), "and the Terminal page no longer has the row");
     // MENDED to the new fact: a row is covered by the switch that is drawn on it (`rows_of_switches.tsv`), and not by the words that its title shares with a switch's name. `Ligatures` is the row of
     // `font-ligatures`, so its command is the one line for it; `Bold and italic` (the weights) shares all its words with the name of another switch (`forcing of bold and italic styles`),
     // and is no switch's row; a title on another page than the switch's is not its row either.

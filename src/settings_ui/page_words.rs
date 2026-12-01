@@ -67,6 +67,10 @@ pub(super) const LIMIT_RESET_ABOUT: &str = tr_const!("One banner, with Continue,
 pub(super) const LIMIT_RESET_WORDS: &str = "limit reset rate usage quota hour week five stopped resume continue go on";
 /// The row of Notifications that keeps the tone quiet in a Focus of the Mac (`notifications.focus_mute`): what it does, and the words that find it.
 pub(super) const FOCUS_MUTE_ABOUT: &str = tr_const!("The tone of Sound stays silent while a Focus of the Mac is on");
+/// What the row `Visual bell` says under its title and what a search finds it by: the flash of a pane when a program rings its bell, which stands beside the banner of the same bell
+/// (his A1163d: it was a row of the Terminal page).
+pub(super) const VISUAL_BELL_ABOUT: &str = tr_const!("The pane flashes when a program rings its bell");
+pub(super) const VISUAL_BELL_WORDS: &str = "visual bell flash flashes beep sound the pane flashes when a program rings the bell terminal";
 pub(super) const FOCUS_MUTE_WORDS: &str = "focus do not disturb dnd sleep work quiet mute silent sound tone chime beep mac";
 /// The row of Notifications that lets a Thread go on by itself at the reset (`limit_go_on`, build137 t3): what it does, and the words that find it
 /// (what it leaves alone is in the reference and in the settings file's own words). It does not need the banners, so it stands outside the rows that hang under them.

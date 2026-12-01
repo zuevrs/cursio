@@ -1,4 +1,4 @@
-//! The card a row is in, for the rows whose own title does not say what they are about: "Size", "Family" and "Weight" are about the
+//! The card a row is in, for the rows whose own title does not say what they are about: "Size", "Family" and "Ligatures" are about the
 //! terminal's font only because of the card they stand in, and a search for "font" lists them among rows of other pages, one of them
 //! another "size". A result that was found by something else than its title (the card's words, the page's name) says its card in
 //! small text beside the title (`P2-15`); a result whose title was looked for says nothing more, as the title is the answer.
@@ -11,7 +11,7 @@ use super::Page;
 
 /// A page, the heading of a card on it, and the titles of its rows that are bare words.
 pub(super) const BARE_ROWS: &[(Page, &str, &[&str])] = &[
-    (Page::Terminal, tr_const!("Terminal font"), &[tr_const!("Family"), tr_const!("Size"), tr_const!("Line height"), tr_const!("Ligatures"), tr_const!("Weight")]),
+    (Page::Terminal, tr_const!("Terminal font"), &[tr_const!("Family"), tr_const!("Size"), tr_const!("Line height"), tr_const!("Ligatures")]),
     // The calm Tools page (build6_settings_pages2) has no headings, so its two cards here are gone: "What they can do" is the three rows of
     // `What agents may do` and "Try it now" stands under the pointer row of `More`, which says what it is about.
 ];

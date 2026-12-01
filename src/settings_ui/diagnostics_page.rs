@@ -20,14 +20,12 @@ const COMPUTER_ABOUT: &str = tr_const!(
 const AGENTS_ABOUT: &str =
     tr_const!("Each agent on this computer: its version against the newest one known, and whether Cursio is told when it works or waits.");
 const LEVEL_ABOUT: &str = tr_const!("What the libraries under the window say is kept in the window log from this level on. Off keeps nothing.");
-const WINDOW_LOG_ABOUT: &str = tr_const!("Where the window writes what happens to it, and what the libraries say at the level chosen above");
 const REPORT_ABOUT: &str = tr_const!("Everything on this page as one text for an issue. Your home folder is written as ~, and no key, token or environment is in it.");
 
 const ON_TITLE: &str = tr_const!("On this computer");
 const SERVER_TITLE: &str = tr_const!("Session server");
 const LOGS_TITLE: &str = tr_const!("Logs");
 const LEVEL_TITLE: &str = tr_const!("Log level");
-const WINDOW_LOG_TITLE: &str = tr_const!("Window log");
 const PLUGINS_TITLE: &str = tr_const!("Plugin check");
 const AGAIN_TITLE: &str = tr_const!("Look again");
 const REPORT_TITLE: &str = tr_const!("Report for an issue");
@@ -49,9 +47,9 @@ const OTHER_ABOUT: &str = tr_const!("The state of the window, the logs and the l
 /// letters that are the name of one agent (`omp`) do not bring up the rows of every other (`search_ranking`).
 const AGENT_WORDS: &str = "agents agent doctor diagnostics hooks installed silent stale trusted extension version newest newer update out adapter";
 const SERVER_WORDS: &str = "session server running panes folder address connection doctor diagnostics kill end started stopped";
-const LOGS_WORDS: &str = "logs log folder window server file show finder explorer size diagnostics doctor";
+const LOGS_WORDS: &str =
+    "logs log folder window server file show finder explorer size diagnostics doctor window log open output channel text editor started ended panic";
 const LEVEL_WORDS: &str = "log logs level verbosity verbose debug warn warning warnings error errors info libraries diagnostics";
-const WINDOW_LOG_WORDS: &str = "window log file open output channel text editor started ended panic diagnostics doctor";
 const PLUGIN_WORDS: &str = "plugins plugin doctor status running off needs approval build failed diagnosis diagnostics";
 const AGAIN_WORDS: &str = "look again check refresh reload rescan scan diagnostics doctor";
 const REPORT_WORDS: &str = "report issue bug problem copy clipboard paste support diagnostics doctor";
@@ -100,12 +98,10 @@ enum Control {
     Nothing,
     /// A few words in an ink, named for the tests and scripts.
     Word { text: String, ink: Ink, probe: String },
-    /// `Show folder` on the folder of the logs.
-    ShowLogs,
+    /// `Open log` on the window's own log and, once the look is in, `Show folder` on the folder of the logs: one row (his A1163d: they stood as two rows, `Logs` and `Window log`).
+    Logs { folder: bool },
     /// The choice of the level that the window's log keeps (`log_level`).
     Level,
-    /// `Open log`: the window's own log opens in the editor that the system has for text.
-    OpenLog,
     /// `Show folder` on the folder that Cursio keeps.
     ShowData,
     /// `Check again`: the computer is looked at again.
@@ -334,12 +330,11 @@ impl SettingsView {
         };
         plan.push(row(tr!(SERVER_TITLE), server.0, SERVER_WORDS, server.1));
         let logs = match seen {
-            None => (looking(), Control::Nothing),
-            Some(look) => (Some((doctor::window_log_line(&look.log).says, Ink::Quiet)), Control::ShowLogs),
+            None => (looking(), Control::Logs { folder: false }),
+            Some(look) => (Some((doctor::window_log_line(&look.log).says, Ink::Quiet)), Control::Logs { folder: true }),
         };
         plan.push(row(tr!(LOGS_TITLE), logs.0, LOGS_WORDS, logs.1));
         plan.push(row(tr!(LEVEL_TITLE), Some((tr!(LEVEL_ABOUT).to_string(), Ink::Quiet)), LEVEL_WORDS, Control::Level));
-        plan.push(row(tr!(WINDOW_LOG_TITLE), Some((tr!(WINDOW_LOG_ABOUT).to_string(), Ink::Quiet)), WINDOW_LOG_WORDS, Control::OpenLog));
         // The plugins, as the window's list has them: the check says how they stand, and each one has a row under it.
         let lines = &self.diagnostics.plugins;
         let bad = lines.iter().filter(|line| !line.ok).count();
@@ -410,12 +405,20 @@ impl SettingsView {
                 let color = self.diagnostics_ink(ink);
                 named(div().text_size(px(13.0)).text_color(color).child(SharedString::from(text)), move || probe).into_any_element()
             }
-            Control::ShowLogs => named(
-                widgets::button("diagnostics-show-logs", tr!("Show folder"), Kind::Secondary, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.diagnostics_show_logs())),
-                || "diagnostics-show-logs".to_string(),
-            )
-            .into_any_element(),
+            Control::Logs { folder } => {
+                let open = named(
+                    widgets::button("diagnostics-open-log", tr!("Open log"), Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, _| this.diagnostics_open_log())),
+                    || "diagnostics-open-log".to_string(),
+                );
+                let show = folder.then(|| {
+                    named(
+                        widgets::button("diagnostics-show-logs", tr!("Show folder"), Kind::Secondary, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.diagnostics_show_logs())),
+                        || "diagnostics-show-logs".to_string(),
+                    )
+                });
+                div().flex().items_center().gap(px(controls::SM)).child(open).children(show).into_any_element()
+            }
             Control::Level => named(
                 self.segments(
                     "log-level",
@@ -430,11 +433,6 @@ impl SettingsView {
                     cx,
                 ),
                 || "log-level".to_string(),
-            )
-            .into_any_element(),
-            Control::OpenLog => named(
-                widgets::button("diagnostics-open-log", tr!("Open log"), Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, _| this.diagnostics_open_log())),
-                || "diagnostics-open-log".to_string(),
             )
             .into_any_element(),
             Control::ShowData => named(

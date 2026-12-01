@@ -993,8 +993,9 @@ const LIMITS_WORDS: &str = "claude code limits usage 5 hour weekly week status l
 
 /// The switch of `client_prompt` (b1544): its title, what is under the title, and the words that find it. It says plainly what is sent: each agent is told where
 /// it runs, and which of Cursio's tools it has, when a Thread begins (`client_prompt_about`).
-const CLIENT_PROMPT: &str = tr_const!("Tell the agent where it runs");
-const CLIENT_PROMPT_WORDS: &str = "tell agent where runs system prompt paragraph client prompt";
+const CLIENT_PROMPT: &str = tr_const!("Tell a Thread\u{2019}s agent where it runs");
+// The old title (`Tell the agent where it runs`) is among the words, so that a person who knew the row by it still finds it.
+const CLIENT_PROMPT_WORDS: &str = "tell the agent where it runs system prompt paragraph client prompt";
 
 /// What is under the switch of `client_prompt`: which agents are told how, on the surface that the switch keeps, which is the Thread. It is read from the table of how
 /// each agent is reached there (`vendors::delivery`, `ThreadWay`), so that a card which takes the briefing as its system prompt, or stops taking it, changes the line and

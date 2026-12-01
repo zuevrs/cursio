@@ -33,13 +33,9 @@ fn the_more_of_the_agents_page_has_one_row_for_the_new_page_after_the_thinking_w
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "New message at the top").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner asked: {titles:?}");
-            let thinking = titles.iter().position(|title| *title == "Show thinking").expect("the row of the thinking is there");
-            // Mended to the new fact (`build120_thread_calm`, t5): the choice of how the calls of a Thread are shown stands right after the thinking,
-            // and the new page follows the two of them, as the other choice of a Thread.
-            assert_eq!(titles.get(thinking + 1), Some(&"Calls in a Thread"), "the calls come right after the row of the thinking: {titles:?}");
-            // Mended to the new fact (b2782: the row `Hide calls` stands right after how the calls are set, and it is about them): the new page follows the three of them.
-            assert_eq!(titles.get(thinking + 2), Some(&"Hide calls"), "which calls are hidden comes right after how they are set: {titles:?}");
-            assert_eq!(at[0], thinking + 3, "it comes after the thinking, the calls and the choice of which are hidden, the other choices of a Thread: {titles:?}");
+            // Mended to the new fact (his A1163d): `Show thinking`, `Calls in a Thread` and `Hide calls` are one choice, `What a Thread shows`, and the new page follows it, as the other choice of a Thread.
+            let shows = titles.iter().position(|title| *title == "What a Thread shows").expect("the choice of what a Thread shows is there");
+            assert_eq!(at[0], shows + 1, "it comes right after the one choice of what a Thread shows: {titles:?}");
             let row = rows[at[0]];
             let hint = row.detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(
@@ -82,16 +78,17 @@ fn the_switch_is_on_until_the_file_says_it_is_not_and_a_press_picks_the_other_en
 }
 
 #[gpui_kit::test]
-fn the_switch_does_not_move_the_switch_of_the_thinking_and_the_thinking_does_not_move_it(cx: &mut TestAppContext) {
-    // Each key has its own switch: the page that is off with the thoughts shown is the one that a file with `new_page = false` alone makes, and
-    // the thoughts that are off leave the page on.
+fn the_switch_does_not_move_the_choice_of_what_a_thread_shows_and_that_does_not_move_it(cx: &mut TestAppContext) {
+    // Mended to the new fact (his A1163d): the thoughts are a word of the one choice `What a Thread shows` now, not a switch. Each key has its own control: the page that is off with the
+    // choice at its start is the one that a file with `new_page = false` alone makes, and thoughts that are off leave the page on.
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config { new_page: Some(false), ..Config::default() });
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
-    page_down_to(cx, handle, &view, "settings-show-thoughts");
-    click(cx, handle, "settings-show-thoughts");
-    assert_eq!(*picked.borrow(), [Pick::ShowThoughts(false)], "the thoughts are shown while the page is off: a press turns the thoughts off");
-    let off = Config { show_thoughts: Some(false), ..Config::default() };
+    page_down_to(cx, handle, &view, "select-settings-thread-calls");
+    super::keyboard_page::touch(cx, handle, &view, "select-settings-thread-calls");
+    click(cx, handle, "settings-thread-calls-no-thinking");
+    assert_eq!(*picked.borrow(), [Pick::ThreadCalls(crate::config::ThreadCalls::NoThinking)], "the thoughts are shown while the page is off: a press on `No thinking` turns them off");
+    let off = Config { thread_calls: Some(crate::config::ThreadCalls::NoThinking), ..Config::default() };
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&off, ThemeChoice::Auto, cx))).unwrap();
     page_down_to(cx, handle, &view, "settings-new-page");
     click(cx, handle, "settings-new-page");
