@@ -213,6 +213,13 @@ pub(super) struct Keeping {
     warmed: bool,
 }
 
+impl Keeping {
+    /// Whether the clock has something to do here: a snapshot that is being made is given up by the time it has, at the first tick or event after it.
+    pub(super) fn counts_time(&self) -> bool {
+        self.starting.is_some() || self.ending.is_some() || self.overdue.is_some()
+    }
+}
+
 struct Open {
     scope: String,
     root: PathBuf,

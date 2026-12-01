@@ -79,3 +79,19 @@ fn a_server_that_holds_the_address_of_ipv6_alone_listens_too() {
     let port = listener.local_addr().expect("its address").port();
     assert!(listens_on(port));
 }
+
+#[test]
+fn the_beat_of_a_second_is_wanted_only_between_an_answer_and_the_wake_that_it_gives() {
+    let (mut watch, start) = (PortWatch::default(), Instant::now());
+    assert!(!watch.counts_time(), "no server is named: nothing for a beat to count");
+    watch.ask(3000, start);
+    assert!(!watch.counts_time(), "the question is out: its answer draws the view itself");
+    watch.answered(3000, true, start + SECOND);
+    assert!(watch.counts_time(), "an answer that is yet to be old: the beat is wanted until it wakes the view");
+    assert!(watch.wake(start + SECOND + STALE));
+    assert!(!watch.counts_time(), "the view was woken once, and nothing asks again until a frame does: no beat");
+    watch.ask(3000, start + SECOND + STALE);
+    assert!(!watch.counts_time(), "asked again: the answer will draw the view");
+    watch.answered(3000, true, start + 2 * SECOND + STALE);
+    assert!(watch.counts_time(), "answered again: the beat is wanted for the next old answer");
+}

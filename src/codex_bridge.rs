@@ -318,6 +318,8 @@ impl Drop for Proxy {
 struct Link {
     out: Out,
     incoming: Receiver<Incoming>,
+    /// A way into `incoming` for what is not the daemon: the end of the adapter wakes the relay that waits for the daemon's next word (`Incoming::Ready`).
+    knock: Sender<Incoming>,
     _proxy: Proxy,
 }
 
@@ -402,6 +404,7 @@ impl Link {
     ) -> Result<Link, String> {
         let out = Out { writer: Arc::new(Mutex::new(Some(Box::new(writer)))), framing };
         let (tx, incoming) = mpsc::channel();
+        let knock = tx.clone();
         listen(reader, out.clone(), tx).map_err(|error| format!("no thread to listen with: {}", crate::io_words::why(&error)))?;
         // A connection that does not come to be is let go of before the proxy is: no goodbye, nothing was said yet.
         let failed = |why: String| {
@@ -421,7 +424,7 @@ impl Link {
                 Err(_) => return failed("the Codex server did not answer the upgrade in time".to_string()),
             }
         }
-        Ok(Link { out, incoming, _proxy: proxy })
+        Ok(Link { out, incoming, knock, _proxy: proxy })
     }
 
     /// Asks the daemon something and waits for the answer to that one, leaving what else it says (it says some)
@@ -1079,7 +1082,7 @@ fn pump_with_steer(
 ) -> i32 {
     let hung_up = Arc::new(AtomicBool::new(false));
     let active = Arc::new(Mutex::new(ActiveTurn::default()));
-    let (out, flag, reader_active) = (link.out.clone(), hung_up.clone(), active.clone());
+    let (out, flag, reader_active, knock) = (link.out.clone(), hung_up.clone(), active.clone(), link.knock.clone());
     let reader = std::thread::Builder::new().name("codex relay".into()).spawn(move || {
         for line in input.lines() {
             let Ok(line) = line else { break };
@@ -1092,8 +1095,9 @@ fn pump_with_steer(
                 break;
             }
         }
-        // The adapter is done: the relay ends within a moment, and the link says goodbye as it is let go of.
+        // The adapter is done: the relay is knocked awake and ends, and the link says goodbye as it is let go of.
         flag.store(true, Ordering::Relaxed);
+        let _ = knock.send(Incoming::Ready);
     });
     if reader.is_err() {
         return 1;
@@ -1129,8 +1133,9 @@ fn pump_with_steer(
             });
         }
     }
+    // The wait for the daemon's next word has no clock: what else ends it is the adapter's end, which knocks (`Link::knock`).
     let code = loop {
-        match link.incoming.recv_timeout(Duration::from_millis(200)) {
+        match link.incoming.recv() {
             Ok(Incoming::Message(text)) => {
                 // A line each: a message that is spread over lines is said again on one.
                 let line = match text.contains('\n') {
@@ -1148,6 +1153,7 @@ fn pump_with_steer(
                     break 0;
                 }
             }
+            Ok(Incoming::Ready) if hung_up.load(Ordering::Relaxed) => break 0,
             Ok(Incoming::Ready) => {}
             Ok(Incoming::Closed(why)) => {
                 if hung_up.load(Ordering::Relaxed) {
@@ -1156,9 +1162,7 @@ fn pump_with_steer(
                 eprintln!("cursio: app-server: {}", why.unwrap_or_else(|| "the shared Codex server closed the connection".to_string()));
                 break 1;
             }
-            Err(RecvTimeoutError::Timeout) if hung_up.load(Ordering::Relaxed) => break 0,
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break if hung_up.load(Ordering::Relaxed) { 0 } else { 1 },
+            Err(_) => break if hung_up.load(Ordering::Relaxed) { 0 } else { 1 },
         }
     };
     if let Some(sock_path) = steer_sock {
@@ -2045,6 +2049,22 @@ mod tests {
         drop(link);
         let (lock, _) = &*(to_proxy_reader.0).0;
         assert!(lock.lock().unwrap().1, "the input of the proxy is closed");
+    }
+
+    #[test]
+    fn a_relay_that_waits_for_a_silent_daemon_has_no_clock_and_the_end_of_the_adapter_wakes_it() {
+        // The daemon says nothing and does not end the connection: only the end of the adapter can end the relay.
+        let (from_proxy, _proxy_output) = pipe();
+        let (_to_proxy_reader, to_proxy) = pipe();
+        let link = connect(from_proxy, to_proxy, Framing::Lines, Proxy(None)).unwrap();
+        let knocks = link.knock.clone();
+        let (adapter_reader, adapter_in) = pipe();
+        let (_adapter_out, relay_out) = pipe();
+        let relay = std::thread::spawn(move || pump_with_steer(io::BufReader::new(adapter_reader), relay_out, link, None));
+        // A knock that is not the end of the adapter changes nothing: the relay is still there when the end comes.
+        knocks.send(Incoming::Ready).unwrap();
+        drop(adapter_in);
+        assert_eq!(relay.join().unwrap(), 0, "it ended because the adapter did");
     }
 
     #[test]

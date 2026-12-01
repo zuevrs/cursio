@@ -263,8 +263,62 @@ pub fn news(history: &[Run]) -> Vec<Run> {
 
 /// What the server tells a window that asks for the runs (`Request::Runs`): the news, or all that is kept.
 pub fn asked(path: &Path, news_only: bool) -> Vec<Run> {
-    let history = load(path);
+    let history = looked_at(path);
     if news_only { news(&history) } else { history }
+}
+
+/// A file as it was when it was last read: how long it was and when it was written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    written: std::time::SystemTime,
+}
+
+/// How long a file has to have stood as it is for what was read of it to be kept: a stamp is only as fine as the clock of the disk, so a file that was written a
+/// moment ago may be written again under the same stamp, and is read at every ask until it has stood.
+const STOOD: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The runs that were read from each history file, with the stamp the file had when they were.
+type Kept = std::collections::HashMap<PathBuf, (Stamp, Vec<Run>)>;
+
+/// What was read of each history file, with the stamp the file had: a window asks for the news every few seconds for as long as it lives and the file has not
+/// changed in nearly all of those asks, so a file that stands as it did is not read and parsed again.
+static READ: Mutex<Option<Kept>> = Mutex::new(None);
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread had a history file read by `looked_at`, for a test to see that a file that stands is read once.
+    static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn stamp_of(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some(Stamp { len: meta.len(), written: meta.modified().ok()? })
+}
+
+/// The history in the file, read again only when the file is not as it stood when it was last read. The stamp is taken before the file is read, so a file that is
+/// written in between is read again at the next ask, and a stale answer is never the one that is kept.
+fn looked_at(path: &Path) -> Vec<Run> {
+    let stamp = stamp_of(path);
+    let mut kept = READ.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let kept = kept.get_or_insert_with(Default::default);
+    if let (Some(stamp), Some((was, runs))) = (stamp, kept.get(path))
+        && *was == stamp
+    {
+        return runs.clone();
+    }
+    #[cfg(test)]
+    READS.with(|reads| reads.set(reads.get() + 1));
+    let runs = load(path);
+    match stamp.filter(|stamp| stamp.written.elapsed().is_ok_and(|age| age >= STOOD)) {
+        Some(stamp) => {
+            kept.insert(path.to_path_buf(), (stamp, runs.clone()));
+        }
+        None => {
+            kept.remove(path);
+        }
+    }
+    runs
 }
 
 /// The history after the person has read `ids`: for a window that keeps the history in memory and writes it back
@@ -280,6 +334,8 @@ pub fn with_read(history: &[Run], ids: &[u64]) -> Vec<Run> {
         .collect()
 }
 
+#[cfg(test)]
+mod asked_tests;
 #[cfg(test)]
 mod files_tests;
 #[cfg(test)]

@@ -196,6 +196,8 @@ use render::*;
 mod undrawable;
 // A Thread kept as its last picture under the card of a switch to the agent's own screen (`workspace::switch_picture`, build226).
 mod still;
+// The beat of a second that counts the seconds of a turn, of a program left running and of a port that is old: it runs only while one of them is there.
+mod time_keeping;
 mod view_draft;
 mod view_edit;
 mod view_find;
@@ -1537,6 +1539,8 @@ pub struct ChatView {
     memory: composer_row::Memory,
     /// What was last asked of the port of the server that the chip over the field names, and what the answer was (`port_watch`).
     ports: port_watch::PortWatch,
+    /// Whether the beat of a second is running (`keep_time`): it runs only while something is counted by it.
+    clock: bool,
     _subscriptions: Vec<Subscription>,
     /// Where the reader last watched the end of this conversation, or last spoke: news at or after this item gets the `"New"` line.
     read_mark: Option<usize>,
@@ -2089,6 +2093,7 @@ impl ChatView {
                 this.login_sheet_follows(cx);
                 this.logout_sheet_follows(cx);
                 this.info_sheet_follows(cx);
+                this.keep_time(cx);
                 cx.notify();
             }),
             cx.on_app_quit(|this, cx| {
@@ -2112,26 +2117,6 @@ impl ChatView {
             // The words that are selected in the field, and whether the keyboard is in it, are what the bar over them follows (`view_format.rs`).
             cx.observe_in(&composer, window, |this, _, window, cx| this.format_follows(window, cx)),
         ];
-        // The seconds that it has been at work are counted on the screen, and every third second how long each program it left running has been there
-        // (the tray: a Thread that has none draws nothing for it).
-        cx.spawn(async move |this, cx| {
-            let mut second = 0u32;
-            loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                second = second.wrapping_add(1);
-                let alive = this.update(cx, |this, cx| {
-                    // A Thread that is kept as a picture counts nothing (`still`). One that stands at rest is drawn again when what it knows of the server of its chip is old (`port_watch`).
-                    let counting = this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || (tray::is_read_second(second) && !log.running.is_empty()));
-                    if !this.still && (counting || this.ports.wake(widgets::now())) {
-                        cx.notify();
-                    }
-                });
-                if alive.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
         let spans = cursor::Seen::default();
         let rail = history_rail::HistoryRail::entity(&terminal, &spans, &list, cx.weak_entity(), theme, cx);
         let mut view = ChatView {
@@ -2254,6 +2239,7 @@ impl ChatView {
             row: Default::default(),
             memory: Default::default(),
             ports: Default::default(),
+            clock: false,
             _subscriptions: subscriptions,
             read_mark,
             plugin_actions: Vec::new(),
@@ -2338,6 +2324,7 @@ impl ChatView {
         }
         view.draft_restore(window, cx);
         view.address(window, cx);
+        view.keep_time(cx);
         view
     }
 }

@@ -47,6 +47,8 @@ mod secret_ask;
 mod helper_record;
 // What the agent asked of itself to be woken for (`ScheduleWakeup`, `CronCreate`): a Thread that has one to come is not let go of.
 mod wakeups;
+// How often the program asks for a tick: quickly while the engine counts something, once for each beat while it waits for the person.
+pub(super) mod ticks;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1223,6 +1225,9 @@ impl Engine {
 
     pub fn on(&mut self, ev: Ev, now: Duration) -> Vec<Out> {
         self.now = now;
+        // Whether the program had been told to tick quickly when this event came: a clock that this very event runs out was counted (`ticks.rs`).
+        #[cfg(test)]
+        let counted = self.tick_rate() == ticks::Rate::Quick;
         let mut out = Vec::new();
         // The agent was let go of: what is still on its way from it is nothing of the Thread (`asleep.rs`).
         if self.deaf(&ev) {
@@ -1294,7 +1299,10 @@ impl Engine {
                 self.command_end_tick(&mut out);
                 self.expire_tool_asks(&mut out);
                 self.answer_terminal_waiters(&mut out);
-                self.tick(&mut out)
+                self.tick(&mut out);
+                // The program ticks an engine that counts nothing once for each beat (`ticks.rs`): what such a tick tells is the beat or it is a clock that `counts_time` forgot.
+                #[cfg(test)]
+                assert!(counted || out.iter().all(|told| matches!(told, Out::Chat(chat::Event::Beat))), "a tick of an engine that counts nothing told {out:?}");
             }
             Ev::Resize(width) => self.width = width,
             Ev::LoginDone(result) => self.login_over(result, &mut out),

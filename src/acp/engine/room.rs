@@ -43,6 +43,13 @@ pub(super) struct Work {
     beyond: bool,
 }
 
+impl Work {
+    /// Whether the clock has something to do here: a turn that waits for a place looks again every half second, and a place that nothing at work holds is let go of at a tick.
+    pub(super) fn counts_time(&self) -> bool {
+        self.place.is_some() || self.waiting.is_some()
+    }
+}
+
 impl Engine {
     /// Tells the engine where the places are, which the programs of the Threads of this computer take (`cli::run` does it for a Thread that runs): an
     /// engine that is not told has no limit.

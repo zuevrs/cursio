@@ -14,6 +14,10 @@ static LOGIN: AtomicI32 = AtomicI32::new(0);
 /// go of them: what the person types then is the sign-in's.
 static KEYS_LENT: AtomicBool = AtomicBool::new(false);
 static KEYS_FREE: AtomicBool = AtomicBool::new(false);
+/// The end of a pipe that whoever lends the keys writes to, so that the thread that reads them can wait for a key with no end (`wait_for_keys`): -1 until
+/// that thread has made it.
+#[cfg(unix)]
+static KEYS_KNOCK: AtomicI32 = AtomicI32::new(-1);
 
 #[cfg(unix)]
 pub(super) extern "C" fn ended_by(signal: libc::c_int) {
@@ -27,7 +31,7 @@ pub(super) extern "C" fn ended_by(signal: libc::c_int) {
     engine::end_all_from_signal();
     let agent = AGENT.load(Ordering::Relaxed);
     // What the agent started in groups of its own (the shell of one of Cursor Agent's commands is one) is asked to end with it, from the look that was last kept for this
-    // (`keep_looking_at_commands`), and is killed at the end of this if it did not.
+    // (`look_at_commands`), and is killed at the end of this if it did not.
     let commands_asked_at = engine::command_groups::ask_from_signal(agent);
     if agent > 0 {
         // SAFETY: nanosleep and _exit are async-signal-safe, and so are the kills of `os_process` and `stand_down_from_signal`
@@ -70,10 +74,79 @@ pub(super) extern "C" fn ended_by(signal: libc::c_int) {
 #[cfg(unix)]
 extern "C" fn left_to_the_login(_: libc::c_int) {}
 
+/// What the thread that reads the keys heard while it waited for one.
+#[cfg(unix)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Waited {
+    /// There is something to read on the keys (or the terminal hung up: reading says which).
+    Typed,
+    /// The moment that a half-typed key is waited for is over.
+    Quiet,
+    /// A knock, or a signal: the keys may have been lent, so look again.
+    Again,
+    /// The wait itself failed: the terminal is gone.
+    Broken,
+}
+
+/// A pipe for knocking on the thread that reads the keys: its two ends do not block, and neither is inherited by what this program starts. `None` where one
+/// cannot be made (the thread then looks again every moment, as it always did).
+#[cfg(unix)]
+pub(super) fn knock_pipe() -> Option<(libc::c_int, libc::c_int)> {
+    let mut ends = [0 as libc::c_int; 2];
+    // SAFETY: a pipe is made into an array of two descriptors of our own, and flags are set on those.
+    unsafe {
+        if libc::pipe(ends.as_mut_ptr()) != 0 {
+            return None;
+        }
+        for fd in ends {
+            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            libc::fcntl(fd, libc::F_SETFL, libc::fcntl(fd, libc::F_GETFL) | libc::O_NONBLOCK);
+        }
+    }
+    Some((ends[0], ends[1]))
+}
+
+/// Knocks: one byte on the pipe (one that is full has a knock in it already).
+#[cfg(unix)]
+pub(super) fn knock(fd: libc::c_int) {
+    if fd >= 0 {
+        // SAFETY: writes one byte from a local to a descriptor of the program.
+        unsafe { libc::write(fd, [1_u8].as_ptr().cast(), 1) };
+    }
+}
+
+/// Waits for a key on `keys`. A Thread that rests waits for ever: nothing is looked at while nobody types, and whoever lends the keys knocks on `knock`
+/// (what is read there is thrown away). A key that is half there is waited for a moment, and is then what it was: Escape, alone. Where there is no knock
+/// the wait is a moment too, and it is looked again whether the keys are lent.
+#[cfg(unix)]
+pub(super) fn wait_for_keys(keys: libc::c_int, knock: Option<libc::c_int>, half_typed: bool) -> Waited {
+    let wait: libc::c_int = if half_typed { 40 } else if knock.is_some() { -1 } else { 100 };
+    let mut watch = [libc::pollfd { fd: keys, events: libc::POLLIN, revents: 0 }, libc::pollfd { fd: knock.unwrap_or(-1), events: libc::POLLIN, revents: 0 }];
+    // SAFETY: polls an array of two descriptors of our own (a negative one is left out).
+    let ready = unsafe { libc::poll(watch.as_mut_ptr(), 2, wait) };
+    if ready == 0 {
+        return Waited::Quiet;
+    }
+    if ready < 0 {
+        return if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted { Waited::Again } else { Waited::Broken };
+    }
+    if let Some(knock) = knock.filter(|_| watch[1].revents != 0) {
+        let mut thrown = [0_u8; 16];
+        // SAFETY: reads from a descriptor that does not block into a buffer of our own, until it has nothing.
+        while unsafe { libc::read(knock, thrown.as_mut_ptr().cast(), thrown.len()) } > 0 {}
+        return Waited::Again;
+    }
+    Waited::Typed
+}
+
 #[cfg(unix)]
 fn keys_in(tx: mpsc::Sender<Ev>) {
     let mut decoder = Decoder::default();
     let mut buffer = [0_u8; 4096];
+    let pipe = knock_pipe();
+    if let Some((_, write)) = pipe {
+        KEYS_KNOCK.store(write, Ordering::Release);
+    }
     loop {
         // Lent to a sign-in, the keys are not read: not one of them is this program's.
         if KEYS_LENT.load(Ordering::Acquire) {
@@ -85,25 +158,21 @@ fn keys_in(tx: mpsc::Sender<Ev>) {
             // What was half a key then is nothing now.
             decoder = Decoder::default();
         }
-        // A key that is half there is waited for a moment, and is then what
-        // it was: Escape, alone. Where none is, it is looked again whether the keys are lent.
-        let wait = if decoder.waiting() { 40 } else { 100 };
-        let mut watch = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
-        // SAFETY: polls and reads a descriptor into a buffer of our own.
-        let ready = unsafe { libc::poll(&mut watch, 1, wait) };
-        if ready == 0 {
-            for key in decoder.quiet() {
-                let _ = tx.send(Ev::Key(key));
-            }
-            continue;
-        }
-        if ready < 0 {
-            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+        match wait_for_keys(0, pipe.map(|(read, _)| read), decoder.waiting()) {
+            Waited::Typed => {}
+            Waited::Quiet => {
+                for key in decoder.quiet() {
+                    let _ = tx.send(Ev::Key(key));
+                }
                 continue;
             }
-            ttyio::gone();
-            break;
+            Waited::Again => continue,
+            Waited::Broken => {
+                ttyio::gone();
+                break;
+            }
         }
+        // SAFETY: reads a descriptor into a buffer of our own.
         let got = unsafe { libc::read(0, buffer.as_mut_ptr().cast(), buffer.len()) };
         if got <= 0 {
             // The keys ended: the other side of the terminal is closed, and it is not asked anything after that.
@@ -703,20 +772,17 @@ fn look_for_leftovers(tx: &mpsc::Sender<Ev>) {
     }
 }
 
-/// How often the commands under the agent are looked at for the handler of a signal to end: a few system calls for each program under the agent.
+/// How often the commands under the agent are looked at for the handler of a signal to end, while the Thread counts time (`engine::ticks::keep_looking`): a few
+/// system calls for each program under the agent. A Thread that waits for its person starts no command, and is looked at once more as it begins to wait.
 #[cfg(unix)]
 const COMMANDS_LOOKED_AT_EVERY: Duration = Duration::from_millis(500);
 
-/// Looks at what the agent's commands run in, now and then, for as long as this program runs, and keeps the look for the handler of a signal that ends it, which
-/// cannot take one (`ended_by`).
+/// Looks at what the agent's commands run in, and keeps the look for the handler of a signal that ends this program, which cannot take one (`ended_by`).
 #[cfg(unix)]
-fn keep_looking_at_commands() {
-    loop {
-        std::thread::sleep(COMMANDS_LOOKED_AT_EVERY);
-        let agent = AGENT.load(Ordering::Relaxed);
-        let found = if agent > 0 { engine::command_groups::look(agent) } else { Vec::new() };
-        engine::command_groups::keep(agent, &found);
-    }
+fn look_at_commands() {
+    let agent = AGENT.load(Ordering::Relaxed);
+    let found = if agent > 0 { engine::command_groups::look(agent) } else { Vec::new() };
+    engine::command_groups::keep(agent, &found);
 }
 
 pub(super) fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>, backlog: &Arc<Backlog>) -> std::io::Result<Agent> {
@@ -1359,6 +1425,8 @@ fn end_login(child: &mut std::process::Child) {
 /// Lends the keys, and waits (a moment at most) until the thread that reads them has let go.
 fn lend_keys() {
     KEYS_LENT.store(true, Ordering::Release);
+    #[cfg(unix)]
+    knock(KEYS_KNOCK.load(Ordering::Acquire));
     for _ in 0..50 {
         if KEYS_FREE.load(Ordering::Acquire) {
             break;
@@ -1624,23 +1692,17 @@ fn run(mut options: Options) -> i32 {
         let tx = tx.clone();
         std::thread::spawn(move || lines_in(tx));
     }
+    // The clock: quick while the engine counts something, once for each beat while it waits for the person (`engine::ticks`), told by `pacer` below.
+    let (rate_tx, rate_rx) = mpsc::channel::<engine::ticks::Rate>();
+    #[cfg(unix)]
+    let (look_tx, look_rx) = mpsc::channel::<engine::ticks::Rate>();
+    #[cfg(unix)]
+    let paced = vec![rate_tx, look_tx];
+    #[cfg(windows)]
+    let paced = vec![rate_tx];
+    let mut pacer = engine::ticks::Pacer::new(paced);
     let tick_tx = tx.clone();
-    std::thread::spawn(move || {
-        let mut width = ttyio::columns(1);
-        loop {
-            std::thread::sleep(Duration::from_millis(if interactive { 120 } else { 500 }));
-            if tick_tx.send(Ev::Tick).is_err() {
-                return;
-            }
-            let now = ttyio::columns(1);
-            if now != width {
-                width = now;
-                if tick_tx.send(Ev::Resize(width)).is_err() {
-                    return;
-                }
-            }
-        }
-    });
+    std::thread::spawn(move || engine::ticks::keep_ticking(&tick_tx, &rate_rx, interactive, || ttyio::columns(1)));
 
     // What the pane is told is told from a thread of its own: a server that
     // is slow to answer is not to stop the conversation.
@@ -1661,9 +1723,10 @@ fn run(mut options: Options) -> i32 {
         let tx = tx.clone();
         std::thread::spawn(move || look_for_leftovers(&tx));
     }
-    // What the agent's commands run in is looked at from a thread of its own, for every run: a signal's handler takes no look of its own.
+    // What the agent's commands run in is looked at from a thread of its own, for every run: a signal's handler takes no look of its own. It follows the
+    // rate of the clock above: it looks while the Thread counts time, and waits to be told while the Thread waits for its person.
     #[cfg(unix)]
-    std::thread::spawn(keep_looking_at_commands);
+    std::thread::spawn(move || engine::ticks::keep_looking(&look_rx, COMMANDS_LOOKED_AT_EVERY, look_at_commands));
     let mut engine = Engine::new(options);
     if by_npx {
         engine.starts_by_npx();
@@ -1697,6 +1760,7 @@ fn run(mut options: Options) -> i32 {
     // What ran under the agent when the turn that goes on began, for the Stop that ends the commands that the turn started (`engine/command_end.rs`).
     let mut under_agent: Option<super::engine::tree::Snapshot> = None;
     let code = 'talk: loop {
+        pacer.follow(&engine);
         let mut login = None;
         let mut restart = false;
         for out in outs.drain(..) {

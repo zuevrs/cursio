@@ -343,8 +343,9 @@ mod frame_watch;
 mod guide;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod hang_watchdog;
-// Whether the Mac is overloaded: the verdict behind the chip over the field (b2026).
-#[cfg(feature = "gui")]
+// Whether the Mac is overloaded: the verdict that stood behind the chip over the field (b2026). Nothing reads it since the chip was taken out, so the window takes no readings
+// for it (they woke it every 3 seconds, also hidden, for a verdict that nothing draws); it is built for tests, and what asks for it next takes the gate off and starts the sampler.
+#[cfg(all(feature = "gui", test))]
 mod pressure;
 #[cfg(feature = "gui")]
 mod harness;

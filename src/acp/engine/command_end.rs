@@ -43,6 +43,13 @@ pub(super) struct CommandEnd {
     asked: VecDeque<Option<&'static str>>,
 }
 
+impl CommandEnd {
+    /// Whether the clock has something to do here: the end of the commands of a Stop is told when its time comes.
+    pub(super) fn counts_time(&self) -> bool {
+        self.due.is_some()
+    }
+}
+
 impl Engine {
     /// A turn begins. A Stop that is still waiting for its end is ended first (the new record must not hold what that Stop meant to end, and the new
     /// turn must not meet it), then the record of this turn is asked for where the card ends commands.

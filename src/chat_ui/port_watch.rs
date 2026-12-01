@@ -69,6 +69,12 @@ impl PortWatch {
         }
     }
 
+    /// Whether the beat of a second has anything to do here: an answer that is not old yet, or is old and has not woken the view. A port that is not watched, one whose question is out (its answer
+    /// draws the view itself) and one that has woken the view and has not been asked since are none: the beat is not kept for them.
+    pub(super) fn counts_time(&self) -> bool {
+        matches!(self.state, Some((_, Known::Answered { .. }))) && !self.woken
+    }
+
     /// The answer to a question about `port`. An answer that comes late, when the Thread names another port, says nothing of that one and is dropped.
     pub(super) fn answered(&mut self, port: u16, listens: bool, now: Instant) {
         if self.state.is_some_and(|(held, _)| held == port) {
@@ -146,12 +152,14 @@ impl ChatView {
                 let found = cx.background_executor().spawn(async move { listens_on(port) }).await;
                 this.update(cx, |view, cx| {
                     view.ports.answered(port, found, widgets::now());
+                    view.keep_time(cx);
                     cx.notify();
                 })
                 .ok();
             })
             .detach();
         }
+        self.keep_time(cx);
         listens
     }
 }

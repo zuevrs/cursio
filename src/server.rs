@@ -8265,9 +8265,11 @@ pub fn tell_within(socket: &std::path::Path, request: &Request, within: Duration
 /// The longest that the thread of the stop-watch timer waits with the server in its hand (`run_stop_timer`).
 const TIMER_HOLDS: Duration = Duration::from_secs(1);
 
-/// Waits on `Server::stop_wake` for the earliest trailing stop-watch deadline across all panes, in waits of `TIMER_HOLDS` at the most
-/// (also when no pane has a pending trailing look). The server is held for a wait and let go of between two, so one that nobody else holds is
-/// dropped, and this thread ends: a wait with no end held it for as long, and a server that a window made for itself was never let go of.
+/// Waits on `Server::stop_wake` for the earliest trailing stop-watch deadline across all panes, in waits of `TIMER_HOLDS` at the most. The server is
+/// held for a wait and let go of between two, so one that nobody else holds is dropped, and this thread ends: a wait with no end held it for as
+/// long, and a server that a window made for itself was never let go of. With no pane that has a look to come the thread ends at once, and the next
+/// look that is scheduled starts it again (`schedule_stop_watch`): a thread that wakes each second to find that there is none costs a wake of the
+/// process for as long as the process lives.
 fn run_stop_timer(server: std::sync::Weak<Server>) {
     loop {
         let Some(server) = server.upgrade() else {
@@ -8279,8 +8281,9 @@ fn run_stop_timer(server: std::sync::Weak<Server>) {
             let earliest = timer.due.values().copied().min();
             match earliest {
                 None => {
-                    drop(server.stop_wake.wait_timeout(timer, TIMER_HOLDS));
-                    continue;
+                    // Under the lock that `schedule_stop_watch` takes to add a look and to see whether a thread is there: no look is left without one.
+                    timer.running = false;
+                    return;
                 }
                 Some(at) if at > now => {
                     drop(server.stop_wake.wait_timeout(timer, (at - now).min(TIMER_HOLDS)));

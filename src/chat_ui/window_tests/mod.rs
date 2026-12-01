@@ -665,6 +665,7 @@ mod command_follow;
 mod model_search_clear;
 // The strip over the field says nothing of the Mac's load, whatever the Mac is doing (his A1085f).
 mod no_busy_chip;
+mod time_keeping;
 // The button that the card of a session that is gone has besides Try again reaches the window as what it means: a new Thread (b2231).
 // The two buttons that the card of a start that went wrong has besides Try again reach the window as what they mean: a new Thread, and the Agents page (b2231, b2232).
 mod dead_end_ways;

@@ -58,6 +58,9 @@ mod failed_start_screen;
 mod still_starting;
 mod hostile_bounds;
 mod goal_dropped;
+// How often the program ticks the engine: quickly while it counts something, once for each beat while the Thread waits for its person.
+mod tick_rate;
+#[cfg(unix)] mod keys_wait;
 mod held_wakes_dropped;
 mod omp_windows;
 mod roster_thousands;

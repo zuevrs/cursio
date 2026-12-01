@@ -1,22 +1,19 @@
 //! Whether the Mac is overloaded (b2026, F47 of the study of the Thread's feel): the one verdict that stood behind the chip `Mac is busy` over the field. That chip is out of the
-//! strip (his A1085f: it stood in every Thread all day and told nobody what to do); the verdict and its sampler stay, and nothing in the window draws the verdict now.
+//! strip (his A1085f: it stood in every Thread all day and told nobody what to do), and the sampler that fed the verdict is out with it: it woke the window every three seconds, hidden
+//! or not, for a verdict that nothing in the window draws. The verdict is kept for tests (`main.rs` builds this file for them only), and what asks the Mac's state next brings back a
+//! sampler that reads while it has a reader.
 //!
 //! A Thread that is slow because the Mac is full had nothing that said so, and a person looked for a fault in Cursio. `loadmeter` already reads the
-//! processor and the memory of this computer (Settings, Computers, draws them), so the window takes one reading every `POLL` and keeps ONE verdict,
-//! which a Thread could ask when it drew its strip (`busy`). The verdict has a memory, so that a build that fills the processor for a second does not
+//! processor and the memory of this computer (Settings, Computers, draws them), and the verdict keeps ONE answer from its readings, which a Thread could ask when it drew its
+//! strip (`busy`). The verdict has a memory, so that a build that fills the processor for a second does not
 //! make a signal that comes and goes: it comes after `ENTER` high readings in a row, it goes after `LEAVE` calm ones in a row, and between the two
 //! it holds. A reading is high from `HIGH`, the share at which the meters of Settings turn to the warning tone, and calm below `CALM_CPU` and
 //! `CALM_MEMORY`.
 //!
-//! `Pressure` is data in, data out: a test makes the readings up. The sampler (`start`) is the one part that reads the machine; a scripted run has
-//! none, unless it names a file of made-up readings (`CURSIO_FAKE_LOAD_FILE`, the seam that the meters of Computers have).
+//! `Pressure` is data in, data out: a test makes the readings up.
 
 use crate::loadmeter::{Reading, WARN_FROM_PERCENT};
 use gpui_kit::{App, Global};
-use std::time::Duration;
-
-/// The wait between two readings.
-pub const POLL: Duration = Duration::from_secs(3);
 
 /// From this share of the processor or of the memory a reading is high.
 pub const HIGH: f32 = WARN_FROM_PERCENT;
@@ -38,8 +35,7 @@ pub struct Pressure {
 }
 
 impl Pressure {
-    /// Whether the Mac is busy now. Only tests and `busy` below ask it: it stands behind `cfg(test)` with that one.
-    #[cfg(test)]
+    /// Whether the Mac is busy now. Only tests and `busy` below ask it.
     pub fn busy(&self) -> bool {
         self.busy
     }
@@ -68,7 +64,6 @@ impl Pressure {
     }
 
     /// A verdict that a test says, with the memory that goes with it.
-    #[cfg(test)]
     pub(crate) fn said(busy: bool) -> Self {
         Self { busy, high: if busy { ENTER } else { 0 }, calm: 0 }
     }
@@ -80,47 +75,14 @@ struct Verdict(Pressure);
 
 impl Global for Verdict {}
 
-/// Whether the Mac is overloaded now, as the last readings say. False until the sampler has had its readings, and where there is none. Only tests ask it since the chip that told it
-/// was taken out (his A1085f), so it stands behind `cfg(test)`, as `dead_rules` asks of what only a test reads; the verdict and the sampler are kept, and what asks the Mac's state next
-/// takes the `cfg` off.
-#[cfg(test)]
+/// Whether the Mac is overloaded now, as the last readings say. False until there are readings. Only tests ask it since the chip that told it was taken out (his A1085f).
 pub fn busy(cx: &App) -> bool {
     cx.try_global::<Verdict>().is_some_and(|verdict| verdict.0.busy())
 }
 
 /// A test says that the Mac is busy, or that it is not.
-#[cfg(test)]
 pub(crate) fn say(cx: &mut App, busy: bool) {
     cx.set_global(Verdict(Pressure::said(busy)));
-}
-
-/// Starts the readings: one every `POLL`, taken off the window's thread (a volume that is slow to answer must not stop a frame), and the windows are
-/// drawn again when the verdict changes. The verdict itself is kept by the app for as long as it runs.
-pub fn start(cx: &mut App) {
-    use std::sync::{Arc, Mutex};
-    cx.set_global(Verdict::default());
-    let sampler = Arc::new(Mutex::new(crate::loadmeter::Sampler::here()));
-    cx.spawn(async move |cx| {
-        loop {
-            cx.background_executor().timer(POLL).await;
-            let taken = sampler.clone();
-            let reading = cx.background_executor().spawn(async move { taken.lock().ok().and_then(|mut sampler| sampler.sample()) }).await;
-            let changed = cx.update(|cx| {
-                let verdict = &mut cx.global_mut::<Verdict>().0;
-                match reading {
-                    Some(reading) => verdict.sample(&reading),
-                    None => {
-                        verdict.lost();
-                        false
-                    }
-                }
-            });
-            if changed {
-                cx.update(|cx| cx.refresh_windows());
-            }
-        }
-    })
-    .detach();
 }
 
 #[cfg(test)]
@@ -218,10 +180,18 @@ mod tests {
         assert!(going.busy());
     }
 
+    /// The sampler was a timer that woke the window every three seconds, hidden or not, and a run does not show that one is there (a scripted run starts none), so the pin
+    /// is on the text of the app's start: it names no sampler for a verdict that nothing draws.
+    #[test]
+    fn the_app_starts_no_sampler_of_the_load_for_a_verdict_that_nothing_draws() {
+        let app = include_str!("app.rs");
+        let sampler = ["pressure", "::start("].concat();
+        assert!(!app.contains(&sampler), "the window takes no readings for the verdict of `pressure`: its chip is out and nothing else reads it");
+    }
+
     #[test]
     fn the_numbers_are_the_ones_the_meters_of_settings_use() {
         assert_eq!(HIGH, crate::loadmeter::WARN_FROM_PERCENT);
         const { assert!(CALM_CPU < HIGH && CALM_MEMORY < HIGH, "a calm reading is below a high one, with room between them") };
-        assert_eq!(POLL, Duration::from_secs(3));
     }
 }

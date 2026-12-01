@@ -173,13 +173,9 @@ pub fn run() {
         access::set_bars(cx.should_auto_hide_scrollbars());
         // What the system says of motion has been read into the app by now.
         widgets::follow_the_system(cx);
-        // The readout of the frames, on request (`CURSIO_FRAME_LOG`), and the verdict on the load of the Mac that the chip over a Thread's field reads (b2026). A scripted run has
-        // neither, except a run that names a file of made-up load, which is how a script shows the chip (`pressure.rs`).
+        // The readout of the frames, on request (`CURSIO_FRAME_LOG`). A scripted run has none.
         if !scripted {
             crate::frame_log::start(cx);
-        }
-        if !scripted || crate::loadmeter::made_up() {
-            crate::pressure::start(cx);
         }
         // A scripted run takes its pictures a moment after, and wants them of how things end up: what glides in the
         // kit's own widgets (the knob of a switch, the raised one of a row of choices) is still there too, unless the

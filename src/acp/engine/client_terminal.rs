@@ -285,6 +285,11 @@ pub(super) struct Terminals {
 }
 
 impl Terminals {
+    /// Whether the clock has something to do here: a `wait_for_exit` that is held is answered at the first tick after its command is over.
+    pub(super) fn counts_time(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
     /// The terminal that a request names, or the words of why there is none.
     fn find(&self, params: &Value) -> Result<(String, &Terminal), String> {
         let name = text(params, "terminalId").ok_or("terminalId: a terminal's id is needed")?;

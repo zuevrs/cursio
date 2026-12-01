@@ -2446,6 +2446,38 @@ impl Host {
 
 // ---- serving ----------------------------------------------------------------------------
 
+/// How often a host that nobody speaks to looks at its browser and at the time that is left of its idle time. A browser that ended by itself is
+/// seen within this, and nothing else is waited for by the clock: a command, a window and a `stop` come as a knock on the socket.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
+
+/// How long the host sleeps before it looks again: `LOOK_EVERY`, but not past the end of its idle time.
+fn sleep_for(idle: Duration, idle_for: Duration) -> Duration {
+    idle.saturating_sub(idle_for).clamp(Duration::from_millis(1), LOOK_EVERY)
+}
+
+/// Waits until somebody knocks on the host's socket or `within` is over, and says whether somebody did. The system wakes the host for a knock, so
+/// a host that is left alone is not woken fifty times a second by a clock to find that nobody came (as it was, for as long as its idle time).
+#[cfg(unix)]
+fn wait_for_a_knock(listener: &std::os::unix::net::UnixListener, within: Duration) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut asked = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    let millis = within.as_millis().min(libc::c_int::MAX as u128) as libc::c_int;
+    // SAFETY: one descriptor that this process holds, and a count of one.
+    unsafe { libc::poll(&mut asked, 1, millis) > 0 }
+}
+
+/// A socket of the loopback kind has no descriptor to wait on, so on Windows the host looks again after a short sleep, as it always did.
+#[cfg(windows)]
+fn wait_for_a_knock<Listener>(_: &Listener, within: Duration) -> bool {
+    std::thread::sleep(within.min(Duration::from_millis(40)));
+    false
+}
+
+/// Knocks on the host's own socket for nothing, so that a host asleep in `wait_for_a_knock` wakes and sees what was just said to it.
+fn knock_at(socket: &Path) {
+    let _ = UnixStream::connect(socket);
+}
+
 /// Runs the browser, and answers the commands that are sent to it, until it
 /// is told to stop, has not been used for `idle`, or the browser ends.
 fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
@@ -2582,7 +2614,8 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
                 std::thread::spawn(move || handle(&host, stream, &stopping));
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(40));
+                // Nobody is knocking: sleep until somebody does, or until it is time to look at the browser and the idle time again.
+                wait_for_a_knock(&listener, sleep_for(idle, host.idle_for()));
             }
             Err(_) => std::thread::sleep(Duration::from_millis(200)),
         }
@@ -2623,6 +2656,8 @@ fn handle(host: &Arc<Host>, mut stream: UnixStream, stopping: &mpsc::Sender<Unix
         Ok(Ok(Cmd::Stop)) => {
             host.stopping.store(true, Ordering::SeqCst);
             let _ = stopping.send(stream);
+            // The host may be asleep until its next look: wake it, so that a stop does not wait for that.
+            knock_at(&socket_for(&host.profile));
             return;
         }
         Ok(Ok(Cmd::ViewStart { tab, width, height, quality })) => {
@@ -3127,6 +3162,8 @@ pub fn command(args: &[String]) -> i32 {
 mod hostile_tests;
 #[cfg(test)]
 mod idle_tests;
+#[cfg(test)]
+mod knock_tests;
 #[cfg(test)]
 mod address_tests;
 #[cfg(test)]
