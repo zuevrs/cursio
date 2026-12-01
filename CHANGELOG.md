@@ -2,6 +2,135 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
+## 0.1.0-alpha.7 - 2026-12-01
+
+### In short
+
+- A Mac installs its own updates, and the app copies itself into Applications
+- Settings is a window of its own, and one choice says where the tabs stand
+- Scenes move and wear an effect, and one card shows every scene live
+- A second key shows a Quick Terminal over any app, and a tab moves to another project
+
+### Updates and install
+
+- On a Mac the card of an update does the same steps as on Windows: `Update`, `Restart to update`, `Update and end the panes`, `Not now` and `Install updates automatically`; it says why in one sentence where it cannot, and the next start says that a build did not come up
+- A Mac keeps the old app as the way back: the new one is copied out of the disk image and asked who it is, the swap keeps the old copy, and a helper starts the new app after this window ends and puts the old one back if it does not come up
+- The app that is opened from its disk image copies itself into Applications: a small window says `Installing Cursio` with a bar, the copy is opened and the image is let go, and where it cannot go on it says why and offers `Try again` and `Open from the disk image`
+- The disk image shows one big Cursio icon and says `Double-click Cursio to open`
+- `cursio uninstall` takes Cursio back out of a computer and `cursio completions uninstall` takes out what `cursio completions install` wrote and nothing else; both say what stays
+- General opens with a `Software Update` card (the version in one word with `Check now`, the daily look, the download and the update channel); About keeps one line that points to it
+
+### Settings
+
+- Settings is a window of its own, with the window's buttons on the list of pages, `Search Settings`, one capsule of back and forward over a page, and its place kept between runs; `Escape`, `⌘W` and `⌘,` put it away, and no press outside it does
+- Settings remember their place: the next opening gives back how far the page was scrolled, the words of the search, the folds that were open and the project that `This project` meant
+- Appearance has ONE choice for where the tabs stand: `Tab position` (Top, Bottom, Left or Right, with a small picture of each) under `Theme`; the row `Tabs` with Horizontal and Vertical is gone, and a search for vertical, horizontal, sidebar, strip or layout finds that one row
+- The tab switches of Rail have a strip of three sample tabs over them, an agent at work, a Terminal and a Browser, that follows every switch as it is turned
+- A number that has a stepper can be pulled sideways: one step for each 6 points, ten with `Shift` and a tenth of a step with `Option`, and `Escape` while it is held puts it back
+- A switch says ON by being the louder of its two states, a choice of two or three is one pill in one frame, and the list of pages is one neutral family with the open page in the one blue
+- The row `App icon artwork` has six tiles: Automatic, Light and Dark, and three colourways of the Cursio creature, Ember, Moss and Slate; the Dock follows the choice while the app runs
+- The editor of a look has a dice that makes up a two-word name for a new look, and asks `Discard unsaved theme changes?` when it is left with a change that was not saved
+- One row says how fast the cursor blinks, in time; the row of four speeds is gone, `Dock badge counts` is gone (the Badge cells say what the number counts), and `Click on the menu bar icon` and `Browsers found` are rows only where there is something to choose
+- The six rows about what a tab shows are one card of Appearance with the other rows about tabs, and the three output lenses say their one sentence once under the heading of their card
+- The page of an agent never hides the one sentence that says what to do, and a form of Automations has its text and boxes on one left edge
+
+### Scenes
+
+- The twenty painted scenes of the plugin `Open Scenes` (adapted from Anthropic's theme examples, Apache-2.0, credited on the plugin's card) and the twelve grounds of `Project Grounds` move: each scene is cut into parts that move each in its own way, a tail, a flipper, a leaf about its stem, stars in their own rhythms, bubbles that rise, with a clock of its own
+- `Open Scenes` has four scenes more, Snow Pines, Departure Board, Deep Water and Ember, and a scene at rest shows the picture as its own first frame, so the creatures lie where the drawing puts them
+- `Project Grounds` has four scenes more, Ink Wash, Cloud Sea, Lanterns and City, and Dunes and Paper are drawn again with depth
+- A scene can wear an effect, dither, ASCII, halftone or scanlines, as one picture over its layers that fades where the reading column stands
+- The scenes are chosen in place: the palette's `Scene...` and the `Choose...` of the row `Thread background` open one card over the Thread with every background as a live thumbnail; the pointer or an arrow key tries one behind the card, `Return` or a click chooses it and `Escape` puts the old one back
+- A project can have a scene of its own: the card has `All projects` and `This project: NAME`, and `Reset to general` takes the project's own out
+- A picture of the list and a plugin's scene stay behind the whole Thread instead of dissolving at the first message
+- The card of a plugin that gives scenes has the row `Scene` above its settings, which opens the same card
+
+### Quick Terminal
+
+- A second key shows one terminal in a floating panel at the edge of the screen over any app, a full-screen one too; the same key, `⌘W` or a click elsewhere puts it away at once with its shell still alive
+- It is off until it is switched on in Settings, Keyboard, where its key, the screen it opens on, the edge it is pinned to, its width and height, whether it hides when focus is lost and whether it stays out of screen sharing are set; the palette has `Show Quick Terminal`, `Change Quick Terminal display`, `Pin Quick Terminal to...` and `Keep Quick Terminal on top`
+
+### The tab list, the bar and the one row
+
+- A tab, or the tabs that are chosen with it, can be moved to another project: dropped on the project's heading, by `Move tab to project...` in the palette (with `Move tab to previous project` and `Move tab to next project`) and by the same line in the tab's menu; the pill says `Move to NAME` while a heading is lit and the line after a move names the tab and the project
+- A tab list that hides at the edge, and one that is put away, are one row with no bar over the cards, at either edge of the window; the corner's door brings the list or its drawer back and the update mark has a place in the row
+- The drawer of a list that hides itself has a pin that keeps the list open, and the row `Tab list` says so
+- `Bottom` puts the whole bar, the project, the tabs, the search, the buttons and the menu, at the foot of the window as the last row
+- With the list at the right, Files and Changes stands at the left of the panes while the list does whatever it does at its edge, and each button is at the edge of the panel it opens
+- The whole row of the bar hides with the tab strip as the toolbar of Rex Beta does, a bar that is away takes no room and comes over the panes, and the row `Bar when the list is away` is not shown while the tabs are along the top
+- The horizontal bar is one shape: the project pill, the tabs, the helpers chip and the round buttons are capsules of one height with one hairline, and the tab in front is the only fill; the sizes of the plates and chips follow Rex Beta's
+- In the horizontal bar the tab in front is one plate inside the capsule of the tabs with one gap on every side, the bar at the foot is the top turned over, a title that does not fit goes out in a fade that never leaves half a letter, a Manager's helpers are one quiet chip that opens a list in the rows of the app's list, and a strip in a capsule fades where a chip is cut, with the capsule's round end
+- The strip folds a Manager's helpers behind their chip until the person opens them, and a Manager and its helpers look like one family wherever they are listed, with one quiet connector
+- In the vertical tab list the arrow of a Manager's helpers is drawn only where a press would put a helper away: a Manager whose helpers all wait for a look shows their count and no arrow
+- The rows of the vertical tab list fade in over 220 ms and glide over 280 ms, a row that goes stays under the others until its fade ends, and the ground of the list goes away with its rows
+- A tab list sorted by title and the heads of the projects stand as a Russian dictionary has them (`ё` beside `е`, `й` for `и` with a breve); a name is one section in either spelling of its letters
+- The lists of earlier sessions no longer offer a session that a live tab carries, and a Thread that was continued with another agent keeps the ids of the sessions whose talk it carries
+- A Computer over ssh can be disconnected without being removed: `Disconnect` on its row, in Settings, Computers and in the palette keeps the entry and moves it to a `Disconnected` section at the foot of the list, shut at first, with a `Connect` for each; a computer that answers has no dot and no word on its line
+
+### Thread
+
+- The three blocks that close an answer follow Cursor's: one card of the changed files (`N Files Changed`, with `Undo all`, `Keep all` and `Review`, a row for each file with its icon and `+N` `-N`, five rows at most and over five four rows and `Show N more`), the time under an answer (`Just now`, `20m ago`, `yesterday`, with its date and `Worked for ...` on a card), and a command as one box with its words, coloured, and what it printed under it
+- The cards between a Thread's last row and its field are one family (leaving, budget, continuing, compact, lost, notice, the cache line, the edit banner, the dictation strip and the programs left running) with one gap to the field and a head that wraps where its line has no room, down to a pane of 360
+- Over the field there is nothing unless something asks the person: the pills (the agents at work, the offered files) stand over it as outline pills and a press opens one tray over them
+- The list that `@` and `/` open is a small popover at the word that is being completed, with the sentence only on the picked row, and it keeps inside the pane and the window at every width
+- The line of git over the field is one pill that is pressed as a whole, the digits of every pill stand in one width, and the composer's box does not step back while the agent works
+- A stopped turn says it in one line with the ways and the time under it in a narrow pane, the helpers' card has one mark for each state, and a hunk's head ends 12 from the card's edge
+- A Thread or a screen that begins anew after a switch between them says why in one plain sentence, and one that begins because nothing was asked says that and nothing more
+- A helper whose turn ends with background tasks still running is done for now and not finished, and its Manager is told how many will wake it
+- The strip of agent tabs at the head of the model menu stays inside its card at any number of ready agents: tabs narrow down to their mark
+- The code in a Thread is coloured in eleven more languages: PowerShell, Protobuf, Scala, Groovy, Gradle, CMake, INI, Properties, R, Perl and LaTeX
+- `Find` in a page and in a file finds a line that spells a letter the other way (`é` as `e` and a mark), the case and whole-word switches read the two spellings as one letter, a Greek word that ends in a final sigma is found where it stands, and text search reads a file that begins with the byte order mark of UTF-16
+- The `not signed in` card no longer shows the shell's prompt and Cursio's start line
+
+### Marks, cards and menus
+
+- The menus, lists and popovers that float over the window are one family: a row is one column with its note under the name, the corner is 16 (the palette and the sheets 14, the tip 6), a Thread's head menu says the one mark that applies, the model's menu stands clear of the card that its chip is in, and the palette says its mode once, on its chip, picks its row in the accent with white words and ends its list on a whole row
+- The Board's mark stands in the same square as the mark of every agent, the head of a card of the rail and the tile of an agent that is gone or outside draw the mark in the one ink that every place gives it, and `Working` is said one way, the ring of work and the word
+- At the narrowest tray a Board card keeps the words of its state and drops the project, and on the start page the title and the first column of cells begin at one left edge
+- In Cursio Light the `+N` and `-N` numerals, the words of a state and the dots for needs you and ready are green, red and amber again and not near-black, the rows of a patch are pale pink and green tints with the head of a hunk on the page's own ground, a pane that is not in front fades less, and the quiet icons of the frame read more clearly; Dark does not move
+
+### Agents
+
+- Every agent is told the same facts about Cursio, from one place, in the start hook, the Thread, the skill and the tool server; an agent can open a folder or an earlier Thread as a tab behind the front one with `cursio open` and the tool `open`, and in front only where the person allowed it
+- pi and omp carry the briefing in their system prompt when they run in a Cursio pane
+- Claude Code starts its Thread on `claude-agent-acp 0.113.0` and Codex on `codex-acp 2.12.1`, and the card of Claude Code says which commands of its screen run in a Thread
+- When the install of an adapter cannot be done, the Thread says why within seconds (a company's certificate, no network, a proxy that wants a sign-in, a registry that refuses, a full disk), offers one `Try again` and no longer waits a minute and a half; a company network that re-signs HTTPS no longer stops the install of Claude Code's and Codex's adapters
+- Antigravity's card shows its quotas from the report its program prints, flags a version before 1.5.1 with an `Update`, and says how Cursio reaches it and that it reads no sign-in; `SECURITY.md` answers `Will I be banned?` for each of the thirteen agents, and the switch that moves to the next account at a limit says in one sentence why a vendor may mind
+- Pages that show Gemini CLI say that its own README moved its free and paid access, and our words about a login say what we know and what stays open
+- The empty page `Accounts` says what accounts are for and where the limits of the agent in use are
+- Hermes has no hooks on Windows, so its row says why and has no `Set up` to press
+- A review of the code found faults that could take away what a person has, and they are mended: `Archive Task` keeps a task whose commits or changes git could not count and asks git without `--force`, the status line of a usage meter keeps the first copy of the person's settings, undoing an import leaves a look that the person changed since, and `Set up` takes a skill folder or an old link for Cursio's own only when it carries Cursio's mark
+
+### Windows
+
+- The three buttons of the window are one flush strip, 46 points wide and as tall as the bar, in the bar and over the corner when they come; Close is the system's red with a white cross
+- A maximized window hides its buttons at rest and brings them back at the top right corner
+- A program that is a shim of `npm` is started through `cmd /c` in a status line, in the setup of a Task and in its made and removed commands, a line that begins in quotes gets PowerShell's call operator, a program named by a drive path with spaces is found, `cursio doctor` says when a status line written for bash will not run, and `cursio` typed bare in a terminal opens the folder
+- The shortcut recorder no longer takes an AltGr press that types a character for the chord of the letter it sits on
+
+### Terminal and panes
+
+- Copy mode is ten commands of the palette with a sentence each, listed while a Terminal pane is in front
+- A pane holds the colour it wears for half a second after its grid was made another size, so the redraw of a program does not flash the pane through its own colour
+- A `cursio wait` on several panes asks the server for those panes only and looks every second once what they say has stood still for ten seconds
+- A pane that has no room for two halves is not split and the person is told before a new pane is started; a tab opened with several panes is whole or not at all
+- A picture whose head says a side over 16384 pixels is refused by the direct Kitty way and by iTerm2
+
+### Language
+
+- The window's files, the Thread and its states, the palette and the one search speak Russian: about 4,000 rows more, and every text that the code asks for has a row or is listed with its reason as one that stays English
+- The bundle lists the languages the window speaks (`en`, `ru`), so the open panel and the permission asks of the system speak Russian where the system does
+- The months of a date are said in Russian as Russian says them, and the names a person types are one name in either spelling of a letter
+- A cron day field that begins with a star, a step or not, makes a day have to be in both day fields, and a clock that is put back no longer starts a moment twice
+
+### Smaller things
+
+- The in-app browser's name ends with `Cursio/VERSION` after Safari's part
+- A server that the Library wrote into the list of an agent that is running says in one quiet line that it counts from the agent's next session
+- The omp side panel waits for an answer that is coming before it sends a second `/btw`, and on a PC `Ctrl+C` in the side card copies what is selected and stops the answer only when nothing is
+- A stop that did not go through when a Task's budget was spent is asked again at the next look until it does
+- The page of Set up this PC cuts the banner of a server between whole letters
+
 ## 0.1.0-alpha.6 - 2026-11-27
 
 ### In short
