@@ -9,6 +9,7 @@ use crate::install::Hooked;
 use crate::wire::AgentState;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const CONVERSATION: &str = "0b4d6c1e-7a52-4f0e-9d3a-5c8e21f7a9b4";
 const TASK: &str = "Read notes.txt and say what is in it";
@@ -166,9 +167,11 @@ fn the_card_runs_cursio_hook_for_it_and_names_no_start_word() {
 
 // ---- the file ------------------------------------------------------------------------------------------------------------------
 
-/// A home of the test with the agent's STATE root made (it has been run) and the customization root beside it not yet.
+/// A home of the test with the agent's STATE root made (it has been run) and the customization root beside it not yet. Each call has a folder of its own, whatever name it is given:
+/// `our_command` is asked by two tests that run side by side, and a folder that both of them make and remove is taken from under one.
 fn home(name: &str) -> (PathBuf, PathBuf) {
-    let home = std::env::temp_dir().join(format!("cursio-antigravity-hooks-{name}-{}", std::process::id()));
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let home = std::env::temp_dir().join(format!("cursio-antigravity-hooks-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&home);
     let folder = VendorId::Antigravity.spec().default_home_in(&home);
     std::fs::create_dir_all(&folder).unwrap();
@@ -211,6 +214,15 @@ fn our_command() -> String {
     let command = read(&home)["cursio"]["Stop"][0]["command"].as_str().unwrap().to_string();
     let _ = std::fs::remove_dir_all(&home);
     command
+}
+
+#[test]
+fn two_homes_made_by_one_name_are_two_folders_so_that_tests_side_by_side_never_share_one() {
+    let (first, _) = home("twice");
+    let (second, _) = home("twice");
+    assert_ne!(first, second, "a folder that two tests make and remove is taken from under one of them");
+    let _ = std::fs::remove_dir_all(&first);
+    let _ = std::fs::remove_dir_all(&second);
 }
 
 #[test]

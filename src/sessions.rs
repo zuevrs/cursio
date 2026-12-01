@@ -2566,6 +2566,13 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_beyond_the_first_plane_is_two_dashes_in_the_folder_of_a_project_as_claude_code_counts_it() {
+        // Claude Code is a JavaScript program: it makes a dash of each unit of UTF-16 that is no letter or digit of ASCII (`replace(/[^a-zA-Z0-9]/g, "-")`), and a character after U+FFFF is two units.
+        assert_eq!(claude_folder(Path::new("/Users/me/\u{1f680}app")), "-Users-me---app", "an emoji");
+        assert_eq!(claude_folder(Path::new("/Users/me/\u{20bb7}\u{e9}")), "-Users-me----", "a letter of the second plane, then one of the first that is no ASCII");
+    }
+
+    #[test]
     fn the_homes_are_where_the_environment_says_and_else_in_the_home_folder() {
         // The paths are whole ones of the system that runs the test (`testkit::whole`): a path with no drive is no whole path on Windows.
         use crate::testkit::whole;

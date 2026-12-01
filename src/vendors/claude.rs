@@ -1223,11 +1223,13 @@ impl VendorSessionStore for ClaudeSessions {
 
 /// The name Claude Code gives the folder that keeps what it remembers of a
 /// project: its path, with everything that is not a letter or a digit a dash.
+/// Claude Code is a JavaScript program and makes a dash of each unit of UTF-16,
+/// so a character after U+FFFF (an emoji) is two dashes.
 /// A path whose name is longer than `FOLDER_NAME_KEEPS` letters has the folder
 /// of its first `FOLDER_NAME_KEEPS`, a dash and a hash of the path instead
 /// (`is_folder_of`).
 pub fn project_folder(root: &Path) -> String {
-    root.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+    root.to_string_lossy().encode_utf16().map(|unit| u8::try_from(unit).ok().filter(u8::is_ascii_alphanumeric).map_or('-', char::from)).collect()
 }
 
 /// How many letters of a path's name Claude Code keeps in the name of the folder of its sessions.

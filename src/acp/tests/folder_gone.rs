@@ -12,6 +12,14 @@ fn words(line: &str) -> Vec<String> {
     line.split_whitespace().map(str::to_string).collect()
 }
 
+/// The words of `--cwd PATH -- agent --acp`, where the path is ONE word whatever its name holds (the temporary folder has a space in its name on some computers).
+fn words_in(path: &Path) -> Vec<String> {
+    let mut line = words("--cwd");
+    line.push(path.display().to_string());
+    line.extend(words("-- agent --acp"));
+    line
+}
+
 #[test]
 fn a_folder_that_is_gone_is_no_mistake_of_the_line() {
     let parsed = parse_args(&words(&format!("--cwd {GONE} -- agent --acp")), false, false, 80);
@@ -43,7 +51,7 @@ fn a_folder_that_is_given_as_a_path_from_here_and_is_gone_is_named_whole() {
 fn a_folder_that_is_there_is_made_whole_as_it_was_and_is_nothing_to_say() {
     let scratch = Scratch::new("b438-there");
     let folder = scratch.create().to_path_buf();
-    let options = parse_args(&words(&format!("--cwd {} -- agent --acp", folder.display())), false, false, 80).unwrap();
+    let options = parse_args(&words_in(&folder), false, false, 80).unwrap();
     assert_eq!(options.cwd, crate::os_fs::canonical(&folder).unwrap());
     assert_eq!(folder_line(&options.cwd), None);
     // No `--cwd`: the folder that this is run in, which is one.
@@ -57,7 +65,7 @@ fn a_file_is_no_folder_to_work_in() {
     let scratch = Scratch::new("b438-file");
     let file = scratch.create().join("notes.txt");
     std::fs::write(&file, "text").unwrap();
-    let options = parse_args(&words(&format!("--cwd {} -- agent --acp", file.display())), false, false, 80).unwrap();
+    let options = parse_args(&words_in(&file), false, false, 80).unwrap();
     let said = folder_line(&options.cwd).expect("a file is no folder");
     assert_eq!(said, format!("cursio: acp: {} is not a folder", options.cwd.display()));
 }

@@ -315,12 +315,9 @@ pub(crate) fn lies_whole(db: &Path) -> bool {
     beside("-wal") == 0 && beside("-journal") == 0
 }
 
-/// `db` as the URI that opens it immutable: every byte that is not a plain path letter is `%XX`, so that a `?` or a `#` in a folder's name is not taken for the URI's own. None where the path is not
-/// text, and on Windows (a drive and its backslashes are no URI path, and there is no `sqlite3` there to ask).
+/// `db` as the URI that opens it immutable: every byte that is not a plain path letter is `%XX`, so that a `?` or a `#` in a folder's name is not taken for the URI's own, and a drive and its
+/// backslashes (`C%3A%5C...`) come back to what they were when SQLite reads the URI, which a `sqlite3` that a PC has opens as it does on a Unix. None where the path is not text.
 fn immutable_uri(db: &Path) -> Option<String> {
-    if !cfg!(unix) {
-        return None;
-    }
     let mut uri = String::from("file:");
     for byte in db.to_str()?.bytes() {
         match byte {
@@ -361,3 +358,6 @@ pub(super) fn stored_in(json: &str, at: u64) -> Option<Stored> {
     let variant = model.as_deref().and_then(|model| text(value.get("variant")?, model)).map(str::to_string);
     Some(Stored { at, model, variant })
 }
+
+#[cfg(test)]
+mod uri_tests;

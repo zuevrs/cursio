@@ -597,7 +597,8 @@ fn words_of(line: &str) -> Vec<(usize, &str)> {
     words
 }
 
-/// In how many seconds the line says the quota resets: the length of time after `resets in` (or `refreshes in`, `renews in`). Nothing where the line names no such length.
+/// In how many seconds the line says the quota resets: the length of time after `resets in` (or `refreshes in`, `renews in`). Nothing where the line names no such length, or names it with
+/// a fraction (`1.5 hours`), or with more than a calendar holds.
 fn reset_in(line: &str) -> Option<i64> {
     let words = words_of(line);
     let at = words.iter().position(|(_, word)| matches!(*word, "reset" | "resets" | "refresh" | "refreshes" | "renew" | "renews" | "replenishes"))?;
@@ -610,24 +611,26 @@ fn reset_in(line: &str) -> Option<i64> {
         let unit = &word[digits.len()..];
         match (digits.is_empty(), unit.is_empty(), waiting) {
             (true, false, None) if matches!(word, "and") => {}
-            // `3h`, and `3` that waits for its `hours`.
-            (false, false, _) => {
+            // `3h`, and `3` that waits for its `hours`. A number that waits is followed by its unit and by nothing else: `1.5 hours` and `1,5 hours` are the numbers `1` and `5` to these words,
+            // and read as one that was not written (five hours), so a number that comes while another waits ends the reading.
+            (false, false, None) => {
                 let Some(seconds) = unit_seconds(unit) else { break };
-                total += digits.parse::<i64>().ok()?.checked_mul(seconds)?;
+                total = total.checked_add(digits.parse::<i64>().ok()?.checked_mul(seconds)?)?;
                 any = true;
                 waiting = None;
             }
-            (false, true, _) => waiting = Some(digits.parse().ok()?),
+            (false, true, None) => waiting = Some(digits.parse().ok()?),
             (true, false, Some(count)) => {
                 let Some(seconds) = unit_seconds(unit) else { break };
-                total += count.checked_mul(seconds)?;
+                total = total.checked_add(count.checked_mul(seconds)?)?;
                 any = true;
                 waiting = None;
             }
             _ => break,
         }
     }
-    (any && total > 0).then_some(total)
+    // A length that no calendar holds (past the year 9999, as `limits::seconds` has it) is none, and so is a sum that does not fit in a number: the time it would make is one that no clock can say.
+    (any && (1..=crate::asked::LAST_SECOND as i64).contains(&total)).then_some(total)
 }
 
 /// How many seconds a unit of time written in a report stands for.
@@ -647,6 +650,10 @@ mod windows_tests;
 // A program that is not there, in a test that a PC runs too (`run` is started by no other test of a system with no `sh`).
 #[cfg(test)]
 mod not_there_tests;
+
+// The numbers of a sentence of the report that are not the ones a person writes: one that does not fit, one that no calendar holds, and one with a fraction.
+#[cfg(test)]
+mod odd_numbers_tests;
 
 #[cfg(test)]
 mod tests {

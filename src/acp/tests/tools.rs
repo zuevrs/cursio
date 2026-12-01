@@ -21,8 +21,12 @@ fn files_go_along_with_what_is_said_a_picture_in_itself_and_another_file_as_a_li
     assert_eq!((&prompt[1]["type"], &prompt[1]["mimeType"]), (&json!("image"), &json!("image/png")));
     assert_eq!(prompt[1]["data"], crate::mcp::base64(&[0x89, b'P', b'N', b'G']));
     assert_eq!((&prompt[2]["type"], &prompt[2]["name"], &prompt[2]["mimeType"]), (&json!("resource_link"), &json!("note.md"), &json!("text/markdown")));
-    // The address of a file in the form of its system: on Windows a slash for each backslash, and one more before the drive.
-    let address = if cfg!(windows) { format!("file:///{}/note.md", dir.display().to_string().replace('\\', "/")) } else { format!("file://{}/note.md", dir.display()) };
+    // The address of a file in the form of its system: on Windows a slash for each backslash, and one more before the drive (its colon stays). What is no letter, digit or one of `-_.~/`
+    // is written as `%` and the two digits of each of its bytes, as in the temporary folder of a computer where a name has a space or a letter of another alphabet.
+    let slashed = format!("{}/note.md", dir.display()).replace('\\', "/");
+    let (drive, rest) = if cfg!(windows) { slashed.split_at(2) } else { ("", slashed.as_str()) };
+    let encoded: String = rest.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~/".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect();
+    let address = if cfg!(windows) { format!("file:///{drive}{encoded}") } else { format!("file://{drive}{encoded}") };
     assert_eq!(prompt[2]["uri"], address);
     // A file that is not there is not sent.
     assert_eq!(prompt.as_array().unwrap().len(), 3, "{prompt}");
