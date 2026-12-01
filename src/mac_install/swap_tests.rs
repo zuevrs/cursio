@@ -143,6 +143,18 @@ fn the_way_back_of_an_earlier_update_is_taken_away_when_the_next_one_comes() {
 }
 
 #[test]
+fn the_way_back_of_an_earlier_update_stays_when_the_system_refuses_the_exchange() {
+    // The page says that the old app is kept "until the next update takes it away": an update that did not happen takes nothing away.
+    let world = world("mac-swap-older-refused");
+    let older = world.backup();
+    std::fs::create_dir_all(older.join("Contents")).unwrap();
+    std::fs::write(older.join("Contents").join("who"), "older").unwrap();
+    replace_with(&Ops { exchange: refused, rename: renamed }, &world.root, &world.app, VERSION).unwrap_err();
+    assert_eq!(who(&older), "older", "the way back that the update before kept is where it was");
+    assert_eq!((who(&world.app), who(&world.stage())), ("old".to_string(), "new".to_string()), "and nothing else moved");
+}
+
+#[test]
 fn an_exchange_that_the_system_refuses_changes_nothing_and_says_why() {
     let world = world("mac-swap-refused");
     let words = replace_with(&Ops { exchange: refused, rename: renamed }, &world.root, &world.app, VERSION).unwrap_err();

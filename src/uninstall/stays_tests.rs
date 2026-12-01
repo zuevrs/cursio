@@ -28,7 +28,13 @@ fn sizes_are_said_in_thousands_as_the_finder_says_them() {
         (1000, "1.0 KB"),
         (1500, "1.5 KB"),
         (99_949, "99.9 KB"),
+        // A size that rounds up to the next figure or the next unit is said as that, not as `100.0 KB` or `1000 KB`.
+        (99_950, "100 KB"),
         (100_000, "100 KB"),
+        (999_499, "999 KB"),
+        (999_500, "1.0 MB"),
+        (99_950_000, "100 MB"),
+        (999_999_999, "1.0 GB"),
         (212_000_000, "212 MB"),
         (1_400_000_000, "1.4 GB"),
         (2_500_000_000_000, "2.5 TB"),

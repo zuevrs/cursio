@@ -354,6 +354,25 @@ fn a_link_that_goes_to_another_program_is_not_cursios_and_stays() {
     assert_eq!(first_run::read(&host.data), None, "nothing was removed, so no mark of a removal");
 }
 
+#[cfg(unix)]
+#[test]
+fn run_from_a_pane_it_leaves_the_link_that_the_panes_use_where_it_is_as_the_list_of_what_stays_says() {
+    // A pane has the folder of Cursio's own first on its PATH, with the link of the panes in it, so the PATH of a command that is run there names it. The list of what stays names the folder and the page says
+    // that the command touches none of it: the link in it is not "the link that gives your terminal the cursio command".
+    let (_scratch, mut host, link) = world("uninstall-panes-link");
+    let panes = host.pane_bin.clone().expect("the world has the folder of the panes");
+    std::fs::create_dir_all(&panes).unwrap();
+    let panes_link = panes.join("cursio");
+    crate::os_fs::symlink(host.gathered.binary.as_ref().unwrap(), &panes_link).unwrap();
+    host.gathered.path.as_mut().unwrap().insert(0, panes);
+    let stand = Stand::new(&link);
+    let (code, said) = go(&host, &stand, YES, "");
+    assert_eq!(code, 0, "{said}");
+    assert!(!still_there(&link), "the link that the person's terminal finds is taken away: {said}");
+    assert!(still_there(&panes_link), "the link that the panes use is on the list of what stays, and was taken away: {said}");
+    assert!(said.contains("~/.cursio/bin"), "the folder is still told as what stays: {said}");
+}
+
 // ---- the login item and the server -------------------------------------------------------------------------------------------------
 
 #[cfg(unix)]

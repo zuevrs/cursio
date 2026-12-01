@@ -495,12 +495,14 @@ pub fn install(know: &Know, disk: &dyn Disk) -> Result<Done, String> {
 }
 
 /// Takes away the links of Cursio's: the one the shell finds, and any other in the four places. Only a symbolic link that goes to a Cursio
-/// app is taken; what else stands under the name is left. Returns what was removed.
+/// app is taken; what else stands under the name is left. Returns what was removed. A link that cannot be taken (a folder that is not the person's to write in) does not keep the ones
+/// behind it from being taken: the answer is then the words of each that was refused, and of the ones that were taken.
 pub fn remove(know: &Know, disk: &dyn Disk) -> Result<Vec<PathBuf>, String> {
     let mut dirs: Vec<PathBuf> = know.path.unwrap_or_default().to_vec();
     dirs.extend(places(know.home));
     let mut seen = Vec::new();
     let mut gone = Vec::new();
+    let mut refused = Vec::new();
     for dir in dirs {
         if seen.contains(&dir) {
             continue;
@@ -515,12 +517,19 @@ pub fn remove(know: &Know, disk: &dyn Disk) -> Result<Vec<PathBuf>, String> {
         let at = dir.join(LINK_FILE);
         match disk.unlink(&at) {
             Ok(()) => gone.push(at),
-            Err(error) => {
-                return Err(format!("Cursio could not remove the link at {}: {}.", shown(&at, Some(know.home)), crate::io_words::why(&error)));
-            }
+            Err(error) => refused.push(format!("Cursio could not remove the link at {}: {}.", shown(&at, Some(know.home)), crate::io_words::why(&error))),
         }
     }
-    Ok(gone)
+    if refused.is_empty() {
+        return Ok(gone);
+    }
+    let taken: Vec<String> = gone.iter().map(|at| shown(at, Some(know.home))).collect();
+    let refused = refused.join(" ");
+    Err(match taken.as_slice() {
+        [] => refused,
+        [one] => format!("{refused} The link at {one} was taken away."),
+        many => format!("{refused} The links at {} were taken away.", many.join(", ")),
+    })
 }
 
 // ---- what this process knows ------------------------------------------------------------------------------------------------------

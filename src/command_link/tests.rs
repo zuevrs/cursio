@@ -405,6 +405,55 @@ fn remove_takes_the_links_of_cursios_and_nothing_else() {
     assert_eq!(state(&mac.know(&path), &RealDisk), State::Elsewhere { at: usr.join(COMMAND) });
 }
 
+/// The real disk, but for one link that it will not take away (a folder that is not the person's to write in).
+#[cfg(unix)]
+struct Refusing(PathBuf);
+
+#[cfg(unix)]
+impl Disk for Refusing {
+    fn entry(&self, dir: &Path) -> Entry {
+        RealDisk.entry(dir)
+    }
+
+    fn writable(&self, dir: &Path) -> bool {
+        RealDisk.writable(dir)
+    }
+
+    fn link(&self, to: &Path, at: &Path) -> io::Result<()> {
+        RealDisk.link(to, at)
+    }
+
+    fn unlink(&self, at: &Path) -> io::Result<()> {
+        if at == self.0 { Err(io::ErrorKind::PermissionDenied.into()) } else { RealDisk.unlink(at) }
+    }
+
+    fn make_dir(&self, dir: &Path) -> io::Result<()> {
+        RealDisk.make_dir(dir)
+    }
+
+    fn mine(&self, dir: &Path) -> bool {
+        RealDisk.mine(dir)
+    }
+}
+
+// Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
+#[cfg(unix)]
+#[test]
+fn a_link_that_is_refused_does_not_keep_the_links_behind_it_from_being_taken() {
+    let mac = Mac::new("link-remove-refused");
+    let (system, local) = (mac.dir("usr/local/bin"), mac.dir(".local/bin"));
+    symlink(&mac.binary, system.join(COMMAND)).unwrap();
+    symlink(&mac.binary, local.join(COMMAND)).unwrap();
+    // The folder in front is the one that is refused, as `/usr/local/bin` is to a person who is not an administrator.
+    let path = [system.clone(), local.clone()];
+    let Err(words) = remove(&mac.know(&path), &Refusing(system.join(COMMAND))) else { panic!("one link was refused, and the answer was that all went") };
+    let named = |dir: &Path| shown(&dir.join(COMMAND), Some(mac.home.as_path()));
+    assert!(words.contains("could not remove the link at") && words.contains(&named(&system)), "the refused link is named: {words}");
+    assert!(words.contains(&named(&local)), "and the one that was taken is named too, so that nobody has to look: {words}");
+    assert!(std::fs::symlink_metadata(system.join(COMMAND)).is_ok(), "the refused link is as it was");
+    assert!(std::fs::symlink_metadata(local.join(COMMAND)).is_err(), "the link behind it is taken away all the same");
+}
+
 // Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]

@@ -1,5 +1,5 @@
 //! The step that puts the new app in the place of the one that runs. The app that runs is never deleted: it is kept in `updates/install/previous` as the way back, and what was there from the update before
-//! is taken away now, which is what "until the next update comes" means.
+//! is taken away when the new app is in place, which is what "until the next update comes" means.
 //!
 //! Where the disk can (APFS and HFS+ can), the two apps are EXCHANGED in one step (`renamex_np` with `RENAME_SWAP`): there is no moment at which the path of the app names nothing, so a crash or a power cut
 //! in the middle leaves either app whole in its place. The old one, which the exchange leaves where the new one was, is then moved into `previous`. Where the disk cannot exchange (and on every system that is
@@ -76,8 +76,8 @@ fn why(error: &io::Error) -> String {
     io_words::why(error)
 }
 
-/// Puts the copy of `version` in the place of `app`, and the app that was there in `previous`. The way back of an earlier update goes first. Nothing is changed where the words are an error before the
-/// exchange or the first rename; where the second rename fails the app is put back, and the words say so.
+/// Puts the copy of `version` in the place of `app`, and the app that was there in `previous`. The way back of an earlier update goes once the exchange is made (before the first rename, where the disk
+/// cannot exchange). Nothing is changed where the words are an error before the exchange or the first rename; where the second rename fails the app is put back, and the words say so.
 pub fn replace(root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
     replace_with(&Ops::system(), root, app, version)
 }
@@ -85,13 +85,24 @@ pub fn replace(root: &Path, app: &Path, version: &str) -> Result<Replaced, Strin
 pub(super) fn replace_with(ops: &Ops, root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
     let new = staged(root, app, version).filter(|new| new.is_dir()).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
     let backup = previous_of(root, app).ok_or_else(|| tr!("the app has no name to keep it by").to_string())?;
-    // What the update before this one kept is taken away: one way back is kept, the newest.
-    let _ = std::fs::remove_dir_all(previous_dir(root));
-    std::fs::create_dir_all(previous_dir(root)).map_err(|error| why(&error))?;
+    // The folder of the way back is made before anything moves, so that a place that cannot hold it is told first.
+    let previous = previous_dir(root);
+    std::fs::create_dir_all(&previous).map_err(|error| why(&error))?;
+    // What the update before this one kept is taken away: one way back is kept, the newest. An update that is refused has not happened, and takes nothing away.
+    let empty = || {
+        let _ = std::fs::remove_dir_all(&previous);
+        std::fs::create_dir_all(&previous).map_err(|error| why(&error))
+    };
     match (ops.exchange)(&new, app) {
         // The old app is where the new one was: it goes into `previous`, and where that fails it stays where it is, which is still a way back.
-        Ok(()) => Ok(Replaced { previous: if (ops.rename)(&new, &backup).is_ok() { backup } else { new } }),
-        Err(error) if cannot_exchange(&error) => two_renames(ops, &new, app, &backup),
+        Ok(()) => {
+            let _ = empty();
+            Ok(Replaced { previous: if (ops.rename)(&new, &backup).is_ok() { backup } else { new } })
+        }
+        Err(error) if cannot_exchange(&error) => {
+            empty()?;
+            two_renames(ops, &new, app, &backup)
+        }
         Err(error) => Err(tr_f!("the new Cursio could not be put in place: {why}", why = why(&error))),
     }
 }

@@ -527,7 +527,11 @@ fn the_command_link(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, S
         let _ = writeln!(out, "Windows has no link of Cursio's: the launcher cursio.cmd is in the folder of the program, which is deleted by hand.");
         return Ok(Told::Nothing);
     }
-    let know = ctx.host.gathered.know();
+    // A command that is run in a pane has the folder of the panes' own link on its PATH. That link is a row of `PLACES` that stays, and the page says that this command touches none
+    // of those, so the folder is not looked in.
+    let gathered = &ctx.host.gathered;
+    let path: Option<Vec<PathBuf>> = gathered.path.as_ref().map(|dirs| dirs.iter().filter(|dir| Some(*dir) != ctx.host.pane_bin.as_ref()).cloned().collect());
+    let know = command_link::Know { binary: gathered.binary.as_deref(), path: path.as_deref(), home: &gathered.home };
     let gone = if dry { command_link::remove(&know, &Looking(&*ctx.host.disk))? } else { command_link::remove(&know, &*ctx.host.disk)? };
     if gone.is_empty() {
         let _ = writeln!(out, "There is no link of Cursio's to take away.");
@@ -679,12 +683,13 @@ pub fn size_words(bytes: u64) -> String {
     }
     let mut value = bytes as f64 / 1000.0;
     let mut unit = 0;
-    while value >= 1000.0 && unit < 3 {
+    // The figure is said with no decimal from 99.95 (one decimal would round it up to `100.0`) and the unit is the next from 999.5 (no decimal would round it up to `1000`).
+    while value >= 999.5 && unit < 3 {
         value /= 1000.0;
         unit += 1;
     }
     let name = ["KB", "MB", "GB", "TB"][unit];
-    if value >= 100.0 { format!("{value:.0} {name}") } else { format!("{value:.1} {name}") }
+    if value >= 99.95 { format!("{value:.0} {name}") } else { format!("{value:.1} {name}") }
 }
 
 /// The size of a folder as it is said beside its name.
