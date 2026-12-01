@@ -3,7 +3,7 @@
 //! edge, with a fill, a ring and round corners at its top, the field's own top corners squared to meet it, and the card of the agents joined to it as a tab: a form drawn over the field. It is
 //! gone. The row is what Cursor draws (`ui-agent-tray__prompt-header-agents-pill`, composer/m09032): outline pills `POD` (28) high standing `POD_AIR` (8) over the field's top edge, with nothing
 //! under them and no ground of their own, and the field has all four of its corners. The row holds the working line first (the pill, where the agent works and its own line is out of sight), then
-//! the pills in the order of the row: `Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`, then the ones that say how the folder stands (the changes, the branch, the server). The programs
+//! the pills in the order of the row: `Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`, then the ones that say how the folder stands (the changes, the server; the branch is no pill of the row, it is the chain at the left of the bar's foot, `branch_chip`). The programs
 //! the agent left running are not a pill here while the quiet block of them stands in the flow (`tray.rs`, `b1422`: it tells a state and takes no room from the field, and it is the one thing
 //! of this zone that was not moved; `Running 2` is the pill for where that block does not stand).
 //!
@@ -383,7 +383,7 @@ impl ChatView {
             Some(Slot::More) => Some(vec![self.more_card(&row, &mut acts, cx)]),
             // What the agent left running lists its programs, each with its Stop (`running_card.rs`).
             Some(Slot::Chip(Kind::Running)) => Some(vec![self.running_card(cx)]),
-            // The three that say how the folder stands have no card of their own: their press is what their pill did.
+            // The chips of a side answer, of the changes and of the server have no card of their own here: their press is what their pill did.
             Some(Slot::Chip(_)) | None => None,
         };
         // A piece that the row did not take, and the card of `+N` did not either, was not drawn: the names inside it are not to be believed (b708).

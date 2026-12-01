@@ -452,6 +452,7 @@ impl ChatView {
         }
         self.indexing_for = Some(root.to_path_buf());
         let root = root.to_path_buf();
+        let looked_in = root.clone();
         cx.spawn(async move |this, cx| {
             let (index, folders) = cx
                 .background_executor()
@@ -462,6 +463,10 @@ impl ChatView {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                // The folder was left while its files were looked for (the agent said where it works, or the Thread moved): they are not the files of the folder that is wanted now, whose own look is the one waited for.
+                if this.indexing_for.as_deref() != Some(looked_in.as_path()) {
+                    return;
+                }
                 this.index = Some(Arc::new(index));
                 this.mentions.folders = Some(Arc::new(folders));
                 this.indexed_for = this.indexing_for.take();
@@ -481,9 +486,14 @@ impl ChatView {
         let Some(index) = self.index.clone().filter(|_| self.indexed_for.as_deref() == Some(root)) else { return };
         self.mentions.symbolling = Some(root.to_path_buf());
         let root = root.to_path_buf();
+        let looked_in = root.clone();
         cx.spawn(async move |this, cx| {
             let found = cx.background_executor().spawn(async move { context::scan_symbols(&root, &index) }).await;
             this.update(cx, |this, cx| {
+                // As for the files: what was read in a folder that was left is not the symbols of the one wanted now.
+                if this.mentions.symbolling.as_deref() != Some(looked_in.as_path()) {
+                    return;
+                }
                 this.mentions.symbols = Some(Arc::new(found));
                 this.mentions.symbols_for = this.mentions.symbolling.take();
                 this.offer(cx);

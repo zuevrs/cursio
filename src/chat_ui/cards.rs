@@ -2737,13 +2737,19 @@ pub(super) fn queue_menu(
                     named(div().w_full().min_h(px(crate::controls::MENU_ROW)).flex().items_center().text_size(px(12.5)).child(label), move || format!("{name}-{n}"))
                 })
                     .on_click(move |_, window, cx| {
-                        view.update(cx, |this, cx| match name {
-                            "queue-edit" => this.queue_edit(place, text.clone(), files.clone(), window, cx),
-                            "queue-up" => this.queue_move(place, place - 1, cx),
-                            "queue-down" => this.queue_move(place, place + 1, cx),
-                            "queue-side" => this.queue_to_side(place, text.clone(), window, cx),
-                            _ => {
-                                this.unqueue(place, text.clone(), cx);
+                        view.update(cx, |this, cx| {
+                            // The menu stays open for as long as it is read, and the queue goes on under it: a line that is not at its place any more is left alone.
+                            if !this.still_waits_at(place, &text, cx) {
+                                return;
+                            }
+                            match name {
+                                "queue-edit" => this.queue_edit(place, text.clone(), files.clone(), window, cx),
+                                "queue-up" => this.queue_move(place, place - 1, cx),
+                                "queue-down" => this.queue_move(place, place + 1, cx),
+                                "queue-side" => this.queue_to_side(place, text.clone(), window, cx),
+                                _ => {
+                                    this.unqueue(place, text.clone(), cx);
+                                }
                             }
                         })
                         .ok();

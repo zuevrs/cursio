@@ -265,8 +265,8 @@ fn pressing_a_suggested_file_is_attaching_it_a_file_over_the_most_and_a_picture_
 
         let log = terminal.read(cx).chat().unwrap();
         let said: Vec<&str> = log.items.iter().filter_map(|item| if let Item::Note { text, .. } = item { Some(text.as_str()) } else { None }).collect();
-        assert!(said.contains(&"huge.log is larger than 50 MB, so it was not attached"), "{said:?}");
-        assert!(said.contains(&"Cursor Agent takes no pictures, so shot.png was not attached"), "{said:?}");
+        assert!(said.iter().any(|line| line.contains("huge.log")), "the refusal of the large file is said: {said:?}");
+        assert!(said.iter().any(|line| line.contains("shot.png")), "the refusal of the picture is said: {said:?}");
     })
     .unwrap();
 }

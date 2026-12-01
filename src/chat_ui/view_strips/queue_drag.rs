@@ -184,10 +184,11 @@ impl ChatView {
         }
     }
 
-    /// The line `carried` was let go on the line at `onto`: it takes that place and the lines between shift by one.
+    /// The line `carried` was let go on the line at `onto`: it takes that place and the lines between shift by one. The place that the hand took it from was said some time ago, and the
+    /// queue goes on while the line is carried: a line that is not at that place any more is not moved, for a move told from it would carry the line that stands there, or none.
     fn queue_dropped(&mut self, carried: &Carried, onto: usize, cx: &mut Context<Self>) {
         self.queue_over = None;
-        if landing(carried.place, carried.group, onto).is_some() {
+        if landing(carried.place, carried.group, onto).is_some() && self.still_waits_at(carried.place, &carried.text, cx) {
             self.queue_carry(carried.place, onto, &carried.text, cx);
         }
         cx.notify();

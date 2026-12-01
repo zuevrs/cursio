@@ -163,6 +163,52 @@ fn a_line_let_go_on_itself_or_outside_every_line_stays_where_it_was_and_leaves_n
     assert!(!after.contains_key("chat-queue-landing"), "and no blue line is left behind");
 }
 
+/// The third of three lines is taken and carried to the edge of the first; before it is let go the program says what became of the queue meanwhile (`meanwhile`), and then it is let go there.
+/// Gives what waits at the end, and what the program was told.
+fn carried_while(cx: &mut TestAppContext, meanwhile: Event) -> (Vec<String>, Vec<(usize, usize)>) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_wait());
+    let boxes = cx.update_window(handle, |_, window, cx| drawn_with_card(window, cx, &view, "chat-foot-chip-queue", 900.0)).unwrap();
+    forget_told();
+    let (end, _) = carry_to(cx, handle, &boxes, "chat-queued-row-2", "chat-queued-row-0");
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[meanwhile], cx)));
+    release(cx, handle, end);
+    (waiting(cx, &terminal), moves_told())
+}
+
+#[gpui_kit::test]
+fn a_line_that_was_moved_by_the_program_while_it_was_carried_is_not_moved_from_the_place_it_was_taken_from(cx: &mut TestAppContext) {
+    // The third line went up to the second place on the program's own word: the third place, where the hand took it from, is the line "two"'s now.
+    let (waits, told) = carried_while(cx, Event::QueueMoved { from: 2, to: 1 });
+    assert!(told.is_empty(), "a move from the place where another line stands would carry that line: {told:?} was told");
+    assert_eq!(waits, ["one", "three", "two"], "the lines stand as the program put them");
+}
+
+#[gpui_kit::test]
+fn a_line_let_go_after_the_first_line_left_the_queue_is_not_moved_from_a_place_that_the_queue_has_not_any_more(cx: &mut TestAppContext) {
+    // The program took the first line to run it: the third line stands second now, and the third place, where the hand took it from, is no line's.
+    let (waits, told) = carried_while(cx, Event::Unqueued { at: 0 });
+    assert!(told.is_empty(), "the program is told no move of a place that its queue has not got: {told:?} was told");
+    assert_eq!(waits, ["two", "three"], "the lines that wait keep their order");
+}
+
+#[gpui_kit::test]
+fn a_menu_that_was_opened_before_the_queue_moved_does_not_take_back_the_line_that_stands_at_its_place_now(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_wait());
+    cx.update_window(handle, |_, window, cx| drawn_with_card(window, cx, &view, "chat-foot-chip-queue", 900.0)).unwrap();
+    // The menu of the third line is open and is read.
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "queue-more-2")).unwrap();
+    cx.run_until_parked();
+    let menu = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
+    assert!(menu.contains_key("queue-remove-2"), "the menu has its row for taking the line back: {:?}", names_with(&menu, "queue-"));
+    // The program takes the first line to run it, so that the third line is the second now, and the third place is no line's.
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Unqueued { at: 0 }], cx)));
+    forget_told();
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "queue-remove-2")).unwrap();
+    cx.run_until_parked();
+    assert!(said_so().iter().all(|input| !matches!(input, Input::Unqueue { .. })), "no line is taken back from a place that was left: {:?}", said_so());
+    assert_eq!(waiting(cx, &terminal), ["two", "three"], "and the lines that wait are as the program has them");
+}
+
 #[gpui_kit::test]
 fn the_lines_that_wait_for_the_agent_to_come_up_are_carried_among_themselves_whole(cx: &mut TestAppContext) {
     // A Thread that has a message already (a person's own, above) keeps every line that waits in the strip: the first words stand as a row of the Thread only in a

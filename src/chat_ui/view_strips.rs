@@ -312,6 +312,13 @@ impl ChatView {
         (rows, first_held)
     }
 
+    /// Whether the line with these words still waits at `place`, as the strip lists the lines now. A menu that was opened, or a hand that took a line, names the place that the line had
+    /// then, and the queue goes on under it (the agent takes its first line to run it, or the program moves two of them): the place is another line's by then, or nobody's, and what is
+    /// done from it is done to the wrong line.
+    pub(super) fn still_waits_at(&self, place: usize, text: &str, cx: &App) -> bool {
+        self.queued_lines(cx).0.get(place).is_some_and(|(_, words, _)| words == text)
+    }
+
     /// What the message that waits for room waits for, in words: how many Threads work and how many the limit lets (`ChatLog::work_wait`, told by the program of the
     /// pane while the Thread is held back by the limit on how many work at once). None where nothing waits for room.
     pub(super) fn room_words(&self, cx: &App) -> Option<String> {
