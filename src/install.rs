@@ -931,6 +931,7 @@ impl Done {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn change(
     path: &Path,
     dry: bool,

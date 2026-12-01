@@ -238,10 +238,11 @@ fn value_of(words: &[Tok], flag: char) -> Option<String> {
     None
 }
 
-/// The number of the window that `select-window -t N` goes to, where the first window is numbered `base`.
+/// The number of the window that `select-window -t N` goes to, where the first window is numbered `base`. Both are numbers that a hand wrote, and a
+/// sum of them that does not fit in a word of 64 bits is no number of a window.
 fn window_number(target: &str, base: i64) -> Option<i64> {
     let digits = target.trim_start_matches([':', '=', '^']);
-    digits.parse::<i64>().ok().map(|number| number - base + 1)
+    digits.parse::<i64>().ok()?.checked_sub(base)?.checked_add(1)
 }
 
 /// What a command, with the words after it, comes to: a command of Cursio's, or why there is none.

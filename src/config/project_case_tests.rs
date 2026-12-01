@@ -20,3 +20,20 @@ fn a_table_written_in_the_other_case_of_its_folder_holds_for_the_folder_on_windo
     }
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// The same disk that holds a table for the folder in the other case holds the home folder in it too: a key that writes the home folder in the other case is the home folder, which is no
+/// project and whose table would be the table of every pane below it. A Unix has two folders where the cases differ, and the key in the other case is another folder there, a project.
+#[test]
+fn the_home_folder_is_no_project_in_whatever_case_a_key_writes_it() {
+    let home = crate::os_fs::canonical(kit::folder("proj-case-home")).unwrap();
+    let typed = home.display().to_string();
+    for key in [typed.clone(), typed.to_lowercase(), typed.to_uppercase(), typed.replace('\\', "/").to_lowercase(), format!("{}\\", typed.to_uppercase())] {
+        let table = format!("[projects.\"{}\"]\nchat_tools = \"none\"\n", crate::testkit::in_toml(Path::new(&key)));
+        let value: toml::Value = toml::from_str(&table).unwrap();
+        let projects = super::project::Projects::read(value.get("projects"), Some(&home));
+        let is_home = cfg!(windows) || key.trim_end_matches('\\') == typed;
+        assert_eq!(projects.is_empty(), is_home, "{key}: {:?}", projects.problems);
+        assert_eq!(projects.problems.len(), usize::from(is_home), "{key}: {:?}", projects.problems);
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}

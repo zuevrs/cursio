@@ -29,6 +29,12 @@ mod names_folded_tests;
 // An entry is found by its name as the reader holds the name up: what changes an entry by its name does not compare in a way of its own.
 #[cfg(test)]
 mod entry_names_tests;
+#[cfg(test)]
+mod list_words_tests;
+#[cfg(test)]
+mod older_name_tests;
+#[cfg(test)]
+mod forward_names_tests;
 
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
@@ -1195,7 +1201,11 @@ impl Pick {
                     .to_string(),
                 ),
             ),
-            Pick::TerminalMinContrast(on) => one("terminal", "terminal_min_contrast", Setting::Bool(*on)),
+            // The reader takes `min_contrast` for this key too, and both in one table are the key given twice, which it refuses: the older name goes out with the write.
+            Pick::TerminalMinContrast(on) => vec![
+                Change::Set { table: "terminal", key: "terminal_min_contrast", value: Setting::Bool(*on) },
+                Change::Unset { table: "terminal", key: "min_contrast" },
+            ],
             Pick::PasteConfirm(on) => one("terminal", "paste_confirm", Setting::Bool(*on)),
             Pick::NewPage(on) => one("", "new_page", Setting::Bool(*on)),
             Pick::ThreadSleep(after) => one("", "thread_sleep", Setting::Text(after.word().to_string())),
@@ -1668,15 +1678,36 @@ fn add_forward(doc: &mut DocumentMut, machine: &str, local: u16, remote: u16, la
     Ok(())
 }
 
+/// What the reader calls an entry of a list of tables (`Config::settled`): its `name`, and for a `[[forward]]` that says none, the computer and the port here (`box:4000`), which is the name
+/// that Settings holds a forward by when a hand wrote it without one.
+fn called(array: &str, entry: &dyn toml_edit::TableLike) -> Option<String> {
+    if let Some(name) = entry.get("name").and_then(Item::as_str).filter(|name| !name.trim().is_empty()) {
+        return Some(name.to_string());
+    }
+    if array != "forward" {
+        return None;
+    }
+    let machine = entry.get("machine").and_then(Item::as_str)?.trim();
+    let port = entry.get("local")?;
+    let local = port.as_integer().or_else(|| port.as_str().and_then(|text| text.trim().parse::<i64>().ok()))?;
+    Some(format!("{machine}:{local}"))
+}
+
+/// Whether `entry`, an entry of the list of tables `array`, has `value` for `key`: for the `name` of a `[[forward]]`, what the reader calls it (`called`).
+fn says(array: &str, entry: &dyn toml_edit::TableLike, key: &str, value: &str) -> bool {
+    if array == "forward" && key == "name" {
+        return called(array, entry).as_deref() == Some(value);
+    }
+    entry.get(key).and_then(Item::as_str) == Some(value)
+}
+
 /// Sets `key` in the entry of the list of tables `array` that is called `name`. The name is held up as the reader of the config holds it up: a schedule's as `schedule_word` has it (a space or a slash is
 /// a dash), the name of any other entry by its words made one (a space or a dash is the same, as `config` makes them one word), and the letters of both in the one form (`fold::lower`).
 fn set_in_entry(doc: &mut DocumentMut, array: &str, name: &str, key: &str, value: Value) -> Result<(), String> {
     let word = |text: &str| if array == "schedule" { schedule_word(text) } else { rename::word(text) };
     let wanted = word(name);
     let table = match doc.as_table_mut().get_mut(array) {
-        Some(Item::ArrayOfTables(tables)) => tables.iter_mut().find(|table| {
-            table.get("name").and_then(Item::as_str).is_some_and(|one| word(one) == wanted)
-        }),
+        Some(Item::ArrayOfTables(tables)) => tables.iter_mut().find(|table| called(array, &**table).is_some_and(|one| word(&one) == wanted)),
         _ => None,
     };
     let Some(table) = table else {
@@ -1889,13 +1920,14 @@ fn set_plugin_list_in_doc(doc: &mut DocumentMut, list: &str, id: &str, present: 
         .get_mut(list)
         .and_then(Item::as_array_mut)
         .ok_or_else(|| tr_f!("`plugins.{list}` is not a list, so a plugin cannot be added to it", list = list))?;
+    // The reader takes the blanks round an id for none (`Config::settled`), so an id is found as the reader has it.
     if present {
-        if !ids.iter().any(|one| one.as_str() == Some(id)) {
+        if !ids.iter().any(|one| one.as_str().is_some_and(|one| one.trim() == id)) {
             ids.push(id);
         }
     } else {
         let first = ids.iter().next().and_then(|one| one.as_str()).map(str::to_string);
-        ids.retain(|one| one.as_str() != Some(id));
+        ids.retain(|one| !one.as_str().is_some_and(|one| one.trim() == id));
         if ids.iter().next().and_then(|one| one.as_str()) != first.as_deref()
             && let Some(now) = ids.iter_mut().next()
             && !now
@@ -2123,7 +2155,7 @@ fn remove_entries(doc: &mut DocumentMut, array: &str, key: &str, value: &str) {
         Some(Item::ArrayOfTables(tables)) => {
             let mut at = 0;
             while at < tables.len() {
-                if tables.get(at).and_then(|table| table.get(key)).and_then(Item::as_str) == Some(value) {
+                if tables.get(at).is_some_and(|table| says(array, table, key, value)) {
                     tables.remove(at);
                 } else {
                     at += 1;
@@ -2132,7 +2164,7 @@ fn remove_entries(doc: &mut DocumentMut, array: &str, key: &str, value: &str) {
             tables.is_empty()
         }
         Some(Item::Value(Value::Array(values))) => {
-            values.retain(|one| one.as_inline_table().and_then(|table| table.get(key)).and_then(Value::as_str) != Some(value));
+            values.retain(|one| !one.as_inline_table().is_some_and(|table| says(array, table, key, value)));
             values.is_empty()
         }
         _ => false,
@@ -2170,10 +2202,20 @@ fn list<'a>(doc: &'a mut DocumentMut, key: &str, what: Listed, create: bool) -> 
     }
 }
 
+/// A word of a list as the reader of the config takes it: the blanks round it are none, and so is a separator at the end of a folder (`Config::settled`). The window shows and gives back
+/// the word as it is read, so a word that a hand wrote with them is the same word, and is found.
+fn as_read(what: Listed, word: &str) -> &str {
+    let word = word.trim();
+    match what {
+        Listed::Folder => word.trim_end_matches(crate::os_paths::separators()),
+        Listed::Program | Listed::Agent => word,
+    }
+}
+
 /// Puts a word in the list under `key`, unless it is there.
 fn add_word(doc: &mut DocumentMut, key: &str, what: Listed, word: &str) -> Result<(), String> {
     if let Some(list) = list(doc, key, what, true)?
-        && !list.iter().any(|one| one.as_str() == Some(word))
+        && !list.iter().any(|one| one.as_str().is_some_and(|one| as_read(what, one) == as_read(what, word)))
     {
         list.push(word);
     }
@@ -2187,7 +2229,7 @@ fn names_in(doc: &mut DocumentMut, key: &str, name: &str) -> Result<Vec<String>,
         Some(list) => list
             .iter()
             .filter_map(|one| one.as_str())
-            .filter(|one| one.eq_ignore_ascii_case(name.trim()))
+            .filter(|one| one.trim().eq_ignore_ascii_case(name.trim()))
             .map(str::to_string)
             .collect(),
         None => Vec::new(),
@@ -2220,7 +2262,7 @@ fn remove_word(doc: &mut DocumentMut, key: &str, what: Listed, word: &str) -> Re
     let emptied = match list(doc, key, what, false)? {
         Some(list) => {
             let first = list.iter().next().and_then(|one| one.as_str()).map(str::to_string);
-            list.retain(|one| one.as_str() != Some(word));
+            list.retain(|one| !one.as_str().is_some_and(|one| as_read(what, one) == as_read(what, word)));
             // What followed the first is first now: on a line of
             // its own list, it does not start with a space.
             if list.iter().next().and_then(|one| one.as_str()) != first.as_deref()

@@ -436,7 +436,7 @@ impl Projects {
                 continue;
             };
             // The whole disk and the home folder are no project (`projects.rs`), and a table of either would hold for every pane.
-            if folder.parent().is_none() || home.is_some_and(|home| cleaned(home) == folder) {
+            if folder.parent().is_none() || home.is_some_and(|home| crate::os_fs::same_place(&cleaned(home), &folder)) {
                 projects.problems.push(format!("{label} is the whole disk or the home folder, which is no project: ignored, and left in the file"));
                 continue;
             }

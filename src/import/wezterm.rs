@@ -738,7 +738,7 @@ fn action_of(value: &Value) -> Option<Result<&'static str, String>> {
         }
         "ActivateTab" => {
             // WezTerm counts its tabs from 0.
-            let number = words.first().and_then(|word| word.parse::<i64>().ok()).map(|zero| zero + 1);
+            let number = words.first().and_then(|word| word.parse::<i64>().ok()).and_then(|zero| zero.checked_add(1));
             return Some(number.and_then(keys::tab_id).ok_or_else(|| "Cursio goes to a tab by its number from one to nine".to_string()));
         }
         _ => {}

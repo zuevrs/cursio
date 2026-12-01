@@ -156,7 +156,7 @@ enum Placed {
 enum Copied {
     /// No copy of this skill of the library's, or one that has something in it that the library's has not, or one with no mark of Cursio's or a `.git`: it is the person's own.
     NotOurs,
-    /// The library's folder, file for file, with the mark of a copy that Cursio made in it and no `.git` in it.
+    /// The library's folder, file for file, with the mark of a copy that Cursio made in it (for a skill that has no mark of its own, the one that its copy was given) and no `.git` in it.
     Same,
     /// A copy that the library's skill has been changed since: it carries the same mark of Cursio's and nothing that the library's has not.
     Stale,
@@ -211,22 +211,55 @@ fn copied(link: &Path, target: &Path) -> Copied {
     // own has none, and one that is file for file the same as the skill, put there by hand, is theirs and is never taken away (b4550). A `.git` in it is the history of a checkout that `tree_of`
     // does not show.
     let mark = |folder: &Path| std::fs::read(folder.join(MARKER)).ok();
-    if mark(link).is_none() || holds_git(link) {
+    let Some(made) = mark(link) else { return Copied::NotOurs };
+    if holds_git(link) {
         return Copied::NotOurs;
     }
-    let (Some(mine), Some(library)) = (tree_of(link), tree_of(target)) else { return Copied::NotOurs };
+    let (Some(mut mine), Some(library)) = (tree_of(link), tree_of(target)) else { return Copied::NotOurs };
+    // A skill with no mark of its own (a plugin's) has none to take along: the copy of it was given one that says where it was made from (`mark_copy`), and that file is not one of the skill's.
+    let given = mark(target).is_none() && made == copy_mark(target).as_bytes();
+    if given {
+        mine.remove(Path::new(MARKER));
+    }
     if mine == library {
         return Copied::Same;
     }
-    if mark(link) == mark(target) && mine.keys().all(|path| library.contains_key(path)) {
+    if (given || Some(&made) == mark(target).as_ref()) && mine.keys().all(|path| library.contains_key(path)) {
         return Copied::Stale;
     }
     Copied::NotOurs
 }
 
+/// What a copy of a skill that has no mark of its own is given, and what it says: where it was made from, as a link says where it leads. A folder with this in it, and with the files of that skill
+/// and no others, is a copy that Cursio made, as a copy of a skill of the library's own is by the mark that it takes along.
+const COPY_MARK: &str = "cursio copy of: ";
+
+fn copy_mark(source: &Path) -> String {
+    format!("{COPY_MARK}{}\n", source.display())
+}
+
+/// The folder that the copy at `link` says it was made from (`copy_mark`): none for a folder that does not say.
+fn copy_source(link: &Path) -> Option<PathBuf> {
+    use std::io::Read as _;
+    // The mark is one line: a file of a folder of the person's that is longer than any path is not one that Cursio wrote.
+    let mut text = String::new();
+    std::fs::File::open(link.join(MARKER)).ok()?.take(8192).read_to_string(&mut text).ok()?;
+    text.strip_prefix(COPY_MARK)?.strip_suffix('\n').map(PathBuf::from)
+}
+
+/// Gives the copy at `link` of the skill at `target` the mark that it did not take along, where the skill has none.
+fn mark_copy(target: &Path, link: &Path) -> Result<(), String> {
+    let file = link.join(MARKER);
+    if file.exists() {
+        return Ok(());
+    }
+    crate::atomic_file::write(&file, copy_mark(target).as_bytes(), crate::atomic_file::Mode::Usual).map_err(|error| crate::io_words::cannot("write", shown(&file), &error))
+}
+
 /// Puts the library's skill at `target` where an agent reads it, `link`: a link to it, made by `link_with`, and where that is refused and
 /// `copy_instead` is asked for (Windows, where the refusal is for want of a right that the account does not have) a copy of the folder. A
 /// copy that cannot be made leaves nothing behind and is told with the refusal that came first, which says what the person can do about it.
+/// A skill that has no mark of its own, as a plugin's has none, is copied with one that says where the copy was made from (`mark_copy`): without it the copy would read as the person's own folder.
 /// A failure on a Unix, or where something is at `link` already, is a failure as it was.
 fn place_skill(
     target: &Path,
@@ -241,7 +274,7 @@ fn place_skill(
     if !copy_instead || !target.is_dir() || std::fs::symlink_metadata(link).is_ok() {
         return Err(refused);
     }
-    match crate::library::copy_tree(target, link) {
+    match crate::library::copy_tree(target, link).and_then(|()| mark_copy(target, link)) {
         Ok(()) => Ok(Placed::Copied),
         Err(why) => {
             let _ = std::fs::remove_dir_all(link);
@@ -609,10 +642,36 @@ pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
     out
 }
 
+/// The copies of skills of plugins (`place_skill`) in an agent's folder of skills that were made from a folder that `wanted` says yes to: those that say where they were made from (`copy_mark`) and
+/// are still what Cursio made of that folder, which is there to be told from (`copied`, which reads both folders whole, so it is asked of the copies that are wanted only).
+fn plugin_copies(library: &Library, dir: &Path, wanted: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let plugins = library.plugins_dir();
+    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
+    read.flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| {
+            let link = entry.path();
+            let source = copy_source(&link)?;
+            (source.starts_with(&plugins) && wanted(&source) && copied(&link, &source) != Copied::NotOurs).then_some(link)
+        })
+        .collect()
+}
+
+/// Takes away a copy of a skill of a plugin, as the link of it is taken away: what OpenCode was noted to be given by it goes too.
+fn take_away_copy(library: &Library, agent: Agent, link: &Path) -> Line {
+    let skill = link.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    unmark(library, std::slice::from_ref(&skill));
+    match std::fs::remove_dir_all(link) {
+        Ok(()) => Line::said(format!("{}: took away the copy {}", agent.title(), shown(link))),
+        Err(error) => Line::failed(format!("{}: {skill}: {}", agent.title(), crate::io_words::cannot("take away", shown(link), &error))),
+    }
+}
+
 /// Removes any symlink in agent skill folders (`~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, etc.)
-/// that points into `<plugins_dir>/<plugin_id>/skills/` when a plugin is disabled or removed.
+/// that points into `<plugins_dir>/<plugin_id>/skills/` when a plugin is disabled or removed, and any copy of a skill of it that Cursio made where no link could be made.
 pub fn forget_plugin_skills(library: &Library, folders: &Folders, plugin_id: &str) -> Vec<Line> {
     let mut out = Vec::new();
+    let skills = library.plugins_dir().join(plugin_id).join("skills");
     for agent in Agent::all().iter().copied().filter(|agent| agent.has_skills() && folders.here(*agent)) {
         let Some(dir) = folders.skills_dir(agent) else { continue };
         let Ok(read) = std::fs::read_dir(&dir) else { continue };
@@ -628,12 +687,18 @@ pub fn forget_plugin_skills(library: &Library, folders: &Folders, plugin_id: &st
             let plan = skills_plan(library, agent, folders, &names, true);
             out.extend(apply(&plan).into_iter().filter(|line| !line.bad));
         }
+        for link in plugin_copies(library, &dir, &|source| source.starts_with(&skills)) {
+            let line = take_away_copy(library, agent, &link);
+            if !line.bad {
+                out.push(line);
+            }
+        }
     }
     out
 }
 
 /// Removes any symlink in agent skill folders that points into `<plugins_dir>/<id>/skills/` for any plugin
-/// that is not currently enabled (or whose folder was removed).
+/// that is not currently enabled (or whose folder was removed), and any copy of a skill of such a plugin that Cursio made where no link could be made while its folder is still there to be told from.
 pub fn prune_disabled_plugin_skills(library: &Library, folders: &Folders) -> Vec<Line> {
     let (plugins_dir, enabled) = library.plugins_source();
     let mut out = Vec::new();
@@ -660,12 +725,21 @@ pub fn prune_disabled_plugin_skills(library: &Library, folders: &Folders) -> Vec
             let plan = skills_plan(library, agent, folders, &names, true);
             out.extend(apply(&plan).into_iter().filter(|line| !line.bad));
         }
+        for link in plugin_copies(library, &dir, &|source| !enabled.iter().any(|id| source.starts_with(plugins_dir.join(id).join("skills")))) {
+            let line = take_away_copy(library, agent, &link);
+            if !line.bad {
+                out.push(line);
+            }
+        }
     }
     out
 }
 
 #[cfg(test)]
 mod copy_tests;
+
+#[cfg(test)]
+mod plugin_copy_tests;
 
 #[cfg(test)]
 mod opencode_reads_claude_tests;

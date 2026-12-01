@@ -304,11 +304,42 @@ fn read(file: &Path) -> Result<DocumentMut, String> {
     text.parse::<DocumentMut>().map_err(|error| format!("{}: has a mistake, which has to be put right first ({})", file.display(), error.message()))
 }
 
+/// What the file says at a table (empty for the top) and a key, when it says it.
+fn written_at(doc: &DocumentMut, table: &str, key: &str) -> Option<Value> {
+    let top: &dyn TableLike = doc.as_table();
+    let table: &dyn TableLike = if table.is_empty() { top } else { top.get(table)?.as_table_like()? };
+    table.get(key)?.as_value().cloned()
+}
+
 /// What the file says of a setting, when it says it.
 fn written(doc: &DocumentMut, entry: &Entry) -> Option<Value> {
-    let top: &dyn TableLike = doc.as_table();
-    let table: &dyn TableLike = if entry.table.is_empty() { top } else { top.get(entry.table)?.as_table_like()? };
-    table.get(entry.key)?.as_value().cloned()
+    written_at(doc, entry.table, entry.key)
+}
+
+/// The older keys that a setting took the place of, as (table, key) with the table empty for a key at the top: the keys that the row of Settings takes out of the file with the key, when it writes
+/// it and when it puts it back. The reader still reads them where the key says nothing, and for some of them over what the key says (`thread_calls = "grouped"` beside a `hide_calls`,
+/// `bold_italic = "both"` beside a `force_styles`, a `cursor_blink_interval` beside a `cursor_blink_speed` that is not `custom`), so a `set` that left them would not be what the reader reads, and a
+/// `reset` that left them would bring the older word back. `min_contrast` is the older name of `terminal_min_contrast`, which the reader takes for it: both in a table are the key given twice, which it refuses.
+fn older_keys(entry: &Entry) -> &'static [(&'static str, &'static str)] {
+    match (entry.table, entry.key) {
+        ("font", "stroke_weight") => &[("font", "weight"), ("font", "thicken"), ("font", "thin")],
+        ("", "thread_calls") => &[("", "show_thoughts"), ("", "hide_calls")],
+        ("font", "bold_italic") => &[("font", "force_styles")],
+        ("terminal", "cursor_blink_interval") => &[("terminal", "cursor_blink_speed")],
+        ("terminal", "terminal_min_contrast") => &[("terminal", "min_contrast")],
+        _ => &[],
+    }
+}
+
+/// Whether the file has an older key that the setting took the place of: the reader still reads it, so the setting is not at its default while it is there.
+fn has_older_keys(doc: &DocumentMut, entry: &Entry) -> bool {
+    older_keys(entry).iter().any(|&(table, key)| written_at(doc, table, key).is_some())
+}
+
+/// The change to a setting's key, and the taking out of the older keys that it took the place of, as the row of Settings does it.
+fn with_older_keys(entry: &Entry, change: Change) -> Vec<Change> {
+    let older = older_keys(entry).iter().map(|&(table, key)| Change::Unset { table, key });
+    std::iter::once(change).chain(older).collect()
 }
 
 fn default_of(entry: &Entry) -> Value {
@@ -451,7 +482,7 @@ fn set(id: &str, words: &[String], json: bool, file: &Path, out: &mut dyn Write,
         Ok(setting) => setting,
         Err(words) => return refused(err, &format!("{words}, so nothing was written")),
     };
-    let wrote = match config_edit::save_in(file, &[Change::Set { table: entry.table, key: entry.key, value: setting }]) {
+    let wrote = match config_edit::save_in(file, &with_older_keys(&entry, Change::Set { table: entry.table, key: entry.key, value: setting })) {
         Ok(wrote) => wrote,
         Err(words) => return refused(err, &format!("{}: {words}, so nothing was written", entry.id())),
     };
@@ -475,10 +506,10 @@ fn reset(id: &str, json: bool, file: &Path, out: &mut dyn Write, err: &mut dyn W
         Err(words) => return refused(err, &words),
     };
     let was_set = match read(file) {
-        Ok(doc) => written(&doc, &entry).is_some(),
+        Ok(doc) => written(&doc, &entry).is_some() || has_older_keys(&doc, &entry),
         Err(words) => return refused(err, &words),
     };
-    if was_set && let Err(words) = config_edit::save_in(file, &[Change::Unset { table: entry.table, key: entry.key }]) {
+    if was_set && let Err(words) = config_edit::save_in(file, &with_older_keys(&entry, Change::Unset { table: entry.table, key: entry.key })) {
         return refused(err, &format!("{}: {words}, so nothing was written", entry.id()));
     }
     if json {
@@ -495,3 +526,9 @@ fn reset(id: &str, json: bool, file: &Path, out: &mut dyn Write, err: &mut dyn W
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod template_walk_tests;
+#[cfg(test)]
+mod non_finite_tests;
+#[cfg(test)]
+mod older_keys_tests;

@@ -1881,7 +1881,7 @@ mod windows_boundary_tests;
 mod own_files_tests;
 #[cfg(test)]
 mod disk_failure_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod undo_look_tests;
 #[cfg(test)]
 mod scheme_undo_tests;
@@ -1889,6 +1889,8 @@ mod scheme_undo_tests;
 mod undo_race_tests;
 #[cfg(test)]
 mod keys_tests;
+#[cfg(test)]
+mod key_numbers_tests;
 #[cfg(test)]
 mod wide_tests;
 #[cfg(test)]
