@@ -2955,7 +2955,7 @@ impl Entry {
         use crate::config::InterfaceStyle;
         Entry {
             choice: Choice::Style(style),
-            title: style.name().to_string(),
+            title: tr!(style.name()).to_string(),
             detail: Some(
                 match style {
                     InterfaceStyle::Glass => tr!("The desktop shows faintly through the window"),
@@ -7650,3 +7650,6 @@ mod nav_buttons_tests;
 // The palette's line `Disconnect NAME` (`computers_disconnected`, b4147): its words, where it is found, that it is quiet at rest, and the name a script presses it by.
 #[cfg(test)]
 mod disconnect_tests;
+// The names that the page of the two interface styles lists them by: said in the words of the window, as the other places that name the styles say them.
+#[cfg(test)]
+mod style_names_tests;

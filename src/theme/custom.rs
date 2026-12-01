@@ -22,6 +22,10 @@ pub mod edit;
 pub mod pick;
 pub mod save;
 
+// The editor's own check of "a scheme called that" holds two names up one against the other by the fold of every place that looks for a person's words.
+#[cfg(test)]
+mod names_folded_tests;
+
 pub use by_hand::Mistake;
 
 /// The built-in looks and then the others, once `reload` has made it; the built-in ones alone before.

@@ -5,7 +5,7 @@ use super::*;
 
 /// A name as the file reads it: its words joined by a dash, in lower case and in the one form of the letters (`fold::lower`, which a letter written as itself and as a letter and its mark apart,
 /// and `İ` and `i`, are one letter to). Only what is compared: the name that the file keeps is the one that was typed.
-fn word(text: &str) -> String {
+pub(super) fn word(text: &str) -> String {
     crate::fold::lower(&text.split_whitespace().collect::<Vec<_>>().join("-"))
 }
 

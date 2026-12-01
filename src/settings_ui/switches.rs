@@ -313,7 +313,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "pane-tape",
         page: Page::Terminal,
-        named: "tape of agent panes",
+        named: tr_const!("tape of agent panes"),
         words: "keep tape record replay agent panes output hour read at minutes ago screen past what happened",
         on: |config| config.terminal.pane_tape,
         pick: Pick::PaneTape,

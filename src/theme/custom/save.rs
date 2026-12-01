@@ -49,7 +49,7 @@ pub fn id_of(name: &str) -> String {
 
 /// A number that a name makes (FNV-1a over its letters in lower case, as `same_name` reads them): the same for the same name, and not for another.
 fn number_of(name: &str) -> u32 {
-    clean_name(name).to_lowercase().bytes().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
+    crate::fold::lower(&clean_name(name)).bytes().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
 }
 
 /// What `Save` is going to write.

@@ -215,7 +215,7 @@ impl Draft {
         if name.chars().count() > config::MOST_SCHEDULE_NAME {
             return said(Place::Name, tr_f!("The name is the front of the names of its panes: {} characters at most", config::MOST_SCHEDULE_NAME));
         }
-        if others.iter().any(|other| config::rig_word(other).to_lowercase() == name.to_lowercase()) {
+        if others.iter().any(|other| crate::fold::lower(&config::rig_word(other)) == crate::fold::lower(&name)) {
             return said(Place::Name, tr_f!("An automation called {name} is there already", name = name));
         }
         // A part of a kind that cannot be read is told at its part, before the words that it would have made.
@@ -979,6 +979,8 @@ impl SettingsView {
 mod once_tests;
 #[cfg(test)]
 mod hint_tests;
+#[cfg(test)]
+mod names_folded_tests;
 
 #[cfg(test)]
 mod tests {

@@ -23,6 +23,12 @@ mod restore_newer_tests;
 mod language_tests;
 #[cfg(test)]
 mod included_tests;
+// What the writer holds up as one name is what the reader holds up: a schedule is not written under a name that the reader takes for another one's.
+#[cfg(test)]
+mod names_folded_tests;
+// An entry is found by its name as the reader holds the name up: what changes an entry by its name does not compare in a way of its own.
+#[cfg(test)]
+mod entry_names_tests;
 
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
@@ -1662,10 +1668,10 @@ fn add_forward(doc: &mut DocumentMut, machine: &str, local: u16, remote: u16, la
     Ok(())
 }
 
-/// Sets `key` in the entry of the list of tables `array` that is called `name`. The words of a name may be separated by
-/// a space or a dash, as `config` makes them one word.
+/// Sets `key` in the entry of the list of tables `array` that is called `name`. The name is held up as the reader of the config holds it up: a schedule's as `schedule_word` has it (a space or a slash is
+/// a dash), the name of any other entry by its words made one (a space or a dash is the same, as `config` makes them one word), and the letters of both in the one form (`fold::lower`).
 fn set_in_entry(doc: &mut DocumentMut, array: &str, name: &str, key: &str, value: Value) -> Result<(), String> {
-    let word = |text: &str| text.split_whitespace().collect::<Vec<_>>().join("-").to_lowercase();
+    let word = |text: &str| if array == "schedule" { schedule_word(text) } else { rename::word(text) };
     let wanted = word(name);
     let table = match doc.as_table_mut().get_mut(array) {
         Some(Item::ArrayOfTables(tables)) => tables.iter_mut().find(|table| {
@@ -1979,9 +1985,9 @@ fn put_text(table: &mut Table, key: &str, text: Option<&str>) {
 
 const SCHEDULES_NOT_TABLES: &str = tr_const!("`schedule` is not written as [[schedule]] tables, so an automation cannot be changed from here: change it in the file");
 
-/// A schedule's name as the reader of the config compares them: one word, in lower case.
+/// A schedule's name as the reader of the config compares them: one word, in the one form of the letters (`fold::lower`, as the reader's own check of a second schedule of that name does).
 fn schedule_word(name: &str) -> String {
-    config::rig_word(name).to_lowercase()
+    crate::fold::lower(&config::rig_word(name))
 }
 
 /// The keys of a schedule that its form knows, in the order a person writes them. What is not among them is not touched.

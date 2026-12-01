@@ -696,7 +696,7 @@ impl SettingsView {
     /// The name that a refused entry is mended or taken out by: the one it has in the file, as long as no automation that was kept has
     /// it too (the first table of that name in the file is the kept one, and a Delete would take that one out instead).
     fn refused_handle(&self, refused: &Refused) -> Option<String> {
-        let word = |name: &str| config::rig_word(name).to_lowercase();
+        let word = |name: &str| crate::fold::lower(&config::rig_word(name));
         let shared = self.config.schedules.list.iter().any(|kept| word(&kept.name) == word(&refused.name));
         (refused.named && !refused.name.trim().is_empty() && !shared).then(|| refused.name.clone())
     }

@@ -206,9 +206,10 @@ pub fn clean_name(text: &str) -> String {
     kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Two names are one name when they read the same: the case and the blanks are not what tells one from another.
+/// Two names are one name when they read the same: the case, the blanks and the way a letter is written (one character, or a letter and the mark put on it) are not what tells one from another, as in every other
+/// place that holds a person's words up one against the other (`fold::lower`).
 pub fn same_name(a: &str, b: &str) -> bool {
-    clean_name(a).to_lowercase() == clean_name(b).to_lowercase()
+    crate::fold::lower(&clean_name(a)) == crate::fold::lower(&clean_name(b))
 }
 
 /// A name for a look that starts from this one and is the person's own: `My Nord`, and `My Nord 2` when that is taken.

@@ -4497,6 +4497,7 @@ cursor trail	след курсора
 cursor glow	свечение курсора
 font ligatures	лигатуры шрифта
 history on disk	историю на диске
+tape of agent panes	запись панелей с агентами
 recently used paths	недавно использованные пути
 last line anchoring while resizing	удержание последней строки при изменении размера
 line sliding while resizing	сдвиг строк при изменении размера

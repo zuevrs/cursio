@@ -2978,7 +2978,8 @@ impl InterfaceStyle {
         }
     }
 
-    /// The name a person reads for it, in the palette and in the settings.
+    /// Its name in English, which is the key of its row in the table: a place that says it to a person asks `tr!` for it, and the one line
+    /// about a file whose two style keys disagree keeps it in English.
     pub fn name(self) -> &'static str {
         match self {
             InterfaceStyle::Classic => "Classic",

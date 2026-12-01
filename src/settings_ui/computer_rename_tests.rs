@@ -1,7 +1,7 @@
 //! What the box that a computer is renamed in makes of what is typed (`machine_to_rename`): the new name, nothing to change, or the one refusal.
 
 use super::computer_rename::machine_to_rename;
-use super::computers::NAME_TAKEN;
+use super::computers::{NAME_TAKEN, machine_to_add};
 use super::*;
 
 fn have() -> Vec<MachineConfig> {
@@ -44,4 +44,18 @@ fn a_name_that_is_too_long_is_cut_as_the_name_of_a_new_computer_is() {
     let cut = machine_to_rename("box", &long, &have()).ok().flatten().expect("a long name is cut and taken");
     assert!(cut.chars().count() <= crate::sidebar::THIS_MAC_NAME_MOST, "{cut}");
     assert!(cut.ends_with('\u{2026}'), "the cut says it is one: {cut}");
+}
+
+/// The form of a new computer holds the names up as the rename does (`same_name`): the file finds a computer by its name with a dash for a space and in the one form of the letters, so a computer
+/// that is added under a name that is another one's in those ways would be asked for by a name that two of them have, and the change of the first would be made on the second.
+#[test]
+fn a_name_that_another_computer_has_is_refused_to_a_new_computer_as_to_a_renamed_one() {
+    let mut have = have();
+    have.push(MachineConfig { name: "Cafe\u{301} Box".into(), host: "me@cafe-box".into(), command: None, ssh_args: Vec::new(), watch: false });
+    for taken in ["studio", "STUDIO", " Studio ", "build server", "Build-Server", "build   server", "caf\u{e9}-box"] {
+        let refused = machine_to_add(taken, "me@elsewhere.example", &have).expect_err(&format!("{taken:?} is the name of another computer"));
+        assert_eq!(refused.note, NAME_TAKEN, "{taken:?}");
+        assert!(!refused.name_made, "{taken:?}: the name was typed, not made");
+    }
+    assert_eq!(machine_to_add("tower", "me@elsewhere.example", &have).ok(), Some(("tower".to_string(), "me@elsewhere.example".to_string())), "a name that no computer has is taken");
 }

@@ -2332,6 +2332,8 @@ mod tests { fn t() { let _ = "A text in a test."; } }
     mod ru_script_tests;
     // The last mark of a row: a Russian row ends with the mark that its English text ends with.
     mod ru_row_end_tests;
+    // A table that the window draws from is written one way: a field that three rows of a file say through `tr_const!` is said so in every row of it, since a bare text is asked for by nobody.
+    mod ru_table_fields_tests;
     // The words that the Russian window dropped (a chat, a working copy, a schedule, a workspace) and the spelling of the glossary's names.
     mod ru_ban_tests;
 }

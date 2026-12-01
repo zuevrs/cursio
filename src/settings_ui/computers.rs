@@ -204,6 +204,13 @@ pub(super) fn cut_name(name: &str) -> String {
     format!("{}\u{2026}", crate::graphemes::head(name, most - 1).trim_end())
 }
 
+/// Whether two names of computers are one name to the file: the words of a name are one word (a dash is a space), in the one form of the letters (`fold::lower`). The file finds a computer by its name so,
+/// for a rename and for every other change that names one, so two computers that have one name would be changed one for the other.
+pub(super) fn same_name(a: &str, b: &str) -> bool {
+    let word = |text: &str| crate::fold::lower(&text.split_whitespace().collect::<Vec<_>>().join("-"));
+    word(a) == word(b)
+}
+
 /// What a press on Connect makes of what is in the fields: the name and the place to add, or why it adds nothing. A name that was
 /// left empty is made from the place (`name_from_host`). The same place under another name is the same computer twice, so it is
 /// refused and the computer that has it is named; that comes before the name's own refusal, because a person who typed the same address
@@ -220,7 +227,7 @@ pub(super) fn machine_to_add(name: &str, host: &str, existing: &[MachineConfig])
     }
     let name_made = name.is_empty();
     let name = if name_made { name_from_host(host) } else { cut_name(name) };
-    if !name.is_empty() && existing.iter().any(|one| one.name.trim().eq_ignore_ascii_case(&name)) {
+    if !name.is_empty() && existing.iter().any(|one| same_name(&one.name, &name)) {
         return Err(Refused { note: tr!(NAME_TAKEN).to_string(), name_made });
     }
     if name.is_empty() || !remote::is_place(host) {

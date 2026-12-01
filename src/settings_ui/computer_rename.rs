@@ -2,7 +2,7 @@
 //! was. The change is `Pick::RenameMachine`: the file follows (the entry, its forwards, the schedules that run on it and its place in the order), and the window that has the computer open opens it
 //! again under the new name, with the layout it had.
 
-use super::computers::{NAME_TAKEN, Refused, UNDER_NAME, cut_name};
+use super::computers::{NAME_TAKEN, Refused, UNDER_NAME, cut_name, same_name};
 use super::*;
 
 /// Why a computer that something is running on keeps its name for now.
@@ -11,12 +11,11 @@ const BUSY: &str = tr_const!("Wait until it is done, then rename it");
 /// What the box of a computer makes of what was typed in it: the new name; `None` where there is nothing to change (nothing was typed, or it is the name the computer has); or why the name is
 /// not taken (`NAME_TAKEN`: another computer has it, in whatever letters, and a space is a dash to the file, as it is to every other change that names a computer).
 pub(super) fn machine_to_rename(from: &str, typed: &str, existing: &[MachineConfig]) -> Result<Option<String>, Refused> {
-    let word = |text: &str| crate::fold::lower(&text.split_whitespace().collect::<Vec<_>>().join("-"));
     let name = cut_name(typed.trim());
     if name.is_empty() || name == from {
         return Ok(None);
     }
-    if existing.iter().any(|one| one.name != from && word(&one.name) == word(&name)) {
+    if existing.iter().any(|one| one.name != from && same_name(&one.name, &name)) {
         return Err(Refused { note: tr!(NAME_TAKEN).to_string(), name_made: false });
     }
     Ok(Some(name))

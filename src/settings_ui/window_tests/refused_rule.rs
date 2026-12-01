@@ -71,3 +71,19 @@ fn the_row_of_a_refused_rule_is_a_stop_of_the_tab_key_and_has_no_arrow_when_it_h
     });
     assert!(found, "Tab comes to the refused rule's row, with its ring");
 }
+
+#[gpui_kit::test]
+fn a_rule_that_has_a_kept_ones_name_with_a_letter_written_the_other_way_has_no_arrow_either(cx: &mut TestAppContext) {
+    // The accent of `Café` as one character and as a letter and its mark: one name to the reader, which keeps the first and leaves the second out. An Edit or a Delete of the second would
+    // find the first by that name, so it has nothing to be mended or taken out by, as a second `nightly` has not.
+    let config = Config::parse(concat!(
+        "[[schedule]]\nname = \"Caf\u{e9}\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\n",
+        "[[schedule]]\nname = \"Cafe\u{301}\"\nwhen = \"daily 04:00\"\ncommand = \"make\"\n",
+    ))
+    .unwrap();
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &config);
+    let page = drawn(cx, handle);
+    assert_eq!(said(cx, &view).matches("refused:").count(), 1, "the second was refused");
+    assert!(page.has("schedule-refused-1"), "its sentence is in view");
+    assert!(!page.has("schedule-refused-row-1"), "no handle: no arrow");
+}
