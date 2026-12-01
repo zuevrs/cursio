@@ -396,17 +396,22 @@ pub struct Wave {
 }
 
 impl Wave {
-    /// The water for a room of `room` points: one cell to `CELL` points, at least four and at most `MOST_CELLS` each way.
-    pub fn for_room(room: (f32, f32)) -> Wave {
+    /// How many cells the water of a room of `room` points has across and down: one cell to `CELL` points, at least four and at most `MOST_CELLS` each way.
+    fn cells_for(room: (f32, f32)) -> (usize, usize) {
         let cells = |points: f32| if points.is_finite() { ((points / CELL).ceil() as usize).clamp(4, MOST_CELLS) } else { 4 };
-        let (across, down) = (cells(room.0), cells(room.1));
+        (cells(room.0), cells(room.1))
+    }
+
+    /// The water for a room of `room` points.
+    pub fn for_room(room: (f32, f32)) -> Wave {
+        let (across, down) = Wave::cells_for(room);
         Wave { across, down, now: vec![0.0; across * down], before: vec![0.0; across * down], owed: 0.0, peak: 0.0 }
     }
 
-    /// Whether this water is the size of the one that `room` asks for.
+    /// Whether this water is the size of the one that `room` asks for. The frame asks it every time, so it asks for the size and does not make the water to compare (two grids of up to
+    /// `MOST_CELLS` squared, made and let go at every frame).
     pub fn fits(&self, room: (f32, f32)) -> bool {
-        let other = Wave::for_room(room);
-        other.across == self.across && other.down == self.down
+        Wave::cells_for(room) == (self.across, self.down)
     }
 
     /// Lets the surface down (negative) or up (positive) by `amount` where the room's share `u`, `v` is (0 to 1 across and down): a point outside the room, or a number that is not one, does nothing.

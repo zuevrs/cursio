@@ -37,7 +37,7 @@ const KEPT_AT_MOST: usize = 256;
 
 /// What a file looked like when it was read: the things that a write cannot leave as they were.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Stamp {
+pub(super) struct Stamp {
     dev: u64,
     inode: u64,
     len: u64,
@@ -46,7 +46,7 @@ struct Stamp {
 }
 
 impl Stamp {
-    fn of(meta: &std::fs::Metadata) -> Stamp {
+    pub(super) fn of(meta: &std::fs::Metadata) -> Stamp {
         Stamp {
             dev: meta.dev(),
             inode: meta.ino(),
@@ -58,12 +58,19 @@ impl Stamp {
 
     /// Whether the system says which file this is: a Unix gives the device and the inode, which are the same through a link and are another when a file is made anew. Windows gives neither (`os_fs` has both as 0) and
     /// its time of change is its time of writing, so there is nothing in the stamp that a person cannot put back, and what was read of a file cannot be kept by it.
-    fn names_a_file(&self) -> bool {
+    pub(super) fn names_a_file(&self) -> bool {
         self.inode != 0
     }
 
+    /// What a Windows tells of the same file, for the tests of a place that keeps what it read by the stamp (`manifest_memo`): the size and the time of writing, which is also the time of change.
+    #[cfg(test)]
+    pub(super) fn windows_tells(meta: &std::fs::Metadata) -> Stamp {
+        let written = Stamp::of(meta).written;
+        Stamp { dev: 0, inode: 0, len: meta.len(), written, changed: written }
+    }
+
     /// Whether the file was left alone for `AT_REST_SECS` before `now`, by the later of its two times (a time ahead of the clock is not rest).
-    fn at_rest(&self, now: SystemTime) -> bool {
+    pub(super) fn at_rest(&self, now: SystemTime) -> bool {
         let Ok(since) = now.duration_since(UNIX_EPOCH) else {
             return false;
         };
@@ -382,12 +389,6 @@ mod tests {
         assert_ne!(digest(&run, &dir), Some(first), "what the link leads to is what runs, so what it leads to is what is pinned");
     }
 
-    /// What a Windows tells of a file (`os_fs`): no device and no inode, and as the time of change the time of writing, which anybody can put back.
-    fn windows_stamp(meta: &std::fs::Metadata) -> Stamp {
-        let written = Stamp::of(meta).written;
-        Stamp { dev: 0, inode: 0, len: meta.len(), written, changed: written }
-    }
-
     /// A file written again with the same size and the time of writing put back (b4314), as a Windows tells it: nothing in what the system says of the file tells the two apart, so what was
     /// read of it cannot stand for it, and the file is read at each look.
     #[test]
@@ -398,10 +399,10 @@ mod tests {
         let written = std::fs::metadata(&path).unwrap().modified().unwrap();
         let before = READS.with(|reads| reads.get());
         let now = later();
-        let first = file_digest_by(&path, now, MAX_READ, windows_stamp);
+        let first = file_digest_by(&path, now, MAX_READ, Stamp::windows_tells);
         std::fs::write(&path, "echo two\n").unwrap();
         std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(written).unwrap();
-        let second = file_digest_by(&path, now, MAX_READ, windows_stamp);
+        let second = file_digest_by(&path, now, MAX_READ, Stamp::windows_tells);
         assert_ne!(second, first, "a file that was written again is another program whatever its time of writing says");
         assert_eq!(READS.with(|reads| reads.get()) - before, 2, "it was read at the second look and not remembered");
     }

@@ -243,6 +243,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::tsp;
 
 pub(crate) mod breaker;
+mod manifest_memo;
 mod run_files;
 pub(crate) mod run_names;
 pub mod backgrounds;
@@ -420,13 +421,9 @@ fn line_of(raw: &str, needle: &str) -> usize {
     1
 }
 
-/// The first `most` bytes of `text`, or fewer so that no letter is cut in two.
+/// The first `most` bytes of `text`, or fewer so that no cluster is cut in two: a letter is not left without its accent, nor a flag with one of its two letters.
 fn cut_at(text: &str, most: usize) -> &str {
-    let mut end = most.min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
+    crate::graphemes::head_bytes(text, most)
 }
 
 /// Converts a byte offset into a 1-based line number in `raw`.
@@ -917,10 +914,18 @@ pub fn discover_plugins(root: &Path) -> Vec<DiscoveredPlugin> {
 }
 
 pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
+    discover_one_by(folder_name, dir, SystemTime::now(), run_files::Stamp::of)
+}
+
+/// `discover_one` at the moment `now` and with the stamp that a system gives a file as a function (a test says what a Windows gives). The manifest is asked of what was kept of it (`manifest_memo`) before it is
+/// read: a file that was left alone and has the stamp it had is not read, digested or parsed again, and one whose stamp has moved is read and digested and parsed only when its digest is not the one that was
+/// kept. What the folder holds besides the manifest (the program, the files of Luau code) is asked at every look.
+fn discover_one_by(folder_name: &str, dir: &Path, now: SystemTime, stamp_of: fn(&std::fs::Metadata) -> run_files::Stamp) -> DiscoveredPlugin {
     let manifest_path = dir.join("plugin.toml");
     let meta = match std::fs::metadata(&manifest_path) {
         Ok(m) => m,
         Err(e) => {
+            manifest_memo::forget(&manifest_path);
             return DiscoveredPlugin {
                 id: folder_name.to_string(),
                 dir: dir.to_path_buf(),
@@ -931,6 +936,7 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
         }
     };
     if meta.len() > MAX_MANIFEST_BYTES as u64 {
+        manifest_memo::forget(&manifest_path);
         return DiscoveredPlugin {
             id: folder_name.to_string(),
             dir: dir.to_path_buf(),
@@ -942,36 +948,51 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
             )),
         };
     }
-    let bytes = match std::fs::read(&manifest_path) {
-        Ok(b) => b,
-        Err(e) => {
-            return DiscoveredPlugin {
-                id: folder_name.to_string(),
-                dir: dir.to_path_buf(),
-                manifest_sha256: None,
-                run_sha256: None,
-                manifest: Err(format!("line 1: cannot read plugin.toml ({})", crate::io_words::why(&e))),
+    // The stamp is taken before the file is read, so that a write that comes between the two shows at the next look as a stamp that has moved.
+    let stamp = stamp_of(&meta);
+    let standing = match manifest_memo::standing(&manifest_path, folder_name, &stamp) {
+        Some(standing) => standing,
+        None => {
+            let bytes = match manifest_memo::read(&manifest_path) {
+                Ok(b) => b,
+                Err(e) => {
+                    manifest_memo::forget(&manifest_path);
+                    return DiscoveredPlugin {
+                        id: folder_name.to_string(),
+                        dir: dir.to_path_buf(),
+                        manifest_sha256: None,
+                        run_sha256: None,
+                        manifest: Err(format!("line 1: cannot read plugin.toml ({})", crate::io_words::why(&e))),
+                    };
+                }
             };
+            let sha = crate::sha256::hex(&bytes);
+            let raw = match String::from_utf8(bytes) {
+                Ok(s) => s,
+                Err(_) => {
+                    manifest_memo::forget(&manifest_path);
+                    return DiscoveredPlugin {
+                        id: folder_name.to_string(),
+                        dir: dir.to_path_buf(),
+                        manifest_sha256: Some(sha),
+                        run_sha256: None,
+                        manifest: Err("line 1: plugin.toml is not valid UTF-8".to_string()),
+                    };
+                }
+            };
+            let parsed = manifest_memo::parsed_before(&manifest_path, folder_name, &sha).unwrap_or_else(|| Arc::new(manifest_memo::parse(&raw, folder_name)));
+            let standing = manifest_memo::Standing { sha, raw: raw.into(), parsed };
+            manifest_memo::keep(&manifest_path, folder_name, &stamp, now, &standing);
+            standing
         }
     };
-    let sha = crate::sha256::hex(&bytes);
-    let raw = match String::from_utf8(bytes) {
-        Ok(s) => s,
-        Err(_) => {
-            return DiscoveredPlugin {
-                id: folder_name.to_string(),
-                dir: dir.to_path_buf(),
-                manifest_sha256: Some(sha),
-                run_sha256: None,
-                manifest: Err("line 1: plugin.toml is not valid UTF-8".to_string()),
-            };
-        }
-    };
-    let mut parsed = parse_manifest(&raw, folder_name);
+    let raw: &str = &standing.raw;
+    let sha = standing.sha.clone();
+    let mut parsed = (*standing.parsed).clone();
     // What an approval pins beside the manifest: the program that `run` names, or, for Luau code, every `.luau` file of the folder. A Luau plugin whose folder cannot be one (no `init.luau`, too many
     // files) is invalid in the words that say so.
     let run_sha256 = if parsed.as_ref().is_ok_and(PluginManifest::is_luau) {
-        match luau_kind::pin_of_folder(&raw, dir) {
+        match luau_kind::pin_of_folder(raw, dir) {
             Ok(digest) => Some(digest),
             Err(why) => {
                 parsed = Err(why);
@@ -5128,6 +5149,12 @@ mod source_record_tests;
 mod approval_files_tests;
 #[cfg(test)]
 mod windows_path_tests;
+// What the host keeps of a plugin's manifest between its looks: a file that was left alone is read and parsed once, one that was written again is what it holds now.
+#[cfg(test)]
+mod manifest_memo_tests;
+// The words that a plugin puts into a person's field are cut at the most that the host takes, between whole clusters.
+#[cfg(test)]
+mod compose_cut_tests;
 // Which file a word of `run` stands for on this system (`demo.exe` where cargo builds that): the program that is started and the files that an approval pins.
 #[cfg(test)]
 mod run_names_tests;

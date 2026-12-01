@@ -392,6 +392,17 @@ fn the_water_is_a_few_thousand_cells_whatever_the_room_and_a_nonsense_room_is_th
     assert!(Wave::for_room((1280.0, 800.0)).fits((1280.0, 800.0)) && !Wave::for_room((1280.0, 800.0)).fits((640.0, 800.0)));
 }
 
+/// The water is asked whether it fits the room at every frame of a scene that answers the hand, and it was answered by making the water of that room again (two grids, a cell to every eight points of the
+/// room) and letting it go: what a frame asks of the allocator for that is nothing.
+#[test]
+fn asking_whether_the_water_fits_the_room_asks_the_allocator_for_nothing() {
+    let room = (1920.0, 1080.0);
+    let wave = Wave::for_room(room);
+    let (fits, asked) = crate::testkit::alloc::asked_by(|| (wave.fits(room), wave.fits((640.0, 480.0)), wave.fits((f32::NAN, f32::INFINITY))));
+    assert_eq!(fits, (true, false, false), "the water of a room fits that room, not another, and not a room that is no number");
+    assert_eq!(asked, 0, "to see whether the water fits, it made the water of that room again and let it go, at every frame");
+}
+
 #[test]
 fn a_tap_pours_a_burst_a_held_press_goes_on_pouring_and_the_grains_never_pass_their_cap() {
     let margins = Margins::of((1280.0, 800.0), 780.0);
