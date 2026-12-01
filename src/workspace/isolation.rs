@@ -364,7 +364,7 @@ impl Workspace {
                                 None => worktree::plan(&project, &name, base.as_deref(), &options),
                             };
                             match planned {
-                                Err(why) if !chosen && why.contains("is there already") && tried.len() < 20 => {
+                                Err(why) if !chosen && worktree::is_name_taken(&why) && tried.len() < 20 => {
                                     tried.push(name.clone());
                                     name = worktree::unique_name(&derived, |candidate| tried.iter().any(|known| known == candidate));
                                 }

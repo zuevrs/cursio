@@ -333,6 +333,21 @@ fn a_folder_that_is_gone_by_hand_is_left_to_git_and_not_made_into_a_report() {
 }
 
 #[test]
+fn a_task_that_another_window_took_away_is_gone_by_what_archive_says_in_any_language() {
+    use crate::i18n::{Lang, forced};
+    let Some((dir, top)) = project("gone-words") else { return };
+    // A folder that git does not list as a worktree of the project: what a look says of a task that another window removed after this one listed it.
+    let taken = dir.join("app-worktrees").join("taken");
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = forced::speak(lang);
+        let why = archive(&top, &taken, Mode::Check).unwrap_err();
+        assert!(gone(&why), "{lang:?}: {why}");
+        assert!(!gone("it is locked: unlock it with git first"), "{lang:?}: any other reason is not that the folder is gone");
+    }
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_project_with_no_linked_worktree_is_not_asked_about_at_all() {
     let Some((dir, top)) = project("none") else { return };
     assert!(!has_worktrees(&top));

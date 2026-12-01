@@ -135,7 +135,10 @@ fn pieces(diff: &str) -> Vec<Piece<'_>> {
 
 fn piece(section: &str) -> Piece<'_> {
     let first = section.lines().next().unwrap_or_default();
-    let name = safe_name(&header_name(first).unwrap_or_default());
+    // What the name says of the file is read from the whole of it: the name that is given is cut to `NAME_CHARS` from its start, and for a deep folder
+    // that is the end, the file's own name, that goes.
+    let whole = header_name(first).unwrap_or_default();
+    let name = safe_name(&whole);
     let (mut status, mut binary, mut in_hunk) = ('M', false, false);
     let (mut added, mut removed) = (0, 0);
     for line in section.lines().skip(1) {
@@ -155,7 +158,7 @@ fn piece(section: &str) -> Piece<'_> {
             binary = true;
         }
     }
-    let secret = looks_secret(&name);
+    let secret = looks_secret(&whole);
     Piece { name, text: section, status, added, removed, binary, secret }
 }
 

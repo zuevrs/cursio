@@ -227,7 +227,7 @@ pub fn look_repo(folder: &Path) -> Looked {
         Ok(project) => project,
         Err(error) => {
             // `look` words a folder that is in no repository, and a machine with no git, by themselves; a bare repository is told apart by asking.
-            if error.contains("is not in a git repository") || error.contains("git is not installed") {
+            if worktree::is_no_repository(&error) || error.contains("git is not installed") {
                 return no(Repo::No(error));
             }
             if worktree::ask_within(folder, &["rev-parse", "--is-bare-repository"], QUICK).is_ok_and(|said| said == "true") {
@@ -343,7 +343,7 @@ const TRIES: usize = 4;
 /// Whether the backend refused for a reason that another try mends: a name found taken at the last moment, or a lock that another start made at
 /// the same moment still holds (git keeps its refs, its config and its list of worktrees one writer at a time).
 fn mends_by_trying_again(error: &str) -> bool {
-    error.contains("is there already") || error.contains("already exists") || error.contains("lock") || error.contains("File exists")
+    worktree::is_name_taken(error) || error.contains("already exists") || error.contains("lock") || error.contains("File exists")
 }
 
 /// How long the start waits before it goes round again: a few starts that began together do not meet at the same moment once more.

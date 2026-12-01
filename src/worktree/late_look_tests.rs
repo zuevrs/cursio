@@ -62,3 +62,25 @@ fn the_clean_up_of_a_merged_task_keeps_it_when_the_command_wrote_a_file_after_th
     assert!(matches!(said, Some(What::Stays(Why::Git(_)))), "git said no to the file that was written after the look: {said:?}");
     assert!(late.is_file() && files.path.is_dir(), "nothing was taken away");
 }
+
+/// A command that commits in the folder it runs in, with an author of its own: a person's command is whatever they wrote.
+#[cfg(unix)]
+fn commits_late(git: &Path) -> String {
+    format!("'{}' -c user.name=Late -c user.email=late@example.com -c commit.gpgsign=false commit -q --no-verify --allow-empty -m late", git.display())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_commit_that_the_command_before_the_removal_made_is_not_dropped_with_a_branch_that_was_merged_at_the_look() {
+    let Some((_scratch, project)) = project("late-commit") else { return };
+    let Some(git) = disk::git() else { return };
+    // A task with nothing of its own: its branch is at the commit the base is at, so at the look it is merged, and the folder has nothing that git would lose with it.
+    let (_, files) = a_task(&project, "fix");
+    let branch = list(&project.top).unwrap().into_iter().find(|entry| whole(&entry.path) == whole(&files.path)).and_then(|entry| entry.branch).expect("the task has a branch");
+    let done = archive_with(&project.top, &files.path, Mode::Remove, Some(&commits_late(&git))).unwrap();
+    assert!(matches!(done.before, Setup::Done { .. }), "the command ran, in the folder: {:?}", done.before);
+    assert!(done.removed && !files.path.exists(), "{done:?}");
+    // The commit came after the look and is on the branch only: a branch that moved since is not the one that was merged, and it stays with its commit.
+    assert!(!done.branch_deleted, "{done:?}");
+    assert_eq!(git_ok(&project.top, &["log", "-1", "--format=%s", &format!("refs/heads/{branch}")]), "late", "the commit is where it was made");
+}

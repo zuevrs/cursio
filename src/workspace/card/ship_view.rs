@@ -1051,7 +1051,7 @@ impl Workspace {
             _ => None,
         };
         let label = match busy {
-            Some(doing) if doing.starts_with("Commit") || doing.starts_with("Amend") => doing,
+            Some(doing) if ship::is_commit_word(doing) => doing,
             _ if ship.amend => tr!("Amend"),
             _ => tr!("Commit"),
         };
@@ -1299,7 +1299,7 @@ impl Workspace {
             }));
         let picker = ship.branch_menu.as_ref().map(|menu| self.ship_branch_menu(menu, cx));
         let mut column = div().flex_none().flex().flex_col().gap(px(design::SM)).child(line).children(picker);
-        if let Some(doing) = busy.filter(|doing| doing.starts_with("Pulling") || doing.starts_with("Making") || doing.starts_with("Pushing")) {
+        if let Some(doing) = busy.filter(|doing| ship::is_net_word(doing)) {
             column = column.child(div().px(px(design::SM)).text_size(px(11.5)).text_color(theme.text_dim).child(doing));
         }
         if let Some(note) = &ship.note {

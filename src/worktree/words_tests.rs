@@ -88,3 +88,32 @@ fn a_setup_that_cannot_start_says_why_in_plain_words() {
     let _ = fs::remove_dir_all(&top);
     let _ = fs::remove_dir_all(&new);
 }
+
+#[test]
+fn the_reasons_that_other_code_tells_apart_are_told_apart_in_the_words_of_each_language() {
+    use super::own_command_tests::{a_task, project};
+    use crate::i18n::{Lang, forced};
+    let Some((scratch, project)) = project("reasons") else { return };
+    // A name that is taken twice over: a branch of the task's name is there, and the folder of the next task is there already.
+    let (_, _made) = a_task(&project, "fix");
+    let beside = plan(&project, "beside", None, &Options::default()).unwrap();
+    fs::create_dir_all(&beside.path).unwrap();
+    // A folder in no repository, and one that git does not list as a worktree of the project.
+    let outside = scratch.path().join("notes");
+    fs::create_dir_all(&outside).unwrap();
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = forced::speak(lang);
+        let branch = plan(&project, "fix", None, &Options::default()).unwrap_err();
+        let folder = plan(&project, "beside", None, &Options::default()).unwrap_err();
+        let no_repository = look(&outside).unwrap_err();
+        let no_task = archive(&project.top, &project.top.join("nowhere"), Mode::Check).unwrap_err();
+        let not_a_name = plan(&project, "a name with a ~", None, &Options::default()).unwrap_err();
+        // Each is the reason it is and no other: (a name that is taken, a folder in no repository, a folder that is no task).
+        let said = |why: &str| (is_name_taken(why), is_no_repository(why), is_no_task(why));
+        assert_eq!(said(&branch), (true, false, false), "{lang:?}: {branch}");
+        assert_eq!(said(&folder), (true, false, false), "{lang:?}: {folder}");
+        assert_eq!(said(&no_repository), (false, true, false), "{lang:?}: {no_repository}");
+        assert_eq!(said(&no_task), (false, false, true), "{lang:?}: {no_task}");
+        assert_eq!(said(&not_a_name), (false, false, false), "{lang:?}: {not_a_name}");
+    }
+}

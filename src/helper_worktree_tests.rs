@@ -383,6 +383,40 @@ fn a_folder_that_is_no_repository_or_is_a_bare_one_or_is_not_there_is_no_reposit
 }
 
 #[test]
+fn a_folder_in_no_repository_shares_the_folder_and_does_not_refuse_the_helper_in_the_words_of_any_language() {
+    use crate::i18n::{Lang, forced};
+    let dir = folder("none-words");
+    let plain = dir.join("notes");
+    fs::create_dir_all(&plain).unwrap();
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = forced::speak(lang);
+        let verdict = decide(&ask(Caller::Manager, Level::Edits), || look_repo(&plain).repo);
+        assert!(matches!(verdict, Verdict::Shares(Why::NoRepository(_))), "{lang:?}: git said it is no repository, which is not that git could not be asked: {verdict:?}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_name_that_is_found_taken_is_tried_again_in_the_words_of_any_language() {
+    use crate::i18n::{Lang, forced};
+    let (dir, top) = repository("taken-words");
+    let project = crate::worktree::look(&top).unwrap();
+    let options = crate::worktree::Options::default();
+    // The folder of the next task is there already, and a branch of the name of another is.
+    let beside = crate::worktree::plan(&project, "beside", None, &options).unwrap();
+    fs::create_dir_all(&beside.path).unwrap();
+    git(&top, &["branch", "cursio/other"]);
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = forced::speak(lang);
+        for name in ["beside", "other"] {
+            let why = crate::worktree::plan(&project, name, None, &options).unwrap_err();
+            assert!(mends_by_trying_again(&why), "{lang:?} {name}: {why}");
+        }
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_folder_that_is_a_worktree_of_another_checkout_is_ready_and_its_project_is_the_one_it_belongs_to() {
     let (dir, top) = repository("linked");
     let linked = dir.join("app-worktrees").join("task-one");

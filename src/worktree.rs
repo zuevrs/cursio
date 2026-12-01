@@ -628,7 +628,7 @@ pub fn look(dir: &Path) -> Result<Project, String> {
     let top = ask(dir, &["rev-parse", "--show-toplevel"]).map_err(|error| {
         let home = crate::procinfo::home();
         if error.starts_with("not a git repository") {
-            tr_f!("{} is not in a git repository", shown(dir, home.as_deref()))
+            no_repository_words(shown(dir, home.as_deref()))
         } else {
             tr_f!("git cannot look at {}: {error}", shown(dir, home.as_deref()), error = error)
         }
@@ -757,7 +757,7 @@ pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options
         return Err(tr_f!("git does not take {branch} as the name of a branch", branch = format!("{branch:?}")));
     }
     if yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]) {
-        return Err(tr_f!("a branch called {branch} is there already: another name, or archive the task that has it", branch = branch));
+        return Err(branch_taken_words(&branch));
     }
     plan_in(project, name, branch, Start::New, base, base_commit, options)
 }
@@ -813,10 +813,59 @@ fn plan_in(project: &Project, name: String, branch: String, start: Start, base: 
         return Err(words);
     }
     if fs::symlink_metadata(&path).is_ok() {
-        return Err(tr_f!("{} is there already: another name", path.display()));
+        return Err(folder_taken_words(path.display()));
     }
     let cow = options.cow.or(project.cow).unwrap_or(cfg!(target_os = "macos"));
     Ok(Plan { project: project.clone(), name, branch, start, base, base_commit, path, cow })
+}
+
+// ---- reasons that other code tells apart by their words ----------------------------------------------------------------
+
+// The sentences are the window's language, and code that has to tell what went wrong asks for the sentence and not for a piece of its English: each of these reasons is said by one function,
+// which the code that makes the sentence and the code that reads it both call.
+
+/// What stands where the words that vary are when a sentence is made to be read (`is_said`): a character that no sentence has.
+const HOLE: &str = "\u{1}";
+
+/// What `look` says of a folder that is in no git repository.
+fn no_repository_words(folder: impl std::fmt::Display) -> String {
+    tr_f!("{} is not in a git repository", folder)
+}
+
+/// What `archive` says of a folder that git does not list as a worktree of the project.
+fn no_task_words(folder: impl std::fmt::Display) -> String {
+    tr_f!("{} is not a worktree of this project", folder)
+}
+
+/// What `plan` says of a branch that is taken.
+fn branch_taken_words(branch: impl std::fmt::Display) -> String {
+    tr_f!("a branch called {branch} is there already: another name, or archive the task that has it", branch = branch)
+}
+
+/// What `plan` says of a folder that is taken.
+fn folder_taken_words(folder: impl std::fmt::Display) -> String {
+    tr_f!("{} is there already: another name", folder)
+}
+
+/// Whether `why` says `told`, a sentence made with `HOLE` where the name stands: what comes before the hole and what comes after it are there, in that order, and what is between them is not asked.
+fn is_said(why: &str, told: &str) -> bool {
+    let Some((before, after)) = told.split_once(HOLE) else { return false };
+    why.find(before).is_some_and(|at| why[at + before.len()..].contains(after))
+}
+
+/// Whether `why` is what `look` says of a folder that is in no git repository.
+pub fn is_no_repository(why: &str) -> bool {
+    is_said(why, &no_repository_words(HOLE))
+}
+
+/// Whether `why` is what `archive` says of a folder that git does not list as a worktree of the project.
+pub(crate) fn is_no_task(why: &str) -> bool {
+    is_said(why, &no_task_words(HOLE))
+}
+
+/// Whether `why` is what `plan` says of a name that is taken: the folder of the new task is there already, or a branch of its name is.
+pub fn is_name_taken(why: &str) -> bool {
+    is_said(why, &branch_taken_words(HOLE)) || is_said(why, &folder_taken_words(HOLE))
 }
 
 // ---- making it -------------------------------------------------------------------------------------------------------
@@ -2059,7 +2108,7 @@ pub fn archive_with(from: &Path, path: &Path, mode: Mode, before: Option<&str>) 
         entries
             .iter()
             .find(|entry| whole(&entry.path) == wanted)
-            .ok_or_else(|| tr_f!("{} is not a worktree of this project", path.display()))?,
+            .ok_or_else(|| no_task_words(path.display()))?,
     );
     match entry.origin {
         Origin::Main => return Err(tr!("that is the project itself, and not a task").to_string()),
@@ -2127,11 +2176,21 @@ pub fn archive_with(from: &Path, path: &Path, mode: Mode, before: Option<&str>) 
     }
     // A branch that has nothing that its base has not is of no use any more; one that has is kept with its commits. A branch that was there before the task is
     // somebody's own, and Cursio made no part of it: it is kept merged or not, so that what the person had is what they have.
+    // The look that said it is merged is older than the command that ran above and than the removal (a program in the folder may commit meanwhile): a branch that is not where the look found
+    // it has a commit that nobody looked at, and it is kept.
     let mut branch_deleted = false;
-    if let Some(branch) = entry.branch.as_deref().filter(|_| state.merged && !entry.adopted) {
+    if let Some(branch) = entry.branch.as_deref().filter(|_| state.merged && !entry.adopted)
+        && tip_of(&main.path, branch).is_some_and(|tip| tip == entry.head)
+    {
         branch_deleted = run(&main.path, &["branch", "-D", "--", branch], GIT_QUICK).is_ok_and(|said| said.ok);
     }
     Ok(Archived { state, removed: true, branch_deleted, kept: None, before: ran })
+}
+
+/// The commit that the local branch `branch` is at, and none when there is no such branch.
+fn tip_of(main: &Path, branch: &str) -> Option<String> {
+    let said = run(main, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")], GIT_QUICK).ok()?;
+    said.ok.then(|| said.out.trim().to_string())
 }
 
 /// Whether git keeps submodules for a worktree: the folder `modules` in git's own folder for the worktree says so, and it is what makes

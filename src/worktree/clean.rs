@@ -221,7 +221,7 @@ pub fn clean_project(project: &Path, merged: &[Merged], ask: &Ask) -> Result<Vec
 /// Whether `archive` says that the folder is no Worktree of the project any more: another window of this Mac took it away between the look and the
 /// removal (each window looks by itself). There is nothing to tell of it.
 pub(super) fn gone(why: &str) -> bool {
-    why.contains("is not a worktree of this project")
+    super::is_no_task(why)
 }
 
 /// The removal itself, which is Archive Task's: with `Merged` (the commits are the merged pull request's) what is not committed is looked at

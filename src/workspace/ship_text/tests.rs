@@ -228,6 +228,22 @@ fn a_file_that_is_named_like_a_secret_store_gives_its_name_and_none_of_its_lines
 }
 
 #[test]
+fn a_secret_store_in_a_deep_folder_is_named_like_one_though_the_list_cuts_its_name() {
+    // The list names a file by at most `NAME_CHARS` letters, and the end of a longer path is what that cut takes: the file's own name, `.env`, with it. What the name says is read
+    // from the whole of it, or a secret store that lies deep (a monorepo's) is given to the agent line by line.
+    let deep = "services/".repeat(NAME_CHARS / "services/".len() + 2);
+    assert!(deep.len() > NAME_CHARS, "the folders alone are longer than the list says");
+    let names = [".env", "config/.env.production", "keys/deploy.pem", "id_rsa", "secrets.json", "credentials.json"];
+    let mut diff = String::new();
+    for name in names {
+        diff.push_str(&new_file_diff(&format!("{deep}{name}"), &["PLAIN_LOOKING=value-that-is-not-a-known-shape".to_string()]));
+    }
+    let ask = prompt(&Kind::Commit, &facts(diff));
+    assert!(!ask.contains("value-that-is-not-a-known-shape"), "{ask}");
+    assert_eq!(ask.matches("the name says it keeps secrets").count(), names.len() * 2, "each is said twice, in the list and in the excerpt: {ask}");
+}
+
+#[test]
 fn no_folder_outside_the_project_is_named_and_the_home_is_a_tilde() {
     let lines = [
         "let here = \"/Users/jane/work/app/src/a.rs\";".to_string(),

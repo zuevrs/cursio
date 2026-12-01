@@ -358,6 +358,19 @@ impl Do {
     }
 }
 
+/// Whether the word of what is going on (`Do::doing`) is the one of a commit or an amend, which the Commit button says in its own place. The word is the window's language, so it is the English
+/// that it was asked for with that is read.
+pub(super) fn is_commit_word(doing: &str) -> bool {
+    let said = crate::i18n::source(doing);
+    said.starts_with("Commit") || said.starts_with("Amend")
+}
+
+/// Whether the word of what is going on (`Do::doing`) is the one of a pull, a push or the making of a pull request or a branch, which the push row says under it (read as `is_commit_word` reads).
+pub(super) fn is_net_word(doing: &str) -> bool {
+    let said = crate::i18n::source(doing);
+    said.starts_with("Pulling") || said.starts_with("Making") || said.starts_with("Pushing")
+}
+
 /// What `cursio git --json` printed, as the answer it is: the object when it said `ok`, else the error that it named (or
 /// what it said, when it said no more than that).
 pub(super) fn decode(code: i32, out: &str, err: &str) -> Result<Value, gitops::Error> {
@@ -2861,6 +2874,8 @@ mod conflict_tests;
 mod names_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod field_dress_tests;
+#[cfg(test)]
+mod busy_words_tests;
 
 #[cfg(test)]
 mod tests {
