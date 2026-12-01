@@ -25,18 +25,49 @@ use std::path::{Path, PathBuf};
 
 /// What Devin keeps of the seven kinds of the Customize view (`customize.rs`). Two kinds are read, from what the real program showed (SEEN, 2026-11-21): its servers, which
 /// `devin mcp add` writes to the file that the card's `mcp_*` facts name, and the hooks of its `config.json`, in the nested shape that its page gives (a project file
-/// `.devin/hooks.v1.json` has the object for its whole file with no `hooks` key above it, a shape that no reader of the view has, so it is not read). The five
-/// others stay `Unknown`, which is drawn as a line that says Cursio does not read it, never as none: its help lists commands that PRINT where skills, rules and plugins are kept
+/// `.devin/hooks.v1.json` has the object for its whole file with no `hooks` key above it, a shape that no reader of the view has, so it is not read). Its skills, rules
+/// and custom subagents are read too since 2026-12-01, from the folders that its documentation (docs.devin.ai) names, and each cell says which page. Its commands and plugins stay
+/// `Unknown`, which is drawn as a line that says Cursio does not read it, never as none: its help lists commands that PRINT where skills, rules and plugins are kept
 /// (`devin skills paths`, `devin rules paths`, `devin plugins`), and no run of them has been read.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Base, Cell, Customize, HOOKS_NESTED, Place, Spot};
+    use super::customize::{Base, Cell, Customize, HOOKS_NESTED, MD, Place, Shape, Spot};
     Customize {
-        skills: Cell::Unknown,
+        // docs.devin.ai/cli/extensibility/skills/overview, "Where Skills Live": `.devin/skills/<name>/SKILL.md` and `.agents/skills/<name>/SKILL.md` in a project, `~/.config/devin/skills/` (its
+        // own folder, `%APPDATA%\devin\skills\` on a PC) and `~/.agents/skills/` in the home. The same table names `.windsurf/skills`, `.kiro/skills` and `~/.codeium/<channel>/skills`, and
+        // the page says it also reads the skills that other tools keep in their own folders (`.claude/skills`, `.codex/skills`, `.github/skills`): none of those is listed, since they are
+        // other products' places and a thing found there is theirs. Not the whole `SHARED` set: the page names `.agents/skills` and not `.agent/skills`. The page does not say whether a link
+        // that leaves its `skills/` folder is followed, so the card has no `skills_subdir` and Cursio puts no skill of its own there (`customize_tests.rs` names the cards that read skills and give none).
+        skills: Cell::Has(Place::of(&[
+            Spot::new(Base::Agent, "skills", Shape::SkillDirs),
+            Spot::new(Base::Project, ".devin/skills", Shape::SkillDirs),
+            Spot::new(Base::Home, ".agents/skills", Shape::SkillDirs),
+            Spot::new(Base::Project, ".agents/skills", Shape::SkillDirs),
+        ])),
         servers: Cell::Has(Place::FROM_CARD),
-        rules: Cell::Unknown,
+        // docs.devin.ai/cli/extensibility/rules: the shared rules file at the project's root and, as "Global Rules", one of the same name in the user config folder (`~/.config/devin/`, `%APPDATA%\devin\` on a PC),
+        // `CLAUDE.md` of a project as a compatible name ("Supported File Names"), and "Rules in the .devin Directory": one rule per `.md` file of `.devin/rules/`, in the project and in `~/.devin/rules/`.
+        // Not listed: `AGENTS.local.md`, `.windsurfrules`, the single `.devin/global_rules.md`, the same folders of Windsurf, and the global `~/.claude/CLAUDE.md` that the page says it reads.
+        rules: Cell::Has(
+            Place::of(&[
+                Spot::new(Base::Agent, "AGENTS.md", Shape::File),
+                Spot::new(Base::Project, "CLAUDE.md", Shape::File),
+                Spot::new(Base::Project, ".devin/rules", MD),
+                Spot::new(Base::Home, ".devin/rules", MD),
+            ])
+            .shared(),
+        ),
+        // No page names a folder of commands of its own: its skills are what a person types as `/name` (docs.devin.ai/cli/extensibility/skills/overview), and the table of the import of other tools
+        // (the extensibility overview, "Configuration Import") says that the `.claude/` directory brings in "Commands", which would make them another tool's files and no folder of Devin's.
+        // That is not settled by any page, so it stays `Unknown`.
         commands: Cell::Unknown,
         hooks: Cell::Has(Place::of(&[Spot::new(Base::Agent, SETTINGS_FILE, HOOKS_NESTED)])),
-        subagents: Cell::Unknown,
+        // docs.devin.ai/cli/subagents, "Creating a Custom Subagent": a flat `agents/<name>.md` in `.devin/agents/` or `.agents/agents/` of a project and in `~/.config/devin/agents/` (`%APPDATA%\devin\agents\`
+        // on a PC); the page also allows a folder `agents/<name>/AGENT.md`, which the `.md` files listed here do not include.
+        subagents: Cell::Has(Place::of(&[
+            Spot::new(Base::Agent, "agents", MD),
+            Spot::new(Base::Project, ".devin/agents", MD),
+            Spot::new(Base::Project, ".agents/agents", MD),
+        ])),
         plugins: Cell::Unknown,
     }
 };

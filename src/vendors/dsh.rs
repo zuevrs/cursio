@@ -19,16 +19,20 @@ pub struct DshQuirks;
 pub static QUIRKS: DshQuirks = DshQuirks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
-/// What dsh keeps of the seven kinds of the Customize view (`customize.rs`): its hooks and its skills are read. Its skills are the folders of `<its home>/skills` (the
+/// What dsh keeps of the seven kinds of the Customize view (`customize.rs`): its hooks, its skills and, since 2026-12-01, its rules are read. Its skills are the folders of `<its home>/skills` (the
 /// card's `skills_subdir`: `p3_11_dsh_skills` found it, rank 400 in its own docs; mended in r206, `build172` had written `Unknown` before that fact was in the card and
-/// the two met in the merge). It has no MCP file on its card and no rules file that was looked up; its plugins are named in its `--help` (`dsh plugin`). All of that
-/// stays `Unknown`.
+/// the two met in the merge). Its rules are the instruction files of the package that loads them (`rules` below). It has no MCP file on its card; its plugins are named in its `--help`
+/// (`dsh plugin`), and its commands are registered by plugins in code (`docs/subsystems/commands.md` of its repository: "plugin-owned commands"), which is no folder of files to list. All of that stays `Unknown`.
 const CUSTOMIZE: super::customize::Customize = {
     use super::customize::{Base, Cell, Customize, Place, Shape, Spot};
     Customize {
         skills: Cell::Has(Place::of(&[Spot::new(Base::Agent, "skills", Shape::SkillDirs)])),
         servers: Cell::Unknown,
-        rules: Cell::Unknown,
+        // `packages/context/agent-instructions/README.md` of its own repository (deepseek-ai/deepseek-harness, read 2026-12-01), "What the agent gets" and "Configuration": the first request carries the
+        // user-global chain, the rules file of `$DSH_HOME` and then the one of the shared root (`~/.agents`, or `$DSH_AGENTS_HOME`), and the project chain: the shared rules file and `CLAUDE.md` (the base candidates) of
+        // every folder from the project root (the one with a `.git`) down to the working directory. Listed: the two user-global files, and the project's shared rules file and `CLAUDE.md` at its root; the
+        // `AGENTS.local.md` and `CLAUDE.local.md` overlays and the files of the folders below the root are not.
+        rules: Cell::Has(Place::of(&[Spot::new(Base::Agent, "AGENTS.md", Shape::File), Spot::new(Base::Home, ".agents/AGENTS.md", Shape::File), Spot::new(Base::Project, "CLAUDE.md", Shape::File)]).shared()),
         commands: Cell::Unknown,
         hooks: Cell::Has(Place::FROM_CARD),
         subagents: Cell::Unknown,

@@ -39,17 +39,38 @@ pub const START_ENV: &[(&str, &str)] = &[("DROID_DISABLE_AUTO_UPDATE", "true"), 
 /// What Droid keeps of the seven kinds of the Customize view (`customize.rs`). Its MCP servers are seen now: `droid mcp add` writes `<home>/.factory/mcp.json`, and the
 /// view reads that file by the card (`mcp_config_rel`). Its hooks are Cursio's own, which the card's hooks slice says the standing of (`HOOKS`); the person's own events are
 /// not listed, because `hooks.json` is keyed by the event names themselves and no shape of the view reads that (`HookShape` has the shapes under a `hooks` key only).
-/// Its pages say that skills, plugins and subagents exist and name no folder or file for any of them, so those stay `Unknown`, which is drawn as a line that says Cursio
-/// does not read it, never as none.
+/// Its documentation (docs.factory.com, read again on 2026-12-01) names the folders of its skills, rules, commands and custom droids, and each cell below says which page and
+/// section it was read from. Its plugins stay `Unknown`: the plugins page says that Droid copies an installed plugin into a cache and does not say where the cache is, and a
+/// drawn line says Cursio does not read it, never none.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Cell, Customize, Place};
+    use super::customize::{Base, Cell, Customize, MD, Place, Shape, Spot};
     Customize {
-        skills: Cell::Unknown,
+        // docs.factory.com/harness/skills, "Where skills live": `<project>/.factory/skills/<name>/SKILL.md`, `~/.factory/skills/<name>/SKILL.md`, and for compatible tools
+        // `.agents/skills` and `.agent/skills` in the project and in the home, which are the four places of `SHARED`. The page says it searches skill folders recursively; the view lists the
+        // folders that lie directly in each place, and not the ones below a folder that is no skill, nor those under a deeper directory of the project, a mission, an automation or a plugin.
+        // The page does not say whether a link that leaves its `skills/` folder is followed, so the card has no `skills_subdir` and Cursio puts no skill of its own there
+        // (`customize_tests.rs` names the cards that read skills and give none).
+        skills: Cell::Has(Place::of(&[Spot::new(Base::Agent, "skills", Shape::SkillDirs), Spot::new(Base::Project, ".factory/skills", Shape::SkillDirs)]).shared()),
         servers: Cell::Has(Place::FROM_CARD),
-        rules: Cell::Unknown,
-        commands: Cell::Unknown,
+        // docs.factory.com/harness/agents-md, "Discovery and precedence" and "Compatible filenames": at each level from the working directory up to the git root Droid checks
+        // the directory itself and its `.factory/`, `.agents/` and `.agent/`, and in the home `~/.factory/`, `~/.agents/` and `~/.agent/`, for the shared rules file and, as a
+        // compatible name, `CLAUDE.md`. Listed: the personal one in `~/.factory/`, the project's in `.factory/` and its `CLAUDE.md`, and (shared) the shared rules file of the project;
+        // the lower-case and title-case spellings, the other context folders and the nested files of subdirectories are not.
+        rules: Cell::Has(
+            Place::of(&[
+                Spot::new(Base::Agent, "AGENTS.md", Shape::File),
+                Spot::new(Base::Project, ".factory/AGENTS.md", Shape::File),
+                Spot::new(Base::Project, "CLAUDE.md", Shape::File),
+            ])
+            .shared(),
+        ),
+        // docs.factory.com/harness/custom-slash-commands, "Discovery and naming": `<project>/.factory/commands` and `~/.factory/commands`; a file is a command when it ends in
+        // `.md` or starts with a `#!` line, and the folders may be nested. Listed: the `.md` files that lie directly in each folder (`MD`); a script and a nested folder are not.
+        commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "commands", MD), Spot::new(Base::Project, ".factory/commands", MD)])),
         hooks: Cell::Has(Place::FROM_CARD),
-        subagents: Cell::Unknown,
+        // docs.factory.com/harness/subagents, "Where they live": a custom droid is an `.md` file at the top of `<project>/.factory/droids/` or `~/.factory/droids/`. The same
+        // page ("Built-in droids") says that a few built-in droids for its missions are written to `~/.factory/droids/`, so that list can name some that the person did not write.
+        subagents: Cell::Has(Place::of(&[Spot::new(Base::Agent, "droids", MD), Spot::new(Base::Project, ".factory/droids", MD)])),
         plugins: Cell::Unknown,
     }
 };

@@ -175,7 +175,8 @@ fn the_table_of_what_exactly_has_a_row_for_droid_that_names_the_file_of_its_hook
     let table = plan(&[row], true);
     assert_eq!(table.gets().len(), 1, "Droid has a row in the table: {:?}", table.gets());
     let gets = &table.gets()[0];
-    assert_eq!((gets.agent, gets.watching, gets.skill, gets.note), (agent, Watching::Writes, false, false), "hooks are written for it; no folder of skills is known, so no skill and no note");
+    // Mended to the new fact (2026-12-01): its skills folders are known and read now, and no skill is put in them because no page says that it follows a link out of `skills/`; the pin said that no folder was known.
+    assert_eq!((gets.agent, gets.watching, gets.skill, gets.note), (agent, Watching::Writes, false, false), "hooks are written for it; no skill is linked into its folders, so no skill and no note");
     assert_eq!(gets.place, place, "the table names the file of its hooks, as it does `~/.cursor/hooks.json` for Cursor Agent");
     assert!(
         table.exceptions().iter().any(|line| line.contains("Droid") && line.contains("watched and not taught")),

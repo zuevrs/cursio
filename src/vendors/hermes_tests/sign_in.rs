@@ -50,7 +50,9 @@ fn with_its_hooks_it_is_set_up_by_cursio_and_a_question_on_its_screen_is_read_of
     let gets = crate::welcome::plan::Gets::of(agent());
     assert_eq!(gets.watching, crate::welcome::plan::Watching::Writes);
     assert!(!gets.skill && !gets.note);
-    assert_eq!(gets.less(), [crate::welcome::plan::Less::NoSkillsFolder], "the plan says why it is given less");
+    // Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): its cell is `Unknown` (its page puts a skill below a category folder, which the view cannot read), so the
+    // reason is that Cursio does not read its skills yet; it was `NoSkillsFolder`, the one reason that every agent with no skill was given.
+    assert_eq!(gets.less(), [crate::welcome::plan::Less::SkillsNotRead], "the plan says why it is given less");
 }
 
 // Mended to the new fact (the real look of 2026-11-21): the installer at `https://hermes-agent.nousresearch.com/install.sh` is the one line of the card (the test was `no_line_to_install_it_is_shown_anywhere_

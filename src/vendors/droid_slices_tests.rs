@@ -97,18 +97,71 @@ fn what_it_keeps_of_the_seven_kinds_of_customize_is_read_where_it_was_seen_and_u
     let spec = droid();
     // Mended to the new fact (the real Droid 1.17.0, 2026-11-21): its MCP servers (`.factory/mcp.json`, written by `droid mcp add`) and Cursio's own hooks (`HOOKS`) are read by the card, so those two kinds are
     // `Has`; the pin said that all seven were `Unknown`. The five that no page and no look names a place for stay `Unknown`, which is drawn as "does not read it", never as none.
+    // Mended to the new fact again (2026-12-01, the pages of docs.factory.com read again, each cell of the card names its page): its skills, rules, commands and custom droids are read from the folders that
+    // those pages name, so six kinds are `Has` and only its plugins stay `Unknown` (the page says it keeps a cache and not where). The pin said that five were `Unknown`.
     for kind in Kind::ALL {
         let cell = spec.customize.cell(kind);
-        if matches!(kind, Kind::Servers | Kind::Hooks) {
-            assert!(matches!(cell, Cell::Has(_)), "{}: seen, and read through the card", kind.slug());
+        if kind != Kind::Plugins {
+            assert!(matches!(cell, Cell::Has(_)), "{}: read from a page of its documentation or from the card's other facts", kind.slug());
             continue;
         }
         assert!(matches!(cell, Cell::Unknown), "{}: nothing names a place for it", kind.slug());
         assert_eq!(cell.standing(), Standing::DoesNotRead, "{}", kind.slug());
     }
-    assert_eq!(Kind::ALL.into_iter().filter(|kind| matches!(spec.customize.cell(*kind), Cell::Unknown)).count(), 5, "seven kinds, two of them read now");
+    assert_eq!(Kind::ALL.into_iter().filter(|kind| matches!(spec.customize.cell(*kind), Cell::Unknown)).count(), 1, "seven kinds, six of them read now");
     // Spec mode (`--use-spec`) is one of the words of its power table, a row that raises nothing, and no kind of this view: nothing here is a screen of it.
     assert!(spec.power.words.iter().any(|word| word.flags == ["--use-spec"] && word.level == Level::Safe));
+}
+
+#[test]
+fn droid_reads_its_skills_rules_commands_and_custom_droids_from_the_folders_its_pages_name_in_a_stand_in_home() {
+    use crate::customize::{World, read};
+    let dir = std::env::temp_dir().join(format!("cursio-customize-droid-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (home, project) = (dir.join("home"), dir.join("project"));
+    let put = |path: std::path::PathBuf, text: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let factory = droid().default_home_in(&home);
+    put(factory.join("skills/review/SKILL.md"), "---\nname: review\ndescription: Reviews a diff\n---\nBe strict.");
+    put(project.join(".factory/skills/deploy/SKILL.md"), "---\nname: deploy\ndescription: Ships it\n---\nRun it.");
+    put(home.join(".agents/skills/shared-one/SKILL.md"), "---\nname: shared-one\ndescription: Kept for several agents\n---\nHello.");
+    // What its page counts and the view does not list: a folder that holds no `SKILL.md` of its own (the skill below it is found by Droid, which searches recursively).
+    put(factory.join("skills/group/inner/SKILL.md"), "---\nname: inner\n---\nBelow a folder that is no skill.");
+    put(factory.join("AGENTS.md"), "Use tabs everywhere.\n");
+    put(project.join(".factory/AGENTS.md"), "Ask before you push.\n");
+    put(project.join("AGENTS.md"), "Shared rules.\n");
+    put(project.join("CLAUDE.md"), "A compatible name.\n");
+    put(factory.join("commands/ship.md"), "---\ndescription: Ship the release\n---\nRun the release script.");
+    put(project.join(".factory/commands/local.md"), "Only for this project.");
+    // A command may also be a script, which the view does not list (`MD`).
+    put(factory.join("commands/run.sh"), "#!/bin/sh\necho hi\n");
+    put(factory.join("droids/reviewer.md"), "---\nname: reviewer\ndescription: Reviews a diff\n---\nBe strict.");
+    put(project.join(".factory/droids/tester.md"), "---\ndescription: Runs the tests\n---\nRun them.");
+    // The cache of its plugins is not read, whatever lies in it.
+    put(factory.join("plugins/cache/some/plugin.json"), "{}");
+
+    let list = read(&World::under(&home, Some(&project)));
+    assert!(list.here.contains(&VendorId::Droid), "{:?}", list.here);
+    // What Droid reads of a kind is every entry that lists it among its readers, its own folders and the shared ones alike, so it is what the page of the agent in Settings counts.
+    let reads = |kind: Kind| -> Vec<String> {
+        let mut names: Vec<String> =
+            list.entries[kind.index()].iter().filter(|entry| entry.readers.contains(&VendorId::Droid)).map(|entry| entry.name.clone()).collect();
+        names.sort();
+        names
+    };
+    // A path under the project is told as the system writes one, with its own separator.
+    let inside = |name: &str| name.replace('/', std::path::MAIN_SEPARATOR_STR);
+    assert_eq!(reads(Kind::Skills), ["deploy", "review", "shared-one"], "the folders that hold a SKILL.md, in its folders and in the shared ones; not the one below a folder that is no skill");
+    let mut rules = vec!["~/.factory/AGENTS.md".to_string(), inside(".factory/AGENTS.md"), "AGENTS.md".to_string(), "CLAUDE.md".to_string()];
+    rules.sort();
+    assert_eq!(reads(Kind::Rules), rules);
+    assert_eq!(reads(Kind::Commands), ["local", "ship"], "the `.md` files directly in its folders, and no script");
+    assert_eq!(reads(Kind::Subagents), ["reviewer", "tester"]);
+    // Plugins say that they are not read: no entry at all, and so no count that could be taken for none.
+    assert!(reads(Kind::Plugins).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

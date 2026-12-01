@@ -44,12 +44,53 @@ fn its_servers_are_the_yaml_file_that_the_card_names_and_no_other_file_is_read_f
 #[test]
 // Mended to the new fact (its servers and its hooks, 2026-11-22): the servers are listed by name from the lines of `config.yaml` and the hooks show what Cursio's own stand at, so those two cells have a place
 // (`Place::FROM_CARD`, read from the card's own slices); the pin said that no kind was read. The other five were not looked up and stay `Unknown`.
-fn the_customize_view_reads_its_servers_and_the_state_of_its_hooks_and_says_cursio_does_not_read_the_rest_and_never_that_it_has_none() {
+// Mended to the new fact again (2026-12-01, its pages read again): its rules are the context files of its page, read from the card, so three kinds are read and four stay `Unknown`, each with the
+// reason over its cell in the card. The pin said that five stayed `Unknown`.
+fn the_customize_view_reads_its_servers_hooks_and_rules_and_says_cursio_does_not_read_the_other_four_and_never_that_it_has_none() {
     let c = &hermes().customize;
-    for (kind, cell) in [("skills", &c.skills), ("rules", &c.rules), ("commands", &c.commands), ("subagents", &c.subagents), ("plugins", &c.plugins)] {
-        assert!(matches!(cell, Cell::Unknown), "{kind}: a kind that nobody looked up is `Unknown`, which is drawn as a line that says Cursio does not read it");
+    for (kind, cell) in [("skills", &c.skills), ("commands", &c.commands), ("subagents", &c.subagents), ("plugins", &c.plugins)] {
+        assert!(matches!(cell, Cell::Unknown), "{kind}: a kind that nobody could read is `Unknown`, which is drawn as a line that says Cursio does not read it");
     }
     for (kind, cell) in [("servers", &c.servers), ("hooks", &c.hooks)] {
         assert_eq!(cell.place(), Some(crate::vendors::customize::Place::FROM_CARD), "{kind}: read through the card's own slice");
     }
+    assert!(matches!(c.rules, Cell::Has(_)) && c.rules.place().is_some_and(|place| place.shared), "its rules are files that its page names, and the project's file that other agents read is the shared place");
+}
+
+#[test]
+fn hermes_reads_the_context_files_its_page_names_and_no_skill_in_a_stand_in_home() {
+    use crate::customize::{World, read};
+    use crate::vendors::{VendorId, customize::Kind};
+    let dir = crate::vendors::customize_tests::stand_in("hermes");
+    let (home, project) = (dir.join("home"), dir.join("project"));
+    let put = |path: std::path::PathBuf, text: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let own = hermes().default_home_in(&home);
+    put(own.join("SOUL.md"), "Be warm and brief.\n");
+    put(project.join(".hermes.md"), "Project instructions.\n");
+    put(project.join("HERMES.md"), "The same, in capitals.\n");
+    put(project.join("AGENTS.override.md"), "Personal.\n");
+    put(project.join("AGENTS.md"), "Shared rules.\n");
+    put(project.join("CLAUDE.md"), "A compatible name.\n");
+    // Cursor's file that its page reads when none of the others is there is not one of the places of the card.
+    put(project.join(".cursorrules"), "Cursor's.\n");
+    // Its skills are one level below a category folder (`mlops/axolotl`), which no shape of the view reads, so the cell is `Unknown` and the view lists nothing of them, whether or not a folder is flat.
+    put(own.join("skills/mlops/axolotl/SKILL.md"), "---\nname: axolotl\n---\nTrain it.");
+    put(own.join("skills/flat/SKILL.md"), "---\nname: flat\n---\nNot listed.");
+
+    let list = read(&World::under(&home, Some(&project)));
+    assert!(list.here.contains(&VendorId::Hermes), "{:?}", list.here);
+    let reads = |kind: Kind| -> Vec<String> {
+        let mut names: Vec<String> =
+            list.entries[kind.index()].iter().filter(|entry| entry.readers.contains(&VendorId::Hermes)).map(|entry| entry.name.clone()).collect();
+        names.sort();
+        names
+    };
+    let mut rules = ["~/.hermes/SOUL.md", ".hermes.md", "HERMES.md", "AGENTS.override.md", "AGENTS.md", "CLAUDE.md"].map(String::from).to_vec();
+    rules.sort();
+    assert_eq!(reads(Kind::Rules), rules, "its own `SOUL.md`, and the files of its page at the root of the project; not Cursor's `.cursorrules`");
+    assert!(reads(Kind::Skills).is_empty(), "not read, so no entry and no count that could be taken for none");
+    let _ = std::fs::remove_dir_all(&dir);
 }

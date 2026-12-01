@@ -74,13 +74,19 @@ pub enum Watching {
     Itself,
 }
 
-/// Why an agent is given less than the sentence says.
+/// Why an agent is given less than the sentence says. The three reasons for no skill are the three standings of the card's skills cell (`Gets::less`), so that the screen says of an
+/// agent what the card says and not one sentence for them all: the cell is what the Customize view and the page of the agent in Settings read too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Less {
-    /// It has no folder of skills that Cursio knows: it is watched and not taught.
+    /// The card says it has no folder of skills that Cursio knows (the skills cell is `Not`): it is watched and not taught.
     NoSkillsFolder,
     /// It tells Cursio by itself: there is nothing to write to watch it.
     TellsItself,
+    /// Cursio does not read where it keeps its skills (the cell is `Unknown`): it is watched and not taught.
+    SkillsNotRead,
+    /// Cursio reads the folders of its skills (the cell is `Has`) and has not seen it follow a link into them, so the card has no `skills_subdir` and no skill is put there: it is watched and
+    /// not taught.
+    SkillsNotLinked,
 }
 
 /// What Continue gives one agent that is ready, read from the agent's card.
@@ -112,14 +118,20 @@ impl Gets {
         }
     }
 
-    /// Each reason that this agent is given less, in the order they are said.
+    /// Each reason that this agent is given less, in the order they are said. Whether the skill is written is what the card gives (`skills_subdir`, which the writers use); WHY it is not is
+    /// read from the card's skills cell, and a test of the cards (`customize_tests`) holds the two to each other, so a card that changes one without the other is a red test.
     pub fn less(&self) -> Vec<Less> {
+        use crate::vendors::customize::Cell;
         let mut less = Vec::new();
         if self.watching == Watching::Itself {
             less.push(Less::TellsItself);
         }
         if !self.skill {
-            less.push(Less::NoSkillsFolder);
+            less.push(match self.agent.spec().customize.skills {
+                Cell::Not(_) => Less::NoSkillsFolder,
+                Cell::Unknown => Less::SkillsNotRead,
+                Cell::Has(_) => Less::SkillsNotLinked,
+            });
         }
         less
     }
@@ -204,12 +216,24 @@ impl Plan {
         let named = |keep: &dyn Fn(&Gets) -> bool| -> Vec<&'static str> {
             self.gets.iter().filter(|gets| keep(gets)).map(|gets| gets.agent.title()).collect()
         };
-        let untaught = named(&|gets| gets.less().contains(&Less::NoSkillsFolder) && gets.watching == Watching::Writes);
+        // The agents that are watched and not taught are said by the reason: a line for each of the three that the card's skills cell gives (`Less`), each true of the agents it names and of
+        // no others. The one line that said "there is no skills folder to teach in" of all of them was not true of an agent that has such a folder and is only not given a skill in it.
+        let untaught = |cause: Less| named(&|gets| gets.less().contains(&cause) && gets.watching == Watching::Writes);
         let mut lines = Vec::new();
-        match untaught.as_slice() {
+        match untaught(Less::NoSkillsFolder).as_slice() {
             [] => {}
-            [one] => lines.push(tr_f!("{one} is watched and not taught: there is no skills folder to teach in.", one = one)),
-            many => lines.push(tr_f!("{names} are watched and not taught: there is no skills folder to teach in.", names = firstrun::and_list(many))),
+            [one] => lines.push(tr_f!("{one} is watched and not taught: Cursio knows of no skills folder for it.", one = one)),
+            many => lines.push(tr_f!("{names} are watched and not taught: Cursio knows of no skills folder for them.", names = firstrun::and_list(many))),
+        }
+        match untaught(Less::SkillsNotRead).as_slice() {
+            [] => {}
+            [one] => lines.push(tr_f!("{one} is watched and not taught: Cursio does not read its skills yet.", one = one)),
+            many => lines.push(tr_f!("{names} are watched and not taught: Cursio does not read their skills yet.", names = firstrun::and_list(many))),
+        }
+        match untaught(Less::SkillsNotLinked).as_slice() {
+            [] => {}
+            [one] => lines.push(tr_f!("{one} is watched and not taught: Cursio has not seen it load a linked skill.", one = one)),
+            many => lines.push(tr_f!("{names} are watched and not taught: Cursio has not seen them load a linked skill.", names = firstrun::and_list(many))),
         }
         // A line for each thing that is written for the ones that tell Cursio by themselves: they are given the same, or they are said apart.
         let mut written: Vec<(bool, bool)> = Vec::new();
@@ -409,31 +433,40 @@ mod tests {
             (OpenCode, Writes, true, false, vec![]),
             // omp tells Cursio by itself: nothing is written to watch it, and it is still taught.
             (Omp, Itself, true, false, vec![TellsItself]),
-            // These two are watched and not taught: no folder of skills is known for either of them, so they get no note either.
+            // These two are watched and not taught, and get no note either. Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the reason is the cell's and no longer one
+            // for all: Gemini CLI's cell is `Not` (its own command manages its skills, and Cursio has not read where it keeps them), Grok's is `Unknown`. The rows said `NoSkillsFolder` for both.
             (Gemini, Writes, false, false, vec![NoSkillsFolder]),
-            (Grok, Writes, false, false, vec![NoSkillsFolder]),
-            // Droid is watched by the hooks that are written for it (its folder's `hooks.json`) and is not taught: no page and no look names a folder of skills for it, so no note either.
-            (Agent::from(crate::vendors::VendorId::Droid), Writes, false, false, vec![NoSkillsFolder]),
+            (Grok, Writes, false, false, vec![SkillsNotRead]),
+            // Droid is watched by the hooks that are written for it (its folder's `hooks.json`) and is not taught: no skill is put in its skills folder, which its page names and Cursio reads now, because no page
+            // says that it follows a link out of `skills/`; so no note either. Mended to the new fact (2026-12-01): its cell is `Has`, so the reason is `SkillsNotLinked` (the row said `NoSkillsFolder`).
+            (Agent::from(crate::vendors::VendorId::Droid), Writes, false, false, vec![SkillsNotLinked]),
             // dsh reads `~/.dsh/skills` (its own docs, `p3_11_dsh_skills`; this row was `false, false, [NoSkillsFolder]`), so it is taught, and its
             // hook takes the note at the start of a session.
             (Dsh, Writes, true, true, vec![]),
             // Hermes Agent had no hooks (what its Thread says comes over its protocol) and no folder of skills that was read from its pages, so it told Cursio by itself and was neither written for
             // nor taught: both reasons for less were named. Mended to the new fact (its hooks, 2026-11-22, `hermes_hooks_tests`): it has hooks of Cursio's now (the block of its `config.yaml` and the pairs of its
             // allowlist), so it is watched by what is written for it; no folder of skills is read from its pages, so it is not taught. The row said `Itself` with both reasons for less.
-            (hermes(), Writes, false, false, vec![NoSkillsFolder]),
+            // Mended again to the new fact (2026-12-01): its cell is `Unknown` (its page puts a skill below a category folder, which the view cannot read), so the reason is `SkillsNotRead`.
+            (hermes(), Writes, false, false, vec![SkillsNotRead]),
             // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21, `antigravity_hooks_tests`): Antigravity has hooks of Cursio's now (its named hook `cursio` in `config/hooks.json`), so it is watched
             // by what is written for it and is no longer told by its Thread alone; its skills are in a root that is not under its folder, so it is not taught, and the note of the skills has nothing to ride on.
-            // The row said `Itself` with both reasons for less.
-            (Antigravity, Writes, false, false, vec![NoSkillsFolder]),
+            // The row said `Itself` with both reasons for less. Mended again to the new fact (2026-12-01): Cursio reads those skills (the cell is `Has`) and puts none there, so the reason is `SkillsNotLinked`.
+            (Antigravity, Writes, false, false, vec![SkillsNotLinked]),
             // Mended to the new fact (the real look of Devin's card): Devin has hooks that Cursio sets up now (six events of a run were seen), so it is watched, and it has no folder of
             // skills that is known, so it is not taught. The card has no name in `named`: it is one card of the registry like any other.
-            (Agent::from(crate::vendors::VendorId::Devin), Writes, false, false, vec![NoSkillsFolder]),
+            // Mended again to the new fact (2026-12-01): its pages name the folders of its skills and Cursio reads them (the cell is `Has`), and no skill is linked in, so the reason is `SkillsNotLinked`.
+            (Agent::from(crate::vendors::VendorId::Devin), Writes, false, false, vec![SkillsNotLinked]),
         ];
         let mut seen = Vec::new();
         for (agent, watching, skill, note, less) in table {
             let gets = Gets::of(agent);
             assert_eq!((gets.watching, gets.skill, gets.note), (watching, skill, note), "{}", agent.title());
             assert_eq!(gets.less(), less, "{}", agent.title());
+            // The reason is the standing of the card's skills cell: an agent that is given the skill reads its skills, and one that is not has the cause that its cell says (the table above) and no other.
+            let cell = agent.spec().customize.skills;
+            assert_eq!(gets.skill, skill && matches!(cell, crate::vendors::customize::Cell::Has(_)), "{}: given a skill, it reads its skills", agent.title());
+            let causes = [Less::NoSkillsFolder, Less::SkillsNotRead, Less::SkillsNotLinked];
+            assert_eq!(gets.less().iter().filter(|reason| causes.contains(reason)).count(), usize::from(!gets.skill), "{}: one cause for no skill, none for a skill", agent.title());
             seen.push(agent);
         }
         for &agent in Agent::all() {
@@ -456,11 +489,13 @@ mod tests {
         let who = readiness(&rows);
         assert_eq!((who.ready, who.needs_sign_in), (vec![Agent::Claude], vec![devin]));
         assert_eq!(sign_in_line(devin), "Devin needs sign-in");
-        // Mended to the new fact (the real look of Devin's card): it is watched by hooks that Continue writes, and it is not taught, which is said in the one line that says it of
-        // every agent that is watched and has no folder of skills (it used to be told by its Thread alone, with nothing written for it).
+        // Mended to the new fact (the real look of Devin's card): it is watched by hooks that Continue writes, and it is not taught, which is said in a line of its own (it used to be told by its
+        // Thread alone, with nothing written for it). Mended again to the new fact (2026-12-01): the line is the one for an agent whose skills Cursio reads and puts none in, and the test pins that it is
+        // ONE line that names Devin (a pin of the sentence's words is a pin of look: the reason itself, `Less::SkillsNotLinked`, is pinned in the table of `each_of_the_nine_gets_what_its_card_says_and_each_reason_for_less_is_named`).
         let plan = plan(&[row(devin, true, None)], true);
         assert_eq!(plan.agents(), [devin]);
-        assert_eq!(plan.exceptions(), ["Devin is watched and not taught: there is no skills folder to teach in."]);
+        let said = plan.exceptions();
+        assert!(said.len() == 1 && said[0].starts_with("Devin "), "{said:?}");
     }
 
     #[test]
@@ -508,20 +543,35 @@ mod tests {
 
     #[test]
     fn a_plan_with_gemini_cli_says_it_is_watched_and_not_taught_and_claude_code_alone_says_nothing_of_the_kind() {
+        // Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the sentences are not pinned word for word (a pin of look), the lines are: which agents each names, and how many.
         let with_gemini = plan(&[row(Agent::Claude, true, Some(true)), row(Agent::Gemini, true, None)], true);
-        assert_eq!(
-            with_gemini.exceptions(),
-            ["Gemini CLI is watched and not taught: there is no skills folder to teach in."]
-        );
-        // dsh stands among them on purpose: it was one of the three until `p3_11_dsh_skills` (it reads `~/.dsh/skills`), and is given all of it now.
+        let said = with_gemini.exceptions();
+        assert!(said.len() == 1 && said[0].starts_with("Gemini CLI "), "{said:?}");
+        // dsh stands among them on purpose: it was one of the three until `p3_11_dsh_skills` (it reads `~/.dsh/skills`), and is given all of it now. Gemini CLI and Grok are two lines now, and were one: the
+        // cell of the first is `Not` and the cell of the second is `Unknown`, which are two reasons.
         let several = plan(&[row(Agent::Gemini, true, None), row(Agent::Grok, true, None), row(Agent::Dsh, true, None)], true);
-        assert_eq!(
-            several.exceptions(),
-            ["Gemini CLI and Grok are watched and not taught: there is no skills folder to teach in."]
-        );
+        let said = several.exceptions();
+        assert!(said.len() == 2 && said[0].starts_with("Gemini CLI ") && said[1].starts_with("Grok "), "{said:?}");
+        assert!(said.iter().all(|line| !line.contains("dsh")), "dsh is given all of it: {said:?}");
         assert!(plan(&[row(Agent::Claude, true, Some(true))], true).exceptions().is_empty());
         // One that is not ready is not watched at all, so the line is not said of it.
         assert!(plan(&[row(Agent::Claude, true, Some(true)), row(Agent::Gemini, true, Some(false))], true).exceptions().is_empty());
+    }
+
+    #[test]
+    fn the_agents_that_are_watched_and_not_taught_are_one_line_for_each_reason_in_the_order_of_the_cells_and_omp_comes_last() {
+        // All thirteen are ready. Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the agents of the three standings of the cell are three lines, each naming
+        // the agents of its standing in the order of the marks, and the one that tells Cursio by itself is said after them. This pins which agents stand in which line, never the words.
+        let said = plan(&all_ready(), true).exceptions();
+        assert_eq!(said.len(), 4, "{said:?}");
+        let begins = ["Gemini CLI ", "Grok and Hermes Agent ", "Droid, Antigravity and Devin ", "omp "];
+        for (line, begin) in said.iter().zip(begins) {
+            assert!(line.starts_with(begin), "{line:?} should begin {begin:?}");
+        }
+        // No agent that is given the skill is named in any of the lines of the first three.
+        for line in &said[..3] {
+            assert!(["Claude Code", "Codex", "Cursor Agent", "dsh", "OpenCode"].iter().all(|given| !line.contains(given)), "{line:?}");
+        }
     }
 
     #[test]

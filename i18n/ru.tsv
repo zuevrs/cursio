@@ -18,8 +18,12 @@ Cursio watches your agents to tell you when one needs you, and teaches them to u
 Once a day Cursio asks GitHub, npm and your agents' download pages what is newest. Settings, General turns that off.	Раз в день Cursio спрашивает у GitHub, npm и страниц загрузки ваших агентов, какие версии самые новые. Отключить это можно в Настройках, на странице «Основные».
 
 # What the sentence does not say of an agent
-{one} is watched and not taught: there is no skills folder to teach in.	{one}: Cursio следит, но не обучает: нет папки навыков для обучения.
-{names} are watched and not taught: there is no skills folder to teach in.	{names}: Cursio следит, но не обучает: нет папки навыков для обучения.
+{one} is watched and not taught: Cursio knows of no skills folder for it.	{one}: Cursio следит, но не обучает: папка навыков неизвестна.
+{names} are watched and not taught: Cursio knows of no skills folder for them.	{names}: Cursio следит, но не обучает: папка навыков неизвестна.
+{one} is watched and not taught: Cursio does not read its skills yet.	{one}: Cursio следит, но не обучает: навыки пока не читаются.
+{names} are watched and not taught: Cursio does not read their skills yet.	{names}: Cursio следит, но не обучает: навыки пока не читаются.
+{one} is watched and not taught: Cursio has not seen it load a linked skill.	{one}: Cursio следит, но не обучает: не замечено, чтобы он подхватывал навык по ссылке.
+{names} are watched and not taught: Cursio has not seen them load a linked skill.	{names}: Cursio следит, но не обучает: не замечено, чтобы они подхватывали навык по ссылке.
 {names} tell Cursio by themselves: nothing is written for them.	{names} сами сообщают Cursio о себе: для них ничего не записывается.
 {names} tell Cursio by themselves: only their skills are written for them.	{names} сами сообщают Cursio о себе: для них записываются только навыки.
 {names} tell Cursio by themselves: only the note at the start of a session is written for them.	{names} сами сообщают Cursio о себе: для них записывается только заметка в начале сессии.
@@ -1124,6 +1128,7 @@ Customize agents…	Персонализировать агентов…
 Customize agents	Персонализация агентов
 Found	Найден
 Not there yet	Ещё нет
+Not read yet	Ещё не читается
 Unreadable	Не читается
 Open file	Открыть файл
 Settings file	Файл настроек

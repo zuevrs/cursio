@@ -48,7 +48,9 @@ fn a_cell_that_is_not_read_is_never_a_count_of_none() {
     // and says Unknown, rather than none, of its skills, servers and plugins. Mended to the NEW fact again (b3781): its servers are read now, from the file that the card's MCP group names (`grok_mcp_group_tests.rs`), so
     // Unknown stays for its skills and plugins. dsh reads its hooks and, since r206, its skills (`~/.dsh/skills`:
     // `p3_11_dsh_skills` put the folder on the card and `build172`'s `Unknown` met it in the merge); the rest of dsh is Unknown too.
-    for (id, reads) in [(VendorId::Grok, &[Kind::Rules, Kind::Commands, Kind::Hooks, Kind::Subagents, Kind::Servers][..]), (VendorId::Dsh, &[Kind::Hooks, Kind::Skills][..])] {
+    // Mended to the NEW fact (2026-12-01, the pages of the agents read again): dsh reads its rules too (its own package names the rules file of its home and the project's shared rules
+    // file and `CLAUDE.md`), so its rules are `Reads` and the list said only its hooks and skills.
+    for (id, reads) in [(VendorId::Grok, &[Kind::Rules, Kind::Commands, Kind::Hooks, Kind::Subagents, Kind::Servers][..]), (VendorId::Dsh, &[Kind::Hooks, Kind::Skills, Kind::Rules][..])] {
         for kind in Kind::ALL {
             let cell = card(id).customize.cell(kind);
             let want = if reads.contains(&kind) { Standing::Reads } else { Standing::DoesNotRead };
@@ -71,6 +73,11 @@ fn a_pill_is_drawn_when_an_agent_here_may_have_the_kind() {
     assert!(kinds_here(&[card(VendorId::Grok)]).contains(&Kind::Skills));
 }
 
+/// The cards whose skills cell reads folders and whose `skills_subdir` is none: Cursio lists what is in them and puts no skill of its own there. Antigravity's skills are in a root that is not under
+/// its own folder; for Devin and Droid the pages name the folders and say nothing of a link. A card joins this list by a person who has read why, and the reason stands in the card's
+/// comment at its skills cell; it leaves it by getting a `skills_subdir` once a real agent was seen to follow a link.
+const READS_AND_GIVES_NONE: [&str; 3] = ["antigravity", "devin", "droid"];
+
 #[test]
 fn what_a_card_says_here_agrees_with_what_its_other_slices_say() {
     for id in VendorId::ALL {
@@ -84,6 +91,15 @@ fn what_a_card_says_here_agrees_with_what_its_other_slices_say() {
             Cell::Has(place) if spec.key == "antigravity" => {
                 assert!(spec.skills_subdir.is_none() && place.spots.iter().all(|spot| spot.base != Base::Agent && spot.shape == Shape::SkillDirs), "{key}: places from the home and the project only");
             }
+            // Mended to the NEW fact (2026-12-01, the pages of Droid and Devin read again): each page names the folders of the agent's skills, which Cursio can READ, and none says whether the
+            // agent follows a LINK out of its `skills/` folder, which is what `skills_subdir` makes the Library and the setup screen put there (and a card with that field is an agent of the Library,
+            // whose servers and prompts go to it as well). So these cards read skills and give none, as Antigravity does: they are named here, each with its reason at its card's skills cell, and
+            // are no agent of the Library. The pin said that a card that reads skills has a folder of its own that is `skills_subdir`.
+            Cell::Has(place) if READS_AND_GIVES_NONE.contains(&key) => {
+                assert!(spec.skills_subdir.is_none() && spec.no_skills_reason.is_none(), "{key}: it reads its skills and gives none, so it is no agent of the Library");
+                assert!(crate::library::Agent::try_from(id).is_err(), "{key}");
+                assert!(place.spots.iter().all(|spot| spot.shape == Shape::SkillDirs) && place.spots.iter().any(|spot| spot.base == Base::Agent), "{key}: folders of skills, one of them its own");
+            }
             Cell::Has(place) => {
                 let own = place.spots.iter().find(|spot| spot.base == Base::Agent).unwrap_or_else(|| panic!("{key}: no folder of its own"));
                 assert_eq!(Some(own.path), spec.skills_subdir, "{key}: the folder of its own is `skills_subdir`");
@@ -92,7 +108,7 @@ fn what_a_card_says_here_agrees_with_what_its_other_slices_say() {
             Cell::Not(why) => assert_eq!(Some(why), spec.no_skills_reason, "{key}: the reason is the card's"),
             Cell::Unknown => assert!(spec.skills_subdir.is_none(), "{key}: a card with a skills folder reads it"),
         }
-        assert_eq!(matches!(spec.customize.skills, Cell::Has(_)), spec.skills_subdir.is_some() || spec.key == "antigravity", "{key}");
+        assert_eq!(matches!(spec.customize.skills, Cell::Has(_)), spec.skills_subdir.is_some() || READS_AND_GIVES_NONE.contains(&key), "{key}");
         // Servers: read through the `mcp_*` facts, so only where the card has a file for them.
         assert_eq!(matches!(spec.customize.servers, Cell::Has(_)), spec.mcp_config_rel.is_some(), "{key}: servers");
         // Hooks: read through the hooks slice, and omp, which needs none (it tells Cursio by itself), through the scripts of its own hook folders.
@@ -228,11 +244,17 @@ fn omp_reads_the_folders_of_claude_codex_and_gemini_after_its_own_so_a_thing_the
     assert_eq!(readers_of(Kind::Skills, Some(VendorId::Codex)), [VendorId::Codex, VendorId::Omp, VendorId::Cursor]);
     // Its own folder is read by itself alone; the cross-agent folder by the four whose documents name it.
     assert_eq!(readers_of(Kind::Skills, Some(VendorId::Omp)), [VendorId::Omp]);
-    assert_eq!(readers_of(Kind::Skills, None), [VendorId::Codex, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode]);
+    // Mended to the NEW fact (2026-12-01): Droid's page names all four shared places (`.agents/skills` and `.agent/skills`, in the project and in the home), so it reads them too; Devin's page
+    // names `.agents/skills` only, so it lists its own two spots there and not the whole shared set (`droid_slices_tests.rs`, `devin_files_tests.rs`).
+    assert_eq!(readers_of(Kind::Skills, None), [VendorId::Codex, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode, VendorId::Droid]);
     // Claude Code does not read AGENTS.md as a rule of its own (only where there is no CLAUDE.md, which the agent sheet says).
     assert!(!readers_of(Kind::Rules, None).contains(&VendorId::Claude));
     // Mended to the NEW fact (pack_grok_real_look_card_m): Grok reads the project's shared rules file too (the guide's page of rules), so it is one of the readers of the shared place.
-    assert_eq!(readers_of(Kind::Rules, None), [VendorId::Codex, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode, VendorId::Grok]);
+    // Mended again to the NEW fact (2026-12-01): dsh (its instructions package), Droid, Hermes Agent and Devin (their pages of rules) read the project's shared rules file too.
+    assert_eq!(
+        readers_of(Kind::Rules, None),
+        [VendorId::Codex, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode, VendorId::Grok, VendorId::Dsh, VendorId::Droid, VendorId::Hermes, VendorId::Devin]
+    );
 }
 
 #[test]
@@ -255,4 +277,49 @@ fn the_places_of_one_card_are_named_once_and_never_empty_where_they_are_read_by_
     }
     let shared_paths: Vec<&Spot> = SHARED.skills.iter().chain(SHARED.rules).collect();
     assert!(shared_paths.iter().all(|spot| spot.slash));
+}
+
+/// An empty stand-in folder for a test that lays files in a home and a project, named for the test and the process. A test of a card that does this in a file that is not called `..._tests.rs`
+/// takes its folder from here, since the table of the places of the temporary folder lists the sources that use it and a file of tests that is named so is not one of them.
+pub(super) fn stand_in(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-customize-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+#[test]
+fn dsh_reads_the_instruction_files_its_package_names_in_a_stand_in_home() {
+    use crate::customize::{World, read};
+    let dir = stand_in("dsh");
+    let (home, project) = (dir.join("home"), dir.join("project"));
+    let put = |path: std::path::PathBuf, text: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let own = card(VendorId::Dsh).default_home_in(&home);
+    put(own.join("AGENTS.md"), "Use tabs everywhere.\n");
+    put(home.join(".agents/AGENTS.md"), "Kept for several agents.\n");
+    put(project.join("AGENTS.md"), "Shared rules.\n");
+    put(project.join("CLAUDE.md"), "A compatible name.\n");
+    // What its package loads and the view does not list: the local overlays, which it reads in a project only.
+    put(project.join("AGENTS.local.md"), "Mine.\n");
+    put(project.join("CLAUDE.local.md"), "Mine too.\n");
+    put(own.join("skills/review/SKILL.md"), "---\nname: review\ndescription: Reviews a diff\n---\nBe strict.");
+
+    let list = read(&World::under(&home, Some(&project)));
+    assert!(list.here.contains(&VendorId::Dsh), "{:?}", list.here);
+    let reads = |kind: Kind| -> Vec<String> {
+        let mut names: Vec<String> =
+            list.entries[kind.index()].iter().filter(|entry| entry.readers.contains(&VendorId::Dsh)).map(|entry| entry.name.clone()).collect();
+        names.sort();
+        names
+    };
+    let mut rules = ["~/.agents/AGENTS.md", "~/.dsh/AGENTS.md", "AGENTS.md", "CLAUDE.md"].map(String::from).to_vec();
+    rules.sort();
+    assert_eq!(reads(Kind::Rules), rules, "the two user-global files and the project's two base candidates; no overlay");
+    assert_eq!(reads(Kind::Skills), ["review"], "its skills were read before and still are");
+    for unread in [Kind::Commands, Kind::Subagents, Kind::Plugins] {
+        assert!(reads(unread).is_empty(), "{}: not read", unread.slug());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

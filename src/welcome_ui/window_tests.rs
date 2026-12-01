@@ -419,13 +419,16 @@ fn an_agent_that_needs_sign_in_says_so_beside_a_small_sign_in_and_the_switch_sta
 
 #[gpui_kit::test]
 fn agents_that_are_watched_and_not_taught_are_named_in_one_honest_line_and_omp_is_said_as_it_is(cx: &mut TestAppContext) {
-    // Gemini CLI and Grok have no folder of skills that Cursio knows: they are watched, and not taught. dsh was named here too, and is not of them
+    // Gemini CLI and Grok are given no skill: they are watched, and not taught. dsh was named here too, and is not of them
     // any more: it reads `~/.dsh/skills` (its own docs, `p3_11_dsh_skills`), so it is given the skill and the note and has no line.
+    // Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the two are a line each now, since their cells say different things (Gemini CLI's is `Not`, Grok's is `Unknown`),
+    // where the pin said one line for the two with the words "there is no skills folder to teach in"; the words of the lines are not pinned (a pin of look), the agents of each line are.
     let mix = vec![ready(Agent::Claude), ready(Agent::Gemini), ready(Agent::Grok), ready(Agent::Dsh), away(Agent::Codex)];
     let (_guard, _handle, view) = welcome_window(cx, mix, None, WIDE);
     let said = describe(cx, &view);
-    assert!(said.contains("  also: Gemini CLI and Grok are watched and not taught: there is no skills folder to teach in.\n"), "{said}");
-    assert_eq!(said.matches("  also:").count(), 1, "one line for the two: {said}");
+    assert!(said.contains("  also: Gemini CLI "), "{said}");
+    assert!(said.contains("  also: Grok "), "{said}");
+    assert_eq!(said.matches("  also:").count(), 2, "a line for each reason, and the two have two: {said}");
     assert!(!said.contains("dsh is watched") && !said.contains("and dsh are watched"), "dsh is taught: {said}");
     drop(view);
 

@@ -42,17 +42,40 @@ use super::{VendorId, VendorSpec};
 /// What Hermes keeps of the seven kinds of the Customize view (`customize.rs`). It has skills, servers, hooks and a plugin folder of its own. Its servers are the `mcp_servers:` mapping of `config.yaml`, and
 /// the Customize view lists their NAMES from the lines of that file (`yaml_mcp.rs`; a file that does not read cleanly is a line in words and no count). Its hooks are the `hooks:` mapping of the same
 /// file: the view shows what Cursio's own stand at (the card's hooks slice, `hermes_hooks.rs`: set up, not set up, or a file that cannot be read), and does not list the events that a person's own
-/// programs are on, because that mapping is YAML and no reader of its entries is built. For the rest no page and no turn names a file that Cursio could read, so every cell stays `Unknown`, which is drawn
-/// as a line that says Cursio does not read it, never as none.
+/// programs are on, because that mapping is YAML and no reader of its entries is built. Its rules are read since 2026-12-01, from the page of its context files (`rules` below). The four others stay `Unknown`
+/// with the reason over each, which is drawn as a line that says Cursio does not read it, never as none.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Cell, Customize, Place};
+    use super::customize::{Base, Cell, Customize, Place, Shape, Spot};
     Customize {
+        // hermes-agent.nousresearch.com/docs/user-guide/features/skills, "Skill Directory Structure" and "Project-Local Skills": the skills are in `~/.hermes/skills/` and, in a git checkout, `.hermes/skills/`
+        // and `.agents/skills/`, which makes the folders known. But the page puts a skill one level below a CATEGORY folder (`~/.hermes/skills/mlops/axolotl/SKILL.md`, and the bundled and hub-installed skills
+        // are all so), while the view's `SkillDirs` lists the folders that lie directly in a place: a `Has` here would draw a person's skills as none. So it stays `Unknown` until the view can read a category
+        // level (a new shape in `customize.rs`, which would settle it), and the page does not say either whether a link that leaves `skills/` is followed (`skills_subdir` stays none).
         skills: Cell::Unknown,
         servers: Cell::Has(Place::FROM_CARD),
-        rules: Cell::Unknown,
+        // hermes-agent.nousresearch.com/docs/user-guide/features/context-files, "Supported Context Files": `.hermes.md` or `HERMES.md`, `AGENTS.override.md`, the shared rules file and `CLAUDE.md` in the project
+        // (one of them is loaded for a session: "first match wins"), and `SOUL.md` of `HERMES_HOME`, "Global personality and tone customization" (`~/.hermes/SOUL.md`, in its section "SOUL.md").
+        // Listed are those files at the root of the project (the page also reads a chain of the shared rules file down to the working directory and finds nested ones as the agent goes, which are not listed) and the
+        // `SOUL.md`; `.cursorrules` is Cursor's file that Hermes reads when none of the others is there, and is not listed.
+        rules: Cell::Has(
+            Place::of(&[
+                Spot::new(Base::Agent, "SOUL.md", Shape::File),
+                Spot::new(Base::Project, ".hermes.md", Shape::File),
+                Spot::new(Base::Project, "HERMES.md", Shape::File),
+                Spot::new(Base::Project, "AGENTS.override.md", Shape::File),
+                Spot::new(Base::Project, "CLAUDE.md", Shape::File),
+            ])
+            .shared(),
+        ),
+        // hermes-agent.nousresearch.com/docs/user-guide/cli, "Slash Commands" and "Quick Commands" (read 2026-12-01): its slash commands are built in, come from skills, or are the entries of a mapping
+        // `quick_commands:` of `config.yaml`; none of the pages read (the CLI page, skills, context files, plugins) names a folder of command files, and that mapping is YAML whose entries no reader of the
+        // view lists (the view reads the NAMES of `mcp_servers` only: `yaml_mcp.rs`).
         commands: Cell::Unknown,
         hooks: Cell::Has(Place::FROM_CARD),
+        // Not read: this pass read the pages of skills, rules and commands. Its documentation has a page of delegation (`delegate_task` starts child agents), which nobody has read for a file or a folder of subagents.
         subagents: Cell::Unknown,
+        // hermes-agent.nousresearch.com/docs/user-guide/features/plugins: a plugin is a folder with a manifest and Python code, kept in `~/.hermes/plugins/`; none of the shapes of the view reads such a folder
+        // (`PluginList` and `PluginCache` are Claude Code's and Cursor Agent's files, `SCRIPTS` is single `.ts` and `.js` files).
         plugins: Cell::Unknown,
     }
 };

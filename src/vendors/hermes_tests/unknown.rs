@@ -16,7 +16,8 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("elicit_other_suffix", "unknown: a page (no ask-the-person tool of it is on a saved wire)"),
     // Mended to the new fact (its servers, 2026-11-22): the file, the YAML shape and the install are written now (`yaml_mcp.rs`), so the group is the part of it that nothing has settled.
     ("mcp_*", "unknown: a real Hermes (what `hermes mcp add` writes, which was never run, and whether it reads a file of servers in a project's folder or beside `config.yaml`)"),
-    ("skills_subdir", "unknown: a page (it has skills and no saved page names their folder)"),
+    // Mended to the new fact (2026-12-01): a page names the folders of its skills now, so the cell is not a page that is missing; what it does not say is whether Hermes follows a link that leaves `skills/`.
+    ("skills_subdir", "unknown: a real Hermes (its page names the folders of its skills and does not say whether it follows a link that leaves `skills/`)"),
     ("prompt_folders", "unknown: a page"),
     ("outer_session_env", "unknown: a page (no variable that a session of it leaves behind is named)"),
     ("own_places", "unknown: a real Hermes (a run listed `.hermes/` and found what it made there; that the rest of the home holds none of its files was not said)"),
@@ -35,11 +36,11 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("refuses_programs", "unknown: a real Hermes"),
     ("client_terminal", "unknown: a real Hermes (whether it runs its commands through the client's terminal)"),
     ("draft_frame", "unknown: a real Hermes (how its screen frames what a person has typed)"),
-    ("customize.skills", "unknown: a page"),
-    ("customize.rules", "unknown: a page"),
-    ("customize.commands", "unknown: a page"),
-    ("customize.subagents", "unknown: a page"),
-    ("customize.plugins", "unknown: a page"),
+    // Mended to the new fact (2026-12-01, its pages read again): the rows of its rules left the table (the context files its page names are read), and the lines of the four that stay say what would settle each.
+    ("customize.skills", "unknown: a reader (its page puts a skill one level below a category folder, `~/.hermes/skills/mlops/axolotl/SKILL.md`, and the view lists the folders that lie directly in a place)"),
+    ("customize.commands", "unknown: a reader (what a person adds are the entries of `quick_commands:` in `config.yaml`, and no reader lists the entries of that YAML mapping)"),
+    ("customize.subagents", "unknown: a page (its page of delegation, where `delegate_task` starts child agents, was not read for a file or a folder of them)"),
+    ("customize.plugins", "unknown: a reader (a plugin is a folder with `plugin.yaml` and Python code in `~/.hermes/plugins/`, and no shape of the view reads such a folder)"),
     ("terminal_picks", "unknown: a real Hermes (whether `-m` takes the id that a Thread shows, `custom:glm-5.3-flash`, and which levels `--reasoning` takes)"),
     ("forced_effort", "unknown: a page (no setting that forces a level is named)"),
     ("windows", "unknown: a page (nothing of it on Windows is saved but where its installer is; only a run on a Windows computer settles the rest)"),
@@ -89,7 +90,6 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "client_terminal" => !spec.client_terminal,
             "draft_frame" => spec.draft_frame.is_none(),
             "customize.skills" => matches!(spec.customize.skills, Cell::Unknown),
-            "customize.rules" => matches!(spec.customize.rules, Cell::Unknown),
             "customize.commands" => matches!(spec.customize.commands, Cell::Unknown),
             "customize.subagents" => matches!(spec.customize.subagents, Cell::Unknown),
             "customize.plugins" => matches!(spec.customize.plugins, Cell::Unknown),
@@ -115,5 +115,7 @@ fn the_count_of_unknown_cells_is_the_one_the_report_of_the_card_gives() {
     // `hermes update` from its own `--help`) left the table: 36. Mended again (the same day): `install` (the installer at its own address, `curl ... | bash`) left it: 35. Mended again (the same day): `power` stays a row, narrowed to what is still unknown of it (the word `--yolo` is named), so the count is 35.
     // Mended to the new fact (its hooks and its servers, 2026-11-22): 33 (the pack's own count was 35 from the 37 of its base; main stood at 35 by then). `customize.servers` (the names under `mcp_servers:` are read from the lines of `config.yaml`) and `customize.hooks` (what Cursio's own
     // hooks stand at is shown: the card has a hooks slice) were settled and left the table; `mcp_*` stays, narrowed to what nothing has settled, and so do `sessions` and `wake`, whose lines say what was seen since.
-    assert_eq!(UNKNOWN.len(), 33);
+    // Mended to the new fact (its rules, 2026-12-01): 32. `customize.rules` (the context files that its page names are read from the card) left the table; the four other cells of the view that stay in it
+    // have lines that say what would settle each.
+    assert_eq!(UNKNOWN.len(), 32);
 }

@@ -74,11 +74,64 @@ fn the_page_has_a_line_for_each_kind_that_the_agent_has_and_none_for_another(cx:
         let boxes = pick(cx, handle, key);
         assert_eq!(drawn_lines(&boxes), kinds, "{key}: {:?}", names(&boxes));
     }
-    // A kind that the card says the agent has none of, or that Cursio does not read of it yet, is no line: a list that is not read must not look like one that is empty.
+    // A kind that the card says the agent has none of, or that Cursio does not read of it yet, is no line of what it HAS (no press, no count): a list that is not read must not look like
+    // one that is empty. Mended to the new fact (2026-12-01): the page says what it is instead, in a line of its own (`agent-page-none-KIND`, `agent-page-unread-KIND`), which the next test pins.
     let boxes = pick(cx, handle, "codex");
     assert!(!boxes.has("agent-page-has-subagents") && !boxes.has("agent-page-has-plugins"), "Cursio does not read these of Codex: {:?}", names(&boxes));
     let boxes = pick(cx, handle, "gemini");
     assert!(!boxes.has("agent-page-has-skills"), "Cursio has not read where Gemini CLI keeps its skills, so it has none to name: {:?}", names(&boxes));
+}
+
+#[gpui_kit::test]
+fn every_kind_is_a_line_for_every_agent_as_its_card_stands_and_a_line_that_is_none_or_not_read_takes_no_press(cx: &mut TestAppContext) {
+    use crate::vendors::customize::Cell;
+    // Added with the reasons of the first screen (2026-12-01): the page says each of the seven kinds as the card stands for it, so that a kind that is left out is not taken for one that was
+    // forgotten. A kind that the card says the agent HAS is the line that presses (`has`), one that it says the agent has none of is `none`, one that is not read yet is `unread`.
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-standings", &[]);
+    let heard = Rc::new(RefCell::new(Vec::<(Thing, VendorId)>::new()));
+    let log = heard.clone();
+    let _listening = cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &SettingsEvent, _| {
+            if let SettingsEvent::OpenCustomizeFor(kind, vendor) = event {
+                log.borrow_mut().push((*kind, *vendor));
+            }
+        })
+    });
+    let mut seen_of = std::collections::BTreeMap::new();
+    for agent in crate::welcome::Agent::all() {
+        let card = agent.spec();
+        let boxes = pick(cx, handle, card.key);
+        let seen = said(cx, &view);
+        for kind in Thing::ALL {
+            let slug = kind.slug();
+            let lines: Vec<&str> = ["has", "none", "unread"].into_iter().filter(|how| boxes.has(&format!("agent-page-{how}-{slug}"))).collect();
+            let (want, line) = match card.customize.cell(kind) {
+                Cell::Has(_) => ("has", format!("    has {slug}: ")),
+                Cell::Not(why) => {
+                    let mut letters = why.chars();
+                    let reason = letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect::<String>());
+                    ("none", format!("    none: {slug} | {reason}\n"))
+                }
+                Cell::Unknown => ("unread", format!("    not read: {slug}\n")),
+            };
+            assert_eq!(lines, [want], "{}: {slug} is one line, of the kind its card stands for: {:?}", card.key, names(&boxes));
+            assert!(seen.contains(&line), "{}: {slug}: {seen}", card.key);
+            *seen_of.entry(want).or_insert(0usize) += 1;
+        }
+    }
+    // The table of the thirteen cards adds up to what it is: ninety-one lines, in the three ways. (The number of each way is the cards' to change: a card that learns a place moves a line from
+    // `unread` to `has`, and this pin says only that every kind of every agent is a line of one of the three.)
+    assert_eq!(seen_of.values().sum::<usize>(), 13 * 7, "{seen_of:?}");
+    // A line that is none or not read takes no press: it is no box that Customize is asked for, and a press on one asks for nothing.
+    pick(cx, handle, "codex");
+    for line in ["agent-page-unread-subagents", "agent-page-unread-plugins"] {
+        scrolled_to(cx, handle, &view, line);
+        click(cx, handle, line);
+    }
+    pick(cx, handle, "pi");
+    scrolled_to(cx, handle, &view, "agent-page-none-subagents");
+    click(cx, handle, "agent-page-none-subagents");
+    assert!(heard.borrow().is_empty(), "a line that is none or not read presses nothing: {:?}", heard.borrow());
 }
 
 #[gpui_kit::test]

@@ -1,9 +1,10 @@
 //! The frames `What it has` and `Sessions` of the page of one agent (`agent_page`).
 //!
-//! `What it has` is a line for each kind that the agent HAS (`Cell::Has` of its card: Claude Code seven, OpenCode six, Codex five): the name of the kind, the names of what there is and
-//! how many, as the pill of that kind in Customize lists them narrowed to this agent. A kind that the agent has none of, or that Cursio does not read of it yet, is not drawn: a
-//! list that is not read must not look like a list that is empty. A line with nothing in it says what to DO, never `None` (`Add one in ~/.codex/skills`). Every line is a press that opens
-//! Customize on that kind, narrowed to that agent (`SettingsEvent::OpenCustomizeFor`).
+//! `What it has` is a line for each of the seven kinds, as the agent's card stands for it. A kind that the agent HAS (`Cell::Has`: Claude Code seven, OpenCode six, Codex five) says the names of
+//! what there is and how many, as the pill of that kind in Customize lists them narrowed to this agent; a line with nothing in it says what to DO, never `None` (`Add one in ~/.codex/skills`),
+//! and every such line is a press that opens Customize on that kind, narrowed to that agent (`SettingsEvent::OpenCustomizeFor`). A kind that the card says the agent has none of (`Cell::Not`) says
+//! `None` and the card's reason, and a kind that Cursio does not read of it yet (`Cell::Unknown`) says so, with no count: a list that is not read must not look like a list that is empty, and a kind
+//! that is left out must not look like one that was forgotten (the first screen says the same of skills, `welcome::plan::Less`). Those two take no press: Customize has nothing to open for them.
 //!
 //! `Sessions` says how many sessions the project has with the agent, how long ago the newest was written to and where the agent keeps them. It only reads (`agent_page::Data`,
 //! from the same files as the Sessions panel): nothing on the page takes a session away.
@@ -26,17 +27,34 @@ fn names_line(names: &[String]) -> String {
 }
 
 impl SettingsView {
-    /// The frame of what it has: a line for each kind that Cursio reads of this agent. None where the agent has no kind that Cursio reads, so that no empty card is drawn.
+    /// The frame of what it has: a line for each of the seven kinds, in the order of Customize: the kinds that Cursio reads of this agent as the rows they are, the kinds that its card says it
+    /// has none of as `None` with the reason, and the kinds that Cursio does not read of it yet as that. None only where there are no kinds at all, so that no empty card is drawn.
     pub(super) fn frame_has(&self, data: &Data, cx: &mut Context<Self>) -> Option<Item> {
         let lines: Vec<AnyElement> = data
             .has
             .iter()
-            .filter_map(|has| match &has.hold {
-                Hold::Reads { count, names, add_in } => Some(self.agent_page_has_row(data.vendor, has.kind, *count, names, add_in.as_deref(), cx)),
-                Hold::HasNone(_) | Hold::NotRead => None,
+            .map(|has| match &has.hold {
+                Hold::Reads { count, names, add_in } => self.agent_page_has_row(data.vendor, has.kind, *count, names, add_in.as_deref(), cx),
+                Hold::HasNone(why) => self.agent_page_has_none(has.kind, why),
+                Hold::NotRead => self.agent_page_has_not_read(has.kind),
             })
             .collect();
         (!lines.is_empty()).then(|| self.agent_page_frame(tr!(FRAME_HAS.0), FRAME_HAS.1, "has", lines))
+    }
+
+    /// A kind that the card says the agent has none of: the word `None` at the right and the card's own reason under it, with a capital as the other lines of the page that say a card's reason
+    /// (`Left alone`). It takes no press: there is nothing in Customize to open for a kind that is not there. It is named `agent-page-none-KIND`, so that no script that presses
+    /// `agent-page-has-KIND` finds a line that does not press.
+    fn agent_page_has_none(&self, kind: Thing, why: &str) -> AnyElement {
+        let name = format!("agent-page-none-{}", kind.slug());
+        self.agent_page_line(name, kind.title(), Some(tr!("None").to_string()), Some((with_a_capital(why), self.theme.text_dim)))
+    }
+
+    /// A kind that Cursio does not read of this agent yet: the words say so and there is no count, for a list that is not read and a list that is empty must not look the same. No press
+    /// either; it is named `agent-page-unread-KIND`.
+    fn agent_page_has_not_read(&self, kind: Thing) -> AnyElement {
+        let name = format!("agent-page-unread-{}", kind.slug());
+        self.agent_page_line(name, kind.title(), Some(tr!("Not read yet").to_string()), None)
     }
 
     /// What a line with nothing in it says to do: the place where one is put, and where the card names none, the door that does have it. A plugin is installed by the agent itself.
@@ -88,15 +106,20 @@ impl SettingsView {
         Some(self.agent_page_frame(tr!(FRAME_SESSIONS.0), FRAME_SESSIONS.1, "sessions", lines))
     }
 
-    /// The lines of both frames for a script and a test: for each kind that is drawn its count, and its names or what it says to do; and the sessions: how many, how long ago the newest
-    /// was written to, and where they are kept.
+    /// The lines of both frames for a script and a test: for each kind that Cursio reads its count, and its names or what it says to do (`has KIND`); for a kind that the card says the agent has
+    /// none of, the kind and the card's reason (`none: KIND`); for a kind that is not read yet, the kind (`not read: KIND`); and the sessions: how many, how long ago the newest was written
+    /// to, and where they are kept. The three begin differently, so that a test that counts the lines of what it has counts what it reads.
     pub(super) fn agent_page_has_describe(&self, data: &Data) -> String {
         let mut out = String::new();
         for has in &data.has {
-            if let Hold::Reads { count, names, add_in } = &has.hold {
-                let says = if *count > 0 { names_line(names) } else { Self::agent_page_has_to_do(data.vendor, has.kind, add_in.as_deref()) };
-                let value = if *count > 0 { count.to_string() } else { "-".to_string() };
-                out.push_str(&format!("    has {}: {value} | {says}\n", has.kind.slug()));
+            match &has.hold {
+                Hold::Reads { count, names, add_in } => {
+                    let says = if *count > 0 { names_line(names) } else { Self::agent_page_has_to_do(data.vendor, has.kind, add_in.as_deref()) };
+                    let value = if *count > 0 { count.to_string() } else { "-".to_string() };
+                    out.push_str(&format!("    has {}: {value} | {says}\n", has.kind.slug()));
+                }
+                Hold::HasNone(why) => out.push_str(&format!("    none: {} | {}\n", has.kind.slug(), with_a_capital(why))),
+                Hold::NotRead => out.push_str(&format!("    not read: {}\n", has.kind.slug())),
             }
         }
         match &data.earlier.lives_in {
