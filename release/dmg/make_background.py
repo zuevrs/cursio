@@ -9,10 +9,10 @@ A developer runs this when the look changes; the PNGs are kept in the repository
 needs only Python 3 and, for the text, the system font of macOS (SF, the font of Finder's own labels). Each size is drawn at its own size,
 not scaled from the other, and the 2x file carries a dpi of 144 so that a viewer reads both as a 660 x 400 point picture.
 
-The window says one thing: there is ONE icon, Cursio, and under it a headline (`Double-click Cursio to open`) and a quiet line (`Installs
-automatically to Applications`). Opening the app from the image copies it into Applications by itself, so nothing here is dragged and no folder
-of Applications stands in the window. The places are in layout.json and nowhere else: the picture keeps the icon's box and the band of its name
-clear (Finder draws them on it), and release/make_dmg.sh writes the same places into the image's .DS_Store.
+The window says one thing: there is ONE icon, Cursio, and under it a headline (`Double-click Cursio to open`) and a quiet line that says where macOS
+asks once (`macOS asks once: Privacy & Security, Open Anyway`). Opening the app from the image copies it into Applications by itself, so nothing here
+is dragged and no folder of Applications stands in the window. The places are in layout.json and nowhere else: the picture keeps the icon's box and
+the band of its name clear (Finder draws them on it), and release/make_dmg.sh writes the same places into the image's .DS_Store.
 
 What is drawn: a light ground (layout.json, `ground`), a soft glow of Cursio's one accent (7aa2f7) round the icon that falls off with the
 cube of the distance and ends at about three times the half of the icon's plate, and the two lines of words. Finder draws the name under an
@@ -43,7 +43,9 @@ INK = hex_colour("1d1d1f")
 QUIET = hex_colour("6e6e73")
 ACCENT = hex_colour("7aa2f7")
 HEADLINE = "Double-click Cursio to open"
-QUIET_LINE = "Installs automatically to Applications"
+# macOS stops the first open of an app that Apple has not looked at (a build that is not signed and notarized yet), and the person allows it once in Privacy & Security.
+# The picture says where before they are stopped. A signed build is not stopped, and the picture has to say something else then (it said `Installs automatically to Applications`).
+QUIET_LINE = "macOS asks once: Privacy & Security, Open Anyway"
 # The share of the icon's box that its plate fills (the app's icon keeps a clear margin of 100 in 1024 all round it).
 PLATE_SHARE = 824.0 / 1024.0
 # The glow: this much of the accent at the edge of the plate, none at GLOW_REACH times the half of the plate, and a cube between. The app's icon is a light plate
