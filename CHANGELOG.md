@@ -2,6 +2,78 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
+## 0.1.0-alpha.8 - 2026-12-02
+
+### In short
+
+- `Update` on an agent's row runs there and says how it goes, with no tab
+- The first menu shows the models of every ready agent
+- Cursio can be taken out of your agents, or off this Mac, from Settings
+- The Thread draws one kind of thing one way, and its lines of work are quiet
+
+### Updates and install
+
+- `Update` on the row of an agent in the list, on its card and on the Agents page runs the agent's own update line where the button is: the row says `Updating` with a quiet arc and then what it updated to, and no tab opens and nothing is typed
+- An update that needs you (a password, a question, a refusal, a timeout, a failure) says so in plain words and offers `Open in Terminal`, which types the line into a tab and follows it, as `Update` did before
+- `Update all` runs the rows one after the other in the order of the list, a failure does not stop the next, and the head says `Updating 2 of 5`
+- An update that the system refuses to put in place takes nothing away: the way back that the update before it kept stays until an exchange has been made
+- The first install is told the way the image goes: double-click Cursio, it copies itself into Applications, macOS stops the first open of a build that is not signed, and `Open Anyway` lets it through
+
+### Taking Cursio out
+
+- Two sheets in Settings take Cursio out: of all your agents (Agents, More) and from this Mac (About); the button of one agent takes its status line and its skill out
+- `cursio uninstall` runs its steps one agent at a time for the window, names each link of the `cursio` command that was refused and each that was taken, and run from a pane leaves the link that the panes use and says so
+- A failed `Set up` takes back only a hooks file that holds nothing but what it put there, and says when it keeps one
+- INSTALL says what a plain drag of the app to the Trash leaves
+
+### Settings
+
+- Eleven places that said one thing twice are one way each: one row of motion, one row of stroke weight, one choice of bold and italic, and one switch `Compact layout` in place of `Density` and `Pane style`; the older keys are read as ever
+- `What a Thread shows` is one choice in place of `Show thinking`, `Calls in a Thread` and `Hide calls`
+- `Tab list` is one row for the list put away, and `Bar when the list is away` is gone; `Show activity in tabs` stands in the card `Tab behaviour`
+- `Logs` is one row with the folder and the window's log; `Visual bell` stands beside `Bell` on the Notifications page; one door makes a new colour scheme; the two rows that tell an agent where it runs say which channel each one is
+- A search by an older title of a joined row finds the row that took its place
+- A schedule is not written under a name that the reader takes for another one's, a computer is not added under a name that another has with a dash for a space, and two names of looks that read alike are one name for the editor
+
+### Thread
+
+- Every block of the Thread stands on one surface, with one tint for a diff and one hairline; the block of code, a table (written as a table or as CSV), the card of a plan, the permission card's foot and the pinned prompt are drawn as one family
+- The lines of work are as quiet as Cursor's: a batch line ends at its stat and says no time, a call of a tool of a server says `Ran search_issues in github`, an opened thought does not say its title again, and the notes `Steered` and `last command failed` are no louder than their lines
+- The exit code of a command stands under what its box scrolls and not on its row; a failure's dot is as vivid as a success's; a turn ends with the air that a line inside a turn has
+- The first menu shows the models of every ready agent on its tab, read before the menu opens, with the settings that agent said under them; a read that failed says why and has `Try again`; Devin, Gemini CLI, Droid, Hermes Agent and Antigravity say `Models appear when a Thread opens.`
+- A change of thousands of lines in Peek scrolls and opens at once, and typing in a Thread's field no longer stops at each pause
+- A suggested file is attached as any file is, so the limits and a remote Thread hold; a line of the queue that is not at its place any more is not moved, edited or sent aside from that place
+- Rejecting one hunk in a Thread on another computer marks nothing as put back, and `Keep all` on a turn that was put back keeps nothing
+
+### Agents
+
+- The cells of the agents' cards that said `Unknown` are read: Droid's skills, rules, commands and custom droids, Devin's skills, rules and custom subagents, Hermes Agent's rules and dsh's rules, from the folders and files their documentation names; what is not read says so
+- The first screen says why an agent is watched and not taught, and the Agents page says `None` with the card's reason or `Not read yet` for every kind of what an agent has
+- Auto-clean keeps a Worktree that any program works in, and a branch that has a commit nobody looked at is kept when its task is archived
+- A length of time in an Antigravity report that has a fraction (`1.5 hours`) or that no calendar holds is no longer read as another one
+- A project whose path holds an emoji is found in the folder Claude Code makes for it
+
+### The window
+
+- A pane's head and the buttons of a float's head are painted over the scene behind the Thread, a head is lit only by a move of the pointer, and the Browser's address is drawn as the field it is
+- A cell of an agent that is ready on the new-tab page has no green dot, and one that waits says what for
+- The side question's card stands on the edges of its field, and the card of a hovered row is painted over the cards docked over a field
+- A capsule at the right end of the bar that has no room is dropped whole and never cut by the window's edge
+- The Sessions panel has one left edge, and the badge of a tab in the list is one small dot in a box of its own beside the mark
+
+### Scenes
+
+- The Open Scenes move more like their originals: the veil lies only under the words, the plotter's pen, the range's beam and the blueprint's orbit are played, the koi bend, the paper garden stirs, the departure board turns each letter after the one before it, the night reef's glow pulses and the aurora's ribbons stretch
+- A scene is drawn on the whole of its view box, so a window of any shape sees what the scene's own shows, and a plugin scene may have ninety-six layers
+
+### Smaller things
+
+- A draft or a queue that the saver writes is one that its reader reads back, and the oldest lines go first when it is too long
+- The Quick Terminal, the Library and the plugin log no longer wait for the disk, and lines of the plugin log written at the same time are all kept
+- A schedule whose runs are years apart (a 29th of February that is a Sunday) is found, a pane that is restarted twice at once is restarted once, and the global shortcut is installed again when the first try failed
+- Undo of an import with no backup keeps a file that its person saved in between
+- The model menu's notes and the notes of the Terminal and the Browser are said in the language of the window
+
 ## 0.1.0-alpha.7 - 2026-12-01
 
 ### In short

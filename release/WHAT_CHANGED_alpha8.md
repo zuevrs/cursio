@@ -1,0 +1,17 @@
+## What changed
+
+- Updates: `Update` on the row of an agent runs the agent's own line where the button is and says how it goes, with no tab; a line that needs you (a password, a question) offers `Open in Terminal`; `Update all` goes on past a failure.
+- Taking Cursio out: two sheets in Settings take it out of all your agents (Agents, More) or off this Mac (About), and `cursio uninstall` runs the same steps one agent at a time.
+- Models: the first menu shows the models of every ready agent, read before it opens, with the settings that agent said; a read that failed says why and has `Try again`.
+- Thread: blocks, cards, tables and the pinned prompt stand on one surface with one hairline, code is drawn as Cursor draws it, and the lines of work are as quiet as Cursor's.
+- Settings: eleven places that said one thing twice are one each (motion, stroke weight, bold and italic, `Compact layout`, `Logs`, `What a Thread shows`, `Tab list` and more); the older keys are read as before.
+- Agents: the cells of the cards that said `Unknown` are read for Droid, Devin, Hermes Agent and dsh, and the first screen says why an agent is watched and not taught.
+- Window: a pane's head, the Browser's address, the side question's card, the Sessions panel and a tab's badge are drawn the way they stand, and nothing floats under what it should float over.
+- Scenes: the Open Scenes move more like their originals (the veil lies only under the words, and the plotter, koi, paper garden, departure board, aurora and night reef have their motion).
+- Mended: a draft or a queue the saver writes is one that its reader reads back, `Keep all` on a turn that was put back keeps nothing, a branch with a commit nobody looked at is kept when its task is archived, and a failed `Set up` leaves a hooks file that holds more than it put there.
+
+- Not in this alpha: an app signed and notarized by Apple (macOS stops the disk image once, and SmartScreen stops the Windows zip once), a window on Linux (the session server runs there), a build that has been tried on an Intel Mac or on Windows on Arm, a web address for the install script and a Homebrew tap. On Windows also an installer and `cursio` on your PATH, `cursio screen`, `cursio rail`, `cursio --voice`, the shared Codex server, command blocks in shells other than PowerShell, `cmd`, Git Bash and WSL, the pages you open yourself in the Browser (they stay pictures), and a `cursio://` link from a page to the PC (`cursio ADDRESS` in a terminal works). It ran on Windows 11 only, and no person has used it for a day.
+- Known faults: scrolling a long Thread can still feel slow, and the way back to the latest can come and go; a press that ends an element pick can fight the pick button and the `Shift` multi-pick, and nothing shows which one is stuck; in Russian one word, `Set up`, stands for both a button and a state.
+- Not checked with a real agent: Droid, Hermes Agent, Antigravity, Devin, Gemini CLI and Grok were run for real only on a model behind a router of ours, with no account of their own, so their own sign-in, models and limits were not seen; the lists of models that the first menu shows for Codex, Claude Code, Devin, Droid and Antigravity were drawn with stand-ins only. The update that a Mac installs by itself was run only on a test Mac with a made-up download, so its first real run is the update from alpha.7 to this alpha.
+
+Everything: CHANGELOG.md
