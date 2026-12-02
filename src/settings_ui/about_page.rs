@@ -87,10 +87,10 @@ pub(super) fn channel_detail(channel: crate::config::UpdateChannel) -> &'static 
 }
 pub(super) const CHANNEL_WORDS: &str = "update channel stable preview pre-release prerelease beta alpha release feed versions newest releases";
 
-/// What the row `Press Return for me when I update an agent` says: what Update does with the line it types, what the switch adds, and where.
+/// What the row `Press Return for me when I update an agent` says: what `Open in Terminal` (the way of an update that needs the person) does with the line it types, what the switch adds, and where.
 pub(super) const AGENT_RETURN_TITLE: &str = tr_const!("Press Return for me when I update an agent");
 pub(super) const AGENT_RETURN_DETAIL: &str =
-    tr_const!("Update types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch");
+    tr_const!("Open in Terminal types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch");
 pub(super) const AGENT_RETURN_WORDS: &str =
     "update agent agents return enter press run line tab terminal automatic automatically newer version type typed switch";
 

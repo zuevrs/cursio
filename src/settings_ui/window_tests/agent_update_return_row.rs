@@ -48,7 +48,7 @@ fn the_row_says_in_one_sentence_what_update_types_and_where_the_switch_adds_retu
     assert_eq!(said, about_page::AGENT_RETURN_DETAIL);
     // One sentence in the window's words: no full stop, no `!`, no emoji, the line is typed (the default) and Return is pressed only on this switch.
     assert!(!said.contains('!') && !said.ends_with('.') && said.is_ascii(), "{said}");
-    assert!(said.starts_with("Update types") && said.contains("on, Cursio also presses Return there, in that tab only"), "{said}");
+    assert!(said.contains("on, Cursio also presses Return there, in that tab only"), "{said}");
     for typed in ["return", "enter", "update", "agent", "tab", "automatic", "type"] {
         assert!(words.split_whitespace().any(|word| word == typed), "the row is found by `{typed}`: {words}");
     }

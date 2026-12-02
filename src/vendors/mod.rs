@@ -587,8 +587,9 @@ pub struct VendorSpec {
     /// newer versions.
     pub update_feed: update_feed::Feed,
     /// The line that updates the agent, as the agent's own `--help` words it (looked at on 2026-10-25, help text only, nothing was run):
-    /// the notices' `Update` TYPES it into a new terminal tab and never runs it, Return is the person's. `None` where no line is verified:
-    /// a newer version of that agent is told and has no button.
+    /// the notices' `Update` runs it where it is pressed, as a child of the person's login shell with no terminal (`agent_update_run.rs`), and
+    /// `Open in Terminal`, which a row offers where the line needs the person, TYPES it into a new terminal tab, where Return is the person's.
+    /// `None` where no line is verified: a newer version of that agent is told and has no button.
     pub update_line: Option<&'static str>,
     /// The one mode of the agent in which it only reads, and what is known of a fork of its session (`side`): a SIDE, a question asked beside
     /// a Thread, is offered only for an agent that has one (`chat_ui/side`). `side::NO_SIDE` says it has none, and then it is never offered.

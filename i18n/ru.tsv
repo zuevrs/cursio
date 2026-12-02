@@ -3920,7 +3920,7 @@ When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in 
 When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card puts it in place of this one and restarts into it, and Cursio never restarts by itself unless Install updates automatically is on	Когда выходит новая версия Cursio, скачивает её с GitHub, проверяет и хранит в собственной папке Cursio; «Обновить» на её карточке ставит её на место этой версии и перезапускается в неё, а сам Cursio не перезапускается, если не включено «Устанавливать обновления автоматически»
 Off while Look for updates is off: nothing is asked and nothing is downloaded	Выключено, пока выключено «Проверять обновления»: ничего не запрашивается и не скачивается
 Press Return for me when I update an agent	Нажимать Return за меня при обновлении агента
-Update types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch	«Обновить» вводит строку обновления самого агента в новой вкладке; если включено, Cursio ещё и нажимает там Return, только в этой вкладке, чтобы строка выполнилась у вас на глазах
+Open in Terminal types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch	«Открыть в Терминале» вводит строку обновления самого агента в новой вкладке; если включено, Cursio ещё и нажимает там Return, только в этой вкладке, чтобы строка выполнилась у вас на глазах
 Check now	Проверить сейчас
 The file these settings are kept in; copy where it is to open it in an editor	Файл, в котором хранятся эти настройки; скопируйте путь к нему, чтобы открыть в редакторе
 This server is older than the window. Panes keep running; new abilities may wait for a new server.	Этот сервер старше окна. Панели продолжают работать; новые возможности могут дождаться нового сервера.
@@ -6052,8 +6052,22 @@ Thread copied as markdown	Тред скопирован как markdown
 {} {} is out	{} {}: вышла новая версия
 You have {installed}. Update opens the download page.	У вас {installed}. «Обновить» откроет страницу загрузки.
 You have {installed}. Update brings the new build in beside this one; nothing restarts until you say so.	У вас {installed}. «Обновить» устанавливает новую сборку рядом с этой; ничего не перезапускается, пока вы не скажете.
-You have {installed}. Update types `{line}` in a new tab and presses Return.	У вас {installed}. «Обновить» вводит `{line}` в новой вкладке и нажимает Return.
-You have {installed}. Update types `{line}` in a new tab and waits for Return.	У вас {installed}. «Обновить» вводит `{line}` в новой вкладке и ждёт Return.
+You have {installed}. Update runs `{line}`.	У вас {installed}. «Обновить» запускает `{line}`.
+# The update that runs where Update is pressed: the row says how it goes (src/agent_update_run.rs, src/workspace/agent_update.rs)
+Updating	Обновляем
+Updating {at} of {of}	Обновляем {at} из {of}
+Updated to {}	Обновлено до {}
+Update failed: {}	Не удалось обновить: {}
+Update asks for your password	Обновление просит пароль
+Update asks you a question	Обновление задаёт вопрос
+Update is not allowed to write where it is installed	Обновлению нельзя записывать туда, где установлен агент
+Update took more than {}	Обновление шло дольше, чем {}
+Update could not find the agent in your shell	Обновление не нашло агента в вашей оболочке
+its version could not be read: {}	не удалось прочитать версию: {}
+it is still on {}	он по-прежнему на {}
+The update of {name} failed	Не удалось обновить {name}
+The update of {name} needs you: open it in a Terminal	Для обновления {name} нужны вы: откройте его в Терминале
+Open sessions keep the old version until they restart.	Открытые сессии остаются на старой версии, пока их не перезапустят.
 You have {installed}.	У вас {installed}.
 {n} update is out	Вышло {n} обновление	Вышло {n} обновления	Вышло {n} обновлений
 Update all	Обновить всё

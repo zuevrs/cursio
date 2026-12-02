@@ -3,8 +3,9 @@
 //! window, it puts the sheet away first. Where each of the twelve is tried:
 //! - `CustomizeButtons`, `OpenMachine`, `StartChat`, `TypeInNewTab` and `OpenAgentSheet`: here, in the windows, with stand-ins that start nothing;
 //! - `OpenCustomize` and `OpenCustomizeFor`: `workspace::customize_doors_tests`; `ChooseScene`: `shell::scene_tests`; `EditLook` and `NewLook`: `shell::theme_editor_tests`;
-//! - `PointAtScreen`, `UpdateAgent`, `OpenPath`, `Plugin(New)`, `QuitAndEnd` and `Import` would frame the screen, type a real update line, open a file, start a chat, quit the program or read
-//!   the files of other terminals: they are tried by the source of their arms (`the_arms_that_show_something_in_the_first_window_bring_it_forward_first`).
+//! - `PointAtScreen`, `OpenPath`, `Plugin(New)`, `QuitAndEnd` and `Import` would frame the screen, open a file, start a chat, quit the program or read
+//!   the files of other terminals: they are tried by the source of their arms (`the_arms_that_show_something_in_the_first_window_bring_it_forward_first`);
+//! - `UpdateAgent` runs the update in place, so the first window comes forward only where the row sends the person to a Terminal (`the_update_arm_brings_the_first_window_forward_only_for_the_terminal_way`).
 //!
 //! The shell is GPUI's test platform over a session that is closed; no agent runs.
 
@@ -168,7 +169,6 @@ fn the_arms_that_show_something_in_the_first_window_bring_it_forward_first() {
         "OpenMachine",
         "StartChat",
         "OpenAgentSheet",
-        "UpdateAgent",
         "OpenPath",
         "Import",
         "EditLook",
@@ -179,6 +179,15 @@ fn the_arms_that_show_something_in_the_first_window_bring_it_forward_first() {
         let arm = arm_of(source, name);
         assert!(arm.contains("show_in_main(from_sheet"), "`{name}` shows its result in the first window, so it brings it forward and puts the sheet away: {arm}");
     }
+}
+
+/// The Agents page's `Update` runs the line where it is pressed and the row says how it goes: a window that came forward for it would take the front from the page for nothing. Only
+/// the Terminal's way (the row says that the update needs the person) shows a tab, so only there does the first window come forward.
+#[test]
+fn the_update_arm_brings_the_first_window_forward_only_for_the_terminal_way() {
+    let arm = arm_of(include_str!("../shell.rs"), "UpdateAgent");
+    let at = |needle: &str| arm.find(needle).unwrap_or_else(|| panic!("the `UpdateAgent` arm has no `{needle}`: {arm}"));
+    assert!(at("agent_update_opens_a_tab") < at("show_in_main(from_sheet"), "the first window comes forward only after the arm has asked whether a tab is to be shown: {arm}");
 }
 
 #[test]

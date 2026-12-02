@@ -161,12 +161,14 @@ pub struct Said {
     pub key: &'static str,
     pub words: String,
     pub button: bool,
+    /// Whether that button opens the update in a Terminal (`Open in Terminal`), as the row of an update that needs the person has it, and not the update itself (`Update`).
+    pub terminal: bool,
 }
 
 impl Said {
     /// What the follow of the agent with this key says at this stage; none while the line only waits for Return, where the row says what it always did.
     pub fn of(key: &'static str, stage: &Stage) -> Option<Said> {
-        Some(Said { key, words: stage.sentence()?, button: stage.has_button() })
+        Some(Said { key, words: stage.sentence()?, button: stage.has_button(), terminal: false })
     }
 }
 

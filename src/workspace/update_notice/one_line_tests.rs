@@ -74,7 +74,7 @@ fn a_row_without_a_button_says_why_in_the_same_line_in_three_words_at_most(cx: &
     }
     let words = why_no_button(&Action::Told { key: "gemini" }).expect("a row that is told says why");
     assert!(words.split_whitespace().count() <= 3, "three words at most: {words:?}");
-    assert!(why_no_button(&Action::TypeLine { key: "claude", line: "claude update" }).is_none() && why_no_button(&Action::InWindow).is_none(), "a row with a button says none");
+    assert!(why_no_button(&Action::RunLine { key: "claude", line: "claude update" }).is_none() && why_no_button(&Action::InWindow).is_none(), "a row with a button says none");
 }
 
 #[gpui_kit::test]

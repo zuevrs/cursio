@@ -49,7 +49,7 @@ fn a_line_that_nobody_ran_in_ten_minutes_says_so_once_in_the_list_and_on_the_age
     pass(cx, Duration::from_secs(2));
     assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::NotRun));
     assert_eq!(row(cx, &scene), ("The update line was not run".to_string(), true), "the list says it, and may be pressed again");
-    let said = Said { key: "claude", words: "The update line was not run".to_string(), button: true };
+    let said = Said { key: "claude", words: "The update line was not run".to_string(), button: true, terminal: false };
     assert_eq!(told.borrow().last(), Some(&vec![said.clone()]), "the Agents page is told the same words and the same button");
     assert_eq!(scene.2.read_with(cx, |ws, _| ws.agent_update_said()), [said]);
     // Once: the list is opened (the row is seen) and shut, and the row says what it always did.
@@ -75,14 +75,14 @@ fn the_agents_page_is_told_what_the_list_says_at_every_stage_of_an_update(cx: &m
     // A program of the tab runs: both say it, and neither has its button.
     let (_, terminal) = the_tab(cx, &scene);
     in_front(cx, &terminal, "claude");
-    let running = Said { key: "claude", words: "Updating\u{2026}".to_string(), button: false };
+    let running = Said { key: "claude", words: "Updating\u{2026}".to_string(), button: false, terminal: false };
     assert_eq!(both(cx, &scene), (Some(running.words.clone()), false, vec![running.clone()]));
     assert_eq!(told.borrow().last(), Some(&vec![running]));
     // It ends and the version has moved on: the words are the list's `Now on 2.1.9`, and the page holds the same ones.
     std::fs::write(scene.3.join("version"), "2.1.9 (Claude Code)\n").unwrap();
     in_front(cx, &terminal, "zsh");
     assert_eq!(settled(cx, &scene), Stage::Over(Ending::Took { now: "2.1.9".into() }));
-    let took = Said { key: "claude", words: "Now on 2.1.9".to_string(), button: false };
+    let took = Said { key: "claude", words: "Now on 2.1.9".to_string(), button: false, terminal: false };
     assert_eq!(both(cx, &scene), (Some(took.words.clone()), false, vec![took.clone()]));
     assert_eq!(told.borrow().last(), Some(&vec![took]), "the page was told when the reading ended");
 }

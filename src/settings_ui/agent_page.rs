@@ -658,8 +658,10 @@ impl SettingsView {
             .filter(|_| step.is_none() && working.is_none() && said.as_ref().is_none_or(|said| said.button))
             .and_then(|newer| newer.line.map(|_| newer.vendor.spec().key))
             .map(|key| {
+                // An update that ran in place and needs the person: the same button opens the agent's own Terminal, and says so.
+                let label = if said.as_ref().is_some_and(|said| said.terminal) { tr!("Open in Terminal") } else { tr!("Update") };
                 named(
-                    widgets::button("agent-page-update", tr!("Update"), Kind::Secondary, theme)
+                    widgets::button("agent-page-update", label, Kind::Secondary, theme)
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::UpdateAgent(key)))),
                     || "agent-page-update".to_string(),
                 )

@@ -1,6 +1,6 @@
-//! The row of an agent's update follows the tab that `Update` typed its line into (`agent_update.rs`, build139), in a window of GPUI's test
-//! platform. The row of a newer Claude Code is given to the notice by hand and nothing is asked of a network: `Update` opens a tab whose shell is
-//! a stand-in (the session is closed), and what a program does in it is played by what its terminal says is in front of the shell, as the server
+//! The row of an agent's update follows the tab that `Open in Terminal` typed its line into (`agent_update.rs`, build139), in a window of GPUI's test
+//! platform. (`Update` itself runs the line in place now: `agent_update_in_place_tests.rs`.) The row of a newer Claude Code is given to the notice by hand and nothing is asked of a network:
+//! `Open in Terminal` opens a tab whose shell is a stand-in (the session is closed), and what a program does in it is played by what its terminal says is in front of the shell, as the server
 //! tells it, and by the shell's word that its command is over. The agent is a stand-in program of the test's own that says the version a file of
 //! the test holds, so that the test changes it as an update would; no real agent runs. The ten minutes are GPUI's own clock, moved by hand:
 //! nothing here waits.
@@ -92,11 +92,11 @@ pub(super) fn open(cx: &mut TestAppContext, name: &str) -> Scene {
     open_with(cx, name, false)
 }
 
-/// `Update` on the row at `at`, as the list's button does it.
+/// `Open in Terminal` on the row at `at`, as the list's button does it: what `Update` was before it ran in place (the line is typed into a new tab, and the tab is followed).
 #[cfg(unix)]
 pub(super) fn press(cx: &mut TestAppContext, scene: &Scene, at: usize) {
     let (handle, workspace) = (scene.1, &scene.2);
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.update_press(at, window, cx))).expect("the window is open");
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.update_terminal_press(at, window, cx))).expect("the window is open");
     cx.run_until_parked();
 }
 
@@ -165,7 +165,7 @@ pub(super) fn settled(cx: &mut TestAppContext, scene: &Scene) -> Stage {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn update_types_the_line_into_a_new_tab_follows_it_and_the_row_says_updating_only_while_a_program_of_it_runs(cx: &mut TestAppContext) {
+fn open_in_terminal_types_the_line_into_a_new_tab_follows_it_and_the_row_says_updating_only_while_a_program_of_it_runs(cx: &mut TestAppContext) {
     let scene = open(cx, "runs");
     assert_eq!(row(cx, &scene), ("2.1.2 \u{2192} 2.1.9".to_string(), true), "the row before Update");
     press(cx, &scene, 0);
@@ -416,10 +416,11 @@ fn runs_ended_without_a_change(cx: &mut TestAppContext, scene: &Scene, terminal:
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_agents_page_asks_for_the_same_update_by_the_cards_key_and_an_agent_with_no_line_opens_no_tab(cx: &mut TestAppContext) {
+fn the_agents_page_opens_the_terminal_by_the_cards_key_and_an_agent_with_no_line_opens_no_tab_and_runs_nothing(cx: &mut TestAppContext) {
     let scene = open(cx, "by-key");
     let (handle, workspace) = (scene.1, scene.2.clone());
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.agent_update_by_key("claude", true, window, cx))).unwrap();
+    // The page's own `Update` runs the line in place (`agent_update_in_place_tests.rs`); the Terminal is the way of a row that needs the person, by the same key.
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.agent_update_open_in_terminal("claude", true, window, cx))).unwrap();
     cx.run_until_parked();
     let (pane, terminal) = the_tab(cx, &scene);
     assert_eq!(terminal.read_with(cx, |terminal, _| terminal.initial_command().map(str::to_string)).as_deref(), Some("claude update"));
@@ -432,6 +433,7 @@ fn the_agents_page_asks_for_the_same_update_by_the_cards_key_and_an_agent_with_n
     for key in ["gemini", "dsh", "nobody"] {
         handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.agent_update_by_key(key, true, window, cx))).unwrap();
         assert_eq!(scene.2.read_with(cx, |ws, _| ws.tabs.len()), tabs, "{key}: no tab");
+        assert!(scene.2.read_with(cx, |ws, _| ws.update.runs.is_empty()), "{key}: nothing runs");
     }
     assert_eq!(follows(cx, &scene).len(), 1);
 }
@@ -483,19 +485,6 @@ fn the_switch_presses_return_only_where_the_tab_is_seen_and_for_a_line_of_plain_
     // A window of a Computer is never one that runs a line for the person, even if it were asked.
     scene.2.update(cx, |ws, _| ws.machine = Some("far".to_string()));
     assert_eq!(typed(cx, "claude update", true), "claude update");
-}
-
-#[cfg(unix)]
-#[gpui_kit::test]
-fn the_card_says_what_the_button_does_in_the_words_of_the_switch(cx: &mut TestAppContext) {
-    for (press, said) in [
-        (false, "You have 2.1.2. Update types `claude update` in a new tab and waits for Return."),
-        (true, "You have 2.1.2. Update types `claude update` in a new tab and presses Return."),
-    ] {
-        let scene = open_with(cx, if press { "card-on" } else { "card-off" }, press);
-        let text = scene.2.read_with(cx, |ws, _| super::update_notice::detail_with(&ws.update.rows, ws.config.agent_update_return()));
-        assert_eq!(text, said);
-    }
 }
 
 #[cfg(unix)]

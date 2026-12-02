@@ -10,9 +10,10 @@
 //!
 //! What the person is told is a LIST of `Newer` rows, one for each thing that has a newer version out: Cursio's own first (its button
 //! opens the page of the latest release), then each agent that is installed and has a newer one, in the order of the Agents page (its button
-//! TYPES the agent's own update line into a new Terminal tab and waits there, Return is the person's; an agent whose card has no verified
-//! line is told and has no button). The window follows that tab (`agent_update.rs`) and the row says what goes on in it. A row is a
-//! `Newer` with its `Action`, and the three places below draw the same rows.
+//! RUNS the agent's own update line right there, with no Terminal and nothing typed: the row says `Updating` and then what the agent is on now, and
+//! only an update that needs the person says so and offers `Open in Terminal`, which types the line into a new tab as the button once did; an agent
+//! whose card has no verified line is told and has no button). The window keeps what each run says (`agent_update.rs`, `agent_update_run.rs`) and the
+//! row shows it. A row is a `Newer` with its `Action`, and the three places below draw the same rows.
 //!
 //! It is told in three places, one thing each, and never more than one of the card and the list at a time:
 //! - the CARD, under the bar at the right, which comes ONCE for a version of each thing (what it was drawn for is kept in `update.json`,
@@ -31,6 +32,7 @@
 //! Settings are no such sheet: they are a window of their own, and the notice of this one stands where it was. The mark is the bar's, and stays.
 
 use super::*;
+use crate::agent_update_run as run;
 use crate::controls::card_kit;
 use crate::design::{self, Surface as _, Tone, card as anatomy};
 use crate::update_check::{self, Record, Step};
@@ -54,7 +56,7 @@ const MOST_MARKS: usize = 3;
 const MORE_ROOM: f32 = 16.0;
 /// What the chip has at each end, so that its arrow stands as the picture of a button of the bar does (a button is 28 across and its picture 16).
 pub(super) const CHIP_PAD: f32 = (crate::design::rhythm::CONTROL - controls::ICON) / 2.0;
-/// Which act of the list is its one filled action (his A949e, the block's rule 1 and 4): `Update all` where two agents have a line to type, else the one button that there is, else none
+/// Which act of the list is its one filled action (his A949e, the block's rule 1 and 4): `Update all` where two agents have a line to run, else the one button that there is, else none
 /// (two things to press and no way to say which is THE one: every button of the rows is a quiet word).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Filled {
@@ -63,15 +65,56 @@ enum Filled {
     Nothing,
 }
 
-/// The filled act of a list that has `typed` agents with a line to type and `buttons` buttons in all (Cursio's own row has its button too).
-fn filled_act(typed: usize, buttons: usize) -> Filled {
-    if typed >= 2 {
+/// The filled act of a list that has `runnable` agents with a line to run and `buttons` buttons in all (Cursio's own row has its button too). While an update goes (`going`) it has none:
+/// `Update all` would do nothing, and the one button that is left must not be what the eye goes to.
+fn filled_act(runnable: usize, buttons: usize, going: bool) -> Filled {
+    if going {
+        Filled::Nothing
+    } else if runnable >= 2 {
         Filled::All
     } else if buttons == 1 {
         Filled::Lone
     } else {
         Filled::Nothing
     }
+}
+
+/// How many buttons the rows of the list have: the button of each row that has one (`labelled`), and the `Open in Terminal` of a row whose update needs the person. The list fills an act only
+/// where it has ONE button in all (`filled_act`), and a button that sends the person to a Terminal is a button too: beside it Cursio's own `Update` is not THE one.
+fn buttons_of(labelled: impl Iterator<Item = bool>, tails: &[Tail]) -> usize {
+    labelled.zip(tails).filter(|(labelled, tail)| *labelled || **tail == Tail::Terminal).count()
+}
+
+/// What stands at the right end of an agent's row in the list, as its update stands: the button itself, or the word that says how it goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tail {
+    /// Nothing is going on: the row's button (or nothing, where its card knows no line).
+    Button,
+    /// The line runs: a spinner and `Updating`.
+    Going,
+    /// `Update all` has not come to this row yet: `Waiting`.
+    Waiting,
+    /// The update took: a tick, and the row says what it is on now.
+    Done,
+    /// The update failed or needs the person: `Open in Terminal`.
+    Terminal,
+}
+
+/// What stands where a button stood while what it began goes on: a quiet spinner (a still dot where nothing moves) and `Updating`, in the button's own size and room, so that the row does
+/// not move when the button goes and comes back.
+fn updating_word(theme: &Theme, id: impl Into<gpui_kit::ElementId>) -> gpui_kit::Div {
+    div()
+        .flex_none()
+        .h(px(card_kit::ROW_BUTTON))
+        .px(px(10.0))
+        .flex()
+        .items_center()
+        .gap(px(design::SM))
+        .text_size(px(14.0))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .text_color(theme.text_dim)
+        .child(widgets::spinner(12.0, theme.text_faint, id))
+        .child(tr!("Updating"))
 }
 
 /// The names of what the notice draws are known to a script only while they are drawn: each frame of the window says so first (a name
@@ -167,9 +210,9 @@ pub(super) enum Action {
     /// app that can be replaced (`mac_install`).
     /// The words and the buttons of the card follow how far that has got, which the window keeps (`Notice::inside`), so this carries nothing that changes.
     InWindow,
-    /// Types the agent's own update line (`vendors::update_line`) into a new Terminal tab, and stops there: Return is the person's, and
-    /// Cursio never runs an installer that nobody looked at. `key` is the card's.
-    TypeLine { key: &'static str, line: &'static str },
+    /// Runs the agent's own update line (`vendors::update_line`) where the button is, with no Terminal (`agent_update_run.rs`): the row says how it goes, and
+    /// an update that needs the person has `Open in Terminal`, which types the line into a new tab. `key` is the card's.
+    RunLine { key: &'static str, line: &'static str },
     /// No button: the agent's card has no line that was verified, so a newer version of it is told and nothing more. `key` is the card's.
     Told { key: &'static str },
 }
@@ -178,7 +221,7 @@ impl Action {
     /// The words on the button; none where the row has no button.
     pub(super) fn label(&self) -> Option<&'static str> {
         match self {
-            Action::OpenPage(_) | Action::InWindow | Action::TypeLine { .. } => Some(tr!("Update")),
+            Action::OpenPage(_) | Action::InWindow | Action::RunLine { .. } => Some(tr!("Update")),
             Action::Told { .. } => None,
         }
     }
@@ -187,7 +230,7 @@ impl Action {
     fn key(&self) -> &'static str {
         match self {
             Action::OpenPage(_) | Action::InWindow => "app",
-            Action::TypeLine { key, .. } | Action::Told { key } => key,
+            Action::RunLine { key, .. } | Action::Told { key } => key,
         }
     }
 
@@ -195,7 +238,7 @@ impl Action {
     pub(super) fn agent(&self) -> Option<&'static str> {
         match self {
             Action::OpenPage(_) | Action::InWindow => None,
-            Action::TypeLine { key, .. } | Action::Told { key } => Some(key),
+            Action::RunLine { key, .. } | Action::Told { key } => Some(key),
         }
     }
 }
@@ -205,7 +248,7 @@ impl Action {
 pub(super) fn why_no_button(action: &Action) -> Option<&'static str> {
     match action {
         Action::Told { .. } => Some(tr!("No command known")),
-        Action::OpenPage(_) | Action::InWindow | Action::TypeLine { .. } => None,
+        Action::OpenPage(_) | Action::InWindow | Action::RunLine { .. } => None,
     }
 }
 
@@ -228,25 +271,14 @@ impl Newer {
         tr_f!("{} {} is out", self.name, self.newest)
     }
 
-    /// The line under it: what runs, and what the button does (a row with no button says only what runs), with the switch that has Update press
-    /// Return off, which is what the tests pin (the window asks `detail_with`).
-    #[cfg(test)]
+    /// The line under it: what runs, and what the button does (a row with no button says only what runs).
     pub(super) fn detail(&self) -> String {
-        self.detail_with(false)
-    }
-
-    /// `detail` with the words of the switch that has Update press Return (`returns`).
-    fn detail_with(&self, returns: bool) -> String {
         let installed = &self.installed;
-        // What the button does is the second sentence, one whole text for each way, so that a language words the button and its doing together. `returns` is
-        // the switch that has Update press Return (`agent_update_return`): the words say so for a line that is plain enough for it, and not for any other.
+        // What the button does is the second sentence, one whole text for each way, so that a language words the button and its doing together.
         match &self.action {
             Action::OpenPage(_) => tr_f!("You have {installed}. Update opens the download page.", installed = installed),
             Action::InWindow => tr_f!("You have {installed}. Update brings the new build in beside this one; nothing restarts until you say so.", installed = installed),
-            Action::TypeLine { line, .. } if returns && update_check::follow::is_plain(line) => {
-                tr_f!("You have {installed}. Update types `{line}` in a new tab and presses Return.", installed = installed, line = line)
-            }
-            Action::TypeLine { line, .. } => tr_f!("You have {installed}. Update types `{line}` in a new tab and waits for Return.", installed = installed, line = line),
+            Action::RunLine { line, .. } => tr_f!("You have {installed}. Update runs `{line}`.", installed = installed, line = line),
             Action::Told { .. } => tr_f!("You have {installed}.", installed = installed),
         }
     }
@@ -272,30 +304,18 @@ pub(super) fn headline(rows: &[Newer]) -> String {
 }
 
 /// The line under it: one thing says what runs and what its button does, several say which are out (`Cursio 0.1.0-alpha.2, Claude Code 2.1.9`).
-#[cfg(test)]
 pub(super) fn detail(rows: &[Newer]) -> String {
-    detail_with(rows, false)
-}
-
-/// `detail` with the words of the switch that has Update press Return (`returns`: only one row speaks of what its button does).
-pub(super) fn detail_with(rows: &[Newer], returns: bool) -> String {
     match rows {
-        [one] => one.detail_with(returns),
+        [one] => one.detail(),
         _ => rows.iter().map(|row| format!("{} {}", row.name, row.newest)).collect::<Vec<_>>().join(", "),
     }
 }
 
 /// `detail` as the card draws it: where several are named, the words of each one (`Claude Code 2.1.9`) are held together by no-break spaces, so
 /// that a line of a narrow card breaks after a comma and never between a name and its version.
-#[cfg(test)]
 pub(super) fn detail_drawn(rows: &[Newer]) -> String {
-    detail_drawn_with(rows, false)
-}
-
-/// `detail_drawn` with the words of the switch that has Update press Return (`returns`).
-pub(super) fn detail_drawn_with(rows: &[Newer], returns: bool) -> String {
     match rows {
-        [_] => detail_with(rows, returns),
+        [_] => detail(rows),
         _ => rows.iter().map(|row| format!("{} {}", row.name, row.newest).replace(' ', "\u{a0}")).collect::<Vec<_>>().join(", "),
     }
 }
@@ -308,7 +328,7 @@ fn agent_rows(record: &Record) -> Vec<Newer> {
         .map(|found| {
             let spec = found.vendor.spec();
             let action = match spec.update_line {
-                Some(line) => Action::TypeLine { key: spec.key, line },
+                Some(line) => Action::RunLine { key: spec.key, line },
                 None => Action::Told { key: spec.key },
             };
             Newer { name: spec.display_name.to_string(), installed: found.installed, newest: found.newest, action }
@@ -371,9 +391,17 @@ pub(super) struct Notice {
     /// The download this window has under way or waiting (`update_download.rs`), and the task that waits for the agents to rest and runs it.
     pub(super) fetching: Option<super::update_download::Fetching>,
     pub(super) fetch: Option<Task<()>>,
-    /// The updates of agents that the window follows: for each, the tab that `Update` typed the line into and how far it has got
+    /// The updates of agents that the window follows in a Terminal tab (`Open in Terminal`): for each, the tab that the line was typed into and how far it has got
     /// (`agent_update.rs`). The row of such an agent says so instead of its versions.
     pub(super) follows: Vec<super::agent_update::Follow>,
+    /// The updates that run in place: for each, how it stands (`agent_update_run.rs`). The row of such an agent says so instead of its versions.
+    pub(super) runs: Vec<super::agent_update::Run>,
+    /// How a run is made: the person's own shell, or a test's stand-in (`agent_update_run::Way`).
+    pub(super) way: crate::agent_update_run::Way,
+    /// `Update all` while it goes: the agents in the order of the list, and where it has got to.
+    pub(super) batch: Option<crate::agent_update_run::Batch>,
+    /// How long `Updated to 2.1.9` is said before the row is made again from the record (`agent_update_run::done_shown`), and a test's own.
+    pub(super) done_shown: Duration,
     /// The places that agents are searched in, as `update_check_with` was given them: where an update's end reads the agent's version again. A
     /// window that was given none reads none (a test that gives none starts no program).
     pub(super) dirs: Vec<PathBuf>,
@@ -423,6 +451,10 @@ impl Default for Notice {
             fetching: None,
             fetch: None,
             follows: Vec::new(),
+            runs: Vec::new(),
+            way: crate::agent_update_run::Way::system(),
+            batch: None,
+            done_shown: crate::agent_update_run::done_shown(),
             dirs: Vec::new(),
             install: None,
             mac: None,
@@ -514,6 +546,8 @@ impl Notice {
         self.inside = None;
         self.when_idle = None;
         self.follows.clear();
+        self.runs.clear();
+        self.batch = None;
         self.standing = update_check::download::Standing::Nothing;
         if self.keeps_file() {
             self.record.save(&self.path);
@@ -840,6 +874,11 @@ impl Workspace {
             return;
         }
         self.update_card_done();
+        self.open_update_list(window, cx);
+    }
+
+    /// The list is open, with the keyboard: what it shows of an update that is over has been seen by it.
+    fn open_update_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.update.list = true;
         self.agent_update_listed();
         let focus = self.update.focus.get_or_insert_with(|| cx.focus_handle()).clone();
@@ -869,8 +908,8 @@ impl Workspace {
     }
 
     /// The button of a row: what its action does, and the card and the list are put away (the mark stays until the version that runs is
-    /// the newest). An agent's button TYPES its update line into a new tab and does not press Return, so nothing runs until the person
-    /// does; the window follows that tab (`agent_update.rs`), and the row says what goes on there.
+    /// the newest). An agent's button RUNS its update line where it is pressed (`agent_update_in_place`) and the row says how it goes: the list that was open stays open, and a press
+    /// on the card opens it, so that the row is in sight; no tab opens and nothing is typed.
     pub(super) fn update_press(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.update_rows().get(at).cloned() else { return };
         match &row.action {
@@ -880,7 +919,12 @@ impl Workspace {
                 self.update_inside_press(window, cx);
                 return;
             }
-            Action::TypeLine { key, line } => self.agent_update(key, line, Some(row.installed.clone()), true, window, cx),
+            Action::RunLine { key, line } => {
+                self.agent_update_in_place(key, line, Some(row.installed.clone()), cx);
+                self.update_card_done();
+                self.open_update_list(window, cx);
+                return;
+            }
             // A row with no button has nothing to press.
             Action::Told { .. } => return,
         }
@@ -889,20 +933,34 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `Update all` of the list: the line of each agent that has an Update button is typed into a tab of its own, as that button does one at a time, and the list is put
-    /// away. Cursio's own row is not part of it: pressing it opens a page or brings a build in beside this one, which is the person's to say.
-    pub(super) fn update_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rows = self.update_rows().to_vec();
-        for row in &rows {
-            if let Action::TypeLine { key, line } = &row.action
-                && self.agent_update_button(key)
-            {
-                self.agent_update(key, line, Some(row.installed.clone()), true, window, cx);
-            }
-        }
+    /// `Open in Terminal` on the row at `at`, which says that its update needs the person: the line is typed into a new tab and the tab is followed, as `Update` did before
+    /// it ran in place (`agent_update`), and the list is put away.
+    pub(super) fn update_terminal_press(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Action::RunLine { key, .. }) = self.update_rows().get(at).map(|row| row.action.clone()) else { return };
+        self.agent_update_open_in_terminal(key, true, window, cx);
         self.update_card_done();
         self.close_update_list(window, cx);
         cx.notify();
+    }
+
+    /// `Update all` of the list: the agents that have an Update button go one after the other in the order of the list (`agent_update_all`), and the list stays open to say how it goes.
+    /// Cursio's own row is not part of it: pressing it opens a page or brings a build in beside this one, which is the person's to say.
+    pub(super) fn update_all(&mut self, cx: &mut Context<Self>) {
+        self.agent_update_all(cx);
+        self.update_card_done();
+        cx.notify();
+    }
+
+    /// What stands at the right end of the row of an agent, as its update stands (`Tail`): the app's row, and the row of an update that nothing runs for, have their button.
+    fn update_tail(&self, row: &Newer) -> Tail {
+        let Some(key) = row.action.agent() else { return Tail::Button };
+        match self.update.runs.iter().find(|run| run.key == key).map(|run| &run.state) {
+            Some(run::State::Running) => Tail::Going,
+            Some(run::State::Done { .. }) => Tail::Done,
+            Some(run::State::Failed { .. } | run::State::NeedsTerminal(_)) => Tail::Terminal,
+            _ if self.agent_update_waits(key) => Tail::Waiting,
+            _ => Tail::Button,
+        }
     }
 
     /// What a script is told of the notice (`describe`): no line while nothing is newer (every window of a test and of a picture), else one
@@ -929,18 +987,25 @@ impl Workspace {
                 (None, Some(word)) => format!("{} {} -> {} [{word}]", row.name, row.installed, row.newest),
                 (Some(key), _) => match self.agent_update_sentence(key) {
                     Some(said) => format!("{} {} -> {} [{said}]", row.name, row.installed, row.newest),
+                    None if self.agent_update_waits(key) => format!("{} {} -> {} [{}]", row.name, row.installed, row.newest, tr!("Waiting")),
                     None => format!("{} {} -> {}", row.name, row.installed, row.newest),
                 },
                 _ => format!("{} {} -> {}", row.name, row.installed, row.newest),
             })
             .collect();
-        Some(format!("update: {} ({shown})\n", named.join("; ")))
+        let mut text = format!("update: {} ({shown})\n", named.join("; "));
+        // `Update all` says where it has got to, on a line of its own so that the words that a script reads in the first stay as they were.
+        if let Some(batch) = &self.update.batch {
+            let (at, of) = batch.place();
+            text.push_str(&format!("update all: {at} of {of}\n"));
+        }
+        Some(text)
     }
 
     /// The second line of a row in the list: the versions, and on Cursio's own row the one word of its download (`downloaded`); on an
-    /// agent's row whose update is followed, what goes on instead (`agent_update_sentence`).
+    /// agent's row whose update is followed, or has come to an end, what that says instead (`agent_update_row_says`).
     pub(super) fn update_versions_line(&self, row: &Newer) -> String {
-        if let Some(said) = row.action.agent().and_then(|key| self.agent_update_sentence(key)) {
+        if let Some(said) = row.action.agent().and_then(|key| self.agent_update_row_says(key)) {
             return said;
         }
         match (row.action.agent(), self.update_inside_word(row).or_else(|| self.update_download_word())) {
@@ -958,7 +1023,7 @@ impl Workspace {
         {
             return said;
         }
-        let text = detail_drawn_with(card, self.config.agent_update_return());
+        let text = detail_drawn(card);
         match (card, self.update_download_word()) {
             ([one], Some(word)) if one.action.agent().is_none() => {
                 let mut letters = word.chars();
@@ -1012,30 +1077,35 @@ impl Workspace {
                 return None;
             }
             let focus = self.update.focus.clone()?;
+            // What stands at the right end of each row as its update stands: the button, or the word of how it goes (`Updating`, `Waiting`, a tick, `Open in Terminal`).
+            let tails: Vec<Tail> = rows.iter().map(|row| self.update_tail(row)).collect();
             // What each row's button says, and whether it has one: an agent whose card has no verified line is told and has none. The row of the update from the window has the word of its step.
             let labels: Vec<_> = rows
                 .iter()
-                .map(|row| {
+                .zip(&tails)
+                .map(|(row, tail)| {
                     let label = match self.update_choice(row) {
                         Some(choice) => choice.list_label(),
                         None => row.action.label(),
                     };
-                    label.filter(|_| self.agent_update_button(row.action.key()))
+                    label.filter(|_| *tail == Tail::Button && self.agent_update_button(row.action.key()))
                 })
                 .collect();
-            // `Update all`: from two agents that have an update line to type (Cursio's own row has its button in its row and is not one of them).
-            let typed = rows
+            // `Update all`: from two agents that have an update line to run (Cursio's own row has its button in its row and is not one of them).
+            let runnable = rows
                 .iter()
-                .filter(|row| matches!(row.action, Action::TypeLine { .. }) && self.agent_update_button(row.action.key()))
+                .zip(&tails)
+                .filter(|(row, tail)| **tail == Tail::Button && matches!(row.action, Action::RunLine { .. }) && self.agent_update_button(row.action.key()))
                 .count();
             // ONE filled action in the whole list (his A949e): `Update all` where two agents are to be updated, else the one button that there is. The buttons of the rows are quiet words: a list that
             // has the same act in every row offers it once above them.
-            let filled = filled_act(typed, labels.iter().flatten().count());
+            let going = self.update.batch.is_some() || self.update.runs.iter().any(|run| run.state.is_running());
+            let filled = filled_act(runnable, buttons_of(labels.iter().map(Option::is_some), &tails), going);
             let all = (filled == Filled::All).then(|| {
                 probe::named(
-                    card_kit::row_button("update-list-all", tr!("Update all"), widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    card_kit::row_button("update-list-all", tr!("Update all"), widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        this.update_all(window, cx);
+                        this.update_all(cx);
                     })),
                     || "update-list-all".to_string(),
                 )
@@ -1053,14 +1123,27 @@ impl Workspace {
                 div().min_w_0().truncate().text_size(px(card_kit::TITLE)).line_height(px(card_kit::TITLE_LINE)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!("Updates available")),
                 || "update-list-title".to_string(),
             );
-            let looked = self.update.looked.map(|at| {
+            // Under the title: where `Update all` has got to while it goes, and else when the look was made.
+            let says = match &self.update.batch {
+                Some(batch) => {
+                    let (at, of) = batch.place();
+                    Some(tr_f!("Updating {at} of {of}", at = at, of = of))
+                }
+                None => self.update.looked.map(|at| tr_f!("Looked {ago}", ago = crate::elapsed::ago(update_check::now().saturating_sub(at)))),
+            };
+            // While `Update all` goes the line has the quiet spinner before it (a still dot where nothing moves): the head says that it goes once, here, and not again at its right end.
+            let going_all = self.update.batch.is_some();
+            let looked = says.map(|words| {
                 probe::named(
                     div()
-                        .truncate()
+                        .flex()
+                        .items_center()
+                        .gap(px(design::SM))
                         .text_size(px(card_kit::NOTE))
                         .line_height(px(card_kit::NOTE_LINE))
                         .text_color(theme.text_faint)
-                        .child(SharedString::from(tr_f!("Looked {ago}", ago = crate::elapsed::ago(update_check::now().saturating_sub(at))))),
+                        .children(going_all.then(|| widgets::spinner(controls::ICON_SMALL, theme.text_faint, "update-list-all-spin")))
+                        .child(div().min_w_0().truncate().child(SharedString::from(words))),
                     || "update-list-looked".to_string(),
                 )
             });
@@ -1087,17 +1170,36 @@ impl Workspace {
             let mut drawn: Vec<gpui_kit::AnyElement> = Vec::with_capacity(rows.len());
             for (at, row) in rows.iter().enumerate() {
                 let key = row.action.key();
-                // The act of a row is a quiet word (a ghost, a box only when it is pointed at), unless the row's is the one thing that the list is for.
-                let press = labels[at].map(|label| {
-                    let kind = if filled == Filled::Lone { widgets::Kind::Primary } else { widgets::Kind::Quiet };
-                    probe::named(
-                        card_kit::row_button(("update-list-update", at), label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.update_press(at, window, cx);
-                        })),
-                        move || format!("update-list-update-{key}"),
-                    )
-                });
+                // The act of a row is a quiet word (a ghost, a box only when it is pointed at), unless the row's is the one thing that the list is for. While its update goes, or
+                // when it has come to an end, the word of that stands in its place (`Tail`): the row keeps its height and its words stay where they were.
+                let press: Option<gpui_kit::AnyElement> = match tails[at] {
+                    Tail::Button => labels[at].map(|label| {
+                        let kind = if filled == Filled::Lone { widgets::Kind::Primary } else { widgets::Kind::Quiet };
+                        probe::named(
+                            card_kit::row_button(("update-list-update", at), label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.update_press(at, window, cx);
+                            })),
+                            move || format!("update-list-update-{key}"),
+                        )
+                        .into_any_element()
+                    }),
+                    Tail::Going => Some(probe::named(updating_word(&theme, ("update-list-spin", at)), move || format!("update-list-going-{key}")).into_any_element()),
+                    Tail::Waiting => Some(probe::named(card_kit::tail_word(&theme, tr!("Waiting")), move || format!("update-list-waiting-{key}")).into_any_element()),
+                    Tail::Done => Some(probe::named(div().flex_none().child(glyph(assets::CHECK, controls::ICON, theme.ok)), move || format!("update-list-done-{key}")).into_any_element()),
+                    Tail::Terminal => Some(
+                        probe::named(
+                            card_kit::row_button(("update-list-terminal", at), tr!("Open in Terminal"), widgets::Kind::Quiet, theme).on_click(cx.listener(
+                                move |this, _: &ClickEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.update_terminal_press(at, window, cx);
+                                },
+                            )),
+                            move || format!("update-list-terminal-{key}"),
+                        )
+                        .into_any_element(),
+                    ),
+                };
                 // An agent's row has its mark, as the Agents page draws it (the tile of its logo, with no dot: nothing is said of how it stands); Cursio's own has the plate of a download.
                 let lead = match row.action.agent() {
                     Some(_) => card_kit::Lead::Mark(crate::welcome_ui::agent_tile(theme, &row.name, card_kit::TILE, None).into_any_element()),
@@ -1106,19 +1208,44 @@ impl Workspace {
                 // Mark, name, and under the name what it is behind: `2.1.295 → 2.1.322` as tabular figures in the faint ink, at every width, so that the name carries the weight of the row and is never
                 // cut to make room for the versions. The words of an update that is followed (`The version could not be read: it ended with an error`) are all that the person is to read, the reason
                 // after the colon too: they stand there instead, in the ink of words, and wrap. Cursio's own row says the one word of its download after its versions.
-                let said = row.action.agent().is_some_and(|key| self.agent_update_sentence(key).is_some());
+                let said = row.action.agent().is_some_and(|key| self.agent_update_row_says(key).is_some());
                 let kit = card_kit::Row::new(lead, row.name.clone()).parts(format!("update-list-{key}")).note(self.update_versions_line(row));
                 // The versions stand on the name's line where both fit it and under it where they do not (`note_beside`); the sentences of an update that is followed wrap, so they stay under the name.
-                let kit = if said { kit } else { kit.note_ink(theme.text_faint).note_tabular().note_beside() };
+                // What an update that ran here came to is in the ink of its word: `ok`, `warn` or `danger` (words take these, the dots' tokens are for dots).
+                let kit = if said {
+                    match row.action.agent().and_then(|agent| self.agent_update_ink(agent, &theme)) {
+                        Some(ink) => kit.note_ink(ink),
+                        None => kit,
+                    }
+                } else {
+                    kit.note_ink(theme.text_faint).note_tabular().note_beside()
+                };
                 // No button: the word that says why stands in its place, in the same line (his A1013d), where the row said nothing and left a person to guess.
                 let kit = match (press, why_no_button(&row.action)) {
+                    // A row that sends the person to a Terminal has its button on the name's line and its reason under both, across the whole width: beside the reason it had a third of the list.
+                    (Some(press), _) if tails[at] == Tail::Terminal => kit.title_tail(press),
                     (Some(press), _) => kit.tail(press),
                     (None, Some(why)) => kit.tail(probe::named(card_kit::tail_word(&theme, why), move || format!("update-list-why-{key}"))),
                     (None, None) => kit,
                 };
-                drawn.push(
-                    probe::named(div().w_full().px(px(anatomy::PAD)).child(kit.build(&theme)), move || format!("update-list-row-{key}")).into_any_element(),
-                );
+                // Where a pane of the agent runs that was started before the update, one dim line says that it keeps the old version until it restarts.
+                let built = kit.build(&theme);
+                let built = match row.action.agent().and_then(|agent| self.agent_update_sessions_line(agent, cx)) {
+                    Some(line) => div().w_full().flex().flex_col().child(built).child(probe::named(
+                        div()
+                            .w_full()
+                            .pl(px(card_kit::TILE + card_kit::GAP))
+                            .pb(px(card_kit::PAD_Y))
+                            .mt(px(-card_kit::PAD_Y))
+                            .text_size(px(card_kit::NOTE))
+                            .line_height(px(card_kit::NOTE_LINE))
+                            .text_color(theme.text_faint)
+                            .child(SharedString::from(line)),
+                        move || format!("update-list-sessions-{key}"),
+                    )),
+                    None => built,
+                };
+                drawn.push(probe::named(div().w_full().px(px(anatomy::PAD)).child(built), move || format!("update-list-row-{key}")).into_any_element());
             }
             // A hairline of the quiet rim tone between two rows, inset to the room of the card's words, and none under the head or after the last row.
             list = list.children(card_kit::between(drawn, |at| {
@@ -1262,12 +1389,33 @@ mod room_tests {
     /// has ONE filled action and says which. The rows are pinned in `update_notice/language_tests.rs`.
     #[test]
     fn the_list_fills_one_act_update_all_for_two_agents_the_one_button_for_one_and_none_for_the_rest() {
-        assert_eq!(filled_act(2, 2), Filled::All, "two agents to update: the act is once, above the rows");
-        assert_eq!(filled_act(3, 4), Filled::All, "Cursio's own row has its button in its row and is not one of them");
-        assert_eq!(filled_act(1, 1), Filled::Lone, "one agent and nothing else: its button is the one thing the list is for");
-        assert_eq!(filled_act(0, 1), Filled::Lone, "Cursio's own row alone: its button is the one thing the list is for");
-        assert_eq!(filled_act(1, 2), Filled::Nothing, "an agent and Cursio: two buttons and no `Update all`, so all of them are quiet words");
-        assert_eq!(filled_act(0, 0), Filled::Nothing, "rows that are told and have nothing to press have no filled act");
+        assert_eq!(filled_act(2, 2, false), Filled::All, "two agents to update: the act is once, above the rows");
+        assert_eq!(filled_act(3, 4, false), Filled::All, "Cursio's own row has its button in its row and is not one of them");
+        assert_eq!(filled_act(1, 1, false), Filled::Lone, "one agent and nothing else: its button is the one thing the list is for");
+        assert_eq!(filled_act(0, 1, false), Filled::Lone, "Cursio's own row alone: its button is the one thing the list is for");
+        assert_eq!(filled_act(1, 2, false), Filled::Nothing, "an agent and Cursio: two buttons and no `Update all`, so all of them are quiet words");
+        assert_eq!(filled_act(0, 0, false), Filled::Nothing, "rows that are told and have nothing to press have no filled act");
+    }
+
+    /// A row that asks for the Terminal has a button, so the one that is left beside it is not THE one: at the end of `Update all` with a failure in it Cursio's own `Update` stays a quiet word, and
+    /// the line of what failed is what the eye goes to.
+    #[test]
+    fn a_row_that_asks_for_the_terminal_is_a_button_of_the_list_and_the_lone_button_beside_it_is_not_filled() {
+        let tails = [Tail::Button, Tail::Done, Tail::Terminal, Tail::Button];
+        assert_eq!(buttons_of([true, false, false, false].into_iter(), &tails), 2, "Cursio's Update and the row that opens the Terminal");
+        assert_eq!(filled_act(0, buttons_of([true, false, false, false].into_iter(), &tails), false), Filled::Nothing, "two buttons and no way to say which is the one");
+        assert_eq!(buttons_of([true, false].into_iter(), &[Tail::Button, Tail::Done]), 1, "a row that is done has no button");
+        assert_eq!(filled_act(0, buttons_of([true, false].into_iter(), &[Tail::Button, Tail::Done]), false), Filled::Lone, "and then the one button is the one");
+        assert_eq!(buttons_of([false, false].into_iter(), &[Tail::Going, Tail::Waiting]), 0, "a row that goes or waits has none");
+    }
+
+    /// While an update goes the list has no filled act, whatever its rows would offer: `Update all` is not there to press (it would do nothing) and the lone button of Cursio's own row is quiet.
+    #[test]
+    fn no_act_of_the_list_is_filled_while_an_update_goes() {
+        assert_eq!(filled_act(2, 2, true), Filled::Nothing, "Update all is not offered while the rows go");
+        assert_eq!(filled_act(3, 4, true), Filled::Nothing, "nor with Cursio's own row beside them");
+        assert_eq!(filled_act(1, 1, true), Filled::Nothing, "and the one button that is left is not the one the eye goes to");
+        assert_eq!(filled_act(0, 1, true), Filled::Nothing, "Cursio's own button, while an agent updates, is a quiet word");
     }
 
     /// fix390, A791: the word of the mark gives way to the dot where the room that is left for the bar's right side with the word would not hold the menu's button, which is over the head
@@ -1305,8 +1453,8 @@ mod room_tests {
     fn a_line_of_the_tip_is_the_name_and_the_two_versions_and_a_build_of_a_day_is_told_by_the_day() {
         let row = |name: &str, installed: &str, newest: &str, action: Action| Newer { name: name.into(), installed: installed.into(), newest: newest.into(), action };
         let rows = [
-            row("Claude Code", "2.1.0", "2.2.0", Action::TypeLine { key: "claude", line: "claude update" }),
-            row("Cursor Agent", "2026.11.05-86047df", "2026.11.13-eacade1", Action::TypeLine { key: "cursor", line: "cursor-agent update" }),
+            row("Claude Code", "2.1.0", "2.2.0", Action::RunLine { key: "claude", line: "claude update" }),
+            row("Cursor Agent", "2026.11.05-86047df", "2026.11.13-eacade1", Action::RunLine { key: "cursor", line: "cursor-agent update" }),
             row("Cursio", "0.1.0-alpha.1", "0.1.0-alpha.2", Action::OpenPage("https://example.test".into())),
         ];
         let lines: Vec<String> = mark_tip_rows(&rows).iter().map(|(line, _)| line.to_string()).collect();

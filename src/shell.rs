@@ -1567,11 +1567,14 @@ impl Shell {
                 self.local().update(cx, |workspace, cx| workspace.open_agent_sheet(vendor, line, window, cx));
             }
             SettingsEvent::UpdateAgent(key) => {
-                // The same tab as the notice's Update opens, in this Mac's window, and followed there; the first window comes forward to show it.
+                // The same update as the notice's: the line runs in place, in this Mac's window, and the row of the page says how it goes, so nothing comes forward. Where the row says that
+                // it needs the person the same button opens a tab (`agent_update_open_in_terminal`) and the first window comes forward to show it.
                 // This Mac's window is the one in front when it is the first of the list: only then is the tab seen, and only then may Return be
                 // pressed for the person (`agent_update_return`).
-                self.show_in_main(from_sheet, window, cx);
                 let (key, seen) = (*key, self.active == 0);
+                if self.local().read(cx).agent_update_opens_a_tab(key) {
+                    self.show_in_main(from_sheet, window, cx);
+                }
                 self.local().update(cx, |workspace, cx| workspace.agent_update_by_key(key, seen, window, cx));
             }
             SettingsEvent::Show(place) => {

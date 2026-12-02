@@ -1,9 +1,16 @@
-//! The row of an agent's update follows the tab that `Update` typed its line into (build139_agent_update_follows; research31c, I01).
+//! The row of an agent's update: the line runs where `Update` is pressed, and the tab that `Open in Terminal` types it into is followed
+//! (build139_agent_update_follows; research31c, I01).
 //!
-//! `Update` on the row of an agent (`update_notice.rs`, and the Agents page of Settings) types the agent's own update line into a tab of its own, and
-//! Cursio never runs an installer that nobody looked at, so the line is left for the person to run: unless the person turned on `Press Return for
-//! me when I update an agent` (`agent_update_return`), which presses Return as well, in the tab that was just brought to the front and for a line
-//! of plain words only (`follow::is_plain`). What this adds is what comes AFTER: the window remembers the tab (its pane), reads what the pane says,
+//! `Update` on the row of an agent (`update_notice.rs`, and the Agents page of Settings) runs the agent's own update line HERE (`agent_update_run.rs`): no tab
+//! opens and nothing is typed. The row says `Updating`, then `Updated to 2.1.9` for a moment (`Run`, `agent_update_in_place`); only an update that needs the
+//! person (a password, a question, a refusal, a failure) says so in plain words and offers `Open in Terminal`, which is what `Update` was before: the line is
+//! typed into a tab of its own (`agent_update`, and a `Follow` below) and is the person's to run. `Update all` runs the rows one after the other
+//! (`agent_update_all`). The rest of this file is the tab's way, which stays for that case.
+//!
+//! The tab's way. `Open in Terminal` types the agent's own update line into a tab of its own, and Cursio never runs an installer in a tab that nobody
+//! looked at, so the line is left for the person to run: unless the person turned on `Press Return for me when I update an agent`
+//! (`agent_update_return`), which presses Return as well, in the tab that was just brought to the front and for a line of plain words only
+//! (`follow::is_plain`). What this adds is what comes AFTER: the window remembers the tab (its pane), reads what the pane says,
 //! and the row says what goes on in the words of `update_check/follow.rs`: nothing while the line waits for Return, `Updating...` while a program
 //! of it is in front of the tab's shell and while the agent's version is read again, then `Now on 2.1.9` or `Still on 2.1.3: it did not take` or
 //! `The version could not be read: ...`; and one sentence if the tab is closed or ten minutes pass with the line not over. The window never reads a
@@ -28,6 +35,7 @@
 //! whatever stage the tab was in and whichever end it had reached.
 
 use super::*;
+use crate::agent_update_run as run;
 use crate::layout::PaneId;
 use crate::terminal::TerminalEvent;
 use crate::update_check::follow::{self, Ending, Front, Seen, Stage};
@@ -59,6 +67,19 @@ pub(super) struct Follow {
     looked: bool,
 }
 
+/// One update that runs in place (`agent_update_run.rs`): the agent whose card has this key, the version the row showed when `Update` was pressed, and how it stands.
+/// The run is a task that is dropped with the entry; what is said of a run that is over lasts until the row is seen (`Failed`, `NeedsTerminal`) or for a few moments (`Done`).
+pub(super) struct Run {
+    pub(super) key: &'static str,
+    pub(super) state: run::State,
+    /// Whether the list of the mark was open when the run came to its end or after it: the row has been seen, and the list's next closing lets it go.
+    seen: bool,
+    /// The line and the second reading of the agent's version after it, off the window's thread.
+    task: Option<Task<()>>,
+    /// The moments that `Done` is said for (`run::done_shown`), and then the row is made again from the record.
+    settle: Option<Task<()>>,
+}
+
 impl Workspace {
     /// `Update` was pressed on the row of the agent whose card has this key, and whose version was `before`: its update line is typed into a new
     /// tab, in the folder of the tab that is open, and the tab is followed. One update of an agent is followed at a time, so a second press
@@ -79,6 +100,7 @@ impl Workspace {
         self.open_tab(folder, Some(if press { format!("{line}\r") } else { line.to_string() }), window, cx);
         let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
         self.update.follows.retain(|follow| follow.key != key);
+        self.update.runs.retain(|run| run.key != key);
         let wait = self.agent_update_wait(pane, cx);
         let watch = self.agent_update_watch(pane, cx);
         let poll = if before.is_some() { self.agent_update_poll(pane, key, cx) } else { None };
@@ -87,12 +109,167 @@ impl Workspace {
     }
 
     /// The Agents page of Settings asks for the same Update as the notice's, by the card's key: the line is the card's (an agent whose card has none
-    /// is not updated here, whatever the page said), and the version it ran is the one the check found.
+    /// is not updated here, whatever the page said), and the version it ran is the one the check found. The update runs in place (`agent_update_in_place`);
+    /// where the row says that it needs the person, the same button is the Terminal's way (`agent_update`).
     pub fn agent_update_by_key(&mut self, key: &str, in_front: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(spec) = crate::vendors::by_key(key).map(|vendor| vendor.spec()) else { return };
-        let Some(line) = spec.update_line else { return };
+        let Some((key, line, before)) = self.agent_update_asked(key) else { return };
+        if self.agent_update_opens_a_tab(key) {
+            return self.agent_update(key, line, before, in_front, window, cx);
+        }
+        self.agent_update_in_place(key, line, before, cx);
+    }
+
+    /// Whether a press of the Agents page's `Update` for this key opens a tab: only where the row says that its update needs the person.
+    pub fn agent_update_opens_a_tab(&self, key: &str) -> bool {
+        self.update.runs.iter().any(|run| run.key == key && run.state.needs_the_person())
+    }
+
+    /// The card's key, its update line and the version the check found for the agent with this key; none where its card has no line.
+    fn agent_update_asked(&self, key: &str) -> Option<(&'static str, &'static str, Option<String>)> {
+        let spec = crate::vendors::by_key(key)?.spec();
+        let line = spec.update_line?;
         let before = self.update.record.agents.iter().find(|look| look.key == spec.key).map(|look| look.installed.clone());
-        self.agent_update(spec.key, line, before, in_front, window, cx);
+        Some((spec.key, line, before))
+    }
+
+    /// `Update` was pressed on the row of the agent with this key, and its version was `before`: its line runs here and the row says how it goes. No tab opens
+    /// and nothing is typed. False where a run of the agent goes already (a second press does nothing). A run that came to an end before is replaced by this one,
+    /// and so is a tab that was followed.
+    pub(super) fn agent_update_in_place(&mut self, key: &'static str, line: &'static str, before: Option<String>, cx: &mut Context<Self>) -> bool {
+        let Some(vendor) = crate::vendors::by_key(key) else { return false };
+        if self.update.runs.iter().any(|run| run.key == key && run.state.is_running()) {
+            return false;
+        }
+        self.update.follows.retain(|follow| follow.key != key);
+        self.update.runs.retain(|run| run.key != key);
+        let mut state = run::State::Idle;
+        state.begin();
+        let (way, dirs, asked) = (self.update.way.clone(), self.update.dirs.clone(), before);
+        let task = cx.spawn(async move |this, cx| {
+            let came = cx
+                .background_executor()
+                .spawn(async move { run::update(&way, line, asked.as_deref(), || crate::update_check::agents::read_again(vendor, &dirs)) })
+                .await;
+            let _ = this.update(cx, |this, cx| this.agent_update_ran(key, came, cx));
+        });
+        self.update.runs.push(Run { key, state, seen: false, task: Some(task), settle: None });
+        self.agent_update_told(cx);
+        cx.notify();
+        true
+    }
+
+    /// The line ended (or was ended) and the version was read again: the row says what it came to. A version that is another one is also what the window keeps from
+    /// now on (the row, and the file of the check, so that a start does not show an update that was made); what the end came to is one of the notices too.
+    fn agent_update_ran(&mut self, key: &'static str, came: run::State, cx: &mut Context<Self>) {
+        let Some(at) = self.update.runs.iter().position(|run| run.key == key) else { return };
+        if !self.update.runs[at].state.ended(came.clone()) {
+            return;
+        }
+        self.update.runs[at].task = None;
+        self.update.runs[at].seen = self.update.list;
+        match &came {
+            run::State::Done { now } => {
+                self.agent_update_took(key, now);
+                self.agent_update_noted(key, &Ending::Took { now: now.clone() }, cx);
+                let moments = self.update.done_shown;
+                self.update.runs[at].settle = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(moments).await;
+                    let _ = this.update(cx, |this, cx| this.agent_update_settled(key, cx));
+                }));
+            }
+            _ => self.agent_update_run_noted(key, &came, cx),
+        }
+        self.agent_update_batch_went_on(key, cx);
+        self.agent_update_told(cx);
+        cx.notify();
+    }
+
+    /// What a run that failed, or needs the person, came to is one of the notices: the row says it while the list is open, and this keeps it.
+    fn agent_update_run_noted(&mut self, key: &str, came: &run::State, cx: &mut Context<Self>) {
+        let Some(name) = crate::vendors::by_key(key).map(|vendor| vendor.spec().display_name) else { return };
+        let (words, details) = match came {
+            run::State::Failed { why } => (tr_f!("The update of {name} failed", name = name), why.clone()),
+            run::State::NeedsTerminal(needs) => (tr_f!("The update of {name} needs you: open it in a Terminal", name = name), needs.words()),
+            _ => return,
+        };
+        let notice = crate::notices::Notice::problem(words).of_agent(name).keyed(format!("update-{key}"));
+        self.tell_notice(notice.with_details(details), cx);
+    }
+
+    /// The moments that `Done` is said for are over: the row is made again from the record, where an agent that is on the newest is no row, and a list with no row left is put away.
+    fn agent_update_settled(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        let Some(at) = self.update.runs.iter().position(|run| run.key == key && matches!(run.state, run::State::Done { .. })) else { return };
+        self.update.runs.remove(at);
+        let record = self.update.record.clone();
+        self.update.learn(record);
+        if self.update_rows().is_empty() {
+            self.update.list = false;
+        }
+        self.agent_update_told(cx);
+        cx.notify();
+    }
+
+    /// `Update all` of the list: every row that has its `Update` now goes, one after the other in the order of the list. A failure does not stop the next one, and the
+    /// list that is shut does not stop it either. A second press while it goes does nothing.
+    pub(super) fn agent_update_all(&mut self, cx: &mut Context<Self>) {
+        if self.update.batch.is_some() || self.update.runs.iter().any(|run| run.state.is_running()) {
+            return;
+        }
+        let keys: Vec<&'static str> = self
+            .update_rows()
+            .iter()
+            .filter_map(|row| match row.action {
+                super::update_notice::Action::RunLine { key, .. } if self.agent_update_button(key) => Some(key),
+                _ => None,
+            })
+            .collect();
+        let Some(batch) = run::Batch::of(keys) else { return };
+        let first = batch.current();
+        self.update.batch = Some(batch);
+        self.agent_update_batch_start(first, cx);
+    }
+
+    /// Starts the agent of the batch with this key; one that cannot be started (its row is gone) is let go and the next one is tried, and the batch ends with the last.
+    fn agent_update_batch_start(&mut self, mut key: &'static str, cx: &mut Context<Self>) {
+        loop {
+            if self.agent_update_row_run(key, cx) {
+                return;
+            }
+            match self.update.batch.as_mut().and_then(run::Batch::next) {
+                Some(next) => key = next,
+                None => {
+                    self.update.batch = None;
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The run of the agent with this key came to its end: when it was the batch's agent, the next one begins.
+    fn agent_update_batch_went_on(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.update.batch.as_ref().is_none_or(|batch| batch.current() != key) {
+            return;
+        }
+        match self.update.batch.as_mut().and_then(run::Batch::next) {
+            Some(next) => self.agent_update_batch_start(next, cx),
+            None => self.update.batch = None,
+        }
+    }
+
+    /// Runs the update of the agent with this key as its row says it (the card's line, the version that the row showed): false where the row is gone.
+    fn agent_update_row_run(&mut self, key: &'static str, cx: &mut Context<Self>) -> bool {
+        let found = self.update_rows().iter().find_map(|row| match row.action {
+            super::update_notice::Action::RunLine { key: at, line } if at == key => Some((line, row.installed.clone())),
+            _ => None,
+        });
+        let Some((line, before)) = found else { return false };
+        self.agent_update_in_place(key, line, Some(before), cx)
+    }
+
+    /// `Open in Terminal` on a row that needs the person: what `Update` was before it ran in place. The line is typed into a tab of its own and the tab is followed.
+    pub fn agent_update_open_in_terminal(&mut self, key: &str, in_front: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((key, line, before)) = self.agent_update_asked(key) else { return };
+        self.agent_update(key, line, before, in_front, window, cx);
     }
 
     /// The ten minutes (`follow::BOUND`) of one stage of the pane's update: when they are over the follow is told.
@@ -305,34 +482,88 @@ impl Workspace {
         for follow in self.update.follows.iter_mut().filter(|follow| follow.stage.is_over()) {
             follow.seen = true;
         }
+        for run in self.update.runs.iter_mut().filter(|run| run.state.is_over()) {
+            run.seen = true;
+        }
     }
 
     /// The list of the mark was shut: what it showed of an update that is over has been seen, and the rows say what they said before. An
-    /// agent that is on a new version is gone from the list when it is on the newest.
+    /// agent that is on a new version is gone from the list when it is on the newest. A run that failed, or needs the person, is let go of once it was seen: its row has its
+    /// button again (the notice that it left stays); a run that took has its own moments (`agent_update_settled`), and a run that goes on is not touched by a list that is shut.
     pub(super) fn agent_update_unlisted(&mut self) {
         let had = self.update.follows.iter().any(|follow| follow.seen && matches!(follow.stage, Stage::Over(Ending::Took { .. })));
         self.update.follows.retain(|follow| !(follow.seen && follow.stage.is_over()));
+        self.update.runs.retain(|run| !(run.seen && run.state.needs_the_person()));
         if had {
             let record = self.update.record.clone();
             self.update.learn(record);
         }
     }
 
-    /// What the row of the agent with this key says instead of its versions while its update is followed; none where it says what it always did.
+    /// What the row of the agent with this key says of its update, wherever it comes from: the words of a tab that is followed, or of a run (`Updating…`, `Updated to 2.1.9`, why it
+    /// failed); none where it says what it always did. This is what a script reads, and what the Agents page of Settings says.
     pub(super) fn agent_update_sentence(&self, key: &str) -> Option<String> {
-        self.update.follows.iter().find(|follow| follow.key == key)?.stage.sentence()
+        if let Some(follow) = self.update.follows.iter().find(|follow| follow.key == key) {
+            return follow.stage.sentence();
+        }
+        self.update.runs.iter().find(|run| run.key == key)?.state.sentence()
     }
 
-    /// Whether the row of the agent with this key has its `Update` button: not while the line runs.
+    /// What the row of the agent with this key says in the place of its versions: the same as `agent_update_sentence`, except while a run goes: the row keeps its versions then
+    /// and the word at its right end (`Updating`) says that it goes.
+    pub(super) fn agent_update_row_says(&self, key: &str) -> Option<String> {
+        if self.update.runs.iter().any(|run| run.key == key && run.state.is_running()) {
+            return None;
+        }
+        self.agent_update_sentence(key)
+    }
+
+    /// The ink that an update that ran here says its words in: `ok` for one that took, `warn` for one that needs the person and `danger` for one that failed (these are the pair and
+    /// the one that read as text); none for a tab that is followed, whose words are the quiet ones of the row.
+    pub(super) fn agent_update_ink(&self, key: &str, theme: &Theme) -> Option<gpui_kit::Hsla> {
+        match &self.update.runs.iter().find(|run| run.key == key)?.state {
+            run::State::Done { .. } => Some(theme.ok),
+            run::State::NeedsTerminal(_) => Some(theme.warn),
+            run::State::Failed { .. } => Some(theme.danger),
+            run::State::Idle | run::State::Running => None,
+        }
+    }
+
+    /// The dim line under a row whose update took, where a pane of this window runs the agent: it was started before the update and keeps its old version until it restarts. A Thread
+    /// of the agent is one of them (it is the agent's own program that the Thread talks to, and that runs on). None for any other row.
+    pub(super) fn agent_update_sessions_line(&self, key: &str, cx: &gpui_kit::App) -> Option<String> {
+        if !self.update.runs.iter().any(|run| run.key == key && matches!(run.state, run::State::Done { .. })) {
+            return None;
+        }
+        let name = crate::vendors::by_key(key)?.spec().display_name;
+        let running = self.agents(cx).iter().any(|agent| agent.name == name && agent.outside.is_none() && agent.gone.is_none());
+        running.then(|| tr!("Open sessions keep the old version until they restart.").to_string())
+    }
+
+    /// Whether the row of the agent with this key is one that `Update all` has not come to yet.
+    pub(super) fn agent_update_waits(&self, key: &str) -> bool {
+        self.update.batch.as_ref().is_some_and(|batch| batch.is_waiting(key))
+    }
+
+    /// Whether the row of the agent with this key has its `Update` button: not while the line runs, and not while a run of it has come to an end (its row has its own words and its
+    /// own button then).
     pub(super) fn agent_update_button(&self, key: &str) -> bool {
+        if self.update.runs.iter().any(|run| run.key == key) {
+            return false;
+        }
         self.update.follows.iter().find(|follow| follow.key == key).is_none_or(|follow| follow.stage.has_button())
     }
 
-    /// What the Agents page of Settings is told of the updates that are followed (b918): for each agent whose follow has something to say, the words of
+    /// What the Agents page of Settings is told of the updates that are followed (b918): for each agent whose follow, or run, has something to say, the words of
     /// its row and whether it has its `Update`, from the same `Stage::sentence` and `Stage::has_button` as the list's rows (`agent_update_sentence`,
-    /// `agent_update_button`), so that the page and the list say the same.
+    /// `agent_update_button`), so that the page and the list say the same. A run that needs the person has the button too: it opens a Terminal.
     pub fn agent_update_said(&self) -> Vec<follow::Said> {
-        self.update.follows.iter().filter_map(|follow| follow::Said::of(follow.key, &follow.stage)).collect()
+        let mut said: Vec<follow::Said> = self.update.follows.iter().filter_map(|follow| follow::Said::of(follow.key, &follow.stage)).collect();
+        said.extend(self.update.runs.iter().filter_map(|run| {
+            let words = run.state.sentence()?;
+            Some(follow::Said { key: run.key, words, button: run.state.needs_the_person(), terminal: run.state.needs_the_person() })
+        }));
+        said
     }
 
     /// The shell is told what the follows say now, for the Agents page: when an update begins and whenever one goes to another stage. A tab that is

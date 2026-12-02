@@ -88,6 +88,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/workspace/tab_facts.rs", "-", "tab 1", "the head of the card of a tab at work has the dots of its work before the line that says how it stands, and asks the rule for them"),
     // b3316 (his A1065a, the table is mended to the new fact): the plate of a tab does not breathe any more, the one thing that moves on its card is the sign of its work.
     ("src/workspace/tab_pulse.rs", "-", "tab 1", "the card of a tab asks the rule for the sign of its work (or the pie of a number a program says): the plate under it stands as it is"),
+    // A new row (the table is mended to the new fact): an update that runs where its button was pressed has the quiet arc in its row, and the line of the list's head has it while Update all goes.
+    ("src/workspace/update_notice.rs", "spinner 2", "-", "the quiet arc of a row whose update runs and the one before the head's line while Update all goes: a job of the machine that ends by itself, and no agent is at work in a Thread"),
 ];
 
 /// How many times a call named `name` stands in a program.

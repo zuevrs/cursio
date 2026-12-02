@@ -223,7 +223,8 @@ impl SettingsView {
                     self.setup_hooks(agent, cx);
                 }
             }
-            // The card's line is TYPED into a new tab and not run: the Return is the person's, as it is for the row's own Update.
+            // The card's line is TYPED into a new tab and not run: the Return is the person's. The notice's own `Update` runs the line in place (`agent_update_run.rs`) and this is the old
+            // way, left for a line of facts that has to offer one (the page says the update itself wherever it has the notice's button, so this line is not drawn there).
             Fix::ShowUpdateLine => {
                 if let Some(line) = crate::vendors::by_name(&entry.name).and_then(|vendor| vendor.spec().update_line) {
                     cx.emit(SettingsEvent::TypeInNewTab(line.to_string()));

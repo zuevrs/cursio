@@ -76,11 +76,11 @@ fn a_newer_agent_has_a_row_after_the_apps_in_the_order_of_the_agents_page_and_on
         actions,
         [
             Action::OpenPage("https://github.com/cursio-dev/cursio/releases/latest".to_string()),
-            Action::TypeLine { key: "claude", line: "claude update" },
-            Action::TypeLine { key: "codex", line: "codex update" },
+            Action::RunLine { key: "claude", line: "claude update" },
+            Action::RunLine { key: "codex", line: "codex update" },
             // No line was verified for Gemini CLI: it is told, and has no button.
             Action::Told { key: "gemini" },
-            Action::TypeLine { key: "cursor", line: "cursor-agent update" },
+            Action::RunLine { key: "cursor", line: "cursor-agent update" },
         ]
     );
     // The app's row is its own: when Cursio is not newer the agents' rows are there without it.
@@ -103,7 +103,8 @@ fn the_card_and_the_marks_tooltip_say_one_thing_in_its_own_words_and_several_by_
     let mut notice = notice(Some(REPO));
     notice.learn(record("", vec![look("claude", "2.1.2", "2.1.9")]));
     assert_eq!(update_notice::headline(&notice.rows), "Claude Code 2.1.9 is out");
-    assert_eq!(update_notice::detail(&notice.rows), "You have 2.1.2. Update types `claude update` in a new tab and waits for Return.");
+    let detail = update_notice::detail(&notice.rows);
+    assert!(detail.starts_with("You have 2.1.2.") && detail.contains("`claude update`"), "the card says what runs and the very line that Update runs: {detail}");
     // A newer agent that has no line: only what it has, and nothing is said of a button.
     notice.learn(record("", vec![look("gemini", "0.63.1", "0.65.0")]));
     assert_eq!(update_notice::headline(&notice.rows), "Gemini CLI 0.65.0 is out");

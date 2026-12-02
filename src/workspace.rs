@@ -966,10 +966,13 @@ mod continue_all_window_tests;
 // One press for every Thread that a restart cut (b2414).
 #[cfg(all(test, feature = "offscreen"))]
 mod continue_cut_window_tests;
-// The row of an agent's update follows the tab that `Update` typed its line into (`build139_agent_update_follows`, t1).
+// The row of an agent's update: the line runs where `Update` is pressed, and the tab that `Open in Terminal` types it into is followed (`build139_agent_update_follows`, t1).
 mod agent_update;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_update_window_tests;
+// The update of an agent that runs where `Update` is pressed, and the row that says how it goes.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_update_in_place_tests;
 // The commands a person keeps for a Project in the pane's Services card (`[[service]]`, build145 t5 and t6, R17).
 #[cfg(all(test, feature = "offscreen"))]
 mod own_services_window_tests;

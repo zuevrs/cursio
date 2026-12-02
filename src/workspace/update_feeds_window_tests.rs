@@ -49,7 +49,7 @@ fn a_newer_agent_gets_its_row(cx: &mut TestAppContext, name: &str, dir: &std::pa
     assert_eq!(asked(dir), [feed_url(vendor)], "one request, to the place that the card names");
     // The row is the card's: its name, the two versions, and what its button does (type the card's line; none: told).
     let action = match spec.update_line {
-        Some(line) => Action::TypeLine { key: spec.key, line },
+        Some(line) => Action::RunLine { key: spec.key, line },
         None => Action::Told { key: spec.key },
     };
     let row = Newer { name: spec.display_name.to_string(), installed: installed.to_string(), newest: newest.to_string(), action };

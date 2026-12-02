@@ -546,6 +546,9 @@ mod statusbar;
 mod loadmeter;
 mod update_version;
 mod update_check;
+// An agent's own update line run where `Update` is pressed, with no tab: plain std, so a test of any shape builds it, and only the window starts one.
+#[cfg(any(feature = "gui", test))]
+mod agent_update_run;
 mod known_bad_file;
 #[cfg(feature = "gui")]
 mod acp_registry;

@@ -92,6 +92,7 @@ pub struct Row {
     note_name: Option<String>,
     note_tabular: bool,
     note_beside: bool,
+    title_tail: Option<AnyElement>,
 }
 
 impl Row {
@@ -112,7 +113,15 @@ impl Row {
             note_name: None,
             note_tabular: false,
             note_beside: false,
+            title_tail: None,
         }
+    }
+
+    /// What stands at the right end of the TITLE's line, with the quiet line under the two of them across the whole width of the words: for a row whose quiet line is a sentence that is to
+    /// be read (why an update failed) and whose button must not take a third of the room from it, as `tail` does.
+    pub fn title_tail(mut self, tail: impl IntoElement) -> Self {
+        self.title_tail = Some(tail.into_any_element());
+        self
     }
 
     /// The quiet line under the title. An empty one is no line.
@@ -193,8 +202,10 @@ impl Row {
 
     /// The row, drawn in this theme.
     pub fn build(self, theme: &Theme) -> Div {
-        let Row { lead, title, note, tail, stem, lead_part, note_max, note_ink, note_dot, note_sign, note_lines, note_name, note_tabular, note_beside } = self;
+        let Row { lead, title, note, tail, stem, lead_part, note_max, note_ink, note_dot, note_sign, note_lines, note_name, note_tabular, note_beside, title_tail } = self;
         let two = note.is_some();
+        // The line of the title is as high as the button that stands on it, and the lead is centred on that line.
+        let head_height = if title_tail.is_some() { TITLE_LINE.max(ROW_BUTTON) } else { TITLE_LINE };
         // The quiet line stands under the title, in the one column of the words that begins after the picture, whatever the picture is. Or, where the row asks for it, on the title's
         // line after the title (`note_beside`): the two are the items of a row that wraps, and the quiet line goes under the title only where both do not fit.
         let beside = note_beside && two;
@@ -252,13 +263,16 @@ impl Row {
         let plate = lead.is_plate();
         let first = lead.width().map(|width| {
             // In a row of two lines the lead stands by the title; in a row of one the whole row is centred and it is centred with it.
-            let place = div().flex_none().w(px(width)).h(px(TITLE_LINE)).flex().items_center().justify_center().when(two, |this| this.self_start());
+            let place = div().flex_none().w(px(width)).h(px(head_height)).flex().items_center().justify_center().when(two, |this| this.self_start());
             named(lead_part, place.child(lead_picture(lead, theme)))
         });
         // A row that begins with a plate or a mark is the page's own row at the least; one that begins with a small sign is as tall as its lines and the room round them, which is the
         // row of every menu (30 points with one line, 45 with two).
         let row = div().w_full().when(plate, |this| this.min_h(px(scale::row_height(scale::Row::Listed)))).py(px(PAD_Y)).flex().items_center().gap(px(GAP)).text_color(theme.text);
-        let words = if beside {
+        let words = if let Some(button) = title_tail {
+            let head = div().w_full().h(px(head_height)).flex().items_center().gap(px(GAP)).child(div().flex_1().min_w_0().child(title)).child(div().flex_none().child(button));
+            div().flex_1().min_w_0().flex().flex_col().child(head).children(note)
+        } else if beside {
             div().flex_1().min_w_0().flex().flex_wrap().items_center().gap_x(px(GAP)).child(title).children(note)
         } else {
             div().flex_1().min_w_0().flex().flex_col().child(title).children(note)
