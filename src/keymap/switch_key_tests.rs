@@ -36,8 +36,9 @@ fn no_other_row_has_the_chord_and_it_clashes_with_nothing_in_a_default_file() {
     assert!(pairs.is_empty(), "the key clashes with another: {pairs:?}");
 }
 
+// Mended to the new fact in b4778 (no key of the window acts behind an open menu): the chord has a quiet line behind a menu as it has one behind the palette, so the list is three and not two.
 #[gpui_kit::test]
-fn the_chord_is_bound_for_the_workspace_with_a_quiet_line_in_the_palette_and_for_nothing_else(cx: &mut gpui_kit::TestAppContext) {
+fn the_chord_is_bound_for_the_workspace_with_a_quiet_line_in_the_palette_and_behind_a_menu_and_for_nothing_else(cx: &mut gpui_kit::TestAppContext) {
     let mut places: Vec<(String, String)> = cx
         .update(|cx| bindings(&KeysConfig::default(), cx))
         .iter()
@@ -47,8 +48,12 @@ fn the_chord_is_bound_for_the_workspace_with_a_quiet_line_in_the_palette_and_for
     places.sort();
     assert_eq!(
         places,
-        [("cursio::SwitchForm".to_string(), "Workspace".to_string()), ("zed::NoAction".to_string(), "Palette".to_string())],
-        "the act in the window, and the quiet line that keeps the palette's own list from changing the pane behind it"
+        [
+            ("cursio::SwitchForm".to_string(), "Workspace".to_string()),
+            ("zed::NoAction".to_string(), "Palette".to_string()),
+            ("zed::NoAction".to_string(), "PopupMenu".to_string()),
+        ],
+        "the act in the window, and the quiet lines that keep the palette's own list and an open menu from changing the pane behind them"
     );
 }
 

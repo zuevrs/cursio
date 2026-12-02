@@ -1,11 +1,11 @@
 //! The keymap's bindings, made from the table (`table.rs`) and from what a person changed (`config::KeysConfig`).
 //!
 //! `bindings` is what `app.rs` binds after the component library's own keys: on a PC Control-C kept for the pane, then for each row its chords in each context it works in, then the chord of
-//! each row that is quiet while the palette is open, then Tab where a context keeps it. A row that the file names takes the file's chords in every
+//! each row that is quiet while the palette is open or a menu is (the same chords, once for each of those places), then Tab where a context keeps it. A row that the file names takes the file's chords in every
 //! context of the row; a row it names with no chord has none.
 
 use super::chord::Chord;
-use super::table::{self, Row, CONTROL_C_STAYS_IN, F4_STAYS_IN, F6_STAYS_IN, TAB_STAYS_IN};
+use super::table::{self, Row, CONTROL_C_STAYS_IN, F4_STAYS_IN, F6_STAYS_IN, MENUS_ARE_QUIET_IN, TAB_STAYS_IN};
 use crate::config::KeysConfig;
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction};
 use std::rc::Rc;
@@ -55,9 +55,14 @@ pub fn assemble(keys: &KeysConfig, chords_in: impl Fn(&Row, &str, &KeysConfig) -
         }
     }
     // With the palette open the keys belong to it: shortcuts that would change the window behind it do nothing, and tab moves in its list.
-    for row in table::all().iter().filter(|row| row.quiet && row.contexts().any(|context| context == "Workspace")) {
-        for chord in chords_in(row, "Workspace", keys) {
-            all.extend(bind(&chord, Box::new(NoAction), "Palette", cx));
+    let quiet: Vec<String> = table::all().iter().filter(|row| row.quiet && row.contexts().any(|context| context == "Workspace")).flat_map(|row| chords_in(row, "Workspace", keys)).collect();
+    for chord in &quiet {
+        all.extend(bind(chord, Box::new(NoAction), "Palette", cx));
+    }
+    // And with a menu open over the panes (the model's, the mode's): the same keys, so that none of them acts behind a menu that is being chosen in (b4778).
+    for context in MENUS_ARE_QUIET_IN {
+        for chord in &quiet {
+            all.extend(bind(chord, Box::new(NoAction), context, cx));
         }
     }
     for chord in ["tab", "shift-tab"] {

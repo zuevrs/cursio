@@ -136,3 +136,6 @@ mod typed_chord_tests;
 // The default keys that moved since the last release and the one question about each: the table, when a move is due, what `Keep` writes (his b4153).
 #[cfg(test)]
 mod moved_tests;
+// The keys that change the window are quiet behind an open menu as behind the palette, and the keys of the menu itself are not (b4778).
+#[cfg(all(test, feature = "offscreen"))]
+mod menu_quiet_tests;

@@ -126,8 +126,15 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The recorded handshake of `opencode acp` says `loadSession: true` (`traces/opencode`), and its `session/list` is what the card
     // reads.
     wake: super::wake::Wake::Load,
-    tools_door: super::ToolsDoor::Stdio,
-    lacks_question_tool: false,
+    // OpenCode is given Cursio's tools at an address and starts programs all the same (`refuses_programs` stays false, so the person's Library programs go beside the address). The
+    // address is the one way in that leads back to the Thread, and the question tool is only there. This line and the one under it are one change (`tools_door_tests`, b4733): if a real
+    // OpenCode ever refuses the address in `session/new`, both go back to `Stdio` and `false` together. Its recorded handshake (`traces/opencode`, 1.2.15) says nothing of
+    // `mcpCapabilities`, and an OpenCode that says it takes no address is given the program as it ever was while the Thread says once that it cannot ask with a card
+    // (`Engine::say_no_address`); a real OpenCode has not been asked yet which of the two it is.
+    tools_door: super::ToolsDoor::Http,
+    // `opencode acp` is started with its own question tool switched off (`acp/cli.rs`, `OPENCODE_ENABLE_QUESTION_TOOL`: ACP cannot answer one, and the agent would wait for
+    // ever), so a Thread of it had no way to put a question to the person except in words. Cursio gives it its own, as it does dsh, Codex and Cursor Agent.
+    lacks_question_tool: true,
     install: &[
         super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://opencode.ai/install | bash" },
         super::first_hour::InstallWay { label: "npm", line: "npm install -g opencode-ai" },

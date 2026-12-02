@@ -1769,6 +1769,9 @@ mod replay_bar_window_tests;
 // A split of a pane that has no room for two is refused before a pane is started (`layout::room_to_split`, b4533).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_ops_room_tests;
+// A key of the window never acts behind an open menu of the model, of its levels of effort or of the mode (b4778).
+#[cfg(all(test, feature = "offscreen"))]
+mod menu_keys_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

@@ -171,8 +171,11 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact in b4180 (the key back from the field of a Thread): one line more, `alt-shift-tab` for Go back from the field in the context of the Thread, put after End's two where the
     // table binds it: 320 + 1 = 321 on the stack, and the line that closes the offer is one place later (line 311 of the file).
     // Mended again to the new fact in Mark as unread (his b4146): two lines more, `alt-cmd-u` for it in the Workspace and its quiet line in the Palette, put at the end of the list (no other line has that chord): 321 + 2 = 323 on the stack.
+    // Mended again to the new fact in b4778 (no key of the window acts behind an open menu): 103 lines more at the end of the list, the quiet line of each chord that is quiet behind the palette (all of
+    // those lines but Tab and Shift-Tab, which are the palette's own rule and not a quiet row's) in the context `PopupMenu`, which is the model's menu with its levels of effort and the library's drop-down of
+    // the mode and of every other chip: 323 + 103 = 426 on the stack, and the line that closes the offer is still where it was (line 311 of the file).
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 323);
+    assert_eq!(lines.len(), 426);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
     assert_eq!(lines[311], "escape\tcursio::OfferClose\tOffering > Input");
 }

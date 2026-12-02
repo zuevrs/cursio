@@ -820,8 +820,10 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
 
 /// `blocks` for an answer that may still be being said (`hold`): a printed call is read first and is a block of its own however it came out
 /// (`printed_call::parts`), and the last line, when it has no end yet and may or may not begin a call (`<`, `<|`, `<t`), is not drawn until it is longer,
-/// so that what is drawn does not change from words to a block while it comes. An answer that is done keeps every character of its words.
+/// so that what is drawn does not change from words to a block while it comes. The same for the beginning of the line that closes a block of code (`without_half_a_fence`), so that
+/// the block does not grow by a line of marks and lose it again. An answer that is done keeps every character of its words.
 pub(super) fn blocks_held(text: &str, hold: bool) -> Vec<Block> {
+    let text = if hold { without_half_a_fence(text) } else { text };
     if !text.contains('<') {
         return words_blocks(text);
     }
@@ -833,6 +835,24 @@ pub(super) fn blocks_held(text: &str, hold: bool) -> Vec<Block> {
         }
     }
     out
+}
+
+/// The text without the beginning of the line that would close the block of code that it ends in: a last line, with no end yet, of nothing but the mark of the fence that is open and fewer of
+/// them than the fence has. Such a line is a line of code until its last mark comes and the block is closed, so a block that was drawn with it grew by a line of marks for as many cuts as the
+/// fence has marks short of the end, and lost the line again at the last (b4776). A last line that has an end, and one that has anything but the mark in it, stay as they are.
+fn without_half_a_fence(text: &str) -> &str {
+    let (head, last) = text.split_at(text.rfind('\n').map_or(0, |at| at + 1));
+    let mut open: Option<String> = None;
+    for line in head.lines() {
+        open = match open {
+            Some(fence) if fence_close(line, &fence) => None,
+            Some(fence) => Some(fence),
+            None => fence_open(line).map(|(fence, _)| fence),
+        };
+    }
+    let Some(fence) = open else { return text };
+    let (marks, mark) = (last.trim(), fence.chars().next().unwrap_or('`'));
+    if marks.len() < fence.len() && marks.chars().all(|ch| ch == mark) { head } else { text }
 }
 
 /// Whether a line is a thematic break of Markdown: three or more of the same one of `-`, `*` and `_`, with nothing

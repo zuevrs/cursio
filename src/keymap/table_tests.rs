@@ -105,6 +105,10 @@ fn a_command_that_the_file_names_has_the_chords_of_the_file_in_each_of_its_conte
     // And with the palette open the new chord does nothing, as the old one did.
     assert!(own.contains(&"alt-cmd-y\tzed::NoAction\tPalette".to_string()));
     assert!(own.contains(&"cmd-shift-x\tzed::NoAction\tPalette".to_string()));
+    // And with a menu open (b4778): the chord that the file gave is quiet there too, and the chord it took the place of is not bound at all.
+    assert!(own.contains(&"alt-cmd-y\tzed::NoAction\tPopupMenu".to_string()));
+    assert!(own.contains(&"cmd-shift-x\tzed::NoAction\tPopupMenu".to_string()));
+    assert!(!own.contains(&"cmd-w\tzed::NoAction\tPopupMenu".to_string()) && !own.contains(&"cmd-shift-]\tzed::NoAction\tPopupMenu".to_string()));
 }
 
 #[gpui_kit::test]
@@ -114,7 +118,9 @@ fn a_command_named_with_no_chord_has_no_key_and_one_not_named_keeps_its_own(cx: 
     assert!(default.contains(&"cmd-d\tcursio::SplitRight\tWorkspace".to_string()));
     assert!(!bare.iter().any(|line| line.contains("cursio::SplitRight")), "no key for it");
     assert!(!bare.contains(&"cmd-d\tzed::NoAction\tPalette".to_string()), "and no quiet key for the palette");
-    assert_eq!(bare.len(), default.len() - 2);
+    assert!(!bare.contains(&"cmd-d\tzed::NoAction\tPopupMenu".to_string()), "nor for a menu");
+    // Mended to the new fact in b4778: three lines go with the row's chord, its own and its quiet key behind the palette and behind a menu (it was two before a menu had one).
+    assert_eq!(bare.len(), default.len() - 3);
     assert!(bare.contains(&"cmd-shift-d\tcursio::SplitDown\tWorkspace".to_string()), "the others stay");
 }
 

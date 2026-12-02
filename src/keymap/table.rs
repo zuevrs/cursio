@@ -427,6 +427,11 @@ pub const F4_STAYS_IN: [&str; 1] = [TERMINAL];
 /// the key, so the pane never reads it (it copies what is selected and is the interrupt when nothing is, `windows::press`). Like `TAB_STAYS_IN`, a rule and not a command.
 pub const CONTROL_C_STAYS_IN: [&str; 1] = [TERMINAL];
 
+/// The contexts of a menu that is open over the panes, where the keys that change the window are quiet as they are behind the palette (b4778): the library's drop-down (the mode's chip and every other chip of
+/// the foot line open one) and the model's first menu, with the block of its levels inside it, which is the same context. A menu has the keyboard while it is open, so a Next tab or a Close pane that is pressed
+/// there would change the window behind it, out of sight of the person who is choosing in the menu. Like `TAB_STAYS_IN`, a rule and not a command.
+pub const MENUS_ARE_QUIET_IN: [&str; 1] = ["PopupMenu"];
+
 /// Every row there is: the ones written above, then one for each command of the palette that has none (`commands.rs`), so that a key can be given to any command.
 /// What shows or changes the keys of the commands asks this, and what pins what is written here asks `ROWS`.
 pub fn all() -> &'static [Row] {

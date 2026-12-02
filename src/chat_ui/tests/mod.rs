@@ -266,3 +266,5 @@ mod link_ask_backslash;
 // What VoiceOver and Narrator are told of the Thread: the kind and the name of each row, a long answer a block at a time, and the line of the work as a status whose name does not tick.
 mod screen_reader;
 mod wheel_idle;
+// A block of code that is being said never gets shorter while its closing fence is typed: the beginning of the fence is held back, as the beginning of a table or of a call is (b4776).
+mod stream_fence;

@@ -1133,3 +1133,5 @@ mod own_turn_id;
 mod kept_answers_expire;
 // A session whose first message has the note many times over is titled by the words after the last one, with no frame of the stack for each note.
 mod title_repeated_notes;
+// OpenCode asks with Cursio's own question tool at the address its card gives it (its own tool is switched off for `opencode acp`): what it is given, the card a call makes, and what an OpenCode that takes no address is given (b4733).
+mod opencode_asks;
