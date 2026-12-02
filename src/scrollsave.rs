@@ -529,7 +529,8 @@ fn fitted_draft(draft: &ChatDraft) -> std::io::Result<ChatDraft> {
 }
 
 /// Writes a structured `ChatDraft` for each key in `keys`, or removes the files when `draft` is empty. What does not fit in a file of `DRAFT_FILE_MAX_BYTES` is left out, the oldest edits first (`fitted_draft`);
-/// a draft of which nothing fits leaves no file, so that an older one is not read in its place.
+/// a draft of which nothing fits leaves no file, so that an older one is not read in its place. Each file takes its place whole, but the write does not wait for the disk (`atomic_file::write_quick`): it is made
+/// on the window's own thread at every pause in the typing, and a flush held the next keys up for each key that the pane has a draft under. A power cut may leave a draft empty or as it was a moment before.
 pub fn write_chat_draft_in(state: &Path, keys: &[String], draft: &ChatDraft) -> std::io::Result<()> {
     if draft.is_empty() {
         clear_draft_in(state, keys);
@@ -553,7 +554,7 @@ pub fn write_chat_draft_in(state: &Path, keys: &[String], draft: &ChatDraft) -> 
             continue;
         }
         let target = draft_path(state, key);
-        write_atomic_file(&target, &bytes, 0o600)?;
+        crate::atomic_file::write_quick(&target, &bytes, crate::atomic_file::PRIVATE)?;
         last_kept = Some(target);
     }
     prune_drafts(state, last_kept.as_deref());
@@ -605,7 +606,7 @@ pub fn read_chat_draft_in(state: &Path, keys: &[String]) -> Option<ChatDraft> {
 }
 
 /// Writes a composer draft for each key in `keys`, or removes the files when `text` is empty or whitespace.
-/// Bounded to `DRAFT_MAX_BYTES` and mode `0600`.
+/// Bounded to `DRAFT_MAX_BYTES` and mode `0600`. It does not wait for the disk, as `write_chat_draft_in` does not.
 pub fn write_draft_in(state: &Path, keys: &[String], text: &str) -> std::io::Result<()> {
     if text.trim().is_empty() {
         clear_draft_in(state, keys);
@@ -618,7 +619,7 @@ pub fn write_draft_in(state: &Path, keys: &[String], text: &str) -> std::io::Res
             continue;
         }
         let target = draft_path(state, key);
-        write_atomic_file(&target, capped.as_bytes(), 0o600)?;
+        crate::atomic_file::write_quick(&target, capped.as_bytes(), crate::atomic_file::PRIVATE)?;
         last_kept = Some(target);
     }
     prune_drafts(state, last_kept.as_deref());
@@ -1026,3 +1027,5 @@ mod draft_cut_tests;
 mod fit_tests;
 #[cfg(test)]
 mod restore_tests;
+#[cfg(test)]
+mod draft_sync_tests;

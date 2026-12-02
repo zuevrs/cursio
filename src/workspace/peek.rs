@@ -13,6 +13,7 @@ use gpui_kit::Focusable as _;
 mod find;
 mod kit;
 mod more;
+mod near;
 mod trim;
 mod select_all;
 use more::More;
@@ -1244,9 +1245,12 @@ impl Workspace {
                 let mut blocks: Vec<gpui_kit::AnyElement> = Vec::new();
                 let block = || div().flex_none().w_full().flex().flex_col();
                 let mut column = block();
+                // Where the next row stands in the body, as far as the heights are known (`near`).
+                let mut y = 0.0_f32;
                 // A change that is no more than whitespace says so before its first piece, inside the first block, so that the blocks stay the pieces one for one.
                 if only_whitespace(shown) {
                     column = column.child(probe::named(said(tr!(ONLY_WHITESPACE), theme), || "peek-only-whitespace".to_string()));
+                    y += near::SAID;
                 }
                 // With the differences of whitespace at the edges of a line hidden (`W`), how each line of each piece is drawn, and a line under the first that says how many are not.
                 let kinds: Vec<Vec<trim::Drawn>> = if self.files.card.ignore_trim { shown.hunks.iter().map(|hunk| trim::drawn(&hunk.lines)).collect() } else { Vec::new() };
@@ -1255,6 +1259,9 @@ impl Workspace {
                     let said_of = tr_n!(not_drawn, "{n} line that differs in whitespace only is hidden: W shows it", "{n} lines that differ in whitespace only are hidden: W shows them");
                     column = column.child(probe::named(said(said_of, theme), || "peek-trim-hidden".to_string()));
                 }
+                // The rows are all of one height, so the ones that are far from what is seen are not built: a gap of their height stands for them (`near`).
+                let row = size * 1.5;
+                let nearby = self.peek_near(peek, area.h, !kinds.is_empty() || !here.is_empty());
                 let mut cut = false;
                 for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
                     if left == 0 {
@@ -1264,6 +1271,7 @@ impl Workspace {
                     }
                     if let Some(plan) = opened.as_ref() {
                         let drawn = self.peek_stretch(plan, hunk_ix, split, (&mono, size), cx);
+                        y += drawn.len() as f32 * row;
                         if hunk_ix == 0 && !drawn.is_empty() {
                             // The first piece has nothing over it to be set apart from but what was opened over it.
                             column = column.child(block().pb(px(10.0)).children(drawn));
@@ -1272,12 +1280,19 @@ impl Workspace {
                         }
                     }
                     column = column.child(self.hunk_head(hunk_ix, hunk, &mono, (target, &words), window, cx));
+                    y += controls::ROW + if hunk_ix == 0 { 0.0 } else { 10.0 };
                     // How this piece's lines are drawn with the differences of whitespace hidden: empty where nothing is, and the lines are as git gave them.
                     let hidden_here = kinds.get(hunk_ix).map(Vec::as_slice).unwrap_or_default();
                     let copies = trim::copies(&hunk.lines, hidden_here);
                     if split {
                         let pairs = split_pairs(&hunk.lines);
-                        for (left_side, right_side) in pairs.into_iter().take(left) {
+                        let rows = pairs.len().min(left);
+                        let built = nearby.map_or(0..rows, |view| near::rows_near(view, y, rows, row));
+                        if built.start > 0 {
+                            column = column.child(near::stand_in(built.start, row));
+                            flat += built.start;
+                        }
+                        for (left_side, right_side) in pairs.into_iter().take(built.end).skip(built.start) {
                             let (drawn_left, drawn_right) = (trim::cell(hidden_here, &copies, left_side), trim::cell(hidden_here, &copies, right_side));
                             if drawn_left.is_none() && drawn_right.is_none() {
                                 continue;
@@ -1296,8 +1311,19 @@ impl Workspace {
                                 }
                             }
                         }
+                        if built.end < rows {
+                            column = column.child(near::stand_in(rows - built.end, row));
+                            flat += rows - built.end;
+                        }
+                        y += rows as f32 * row;
                     } else {
-                        for (line_ix, line) in hunk.lines.iter().enumerate().take(left) {
+                        let rows = hunk.lines.len().min(left);
+                        let built = nearby.map_or(0..rows, |view| near::rows_near(view, y, rows, row));
+                        if built.start > 0 {
+                            column = column.child(near::stand_in(built.start, row));
+                            flat += built.start;
+                        }
+                        for (line_ix, line) in hunk.lines.iter().enumerate().take(built.end).skip(built.start) {
                             if hidden_here.get(line_ix) == Some(&trim::Drawn::Hidden) {
                                 continue;
                             }
@@ -1313,6 +1339,11 @@ impl Workspace {
                                 }
                             }
                         }
+                        if built.end < rows {
+                            column = column.child(near::stand_in(rows - built.end, row));
+                            flat += rows - built.end;
+                        }
+                        y += rows as f32 * row;
                     }
                     left = left.saturating_sub(hunk.lines.len());
                     blocks.push(std::mem::replace(&mut column, block()).into_any_element());
@@ -2305,6 +2336,9 @@ mod find_window_tests;
 // Command-A picks every line of the change.
 #[cfg(all(test, feature = "offscreen"))]
 mod select_all_tests;
+// Which rows of a long change are built.
+#[cfg(all(test, feature = "offscreen"))]
+mod near_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
