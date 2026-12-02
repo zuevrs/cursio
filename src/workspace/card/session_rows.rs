@@ -612,6 +612,8 @@ pub(super) enum SessionDo {
     CopyBranch,
     /// Put the link of the pull request of that branch on the clipboard.
     CopyPull,
+    /// Ask the agent to delete the session from its own list (`session_agent`): only a line of an agent that lists `session/delete`.
+    Delete,
 }
 
 /// The lines of the menu of a session, in order. What a session cannot do is not offered: a chat only where the agent can be
@@ -2291,18 +2293,25 @@ impl Workspace {
         if let Some(product) = product {
             lines.extend(self.row_carry_lines(product, &id, file.is_some()).into_iter().map(|(label, key, what)| (label, key, SessionDo::Carry(what))));
         }
+        // What the agent says it can do with the session it keeps (`session_agent`): the last line, apart, and only where it lists a delete of its own. `Archive` says that it is Cursio's
+        // record only, and so does `Rename…` where the agent lists no title.
+        let reach = self.row_reach(product);
+        let delete_at = (reach.delete && self.session_can_be_asked(product)).then(|| {
+            lines.push((session_agent::delete_words().to_string(), "delete".to_string(), SessionDo::Delete));
+            lines.len() - 1
+        });
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(216.0));
             for (ix, (label, key, what)) in lines.into_iter().enumerate() {
                 let (this, item, seen) = (this.clone(), item.clone(), seen.clone());
                 // A line that gives or takes something away, and a line that only copies, sit apart from the first ones.
-                if matches!(what, SessionDo::CopyId) || ix == first_carry {
+                if matches!(what, SessionDo::CopyId) || ix == first_carry || Some(ix) == delete_at {
                     menu = menu.separator();
                 }
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
                         let key = key.clone();
-                        probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme), move || {
+                        probe::named(controls::menu_line(label.clone(), session_agent::line_look(what, reach), true, theme), move || {
                             format!("session-menu-{key}")
                         })
                     })
@@ -2417,6 +2426,7 @@ impl Workspace {
             SessionDo::Move(n) => self.move_session_to_group(&item.key, n, cx),
             SessionDo::MoveNew => self.move_session_to_new_group(&item.key, window, cx),
             SessionDo::MoveOut => self.mark_session(&item.key, Edit::Group(None), cx),
+            SessionDo::Delete => self.ask_to_delete_session(item, seen, at, window, cx),
         }
         cx.notify();
     }
@@ -3208,3 +3218,7 @@ mod session_group_name_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "family_window_tests.rs"]
 mod family_window_tests;
+// `Delete…` on a row, asked of the agent that keeps the session, and the words of the lines that are Cursio's record only (`session_agent.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_agent_tests.rs"]
+mod session_agent_tests;

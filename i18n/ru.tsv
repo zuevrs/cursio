@@ -2081,6 +2081,11 @@ its code runs in the window of the computer it is on, and this window shows anot
 # src/workspace/menus.rs
 Reset terminal	Сбросить терминал
 Rename pane…	Переименовать панель…
+# The Thread's menu: Add folder goes into additionalDirectories of the next session/new where the agent lists it (src/workspace/add_folder.rs)
+Add folder…	Добавить папку…
+applies to the next Thread	применится к следующему Треду
+{what} will be given to the next {agent} Thread	Следующему Треду {agent} будет передано: {what}
+{n} folder	{n} папка	{n} папки	{n} папок
 Close other panes	Закрыть другие панели
 Show in Finder	Показать в Finder
 # src/workspace/open_from_outside.rs
@@ -5030,6 +5035,18 @@ Resume here	Возобновить здесь
 # src/workspace/card/session_note_rows.rs
 Add a note	Добавить заметку
 Add note…	Добавить заметку…
+# A row of the Sessions panel: Delete asks the agent that keeps the session (its own session/delete), a rename goes to it where it lists a title (src/workspace/card/session_agent.rs)
+Cursio's record only	Только запись Cursio
+Delete “{name}”?	Удалить «{name}»?
+{agent} deletes it from its own list, and from here. This cannot be undone.	{agent} удалит сессию из своего списка и отсюда. Это нельзя отменить.
+Deleting from {agent}…	Удаляем из {agent}…
+Deleted from {agent}	Удалено из {agent}
+{agent} is deleting it	{agent} уже удаляет сессию
+{agent} cannot be started from here, so it cannot delete the session	Не удаётся запустить {agent} отсюда, поэтому сессию не удалить
+{agent} does not offer to delete a session, so it stays in its list	У {agent} нет удаления сессий, поэтому она остаётся в его списке
+{agent} could not delete it: {why}	Не удалось удалить у {agent}: {why}
+{agent} does not rename a session: the name is Cursio's record only	{agent} не переименовывает сессии: имя хранится только в Cursio
+{agent} kept its own title: {why}	Название у {agent} осталось прежним: {why}
 Edit note…	Изменить заметку…
 Remove note	Удалить заметку
 The note could not be saved: {why}	Не удалось сохранить заметку: {why}
@@ -7324,6 +7341,16 @@ Type @ to mention a file	Введите @, чтобы упомянуть фай�
 Hide tips	Скрыть подсказки
 # src/chat_ui/tray.rs
 The agent's own · {n}	Собственные программы агента · {n}
+# The tray: the background tasks that the agent says it runs, with the agent's own Stop only where its frame says it takes one (src/chat_ui/tray.rs, tray_view.rs)
+command	команда
+workflow	рабочий процесс
+monitor	монитор
+task	задача
+the task	задача
+The agent has no Stop for it	У агента нет для неё остановки
+{who} did not stop {name}	{name} не остановлена ({who})
+{who} did not stop {name}: it had ended or was already stopping	{name} не остановлена ({who}): она уже завершилась или уже останавливается
+{who} did not stop {name}: {why}	{name} не остановлена ({who}): {why}
 # src/chat_ui/turn.rs
 Show {} more	Показать ещё {}
 aborted	прервано
@@ -7366,6 +7393,11 @@ Add the files to your message · not sent until you press Send	Добавить 
 Add the error of	Добавить ошибку из
 Reading @{}…	Читаем @{}…
 Add the path of {name}	Добавить путь к {name}
+# The first rules file of a project: the empty Thread of Codex or Gemini CLI offers to have one written by one plain message (src/chat_ui/rules_offer.rs)
+Create {file}	Создать {file}
+There is no {file} in this folder yet	В этой папке пока нет {file}
+Sends {agent} one message that asks for it · you can stop it like any message	Отправит {agent} одно сообщение с этой просьбой · его можно остановить, как любое сообщение
+Create the file {file} in this folder: a short guide for the coding agents that work on this project. Say what the project is, how to build, run and test it, and the conventions to follow. Read the files here first. If there is little here yet, keep it short and ask me what you need to know.	Создай в этой папке файл {file}: короткое руководство для агентов, которые пишут код в этом проекте. Опиши, что это за проект, как его собрать, запустить и проверить и каким правилам следовать. Сначала прочитай файлы в папке. Если пока там почти ничего нет, сделай файл коротким и спроси меня, что тебе нужно знать.
 # src/chat_ui/view_strips.rs
 Stopped subagent {agent}#{id}	Остановлен субагент {agent}#{id}
 Waiting for a Thread to stop · {working} of {limit} are working	Ждём, пока остановится Тред · работают {working} из {limit}

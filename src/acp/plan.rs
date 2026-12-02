@@ -407,6 +407,15 @@ pub struct Subagent {
     pub detached: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glance: Option<Glance>,
+    /// The agent said in the frame of this background task that it can end it itself (`canStop` of `async_task_spawned`): the tray draws a Stop for it, and only for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_stop: bool,
+    /// What kind of background task the agent calls it (`taskType`: `shell`, `workflow`, `monitor`, `task`, `turn`), where it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_type: Option<String>,
+    /// A Stop was asked of the agent for this task and it has not said the end yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopping: bool,
 }
 
 impl Subagent {
@@ -416,6 +425,9 @@ impl Subagent {
         self.status = told.status;
         // A helper that was told to run apart from its turn is not told otherwise by a telling that does not say it (omp's tool result never does).
         self.detached |= told.detached;
+        // What a task's frame said it can do, and what kind it is, stand for the words of progress and of state that come after it and say neither.
+        self.can_stop |= told.can_stop;
+        self.task_type = told.task_type.or(self.task_type.take());
         for (mine, theirs) in [
             (&mut self.agent, told.agent),
             (&mut self.source, told.source),
@@ -450,6 +462,9 @@ fn snapshot_of(value: &Value) -> Option<Subagent> {
         parent_call: words(value, "parentToolCallId", 200).or_else(|| words(value, "parent_call", 200)),
         detached: false,
         glance: value.get("progress").and_then(glance_of).or_else(|| value.get("glance").and_then(glance_told)),
+        can_stop: false,
+        task_type: None,
+        stopping: false,
     })
 }
 
@@ -512,6 +527,18 @@ impl Roster {
 
     pub fn is_empty(&self) -> bool {
         self.agents.is_empty()
+    }
+
+    /// A Stop was asked of the agent for the background task `id` (`on`), or the agent answered that it did not stop it (not `on`): the row says so until the agent says the end.
+    /// A row that is not a task that runs, or that already says it, is left as it is. Whether the roster changed.
+    pub fn stopping(&mut self, id: &str, on: bool) -> bool {
+        match self.agents.iter_mut().find(|agent| agent.id == id && agent.detached && !agent.status.is_over()) {
+            Some(agent) if agent.stopping != on => {
+                agent.stopping = on;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// How many of them are at work.

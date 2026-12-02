@@ -12,6 +12,10 @@ pub mod dsh;
 pub mod effort_look;
 pub mod first_hour;
 pub mod session_facts;
+// What an agent says in `initialize` that it can do with the sessions it keeps (`delete`, `title`, `additionalDirectories`): what the Sessions row and the Thread's menu may offer.
+pub mod session_reach;
+// The file an agent reads for the rules of a project, where its own `/init` cannot run from the Thread: what the empty Thread offers to have written.
+pub mod rules_file;
 pub mod gemini;
 pub mod grok;
 pub mod hermes;

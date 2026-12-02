@@ -456,6 +456,9 @@ pub(crate) fn subagent_from_task(update: &Value, raw: Option<&Value>) -> Option<
         parent_call: some(text(update, "toolCallId")).map(str::to_string),
         detached: false,
         glance: None,
+        can_stop: false,
+        task_type: None,
+        stopping: false,
     }])
 }
 

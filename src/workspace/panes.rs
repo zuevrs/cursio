@@ -333,6 +333,7 @@ impl Workspace {
             agent: None,
             moved: Vec::new(),
             giving: Default::default(),
+            added_folders: Vec::new(),
         }
     }
 
@@ -722,7 +723,9 @@ impl Workspace {
     pub(super) fn line_for_new_pane(&mut self, input: String, cwd: Option<&Path>) -> String {
         let tools = self.tools_for_line(cwd, &input);
         self.note_thread_opened(&input, cwd, tools);
-        crate::agents::with_chat_tools(&self.warm_take(input, cwd), tools)
+        // The folders that the person added for this agent's next Thread (`add_folder.rs`) are put on after the holder is asked, as the tools are: it was started for the line without them.
+        let line = crate::agents::with_chat_tools(&self.warm_take(input, cwd), tools);
+        self.with_added_folders(line)
     }
 
     /// `spawn_pane`, with the program that the pane runs in place of the login shell (`terminal_command`): only a new Terminal gives one.

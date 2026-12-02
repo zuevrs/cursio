@@ -162,7 +162,7 @@ impl ChatView {
     }
 
     /// The cross of the line was pressed: this Thread stops showing it at once, and the window writes the setting off (`ChatEvent::TipsOff`) and tells the others.
-    fn tips_dismissed(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn tips_dismissed(&mut self, cx: &mut Context<Self>) {
         self.tips.on = false;
         cx.emit(ChatEvent::TipsOff);
         cx.notify();

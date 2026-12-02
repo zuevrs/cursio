@@ -1252,7 +1252,10 @@ impl ChatView {
         let cache = self.cache_strip(asking.is_some(), cx).filter(|_| !matches!(stands, Some((over_order::Over::Compact | over_order::Over::Budget, _)))).map(clear);
         // What the agent left running, in the open over the field with a Stop each, only while there is one (`tray.rs`, b1422): a card of the family with its head saying what it is. It tells and asks
         // nothing; where a switch of agent asks about the same programs it gives way.
-        let tray = self.tray_strip(asking.is_some() || matches!(stands, Some((over_order::Over::Leaving, _))), cx).map(clear);
+        // A card that stands over the field's top edge (a chip's, opened by the person, or the way out of a failed turn) is drawn over the tray's place, and the tray, drawn after it, would cut its head to a
+        // sliver: the tray gives way to it as it gives way to a question, and is there again when the card is shut.
+        let card_up = over.card.is_some();
+        let tray = self.tray_strip(asking.is_some() || card_up || matches!(stands, Some((over_order::Over::Leaving, _))), cx).map(clear);
         let stands = stands.map(|(_, strip)| strip);
         // The banner of a queued message or the goal that the field is changing (`edit_session.rs`): what the person started, nearest the card.
         let changing = self.edit_banner(asking.is_some(), cx).map(clear);
@@ -1316,14 +1319,19 @@ impl ChatView {
         }
         let agentless = self.terminal.read(cx).chat().is_some_and(|log| log.agentless);
         // The empty room has the quiet line of tips under its field, where the setting is on and the pane has the room for it (`tips`); the states are held beside it, as they were.
-        let tips = if hanging { self.tips_line(window, cx) } else { None };
+        // Where the agent has no `/init` that the Thread can run and the folder has no rules file, the offer to have one written stands in the place of the tips (`rules_offer`, b4769).
+        let rules = if hanging { self.rules_offer_line(cx) } else { None };
+        if rules.is_none() {
+            forget_named("chat-rules");
+        }
+        let tips = if hanging && rules.is_none() { self.tips_line(window, cx) } else { None };
         if tips.is_none() {
             forget_named("chat-tips");
         }
         let hang = if making.is_some() {
             making
         } else if hanging {
-            Some(match tips {
+            Some(match rules.or(tips) {
                 Some(line) => div().flex().flex_col().child(self.states.clone()).child(line).into_any_element(),
                 None => self.states.clone().into_any_element(),
             })

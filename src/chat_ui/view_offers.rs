@@ -292,7 +292,7 @@ impl ChatView {
     }
 
     /// The folder of the conversation (`ChatLog.cwd`, with a leading `~` expanded), falling back to the pane's folder.
-    fn suggestion_base(&self, cx: &App) -> Option<PathBuf> {
+    pub(super) fn suggestion_base(&self, cx: &App) -> Option<PathBuf> {
         let term = self.terminal.read(cx);
         term.chat()
             .and_then(chat::ChatLog::folder)

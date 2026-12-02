@@ -1038,6 +1038,8 @@ mod paren_picture_tests;
 mod first_prompt_goes;
 // What a Thread does with the async tasks that the two bridges report once the card names `asyncTasks`: a roster row that goes on with the turn over, no second card (b2482).
 mod async_tasks;
+// The Stop of a background task in the tray: the agent's own request, only where the frame of the task said it takes one, and what the agent says when it does not (b4762).
+mod async_task_stop;
 // What the transcript copies each time that an agent tells of a call again: a telling that says what is held is not copied for each telling (b2714).
 mod tool_update_copies;
 // OpenCode's models are asked for by their ids, and its refusal of any other word is a failure of the model and not an answer (b2375).

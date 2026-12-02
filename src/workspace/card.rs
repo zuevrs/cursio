@@ -89,6 +89,8 @@ pub(in crate::workspace) mod viewed;
 // The page of one commit in the Branch view (what it changed, a line for each file) and the menu of the bases that the view can be compared with: the plan, and what draws it.
 pub(in crate::workspace) mod commit_page;
 mod commit_block;
+// What a Sessions row asks of the agent that keeps the session (`Delete…`, the title), and the words that say where the agent has no method for it.
+mod session_agent;
 
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);
@@ -324,6 +326,8 @@ pub(super) struct Card {
     pub(super) change_pick: usize,
     /// Reusable `FocusHandle`s for controls and lists in the side panels, keyed by stop name.
     pub(super) stops: std::cell::RefCell<HashMap<String, FocusHandle>>,
+    /// The question that `Delete…` on a session row asks, and the sessions that an agent is being asked to delete (`session_agent`).
+    agent_ask: session_agent::State,
 }
 
 /// Which scope of changes the Changes panel displays.
@@ -1974,7 +1978,14 @@ impl Workspace {
         if keep {
             let typed = naming.field.read(cx).text().to_string();
             match naming.target {
-                NameFor::Session(key) => self.mark_session(&key, session_marks::Edit::Name(crate::tabs::clean_name(&typed)), cx),
+                NameFor::Session(key) => {
+                    let name = crate::tabs::clean_name(&typed);
+                    self.mark_session(&key, session_marks::Edit::Name(name.clone()), cx);
+                    // Cursio's record has the name; an agent that lists a title for its sessions is told it too.
+                    if let Some(name) = name {
+                        self.retitle_in_agent(&key, name, cx);
+                    }
+                }
                 // A note with nothing in it takes the note away (`session_notes::clean`).
                 NameFor::Note(key) => self.write_session_note(&key, crate::session_notes::clean(&typed), cx),
                 // A name with nothing in it leaves the group's own name: a group has to be called something.

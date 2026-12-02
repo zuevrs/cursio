@@ -462,6 +462,8 @@ mod failed_continue;
 mod mark_unread;
 // The spell check of the field: a line under the words that the system's dictionary calls wrong (the switch `spell_check`).
 mod view_spell;
+// The first rules file of a project: where an agent's own `/init` cannot run from the Thread, the line under the field of the empty Thread offers to have the file written (b4769).
+mod rules_offer;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in

@@ -1782,6 +1782,10 @@ mod memory_notice_tests;
 // The shorter wait for a Thread's agent that a system short of memory asks for (`asleep_watch.rs`).
 #[cfg(all(test, feature = "offscreen"))]
 mod asleep_pressure_tests;
+// `Add folder…` in the head menu of a Thread: a folder for the next Thread of an agent that takes more than its own (`add_folder.rs`, b4764).
+mod add_folder;
+#[cfg(all(test, feature = "offscreen"))]
+mod add_folder_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -3123,6 +3127,8 @@ pub struct Workspace {
     /// What the window keeps for giving memory back: which panes it had at its last look, the ask for the allocator's free pages that a pane that went is owed, and the pages of a web view
     /// that was let go of for want of memory (`memory_notice.rs`).
     giving: memory_notice::Giving,
+    /// The folders that were added from the menu of a Thread, each with the agent it was added for, until the next Thread of that agent begins (`add_folder.rs`); never saved.
+    added_folders: Vec<(crate::vendors::VendorId, PathBuf)>,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -4039,6 +4045,10 @@ impl Render for Workspace {
         }
         // The question that closing a tab or a pane with a busy agent asks (`close_ask.rs`): over the panes, under the menus.
         if let Some(ask) = self.render_close_ask((f32::from(viewport.width), f32::from(viewport.height)), cx) {
+            root = root.child(ask);
+        }
+        // The question that `Delete…` on a row of the Sessions list asks (`card/session_agent.rs`): over the panes, under the menus.
+        if let Some(ask) = self.render_session_delete_ask((f32::from(viewport.width), f32::from(viewport.height)), cx) {
             root = root.child(ask);
         }
         if let Some(menu) = self.session_menu_layer(cx) {

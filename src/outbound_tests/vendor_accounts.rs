@@ -125,6 +125,7 @@ const CLIENT_NAMES: &[(&str, usize, &str)] = &[
     ("acp/list.rs cursio", 1, "`session/list`, the Earlier list of an agent's sessions"),
     ("acp/sign_out.rs cursio", 1, "`Sign out` on Accounts: `initialize`, then the agent's own documented `logout` where it says it has one; nothing of a token is read or sent"),
     ("acp/write.rs cursio", 1, "the one-off session that asks an agent for a short text"),
+    ("acp/keeping.rs cursio", 1, "`Delete…` and a rename on a Sessions row: `initialize`, then the agent's own documented `session/delete` or `session/set_title` where it says it has one; nothing of a token is read or sent"),
     ("catalogue.rs cursio", 1, "the probe of Find an agent: `initialize` only, to learn what sign-in the program offers"),
     ("limits/codex_ask.rs cursio", 1, "the one ask of `codex app-server` that the usage line makes on a press"),
     ("codex_bridge.rs cursio", 1, "`cursio codex-bridge`: joins a thread of the person's own Codex daemon through Codex's own proxy command"),

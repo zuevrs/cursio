@@ -84,6 +84,12 @@ impl Engine {
             self.air_goal_answered(&action, result, out);
             return;
         }
+        // The answer to a request to stop a background task (`air_updates.rs`).
+        if let Some(pos) = self.air_stop_calls.iter().position(|(call, _)| *call == id) {
+            let (_, task) = self.air_stop_calls.remove(pos);
+            self.air_task_stop_answered(&task, result, out);
+            return;
+        }
         if let Some(pos) = self.pending_steers.iter().position(|s| s.id == id) {
             let steer = self.pending_steers.remove(pos);
             match result {
@@ -315,6 +321,10 @@ impl Engine {
                     // It runs apart from the turn that began it and goes on when the turn is over: the window stops a helper that is not told to be one of those
                     // (`ChatLog::stop_subagents`), and this one would read as stopped while it works.
                     detached: task,
+                    // What the frame says it can do: the tray draws the agent's own Stop only for a task whose frame said `canStop: true`, and says what kind it is as the agent calls it
+                    // (`task` where it said none). A row with a kind is a background task of the agent's; a helper that runs apart (omp's) has none.
+                    can_stop: task && update.get("canStop").and_then(Value::as_bool) == Some(true),
+                    task_type: task.then(|| text(update, "taskType").map_or_else(|| "task".to_string(), |kind| cut(kind, 40))),
                     ..plan::Subagent::default()
                 };
                 if self.chat.roster.told_by_task(&id, vec![sub]) {

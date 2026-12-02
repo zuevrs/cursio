@@ -817,6 +817,7 @@ pub(super) fn at_work_with_everything_over_the_card() -> Vec<Event> {
         parent_call: None,
         detached: false,
         glance: Some(Glance { tool_count: 2, tokens: 900, millis: 600, tool: None, intent: None, ..Default::default() }),
+        ..Subagent::default()
     };
     vec![
         Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },

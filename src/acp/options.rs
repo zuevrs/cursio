@@ -104,6 +104,21 @@ pub fn take_parsed_choices() -> (Option<String>, Option<String>) {
     PARSED_CHOICES.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
 }
 
+thread_local! {
+    /// The folders that a start line gives the agent besides the one it works in (`--add-dir`, `agents::with_extra_folders`), kept beside the options as the model and the choices are.
+    /// The engine takes them when it is made and tells them to an agent that lists `additionalDirectories` (`engine/session.rs`, `with_extra_dirs`).
+    static PARSED_DIRS: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn remember_parsed_dirs(dirs: Vec<PathBuf>) {
+    PARSED_DIRS.with(|cell| *cell.borrow_mut() = dirs);
+}
+
+/// The folders asked for on the line, and none from then on.
+pub fn take_parsed_dirs() -> Vec<PathBuf> {
+    PARSED_DIRS.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
+}
+
 /// What the line says of a warm adapter (`warm.rs`, `build226`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WarmWord {
@@ -208,6 +223,8 @@ usage: cursio acp [options] -- AGENT [ARGS…]
                       agents, browser) or all (and the screen: needs the macOS
                       permissions, `cursio screen check`). An agent that takes
                       no tools is asked again without them, and says so
+  --add-dir FOLDER    give the agent this folder besides the one it works in (it may be given several), in the request that begins
+                      the session, for an agent that lists `additionalDirectories`; any other agent is not told. An absolute path
   --list              ask the agent which sessions it has in the folder (--cwd),
                       for the agents that can say (`session/list`), and print
                       them as one JSON array on the standard output: sessionId,
@@ -245,8 +262,8 @@ pub fn folder_line(cwd: &Path) -> Option<String> {
 
 /// The options of `cursio acp` that take the next word for their value, WHATEVER the word is: `--name --` is a name, and the `--` that stands there ends nothing. They are the arms of
 /// `parse_args` that ask for a value, and a test holds the two together (`vendors::power_acp_cut_tests`).
-const TAKE_A_WORD: [&str; 14] = [
-    "--cwd", "--approve", "--prompt", "--prompt-file", "--auth", "--name", "--model", "--effort", "--mode", "--resume", "--fork", "--side", "--tools", "--warm-take",
+const TAKE_A_WORD: [&str; 15] = [
+    "--cwd", "--approve", "--prompt", "--prompt-file", "--auth", "--name", "--model", "--effort", "--mode", "--resume", "--fork", "--side", "--tools", "--warm-take", "--add-dir",
 ];
 
 /// The words that follow `cursio acp`, cut where `cursio acp` cuts them (`walk_options`).
@@ -287,7 +304,9 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     super::tools::remember_parsed_scope(None);
     remember_parsed_model(None);
     remember_parsed_choices(None, None);
+    remember_parsed_dirs(Vec::new());
     remember_parsed_warm(None);
+    let mut added_dirs: Vec<PathBuf> = Vec::new();
     let mut warm_asked: Option<WarmWord> = None;
     let mut prompt_file: Option<String> = None;
     let (mut effort_asked, mut mode_asked): (Option<String>, Option<String>) = (None, None);
@@ -406,6 +425,16 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                 }
                 warm_asked = Some(WarmWord::Take(PathBuf::from(socket)));
             }
+            "--add-dir" => {
+                // The protocol names the folders by absolute path (`additionalDirectories`); a word that is not one is the line's mistake, said before anything starts.
+                let dir = PathBuf::from(value("--add-dir")?);
+                if !dir.is_absolute() {
+                    return Err(format!("`{}` is not an absolute path to a folder, as --add-dir wants", dir.display()));
+                }
+                if !added_dirs.contains(&dir) {
+                    added_dirs.push(dir);
+                }
+            }
             "--no-color" => options.color = false,
             "-h" | "--help" => return Err(String::new()),
             // Every word that the walker hands over as an option begins with a dash.
@@ -454,6 +483,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         return Err("--warm-take is for a Thread: it takes no --list".to_string());
     }
     remember_parsed_choices(effort_asked, mode_asked);
+    remember_parsed_dirs(added_dirs);
     remember_parsed_warm(warm_asked);
     Ok(options)
 }

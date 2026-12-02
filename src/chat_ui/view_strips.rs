@@ -246,6 +246,8 @@ impl ChatView {
     /// work (jobs that were all cancelled go with the turn), and whether the turn goes on.
     fn roster_now(&self, cx: &App) -> (Vec<crate::acp::plan::Subagent>, bool) {
         let (mut agents, working) = self.terminal.read(cx).chat().map(|log| (log.subagents.clone(), log.working.is_some())).unwrap_or_default();
+        // What the agent told as a background task of its own is a row of the tray (`tray::tasks_of`): the chip `Agents` counts the agents, and the same task is not in two places.
+        agents.retain(|sub| !tray::is_task(sub));
         for sub in &mut agents {
             if self.cancelled_subagents.contains(&sub.id) {
                 sub.status = crate::acp::plan::AgentStatus::Aborted;

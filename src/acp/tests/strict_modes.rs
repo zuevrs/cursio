@@ -171,10 +171,11 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Where the code of strict mode is named in what is shipped, and how many times: each of them is a statement that stands under the line that keeps it
 /// out of the app and the headless server. A new place that names strict mode comes here with its reason.
-const NAMED_IN: [(&str, usize); 4] = [
+const NAMED_IN: [(&str, usize); 5] = [
     ("src/acp/wire.rs", 4),           // the four builders
     ("src/acp/engine/updates.rs", 1), // the engine hears the agent's requests
     ("src/acp/write.rs", 1),          // so does the writer of sessions
+    ("src/acp/keeping.rs", 1),        // and so does the one-off conversation that deletes or renames a session
     ("src/catalogue.rs", 1),          // the handshake that reads what an agent offers builds its two requests itself
 ];
 

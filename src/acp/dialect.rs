@@ -1442,6 +1442,10 @@ fn subagent_from_entry(entry: &Value, index: usize) -> Option<plan::Subagent> {
             .find_map(|key| some(text(entry, key)).map(str::to_string)),
         detached: entry.get("detached").and_then(Value::as_bool).unwrap_or(false),
         glance,
+        // What these agents say of a helper has no `canStop` or `taskType`: those are the words of a background task's frame.
+        can_stop: false,
+        task_type: None,
+        stopping: false,
     })
 }
 

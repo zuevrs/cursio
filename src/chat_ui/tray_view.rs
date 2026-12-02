@@ -14,9 +14,10 @@
 use super::foot_card::{DOT, FootCard, Sign};
 use super::running_card::{how_long, now_secs, stop_words};
 use super::thread_card::{self, Row as Line};
-use super::tray::{self, Row, Tray};
+use super::tray::{self, Row, TaskRow, Tray};
 use super::undo::quiet;
 use super::*;
+use crate::running::StopState;
 use crate::words_running::PROCESSES;
 
 impl ChatView {
@@ -25,6 +26,14 @@ impl ChatView {
         match self.terminal.read(cx).chat() {
             Some(log) if tray::may_stand(log.over, self.still, asking) => Tray::of(&log.running),
             _ => Tray::default(),
+        }
+    }
+
+    /// The background tasks that the agent told as tasks of its own and that the tray lists under the programs (`tray::tasks_of`), or none where the tray may not stand.
+    fn tray_tasks_now(&self, asking: bool, cx: &App) -> Vec<TaskRow> {
+        match self.terminal.read(cx).chat() {
+            Some(log) if tray::may_stand(log.over, self.still, asking) => tray::tasks_of(&log.subagents),
+            _ => Vec::new(),
         }
     }
 
@@ -43,7 +52,10 @@ impl ChatView {
         // What was named in the last frame and is not in this one is not there to be pressed.
         forget_named("chat-tray");
         let tray = if tray::stands() { self.tray_now(asking, cx) } else { Tray::default() };
-        if tray.is_empty() {
+        // What the agent runs in the background without a program of ours to name (a workflow, a monitor, a command that its own adapter keeps) is listed with the programs, so that
+        // what keeps the Thread awake is never left unnamed.
+        let tasks = if tray::stands() { self.tray_tasks_now(asking, cx) } else { Vec::new() };
+        if tray.is_empty() && tasks.is_empty() {
             self.tray_own_open = false;
             return None;
         }
@@ -58,11 +70,15 @@ impl ChatView {
         if tray.more > 0 {
             rows.push(Line::new(("chat-tray-more", 0)).quiet().name(PROCESSES.and_more(tray.more)).mark("chat-tray-more"));
         }
+        rows.extend(tasks.iter().take(tray::MOST_ROWS).enumerate().map(|(n, row)| self.tray_task_row(n, row, cx)));
+        if tasks.len() > tray::MOST_ROWS {
+            rows.push(Line::new(("chat-tray-task-more", 0)).quiet().name(PROCESSES.and_more(tasks.len() - tray::MOST_ROWS)).mark("chat-tray-task-more"));
+        }
         if !own.is_empty() {
             rows.extend(self.tray_own(&own, now, cx));
         }
         // The family's one card (`foot_card.rs`): what it is in its head and the programs under it.
-        Some(FootCard::new(self.theme, "chat-tray", Sign::Terminal, PROCESSES.count(tray.count())).rows(rows).width(self.foot_width()).element())
+        Some(FootCard::new(self.theme, "chat-tray", Sign::Terminal, PROCESSES.count(tray.count() + tasks.len())).rows(rows).width(self.foot_width()).element())
     }
 
     /// The agent's own, under what a command left (his A1009, way A): ONE line that says the group and how many are in it, with a chevron that points where the
@@ -158,6 +174,64 @@ impl ChatView {
             line = line.under(named(body, move || format!("chat-tray-state-{n}")));
         }
         line
+    }
+
+    /// One background task of the agent: its dot, its name and what kind it is at the right, and the agent's own Stop where its frame said it takes one. What a Stop that was pressed has come to is said as a
+    /// program's is (`stop_words`: the same words and inks), and there is no button while the agent has not answered. A task whose frame said nothing of a stop says so under its name, and has none.
+    fn tray_task_row(&self, n: usize, row: &TaskRow, cx: &mut Context<Self>) -> Line {
+        let theme = self.theme;
+        let id = row.id.clone();
+        let (said, said_ink, button) = stop_words(&if row.stopping { StopState::Asked } else { StopState::Running }, theme);
+        let kind = SharedString::from(tray::kind_words(&row.kind));
+        let figure = |pad: f32| {
+            named(
+                div().flex_none().pr(px(pad)).text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(kind.clone()),
+                move || format!("chat-tray-task-kind-{n}"),
+            )
+        };
+        let line = Line::new(("chat-tray-task", n))
+            .sign(widgets::dot(theme.waiting, DOT))
+            .quiet()
+            .name(row.label.clone())
+            .name_mark(format!("chat-tray-task-label-{n}"))
+            .mark_whole(format!("chat-tray-task-row-{n}"));
+        let mut line = match button.filter(|_| row.offers_a_press()) {
+            Some((label, ink)) => {
+                let stop = named(
+                    quiet(("chat-tray-task-stop-btn", n), label, ink).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.tray_stop_task(id.clone(), window, cx))),
+                    move || format!("chat-tray-task-stop-{n}"),
+                )
+                .into_any_element();
+                line.ways([stop], self.group_handle(&format!("chat-tray-task-ways-{n}"), cx)).shown([figure(thread_card::SIDE).into_any_element()])
+            }
+            None => line.figures(figure(0.0)),
+        };
+        let words = said.map(|words| (words, said_ink)).or_else(|| (!row.can_stop).then(|| (tr!("The agent has no Stop for it").to_string(), dim(theme))));
+        if let Some((words, ink)) = words {
+            let body = div()
+                .w_full()
+                .min_w_0()
+                .truncate()
+                .pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP))
+                .pb(px(S1))
+                .text_size(px(thread_card::FIGURE))
+                .text_color(ink)
+                .child(SharedString::from(words));
+            line = line.under(named(body, move || format!("chat-tray-task-state-{n}")));
+        }
+        line
+    }
+
+    /// A press on the Stop of a background task: the agent is asked by its own request, and only for a task that is in the Thread's list as it is now, that the agent said it can end and that no
+    /// Stop is waiting for (`Input::StopTask`, which the program checks again): a task that ended since the row was drawn is not touched.
+    pub(super) fn tray_stop_task(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tray_tasks_now(false, cx).iter().any(|row| row.id == id && row.offers_a_press()) {
+            return;
+        }
+        self.tell(&chat::Input::StopTask { id }, cx);
+        if crate::controls::stop_here(window).is_some_and(|here| here.starts_with("chat-tray-task-stop-")) {
+            window.focus(&self.focus, cx);
+        }
     }
 
     /// A press on the Stop of a row: the program is told which one, and decides what it means (`running::Watch::stop`). The row is looked for in the

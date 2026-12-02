@@ -870,6 +870,9 @@ pub struct Engine {
     /// The agent takes more folders for a session than the one it works in (`sessionCapabilities.additionalDirectories`): the git folders of
     /// a Worktree are told to it that way (`session.rs`, `extra_dirs`).
     can_extra_dirs: bool,
+    /// The folders that the line that began this Thread gave besides the one it works in (`--add-dir`, `options::take_parsed_dirs`): told to an agent that takes more folders, with the git
+    /// folders of a Worktree, in the requests that begin a session or go back to one (`session.rs`, `with_extra_dirs`).
+    added_dirs: Vec<PathBuf>,
     /// The agent takes a system prompt in the request that begins a session or goes back to one (`sessionCapabilities.systemPrompt`): the paragraph
     /// that tells it where it runs is given that way (`system_paragraph`).
     can_system_prompt: bool,
@@ -950,6 +953,8 @@ pub struct Engine {
     /// What the agent said of its AIR extensions in its `initialize` answer (`acp::air`), and the `_session/goal` requests that wait for an answer, by id and action.
     pub(super) air: air::Said,
     pub(super) air_goal_calls: Vec<(u64, String)>,
+    /// The `_session/async_task/stop` requests that wait for an answer, by id and the task they are for.
+    pub(super) air_stop_calls: Vec<(u64, String)>,
     /// Questions that the agent asked and does not wait for (`air_later`): held until the person opens the capsule that stands for them, or the agent takes them back.
     pub(super) later: Vec<Pending>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
@@ -1130,6 +1135,7 @@ impl Engine {
             can_load: false,
             can_resume: false,
             can_extra_dirs: false,
+            added_dirs: super::options::take_parsed_dirs(),
             can_system_prompt: false,
             tells_where: super::system_paragraph::never,
             custom_by: super::system_paragraph::no_custom,
@@ -1166,6 +1172,7 @@ impl Engine {
             pending_steers: Vec::new(),
             air: air::Said::default(),
             air_goal_calls: Vec::new(),
+            air_stop_calls: Vec::new(),
             later: Vec::new(),
             queue_paused: false,
             #[cfg(test)]
@@ -1903,6 +1910,7 @@ impl Engine {
                     out.push(Out::Agent(notice("omp/steer_subagent", json!({"subagentId": id, "message": message}))));
                 }
             }
+            chat::Input::StopTask { id } => self.air_task_stop(&id, out),
             chat::Input::SendNow { at, text } => self.send_now(at, &text, out),
             chat::Input::SendNowStopping { at, text } => self.send_now_stopping(at, &text, out),
             chat::Input::Step { ask, to, chosen, text } => self.step_questions(ask, to, &chosen, text.as_deref(), out),

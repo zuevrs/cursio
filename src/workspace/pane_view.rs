@@ -217,6 +217,8 @@ pub(super) enum HeaderMenuDo {
     RunTask(crate::worktree::run::Action),
     /// Ends the dev server that `RunTask` started for the pane's Task: a line of the same menu while the server is up.
     StopTaskRun,
+    /// Asks for a folder to give the next Thread of the pane's agent besides its own (`workspace/add_folder.rs`, b4764): a line of the head menu of a Thread of an agent that takes them.
+    AddFolder,
 }
 
 /// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the pages that read the
@@ -1123,6 +1125,10 @@ impl Workspace {
         if self.can_mark_thread_unread(id, cx) {
             rows.push((tr!("Mark as unread").to_string(), "mark-thread-unread".to_string(), HeaderMenuDo::MarkThreadUnread, true));
         }
+        // A folder for the next Thread of this agent, where the agent takes more than the one it works in (`add_folder.rs`): the menu says that it is for the next one.
+        if self.folder_taker_of(id, cx).is_some() {
+            rows.push((tr!("Add folder\u{2026}").to_string(), "add-folder".to_string(), HeaderMenuDo::AddFolder, true));
+        }
         // The pane's own number, which `cursio ps` prints and `cursio read` and `cursio send` take: every pane has one to copy.
         rows.push((tr!("Copy pane number").to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));
         // What the foot line, the agents and the commands told, kept in a list: the row says how many problems in it nobody has looked at (facts never count). Every head has it, the one
@@ -1226,6 +1232,7 @@ impl Workspace {
             HeaderMenuDo::MarkThreadUnread => self.mark_thread_unread(id, cx),
             HeaderMenuDo::RunTask(action) => self.run_task_of_pane(id, action, window, cx),
             HeaderMenuDo::StopTaskRun => self.stop_task_of_pane(id, cx),
+            HeaderMenuDo::AddFolder => self.add_folder(id, window, cx),
         }
         cx.notify();
     }

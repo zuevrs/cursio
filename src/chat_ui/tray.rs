@@ -90,6 +90,72 @@ impl Row {
     }
 }
 
+/// One background task of the agent that the tray lists under the programs: what the agent said it runs apart from its turns (`async_task_spawned`, a row of the roster that
+/// has a kind). It is the agent's own task and has no number of a program: it is named by the id that the agent gave it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct TaskRow {
+    pub(super) id: String,
+    /// What the row calls it: the agent's name for it made one plain line.
+    pub(super) label: String,
+    /// What kind the agent calls it (`shell`, `workflow`, `monitor`, `task`), made one plain word.
+    pub(super) kind: String,
+    /// The agent said in the frame of the task that it can end it itself (`canStop`): only then there is a Stop, and a press asks the agent by its own request.
+    pub(super) can_stop: bool,
+    /// A Stop was asked and the agent has not said the end yet: the row says so and has nothing to press.
+    pub(super) stopping: bool,
+}
+
+impl TaskRow {
+    /// Whether the row has a button: the agent said it takes the Stop of this task, and no Stop of it waits for an answer.
+    pub(super) fn offers_a_press(&self) -> bool {
+        self.can_stop && !self.stopping
+    }
+}
+
+/// The kind of task that the agent calls `turn` is the agent's own work between the person's messages (it is told so the Thread stays awake for it), and the Thread has its own
+/// way to stop what the agent is doing: it is no row.
+const OWN_TURN: &str = "turn";
+
+/// Whether the agent told this row of the roster as a task of its own (it has a kind, and the kind is not its own turn): the tray draws such a row, so the roster of the agents
+/// (`chip Agents`, its count and its card) does not list it a second time.
+pub(super) fn is_task(sub: &crate::acp::plan::Subagent) -> bool {
+    sub.task_type.as_deref().is_some_and(|kind| kind != OWN_TURN)
+}
+
+/// The background tasks of the agent as the tray draws them: the rows of the roster that the agent told as tasks of its own (they have a kind), that are still at work, in the order the
+/// agent told them. The window does not trust the list: a name is made one plain line and cut, a task told twice is one row (the first telling stands), and a task with no id
+/// is no row, since a press would have nobody to be for.
+pub(super) fn tasks_of(roster: &[crate::acp::plan::Subagent]) -> Vec<TaskRow> {
+    use crate::acp::plan::AgentStatus;
+    let mut tasks: Vec<TaskRow> = Vec::new();
+    for row in roster {
+        let Some(kind) = row.task_type.as_deref() else { continue };
+        let at_work = row.detached && matches!(row.status, AgentStatus::Pending | AgentStatus::Running);
+        if !at_work || kind == OWN_TURN || row.id.trim().is_empty() || tasks.iter().any(|told| told.id == row.id) {
+            continue;
+        }
+        tasks.push(TaskRow {
+            id: row.id.clone(),
+            label: crate::wire::tidy(&row.description, running::LABEL_MOST).unwrap_or_else(|| crate::words_running::PROCESSES.unnamed.to_string()),
+            kind: crate::wire::tidy(kind, 24).unwrap_or_default(),
+            can_stop: row.can_stop,
+            stopping: row.stopping,
+        });
+    }
+    tasks
+}
+
+/// What the agent says it is at the right of a task's row: its own kind of task in plain words, or the word as the agent gave it where this window has none for it.
+pub(super) fn kind_words(kind: &str) -> String {
+    match kind {
+        "shell" => tr!("command").to_string(),
+        "workflow" => tr!("workflow").to_string(),
+        "monitor" => tr!("monitor").to_string(),
+        "task" => tr!("task").to_string(),
+        other => other.to_string(),
+    }
+}
+
 /// What the line of the agent's own says: the group, and how many programs are in it. The line is shut until a press opens it (`tray_view.rs`).
 pub(super) fn own_words(count: usize) -> String {
     tr_f!("The agent's own \u{b7} {n}", n = count)
@@ -340,5 +406,55 @@ mod tests {
         }
         assert_eq!(chip_count(3), 0, "and it goes where it was when the test ends");
         assert!(stands());
+    }
+
+    fn task(id: &str, name: &str, kind: &str, can_stop: bool) -> crate::acp::plan::Subagent {
+        crate::acp::plan::Subagent {
+            id: id.into(),
+            description: name.into(),
+            detached: true,
+            task_type: Some(kind.into()),
+            can_stop,
+            status: crate::acp::plan::AgentStatus::Running,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_background_task_is_a_row_and_has_a_stop_only_where_the_agent_said_in_its_frame_that_it_can_end_it() {
+        let rows = tasks_of(&[task("bx1", "Run the build", "shell", true), task("wf2", "Review the diff", "workflow", false)]);
+        assert_eq!(rows.iter().map(|row| (row.id.as_str(), row.label.as_str(), row.kind.as_str())).collect::<Vec<_>>(), [("bx1", "Run the build", "shell"), ("wf2", "Review the diff", "workflow")]);
+        assert_eq!(rows.iter().map(TaskRow::offers_a_press).collect::<Vec<_>>(), [true, false], "a task whose frame said nothing of a stop has none: nothing pretends");
+        assert_eq!(kind_words("shell"), "command");
+        assert_eq!(kind_words("something-new"), "something-new", "a kind that the window has no word for is shown as the agent gave it");
+    }
+
+    #[test]
+    fn the_agents_own_turn_a_helper_that_runs_apart_and_a_task_that_is_over_are_no_rows() {
+        use crate::acp::plan::{AgentStatus, Subagent};
+        let mut over = task("old", "Ran the tests", "shell", true);
+        over.status = AgentStatus::Completed;
+        let omp_job = Subagent { id: "job".into(), description: "Scout".into(), detached: true, status: AgentStatus::Running, ..Subagent::default() };
+        let attached = Subagent { task_type: Some("shell".into()), detached: false, ..task("child", "A helper", "shell", true) };
+        let rows = tasks_of(&[task("autonomous-turn-1", "Claude is working", "turn", true), over, omp_job, attached, task("keep", "Watch the logs", "monitor", false)]);
+        assert_eq!(rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["keep"], "the agent's own turn has the Thread's Stop, a helper that runs apart is the roster's row, and what ended is gone");
+    }
+
+    #[test]
+    fn a_task_told_twice_is_one_row_one_with_no_id_is_none_and_a_name_is_one_plain_line() {
+        let long = "x".repeat(10_000);
+        let rows = tasks_of(&[task("a", "first", "shell", true), task("a", "second", "shell", true), task("  ", "no id", "shell", true), task("b", &format!("npm run\ndev\u{202e}{long}"), "shell\u{7}", false)]);
+        assert_eq!(rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(rows[0].label, "first", "the first telling stands");
+        assert!(rows[1].label.chars().count() <= LABEL_MOST && !rows[1].label.contains('\n') && !rows[1].label.contains('\u{202e}'), "{:?}", rows[1].label);
+        assert!(!rows[1].kind.chars().any(char::is_control), "{:?}", rows[1].kind);
+    }
+
+    #[test]
+    fn a_task_that_was_asked_to_stop_says_so_and_has_nothing_to_press() {
+        let mut asked = task("bx1", "Run the build", "shell", true);
+        asked.stopping = true;
+        let rows = tasks_of(&[asked]);
+        assert!(rows[0].stopping && !rows[0].offers_a_press());
     }
 }

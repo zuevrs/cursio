@@ -1379,6 +1379,9 @@ pub enum Input {
     /// The panel of the side questions opened: omp lists the topics it keeps for the session (`get_btw_history`), and they come back as `Event::BtwTurn` for each and then
     /// `Event::BtwHistory`. Only omp's bridge takes it.
     ReadBtw,
+    /// The Stop of a background task of the agent in the tray (`async_task_spawned`, the roster's rows that run apart from the turn) was pressed: the agent is asked to end it with its own request
+    /// (`_session/async_task/stop`), and only if the agent said in the task's frame that it can (`canStop`). The row ends by the agent's own word, never by this one.
+    StopTask { id: String },
 }
 
 /// An event as it is written on the screen, where only a window that knows of

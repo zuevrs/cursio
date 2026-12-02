@@ -89,6 +89,50 @@ impl Engine {
         self.agent_note(words, true, out);
     }
 
+    // ---- what the agent runs in the background
+
+    /// A press on the Stop of a background task in the tray: the request that the agent has for it (`_session/async_task/stop`, `sessionId` and `asyncTaskId`), and only for a task
+    /// that the agent said in its frame it can end (`canStop`) and that still runs, once at a time: a press for any other task (a script, a key) sends nothing. Nothing is
+    /// changed here before the agent says it but the word `Stopping` of the row: the task ends by the agent's own `async_task_state_update`.
+    pub(super) fn air_task_stop(&mut self, task: &str, out: &mut Vec<Out>) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let takes = self.chat.roster.agents().iter().any(|row| row.id == task && row.detached && row.can_stop && !row.stopping && !row.status.is_over());
+        if !takes || self.air_stop_calls.iter().any(|(_, held)| held == task) {
+            return;
+        }
+        let id = self.next_id();
+        self.air_stop_calls.push((id, task.to_string()));
+        out.push(Out::Agent(request(id, air::ASYNC_STOP_METHOD, json!({"sessionId": session, "asyncTaskId": task}))));
+        if self.chat.roster.stopping(task, true) {
+            let items = self.chat.roster.agents().to_vec();
+            self.window(out, chat::Event::Subagents { items });
+        }
+    }
+
+    /// The agent answered a request to stop a background task. `stopped: true` is all there is to do: the row ends by its own word. A task that it did not stop (it had ended, or was
+    /// being stopped already, or the request failed) gets its Stop back and one line in the agent's name, so that a press never goes without a word.
+    pub(super) fn air_task_stop_answered(&mut self, task: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        let who = if self.who.trim().is_empty() { tr!("The agent").to_string() } else { self.who.trim().to_string() };
+        let name = self.chat.roster.agents().iter().find(|row| row.id == task).map(|row| row.description.clone()).unwrap_or_default();
+        let name = if name.trim().is_empty() { tr!("the task").to_string() } else { name };
+        let words = match result {
+            Ok(done) if done.get("stopped").and_then(Value::as_bool) != Some(false) => return,
+            Ok(_) => tr_f!("{who} did not stop {name}: it had ended or was already stopping", who = who, name = name),
+            Err(failure) => {
+                let why = failure.said();
+                let why = why.trim();
+                if why.is_empty() { tr_f!("{who} did not stop {name}", who = who, name = name) } else { tr_f!("{who} did not stop {name}: {why}", who = who, name = name, why = why) }
+            }
+        };
+        if self.chat.roster.stopping(task, false) {
+            let items = self.chat.roster.agents().to_vec();
+            self.window(out, chat::Event::Subagents { items });
+        }
+        self.agent_note(words, true, out);
+    }
+
     // ---- what the person writes next
 
     /// What the agent says the person writes next, or that it takes the prediction back (`suggestions: []`). A window is told only what changed.

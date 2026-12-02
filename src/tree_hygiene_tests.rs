@@ -132,6 +132,7 @@ const PRODUCT_PLACES: &[(&str, usize, &str)] = &[
     ("src/vendors/opencode.rs", 6, "a fact about the agent: which rules file it reads, and in what order"),
     ("src/vendors/pi.rs", 7, "a fact about the agent: which rules file it reads, and in what order"),
     ("src/vendors/real_screens/", 15, "recordings of the screens of real agents, which show the rules file they read"),
+    ("src/vendors/rules_file.rs", 2, "a fact about the agent: which rules file Codex reads, and the test that says it"),
     ("src/vendors/settings_sheet.rs", 1, "the rules file that every agent that reads it has in a project"),
     ("src/workspace/card/preview/front_matter_tests.rs", 1, "a rules file with a header, shown as a page"),
     ("src/workspace/card/preview/lines.rs", 1, "a rules file with a header, shown as a page: the code that draws it"),

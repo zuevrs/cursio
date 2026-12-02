@@ -454,6 +454,32 @@ pub fn save(dir: &Path, cache: &Cache) -> std::io::Result<()> {
     crate::atomic_file::write(&file, &serde_json::to_vec(cache).map_err(std::io::Error::other)?, crate::atomic_file::PRIVATE)
 }
 
+/// Takes a session out of what was kept of an agent's answers, in the file of every project that has it: a session that the agent has deleted is not in its list any more, and what
+/// was kept of the list must not bring the row back before the agent is asked again. What another computer said is not touched (the session was deleted on this one). Every file
+/// is read and written whole, as `load` and `save` do, so this waits for the disk and is for the background, never for the window's own thread.
+pub fn forget(dir: &Path, agent: &str, id: &str) {
+    let Ok(files) = std::fs::read_dir(dir.join("asked")) else { return };
+    for file in files.flatten() {
+        let path = file.path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        let Some(mut cache) = std::fs::File::open(&path)
+            .ok()
+            .and_then(|opened| opened.take(MOST_KEPT).read_to_end(&mut bytes).ok())
+            .and_then(|_| serde_json::from_slice::<Cache>(&bytes).ok())
+        else {
+            continue;
+        };
+        if cache.agent != agent || cache.machine.is_some() || !cache.sessions.iter().any(|said| said.id == id) {
+            continue;
+        }
+        cache.sessions.retain(|said| said.id != id);
+        let _ = save(dir, &cache);
+    }
+}
+
 // ---- what dsh keeps ----------------------------------------------------------------------------------
 
 /// The chat list's name for dsh, the DeepSeek Harness.
@@ -1135,6 +1161,8 @@ mod same_session_twice_tests;
 mod many_sessions_tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod forget_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

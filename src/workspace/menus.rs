@@ -309,7 +309,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
         let thread_marks = !rings && head.iter().any(is_thread_mark);
         let mut session_group: Vec<MenuLine> = read.into_iter().filter(|line| !(thread_marks && line.key == "mark-unread")).collect();
         for line in head.into_iter().filter(|line| !shown.contains(&line.key) && !(rings && is_thread_mark(line))).map(pictured) {
-            if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown | HeaderMenuDo::MarkThreadUnread | HeaderMenuDo::OmpSettings)) {
+            if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown | HeaderMenuDo::MarkThreadUnread | HeaderMenuDo::AddFolder | HeaderMenuDo::OmpSettings)) {
                 session_group.push(line);
             } else {
                 pane_group.push(line);
@@ -365,6 +365,7 @@ fn head_line_icon(key: &str) -> Option<&'static str> {
         "export-thread" => assets::ARROW_DOWN,
         "export-thread-markdown" => assets::FILE_TEXT,
         "mark-thread-unread" => assets::BELL_DOT,
+        "add-folder" => assets::FOLDER_PLUS,
         // The list of what the window said is information, not a warning: the triangle is for what needs the person (a failed turn, an ask) everywhere else in the window.
         "notices" => assets::INFORMATION_CIRCLE,
         "services" => assets::PLUG,
@@ -493,7 +494,9 @@ impl Workspace {
                             HeaderMenuDo::SwitchForm(_) => crate::keymap::live::shown("switch-form"),
                             _ => "",
                         };
-                        MenuLine { enabled, ..MenuLine::new(label, key, keys, LineDo::Head(what)) }
+                        // A folder is told to an agent as a session begins: the line says that the Thread that is open is not the one (`add_folder.rs`).
+                        let note = if matches!(what, HeaderMenuDo::AddFolder) { tr!(add_folder::NEXT_THREAD) } else { "" };
+                        MenuLine { enabled, note, ..MenuLine::new(label, key, keys, LineDo::Head(what)) }
                     })
                     .collect()
             } else {

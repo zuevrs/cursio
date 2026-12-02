@@ -18,6 +18,7 @@ fn subagent(id: &str, agent: &str, status: AgentStatus) -> Subagent {
         parent_call: None,
         detached: false,
         glance: Some(Glance { tool_count: 2, tokens: 900, millis: 600, tool: None, intent: None, ..Default::default() }),
+        ..Subagent::default()
     }
 }
 

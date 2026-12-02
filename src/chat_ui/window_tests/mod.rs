@@ -888,3 +888,7 @@ mod spell_check;
 // The run that an agent keeps with `cursio workflow` (b2778), in the card of the agents over the field of its Thread: its chip, its row with the phases, Continue and Stop.
 mod family_run;
 mod wheel_pad_at_rest;
+// The background tasks of the agent as rows of the tray: named under the programs, the agent's own Stop only where its frame said it takes one, and a press that tells which task (b4762).
+mod tray_tasks;
+// The first rules file of a project: in the empty Thread of Codex or Gemini CLI, where the folder has none, the line under the field offers it, and a press sends one plain message (b4769).
+mod rules_offer;

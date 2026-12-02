@@ -338,6 +338,25 @@ pub fn with_chat_tools(command: &str, level: ChatTools) -> String {
     format!("{} --tools {}{}", &command[..at], level.word(), &command[at..])
 }
 
+/// A command that starts a chat, with `--add-dir FOLDER` among Cursio's own words (before the `--`) for each folder in `folders`: the agent of that chat is told them besides the folder it
+/// works in, when it lists `additionalDirectories` (see `acp::options`). Any other command is as it was, and so is one given no folder, and a folder that the line names already is not
+/// named twice. It is for the Thread that a person starts from a window (`Add folder…`): a fresh start of the same agent has none of them (`fresh_chat_command`).
+pub fn with_extra_folders(command: &str, folders: &[std::path::PathBuf]) -> String {
+    if folders.is_empty() || acp_command_of(command).is_none() {
+        return command.to_string();
+    }
+    let at = command.find(" -- ").unwrap_or(command.len());
+    let named = command[..at].to_string();
+    let mut added = String::new();
+    for folder in folders {
+        let word = quoted(&folder.to_string_lossy());
+        if !named.contains(&format!(" --add-dir {word}")) && !added.contains(&format!(" --add-dir {word}")) {
+            added.push_str(&format!(" --add-dir {word}"));
+        }
+    }
+    format!("{}{added}{}", &command[..at], &command[at..])
+}
+
 /// Whether the Thread that `command` starts has Cursio's tool that reads an earlier Thread (`thread_read`): a chat of Cursio's (`cursio acp ... -- agent`)
 /// whose own words (before the `--`) say `--tools SCOPE` with a scope that gives the project tools, which is how `cursio acp` reads the line itself. A line that
 /// is not a chat, one with no `--tools` (a chat is begun with none unless it is given them) and one whose scope gives no such tool have none. Ask it of the line
@@ -359,7 +378,8 @@ pub fn chat_line_reads_threads(command: &str) -> bool {
 
 /// A command that starts a chat, with any `--resume` or `--fork` among Cursio's own words (before the `--`) taken out so that
 /// running it again starts a fresh session of the same agent. A first message that came in a file (`--prompt-file`, `start_prompt`) is taken out
-/// too: the file is gone once it was read, and it was the first message of that Thread and of no other.
+/// too: the file is gone once it was read, and it was the first message of that Thread and of no other. The folders that were added for a Thread (`--add-dir`) are
+/// of that Thread and of no other, as the menu line says (`applies to the next Thread`).
 pub fn fresh_chat_command(command: &str) -> Option<String> {
     let command = command.trim();
     acp_command_of(command)?;
@@ -367,20 +387,34 @@ pub fn fresh_chat_command(command: &str) -> Option<String> {
     let mut head = command[..at].to_string();
     let tail = &command[at..];
     // `--warm-take` is no part of what a chat IS: it names an adapter that was held for one start (`workspace/warm_watch.rs`), and a line that is run again is not given it.
-    for flag in [" --resume ", " --fork ", " --warm-take ", " --prompt-file "] {
+    for flag in [" --resume ", " --fork ", " --warm-take ", " --prompt-file ", " --add-dir "] {
         while let Some(pos) = head.find(flag) {
-            let after_flag = &head[pos + flag.len()..];
-            let arg_len = if let Some(rest) = after_flag.strip_prefix('"') {
-                rest.find('"').map_or(after_flag.len(), |end| end + 2)
-            } else if let Some(rest) = after_flag.strip_prefix('\'') {
-                rest.find('\'').map_or(after_flag.len(), |end| end + 2)
-            } else {
-                after_flag.find(char::is_whitespace).unwrap_or(after_flag.len())
-            };
+            let arg_len = word_len(&head[pos + flag.len()..]);
             head.replace_range(pos..pos + flag.len() + arg_len, "");
         }
     }
     Some(format!("{head}{tail}"))
+}
+
+/// How many bytes of `text` the word of the shell at its start takes: up to the first white space that is not inside quotes and not after a backslash. A path that `quoted` wrote is
+/// one word, and one with an apostrophe in it (`'it'\''s'`) is still one.
+fn word_len(text: &str) -> usize {
+    let (mut quote, mut escaped) = (None, false);
+    for (at, ch) in text.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match (quote, ch) {
+            (None | Some('"'), '\\') => escaped = true,
+            (Some(open), ch) if ch == open => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(ch),
+            (None, ch) if ch.is_whitespace() => return at,
+            (None, _) => {}
+        }
+    }
+    text.len()
 }
 
 /// What has to be installed for a command to start: `claude --resume` needs
@@ -1006,6 +1040,8 @@ mod droid_rows_tests;
 mod first_words_tests;
 #[cfg(test)]
 mod chat_cell_tests;
+#[cfg(test)]
+mod extra_folders_tests;
 
 #[cfg(test)]
 mod tests {

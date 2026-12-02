@@ -598,6 +598,7 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ("src/workspace/tab_facts.rs", 1, 0, "the miniature of the tab's screen is a picture and keeps the one border that frames it, which is not the card's edge"),
     // His A1089a: the card of the Sessions that hangs from the clock of the strip is the frame's alone and draws no border and no shadow beside it.
     ("src/workspace/sessions_door.rs", 0, 0, "the card of the Sessions is the frame's alone: its rows and its search field are the list's own, and nothing round them is drawn here"),
+    ("src/workspace/card/session_agent.rs", 0, 0, "the question that `Delete…` asks on a Sessions row is the frame's alone, with the head, the facts and the foot of the anatomy, and draws no border and no shadow beside it"),
     (
         "src/chat_ui/omp_sheets/view.rs",
         6,

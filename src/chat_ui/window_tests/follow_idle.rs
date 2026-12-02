@@ -335,6 +335,7 @@ pub(super) fn a_subagent() -> Event {
             parent_call: None,
             detached: false,
             glance: Some(Glance { tool_count: 2, tokens: 900, millis: 600, tool: None, intent: None, ..Default::default() }),
+            ..Subagent::default()
         }],
     }
 }

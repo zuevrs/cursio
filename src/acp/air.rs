@@ -16,6 +16,9 @@ pub(super) const VERSION: u64 = 1;
 /// The method that a goal is acted on by, as the agent advertises it in its `initialize` answer (`goal.controlMethod`). Cursio speaks no other.
 pub(super) const GOAL_METHOD: &str = "_session/goal";
 
+/// The request that ends a background task (`asyncTasks`): `sessionId` and `asyncTaskId`, answered by `stopped`. The frame of each task says whether the agent takes it (`canStop`).
+pub(super) const ASYNC_STOP_METHOD: &str = "_session/async_task/stop";
+
 /// The statuses that a goal snapshot has.
 const GOAL_STATUSES: [&str; 5] = ["active", "paused", "blocked", "limited", "complete"];
 
