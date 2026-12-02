@@ -164,7 +164,7 @@
 //! `[[backgrounds]]` (`id`, `name`, `layers`, `parallax`, `reduced_motion`, at most 32 for a plugin) is DATA ONLY. Each scene is layers of pictures from the plugin's own folder
 //! (`[[backgrounds.layers]]`: `picture`, a PNG, JPEG or WebP path below the folder, and `depth` from 0 to 8, how far it follows the pointer), `parallax = { x, y }` in points (from -40 to 40)
 //! for a layer one step deep, and `reduced_motion = "still"` (the layers stand at rest, the default) or `"off"` (nothing is drawn) for a window that asks for less motion. A scene has from one
-//! to sixty-four layers (a part that moves is a layer of its own), a picture weighs at most 2 MiB and the pictures of a scene 8 MiB together (`plugin_scenes` looks at the files when the window reads them). No program of the plugin runs
+//! to `MAX_BACKGROUND_LAYERS` layers (a part that moves is a layer of its own), a picture weighs at most 2 MiB and the pictures of a scene 8 MiB together (`plugin_scenes` looks at the files when the window reads them). No program of the plugin runs
 //! for a scene and the plugin sends nothing for it: a plugin may have no `run`, and is then data only (it declares no `[[commands]]`, `[[rail]]`, `[[panels]]` or anything else that a program
 //! would answer; it is `running` as soon as it is on and approved, with no process).
 //!
@@ -5175,6 +5175,9 @@ mod manifest_memo_tests;
 // The words that a plugin puts into a person's field are cut at the most that the host takes, between whole clusters.
 #[cfg(test)]
 mod compose_cut_tests;
+// The head of this file, which a plugin's author reads first, gives the limits of a scene as the host holds them.
+#[cfg(test)]
+mod head_limits_tests;
 // Which file a word of `run` stands for on this system (`demo.exe` where cargo builds that): the program that is started and the files that an approval pins.
 #[cfg(test)]
 mod run_names_tests;
