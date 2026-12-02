@@ -88,6 +88,8 @@ pub(super) struct CataloguePage {
     pub(in crate::settings_ui) agent_page: agent_page::AgentPage,
     /// The fields of the page of an agent that take a typed word (`agent_page::texts`).
     pub(in crate::settings_ui) texts: agent_page::texts::AgentTexts,
+    /// What the Thread in front was told to allow for its session, for the frame `Allowed` of the page of its agent.
+    pub(in crate::settings_ui) allowed: agent_page::allowed::Told,
     /// A test's own place to look at (a home that it made): the look is then made at once, on the window's thread, at that place, so that what a step does to the files
     /// and the look after it can be tested end to end (`catalogue_look_in`).
     #[cfg(all(test, feature = "offscreen"))]
@@ -142,6 +144,7 @@ impl CataloguePage {
             _health: None,
             agent_page: agent_page::AgentPage::default(),
             texts: agent_page::texts::AgentTexts::new(theme, window, cx),
+            allowed: agent_page::allowed::Told::default(),
             #[cfg(all(test, feature = "offscreen"))]
             health_place: None,
         };
@@ -179,6 +182,14 @@ impl CataloguePage {
 
     pub(super) fn entry(&self, id: &str) -> Option<&Entry> {
         self.merged.entries.iter().find(|entry| entry.id == id)
+    }
+
+    /// What it takes to ask the agent of `product` one thing out of the way of the window: the words of its command and how it is started, from the entry a Thread starts it by (the
+    /// built-in one before an agent of your own with the same name). The reason in a line where the list has none for it or its program is not found.
+    pub(super) fn launch_for(&self, product: crate::sessions::Product) -> Result<(Vec<String>, catalogue::Launch), String> {
+        let entry = self.merged.entries.iter().filter(|entry| account_row::product_of(entry) == Some(product)).min_by_key(|entry| entry.own);
+        let entry = entry.ok_or_else(|| tr!("it is not in the list of agents").to_string())?;
+        Ok((entry.command.clone(), catalogue::launch_of(entry, &crate::agents::search_dirs(), &self.by_shell)?))
     }
 }
 

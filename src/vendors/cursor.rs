@@ -44,6 +44,16 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// What Cursor Agent's own screen takes where Settings reaches it too (`own_screen`): its screen has `/logout`, `/mcp`, `/plugin` and `/rule`.
+const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
+    sign_out: super::own_screen::SignOut::Screen("/logout"),
+    servers: super::own_screen::Way::Screen("/mcp"),
+    plugins: super::own_screen::Way::Screen("/plugin"),
+    rules: super::own_screen::Way::Screen("/rule"),
+    hooks: super::own_screen::Way::Unknown,
+    allowed: super::own_screen::Way::Unknown,
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Cursor,
     key: "cursor",
@@ -223,6 +233,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its sign-in is its own `cursor-agent login` or the agent's browser page, and no page of it is known to end in a code that a Thread has no place for.
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
+    own_screen: OWN_SCREEN,
     delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
 };
 

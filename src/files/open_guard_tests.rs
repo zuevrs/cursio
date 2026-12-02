@@ -120,7 +120,7 @@ const NEEDLES: [&str; 5] = ["files::open(", "files::open_told(", "\"/usr/bin/ope
 
 /// Every place outside the tests that hands the Mac a path, with how many times and what the path is and how it is opened. A row says
 /// whether the Mac's `open` can RUN what it is given and what stops it.
-const FILE_DOORS: [(&str, &str, usize, &str); 20] = [
+const FILE_DOORS: [(&str, &str, usize, &str); 21] = [
     // MENDED to the new fact (agent_page_retire): the sheet of an agent's settings is gone, and its one row (three calls) with it; the page of an agent has the one call that it kept.
     (
         "files::open(",
@@ -128,6 +128,14 @@ const FILE_DOORS: [(&str, &str, usize, &str); 20] = [
         1,
         "the page of an agent: `Open file` on the line of its settings file, opened as TEXT (`Open::Text`, which never runs: `open_arguments` gives `-t`), and only where the \
          file is there (`Facts::can_open_file`)",
+    ),
+    // A new row: the frame `Allowed` of the same page has `Open file` on the settings file whose rules the card counts.
+    (
+        "files::open(",
+        "src/settings_ui/agent_page/allowed.rs",
+        1,
+        "the frame `Allowed` of the page of an agent: `Open file` on the settings file whose allow-rules the card counts, opened as TEXT (`Open::Text`, which never runs: `open_arguments` gives \
+         `-t`), and only where the file is there",
     ),
     (
         "files::open_told(",

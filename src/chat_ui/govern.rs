@@ -748,6 +748,23 @@ impl ChatView {
         cx.notify();
     }
 
+    /// What this Thread was told to allow for the rest of its session: each kind of call as its key and in words, in the order of the keys. The page of its agent lists them (`Allowed`).
+    pub(crate) fn allowed_for_session(&self) -> Vec<(String, String)> {
+        let mut keys: Vec<&String> = self.session_allowed_tools.iter().collect();
+        keys.sort();
+        keys.into_iter().map(|key| (key.clone(), words_of_key(key))).collect()
+    }
+
+    /// One kind of call that was allowed for the session is asked about again, and the rest stay allowed. Nothing is sent to the agent: the agent's own "always" is not Cursio's to take back.
+    pub(crate) fn forget_allowed(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.session_allowed_tools.remove(key) {
+            if self.session_allowed_tools.is_empty() {
+                self.govern.auto = 0;
+            }
+            cx.notify();
+        }
+    }
+
     /// What the turn that the footer at `ix` ends did outside its plan, when it is the last turn and had a plan: the files it changed that
     /// the plan does not speak of, and how many of them the user accepted. Nothing where there is nothing to say.
     pub(super) fn strays_of(&self, ix: usize, cx: &App) -> Option<Strays> {

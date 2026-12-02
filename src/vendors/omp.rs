@@ -74,6 +74,16 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// What omp's own screen takes where Settings reaches it too (`own_screen`): `/logout` signs out; omp advertises `/mcp`, `/plugins` and `/forget-approvals`, so a Thread of it runs them as words.
+const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
+    sign_out: super::own_screen::SignOut::Screen("/logout"),
+    servers: super::own_screen::Way::Thread("/mcp"),
+    plugins: super::own_screen::Way::Thread("/plugins"),
+    rules: super::own_screen::Way::Unknown,
+    hooks: super::own_screen::Way::Unknown,
+    allowed: super::own_screen::Way::Thread("/forget-approvals"),
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Omp,
     key: "omp",
@@ -237,6 +247,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
     // The start line that Cursio makes takes the briefing as a file on the flag that `omp --help` lists as adding "text or file contents to the system prompt"; a start typed by hand has the skill alone.
+    own_screen: OWN_SCREEN,
     delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL
         .with_flag("--append-system-prompt", "A start typed by hand has no flag, so omp has only the skill that Set up links into its folder of skills"),
 };

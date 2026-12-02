@@ -222,6 +222,8 @@ fn the_door_that_adds_an_agent_and_the_door_that_teaches_agents_open_more(cx: &m
 /// The words of the lines of the frames of the page of Claude Code: a line is the row that takes the press (or none), its value at the right and the quiet line under it are named for the
 /// tests and the scripts that read them, and are not pressed.
 const PAGE_WORDS: &[(&str, &str)] = &[
+    ("agent-page-allowed-*-says", "the quiet line under the title of a line of what is allowed (the agent's own rules, what the Thread in front was told): words, not a control"),
+    ("agent-page-allowed-*-value", "the count, or `Not read yet`, at the right of a line of what is allowed: words, not a control"),
     ("agent-page-effort-says", "the quiet line under a line of how it starts: words, not a control"),
     ("agent-page-file-says", "the quiet line under the line of the settings file: words, not a control"),
     ("agent-page-file-value", "the state of the settings file at the right of its line: words, not a control"),

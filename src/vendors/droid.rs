@@ -578,6 +578,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The agent drives the sign-in (a device pairing it opens a page for): no page of it is known to end in a code that a Thread has no place for.
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
+    own_screen: super::own_screen::NOTHING_KNOWN,
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "no start event of its hooks has been seen to take a note, and no page of it names a folder of skills that Cursio may link into",
     )

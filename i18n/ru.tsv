@@ -8783,3 +8783,35 @@ Remark	Заметка
 Kept as {}	Сохранено как {}
 Kept as {}, without {}	Сохранено как {}, без {}
 Not kept: {}	Не сохранено: {}
+# Sign out beside Sign in again, Manage in Terminal on a line of Customize, and the Allowed frame of an agent's page (settings_ui/accounts_page/sign_out.rs, customize.rs, agent_page/allowed.rs, acp/sign_out.rs)
+it is not in the list of agents	его нет в списке агентов
+Starts {agent} in a new tab	Запускает {agent} в новой вкладке
+Press Return there, then type {word}	Нажмите там Return, затем введите {word}
+Manage in Terminal	Управлять в Терминале
+Manage with {word}	Управлять через {word}
+Press Return in the new tab, then type {word}	Нажмите Return в новой вкладке, затем введите {word}
+it would not start: {}	он не запустился: {}
+the agent ended (exit code {code}) before it signed out	агент завершился (код выхода {code}), не успев выйти
+the agent ended (exit code {code}) before it signed out: {said}	агент завершился (код выхода {code}), не успев выйти: {said}
+the agent ended before it signed out	агент завершился, не успев выйти
+the agent ended before it signed out: {said}	агент завершился, не успев выйти: {said}
+the agent did not answer in {}	агент не ответил за {}
+the agent did not answer	агент не ответил
+it could not be run	его не удалось запустить
+Press Return in the new tab to sign out.	Нажмите Return в новой вкладке, чтобы выйти.
+In the new tab press Return, then type {word}.	В новой вкладке нажмите Return, затем введите {word}.
+Signing out…	Выход…
+This signs {account} out of {agent}. Sign in again brings it back.	Это завершит сеанс {account} в {agent}. «Войти снова» вернёт его.
+Signing {account} out of {agent}…	Завершаем сеанс {account} в {agent}…
+Signed out of {account}.	Сеанс {account} завершён.
+{agent} does not offer to sign out from here. The line is typed in a new tab. {then}	{agent} не предлагает выйти отсюда. Строка набрана в новой вкладке. {then}
+{agent} did not sign {account} out: {why}. The line is typed in a new tab. {then}	{agent}: сеанс {account} не завершён: {why}. Строка набрана в новой вкладке. {then}
+It could not be asked from here: {why}. The line is typed in a new tab. {then}	Отсюда не удалось попросить: {why}. Строка набрана в новой вкладке. {then}
+{word} on its own screen lists them	{word} на собственном экране показывает их
+In a Thread, type {word}	В Треде введите {word}
+None set	Не задано
+{place} is not there yet	{place} пока нет
+Always allowed in this Thread	Всегда разрешено в этом Треде
+Cursio answers these asks for you until the Thread ends	Cursio отвечает на эти запросы за вас, пока Тред не закончится
+Its own rules	Собственные правила
+Forget	Забыть

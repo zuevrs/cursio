@@ -47,6 +47,16 @@ const CUSTOMIZE: super::customize::Customize = {
 /// The line that gets Gemini CLI from the npm registry: the card's `npm` way of getting it, and the line of the button that takes a version that is known not to work to a newer one (b2827).
 const NPM_LINE: &str = "npm install -g @google/gemini-cli";
 
+/// What Gemini CLI's own screen takes where Settings reaches it too (`own_screen`): `/mcp`, `/extensions`, `/memory`, `/hooks` and `/policies`, which lists what was allowed; it has no word for signing out.
+const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
+    sign_out: super::own_screen::SignOut::Unknown,
+    servers: super::own_screen::Way::Screen("/mcp"),
+    plugins: super::own_screen::Way::Screen("/extensions"),
+    rules: super::own_screen::Way::Screen("/memory"),
+    hooks: super::own_screen::Way::Screen("/hooks"),
+    allowed: super::own_screen::Way::Screen("/policies"),
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Gemini,
     key: "gemini",
@@ -266,6 +276,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // they stay with the agent.
     sign_in_route: super::SignInRoute::AtTerminal(&["oauth-personal"]),
     initialize_within_secs: None,
+    own_screen: OWN_SCREEN,
     delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
 };
 

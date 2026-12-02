@@ -416,6 +416,19 @@ impl SettingsView {
         match state.shelf.list() {
             None => out.push_str("  customize: loading\n"),
             Some(list) => {
+                // What the open row has a link for: the agents that manage it on their own screens, and the word to type there.
+                if let Some((sort, name)) = &state.open {
+                    let query = state.search.read(cx).text().trim().to_string();
+                    let rows = self.customize_things(list, *sort, &query);
+                    if let Some(row) = rows.iter().find(|row| row.name == *name) {
+                        let links: Vec<String> = list
+                            .here
+                            .iter()
+                            .filter_map(|&agent| manage_word(agent, *sort, &row.source, row.agents.contains(&agent)).map(|word| format!("{} {word}", agent.spec().key)))
+                            .collect();
+                        out.push_str(&format!("  customize manage: {}\n", if links.is_empty() { "none".to_string() } else { links.join(", ") }));
+                    }
+                }
                 let keys: Vec<&str> = list.here.iter().map(|id| id.spec().key).collect();
                 out.push_str(&format!("  customize agents here: {}\n", keys.join(", ")));
                 // What each pill lists is what the words in the search leave of it, as the list draws it.
@@ -891,6 +904,9 @@ impl SettingsView {
             let words = if narrow && !whole { short_words(&words, has, from_library || cursio) } else { words };
             let line_id = format!("customize-line-{}-{}-{}", sort.slug(), crate::probe::slug(&row.name, || "thing".to_string()), card.key);
             let name = row.name.clone();
+            // Where the agent manages this kind on its own screen and this row is its own, or Cursio does not read this kind of it at all, a link starts the agent there (`own_screen`): the agent's screen does
+            // what Cursio only reads, and is where the kind is when Cursio cannot say.
+            let manage = manage_word(agent, sort, &row.source, has).map(|word| self.customize_manage(card, word, &line_id, cx));
             let button = action.map(|(label, state)| {
                 let id = format!("{line_id}-do");
                 let name = name.clone();
@@ -923,7 +939,7 @@ impl SettingsView {
                         .child(div().min_w_0().truncate().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(if cell.may_have() { theme.text } else { theme.text_faint }).child(card.chip_label)),
                 )
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(if has { theme.text_dim } else { theme.text_faint }).child(SharedString::from(words)))
-                .child(div().w(px(64.0)).flex_none().flex().justify_end().children(button)),
+                .child(div().min_w(px(64.0)).flex_none().flex().items_center().justify_end().gap(px(controls::XS)).children(manage).children(button)),
                 move || line_id,
             )
         }).collect();
@@ -960,6 +976,18 @@ impl SettingsView {
                 .child(div().w_full().py(px(controls::XS)).shaped(Form::Card).tone(&theme, Tone::Well).children(lines).child(foot)),
             || "customize-detail".to_string(),
         )
+    }
+
+    /// `Manage with WORD` on the line of an agent that manages this kind on its own screen: a new tab starts the agent, with Return left to the person, and the button says which word of its screen to
+    /// type there. The sheet is put away by the window, which brings the tab forward.
+    pub(in crate::settings_ui) fn customize_manage(&self, card: &'static VendorSpec, word: &'static str, line_id: &str, cx: &mut Context<Self>) -> AnyElement {
+        let id = format!("{line_id}-manage");
+        let line = card.tui_binary.to_string();
+        let mut button = widgets::button(SharedString::from(id.clone()), tr_f!("Manage with {word}", word = word), widgets::Kind::Quiet, self.theme)
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TypeInNewTab(line.clone()))));
+        // What it starts and what to do there is said where it is pressed.
+        button.interactivity().tooltip(widgets::tip_with(tr_f!("Starts {agent} in a new tab", agent = card.display_name), tr_f!("Press Return there, then type {word}", word = word), self.theme));
+        named(button, move || id).into_any_element()
     }
 
     /// A quiet button of the open row that does something with the view.
@@ -1023,6 +1051,28 @@ pub(super) fn scope_word(scope: Scope) -> &'static str {
     tr!(scope_key(scope))
 }
 
+/// The word of an agent's own screen that manages `sort` where the agent has this row of it (`vendors::own_screen`): none where the agent answers the word as words in a Thread, where its
+/// screen was not read, and where the row is not the agent's.
+fn screen_word_for(agent: VendorId, sort: Sort, has: bool) -> Option<&'static str> {
+    has.then(|| agent.spec().own_screen.manages(sort).on_screen()).flatten()
+}
+
+/// The word of an agent's own screen that the line of that agent under a row ends in a link for: the agent's own row (`screen_word_for`), or any row where Cursio does not read this kind of the
+/// agent, so that its own screen is where the kind is and the line does not end in the sentence that says Cursio cannot say.
+fn manage_word(agent: VendorId, sort: Sort, source: &Source, has: bool) -> Option<&'static str> {
+    let card = agent.spec();
+    if matches!(card.customize.cell(sort), Cell::Unknown) {
+        return card.own_screen.manages(sort).on_screen();
+    }
+    screen_word_for(agent, sort, is_the_agents_own(source, has))
+}
+
+/// Whether a row is the agent's own, so that the agent's own screen can manage it: the agent has it, and it is neither Cursio's (its server, its hooks) nor a thing of the library given to the agent,
+/// which Cursio takes back itself.
+fn is_the_agents_own(source: &Source, has: bool) -> bool {
+    has && !matches!(source, Source::Cursio | Source::Library)
+}
+
 /// The line of an agent in a window under 600 points: two or three words. The two sentences that stay whole are told by their first words in English, which is what
 /// the tests of this function hold to; the page itself no longer asks it about them (`customize_detail` knows them by their cell, in any language).
 fn short_words(words: &str, has: bool, ours: bool) -> String {
@@ -1047,3 +1097,6 @@ mod search_clear_tests;
 mod text_folding_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod link_form_tests;
+// `Manage with WORD` on the line of an agent that manages a kind on its own screen.
+#[cfg(all(test, feature = "offscreen"))]
+mod manage_tests;

@@ -208,6 +208,7 @@ fn an_arm_that_changes_the_settings_only_does_not_take_the_front_from_the_settin
         "TryLook",
         "TestNotification",
         "PlayTone",
+        "ForgetAllowed",
     ] {
         let arm = arm_of(source, name);
         assert!(!arm.contains("show_in_main") && !arm.contains("activate_window"), "`{name}` changes things where they are changed: the settings window keeps the front: {arm}");

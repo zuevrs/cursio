@@ -58,6 +58,16 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// What Claude Code's own screen takes where Settings reaches it too (`own_screen`): `claude auth logout` and `/logout` sign out, and the adapter advertises `/mcp` and `/plugin` (a Thread runs them as words); `/memory`, `/hooks` and `/permissions` are the screen's.
+const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
+    sign_out: super::own_screen::SignOut::Acp { line: "claude auth logout" },
+    servers: super::own_screen::Way::Thread("/mcp"),
+    plugins: super::own_screen::Way::Thread("/plugin"),
+    rules: super::own_screen::Way::Screen("/memory"),
+    hooks: super::own_screen::Way::Screen("/hooks"),
+    allowed: super::own_screen::Way::Screen("/permissions"),
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Claude,
     key: "claude",
@@ -260,6 +270,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its way to sign in is a terminal way (`claude auth login`) that a Thread already runs at the pane's terminal: nothing here changes.
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
+    own_screen: OWN_SCREEN,
     delivery: super::delivery::Delivery::SYSTEM_PROMPT_AND_HOOK,
 };
 

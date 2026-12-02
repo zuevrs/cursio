@@ -62,6 +62,23 @@ impl Workspace {
         Some((crate::vendors::by_name(&log.who)?, log.settings.clone()))
     }
 
+    /// What the Thread in front was told to allow for the rest of its session (`Always allow`), with the agent it is of: the page of that agent lists it. None where the pane shows no Thread, and
+    /// on another computer.
+    pub(crate) fn front_allowed(&self, cx: &gpui_kit::App) -> Option<(crate::vendors::VendorId, Vec<(String, String)>)> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let pane = self.focused_pane().filter(|pane| pane.shows_chat())?;
+        let vendor = crate::vendors::by_name(&pane.terminal.read(cx).chat()?.who)?;
+        Some((vendor, pane.chat.as_ref()?.read(cx).allowed_for_session()))
+    }
+
+    /// One kind of call that the Thread in front was told to allow is asked about again (the page of its agent lists them, and each can be forgotten).
+    pub(crate) fn forget_front_allowed(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(chat) = self.focused_pane().filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) else { return };
+        chat.update(cx, |chat, cx| chat.forget_allowed(key, cx));
+    }
+
     /// The id that the Thread of the front tab keeps its own choice of a scene by (`chat_ui::backdrops::thread_scene`): the session its agent told, where the id is one that can be kept. None where the
     /// pane shows no Thread, or the agent has not told the session yet.
     pub(crate) fn front_thread_id(&self, cx: &gpui_kit::App) -> Option<String> {

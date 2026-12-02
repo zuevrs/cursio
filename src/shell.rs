@@ -1573,6 +1573,11 @@ impl Shell {
                 let line = line.clone();
                 self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, run, window, cx));
             }
+            SettingsEvent::ForgetAllowed(key) => {
+                // The Thread in front asks about that kind of call again. The settings stay where they are: nothing comes forward.
+                let key = key.clone();
+                self.local().update(cx, |workspace, cx| workspace.forget_front_allowed(&key, cx));
+            }
             SettingsEvent::OpenAgentSheet(vendor, line) => {
                 // The sheet is over the Thread of the agent that is in front, or over a new one that the line starts, in the first window, which comes forward to show it.
                 self.show_in_main(from_sheet, window, cx);

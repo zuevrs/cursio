@@ -1,10 +1,11 @@
-//! The Accounts page (b2756, F19): every account of each agent in the order the rotation tries them, with a bar for each window it was told and a way to sign in to it again.
+//! The Accounts page (b2756, F19): every account of each agent in the order the rotation tries them, with a bar for each window it was told and a way to sign in to it again or out of it.
 //!
 //! The page is a LOOK at what is there. The accounts, the switch that moves to the next one at a limit and the rotation itself are the Agents page's and the engine's
 //! (`catalogue_page::account_row`, `accounts::rotate_on_limit_with_error_in`); nothing is moved, picked or kept here. What the page adds is the one place where the accounts of an agent stand side by side:
 //! the one in use first, then the one the rotation moves to, then the others as it would try them, those close to a limit after the ready ones and those that are out last (`accounts::standing`). Each has the bars
 //! of the windows it was told (`limits_card::meter`, the very bar of the plan's card), when they were told if that was a while ago, and `Sign in again`, which opens the agent's own sign-in for that account in a new
-//! tab as `Add account` does (`account_row::sign_in`: the same line behind the variable that names the folder, nothing read out of the folder, no token touched).
+//! tab as `Add account` does (`account_row::sign_in`: the same line behind the variable that names the folder, nothing read out of the folder, no token touched). `Sign out` is the same door the other way
+//! (`sign_out`): the agent is asked over its own protocol where it says it can, and it is typed in a new tab where it signs out on its own screen.
 //!
 //! What was read is kept, and read again out of the way of the window when the page is entered and every `EVERY` seconds while it is open: the files are small and local, a limit moves slowly, and a read on the
 //! window's thread at each frame would hold the page behind Codex's sessions. An agent that tells no windows (Cursor Agent, OpenCode, omp) is listed with its status alone and says so.
@@ -15,10 +16,18 @@ use crate::accounts::{self, standing::{Place, Standing}};
 use crate::controls::{card_kit, limits_card};
 use crate::limits;
 use crate::sessions::Product;
+use gpui_kit::component::button::ButtonVariants as _;
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::Duration;
+
+mod sign_out;
 
 /// How often the page reads the accounts again while it is open.
 const EVERY: Duration = Duration::from_secs(15);
+
+/// How long the agent has to answer `logout`, after it has started.
+const SIGN_OUT_WITHIN: Duration = Duration::from_secs(25);
 
 /// What the page says while the first read has not come, and when no agent has an account.
 const READING: &str = tr_const!("Reading the accounts.");
@@ -28,7 +37,7 @@ const NONE_YET: &str = tr_const!("No accounts yet. Add one under an agent on the
 const LIMITS_ELSEWHERE: &str =
     tr_const!("Accounts are for switching between logins of one agent; the limits of the agent you are signed in to are on the Usage and limits page.");
 /// The words that find the cards of the agents.
-const ACCOUNT_WORDS: &str = "accounts account profile profiles sign in again login limits limit bar five hour week month used left rotation next order quota switch move";
+const ACCOUNT_WORDS: &str = "accounts account profile profiles sign in again out login logout limits limit bar five hour week month used left rotation next order quota switch move";
 /// The place of an account in the order, said at the right end of its row.
 const IN_USE: &str = tr_const!("In use");
 const NEXT: &str = tr_const!("Next in line");
@@ -51,12 +60,13 @@ pub(super) struct Agent {
     pub(super) rotates: bool,
 }
 
-/// What the page keeps: what was read (none until the first read), the read in flight and the timer that reads again.
+/// What the page keeps: what was read (none until the first read), the read in flight and the timer that reads again, and where the `Sign out` of each account stands, by the account's folder.
 #[derive(Default)]
 pub(super) struct Seen {
     pub(super) read: Option<Vec<Agent>>,
     reading: Option<Task<()>>,
     polling: Option<Task<()>>,
+    sign_outs: HashMap<PathBuf, sign_out::Step>,
 }
 
 impl Seen {
@@ -133,6 +143,8 @@ impl SettingsView {
     pub(super) fn sync_accounts_polling(&mut self, cx: &mut Context<Self>) {
         if self.page != Page::Accounts {
             self.accounts_page.polling = None;
+            // What `Sign out` said stands for as long as the person is on the page; a question that was asked is asked again, and a line that said what came of it gives way to the account's own status.
+            self.accounts_page.sign_outs.retain(|_, step| matches!(step, sign_out::Step::Asking { .. }));
             return;
         }
         self.accounts_read(cx);
@@ -159,7 +171,77 @@ impl SettingsView {
     /// `Sign in again` on an account: the agent's own sign-in for that account's folder is opened in a new tab, as `Add account` opens it.
     fn account_sign_in(&mut self, product: Product, dir: &std::path::Path, cx: &mut Context<Self>) {
         let Some(sign_in) = account_row::sign_in(product, dir) else { return };
+        self.accounts_page.sign_outs.remove(dir);
         cx.emit(account_row::sign_in_event(sign_in));
+    }
+
+    /// `Sign out` on an account. Where the agent signs out on its own screen or with a line of its own program, one press types that in a new tab for the person to run, as `Sign in again` does.
+    /// Where Cursio signs out itself, over the agent's own protocol, the first press asks (the line under the account says what the next one does, and `Cancel` takes it back) and the second signs
+    /// out. A press while the agent is being asked does nothing.
+    fn account_sign_out(&mut self, product: Product, profile: &str, dir: &std::path::Path, cx: &mut Context<Self>) {
+        let Some(plan) = sign_out::plan_for(crate::os_shell::typed_form(), product, dir) else { return };
+        let asking = matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Asking { .. }));
+        let sure = matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Sure));
+        match plan {
+            _ if asking => {}
+            sign_out::Plan::Type(tab) => {
+                self.accounts_page.sign_outs.insert(dir.to_path_buf(), sign_out::Step::Said { words: tab.then.clone(), failed: false });
+                cx.emit(SettingsEvent::TypeInNewTab(tab.line));
+                cx.notify();
+            }
+            sign_out::Plan::Ask { typed } if sure => self.account_sign_out_ask(product, profile.to_string(), dir.to_path_buf(), typed, cx),
+            sign_out::Plan::Ask { .. } => {
+                self.accounts_page.sign_outs.insert(dir.to_path_buf(), sign_out::Step::Sure);
+                cx.notify();
+            }
+        }
+    }
+
+    /// `Cancel` on the question that `Sign out` asked: the account stands as it did, with the line of its status.
+    fn account_sign_out_cancel(&mut self, dir: &std::path::Path, cx: &mut Context<Self>) {
+        if matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Sure)) {
+            self.accounts_page.sign_outs.remove(dir);
+            cx.notify();
+        }
+    }
+
+    /// Asks the agent to sign out of the account whose folder is `dir`, out of the way of the window, and says what came of it. Where the agent cannot be run, does not say it can or says no, the line is
+    /// typed in a new tab instead (and the line under the account keeps the agent's own words), so that the press never ends with nothing to do.
+    fn account_sign_out_ask(&mut self, product: Product, profile: String, dir: PathBuf, typed: sign_out::Tab, cx: &mut Context<Self>) {
+        use crate::acp::SignedOut;
+        let (agent, Some(var)) = (product.name(), accounts::env_var(product)) else { return };
+        let launched = self.catalogue.launch_for(product);
+        let (key, folder) = (dir.clone(), dir.clone());
+        let task = cx.spawn(async move |this, cx| {
+            let said = match launched {
+                Ok((command, launch)) => {
+                    let within = launch.within() + SIGN_OUT_WITHIN;
+                    Ok(cx.background_executor().spawn(async move { crate::acp::sign_out_within(&command, &launch, (var, &folder), within) }).await)
+                }
+                Err(why) => Err(why),
+            };
+            let _ = this.update(cx, |this, cx| {
+                let step = match said {
+                    Ok(SignedOut::Done) => sign_out::Step::Said { words: sign_out::signed_out(&profile), failed: false },
+                    Ok(SignedOut::Failed(why)) => {
+                        cx.emit(SettingsEvent::TypeInNewTab(typed.line.clone()));
+                        sign_out::Step::Said { words: sign_out::failed(agent, &profile, &why, &typed), failed: true }
+                    }
+                    Ok(SignedOut::NotOffered) => {
+                        cx.emit(SettingsEvent::TypeInNewTab(typed.line.clone()));
+                        sign_out::Step::Said { words: sign_out::not_offered(agent, &typed), failed: false }
+                    }
+                    Err(why) => {
+                        cx.emit(SettingsEvent::TypeInNewTab(typed.line.clone()));
+                        sign_out::Step::Said { words: sign_out::not_asked(&why, &typed), failed: false }
+                    }
+                };
+                this.accounts_page.sign_outs.insert(dir, step);
+                cx.notify();
+            });
+        });
+        self.accounts_page.sign_outs.insert(key, sign_out::Step::Asking { _task: task });
+        cx.notify();
     }
 
     /// The items of the Accounts page: a card for each agent that has an account, or what to do where none has.
@@ -195,7 +277,12 @@ impl SettingsView {
                 };
                 let status = one.info.status.effective(now).word();
                 let windows = one.said.as_ref().map_or(String::new(), |said| format!(" {}", said.brief()));
-                out.push_str(&format!("  account: {} {}{place} {status}{windows}\n", agent.product.name(), one.info.profile));
+                let step = self.accounts_page.sign_outs.get(&one.info.dir);
+                let sign_out = step.map_or(String::new(), |step| format!(" sign-out:{}", step.word()));
+                out.push_str(&format!("  account: {} {}{place} {status}{windows}{sign_out}\n", agent.product.name(), one.info.profile));
+                if let Some(step) = step {
+                    out.push_str(&format!("  sign-out: {} {}: {}\n", agent.product.name(), one.info.profile, sign_out::words(step, agent.product.name(), &one.info.profile).0));
+                }
             }
         }
         out
@@ -231,13 +318,44 @@ impl SettingsView {
         let dir = one.info.dir.clone();
         let sign_name = format!("accounts-sign-in-{at}");
         let sign = named(
-            card_kit::row_button(SharedString::from(sign_name.clone()), tr!(SIGN_IN_AGAIN), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_in(product, &dir, cx))),
+            card_kit::row_button(SharedString::from(sign_name.clone()), tr!(SIGN_IN_AGAIN), Kind::Quiet, theme).on_click({
+                let dir = dir.clone();
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_in(product, &dir, cx))
+            }),
             move || sign_name,
         );
+        // `Sign out` stands beside it where the agent's card knows a way to do it; where Cursio asked and waits for the second press, `Cancel` stands before it and `Sign in again` gives way: the
+        // question is only whether to sign out.
+        let plan = sign_out::plan_for(crate::os_shell::typed_form(), product, &dir);
+        let step = self.accounts_page.sign_outs.get(&dir);
+        let sure = matches!(step, Some(sign_out::Step::Sure));
+        let out = plan.as_ref().map(|_| {
+            let out_name = format!("accounts-sign-out-{at}");
+            let button = card_kit::row_button(SharedString::from(out_name.clone()), sign_out::button_words(step), if sure { Kind::Secondary } else { Kind::Quiet }, theme)
+                .disabled(matches!(step, Some(sign_out::Step::Asking { .. })))
+                .on_click({
+                    let (dir, profile) = (dir.clone(), one.info.profile.clone());
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_out(product, &profile, &dir, cx))
+                });
+            named(if sure { button.danger() } else { button }, move || out_name)
+        });
+        let cancel = sure.then(|| {
+            let cancel_name = format!("accounts-sign-out-cancel-{at}");
+            named(
+                card_kit::row_button(SharedString::from(cancel_name.clone()), tr!("Cancel"), Kind::Quiet, theme).on_click({
+                    let dir = dir.clone();
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_out_cancel(&dir, cx))
+                }),
+                move || cancel_name,
+            )
+        });
         let place = place_words(one.place).map(|words| named(card_kit::tail_word(&theme, words), { let name = format!("accounts-place-{at}"); move || name }));
-        let tail = div().flex().items_center().gap(px(controls::SM)).children(place).child(sign);
+        let tail = div().flex().items_center().gap(px(controls::SM)).children(place).children((!sure).then_some(sign)).children(cancel).children(out);
         let mut row = card_kit::Row::new(card_kit::Lead::Nothing, one.info.profile.clone()).tail(tail).parts(format!("accounts-{at}"));
-        if let Some((words, mood)) = status_words(one.info.status, now) {
+        // What `Sign out` has come to is what the account says while it stands there; the line of its status is back when the page is left and entered again.
+        if let Some((words, failed)) = step.map(|step| sign_out::words(step, product.name(), &one.info.profile)) {
+            row = row.note(words).note_ink(if failed { theme.danger } else { theme.text_dim }).note_name(format!("accounts-sign-out-said-{at}"));
+        } else if let Some((words, mood)) = status_words(one.info.status, now) {
             row = row.note(words).note_ink(if mood == Mood::Danger { theme.danger } else { theme.warn }).note_name(format!("accounts-status-{at}"));
         }
         let bars = self.account_bars(one.said.as_ref(), tells, &at);

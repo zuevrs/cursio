@@ -36,6 +36,7 @@ pub mod rpc_ui;
 pub mod draft_frame;
 // What each agent keeps of the seven kinds of the Customize view, and where (build172, C1).
 pub mod customize;
+pub mod own_screen;
 pub mod terminal_picks;
 pub mod forced_effort;
 pub mod auto_nudge;
@@ -140,6 +141,8 @@ mod draft_frame_look_tests;
 // What each card keeps of the seven kinds of the Customize view, and that the `/` menu scan reads the cards (build172, C1).
 #[cfg(test)]
 mod customize_tests;
+#[cfg(test)]
+mod own_screen_tests;
 // The places that a card and an agent's own files name, on a system whose paths have a drive and `\` (build179, t1).
 #[cfg(test)]
 mod windows_paths_tests;
@@ -749,6 +752,9 @@ pub struct VendorSpec {
     /// in a Thread, the system prompt or the first message; on its own screen, a start hook, the skill, or nothing, with the reason. The words are the same for every agent; this
     /// is the one place that says how each is reached.
     pub delivery: delivery::Delivery,
+    /// What the agent's own screen takes for the things that Settings reaches too (`own_screen`, a slice at the END of the list): how the person is signed out, the word that manages the
+    /// servers, plugins, rules and hooks, and the one that shows what was allowed. `own_screen::NOTHING_KNOWN` where no list of the agent's commands was read: no link is offered.
+    pub own_screen: own_screen::OwnScreen,
 }
 
 /// Where a Thread sends `Sign in` for an agent (`VendorSpec::sign_in_route`).

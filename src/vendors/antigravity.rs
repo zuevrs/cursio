@@ -532,6 +532,16 @@ impl super::VendorAskedStore for AntigravityAsked {
     }
 }
 
+/// What Antigravity's own screen takes where Settings reaches it too (`own_screen`): its screen has `/logout`, `/mcp`, `/plugin`, `/hooks` and `/permissions`.
+const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
+    sign_out: super::own_screen::SignOut::Screen("/logout"),
+    servers: super::own_screen::Way::Screen("/mcp"),
+    plugins: super::own_screen::Way::Screen("/plugin"),
+    rules: super::own_screen::Way::Unknown,
+    hooks: super::own_screen::Way::Screen("/hooks"),
+    allowed: super::own_screen::Way::Screen("/permissions"),
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Antigravity,
     key: "antigravity",
@@ -737,6 +747,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // one of them waits.
     sign_in_route: super::SignInRoute::AtTerminal(&["oauth-personal"]),
     initialize_within_secs: None,
+    own_screen: OWN_SCREEN,
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "no start event of its hooks has been seen to take a note, and its skills are not in a folder under its own that Cursio may link into",
     ),

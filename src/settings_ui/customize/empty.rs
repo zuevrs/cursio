@@ -144,6 +144,16 @@ impl SettingsView {
         self.customize_empty_says(list, sort, query) && door_of(sort).is_some()
     }
 
+    /// The agent that the list is narrowed to and the word of its own screen that manages this kind, when the list is empty and Cursio has no door of its own to put there (or does not read the kind):
+    /// the empty list then ends in one link to that screen, not in an example from another agent or a page of documentation.
+    pub(super) fn customize_empty_manage(&self, list: &Customize, sort: Sort, query: &str) -> Option<(&'static VendorSpec, &'static str)> {
+        let Reason::Agent(card) = self.customize_reason(list, sort, query) else { return None };
+        if matches!(card.customize.cell(sort), Cell::Not(_)) || (self.customize_empty_says(list, sort, query) && door_of(sort).is_some()) {
+            return None;
+        }
+        card.own_screen.manages(sort).on_screen().map(|word| (card, word))
+    }
+
     /// The sentence and the line under it that an empty list says: what the kind is, or why it is empty (for the dump of the page as well).
     pub(super) fn customize_empty_words(&self, list: &Customize, sort: Sort, query: &str) -> (String, String) {
         let words = say(sort);
@@ -153,12 +163,19 @@ impl SettingsView {
                 tr_f!("No {} match", things(sort)),
                 tr_f!("Nothing of this kind has these words in its name or its first line: {}", query.trim()),
             ),
-            Reason::Agent(card) => match card.customize.cell(sort) {
-                Cell::Not(why) => (format!("{}: {why}", card.display_name), String::new()),
-                Cell::Unknown => (tr_f!("Cursio does not read the {} of {} yet", things(sort), card.display_name), String::new()),
-                // An agent that reads this kind and has none of it: what the kind is, as for a person who has none at all.
-                Cell::Has(_) => (words.title.to_string(), words.about.to_string()),
-            },
+            Reason::Agent(card) => {
+                let (title, about) = match card.customize.cell(sort) {
+                    Cell::Not(why) => (format!("{}: {why}", card.display_name), String::new()),
+                    Cell::Unknown => (tr_f!("Cursio does not read the {} of {} yet", things(sort), card.display_name), String::new()),
+                    // An agent that reads this kind and has none of it: what the kind is, as for a person who has none at all.
+                    Cell::Has(_) => (words.title.to_string(), words.about.to_string()),
+                };
+                // Where the agent's own screen manages the kind, the line under the sentence says what to type there, in place of what the kind is.
+                match self.customize_empty_manage(list, sort, query) {
+                    Some((_, word)) => (title, tr_f!("Press Return in the new tab, then type {word}", word = word)),
+                    None => (title, about),
+                }
+            }
             Reason::Unread(line) => (line.clone(), String::new()),
             Reason::Plain => (words.title.to_string(), words.about.to_string()),
         }
@@ -174,8 +191,16 @@ impl SettingsView {
         if !about.is_empty() {
             block = block.hint(about);
         }
-        if says {
-            let mono = SharedString::from(self.config.font.family.clone());
+        let mono = SharedString::from(self.config.font.family.clone());
+        if let Some((card, _)) = self.customize_empty_manage(list, sort, query) {
+            // The agent's own screen does this: the line under the sentence says what to type once the agent is up, and the one button starts it in a new tab.
+            let line = card.tui_binary.to_string();
+            block = block.action(
+                "customize-empty-manage",
+                tr!("Manage in Terminal"),
+                cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TypeInNewTab(line.clone()))),
+            );
+        } else if says {
             block = block.example(words.example, mono);
             if let Some((label, press)) = press_of(sort) {
                 block = block.action(

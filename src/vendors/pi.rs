@@ -44,6 +44,16 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// What pi's own screen takes where Settings reaches it too (`own_screen`): `/logout` removes the provider's sign-in.
+const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
+    sign_out: super::own_screen::SignOut::Screen("/logout"),
+    servers: super::own_screen::Way::Unknown,
+    plugins: super::own_screen::Way::Unknown,
+    rules: super::own_screen::Way::Unknown,
+    hooks: super::own_screen::Way::Unknown,
+    allowed: super::own_screen::Way::Unknown,
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Pi,
     key: "pi",
@@ -207,6 +217,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The start line that Cursio makes takes the briefing as a file on the flag that `pi --help` lists as adding "text or file contents to the system prompt". The extension of Cursio adds the
     // same words from `before_agent_start` (the page of pi's extensions: a returned `systemPrompt` is the prompt of the run), so a start typed by hand in a pane of Cursio is told as well, and
     // it leaves a prompt that the flag already filled as it is.
+    own_screen: OWN_SCREEN,
     delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL.with_extension().with_flag(
         "--append-system-prompt",
         "A start typed by hand has no flag, so pi has the skill that Set up links into its folder of skills and the extension that Cursio puts in its folder",

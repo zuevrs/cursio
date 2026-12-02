@@ -143,9 +143,11 @@ impl Shell {
         self.open_settings(window, cx);
         // What the Thread in front holds is what it began with: taken when the door is pressed. A window that was just made took it as it was made.
         let thread = self.workspace().and_then(|workspace| workspace.read(cx).front_thread(cx));
+        let allowed = self.workspace().and_then(|workspace| workspace.read(cx).front_allowed(cx));
         self.in_settings_window(cx, |settings, window, cx| {
             if !fresh {
                 settings.agent_page_thread(thread, cx);
+                settings.agent_page_allowed(allowed, cx);
             }
             settings.show_agent(vendor, window, cx);
         });
@@ -184,6 +186,8 @@ impl Shell {
         let known = local.read(cx).known_projects();
         // The Thread in front, for the page of its agent: its rows say what the Thread uses beside what the agent's file says.
         let thread = self.workspace().and_then(|workspace| workspace.read(cx).front_thread(cx));
+        // What that Thread was told to allow for its session, for the same page (`Allowed`).
+        let allowed = self.workspace().and_then(|workspace| workspace.read(cx).front_allowed(cx));
         // Where the Subscriptions page reads what the agents used from: the projects of the window in front, here or on its Computer.
         let subscriptions = self.workspace().map(|workspace| workspace.read(cx).spend_source());
         // The Computer that the front tab runs on: what the sheet of Customize shows is this Mac's whichever it is, and says so.
@@ -198,6 +202,7 @@ impl Shell {
             view.set_project(front, cx);
             view.set_known_projects(known, window, cx);
             view.agent_page_thread(thread, cx);
+            view.agent_page_allowed(allowed, cx);
             if let Some((source, month)) = subscriptions {
                 view.set_subscriptions(source, month, cx);
             }

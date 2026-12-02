@@ -123,6 +123,7 @@ const CLIENT_NAMES: &[(&str, usize, &str)] = &[
     ("acp/engine/session.rs cursio", 1, "the `initialize` of every Thread (`initialize_params`)"),
     ("acp/models_read.rs cursio", 1, "the read of an agent's list of models, which stops at `initialize` or `session/new`"),
     ("acp/list.rs cursio", 1, "`session/list`, the Earlier list of an agent's sessions"),
+    ("acp/sign_out.rs cursio", 1, "`Sign out` on Accounts: `initialize`, then the agent's own documented `logout` where it says it has one; nothing of a token is read or sent"),
     ("acp/write.rs cursio", 1, "the one-off session that asks an agent for a short text"),
     ("catalogue.rs cursio", 1, "the probe of Find an agent: `initialize` only, to learn what sign-in the program offers"),
     ("limits/codex_ask.rs cursio", 1, "the one ask of `codex app-server` that the usage line makes on a press"),

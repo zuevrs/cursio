@@ -143,6 +143,8 @@ mod composer_and_bar;
 mod plugin_line;
 mod permit_card;
 mod always_says_what_it_covers;
+// The kinds of call that a Thread allowed for its session, as the page of its agent lists them and forgets one.
+mod allowed_list;
 mod ask_key_hints;
 mod todo_marks;
 mod plan_window;

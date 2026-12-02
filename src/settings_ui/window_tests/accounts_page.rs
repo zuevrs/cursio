@@ -9,9 +9,9 @@ use crate::atomic_file::kit;
 use crate::sessions::Product;
 
 /// The tabs that the window asked for: the line and whether it is run.
-type Tabs = Rc<RefCell<Vec<(String, bool)>>>;
+pub(super) type Tabs = Rc<RefCell<Vec<(String, bool)>>>;
 
-fn listen_for_tabs(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Tabs, gpui_kit::Subscription) {
+pub(super) fn listen_for_tabs(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Tabs, gpui_kit::Subscription) {
     let lines = Tabs::default();
     let heard = lines.clone();
     let listening = cx.update(|cx| {
@@ -25,7 +25,7 @@ fn listen_for_tabs(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Tab
 }
 
 /// What an account was told of its windows, in the shape of Claude Code's status line, in the account's own folder: where `accounts::list_in` reads it.
-fn told(dir: &std::path::Path, five: f64, week: f64, now: i64) {
+pub(super) fn told(dir: &std::path::Path, five: f64, week: f64, now: i64) {
     let statusline = serde_json::json!({
         "seen_at": now,
         "rate_limits": {
@@ -38,7 +38,7 @@ fn told(dir: &std::path::Path, five: f64, week: f64, now: i64) {
 
 /// Four accounts of Claude Code. By the order of their names they are close, spare, team and work; `work` is in use, so the rotation tries them close, spare, team: `team` is the first that is
 /// ready and is next, `close` is near its limit and `spare` is out of it. The page lists them work, team, close, spare.
-fn four_accounts(base: &std::path::Path, now: i64) {
+pub(super) fn four_accounts(base: &std::path::Path, now: i64) {
     for name in ["work", "team", "close", "spare"] {
         accounts::add_in(base, Product::Claude, name, now).unwrap();
     }
@@ -48,7 +48,7 @@ fn four_accounts(base: &std::path::Path, now: i64) {
 }
 
 /// The Accounts page over the store in `base`: the window opens on General, is told the store, and goes to the page, which reads it out of the window's way; the read is waited for.
-fn the_page(cx: &mut TestAppContext, base: &std::path::Path) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+pub(super) fn the_page(cx: &mut TestAppContext, base: &std::path::Path) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let (guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -63,7 +63,7 @@ fn the_page(cx: &mut TestAppContext, base: &std::path::Path) -> (WindowGuard, An
 }
 
 /// The lines that the page says of its accounts, as a script reads them.
-fn accounts_said(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<String> {
+pub(super) fn accounts_said(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<String> {
     said(cx, view).lines().filter(|line| line.starts_with("  account: ")).map(str::to_string).collect()
 }
 

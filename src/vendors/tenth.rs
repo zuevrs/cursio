@@ -172,6 +172,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     screen_only: &[],
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
+    own_screen: super::own_screen::NOTHING_KNOWN,
     delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL,
 };
 

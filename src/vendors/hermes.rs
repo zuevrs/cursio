@@ -396,6 +396,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // dependencies for this data root`): 20 to 26 s on a quiet Mac and 59 to 82 s at a load of 20, past the 30 s that a program on the disk is given. A person who runs `hermes update` or points
     // `HERMES_HOME` at a new folder met a dead Thread. 120 s is the bound that a package runner is given (`acp::FETCHING_START_WITHIN`); it is a bound with room and no measured time.
     initialize_within_secs: Some(120),
+    own_screen: super::own_screen::NOTHING_KNOWN,
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "its hooks run in a gateway that every screen shares, so no start note reaches one screen, and no page of it names a folder of skills",
     ),

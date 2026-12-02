@@ -138,6 +138,16 @@ impl super::VendorAskedStore for GrokAsked {
     }
 }
 
+/// What Grok's own screen takes where Settings reaches it too (`own_screen`): `/logout`, `/mcps`, `/plugins` and `/hooks`.
+const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
+    sign_out: super::own_screen::SignOut::Screen("/logout"),
+    servers: super::own_screen::Way::Screen("/mcps"),
+    plugins: super::own_screen::Way::Screen("/plugins"),
+    rules: super::own_screen::Way::Unknown,
+    hooks: super::own_screen::Way::Screen("/hooks"),
+    allowed: super::own_screen::Way::Unknown,
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Grok,
     key: "grok",
@@ -349,6 +359,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // or the config file) and has no page, so it stays with the agent.
     sign_in_route: super::SignInRoute::AtTerminal(&["grok.com"]),
     initialize_within_secs: None,
+    own_screen: OWN_SCREEN,
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "its SessionStart is a passive event and nothing shows that a reply reaches its model; Cursio has not seen it follow a link into a skills folder and does not install its tools",
     ),

@@ -70,6 +70,9 @@ pub(crate) mod strict;
 mod models_read;
 // What a helper of Claude Code said, read back from the file that Claude Code keeps of it, for the chip `Transcript` of its card (`engine::helper_record`).
 mod claude_helper;
+// Signing out of an agent that says it can (ACP `logout`) over a connection of its own, with no Thread: `Sign out` on the Accounts page.
+#[cfg(feature = "gui")]
+mod sign_out;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, Write};
@@ -128,6 +131,8 @@ pub use self::transcript::{Detail, Step, StepStatus};
 pub use self::write::{ModelUsed, write_within_as};
 #[cfg(feature = "gui")]
 pub use self::models_read::{Heard, read_models_from_initialize_within, read_models_heard_within};
+#[cfg(feature = "gui")]
+pub use self::sign_out::{SignedOut, sign_out_within};
 pub(crate) use self::tools::scope_reads_threads;
 
 use self::ask::*;

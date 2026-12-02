@@ -37,6 +37,10 @@ mod has;
 #[path = "agent_page/texts.rs"]
 pub(in crate::settings_ui) mod texts;
 
+// The frame `Allowed`: what the agent's own rules let it do without asking, and what Cursio was told to allow for the Thread in front, each of which can be forgotten.
+#[path = "agent_page/allowed.rs"]
+pub(in crate::settings_ui) mod allowed;
+
 /// How wide the list of agents is, in points.
 pub(in crate::settings_ui) const LIST_WIDTH: f32 = 176.0;
 /// How tall the head of the agent is at the least: it is as tall as its lines need where they are more than one line of the word, one line of the place and the mark.
@@ -54,6 +58,7 @@ pub(in crate::settings_ui) const FRAME_STARTS: (&str, &str) = (tr_const!("How it
 pub(in crate::settings_ui) const FRAME_CURSIO: (&str, &str) = (CURSIO_IN, "cursio status hooks skill tools helper opens default small jobs account");
 pub(in crate::settings_ui) const FRAME_HAS: (&str, &str) = (tr_const!("What it has"), "has skills servers rules commands hooks subagents plugins add");
 pub(in crate::settings_ui) const FRAME_SESSIONS: (&str, &str) = (tr_const!("Sessions"), "sessions earlier history project resume");
+pub(in crate::settings_ui) use allowed::FRAME_ALLOWED;
 pub(in crate::settings_ui) const FOOT: (&str, &str) = (tr_const!("Homepage and command"), "homepage command run runs show hide about computers another computer program flags");
 
 /// The mark of an agent in the list, in the strip and in the head.
@@ -524,6 +529,7 @@ impl SettingsView {
                     items.push(self.frame_starts(row, data, window, cx));
                     items.push(self.frame_cursio(row, data, window, cx));
                     items.extend(self.frame_has(data, cx));
+                    items.extend(self.frame_allowed(data, cx));
                     items.extend(self.frame_sessions(data));
                 } else {
                     items.extend(Self::agent_page_unread());
@@ -543,7 +549,7 @@ impl SettingsView {
     /// The four frames of an agent that is here with nothing in them, while the page has not read its files: each is a block with no height, listed by its label and its words as the
     /// frame is, so that a search finds it at once and the table of the search says the same before the read and after it.
     fn agent_page_unread() -> Vec<Item> {
-        [FRAME_STARTS, FRAME_CURSIO, FRAME_HAS, FRAME_SESSIONS].into_iter().map(|(label, words)| Item::Block { label: tr!(label), words, body: div().into_any_element() }).collect()
+        [FRAME_STARTS, FRAME_CURSIO, FRAME_HAS, FRAME_ALLOWED, FRAME_SESSIONS].into_iter().map(|(label, words)| Item::Block { label: tr!(label), words, body: div().into_any_element() }).collect()
     }
 
     /// A frame of a section: its name over a card of lines. The card is known to a script as `agent-page-frame-NAME`.
@@ -902,6 +908,7 @@ impl SettingsView {
         out.push_str(&format!("    status: {fault} | {}\n", data.status.words));
         out.push_str(&self.agent_page_cursio_describe(row));
         out.push_str(&self.agent_page_has_describe(data));
+        out.push_str(&self.agent_page_allowed_describe(data));
         out
     }
 }

@@ -302,6 +302,9 @@ pub enum SettingsEvent {
     /// `Choose...` of the row `Thread background`, or of the row `Scene` of a plugin that gives scenes, was pressed: the card that chooses what stands behind the Threads is asked for: it is
     /// over the first window, and the settings window stays open and has the keyboard back when the card is put away (`Shell::open_scene_card_from_settings`; A1145).
     ChooseScene,
+    /// `Forget` on a line of `Allowed` on the page of an agent was pressed: the Thread in front is asked about that kind of call again (the key is the one that `Always allow` kept it by);
+    /// nothing is sent to the agent, whose own rules are its own.
+    ForgetAllowed(String),
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -5184,6 +5187,7 @@ impl SettingsView {
                     (tr!(catalogue_page::agent_page::FRAME_STARTS.0), String::new(), catalogue_page::agent_page::FRAME_STARTS.1, None),
                     (tr!(catalogue_page::agent_page::FRAME_CURSIO.0), String::new(), catalogue_page::agent_page::FRAME_CURSIO.1, None),
                     (tr!(catalogue_page::agent_page::FRAME_HAS.0), String::new(), catalogue_page::agent_page::FRAME_HAS.1, None),
+                    (tr!(catalogue_page::agent_page::FRAME_ALLOWED.0), String::new(), catalogue_page::agent_page::FRAME_ALLOWED.1, None),
                     (tr!(catalogue_page::agent_page::FRAME_SESSIONS.0), String::new(), catalogue_page::agent_page::FRAME_SESSIONS.1, None),
                     (tr!(catalogue_page::agent_page::FOOT.0), String::new(), catalogue_page::agent_page::FOOT.1, None),
                     (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, None),

@@ -55,6 +55,16 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// What OpenCode's own screen takes where Settings reaches it too (`own_screen`): `opencode auth logout` signs out, and `/mcps` turns its servers on and off.
+const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
+    sign_out: super::own_screen::SignOut::Line("opencode auth logout"),
+    servers: super::own_screen::Way::Screen("/mcps"),
+    plugins: super::own_screen::Way::Unknown,
+    rules: super::own_screen::Way::Unknown,
+    hooks: super::own_screen::Way::Unknown,
+    allowed: super::own_screen::Way::Unknown,
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::OpenCode,
     key: "opencode",
@@ -221,6 +231,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its way to sign in is a terminal way of its own (`opencode auth login`), which a Thread already runs at the pane's terminal: nothing here changes.
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
+    own_screen: OWN_SCREEN,
     delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL
         .flag_unknown(
             "its saved help page lists no flag that adds words to its system prompt (`--agent` picks a persona and `--prompt` is the first message), and its `instructions` are a key of the person's own config, which Cursio never edits",

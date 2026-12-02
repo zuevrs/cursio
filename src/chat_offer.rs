@@ -944,6 +944,13 @@ fn card_screen_only(talk: &Talk) -> &'static [&'static str] {
     talk.terminal().map_or(&[], |product| product.spec().screen_only)
 }
 
+/// Whether a Thread of this agent names a door for `name` (no slash, any case): a name of the common list or of the agent's card. What Settings opens on the agent's own screen
+/// (`vendors::own_screen`) is held against this, so that a word is a door in the Thread wherever Settings offers it.
+#[cfg(test)]
+pub(crate) fn is_screen_word(vendor: crate::vendors::VendorId, name: &str) -> bool {
+    TERMINAL_ONLY.iter().chain(vendor.spec().screen_only.iter()).any(|own| own.eq_ignore_ascii_case(name))
+}
+
 /// The commands of the agent's own screen that this Thread cannot run, by name: the common list, and the card's of the agent of the Thread.
 fn screen_only(talk: &Talk) -> impl Iterator<Item = &'static &'static str> {
     TERMINAL_ONLY.iter().chain(card_screen_only(talk).iter())

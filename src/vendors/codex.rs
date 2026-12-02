@@ -48,6 +48,16 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// What Codex's own screen takes where Settings reaches it too (`own_screen`): `codex logout`, and its adapter advertises `/logout` and `/mcp`; `/plugins` and `/hooks` are the screen's.
+const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
+    sign_out: super::own_screen::SignOut::Acp { line: "codex logout" },
+    servers: super::own_screen::Way::Thread("/mcp"),
+    plugins: super::own_screen::Way::Screen("/plugins"),
+    rules: super::own_screen::Way::Unknown,
+    hooks: super::own_screen::Way::Screen("/hooks"),
+    allowed: super::own_screen::Way::Unknown,
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Codex,
     key: "codex",
@@ -218,6 +228,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The agent drives the browser and a page of its own that comes back to a port of this Mac: nothing is pasted, so a Thread signs in by `authenticate` as it did.
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
+    own_screen: OWN_SCREEN,
     delivery: super::delivery::Delivery::SYSTEM_PROMPT_AND_HOOK,
 };
 

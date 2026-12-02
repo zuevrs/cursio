@@ -117,11 +117,12 @@ fn a_list_that_is_empty_for_a_reason_of_the_persons_own_says_that_reason_and_has
     assert!(boxes.has("customize-empty") && !boxes.has("customize-empty-example") && !boxes.has("customize-empty-door"), "{seen}");
     assert!(boxes.has("customize-door"), "the door stays in the row");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.customize_escape(window, cx))).expect("the window is open");
-    // An agent that Cursio does not read for this kind: the line says it, with no example of what to add.
+    // An agent that Cursio does not read for this kind: the line says it, with nothing of the library's to add. MENDED to the new fact: Codex's own screen manages plugins, so the empty card is not a
+    // dead end any more: its one button starts Codex there (`customize-empty-manage`) and its example is the word to type, not a thing to add.
     click(cx, handle, "customize-pill-plugins");
     click(cx, handle, "customize-agent-codex");
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
     assert!(seen.contains("customize empty: Cursio does not read the plugins of Codex yet"), "{seen}");
-    assert!(!boxes.has("customize-empty-example") && !boxes.has("customize-empty-door"), "{seen}");
+    assert!(boxes.has("customize-empty-manage") && !boxes.has("customize-empty-door"), "{seen}");
 }

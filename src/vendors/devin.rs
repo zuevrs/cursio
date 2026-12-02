@@ -277,6 +277,16 @@ impl VendorHooks for DevinHooks {
     }
 }
 
+/// What Devin's own screen takes where Settings reaches it too (`own_screen`): its screen has `/logout`, `/mcp` and `/hooks`.
+const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
+    sign_out: super::own_screen::SignOut::Screen("/logout"),
+    servers: super::own_screen::Way::Screen("/mcp"),
+    plugins: super::own_screen::Way::Unknown,
+    rules: super::own_screen::Way::Unknown,
+    hooks: super::own_screen::Way::Screen("/hooks"),
+    allowed: super::own_screen::Way::Unknown,
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Devin,
     key: "devin",
@@ -589,6 +599,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // of the pane, whose screen has a way to paste a token. The one way that its handshake lists is the browser's.
     sign_in_route: super::SignInRoute::AtTerminal(&["devin-browser"]),
     initialize_within_secs: None,
+    own_screen: OWN_SCREEN,
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "nothing says its SessionStart takes what a hook prints, and it has no folder of skills that Cursio links into",
     ),
