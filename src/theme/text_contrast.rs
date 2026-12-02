@@ -48,6 +48,7 @@ impl Theme {
     /// again (see the head of this file). The fills that are pointed at and picked are mixed with the text, so the text is read against them twice: once to move it, once to
     /// read the surfaces that its move changed.
     fn higher(mut self) -> Theme {
+        let was = self;
         let dark = self.appearance == Appearance::Dark;
         let (held, pressed) = self.words_stand_on();
         let every: Vec<Hsla> = held.iter().chain(&pressed).copied().collect();
@@ -67,6 +68,11 @@ impl Theme {
         self.text_dim = apart(dim, faint, &every);
         self.text_faint = faint;
         self.chrome_rest = self.rest_of(self.text_dim);
-        self
+        // A look of the middle (a pink ground, a grey one under the Glass) has surfaces that no end of the scale is far from, and the end that `pole_of` picks by how light they are on
+        // the average can be the nearer one: such a look is left as it was, for `higher` is never nearer to a surface than `normal` was.
+        let (held, _) = was.words_stand_on();
+        let reads = |ink: Hsla| held.iter().map(|surface| contrast(over(ink, *surface), *surface)).fold(f32::MAX, f32::min);
+        let nearer = [(was.text, self.text), (was.text_dim, self.text_dim), (was.text_faint, self.text_faint)].into_iter().any(|(before, after)| reads(after) < reads(before) - 1e-3);
+        if nearer { was } else { self }
     }
 }

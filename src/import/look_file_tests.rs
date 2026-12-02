@@ -48,6 +48,13 @@ fn the_letters_of_a_name_that_is_cut_by_a_line_break_are_all_kept() {
 }
 
 #[test]
+fn a_name_that_has_a_mark_that_turns_a_line_round_is_read_back_without_it() {
+    // Another terminal's name for its colours may carry one (U+202A to U+202E, U+2066 to U+2069): the picker says it in a line, and the mark would set the rest of the line the other way.
+    let back = SchemeFile::parse("imported-wezterm-x", &look_named("Two\u{202e}Lines \u{2066}x\u{2069}").render()).unwrap();
+    assert_eq!(back.name, "TwoLines x");
+}
+
+#[test]
 fn a_name_that_has_a_quote_or_a_backslash_is_written_without_them_as_before() {
     let back = SchemeFile::parse("imported-wezterm-x", &look_named(r#"Say "hi" \o/"#).render()).unwrap();
     assert_eq!(back.name, "Say hi o/");

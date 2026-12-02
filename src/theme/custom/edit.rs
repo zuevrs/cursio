@@ -199,10 +199,10 @@ pub fn read_hex(text: &str) -> Option<Rgb> {
 /// What is said under the well whose text is not a colour (yet). The same words whether the field is empty or half written.
 pub const NOT_A_COLOUR: &str = tr_const!("Write it as #rrggbb, six digits");
 
-/// What a name says about itself: its letters, as the picker will show them. Control characters are not letters, and the blanks at
-/// its ends and the second of two in a row are not either.
+/// What a name says about itself: its letters, as the picker will show them. Control characters are not letters, nor are the marks that turn a line round
+/// (`wire::is_turning`: a paste brings them, and the name is drawn in the picker and the palette), and the blanks at its ends and the second of two in a row are not either.
 pub fn clean_name(text: &str) -> String {
-    let kept: String = text.chars().filter(|ch| !ch.is_control()).collect();
+    let kept: String = text.chars().filter(|ch| !ch.is_control() && !crate::wire::is_turning(*ch)).collect();
     kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -505,6 +505,14 @@ mod tests {
         assert!(same_name(" My  NORD ", "my nord"));
         assert!(!same_name("My Nord", "My-Nord"));
         assert_eq!(clean_name("  a\u{7}b \t c\n"), "ab c");
+    }
+
+    #[test]
+    fn a_name_has_none_of_the_marks_that_turn_a_line_round_and_is_the_same_name_without_them() {
+        // A name that was pasted may carry a mark of U+202A to U+202E or of U+2066 to U+2069: it shows nothing, it sets the rest of the picker's line the other way, and two looks that
+        // read the same were two looks, since the check of a taken name did not see the mark.
+        assert_eq!(clean_name("No\u{202e}rd \u{2066}Light\u{2069}"), "Nord Light");
+        assert!(same_name("Nord", "No\u{202e}rd"), "a look is not named as another is, with a mark that shows nothing between its letters");
     }
 
     #[test]

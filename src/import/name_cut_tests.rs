@@ -99,15 +99,16 @@ fn a_name_of_nothing_is_still_refused() {
     assert_eq!(look_named(&one_cluster).unwrap_err(), "has no name", "a cluster of 71 letters does not fit in 60");
 }
 
-/// The whole corpus of hostile texts as names, at their own lengths: what is kept is a start of the name (its control characters left out)
-/// that ends where a cluster ends, no longer than the count.
+/// The whole corpus of hostile texts as names, at their own lengths: what is kept is a start of the name (its control characters left out, and for a look the marks that turn a line round
+/// as well: the picker says its name in a line) that ends where a cluster ends, no longer than the count.
 #[test]
 fn every_hostile_name_is_cut_whole_as_the_name_of_a_look_and_as_the_name_of_a_profile() {
     for (what, text) in hostile::texts() {
         let clean: String = text.chars().filter(|ch| !ch.is_control()).collect();
+        let plain: String = clean.chars().filter(|ch| !crate::wire::is_turning(*ch)).collect();
         match look_named(&text) {
-            Ok(look) => hostile::assert_cut_whole(&clean, 60, &look.name),
-            Err(why) => assert!(why == "has no name" && clean.trim().is_empty(), "{what}: {why}"),
+            Ok(look) => hostile::assert_cut_whole(&plain, 60, &look.name),
+            Err(why) => assert!(why == "has no name" && plain.trim().is_empty(), "{what}: {why}"),
         }
         let name = profile_named(&text).unwrap_or_else(|| panic!("{what}: a profile has a name"));
         hostile::assert_cut_whole(&clean, 40, &name);

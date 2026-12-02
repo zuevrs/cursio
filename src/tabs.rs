@@ -621,9 +621,11 @@ fn tidy(text: &str, longest: usize) -> Option<String> {
 }
 
 /// Which of these tab names are also another tab's. A tab says its folder after its name only then: with no twin the name
-/// is the one title, and the folder is a line of words the strip does not need.
+/// is the one title, and the folder is a line of words the strip does not need. A letter written as one character and the same
+/// letter written as a letter and its mark are one letter (`fold::form`), so two tabs that look alike are twins.
 pub fn shared_names(names: &[&str]) -> Vec<bool> {
-    names.iter().map(|name| names.iter().filter(|other| *other == name).count() > 1).collect()
+    let forms: Vec<_> = names.iter().map(|name| crate::fold::form(name)).collect();
+    forms.iter().map(|name| forms.iter().filter(|other| *other == name).count() > 1).collect()
 }
 
 /// `text` trimmed when it has at least one visible character in it.
@@ -698,7 +700,9 @@ pub fn strip_words(tabs: &[Wording]) -> Vec<(String, Option<String>)> {
         .collect();
     let primary_titles: Vec<&str> = primary.iter().map(|(title, _)| title.as_str()).collect();
     let still_twins = shared_names(&primary_titles);
-    let mut seen: Vec<(&str, Option<&str>, usize)> = Vec::new();
+    // The title and the folder of each as they look, a letter written either way being one letter (as `shared_names` has it).
+    let looks: Vec<_> = primary.iter().map(|(title, folder)| (crate::fold::form(title), folder.map(crate::fold::form))).collect();
+    let mut seen: Vec<(&(_, _), usize)> = Vec::new();
     primary
         .iter()
         .enumerate()
@@ -706,17 +710,14 @@ pub fn strip_words(tabs: &[Wording]) -> Vec<(String, Option<String>)> {
             if !still_twins[ix] {
                 return (title.clone(), None);
             }
-            let elsewhere = primary
-                .iter()
-                .enumerate()
-                .any(|(at, (other_title, other_folder))| at != ix && other_title == title && other_folder != folder);
-            let nth = match seen.iter_mut().find(|(t, f, _)| *t == title.as_str() && *f == *folder) {
-                Some((_, _, count)) => {
+            let elsewhere = looks.iter().enumerate().any(|(at, other)| at != ix && other.0 == looks[ix].0 && other.1 != looks[ix].1);
+            let nth = match seen.iter_mut().find(|(way, _)| **way == looks[ix]) {
+                Some((_, count)) => {
                     *count += 1;
                     *count
                 }
                 None => {
-                    seen.push((title.as_str(), *folder, 1));
+                    seen.push((&looks[ix], 1));
                     1
                 }
             };
@@ -749,10 +750,10 @@ pub fn title_for_card((title, place): (String, Option<String>)) -> String {
 
 /// What a row of the sidebar says after its title when another row has that title: the folder its tab is in, else the name of
 /// its project. Never the title over again: a shell is named after its folder, and `alpha alpha` is one word said twice (the
-/// words are compared without the blanks round them and without their case).
+/// words are compared without the blanks round them, without their case and with a letter written either way as one letter).
 pub fn place_after(title: &str, folder: Option<&str>, project: Option<&str>) -> Option<String> {
-    let own = title.trim().to_lowercase();
-    [folder, project].into_iter().filter_map(non_empty).find(|place| place.to_lowercase() != own).map(str::to_string)
+    let own = crate::fold::lower(title.trim());
+    [folder, project].into_iter().filter_map(non_empty).find(|place| crate::fold::lower(place) != own).map(str::to_string)
 }
 
 /// The offset to give a scrolled list so that one of its rows is seen whole, or `None` when it is seen whole already and
@@ -1599,6 +1600,24 @@ mod tests {
         assert_eq!(shared_names(&["a", "a", "a"]), [true, true, true]);
         assert_eq!(shared_names(&["alpha"]), [false]);
         assert!(shared_names(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_name_written_with_a_letter_and_its_mark_is_the_name_written_with_the_letter_alone() {
+        // `é` as one character and as `e` and a mark look alike, so two tabs called so are twins; a name with no twin is not one.
+        assert_eq!(shared_names(&["caf\u{e9}", "cafe\u{301}", "cafe"]), [true, true, false]);
+        // In one folder, however the letters of the folder are written, the second is numbered like any twin.
+        let together = [tab("caf\u{e9}", Some("d\u{e9}p\u{f4}t"), None), tab("cafe\u{301}", Some("de\u{301}po\u{302}t"), None)];
+        assert_eq!(strip_words(&together), [("caf\u{e9}".to_string(), None), ("cafe\u{301}".to_string(), Some("\u{b7} 2".to_string()))]);
+        // In two folders each says its own.
+        let apart = [tab("caf\u{e9}", Some("alpha"), None), tab("cafe\u{301}", Some("beta"), None)];
+        assert_eq!(
+            strip_words(&apart),
+            [("caf\u{e9}".to_string(), Some("alpha".to_string())), ("cafe\u{301}".to_string(), Some("beta".to_string()))]
+        );
+        // A row of the sidebar does not say its title again after it, written the one way or the other.
+        assert_eq!(place_after("caf\u{e9}", None, Some("cafe\u{301}")), None);
+        assert_eq!(place_after("cafe\u{301}", Some("caf\u{e9}"), Some("alpha")).as_deref(), Some("alpha"));
     }
 
     /// A tab nobody named, as the strip is told of it.

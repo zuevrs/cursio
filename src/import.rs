@@ -788,9 +788,9 @@ impl SchemeFile {
         for (slot, text) in ansi.iter_mut().zip(&file.ansi) {
             *slot = one("an ansi colour", text)?;
         }
-        // The control characters go first and the sixty are letters of the name; the cut is between whole clusters, so a flag or a family on
-        // the edge is kept whole or left out, never half (b163).
-        let name: String = file.name.chars().filter(|ch| !ch.is_control()).collect();
+        // The control characters and the marks that turn a line round (`wire::is_turning`: a file may come from anywhere, and the name is drawn in the picker) go first and the sixty are letters of
+        // the name; the cut is between whole clusters, so a flag or a family on the edge is kept whole or left out, never half (b163).
+        let name: String = file.name.chars().filter(|ch| !ch.is_control() && !crate::wire::is_turning(*ch)).collect();
         let name = crate::graphemes::head(&name, 60).to_string();
         if name.trim().is_empty() {
             return Err("has no name".into());

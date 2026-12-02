@@ -15,12 +15,19 @@ use std::path::{Path, PathBuf};
 /// The most letters of an id that a name gives. The id is the name of the file, and `import::hand_id_ok` allows 48.
 const MOST_ID: usize = 40;
 
+/// What the number that ends an id takes of it: the dash and the eight digits (`number_of`).
+const NUMBER_ROOM: usize = 9;
+
 /// What the name of a look gives as its id and as the name of its file: its letters and digits in lower case and one dash for each run of anything
-/// else (`My Midnight!` is `my-midnight`). A name with no such letter in it (a name in another alphabet) gets `look-` and a number made of the name,
-/// so that one name is always the same id and two names are not. No id has a slash or a dot in it, so no name reaches outside the folder.
+/// else (`My Midnight!` is `my-midnight`). A name with no such letter in it (a name in another alphabet) gets `look-` and a number made of the name, and one that has letters of another alphabet
+/// besides ours (`Моя Nord`, which is what the sheet calls a look that starts from Nord in Russian) ends in that number too, so that one name is always the same id and two names are not,
+/// and the letters of ours alone are never taken for a look of Cursio's own (`nord`). No id has a slash or a dot in it, so no name reaches outside the folder, and none is a name that Windows keeps for a
+/// device (`Nul` is `my-nul`: there `nul.toml` is the device, which takes what is written and keeps none of it).
 pub fn id_of(name: &str) -> String {
     let mut id = String::new();
     let mut gap = false;
+    // A letter or a digit that is not ours is only a gap in the id, so what the id says is less than what the name says.
+    let mut unsaid = false;
     for ch in name.chars() {
         if ch.is_ascii_alphanumeric() {
             if gap && !id.is_empty() {
@@ -30,18 +37,22 @@ pub fn id_of(name: &str) -> String {
             id.push(ch.to_ascii_lowercase());
         } else {
             gap = true;
+            unsaid |= ch.is_alphanumeric();
         }
     }
     // Only ASCII is in it, so the cut cannot fall inside a letter.
-    id.truncate(MOST_ID);
+    id.truncate(if unsaid { MOST_ID - NUMBER_ROOM } else { MOST_ID });
     while id.ends_with('-') {
         id.pop();
     }
     if id.is_empty() {
         id = format!("look-{:08x}", number_of(name));
+    } else if unsaid {
+        id = format!("{id}-{:08x}", number_of(name));
     }
-    // A file that begins so is read as a look that came from another terminal, by the reader of those.
-    if id.starts_with(import::ID_PREFIX) {
+    // A file that begins so is read as a look that came from another terminal, by the reader of those. A device name of Windows gets the same word on every system, so that a folder of looks
+    // that a Mac and a Windows share has one id for one name.
+    if id.starts_with(import::ID_PREFIX) || crate::os_fs::names_a_device(&id) {
         id = format!("my-{id}");
     }
     id
@@ -185,6 +196,42 @@ mod tests {
             assert!(!id.starts_with('-') && !id.ends_with('-') && !id.contains("--"), "{hostile:?} gave {id:?}");
             assert!(id.len() <= 43, "{hostile:?} gave {id:?}");
         }
+    }
+
+    /// Windows keeps `con`, `prn`, `aux`, `nul`, `com0` to `com9` and `lpt0` to `lpt9` for devices, with any ending after a dot: `nul.toml` is the device there, which takes what is written and
+    /// keeps none of it, so a look named `Nul` was told it was saved and was gone. The id is the same on every system (the folder of looks may be shared), so no id is one.
+    #[test]
+    fn a_name_that_windows_keeps_for_a_device_gives_an_id_that_is_no_device_there() {
+        for name in ["Con", "PRN", "aux", "Nul", "nul!", " Con ", "COM1", "com9", "com0", "LPT1", "lpt0"] {
+            let id = id_of(name);
+            assert!(!crate::os_fs::names_a_device(&id), "{name:?} gave {id:?}, which Windows keeps for a device");
+            assert!(import::hand_id_ok(&id) && id.len() <= 43, "{name:?} gave {id:?}");
+        }
+        assert_eq!(id_of("Nul"), "my-nul");
+        assert_eq!(id_of("Nulls"), "nulls", "a name that only begins as one is its own id");
+        assert_eq!(id_of("Con Air"), "con-air", "and so is one that goes on with another word");
+        assert_eq!(id_of("com10"), "com10", "COM10 is not a device name");
+    }
+
+    /// `Моя Nord` is what a new look that starts from Nord is called in Russian (`My {of}`): its letters of ours alone are `nord`, which is the id of a look of Cursio's own, so the name that the sheet
+    /// itself offers was refused when it was saved ("a name that Cursio keeps"). A name that has letters of another alphabet in it besides ours is not the name that its ASCII letters alone make.
+    #[test]
+    fn a_name_with_letters_of_two_alphabets_is_not_the_id_of_the_letters_of_ours_alone() {
+        let mine = id_of("\u{41c}\u{43e}\u{44f} Nord");
+        assert_ne!(mine, "nord", "the id of the look that it starts from");
+        assert!(!by_hand::reserved(&mine) && import::hand_id_ok(&mine), "{mine:?} is no id for a look of the person's own");
+        assert!(mine.starts_with("nord-"), "the letters that are ours are still in it: {mine:?}");
+        // Another name that has the same letters of ours is another id, and the same name written with other blanks or capitals is the same id.
+        assert_ne!(mine, id_of("\u{422}\u{432}\u{43e}\u{44f} Nord"));
+        assert_eq!(mine, id_of("  \u{43c}\u{43e}\u{44f}   NORD "));
+        // A name of our letters alone, and one with none of them, are the ids that they were.
+        assert_eq!(id_of("My Nord"), "my-nord");
+        assert_eq!(id_of("Nord 2"), "nord-2");
+        assert!(id_of("\u{41f}\u{43e}\u{43b}\u{43d}\u{43e}\u{447}\u{44c}").starts_with("look-"));
+        // A long one is cut before its number, which stays whole.
+        let long = format!("\u{41c}{}", "abcdefghij".repeat(8));
+        let id = id_of(&long);
+        assert!(id.len() <= MOST_ID && id.ends_with(&format!("-{:08x}", number_of(&long))) && import::hand_id_ok(&id), "{id:?}");
     }
 
     #[test]

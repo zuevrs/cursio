@@ -255,6 +255,8 @@ impl ThemeEditorView {
         };
         self.hold = made;
         self.refusal = None;
+        // A point of the picker is editing, as typing is: it answers the question that was over the buttons (`typed`).
+        self.asking = false;
         self.draft.put_colour(slot, made.rgb());
         self.show_text(slot, window, cx);
         self.ask_for_preview(cx);
@@ -267,6 +269,7 @@ impl ThemeEditorView {
             return;
         }
         self.refusal = None;
+        self.asking = false;
         self.draft.swap_ansi(from, onto);
         if let Some(slot @ Slot::Ansi(_)) = self.picked {
             self.show_text(slot, window, cx);

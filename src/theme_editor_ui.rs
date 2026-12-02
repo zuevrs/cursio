@@ -265,6 +265,8 @@ impl ThemeEditorView {
         let name = names::made_up(self.dice, &|name| edit::same_name(name, &held) || self.others.iter().any(|(_, other)| edit::same_name(other, name)));
         self.dice = self.dice.wrapping_add(1);
         self.refusal = None;
+        // The dice is editing, as typing is: a person who throws it has answered the question that was over the buttons.
+        self.asking = false;
         self.draft.set_name(&name);
         self.name.update(cx, |field, cx| field.preset(&name, window, cx));
         let focus = self.name.read(cx).focus.clone();

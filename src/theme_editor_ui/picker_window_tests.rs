@@ -9,12 +9,12 @@ use alacritty_terminal::vte::ansi::Rgb;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{InputEvent as _, TestAppContext};
 
-const PLANE: &str = "theme-editor-picker-plane";
+pub(super) const PLANE: &str = "theme-editor-picker-plane";
 const LIGHTNESS: &str = "theme-editor-picker-lightness";
 const CHROMA: &str = "theme-editor-picker-chroma";
 
 /// The window made tall, so that the body of the sheet shows the picker whole wherever it stands.
-fn roomy(cx: &mut TestAppContext, sheet: &Sheet) {
+pub(super) fn roomy(cx: &mut TestAppContext, sheet: &Sheet) {
     cx.update_window(sheet.handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(900.0), px(1300.0)));
         window.bounds_changed(cx);
@@ -68,13 +68,13 @@ fn release(cx: &mut TestAppContext, sheet: &Sheet, (x, y): (f32, f32)) {
 }
 
 /// A press and a let-go at one place.
-fn tap(cx: &mut TestAppContext, sheet: &Sheet, place: (f32, f32)) {
+pub(super) fn tap(cx: &mut TestAppContext, sheet: &Sheet, place: (f32, f32)) {
     down(cx, sheet, place);
     release(cx, sheet, place);
 }
 
 /// The place, in the points of the window, that is `fx` of the way across the named part as it was drawn and `fy` of the way down it.
-fn place(name: &str, fx: f32, fy: f32) -> (f32, f32) {
+pub(super) fn place(name: &str, fx: f32, fy: f32) -> (f32, f32) {
     let (x, y, width, height, ..) = probe::drawn_of(name).unwrap_or_else(|| panic!("{name} is drawn"));
     (x + fx * width, y + fy * height)
 }

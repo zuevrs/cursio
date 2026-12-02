@@ -117,9 +117,9 @@ fn colour_of(text: &str, key: &str, value: &Spanned<DeValue<'_>>) -> Result<[u8;
 
 fn name_of(text: &str, value: &Spanned<DeValue<'_>>) -> Result<String, Slip> {
     let word = word_of(text, "name", value)?;
-    // The control characters go first and the sixty are letters of the name; the cut is between whole clusters, so a flag or a family on
-    // the edge is kept whole or left out, never half.
-    let cleaned: String = word.chars().filter(|ch| !ch.is_control()).collect();
+    // The control characters and the marks that turn a line round (`wire::is_turning`: a file of somebody else's may carry them, and the name is drawn in the picker and the palette) go first
+    // and the sixty are letters of the name; the cut is between whole clusters, so a flag or a family on the edge is kept whole or left out, never half.
+    let cleaned: String = word.chars().filter(|ch| !ch.is_control() && !crate::wire::is_turning(*ch)).collect();
     let cleaned = crate::graphemes::head(&cleaned, 60).trim().to_string();
     if cleaned.is_empty() { Err(slip(text, value.span().start, "name has no letters in it")) } else { Ok(cleaned) }
 }
@@ -509,6 +509,15 @@ mod tests {
         assert!(why.starts_with("line 1, column "), "{why}");
         let why = parse("name = \"open\nbackground = \"#000000\"\n").unwrap_err();
         assert!(why.starts_with("line 1, column "), "{why}");
+    }
+
+    #[test]
+    fn a_name_in_a_file_has_none_of_the_marks_that_turn_a_line_round() {
+        // A look that was copied from somewhere says its name in a line of the picker: a mark of U+202A to U+202E or of U+2066 to U+2069 in it would set the rest of that line the other way.
+        let look = made("turned", "name = \"Mid\\u202enight \\u2066blue\\u2069\"\n");
+        assert_eq!(look.name, "Midnight blue");
+        let why = parse("name = \"\\u202e\\u2066\"\n").unwrap_err();
+        assert!(why.contains("name has no letters in it"), "a name of nothing but those marks is no name: {why}");
     }
 
     #[test]

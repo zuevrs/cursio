@@ -140,3 +140,46 @@ fn on_the_two_looks_cursio_began_with_the_higher_contrast_reads_at_least_12_9_an
         assert!(reads(higher.text, ground) > reads(normal.text, ground), "{}: it is a step further than the look was", scheme.name);
     }
 }
+
+/// A look of the middle has no end of the scale that is far from every surface it is read on: a pink ground, a mustard one, a grey one under the Glass. The end that `higher` picks
+/// for such a look is not always the better one, and the look is then left as it was, so that `higher` is never nearer to a surface than `normal` was (a look that a person wrote
+/// by hand or brought from another terminal can be one of these: the looks that Cursio ships are not, and `higher_is_never_nearer_to_a_surface_than_normal_was...` reads them).
+#[test]
+fn higher_never_reads_less_than_normal_did_on_a_look_of_the_middle() {
+    use crate::glass_style::{Platform, Strength};
+    let look = |bg: [u8; 3], fg: [u8; 3]| {
+        let rgb = |at: [u8; 3]| Rgb { r: at[0], g: at[1], b: at[2] };
+        let mut scheme = *schemes::default_for(Appearance::Light);
+        scheme.term.bg = rgb(bg);
+        scheme.term.fg = rgb(fg);
+        scheme.chrome = Chrome::Derived { accent: rgb([128, 128, 128]) };
+        Theme::from_scheme(&scheme)
+    };
+    let mut looks: Vec<(String, Theme)> = Vec::new();
+    for (name, bg) in [("pink", [239, 127, 219]), ("mustard", [218, 159, 0]), ("sky", [127, 200, 255]), ("rose", [255, 160, 160])] {
+        for fg in [[0, 182, 240], [90, 60, 20], [201, 236, 127]] {
+            let solid = look(bg, fg);
+            looks.push((format!("{name} with text {fg:?}"), solid));
+            looks.push((format!("{name} with text {fg:?}, on Mica"), solid.on(Backdrop::Mica)));
+        }
+    }
+    for level in [170u8, 190, 200, 210] {
+        for fg in [[0, 37, 236], [0, 126, 127], [40, 40, 40]] {
+            let solid = look([level; 3], fg);
+            looks.push((format!("grey {level} with text {fg:?}, on the Glass"), solid.glassy_on(Platform::Mac, Strength::Calm)));
+            looks.push((format!("grey {level} with text {fg:?}, on the tinted Glass"), solid.glassy_on(Platform::MacTinted, Strength::Clear)));
+        }
+    }
+    let mut wrong = Vec::new();
+    for (name, theme) in looks {
+        let higher = theme.with_text_contrast(crate::config::TextContrast::Higher);
+        let (held, _) = theme.words_stand_on();
+        for (what, before, after) in [("main words", theme.text, higher.text), ("quiet words", theme.text_dim, higher.text_dim), ("faintest words", theme.text_faint, higher.text_faint)] {
+            let (was, is) = (reads_least(before, &held), reads_least(after, &held));
+            if is < was - 1e-3 {
+                wrong.push(format!("{name}: the {what} read {is:.2} to 1 at the higher contrast and {was:.2} at the normal one"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} readings of looks of the middle are less at the higher contrast:\n{}", wrong.len(), wrong.join("\n"));
+}
