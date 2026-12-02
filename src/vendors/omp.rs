@@ -163,9 +163,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     install: &[super::first_hour::InstallWay { label: "bun", line: "bun install -g @oh-my-pi/pi-coding-agent" }],
     sign_in: "omp",
     known_bad: &[],
+    // omp is a program that Bun runs, and from 19.1.0 it ends at once with its own refusal when the Bun that runs it is older than 1.4.4 (`acp::omp_bun`, read in its README): its bun
+    // line has no use without a Bun, so the first screen, the band of a Thread and the Agents page say which one, beside the line, as dsh's card says its Node.
     first_screen: super::first_hour::FirstScreen {
         gives: "Nothing to set up: it tells Cursio how it is by itself",
         tells_by_itself: true,
+        install_note: tr_const!("omp needs Bun 1.4.4 or later."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),

@@ -38,12 +38,12 @@ fn tab_in_the_welcome_keeps_the_keyboard_in_the_welcome(cx: &mut TestAppContext)
 }
 
 /// The switch is ONE stop: the library's switch inside the box that takes the keyboard was a stop too, so the first press of Tab went from the
-/// switch to the same switch and seemed to do nothing.
+/// switch to the same switch and seemed to do nothing. Both agents are here: where one is not, `Install…` is a stop above the switch and Tab reaches it first.
 #[cfg(unix)]
 #[gpui_kit::test]
 fn the_switch_of_the_welcome_is_one_stop_of_tab_and_not_two(cx: &mut TestAppContext) {
     let (home, places) = home_of("tab-one-switch");
-    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), away(Agent::Codex)], Some(places), WIDE);
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places), WIDE);
     let (held, switch) = cx.update(|cx| {
         let view = view.read(cx);
         (view.focus.clone(), view.switch_focus.clone())

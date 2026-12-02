@@ -16,15 +16,16 @@ fn answered(signed_in: Option<bool>) -> Probe {
     Probe::Answered { version: Some("1.0".into()), signed_in }
 }
 
-/// Every way the first run can find an agent (whether it is here, what it said when it was asked) and the dot that the first screen has always drawn for it.
+/// Every way the first run can find an agent (whether it is here, what it said when it was asked) and the dot that the first screen draws for it. Mended to the new fact (b4738): an agent that
+/// is here and said nothing of being signed in (not asked yet, silent, or asked and unable to say) is FOUND, and only one that said it is signed in is ready: a mark says only what Cursio knows.
 fn ways() -> Vec<(bool, Probe, Dot)> {
     vec![
         (false, Probe::Pending, Dot::NotInstalled),
         (false, Probe::Silent, Dot::NotInstalled),
         (false, answered(Some(true)), Dot::NotInstalled),
-        (true, Probe::Pending, Dot::Ready),
-        (true, Probe::Silent, Dot::Ready),
-        (true, answered(None), Dot::Ready),
+        (true, Probe::Pending, Dot::Found),
+        (true, Probe::Silent, Dot::Found),
+        (true, answered(None), Dot::Found),
         (true, answered(Some(false)), Dot::NeedsSignIn),
         (true, answered(Some(true)), Dot::Ready),
     ]
@@ -47,16 +48,19 @@ fn the_dot_of_every_card_is_what_the_model_says_of_its_installed_and_signed_in_f
 }
 
 #[test]
-fn the_plan_and_the_readiness_are_of_the_agents_whose_facts_say_ready_and_signed_out() {
+fn the_plan_and_the_readiness_are_of_the_agents_whose_facts_say_ready_found_and_signed_out() {
     for agent in Agent::all().iter().copied() {
         for (here, probe, want) in ways() {
             let rows = [row(agent, here, probe.clone())];
-            // Mended to the new fact (the card of Droid): the plan is of the agents that are ready AND that Continue has something to write for (hooks, or a link of a skill of an
-            // agent that tells Cursio by itself). A ready agent whose card has neither is left out of it, so that the screen never says of it that something is written.
-            let in_the_plan = want == Dot::Ready && plan::continue_can_write_for(agent.spec());
+            // Mended to the new fact (the card of Droid): the plan is of the agents that are served (ready or only found) AND that Continue has something to write for (hooks, or a link of a skill of an
+            // agent that tells Cursio by itself). A served agent whose card has neither is left out of it, so that the screen never says of it that something is written. Mended again (b4738): a found
+            // agent is served as a ready one is, for what Continue writes does not depend on whether the agent is signed in.
+            let in_the_plan = want.serves() && plan::continue_can_write_for(agent.spec());
             assert_eq!(plan::plan(&rows, true).agents(), if in_the_plan { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: the plan");
+            assert_eq!(plan::served(&rows), if want.serves() { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: served");
             let readiness = plan::readiness(&rows);
             assert_eq!(readiness.ready, if want == Dot::Ready { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: ready");
+            assert_eq!(readiness.found, if want == Dot::Found { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: found");
             assert_eq!(readiness.needs_sign_in, if want == Dot::NeedsSignIn { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: signs in");
         }
     }

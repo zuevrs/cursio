@@ -1406,12 +1406,18 @@ impl Shell {
                 }
                 self.notifier.announce(tr!("Cursio"), &crate::firstrun::sign_in_note(*agent), cx);
             }
-            WelcomeEvent::TypeInNewTab(line) => {
+            WelcomeEvent::Install(agent, line) => {
                 // What the same control of Settings, Agents does (`SettingsEvent::TypeInNewTab`): a new shell tab with the line typed and not
-                // run, its Return the person's. The card goes away for it, as it covers the window.
+                // run, its Return the person's. The card goes away for it, as it covers the window; what the person had set on it is kept, and it
+                // comes back by itself, as for a sign-in, when the program that is run in that tab ends, with the agent looked for again (b4741): the
+                // person who installs here is not left with a first screen that is closed for good and a Continue that was never pressed.
+                let left = card.read(cx).leaving();
                 self.close_welcome(window, cx);
                 let line = line.clone();
-                self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, false, window, cx));
+                let opened = self.local().update(cx, |workspace, cx| workspace.open_tab_typing(line, false, window, cx));
+                if let Some((pane, terminal)) = opened {
+                    self.watch_sign_in(*agent, left, pane, &terminal, window, cx);
+                }
             }
         }
     }

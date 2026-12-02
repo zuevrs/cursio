@@ -31,8 +31,16 @@ impl Workspace {
     /// says so. What the Chat agents list asks for: a chat with an agent or its sign-in, which run; and a line that installs
     /// an agent, which is only typed, so that Return is the person's.
     pub fn open_tab_with(&mut self, line: String, run: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tab_typing(line, run, window, cx);
+    }
+
+    /// `open_tab_with`, giving back the pane that the tab opened with and the terminal of it: what the window listens to for the end of the program that a
+    /// person runs there, for the install that the first screen sent to a tab (`shell::sign_in_back`).
+    pub fn open_tab_typing(&mut self, line: String, run: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<(PaneId, Entity<Terminal>)> {
         let folder = self.current_directory(cx).or_else(crate::procinfo::home);
         self.open_tab(folder, Some(if run { format!("{line}\r") } else { line }), window, cx);
+        let pane = self.tabs.get(self.active)?.focused;
+        Some((pane, self.panes.get(&pane)?.terminal.clone()))
     }
 
     /// The terminal of a pane, and the end of a tab, for the tests of the window that listens to the tab of a sign-in: they play what the

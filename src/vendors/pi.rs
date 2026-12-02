@@ -138,6 +138,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     }],
     first_screen: super::first_hour::FirstScreen {
         signed_in: super::first_hour::SignedIn { files: &[".pi/agent/auth.json"], ..super::first_hour::SignedIn::NOTHING },
+        // Its one line is npm's; the Node it asks for is the one its card says on Windows (`windows.needs`).
+        install_note: tr_const!("pi needs Node.js 22.19 or newer."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),

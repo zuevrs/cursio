@@ -63,7 +63,8 @@ pub(in crate::settings_ui) fn stand_of(state: &State, line: &Line) -> Stand {
 pub(in crate::settings_ui) fn step_of(entry: &Entry, line: &Line, stand: Stand) -> Option<Step> {
     let chat = entry.kind == catalogue::Kind::Acp;
     match stand {
-        Stand::Ready => None,
+        // A found agent has no button at rest on this page: its sign-in is the Check (`Stand::Found` is the first screen's `Sign in`, where the row has room for one).
+        Stand::Ready | Stand::Found => None,
         Stand::OneStep => line.follows.map(Step::SetUp),
         Stand::SignIn if chat => Some(Step::SignIn),
         Stand::SignIn => Some(Step::OpenInTab),
@@ -93,7 +94,7 @@ pub(in crate::settings_ui) fn word_of(stand: Stand, working: Option<&'static str
 pub(in crate::settings_ui) fn tone_of(stand: Stand, working: bool, theme: &Theme) -> Hsla {
     match stand {
         _ if working => theme.text_dim,
-        Stand::Ready => theme.text_dim,
+        Stand::Ready | Stand::Found => theme.text_dim,
         Stand::OneStep | Stand::SignIn | Stand::Update => theme.warn,
         Stand::NotInstalled => theme.text_faint,
         Stand::Failed => theme.danger,

@@ -61,13 +61,14 @@ fn each_install_line_has_a_control_that_asks_for_that_line_to_be_typed_in_a_new_
         assert!(is_drawn(cx, handle, control(*agent)), "{agent:?}: {:?}", drawn(cx, handle));
     }
 
-    // A press on each asks for its own line, whole: the first press asks for the first and nothing else.
+    // A press on each asks for its own line, whole: the first press asks for the first and nothing else. Mended to the new fact (b4741): the ask names the agent as well
+    // (`Install(agent, line)`, it was `TypeInNewTab(line)`), for the window brings the card back when the program that is run in that tab ends.
     for (agent, line) in &lines {
         click(cx, handle, &view, control(*agent));
-        assert_eq!(heard.borrow().last(), Some(&Heard::TypeInNewTab((*line).to_string())), "{agent:?}");
+        assert_eq!(heard.borrow().last(), Some(&Heard::Install(*agent, (*line).to_string())), "{agent:?}");
     }
     let heard = std::mem::take(&mut *heard.borrow_mut());
-    let asked: Vec<Heard> = lines.iter().map(|(_, line)| Heard::TypeInNewTab((*line).to_string())).collect();
+    let asked: Vec<Heard> = lines.iter().map(|(agent, line)| Heard::Install(*agent, (*line).to_string())).collect();
     assert_eq!(heard, asked, "one ask for each press, and no Continue, no sign-in");
 
     // The card itself wrote nothing, started nothing and copied nothing: only the window can type a line, and it leaves the Return.

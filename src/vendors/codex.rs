@@ -145,6 +145,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks. Cursio tells it to trust the setup",
         signed_in: super::first_hour::SignedIn { files: &[".codex/auth.json"], vars: &["OPENAI_API_KEY"], command: Some(&["login", "status"]) },
+        // Its one line is npm's, and a computer with no Node.js has no npm: the line says nothing of it, the card's `windows.needs` says Node.js, and no version is named anywhere.
+        install_note: tr_const!("Codex needs Node.js."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),

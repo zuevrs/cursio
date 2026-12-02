@@ -25,6 +25,16 @@ fn signed_out(agent: Agent) -> Row {
     }
 }
 
+/// An agent whose program is not on this computer.
+fn not_here(agent: Agent) -> Row {
+    Row { agent, here: false, program: None, probe: Probe::Pending, hooks: Standing::Absent, place: String::new() }
+}
+
+/// An agent that is here and that nothing says anything of: it is found.
+fn found(agent: Agent) -> Row {
+    Row { agent, here: true, program: None, probe: Probe::Answered { version: Some("1.0".into()), signed_in: None }, hooks: Standing::Open, place: String::new() }
+}
+
 struct Opened {
     _guard: crate::probe::WindowGuard,
     handle: AnyWindowHandle,
@@ -33,8 +43,13 @@ struct Opened {
 
 /// The window's shell, with two agents signed out for the cards it opens.
 fn opened(cx: &mut TestAppContext) -> Opened {
+    opened_with(cx, vec![signed_out(Agent::Codex), signed_out(Agent::Claude)])
+}
+
+/// The window's shell, with these agents for the cards it opens.
+fn opened_with(cx: &mut TestAppContext, rows: Vec<Row>) -> Opened {
     let guard = crate::probe::lock_window();
-    crate::welcome_ui::stand_in_agents(vec![signed_out(Agent::Codex), signed_out(Agent::Claude)]);
+    crate::welcome_ui::stand_in_agents(rows);
     let (handle, shell) = cx.update(|cx| {
         gpui_kit::init(cx);
         gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
@@ -77,6 +92,20 @@ fn press_sign_in(cx: &mut TestAppContext, o: &Opened, agent: Agent) -> (PaneId, 
     assert_eq!(waited_for(cx, o), before + 1, "the tab of the sign-in is waited for");
     assert!(card_is_gone(cx, o), "the card goes away for the sign-in");
     let pane = o.shell.read_with(cx, |shell, _| shell.sign_ins.last().map(|watch| watch.pane)).expect("a sign-in is waited for");
+    let terminal = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).terminal_of(pane)).expect("the tab has its terminal");
+    (pane, terminal)
+}
+
+/// `Install in a terminal` is pressed on the open card for `agent`, whose line is `line`: the window hears it, types the line into a new tab and listens to that tab. The pane that was
+/// opened, and its terminal, are given back.
+fn press_install(cx: &mut TestAppContext, o: &Opened, agent: Agent, line: &str) -> (PaneId, Entity<Terminal>) {
+    let card = card(cx, o).expect("the card is open to press Install in a terminal on");
+    let before = waited_for(cx, o);
+    o.handle.update(cx, |_, _, cx| card.update(cx, |_, cx| cx.emit(WelcomeEvent::Install(agent, line.to_string())))).expect("the window is open");
+    cx.run_until_parked();
+    assert_eq!(waited_for(cx, o), before + 1, "the tab of the install is waited for");
+    assert!(card_is_gone(cx, o), "the card goes away for the install, as it covers the window");
+    let pane = o.shell.read_with(cx, |shell, _| shell.sign_ins.last().map(|watch| watch.pane)).expect("an install is waited for");
     let terminal = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).terminal_of(pane)).expect("the tab has its terminal");
     (pane, terminal)
 }
@@ -196,30 +225,141 @@ fn a_card_that_is_showing_when_the_program_ends_is_not_opened_again(cx: &mut Tes
     assert_eq!(waited_for(cx, &o), 0);
 }
 
+const CODEX_LINE: &str = "npm install -g @openai/codex";
+
+/// Mended to the new fact (b4741): the test said "An install is not a sign-in: nothing waits for it, and the card does not come back", and an installed agent was left with a first screen that was
+/// closed for good and a Continue that was never pressed. The line is still typed and not run, and the tab is waited for now, as a sign-in's is: the card comes back when the program that
+/// the person runs in it ends, and the agent is looked for again.
 #[gpui_kit::test]
-fn the_install_line_of_the_card_is_typed_into_a_new_tab_and_not_run(cx: &mut TestAppContext) {
-    let o = opened(cx);
+fn the_install_line_of_the_card_is_typed_into_a_new_tab_and_not_run_and_the_card_comes_back_when_the_program_that_the_person_runs_there_ends(cx: &mut TestAppContext) {
+    let o = opened_with(cx, vec![not_here(Agent::Codex), found(Agent::Claude)]);
     open_card(cx, &o);
     let workspace = o.shell.read_with(cx, |shell, _| shell.local());
     let before = workspace.read_with(cx, |workspace, _| workspace.active_terminal().map(|terminal| terminal.entity_id()));
-    let card = card(cx, &o).expect("the card is open");
-    let line = "npm install -g @openai/codex";
-    o.handle.update(cx, |_, _, cx| card.update(cx, |_, cx| cx.emit(WelcomeEvent::TypeInNewTab(line.to_string())))).expect("the window is open");
-    cx.run_until_parked();
+    let (_, terminal) = press_install(cx, &o, Agent::Codex, CODEX_LINE);
 
-    assert!(card_is_gone(cx, &o), "the card goes away for it, as it covers the window");
-    let terminal = workspace.read_with(cx, |workspace, _| workspace.active_terminal()).expect("a tab is in front");
+    let in_front_now = workspace.read_with(cx, |workspace, _| workspace.active_terminal()).expect("a tab is in front");
+    assert_eq!(in_front_now.entity_id(), terminal.entity_id(), "the tab that is waited for is the one in front");
     assert_ne!(Some(terminal.entity_id()), before, "it is a new tab");
     // The line is typed into its shell with nothing after it: the Return that runs it is the person's. The sign-in's, which the person
     // asked to be run, has one (the first test of this file).
     let typed = terminal.read_with(cx, |terminal, _| terminal.initial_command().map(str::to_string));
-    assert_eq!(typed.as_deref(), Some(line));
-    // An install is not a sign-in: nothing waits for it, and the card does not come back.
-    assert_eq!(waited_for(cx, &o), 0);
+    assert_eq!(typed.as_deref(), Some(CODEX_LINE));
+
+    // The shell is at its prompt, as long as the person has not pressed Return: nothing has run, so nothing has ended. Then npm is in front, and then the shell is back: the end.
+    // Codex is on the computer by then.
+    for (process, comes_back) in [("zsh", false), ("zsh", false), ("npm", false), ("zsh", true)] {
+        if comes_back {
+            crate::welcome_ui::stand_in_agents(vec![found(Agent::Codex), found(Agent::Claude)]);
+        }
+        in_front(cx, &terminal, process);
+        assert_eq!(!card_is_gone(cx, &o), comes_back, "with {process} in front");
+    }
+    assert_eq!(waited_for(cx, &o), 0, "an install that is over is not waited for any more");
+    let said = said(cx, &o);
+    assert!(said.contains("  Codex: found [Sign in]\n") && !said.contains("  not here:"), "the agent is found now, with its one next step on its row: {said}");
+
+    // It comes back once: the person puts the card away, and nothing that the tab goes on to do brings it back.
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.close_welcome(window, cx))).expect("the window is open");
+    in_front(cx, &terminal, "codex");
     in_front(cx, &terminal, "zsh");
+    assert!(card_is_gone(cx, &o), "an install comes back once");
+}
+
+#[gpui_kit::test]
+fn an_install_that_failed_brings_the_card_back_too_with_the_agent_still_not_here_and_its_way_to_install_on_the_card(cx: &mut TestAppContext) {
+    // The program ended, and what it did is not asked: the card is asked again, and says how the agents stand. The agent is not on the computer, and the card says so.
+    let o = opened_with(cx, vec![not_here(Agent::Codex), found(Agent::Claude)]);
+    open_card(cx, &o);
+    let (_, terminal) = press_install(cx, &o, Agent::Codex, CODEX_LINE);
+    for process in ["zsh", "npm", "zsh"] {
+        in_front(cx, &terminal, process);
+    }
+    let said = said(cx, &o);
+    assert!(said.contains("  Codex: not installed\n"), "{said}");
+    assert!(said.lines().any(|line| line.starts_with("  not here: ") && line.contains("Codex") && line.ends_with("[Install…]")), "the way to try again is on the card: {said}");
+}
+
+#[gpui_kit::test]
+fn a_tab_that_the_person_closed_before_running_the_install_brings_nothing_back(cx: &mut TestAppContext) {
+    let o = opened_with(cx, vec![not_here(Agent::Codex), found(Agent::Claude)]);
+    open_card(cx, &o);
+    let (pane, terminal) = press_install(cx, &o, Agent::Codex, CODEX_LINE);
+    in_front(cx, &terminal, "zsh");
+    // The person closes the tab: the line was never run, or it is still going on.
+    let workspace = o.shell.read_with(cx, |shell, _| shell.local());
+    o.handle.update(cx, |_, window, cx| workspace.update(cx, |workspace, cx| workspace.close_pane_of_test(pane, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    assert!(!workspace.read_with(cx, |workspace, _| workspace.has_pane(pane)), "the tab is closed");
+    // Whatever its terminal still says (something may be holding it) is not the end of an install that nobody is waiting for.
     in_front(cx, &terminal, "npm");
     in_front(cx, &terminal, "zsh");
-    assert!(card_is_gone(cx, &o), "the card does not come back for an install");
+    assert!(card_is_gone(cx, &o), "nothing is shown for a tab that was closed");
+    assert_eq!(waited_for(cx, &o), 0, "and nothing is waited for any more");
+}
+
+#[gpui_kit::test]
+fn an_install_that_nobody_ran_brings_nothing_back_however_long_the_tab_stays(cx: &mut TestAppContext) {
+    let o = opened_with(cx, vec![not_here(Agent::Codex), found(Agent::Claude)]);
+    open_card(cx, &o);
+    let (_, terminal) = press_install(cx, &o, Agent::Codex, CODEX_LINE);
+    // The shell's own changes of title, with nothing run: the line stays typed at the prompt.
+    for _ in 0..4 {
+        in_front(cx, &terminal, "zsh");
+    }
+    assert!(card_is_gone(cx, &o), "a line that was only typed is not an install that ended");
+    assert_eq!(waited_for(cx, &o), 1, "and the tab is waited for still");
+}
+
+#[gpui_kit::test]
+fn two_installs_at_once_each_come_back_once_and_the_card_that_is_showing_is_asked_again_and_not_opened_twice(cx: &mut TestAppContext) {
+    let o = opened_with(cx, vec![not_here(Agent::Codex), not_here(Agent::Claude)]);
+    open_card(cx, &o);
+    let (_, first) = press_install(cx, &o, Agent::Codex, CODEX_LINE);
+    // The person opens the card again from the palette and sends the other agent's install to a tab as well.
+    open_card(cx, &o);
+    let (_, second) = press_install(cx, &o, Agent::Claude, "npm install -g @anthropic-ai/claude-code");
+    assert_eq!(waited_for(cx, &o), 2);
+    for terminal in [&first, &second] {
+        in_front(cx, terminal, "zsh");
+        in_front(cx, terminal, "npm");
+    }
+    assert!(card_is_gone(cx, &o), "both are still going on");
+
+    // The first ends: its card is back, with Codex found.
+    crate::welcome_ui::stand_in_agents(vec![found(Agent::Codex), not_here(Agent::Claude)]);
+    in_front(cx, &first, "zsh");
+    let one = card(cx, &o).expect("the first install is over: the card is back");
+    assert_eq!(waited_for(cx, &o), 1);
+    assert!(said(cx, &o).contains("  Codex: found [Sign in]\n"), "{}", said(cx, &o));
+    // The second ends while the card is showing: that card is asked again, with what each agent is now, and is not opened a second time or replaced.
+    crate::welcome_ui::stand_in_agents(vec![found(Agent::Codex), found(Agent::Claude)]);
+    in_front(cx, &second, "zsh");
+    let still = card(cx, &o).expect("the card is showing");
+    assert_eq!(one.entity_id(), still.entity_id(), "one card, not a second one in its place");
+    assert_eq!(waited_for(cx, &o), 0);
+    let said = said(cx, &o);
+    assert!(said.contains("  Claude Code: found [Sign in]\n") && !said.contains("  not here:"), "the card that was showing found the agent that was installed meanwhile: {said}");
+}
+
+/// Claude Code's own line is a pipe (`curl … | bash`): the pane names the first program of it, the curl that ends after a moment while bash goes on, so the front is a program for a
+/// look or two and then no name at all, and the shell is not seen back until the very end, if it is seen (a line that ended between two looks is never in front). The shell's own word that
+/// its command is over is what ends it.
+#[gpui_kit::test]
+fn an_install_that_was_never_seen_in_front_comes_back_when_the_shell_says_that_its_command_is_over(cx: &mut TestAppContext) {
+    let o = opened_with(cx, vec![not_here(Agent::Claude), found(Agent::Codex)]);
+    open_card(cx, &o);
+    let (_, terminal) = press_install(cx, &o, Agent::Claude, "curl -fsSL https://claude.ai/install.sh | bash");
+    // The shell is at its prompt, as the line waits for Return: nothing ended.
+    in_front(cx, &terminal, "zsh");
+    assert!(card_is_gone(cx, &o), "a line that was only typed is not over");
+    // The line ran, and only the shell's word says that it is over: no program was seen in front, and the shell has not been seen to come back.
+    crate::welcome_ui::stand_in_agents(vec![found(Agent::Claude), found(Agent::Codex)]);
+    terminal.update(cx, |_, cx| cx.emit(TerminalEvent::CommandEnded));
+    cx.run_until_parked();
+    assert!(!card_is_gone(cx, &o), "the shell said that the line is over: the card is back");
+    assert_eq!(waited_for(cx, &o), 0, "an install that is over is not waited for any more");
+    assert!(said(cx, &o).contains("  Claude Code: found [Sign in]\n"), "the agent was looked for again: {}", said(cx, &o));
 }
 
 mod ask_again;

@@ -260,6 +260,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks, once its folder is trusted",
         signed_in: super::first_hour::SignedIn { vars: &["XAI_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
+        // Its one line is npm's, and a computer with no Node.js has no npm; no version is named, for nothing that Cursio keeps says which one the package asks for.
+        install_note: tr_const!("Grok needs Node.js."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     // `-m, --model <MODEL>` is an option of the TOP-LEVEL command: `grok agent stdio -m X` is an error (`unexpected argument '-m' found`, SEEN), so the flag goes on the line of a screen and never on a Thread's.

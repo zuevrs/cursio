@@ -161,7 +161,8 @@ fn the_first_screen_and_the_page_say_one_thing_of_how_an_agent_stands_for_every_
         }
         // `Failed` is the page's own state: the first screen never asks an agent through ACP, so it has no such row; the facts still say that the agent is here.
         let health = judge(card, &found_for(&read, &State::Failed("no answer".into()), None, None), false);
-        assert_eq!(Dot::of(&health), Dot::Ready, "{}", card.key);
+        // Mended to the new fact (b4738): a failed Check says nothing of being signed in, so the facts say `Found`, as for an agent that was never asked.
+        assert_eq!(Dot::of(&health), Dot::Found, "{}", card.key);
     }
 }
 

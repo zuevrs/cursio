@@ -853,6 +853,10 @@ pub enum Command {
     KeepQuickTerminalOnTop,
 }
 
+/// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
+/// (`welcome_ui`), so that the two cannot drift apart.
+pub(crate) const SET_UP_AGENTS: &str = tr_const!("Set up agents");
+
 impl Command {
     pub const ALL: &'static [Command] = &[
         Command::NewTab,
@@ -1214,7 +1218,7 @@ impl Command {
             Command::FindFile => tr_const!("Find a file"),
             Command::Projects => tr_const!("Go to a project"),
             Command::OpenSettings => tr_const!("Open settings"),
-            Command::OpenWelcome => tr_const!("Set up agents"),
+            Command::OpenWelcome => SET_UP_AGENTS,
             Command::AddComputer => tr_const!("Add another computer"),
             Command::ToolsForAgents => tr_const!("Tools for agents"),
             Command::Quit => crate::os_words::title_of("quit", tr_const!("Quit Cursio")),

@@ -184,6 +184,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         // `GEMINI.md` is left out: it is the rules file of the folder, and nothing says that no other program reads it.
         home_marks: &["tmp", "oauth_creds.json", "settings.json"],
         signed_in: super::first_hour::SignedIn { files: &[".gemini/oauth_creds.json"], vars: &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"], ..super::first_hour::SignedIn::NOTHING },
+        // Its first line is npm's, and a computer with no Node.js has no npm; no version is named, for nothing that Cursio keeps says which one the package asks for.
+        install_note: tr_const!("Gemini CLI needs Node.js."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     // `-m, --model` of the real help (0.68.0, 2026-11-21): "Model  [string]".

@@ -88,18 +88,59 @@ fn the_cards_and_rows_of_claude_code_codex_and_pi_say_the_thread_needs_node_js_o
 
 /// dsh is a Node program, and its release 0.2.3-alpha.2 runs on Node 24.22.3 or later within 24.x, or 26.13.1 or later; its npm line says no Node, so a person with an older one met dsh's own
 /// refusal under `Details` of the ended band. The card holds ONE plain sentence for the line (`install_note`) that the first screen, the band and the Agents page put under it, on every system
-/// that is shown the line. No other card has one.
+/// that is shown the line.
 #[test]
-fn the_npm_line_of_dsh_has_one_plain_sentence_under_it_that_names_both_nodes_and_no_other_card_has_one() {
+fn the_npm_line_of_dsh_has_one_plain_sentence_under_it_that_names_both_nodes() {
     let note = crate::firstrun::install_note_for(Agent::Dsh, false).expect("dsh's card says which Node its npm line needs");
     assert!(note.contains("24.22.3") && note.contains("26.13.1"), "both numbers: {note:?}");
     assert!(note.ends_with('.') && !note.trim_end_matches('.').contains(". "), "ONE plain sentence: {note:?}");
     assert_eq!(crate::firstrun::install_note_for(Agent::Dsh, true), Some(note), "a PC is shown the same npm line, so it is told the same");
     assert!(matches!(get_it_for(Agent::Dsh, false), Some(GetIt::Line(line)) if line.starts_with("npm ")), "the sentence is about the npm line");
+}
+
+/// What a line needs on the computer, by its command: an npm line a Node.js (which brings npm), a bun line a Bun. Any other first word (`curl`, `brew`) needs nothing that a card's sentence could name.
+fn needs_of(line: &str) -> Option<&'static str> {
+    match line.split_whitespace().next()? {
+        "npm" => Some("Node"),
+        "bun" => Some("Bun"),
+        _ => None,
+    }
+}
+
+/// b4740: omp's `bun install -g` line said nothing of the Bun it runs on (omp ends at once with its own refusal under 1.4.4), and the npm lines of Codex, pi, Gemini CLI and Grok said nothing of Node.js
+/// (a computer with no Node.js has no npm), where dsh's card said it. The rule is about the LINE a card shows first (the one every place puts its sentence beside, `firstrun::install_note_for`): where
+/// that line is npm's or bun's the card has ONE plain sentence that names Node or Bun, and where it is a `curl` or a `brew` line the card has none, on every system that is shown a line. What a card
+/// says is the card's own words (a version only where the card keeps one: pi's `needs`, omp's refusal, dsh's release), so this rule reads the cards and pins no sentence.
+#[test]
+fn the_first_install_line_that_runs_on_node_or_bun_has_one_plain_sentence_beside_it_and_no_other_line_has_one() {
     for id in VendorId::ALL {
         let agent = Agent::from(id);
         for windows in [false, true] {
-            assert_eq!(crate::firstrun::install_note_for(agent, windows).is_some(), id == VendorId::Dsh, "{id:?}, windows {windows}");
+            let first = install_for(id.spec(), windows).first().map(|way| way.line);
+            let note = crate::firstrun::install_note_for(agent, windows);
+            let Some(line) = first else {
+                assert_eq!(note, None, "{id:?}, windows {windows}: no line is shown, so no sentence about it");
+                continue;
+            };
+            match (needs_of(line), note) {
+                (Some(runtime), Some(note)) => {
+                    assert!(note.contains(runtime), "{id:?}, windows {windows}: the sentence names what {line:?} runs on ({runtime}): {note:?}");
+                    assert!(note.ends_with('.') && !note.trim_end_matches('.').contains(". "), "{id:?}: ONE plain sentence: {note:?}");
+                }
+                (None, None) => {}
+                (needs, note) => panic!("{id:?}, windows {windows}: the line {line:?} needs {needs:?} and the card says {note:?}"),
+            }
         }
+    }
+    // Claude Code and OpenCode: the first line on a Mac is a `curl ... | bash` (nothing is said of it) and the only line on a PC is npm's (Node.js is said), so the card has a sentence for each system
+    // (`install_note_windows`; the second way of each on a Mac, npm, is filed with the backlog, `welcome_install_words`).
+    for agent in [Agent::Claude, Agent::OpenCode] {
+        assert_eq!(crate::firstrun::install_note_for(agent, false), None, "{agent:?}: a Mac is shown a curl line, which needs nothing said");
+        assert!(crate::firstrun::install_note_for(agent, true).is_some_and(|note| note.contains("Node")), "{agent:?}: a PC is shown an npm line, and is told what it needs");
+    }
+    // The five that were named, by what they run on.
+    for (agent, runtime) in [(Agent::Omp, "Bun"), (Agent::Codex, "Node"), (Agent::Pi, "Node"), (Agent::Gemini, "Node"), (Agent::Grok, "Node"), (Agent::Dsh, "Node")] {
+        let note = crate::firstrun::install_note_for(agent, false).unwrap_or_else(|| panic!("{agent:?} has its sentence"));
+        assert!(note.contains(runtime), "{agent:?}: {note:?}");
     }
 }

@@ -404,12 +404,12 @@ fn own_sign_in_note(agent: Agent) -> Option<std::borrow::Cow<'static, str>> {
 // ---- when no agent is here ----------------------------------------------------------------------------------------------
 
 /// The word on the action that goes with the line that says no agent was found: it shows how to get one, and runs nothing.
-pub const SHOW_HOW_TO_INSTALL: &str = "Show how to install";
+pub const SHOW_HOW_TO_INSTALL: &str = tr_const!("Show how to install");
 
 /// The word on the control beside each of those lines, the one that the Agents page and the card of a Thread that is not installed have for the
 /// same lines (`fix164`, t8): it types the line into a new Terminal tab and leaves its Return to the person. Cursio runs nothing. Its name for a
 /// script is `agent-install-terminal-ID` in all three places, and it is drawn only where the agent's card has a line.
-pub const INSTALL_IN_A_TERMINAL: &str = "Install in a terminal";
+pub const INSTALL_IN_A_TERMINAL: &str = tr_const!("Install in a terminal");
 
 /// Names in a sentence: `A`, `A and B`, `A, B and C`, with the `and` of the window's language (`A и B`).
 pub fn and_list(names: &[&str]) -> String {
@@ -468,7 +468,8 @@ pub fn get_it(agent: Agent) -> Option<GetIt> {
 /// place that draws it asks `tr!` for it. `windows` is given and not read, so that a test asks for both.
 pub fn install_note_for(agent: Agent, windows: bool) -> Option<&'static str> {
     let spec = agent.spec();
-    let note = spec.first_screen.install_note;
+    let first_screen = &spec.first_screen;
+    let note = if windows && !first_screen.install_note_windows.is_empty() { first_screen.install_note_windows } else { first_screen.install_note };
     (!note.is_empty() && !crate::vendors::windows::install_for(spec, windows).is_empty()).then_some(note)
 }
 

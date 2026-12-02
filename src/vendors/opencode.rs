@@ -143,6 +143,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen {
         signed_in: super::first_hour::SignedIn { files: &[".local/share/opencode/auth.json"], ..super::first_hour::SignedIn::NOTHING },
+        // Its first line on a Mac is a `curl ... | bash` that needs nothing said; its only line on a PC is npm's, and a computer with no Node.js has no npm.
+        install_note_windows: tr_const!("OpenCode needs Node.js."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),

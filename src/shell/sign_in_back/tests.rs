@@ -5,6 +5,14 @@ use super::*;
 const IN_FRONT: [Seen; 2] = [Seen::Front(Front::Shell), Seen::Front(Front::Program)];
 
 #[test]
+fn the_shell_saying_that_its_command_is_over_is_the_end_even_where_no_program_was_seen_in_front() {
+    // A line that ended between two looks at the front, or a pipe whose first program ended while the rest went on (`curl … | bash`), is never seen: the shell's word is the end.
+    for course in [Course::Starting, Course::Running, Course::Over] {
+        assert_eq!(course.after(Seen::Command), Course::Over, "{course:?}");
+    }
+}
+
+#[test]
 fn a_shell_that_has_not_yet_been_followed_by_a_program_is_not_the_end() {
     // The tab's shell is still starting, and its line is typed after it is ready: a shell in front first is not a program that ended.
     assert_eq!(Course::Starting.after(Seen::Front(Front::Shell)), Course::Starting);
@@ -36,7 +44,7 @@ fn the_end_of_the_pane_is_the_end_wherever_the_sign_in_was() {
 
 #[test]
 fn a_sign_in_that_is_over_stays_over_so_that_it_comes_back_once() {
-    for seen in IN_FRONT.into_iter().chain([Seen::Ended]) {
+    for seen in IN_FRONT.into_iter().chain([Seen::Command, Seen::Ended]) {
         assert_eq!(Course::Over.after(seen), Course::Over, "{seen:?}");
     }
 }

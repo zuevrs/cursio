@@ -10,8 +10,8 @@
 //! `Continue with NAME` for the agent used last, a chevron that opens every agent that is ready where there are two or more (`ready_list`: the whole list, in the
 //! order of the button), and one quiet line where none is (`Next::ready` is empty). The limit line reads the first of the list only.
 //!
-//! An agent is ready for this when its program is here, it is not said to be signed out (`welcome::plan::Dot::of`: one that is here and has not
-//! said it is signed out is ready, as the first screen has it), and the plan it told of has no full window (`limits::said_for`, which only
+//! An agent is ready for this when its program is here, it is not said to be signed out (`welcome::plan::Dot::serves`: one that is here and has not
+//! said it is signed out is served, as the first screen has it, though its mark says `Found` and not `Ready`), and the plan it told of has no full window (`limits::said_for`, which only
 //! Claude Code and Codex fill in; every other agent counts as having room). It is never the agent that is limited. The order is the agent used
 //! last first, then the order of the cards (`VendorId::ALL`).
 
@@ -245,7 +245,9 @@ mod tests {
         for (state, here, probe) in [(State::NotFound, false, Probe::Pending), (State::Found, true, Probe::Pending), (State::NeedsSignIn, true, answered(false)), (State::Ready, true, answered(true))] {
             let row = Row { agent: Agent::Claude, here, program: None, probe, hooks: Standing::Done, place: String::new() };
             let (installed, signed_in) = standing_of(&state);
-            assert_eq!(installed && signed_in, Dot::of_row(&row) == Dot::Ready, "{state:?}");
+            // Mended to the new fact (b4738): the first screen's dot says `Found` for an agent that is here and has said nothing of being signed in, and `serves` is the old "here and not
+            // known to be signed out" that this candidate has always been.
+            assert_eq!(installed && signed_in, Dot::of_row(&row).serves(), "{state:?}");
             assert_eq!(installed, state.can_start(), "{state:?}: installed is what a chat can start from");
         }
         // A check that failed is here and is not an agent to hand a Thread to.

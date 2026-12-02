@@ -1,7 +1,12 @@
-//! A sign-in that the first screen started comes back to it: the card is shown again when the program of the sign-in's tab ends.
+//! A sign-in, or an install, that the first screen started comes back to it: the card is shown again when the program of that tab ends.
 //!
 //! Sign in on the card opens the agent's own sign-in in a tab of its own and the card goes away, as it covers the window. This is what
-//! brings it back. It listens to ONE pane, the tab that was opened, and to nothing else: no timer and no polling, and nothing that is kept
+//! brings it back. So does `Install in a terminal` (b4741): the line is typed into a new tab and NOT run, the person runs it, and the tab is watched the same
+//! way: a shell that is still at its prompt is not an end (`Course::Starting`), so a person who never presses Return brings nothing back, and one who runs
+//! the line has the card back, with the agent looked for again, when its program gives the front back to the shell, or when the shell says that its command is
+//! over (`Seen::Command`: the word of a line that ended between two looks of the server at the pane, about 0.7 s apart, and of a pipe such as `curl … | bash` whose
+//! first program ends while the rest goes on, which no look sees in front). A shell that says nothing of its commands (not zsh, bash or fish, or the integration
+//! switched off) brings such a line back by nothing, and the palette's `Set up agents` is what is left, which the card says. It listens to ONE pane, the tab that was opened, and to nothing else: no timer and no polling, and nothing that is kept
 //! once the pane is gone, so a tab that the person closes before the program ends, or a window that is closed, ends the wait with it and
 //! nothing is shown. The pane does not end when the program does (the shell stays, at its prompt), so "over" is the program that was in
 //! front giving the front back to the shell, or the pane's own end.
@@ -35,6 +40,12 @@ impl Front {
 pub(super) enum Seen {
     /// What is in front now.
     Front(Front),
+    /// The shell said that a command it ran is over (`OSC 133;D` after the command's start, `TerminalEvent::CommandEnded`; the shell integration is on in
+    /// zsh, bash and fish unless the person switched it off). It is the one word of a line that ended between two looks of the server at the front, and of
+    /// a pipe such as `curl … | bash`, whose first program (the one the pane names, the leader of its group) ends while the rest goes on: nothing is in front
+    /// that has a name then. The tab is the one that was opened for this line, so the end of a command is the end of the line, unless the person ran
+    /// another in it first, and then the card comes back early.
+    Command,
     /// The pane's own program, the shell, ended.
     Ended,
 }
@@ -54,7 +65,7 @@ pub(super) enum Course {
 impl Course {
     pub(super) fn after(self, seen: Seen) -> Course {
         match (self, seen) {
-            (Course::Over, _) | (_, Seen::Ended) => Course::Over,
+            (Course::Over, _) | (_, Seen::Ended | Seen::Command) => Course::Over,
             (Course::Starting, Seen::Front(Front::Program)) => Course::Running,
             (Course::Running, Seen::Front(Front::Shell)) => Course::Over,
             (course, Seen::Front(_)) => course,
@@ -89,6 +100,7 @@ impl Shell {
         let heard = cx.subscribe_in(terminal, window, move |shell, terminal, event: &TerminalEvent, window, cx| {
             let seen = match event {
                 TerminalEvent::Title => terminal.read(cx).process.as_deref().map(|process| Seen::Front(Front::of(process))),
+                TerminalEvent::CommandEnded => Some(Seen::Command),
                 TerminalEvent::Exited(_) => Some(Seen::Ended),
                 _ => None,
             };

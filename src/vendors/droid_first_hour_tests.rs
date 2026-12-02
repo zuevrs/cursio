@@ -56,8 +56,9 @@ fn the_first_screen_and_the_agents_page_show_that_line_and_type_that_sign_in_and
 }
 
 #[test]
-fn droid_has_a_ready_dot_where_its_program_is_and_continue_writes_its_hooks() {
-    assert_eq!(Dot::of_row(&row(true)), Dot::Ready, "its program is here and it cannot say it is signed out");
+fn droid_is_found_where_its_program_is_and_continue_writes_its_hooks() {
+    // Mended to the new fact (b4738): the program is here and nothing says whether Droid is signed in, so the first screen says `Found`, not `Ready`; it is served all the same.
+    assert_eq!(Dot::of_row(&row(true)), Dot::Found, "its program is here and it cannot say it is signed out");
     assert_eq!(Dot::of_row(&row(false)), Dot::NotInstalled);
     // Mended to the new fact (the real Droid 1.17.0, `droid_hooks_tests`): its card has hooks now, so Continue has something to write for it and a ready Droid is in the plan. The pin said that its
     // card named no hooks and that it says nothing of itself, so that it had no row in the plan; a Droid that is not installed is still never written to.

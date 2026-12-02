@@ -239,10 +239,11 @@ fn the_page_has_one_list_with_a_row_for_each_agent_that_is_here_and_no_other_pla
     assert!(seen.contains("agent claude-code: ready; opens as a thread; set up off\n"), "{seen}");
     assert!(seen.contains("agent codex: needs sign-in; opens as the terminal; set up off\n"), "{seen}");
     assert!(seen.contains("agent aider: found; opens as one way; set up nothing to set up\n"), "{seen}");
-    // The word of each is one of the five, and the one button it has at rest goes with it: a step that is left, a sign-in, none.
+    // The word of each is one of the five, and the one button it has at rest goes with it: a step that is left, a sign-in, none. An agent that is only found is not
+    // called ready (`welcome::stand::Stand::Found`: nothing says it is signed in), and has no button on this page.
     assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n"), "{seen}");
     assert!(seen.contains("  stand codex: Needs sign-in [Sign in]\n"), "{seen}");
-    assert!(seen.contains("  stand aider: Ready [no button]\n"), "{seen}");
+    assert!(seen.contains("  stand aider: Found [no button]\n"), "{seen}");
     // What a row used to carry is not on the list: the old names of its buttons are not drawn anywhere.
     for name in [
         "catalogue-start-claude-code",

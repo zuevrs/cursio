@@ -76,6 +76,9 @@ pub struct FirstScreen {
     /// installed, the Agents page): what the line needs of the computer and does not say itself, as an npm line that asks for a newer Node than a computer may have.
     /// Written with `tr_const!` where it is a text. Shown and never typed; empty where there is nothing to add.
     pub install_note: &'static str,
+    /// The same sentence for the card's first line on a PC, where that is another line than on a Mac: Claude Code's and OpenCode's first line on a Mac is a `curl ... | bash` that needs nothing said, and their
+    /// only line on a PC is npm's, which needs Node.js. Empty where `install_note` is true on both systems (a card whose one line is npm's, or whose lines are `curl` ones on both).
+    pub install_note_windows: &'static str,
 }
 
 impl FirstScreen {
@@ -88,5 +91,6 @@ impl FirstScreen {
         tells_by_itself: false,
         signed_in: SignedIn::NOTHING,
         install_note: "",
+        install_note_windows: "",
     };
 }

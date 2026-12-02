@@ -18,12 +18,12 @@ Cursio watches your agents to tell you when one needs you, and teaches them to u
 Once a day Cursio asks GitHub, npm and your agents' download pages what is newest. Settings, General turns that off.	Раз в день Cursio спрашивает у GitHub, npm и страниц загрузки ваших агентов, какие версии самые новые. Отключить это можно в Настройках, на странице «Основные».
 
 # What the sentence does not say of an agent
-{one} is watched and not taught: Cursio knows of no skills folder for it.	{one}: Cursio следит, но не обучает: папка навыков неизвестна.
-{names} are watched and not taught: Cursio knows of no skills folder for them.	{names}: Cursio следит, но не обучает: папка навыков неизвестна.
-{one} is watched and not taught: Cursio does not read its skills yet.	{one}: Cursio следит, но не обучает: навыки пока не читаются.
-{names} are watched and not taught: Cursio does not read their skills yet.	{names}: Cursio следит, но не обучает: навыки пока не читаются.
-{one} is watched and not taught: Cursio has not seen it load a linked skill.	{one}: Cursio следит, но не обучает: не замечено, чтобы он подхватывал навык по ссылке.
-{names} are watched and not taught: Cursio has not seen them load a linked skill.	{names}: Cursio следит, но не обучает: не замечено, чтобы они подхватывали навык по ссылке.
+Cursio watches {one} but cannot teach it yet: it has no skills folder that Cursio knows of.	Cursio следит за {one}, но пока не может его учить: папка навыков неизвестна.
+Cursio watches {names} but cannot teach them yet: they have no skills folder that Cursio knows of.	Cursio следит за {names}, но пока не может их учить: папки навыков неизвестны.
+Cursio watches {one} but cannot teach it yet: Cursio does not read its skills.	Cursio следит за {one}, но пока не может его учить: Cursio не читает его навыки.
+Cursio watches {names} but cannot teach them yet: Cursio does not read their skills.	Cursio следит за {names}, но пока не может их учить: Cursio не читает их навыки.
+Cursio watches {one} but cannot teach it yet: Cursio has not seen it load a linked skill.	Cursio следит за {one}, но пока не может его учить: не замечено, чтобы он подхватывал навык по ссылке.
+Cursio watches {names} but cannot teach them yet: Cursio has not seen them load a linked skill.	Cursio следит за {names}, но пока не может их учить: не замечено, чтобы они подхватывали навык по ссылке.
 {names} tell Cursio by themselves: nothing is written for them.	{names} сами сообщают Cursio о себе: для них ничего не записывается.
 {names} tell Cursio by themselves: only their skills are written for them.	{names} сами сообщают Cursio о себе: для них записываются только навыки.
 {names} tell Cursio by themselves: only the note at the start of a session is written for them.	{names} сами сообщают Cursio о себе: для них записывается только заметка в начале сессии.
@@ -37,7 +37,14 @@ Once a day Cursio asks GitHub, npm and your agents' download pages what is newes
 {name} is ready	{name} готов
 {names} are ready	{names} готовы
 {name} needs sign-in	{name}: нужно войти
+{name} is found	{name} найден
+Cursio cannot see whether it is signed in. If it is not, its first message will say so.	Cursio не видит, вошёл ли он. Если нет, об этом скажет его первое сообщение.
+Cursio cannot see whether they are signed in. If one is not, its first message will say so.	Cursio не видит, вошли ли они. Если кто-то не вошёл, об этом скажет первое сообщение.
 {first} and {last}	{first} и {last}
+
+# The line under the rows that names the agents that are not here (its action, `Install…`, is the Agents page's, below), and the clause that says where the screen comes back from (src/welcome/plan.rs, src/welcome_ui.rs)
+Not found: {names}	Не найдено: {names}
+This screen comes back when the install ends, or from {command} in the command palette.	Этот экран вернётся, когда установка закончится, или его можно открыть командой «{command}» в палитре команд.
 
 # Node.js, where a Thread needs it
 Node.js was not found, and the Thread of {names} needs it: get it at {url}, then start Cursio again.	Node.js не найден, а Тред для {names} без него не работает: скачайте его на {url} и снова запустите Cursio.
@@ -3292,6 +3299,14 @@ cannot put {path} in place: {why}	не удаётся поставить {path} 
 None of these	Ни один из них
 # src/vendors/dsh.rs
 dsh needs Node 24.22.3 or later in 24.x, or 26.13.1 or later.	Для dsh нужен Node 24.22.3 или новее в ветке 24.x либо 26.13.1 или новее.
+# src/vendors/claude.rs, codex.rs, gemini.rs, grok.rs, omp.rs, opencode.rs, pi.rs (the one sentence beside an npm or bun line: what the line needs of the computer)
+Codex needs Node.js.	Для Codex нужен Node.js.
+Claude Code needs Node.js.	Для Claude Code нужен Node.js.
+OpenCode needs Node.js.	Для OpenCode нужен Node.js.
+Gemini CLI needs Node.js.	Для Gemini CLI нужен Node.js.
+Grok needs Node.js.	Для Grok нужен Node.js.
+omp needs Bun 1.4.4 or later.	Для omp нужен Bun 1.4.4 или новее.
+pi needs Node.js 22.19 or newer.	Для pi нужен Node.js 22.19 или новее.
 # src/win_exit_words.rs
 access violation	нарушение доступа
 stopped with Ctrl-C	остановлено по Ctrl-C
@@ -7458,6 +7473,7 @@ Loading {} of {}	Загружаем {} из {}
 Loading {}	Загружаем {}
 Loading Thread	Загружаем Тред
 Show how to install	Показать, как установить
+Install in a terminal	Установить в терминале
 Previous messages aren't shown here. Send a message to continue.	Прежние сообщения здесь не показываются. Отправьте сообщение, чтобы продолжить.
 Continue with {agent}	Продолжить с {agent}
 Stopped · {rest}	Остановлено · {rest}

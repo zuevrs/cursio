@@ -1,4 +1,4 @@
-//! The agents that `Review with…` lists for a Thread: the ones the first screen counts as ready (`welcome::plan::readiness`,
+//! The agents that `Review with…` lists for a Thread: the ones the first screen serves, those that are here and not known to be signed out (`welcome::plan::served`,
 //! the plan's own list, which this does not rule on again), each as the catalogue's entry that speaks to a Thread, the Thread's own agent last and said to be the same.
 //! What a choice does is the Thread's (`chat_ui::reviewer`); this is the part that only the window knows.
 
@@ -35,7 +35,8 @@ impl Workspace {
         let who = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
-        let ready = crate::welcome::plan::readiness(&crate::firstrun::rows()).ready;
+        // Here and not known to be signed out: an agent that is only found (its card has no command to say) is listed as a ready one is (b4738 made the first screen's `ready` the stricter).
+        let ready = crate::welcome::plan::served(&crate::firstrun::rows());
         choices_of(&merged.entries, &ready, &who, &|entry| catalogue::standing(entry, &dirs, &self.found).can_start())
     }
 }

@@ -1,10 +1,14 @@
-//! The six words that say how an agent stands, and the one step each of them asks for.
+//! The seven words that say how an agent stands, and the one step each of them asks for.
 //!
-//! The first screen says three of them under an agent's mark (a green, an amber or a grey dot: `plan::Dot`), and Settings, Agents says
-//! all six (the sixth, `Needs an update`, is the page's alone: it comes from a look at the agent's own version, which the first screen does
+//! The first screen says four of them under an agent's mark (a green dot, none, an amber one or a grey one: `plan::Dot`), and Settings, Agents says
+//! all seven (the seventh, `Needs an update`, is the page's alone: it comes from a look at the agent's own version, which the first screen does
 //! not make) in rows that wear the same marks, with a button only where a step is left. They are here, once, so that the two cannot drift
 //! apart: a word that is changed here is changed on both. Nothing here knows of a window; the colours and the layout are each
 //! window's own, and so is the question of how a row of the page comes to stand where it does (that reads the catalogue).
+//!
+//! A mark says only what Cursio knows. `Ready` is an agent that is here and that said, or whose files say, that it is signed in (or that none is
+//! needed); `Found` is one that is here and that nothing says anything of: eleven of the thirteen cards have no command that tells it, and not finding
+//! a sign-in is not finding that one is signed out (`firstrun::signed_in_from`), so for them Cursio says `Found` and the first message of a Thread says the rest.
 
 use super::plan::Dot;
 use crate::catalogue::State;
@@ -12,8 +16,11 @@ use crate::catalogue::State;
 /// How an agent stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stand {
-    /// It is here, and Cursio is set up for it, or has nothing to set up for it.
+    /// It is here, Cursio is set up for it (or has nothing to set up for it), and it said that it is signed in, or its files do, or none is needed.
     Ready,
+    /// It is here, Cursio is set up for it (or has nothing to set up for it), and nothing says whether it is signed in: its card has no command that
+    /// tells it and no file or variable of its own was found. Not the same as `Ready`: the first message may be the one that finds it is not.
+    Found,
     /// It is here, and Cursio is not set up for it yet, or not all the way.
     OneStep,
     /// It is here, and has to be signed in first.
@@ -29,14 +36,16 @@ pub enum Stand {
 
 impl Stand {
     /// How an agent stands, from how its program stands (the catalogue's look at it, or what Check learned) and whether Cursio still has
-    /// a step to take for it. Signing in comes before setting up: an agent that is signed out is not asked to be set up first.
+    /// a step to take for it. Signing in comes before setting up: an agent that is signed out is not asked to be set up first. A program that was
+    /// only found (`State::Found`: nothing has been asked of it) is `Found`, and `Ready` is only one that was asked and wants nothing more.
     pub fn of(state: &State, step_left: bool) -> Stand {
         match state {
             State::NotFound => Stand::NotInstalled,
             State::NeedsSignIn => Stand::SignIn,
             State::Failed(_) => Stand::Failed,
             State::Found | State::Ready if step_left => Stand::OneStep,
-            State::Found | State::Ready => Stand::Ready,
+            State::Found => Stand::Found,
+            State::Ready => Stand::Ready,
         }
     }
 
@@ -54,6 +63,7 @@ impl Stand {
     pub fn word(self) -> &'static str {
         match self {
             Stand::Ready => tr!("Ready"),
+            Stand::Found => tr!("Found"),
             Stand::OneStep => tr!("Needs one step"),
             Stand::SignIn => tr!("Needs sign-in"),
             Stand::NotInstalled => tr!("Not installed"),
@@ -72,6 +82,8 @@ impl Stand {
     pub fn action(self) -> Option<&'static str> {
         match self {
             Stand::Ready => None,
+            // Its card has a line that opens the agent's own screen, where it asks; nothing says that one is wanted, so the step is quiet.
+            Stand::Found => Some(tr!("Sign in")),
             Stand::OneStep => Some(tr!("Set up")),
             Stand::SignIn => Some(tr!("Sign in")),
             Stand::NotInstalled => Some(tr!("Install\u{2026}")),
@@ -82,11 +94,12 @@ impl Stand {
 }
 
 impl Dot {
-    /// The word that goes with a dot of the first screen: the first screen has three of the six (`Found` is ready there, because most
-    /// programs cannot say whether they are signed in, and what is written for them does not depend on it).
+    /// The word that goes with a dot of the first screen: the first screen has four of the seven. What Continue writes for an agent does not depend on
+    /// whether it is signed in (`Dot::serves`), but what the mark SAYS does: `Found` is not `Ready`.
     pub fn stand(self) -> Stand {
         match self {
             Dot::Ready => Stand::Ready,
+            Dot::Found => Stand::Found,
             Dot::NeedsSignIn => Stand::SignIn,
             Dot::NotInstalled => Stand::NotInstalled,
         }
@@ -97,13 +110,14 @@ impl Dot {
 mod tests {
     use super::*;
 
-    const ALL: [Stand; 6] = [Stand::Ready, Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed, Stand::Update];
+    const ALL: [Stand; 7] = [Stand::Ready, Stand::Found, Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed, Stand::Update];
 
-    /// The six words and the one step of each (mended to the new fact: the sixth is fix292's): the page and the first screen read these, and
-    /// nothing else says them.
+    /// The six words and the one step of each (the sixth is fix292's): the page and the first screen read these, and nothing else says them. `Found`
+    /// (b4738) is left out of the table on purpose: its word and its quiet step are a look of the window, which a test does not pin (it is counted
+    /// in the last line, which says that only a ready agent has nothing to press).
     #[test]
     fn each_of_the_words_has_its_one_action() {
-        let said: Vec<(&str, Option<&str>)> = ALL.iter().map(|stand| (stand.word(), stand.action())).collect();
+        let said: Vec<(&str, Option<&str>)> = ALL.iter().filter(|stand| **stand != Stand::Found).map(|stand| (stand.word(), stand.action())).collect();
         assert_eq!(
             said,
             [
@@ -141,18 +155,20 @@ mod tests {
             (failed, false, Stand::Failed),
             (State::Found, true, Stand::OneStep),
             (State::Ready, true, Stand::OneStep),
-            (State::Found, false, Stand::Ready),
+            // Mended to the new fact (b4738): a program that was only found has been asked nothing, so it is `Found`; `Ready` is one that was asked.
+            (State::Found, false, Stand::Found),
             (State::Ready, false, Stand::Ready),
         ] {
             assert_eq!(Stand::of(&state, step_left), stand, "{state:?}, a step left: {step_left}");
         }
     }
 
-    /// The first screen has three dots, and each is one of the words: the page's row for the same agent says the same word
+    /// The first screen has four dots, and each is one of the words: the page's row for the same agent says the same word
     /// where the two stand alike.
     #[test]
-    fn the_dots_of_the_first_screen_are_three_of_the_words() {
+    fn the_dots_of_the_first_screen_are_four_of_the_words() {
         assert_eq!(Dot::Ready.stand(), Stand::Ready);
+        assert_eq!(Dot::Found.stand(), Stand::Found);
         assert_eq!(Dot::NeedsSignIn.stand(), Stand::SignIn);
         assert_eq!(Dot::NotInstalled.stand(), Stand::NotInstalled);
     }
@@ -168,7 +184,7 @@ mod tests {
         if let Ok(read) = std::fs::read_dir(&page) {
             files.extend(read.map(|entry| entry.unwrap().path()).filter(|file| file.extension().is_some_and(|ext| ext == "rs")));
         }
-        let words = [Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed, Stand::Update];
+        let words = [Stand::Found, Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed, Stand::Update];
         let mut seen = 0;
         for file in files {
             let Ok(text) = std::fs::read_to_string(&file) else { continue };

@@ -158,6 +158,8 @@ mod moved_keys;
 mod language;
 mod left_alone;
 mod first_moments;
+mod install_more;
+mod skip_fetch;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
@@ -166,7 +168,7 @@ enum Heard {
     Continued { told: Option<String>, note: bool },
     Started { folder: PathBuf, told: Option<String>, note: bool },
     SignIn(Agent),
-    TypeInNewTab(String),
+    Install(Agent, String),
 }
 
 fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Vec<Heard>>>, gpui_kit::Subscription) {
@@ -179,7 +181,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Ve
                 WelcomeEvent::Continued { told, note } => Heard::Continued { told: told.clone(), note: *note },
                 WelcomeEvent::Started { folder, told, note } => Heard::Started { folder: folder.clone(), told: told.clone(), note: *note },
                 WelcomeEvent::SignIn(agent) => Heard::SignIn(*agent),
-                WelcomeEvent::TypeInNewTab(line) => Heard::TypeInNewTab(line.clone()),
+                WelcomeEvent::Install(agent, line) => Heard::Install(*agent, line.clone()),
             });
         })
     });
@@ -426,10 +428,12 @@ fn agents_that_are_watched_and_not_taught_are_named_in_one_honest_line_and_omp_i
     let mix = vec![ready(Agent::Claude), ready(Agent::Gemini), ready(Agent::Grok), ready(Agent::Dsh), away(Agent::Codex)];
     let (_guard, _handle, view) = welcome_window(cx, mix, None, WIDE);
     let said = describe(cx, &view);
-    assert!(said.contains("  also: Gemini CLI "), "{said}");
-    assert!(said.contains("  also: Grok "), "{said}");
-    assert_eq!(said.matches("  also:").count(), 2, "a line for each reason, and the two have two: {said}");
-    assert!(!said.contains("dsh is watched") && !said.contains("and dsh are watched"), "dsh is taught: {said}");
+    // Mended to the new fact (b4750: the lines say "Cursio watches Gemini CLI but cannot teach it yet" and no longer begin with the agent's name): each line is found by the agent it names.
+    let also: Vec<&str> = said.lines().filter(|line| line.starts_with("  also:")).collect();
+    assert!(also.iter().any(|line| line.contains("Gemini CLI") && !line.contains("Grok")), "{said}");
+    assert!(also.iter().any(|line| line.contains("Grok") && !line.contains("Gemini CLI")), "{said}");
+    assert_eq!(also.len(), 2, "a line for each reason, and the two have two: {said}");
+    assert!(also.iter().all(|line| !line.contains("dsh")), "dsh is taught: {said}");
     drop(view);
 
     // Claude Code alone is given all of it: no exception is said.
@@ -441,7 +445,8 @@ fn agents_that_are_watched_and_not_taught_are_named_in_one_honest_line_and_omp_i
     let (_handle, omp) = open_welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Omp)], None, WIDE);
     let said = describe(cx, &omp);
     assert!(said.contains("  also: omp tells Cursio by itself: only its skill is written for it.\n"), "{said}");
-    assert!(!said.contains("omp is watched and not taught") && !said.contains("nothing is written for it"), "{said}");
+    assert_eq!(said.lines().filter(|line| line.starts_with("  also:") && line.contains("omp")).count(), 1, "one line names omp, the one that says what is written for it: {said}");
+    assert!(!said.contains("nothing is written for it"), "{said}");
 }
 
 #[cfg(unix)]
@@ -1095,7 +1100,7 @@ fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_either_size_in_a
             // What is in the head and the foot of the card is not in the body that scrolls, and may be drawn where the body would be. The
             // update line is the foot's where the window is short or no agent is ready (build33_update_notices, u5: the new fact of this
             // test), and it ends before Continue begins.
-            let line_in_foot = size.1 < SHORT || plan::readiness(rows).ready.is_empty();
+            let line_in_foot = size.1 < SHORT || !plan::readiness(rows).serves();
             let card: Vec<&str> = if line_in_foot { vec!["welcome-close", "welcome-next", "welcome-update-line"] } else { vec!["welcome-close", "welcome-next"] };
             if line_in_foot {
                 let [line_x, _, line_w, _] = spots["welcome-update-line"];

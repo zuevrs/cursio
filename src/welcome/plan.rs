@@ -1,7 +1,7 @@
-//! What the first screen says of each agent, and what its one button does for the agents that are ready.
+//! What the first screen says of each agent, and what its one button does for the agents that are ready or only found.
 //!
-//! The screen shows a row of marks with one dot each (ready, needs to sign in, not installed), one sentence, one switch and
-//! Continue. This is the decision behind it, as plain values: which agents Continue is for, what each of them is given (that
+//! The screen shows a row of marks with one dot each (ready, found, needs to sign in, not installed), one sentence, one switch and
+//! Continue. A mark says only what Cursio knows: found, signed in, or cannot tell. This is the decision behind it, as plain values: which agents Continue is for, what each of them is given (that
 //! Cursio is told when it works or waits, that it is taught what Cursio can do, that it gets a note at the start of a session), and
 //! why an agent is given less than the sentence says. Nothing here reads or writes a file. What Continue writes is what the Set up
 //! switch of Settings, Agents writes for the same agent (`settings_ui::agents_page::change`); this says it first, from the agent's
@@ -38,25 +38,36 @@ pub fn none_found() -> &'static str {
     tr!(crate::os_words::system_words(tr_const!("No agent found on this Mac")))
 }
 
-/// The dot under an agent's mark: green when it is ready, amber when it has to sign in first, grey when it is not installed.
+/// The dot under an agent's mark: green when it is ready (it is here and it said, or its files say, that it is signed in), none when it is only found (it is
+/// here and nothing says whether it is signed in), amber when it has to sign in first, grey when it is not installed. A mark says only what Cursio knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dot {
     Ready,
+    Found,
     NeedsSignIn,
     NotInstalled,
 }
 
 impl Dot {
     /// How the model of how an agent is (`agents_health`) reads as a dot: not installed where its program is not here, needs to sign in where it
-    /// said it is signed out, ready otherwise. An agent that is here and has not said it is signed out is ready: most programs cannot say whether
-    /// they are signed in, and whether one is does not matter to what is written for it. The first screen keeps no set of facts of its own: this
-    /// is the one place that turns them into its three dots, and the page of Settings, Agents says the same facts in its own words.
+    /// said it is signed out, ready where it said, or its files say, that it is signed in (or that none is needed), found otherwise. Eleven of the thirteen
+    /// cards have no command that says whether the agent is signed in, and not finding a sign-in is not finding that one is signed out, so an agent
+    /// that is here and has said nothing is FOUND and never ready: the green dot was told of `pi` beside a line that said it was not signed in. The first
+    /// screen keeps no set of facts of its own: this is the one place that turns them into its four dots, and the page of Settings, Agents says the same
+    /// facts in its own words (`Stand`).
     pub fn of(health: &Health) -> Dot {
         match (&health.fact(Kind::Installed).grade, &health.fact(Kind::SignedIn).grade) {
             (Grade::Missing(_), _) => Dot::NotInstalled,
             (_, Grade::Missing(_)) => Dot::NeedsSignIn,
-            _ => Dot::Ready,
+            (_, Grade::Ok) => Dot::Ready,
+            _ => Dot::Found,
         }
+    }
+
+    /// Whether Continue writes for an agent that stands so: one that is here and has not said it is signed out. What is written (the hooks, the skill, the note)
+    /// is the same whether or not the agent is signed in, so a found agent is served as a ready one is; one that has to sign in first is never written to.
+    pub fn serves(self) -> bool {
+        matches!(self, Dot::Ready | Dot::Found)
     }
 
     /// The dot of a row of the first run: the model is given what the first run found (`Found::of_row`).
@@ -143,7 +154,7 @@ pub struct Plan {
     gets: Vec<Gets>,
 }
 
-/// What Continue does for these agents when the switch is `on`: for each that is ready, what its card says it is given; for one that
+/// What Continue does for these agents when the switch is `on`: for each that is ready or only found, what its card says it is given; for one that
 /// is not installed or has to sign in first, nothing (it is never written to); with the switch off, nothing at all. The order is the
 /// order of the rows.
 pub fn plan(rows: &[Row], on: bool) -> Plan {
@@ -152,7 +163,7 @@ pub fn plan(rows: &[Row], on: bool) -> Plan {
     }
     let gets = rows
         .iter()
-        .filter(|row| Dot::of_row(row) == Dot::Ready)
+        .filter(|row| Dot::of_row(row).serves())
         .filter(|row| continue_can_write_for(row.agent.spec()))
         .map(|row| {
             let mut gets = Gets::of(row.agent);
@@ -222,18 +233,18 @@ impl Plan {
         let mut lines = Vec::new();
         match untaught(Less::NoSkillsFolder).as_slice() {
             [] => {}
-            [one] => lines.push(tr_f!("{one} is watched and not taught: Cursio knows of no skills folder for it.", one = one)),
-            many => lines.push(tr_f!("{names} are watched and not taught: Cursio knows of no skills folder for them.", names = firstrun::and_list(many))),
+            [one] => lines.push(tr_f!("Cursio watches {one} but cannot teach it yet: it has no skills folder that Cursio knows of.", one = one)),
+            many => lines.push(tr_f!("Cursio watches {names} but cannot teach them yet: they have no skills folder that Cursio knows of.", names = firstrun::and_list(many))),
         }
         match untaught(Less::SkillsNotRead).as_slice() {
             [] => {}
-            [one] => lines.push(tr_f!("{one} is watched and not taught: Cursio does not read its skills yet.", one = one)),
-            many => lines.push(tr_f!("{names} are watched and not taught: Cursio does not read their skills yet.", names = firstrun::and_list(many))),
+            [one] => lines.push(tr_f!("Cursio watches {one} but cannot teach it yet: Cursio does not read its skills.", one = one)),
+            many => lines.push(tr_f!("Cursio watches {names} but cannot teach them yet: Cursio does not read their skills.", names = firstrun::and_list(many))),
         }
         match untaught(Less::SkillsNotLinked).as_slice() {
             [] => {}
-            [one] => lines.push(tr_f!("{one} is watched and not taught: Cursio has not seen it load a linked skill.", one = one)),
-            many => lines.push(tr_f!("{names} are watched and not taught: Cursio has not seen them load a linked skill.", names = firstrun::and_list(many))),
+            [one] => lines.push(tr_f!("Cursio watches {one} but cannot teach it yet: Cursio has not seen it load a linked skill.", one = one)),
+            many => lines.push(tr_f!("Cursio watches {names} but cannot teach them yet: Cursio has not seen them load a linked skill.", names = firstrun::and_list(many))),
         }
         // A line for each thing that is written for the ones that tell Cursio by themselves: they are given the same, or they are said apart.
         let mut written: Vec<(bool, bool)> = Vec::new();
@@ -274,11 +285,14 @@ fn tells_itself(agents: &[&str], skill: bool, note: bool) -> String {
     }
 }
 
-/// Who is ready and who has to sign in, in the order of the marks. An agent that is not installed is neither.
+/// Who is ready, who is only found and who has to sign in, in the order of the marks; and who is not here, which none of the first three is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Readiness {
     pub ready: Vec<Agent>,
+    pub found: Vec<Agent>,
     pub needs_sign_in: Vec<Agent>,
+    /// The agents whose program is not here: what the line under the rows names where some other agent is (`not_here_line`).
+    pub not_here: Vec<Agent>,
 }
 
 pub fn readiness(rows: &[Row]) -> Readiness {
@@ -286,18 +300,48 @@ pub fn readiness(rows: &[Row]) -> Readiness {
     for row in rows {
         match Dot::of_row(row) {
             Dot::Ready => readiness.ready.push(row.agent),
+            Dot::Found => readiness.found.push(row.agent),
             Dot::NeedsSignIn => readiness.needs_sign_in.push(row.agent),
-            Dot::NotInstalled => {}
+            Dot::NotInstalled => readiness.not_here.push(row.agent),
         }
     }
     readiness
 }
 
+/// The agents that are here and not known to be signed out, in the order of the rows: those that are ready and those that are only found (`Dot::serves`). What `Review with…` lists
+/// and what Continue can write for start from these: neither needs the agent to have said that it is signed in.
+pub fn served(rows: &[Row]) -> Vec<Agent> {
+    rows.iter().filter(|row| Dot::of_row(row).serves()).map(|row| row.agent).collect()
+}
+
 impl Readiness {
     /// Whether no program of an agent is here. Whether the looking is over is the window's to say.
     pub fn none_found(&self) -> bool {
-        self.ready.is_empty() && self.needs_sign_in.is_empty()
+        self.ready.is_empty() && self.found.is_empty() && self.needs_sign_in.is_empty()
     }
+
+    /// Whether Continue has an agent to write for: one that is ready or only found (`Dot::serves`). The switch, its sentence and "What exactly?" are there for them.
+    pub fn serves(&self) -> bool {
+        !self.ready.is_empty() || !self.found.is_empty()
+    }
+
+    /// Whether `agent` is here, however it stands: ready, found or having to sign in.
+    pub fn has(&self, agent: &Agent) -> bool {
+        self.ready.contains(agent) || self.found.contains(agent) || self.needs_sign_in.contains(agent)
+    }
+
+    /// Whether some agent is here and some other is not: the case of the line under the rows that names the missing ones and has the way to install them (b4742). With none here the screen has
+    /// its one action that shows how to install every agent (`none_found`), and with every agent here there is nothing to say.
+    pub fn some_are_not_here(&self) -> bool {
+        !self.not_here.is_empty() && !self.none_found()
+    }
+}
+
+/// The line under the rows of the agents that are here, which names the agents that are not: `Not found: Codex, pi and Droid`, in the order of the marks and with the `and` of the window's
+/// language. One form for one name and for many, as the words of the line are an impersonal `not found` (a Russian window says `Не найдено: ...`). None when none is missing.
+pub fn not_here_line(not_here: &[Agent]) -> Option<String> {
+    let names: Vec<&str> = not_here.iter().map(|agent| agent.title()).collect();
+    (!names.is_empty()).then(|| tr_f!("Not found: {names}", names = firstrun::and_list(&names)))
 }
 
 /// The line that names the agents that are ready: `Claude Code is ready`, `Claude Code and Codex are ready`, and in a Russian window `Claude Code готов`, `Claude Code и Codex
@@ -318,6 +362,22 @@ pub fn sign_in_line(agent: Agent) -> String {
     tr_f!("{name} needs sign-in", name = agent.title())
 }
 
+/// The line of an agent that is here and that nothing says anything of: `Gemini CLI is found` (`Stand::Found` in a sentence, as above). It is a row of its own, with a quiet
+/// `Sign in`, because an agent that is not ready carries its one next step on its own row.
+pub fn found_line(agent: Agent) -> String {
+    tr_f!("{name} is found", name = agent.title())
+}
+
+/// What is said once, under the rows of the agents that are only found, of why they are not ready: Cursio cannot see whether they are signed in, and the first message of a Thread
+/// says it where it is not. A whole sentence for one agent and another for many, as a language has them.
+pub fn found_note(count: usize) -> String {
+    if count == 1 {
+        tr!("Cursio cannot see whether it is signed in. If it is not, its first message will say so.").to_string()
+    } else {
+        tr!("Cursio cannot see whether they are signed in. If one is not, its first message will say so.").to_string()
+    }
+}
+
 /// Where Node.js is got, for the line below (`node_line`). The address is SHOWN, never fetched or opened by Cursio (`outbound_tests::hosts`).
 pub const NODE_GET_IT: &str = "https://nodejs.org";
 
@@ -331,7 +391,7 @@ pub fn node_line(here: &Readiness, windows: bool, node_found: bool) -> Option<St
     }
     let titles: Vec<&str> = Agent::all()
         .iter()
-        .filter(|agent| here.ready.contains(agent) || here.needs_sign_in.contains(agent))
+        .filter(|agent| here.has(agent))
         .filter(|agent| agents_health::adapter_of(agent.spec()).is_some())
         .map(|agent| agent.title())
         .collect();
@@ -477,17 +537,18 @@ mod tests {
     }
 
     #[test]
-    fn devin_is_ready_where_it_is_and_has_not_said_it_is_signed_out_and_continue_writes_its_hooks_and_no_skill() {
+    fn devin_is_found_where_it_is_and_has_not_said_it_is_signed_out_and_continue_writes_its_hooks_and_no_skill() {
         let devin = Agent::from(crate::vendors::VendorId::Devin);
         // Nothing that a page says tells Cursio whether Devin is signed in (the exit code of `devin auth status` is on no page), so one that is here and has not said it is
-        // signed out is ready, as most programs are; one that says so is asked to sign in first, and one that is not here is grey.
-        assert_eq!(Dot::of_row(&row(devin, true, None)), Dot::Ready);
+        // signed out is FOUND, as most programs are, and is served all the same (what Continue writes does not depend on it); one that says it is signed in is ready, one that says
+        // so is asked to sign in first, and one that is not here is grey. Mended to the new fact (b4738): `Found` was `Ready`, a green dot told of what nothing had said.
+        assert_eq!(Dot::of_row(&row(devin, true, None)), Dot::Found);
         assert_eq!(Dot::of_row(&row(devin, true, Some(true))), Dot::Ready);
         assert_eq!(Dot::of_row(&row(devin, true, Some(false))), Dot::NeedsSignIn);
         assert_eq!(Dot::of_row(&row(devin, false, None)), Dot::NotInstalled);
-        let rows = [row(devin, true, Some(false)), row(Agent::Claude, true, Some(true))];
+        let rows = [row(devin, true, Some(false)), row(Agent::Claude, true, Some(true)), row(Agent::Pi, true, None)];
         let who = readiness(&rows);
-        assert_eq!((who.ready, who.needs_sign_in), (vec![Agent::Claude], vec![devin]));
+        assert_eq!((who.ready, who.found, who.needs_sign_in), (vec![Agent::Claude], vec![Agent::Pi], vec![devin]));
         assert_eq!(sign_in_line(devin), "Devin needs sign-in");
         // Mended to the new fact (the real look of Devin's card): it is watched by hooks that Continue writes, and it is not taught, which is said in a line of its own (it used to be told by its
         // Thread alone, with nothing written for it). Mended again to the new fact (2026-12-01): the line is the one for an agent whose skills Cursio reads and puts none in, and the test pins that it is
@@ -495,7 +556,29 @@ mod tests {
         let plan = plan(&[row(devin, true, None)], true);
         assert_eq!(plan.agents(), [devin]);
         let said = plan.exceptions();
-        assert!(said.len() == 1 && said[0].starts_with("Devin "), "{said:?}");
+        assert!(said.len() == 1 && said[0].contains("Devin"), "{said:?}");
+    }
+
+    /// b4742: the agents that are not here are named in the order of the marks, by a line that exists only where some other agent is here: with none here the screen has its one action
+    /// that shows how to install every agent, and with every agent here there is nothing to say.
+    #[test]
+    fn the_agents_that_are_not_here_are_named_in_the_order_of_the_marks_and_only_where_some_other_is_here() {
+        let rows = [row(Agent::Claude, true, Some(true)), row(Agent::Codex, false, None), row(Agent::Pi, true, None), row(Agent::Gemini, false, None)];
+        let who = readiness(&rows);
+        assert_eq!(who.not_here, vec![Agent::Codex, Agent::Gemini]);
+        assert!(who.some_are_not_here());
+        let line = not_here_line(&who.not_here).expect("two are missing, so there is a line");
+        assert!(line.contains("Codex") && line.contains("Gemini CLI") && !line.contains("Claude Code"), "{line}");
+        assert!(line.find("Codex") < line.find("Gemini CLI"), "the order of the marks: {line}");
+        // One missing is the same line with one name.
+        assert!(not_here_line(&[Agent::Dsh]).is_some_and(|line| line.contains("dsh")));
+        // None here: not the case of this line. All here: nothing is missing.
+        let none = readiness(&[row(Agent::Claude, false, None), row(Agent::Codex, false, None)]);
+        assert!(none.none_found() && !none.some_are_not_here() && none.not_here.len() == 2);
+        let all = readiness(&[row(Agent::Claude, true, Some(true)), row(Agent::Codex, true, Some(false))]);
+        assert!(!all.some_are_not_here() && not_here_line(&all.not_here).is_none());
+        // An agent that has to sign in is here, and is not one of the missing.
+        assert!(!readiness(&[row(Agent::Codex, true, Some(false)), row(Agent::Claude, false, None)]).not_here.contains(&Agent::Codex));
     }
 
     #[test]
@@ -516,7 +599,7 @@ mod tests {
             row(Agent::Codex, true, Some(false)),
             // Not on this Mac.
             row(Agent::Cursor, false, None),
-            // Here, and no way to say whether it is signed in: that is ready.
+            // Here, and no way to say whether it is signed in: it is found (a mark says only what Cursio knows), and served all the same, for what Continue writes does not depend on it.
             row(Agent::Pi, true, None),
             row(Agent::Gemini, false, None),
         ];
@@ -526,7 +609,7 @@ mod tests {
             assert!(!plan.agents().contains(&left_out), "{left_out:?} is not ready");
         }
         let dots: Vec<Dot> = rows.iter().map(Dot::of_row).collect();
-        assert_eq!(dots, [Dot::Ready, Dot::NeedsSignIn, Dot::NotInstalled, Dot::Ready, Dot::NotInstalled]);
+        assert_eq!(dots, [Dot::Ready, Dot::NeedsSignIn, Dot::NotInstalled, Dot::Found, Dot::NotInstalled]);
     }
 
     #[test]
@@ -546,12 +629,13 @@ mod tests {
         // Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the sentences are not pinned word for word (a pin of look), the lines are: which agents each names, and how many.
         let with_gemini = plan(&[row(Agent::Claude, true, Some(true)), row(Agent::Gemini, true, None)], true);
         let said = with_gemini.exceptions();
-        assert!(said.len() == 1 && said[0].starts_with("Gemini CLI "), "{said:?}");
+        // Mended to the new fact (b4750: the lines say "Cursio watches Gemini CLI but cannot teach it yet", where they began with the agent's name): the line is found by the agents it names.
+        assert!(said.len() == 1 && said[0].contains("Gemini CLI"), "{said:?}");
         // dsh stands among them on purpose: it was one of the three until `p3_11_dsh_skills` (it reads `~/.dsh/skills`), and is given all of it now. Gemini CLI and Grok are two lines now, and were one: the
         // cell of the first is `Not` and the cell of the second is `Unknown`, which are two reasons.
         let several = plan(&[row(Agent::Gemini, true, None), row(Agent::Grok, true, None), row(Agent::Dsh, true, None)], true);
         let said = several.exceptions();
-        assert!(said.len() == 2 && said[0].starts_with("Gemini CLI ") && said[1].starts_with("Grok "), "{said:?}");
+        assert!(said.len() == 2 && said[0].contains("Gemini CLI") && !said[0].contains("Grok") && said[1].contains("Grok") && !said[1].contains("Gemini CLI"), "{said:?}");
         assert!(said.iter().all(|line| !line.contains("dsh")), "dsh is given all of it: {said:?}");
         assert!(plan(&[row(Agent::Claude, true, Some(true))], true).exceptions().is_empty());
         // One that is not ready is not watched at all, so the line is not said of it.
@@ -564,10 +648,12 @@ mod tests {
         // the agents of its standing in the order of the marks, and the one that tells Cursio by itself is said after them. This pins which agents stand in which line, never the words.
         let said = plan(&all_ready(), true).exceptions();
         assert_eq!(said.len(), 4, "{said:?}");
-        let begins = ["Gemini CLI ", "Grok and Hermes Agent ", "Droid, Antigravity and Devin ", "omp "];
-        for (line, begin) in said.iter().zip(begins) {
-            assert!(line.starts_with(begin), "{line:?} should begin {begin:?}");
+        // Mended to the new fact (b4750: each of the first three begins "Cursio watches ..." and no longer with the names): the names stand in each line in the order of the marks.
+        let names = ["Gemini CLI", "Grok and Hermes Agent", "Droid, Antigravity and Devin"];
+        for (line, names) in said.iter().zip(names) {
+            assert!(line.contains(names), "{line:?} should name {names:?}");
         }
+        assert!(said[3].starts_with("omp "), "{:?}", said[3]);
         // No agent that is given the skill is named in any of the lines of the first three.
         for line in &said[..3] {
             assert!(["Claude Code", "Codex", "Cursor Agent", "dsh", "OpenCode"].iter().all(|given| !line.contains(given)), "{line:?}");
@@ -607,7 +693,8 @@ mod tests {
         // is said apart from it (Gemini CLI here: dsh was this one until `p3_11_dsh_skills`, and is taught now).
         let mixed = plan(&[row(Agent::Gemini, true, None), row(Agent::Omp, true, None)], true).exceptions();
         assert_eq!(mixed.len(), 2, "{mixed:?}");
-        assert!(mixed[0].starts_with("Gemini CLI is watched and not taught") && mixed[1].starts_with("omp tells Cursio by itself"), "{mixed:?}");
+        // Mended to the new fact (b4750): the words "is watched and not taught" are gone; the line is found by the agent it names.
+        assert!(mixed[0].contains("Gemini CLI") && !mixed[0].contains("omp") && mixed[1].starts_with("omp tells Cursio by itself"), "{mixed:?}");
     }
 
     #[test]
@@ -637,10 +724,29 @@ mod tests {
             row(Agent::Pi, true, None),
             row(Agent::Gemini, false, None),
         ];
-        let found = readiness(&rows);
-        assert_eq!((found.ready, found.needs_sign_in), (vec![Agent::Claude, Agent::Pi], vec![Agent::Codex]));
+        let here = readiness(&rows);
+        // Mended to the new fact (b4738): pi is here and says nothing of being signed in, so it is found and no longer in the line of who is ready.
+        assert_eq!((here.ready.clone(), here.found.clone(), here.needs_sign_in.clone()), (vec![Agent::Claude], vec![Agent::Pi], vec![Agent::Codex]));
+        assert!(here.serves() && here.has(&Agent::Pi) && here.has(&Agent::Codex) && !here.has(&Agent::Gemini));
         assert!(readiness(&[row(Agent::Claude, false, None)]).none_found());
         assert!(!readiness(&[row(Agent::Claude, true, Some(false))]).none_found(), "one that has to sign in is found");
+        assert!(!readiness(&[row(Agent::Pi, true, None)]).none_found(), "one that is only found is found");
+        assert!(readiness(&[row(Agent::Pi, true, None)]).serves(), "and is served");
+        assert!(!readiness(&[row(Agent::Codex, true, Some(false))]).serves(), "one that has to sign in first is not");
+    }
+
+    /// The line of an agent that is only found and the one sentence under such rows: the line names the agent and is none of the other lines of an agent, and the sentence is one for one agent
+    /// and one for many (the words are not pinned, a pin of look; that the lines differ, and that neither sentence is empty, is).
+    #[test]
+    fn an_agent_that_is_only_found_has_a_line_of_its_own_and_one_sentence_says_why_it_is_not_ready() {
+        for agent in [Agent::Pi, Agent::Gemini] {
+            let line = found_line(agent);
+            assert!(line.contains(agent.title()), "{line}");
+            assert!(line != sign_in_line(agent) && Some(&line) != ready_line(&[agent]).as_ref(), "a found agent is neither ready nor asked to sign in: {line}");
+        }
+        let (one, many) = (found_note(1), found_note(2));
+        assert!(!one.is_empty() && !many.is_empty() && one != many, "{one:?} {many:?}");
+        assert_eq!(found_note(3), many);
     }
 
     /// The two lines are written out whole so that a language has a text to put its words to; the words of `Stand` are what they say in English, and a change of one is a change of the
@@ -672,6 +778,20 @@ mod tests {
             assert_eq!(firstrun::and_list(&["a"]), "a", "one name has no `and`");
         }
         assert_eq!(sign_in_line(Agent::Codex), "Codex needs sign-in");
+    }
+
+    /// The row of an agent that is only found and its one sentence are said in the language of the window (b4738): the words of a row that is new have a Russian line, and the sentence has
+    /// one for one agent and one for many. What the Russian words are is not pinned (a pin of look); that there are some, and that each keeps the agent's name, is.
+    #[test]
+    fn the_row_of_an_agent_that_is_found_and_its_sentence_have_the_words_of_the_language() {
+        use crate::i18n::{self, Lang};
+        let (english_line, english_one, english_many) = (found_line(Agent::Gemini), found_note(1), found_note(2));
+        let _speaking = i18n::forced::speak(Lang::Ru);
+        let line = found_line(Agent::Gemini);
+        assert!(line != english_line && line.contains(Agent::Gemini.title()), "{line:?}");
+        let (one, many) = (found_note(1), found_note(2));
+        assert!(one != english_one && many != english_many && one != many, "a Russian window says them in Russian: {one:?} {many:?}");
+        assert!(one.contains("Cursio") && many.contains("Cursio"), "{one:?} {many:?}");
     }
 
     #[test]

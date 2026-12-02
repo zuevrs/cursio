@@ -146,6 +146,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen {
         signed_in: super::first_hour::SignedIn { files: &[".claude/.credentials.json"], vars: &["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"], command: Some(&["auth", "status"]) },
+        // Its first line on a Mac is a `curl ... | bash` that needs nothing said; its only line on a PC is npm's, and a computer with no Node.js has no npm.
+        install_note_windows: tr_const!("Claude Code needs Node.js."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),

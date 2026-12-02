@@ -11,10 +11,12 @@
 //! themselves is asked in the background: the window never waits for one, and says nothing of how an agent stands until they have all
 //! answered.
 //!
-//! Cursio never installs anything. With no agent found, "Show how to install" shows the line that installs each one, and each line has
+//! Cursio never installs anything. With no agent found, "Show how to install" shows the line that installs each one, and with some found
+//! and some not, one quiet line under the rows names the ones that are not here and has "Install…", which shows the lines of those; each line has
 //! the control that the Agents page has for it: a press types the line into a new shell tab and leaves its Return to the person
-//! (`WelcomeEvent::TypeInNewTab`, which the window answers as it answers that control, with `Workspace::open_tab_with`). Nothing here
-//! runs a line, and a line that is typed is the person's to run.
+//! (`WelcomeEvent::Install`, which the window answers as it answers that control, with `Workspace::open_tab_typing`, and then waits for the
+//! program of that tab to end, as for a sign-in, to bring the card back: `shell::sign_in_back`). Nothing here runs a line, and a line that is typed is
+//! the person's to run.
 
 use crate::assets;
 use crate::controls;
@@ -88,9 +90,10 @@ pub enum WelcomeEvent {
     /// An agent's own sign-in is to be started in a terminal tab. The welcome goes away for it, as it covers the window, and the window
     /// brings it back when the program of that tab ends (`shell::sign_in_back`), with `Left` put back in it.
     SignIn(Agent),
-    /// A line that installs an agent is to be typed into a new shell tab, and not run: its Return is the person's. The card goes away for
-    /// it, as it covers the window, and does not come back (nothing is waited for: Cursio does not run it).
-    TypeInNewTab(String),
+    /// The line that installs this agent is to be typed into a new shell tab, and not run: its Return is the person's. The card goes away for
+    /// it, as it covers the window, and the window brings it back when the program of that tab ends (`shell::sign_in_back`, as for a sign-in), with
+    /// `Left` put back in it and the agent looked for again; a tab that the person closes first brings nothing back. The agent is named for that.
+    Install(Agent, String),
     /// Continue was pressed and the folder that the page after it ticked, or one that it was asked for, is where the person starts: it is opened
     /// as a tab as Open Folder does (`Workspace::start_in_folder`), and the first tab goes if nothing was done in it. `told` and `note` are what
     /// `Continued` says.
@@ -119,6 +122,12 @@ const WIDTH: f32 = 560.0;
 /// it about 40 points more, which it holds from about 505, so SHORT is 540: a window lower than that has the line in the foot, beside
 /// Continue, where it takes nothing from the body that the first view has to hold (build33_update_notices, u5).
 const SHORT: f32 = 540.0;
+
+/// A window lower than this has no line of the agents that are not here (`not_here_block`): the line, with the button under it, is 60 to 80 points of the body,
+/// and in the windows of `SMALL_SIZES` (the highest is 540) the switch, "What exactly?" and Continue stay in the first view with one or two agents to sign in
+/// (`fix14_welcome_small`, which a person saw lose them). The marks of those agents are dim in the row, the Agents page of Settings lists their lines, and the
+/// palette's `Set up agents` brings this screen back; from this height up the line is there, and a body that goes on does so under its fade, as it does for a third line to sign in.
+const NOT_HERE_FROM: f32 = 600.0;
 
 /// The leading of the update line where it stands in the foot beside Continue. The sentence names where each kind of agent is asked (about
 /// 125 characters), so in the narrowest foot it may take three lines, and three lines of 14.5 are 43.5 points, inside the 44 that a short
@@ -151,8 +160,8 @@ fn marks_fit(count: usize, card: f32) -> (f32, f32) {
 
 /// The mark of one agent, `size` points square, as the first screen draws it and as the rows of Settings, Agents do: its logo on a tile of
 /// its own colour, and one dot at the corner that says how it stands (green when it is ready, amber for one step, a sign-in or an update, red when
-/// its Check failed). An agent that is not installed is a quiet tile with its logo faint and a grey dot. `None` is no dot yet: the
-/// programs are still being asked.
+/// its Check failed; none when it is only found, for a dot is what Cursio knows and nothing says of a found agent whether it is signed in). An agent that is not
+/// installed is a quiet tile with its logo faint and a grey dot. `None` is no dot yet: the programs are still being asked.
 pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Stand>) -> Div {
     let logo = crate::mark::auto_logo(title);
     if stand == Some(Stand::NotInstalled) {
@@ -180,7 +189,7 @@ pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Sta
         Some(Stand::Ready) => Some(theme.ok),
         Some(Stand::OneStep | Stand::SignIn | Stand::Update) => Some(theme.warn),
         Some(Stand::Failed) => Some(theme.danger),
-        Some(Stand::NotInstalled) | None => None,
+        Some(Stand::Found | Stand::NotInstalled) | None => None,
     };
     let face = match logo {
         Some(path) => widgets::Face::Logo(path),
@@ -329,6 +338,8 @@ pub struct WelcomeView {
     edges_seen: Rc<Cell<Option<(bool, bool)>>>,
     /// Whether the window of the last frame was short (see `SHORT`).
     short: bool,
+    /// Whether the window of the last frame was too low for the line of the agents that are not here (see `NOT_HERE_FROM`).
+    low: bool,
     /// The second page, of folders: what the history of the agents named, and which page is shown (`folders_page`).
     folders: Folders,
     /// The keys of the person's other terminals that are Cursio's now, up to five (`moved_keys`): none until the look is over, and none for a person who moved none.
@@ -346,6 +357,25 @@ thread_local! {
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) fn stand_in_agents(rows: Vec<Row>) {
     STAND_INS.with(|stand_ins| *stand_ins.borrow_mut() = Some(rows));
+}
+
+/// What each agent is now (`firstrun::rows`); a test that said what its cards show (`stand_in_agents`) is given that again, so that it can change what an agent is between two looks, and
+/// a test that said nothing is given nothing: it never looks at this Mac (a card of a window test that was given its own rows showed the rows of whatever Mac ran it once it asked again).
+fn rows_now() -> Vec<Row> {
+    #[cfg(all(test, feature = "offscreen"))]
+    {
+        STAND_INS.with(|stand_ins| stand_ins.borrow().clone()).unwrap_or_default()
+    }
+    #[cfg(not(all(test, feature = "offscreen")))]
+    {
+        firstrun::rows()
+    }
+}
+
+// What the cards of this thread asked `adapters::install_in_background` for, by the cards' keys: the call itself reaches for nothing in a test, so a test reads this.
+#[cfg(test)]
+thread_local! {
+    static FETCHED: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Starts the look at the programs: threads that tell what they found as they find it (`firstrun::probe_in_background`). A card of a test
@@ -407,6 +437,7 @@ impl WelcomeView {
             exactly_at: 0,
             edges_seen: Rc::new(Cell::new(None)),
             short: false,
+            low: false,
             folders: Folders::new(),
             moved: Vec::new(),
             _moving: None,
@@ -484,14 +515,23 @@ impl WelcomeView {
     /// The rest of the card is as it was, and the keyboard is where it was.
     pub fn ask_again(&mut self, agent: Agent, cx: &mut Context<Self>) {
         firstrun::forget(agent);
+        // Where each program is, as well: an agent that was not here when the card opened and has been installed since (the install that the card
+        // sent to a tab) is found where programs are looked for, which the rows keep from when the card opened. Only the rows of agents that were
+        // not here are taken again: the others are what the card was given or found, and are asked below.
+        let now = rows_now();
+        for row in self.rows.iter_mut().filter(|row| !row.here) {
+            if let Some(found) = now.iter().find(|found| found.agent == row.agent && found.here) {
+                *row = found.clone();
+            }
+        }
         self.ask(cx);
         cx.notify();
     }
 
-    /// The agents that are ready and for which setting up did not fail: the line that says who is ready names these and no others, so that no red line stands under
-    /// a word that says an agent is ready.
-    fn ready_and_not_failed(&self, readiness: &plan::Readiness) -> Vec<Agent> {
-        readiness.ready.iter().copied().filter(|agent| !self.failed.iter().any(|(failed, _)| failed == agent)).collect()
+    /// Of these agents, those for which setting up did not fail: the line that says who is ready (and the row that says who is only found) names these and no others, so
+    /// that no red line stands under a word that says an agent is ready.
+    fn not_failed(&self, agents: &[Agent]) -> Vec<Agent> {
+        agents.iter().copied().filter(|agent| !self.failed.iter().any(|(failed, _)| failed == agent)).collect()
     }
 
     /// What the welcome says, for tests and scripts: each agent and how it stands, the line under the marks, the switch, and what
@@ -518,7 +558,7 @@ impl WelcomeView {
                 // The words of the dots are the page's of Settings, Agents too (`welcome::stand`).
                 Dot::of_row(row).stand().plain()
             };
-            let sign_in = if !self.asking && Dot::of_row(row) == Dot::NeedsSignIn { " [Sign in]" } else { "" };
+            let sign_in = if !self.asking && matches!(Dot::of_row(row), Dot::NeedsSignIn | Dot::Found) { " [Sign in]" } else { "" };
             out.push_str(&format!("  {}: {word}{sign_in}\n", row.agent.title()));
         }
         let readiness = plan::readiness(&self.rows);
@@ -528,23 +568,30 @@ impl WelcomeView {
         } else if readiness.none_found() {
             out.push_str(&format!("  line: {} [{}]\n", plan::none_found(), firstrun::SHOW_HOW_TO_INSTALL));
             if self.installing {
-                for (agent, how) in firstrun::get_its() {
-                    match how {
-                        firstrun::GetIt::Line(line) => out.push_str(&format!("    install: {}: {line} [{}]\n", agent.title(), firstrun::INSTALL_IN_A_TERMINAL)),
-                        // Where the card has no line for this system and says where to look: the words, and no control to type them.
-                        firstrun::GetIt::Words(words) => out.push_str(&format!("    install: {}: {words}\n", agent.title())),
-                    }
-                    if let Some(note) = firstrun::install_note(agent) {
-                        out.push_str(&format!("    install note: {}: {}\n", agent.title(), tr!(note)));
-                    }
-                }
+                self.describe_install_lines(&mut out, None);
             }
-        } else if let Some(line) = plan::ready_line(&self.ready_and_not_failed(&readiness)) {
+        } else if let Some(line) = plan::ready_line(&self.not_failed(&readiness.ready)) {
             out.push_str(&format!("  line: {line}\n"));
         }
-        for agent in &readiness.needs_sign_in {
-            if !self.asking {
+        if !self.asking {
+            for agent in &readiness.needs_sign_in {
                 out.push_str(&format!("  line: {} [Sign in]\n", plan::sign_in_line(*agent)));
+            }
+            // An agent that is here and that nothing says anything of has a row of its own, with its quiet step, and one sentence says why it is not ready.
+            let found = self.not_failed(&readiness.found);
+            for agent in &found {
+                out.push_str(&format!("  line: {} [Sign in]\n", plan::found_line(*agent)));
+            }
+            if !found.is_empty() {
+                out.push_str(&format!("  note: {}\n", plan::found_note(found.len())));
+            }
+        }
+        // Some agents are here and some are not: the line that names the ones that are not, with its action and, once it is pressed, their lines
+        // (none in a window too low for it, `NOT_HERE_FROM`).
+        if !self.asking && !self.low && readiness.some_are_not_here() {
+            out.push_str(&format!("  not here: {} [Install…]\n", plan::not_here_line(&readiness.not_here).unwrap_or_default()));
+            if self.installing {
+                self.describe_install_lines(&mut out, Some(readiness.not_here.as_slice()));
             }
         }
         // Where a Thread is offered on a PC and `node` was not found: the line that says the Thread needs it.
@@ -563,7 +610,7 @@ impl WelcomeView {
         if let Some(problem) = &self.trouble {
             out.push_str(&format!("  trouble: {problem}\n"));
         }
-        if !self.asking && !readiness.ready.is_empty() {
+        if !self.asking && readiness.serves() {
             out.push_str(&format!("  switch: {} ({})\n", if self.on { "on" } else { "off" }, tr!(plan::SWITCH_WORDS)));
             out.push_str(&format!("  sentence: {}\n", tr!(plan::ONE_SENTENCE)));
             let all = plan::plan(&self.rows, true);
@@ -589,6 +636,21 @@ impl WelcomeView {
         // The look for a newer Cursio is said whatever else the screen says (it is under the sentence of the switch, or in the foot).
         out.push_str(&format!("  update line: {}\n", tr!(plan::UPDATE_LINE)));
         out
+    }
+
+    /// The lines that install an agent, as `describe` says them: where the card comes back from, then each line with its control and the sentence beside it where the card has one.
+    fn describe_install_lines(&self, out: &mut String, only: Option<&[Agent]>) {
+        out.push_str(&format!("    install back: {}\n", Self::palette_words()));
+        for (agent, how) in firstrun::get_its().into_iter().filter(|(agent, _)| only.is_none_or(|only| only.contains(agent))) {
+            match how {
+                firstrun::GetIt::Line(line) => out.push_str(&format!("    install: {}: {line} [{}]\n", agent.title(), firstrun::INSTALL_IN_A_TERMINAL)),
+                // Where the card has no line for this system and says where to look: the words, and no control to type them.
+                firstrun::GetIt::Words(words) => out.push_str(&format!("    install: {}: {words}\n", agent.title())),
+            }
+            if let Some(note) = firstrun::install_note(agent) {
+                out.push_str(&format!("    install note: {}: {}\n", agent.title(), tr!(note)));
+            }
+        }
     }
 
     // ---- what a click does ---------------------------------------------------
@@ -622,10 +684,10 @@ impl WelcomeView {
         cx.notify();
     }
 
-    /// A press on the control of an install line: the window is asked to type the line into a new shell tab. It is not run, and nothing
-    /// is written or copied by the card.
-    fn type_in_new_tab(&mut self, line: &'static str, cx: &mut Context<Self>) {
-        cx.emit(WelcomeEvent::TypeInNewTab(line.to_string()));
+    /// A press on the control of an install line: the window is asked to type the line into a new shell tab, and to bring the card back when
+    /// the program that the person runs there ends. It is not run, and nothing is written or copied by the card.
+    fn type_in_new_tab(&mut self, agent: Agent, line: &'static str, cx: &mut Context<Self>) {
+        cx.emit(WelcomeEvent::Install(agent, line.to_string()));
     }
 
     /// A click on Sign in: the agent's own sign-in goes to a terminal tab, and what was known of it is forgotten, so that the next look at
@@ -663,9 +725,7 @@ impl WelcomeView {
         }
         // The adapter of each agent that is given a Thread is put on this computer now, while the person reads on, so that the first Thread of
         // it does not wait for the registry (`adapters`, fix105). It is quiet: a Thread that finds it not there installs it as it starts.
-        for name in plan.adapters() {
-            crate::adapters::install_in_background(name);
-        }
+        self.fetch_adapters(self.on && !self.asking);
         if !self.failed.is_empty() && !self.tried {
             self.tried = true;
             self.settling.begin(Instant::now());
@@ -673,6 +733,22 @@ impl WelcomeView {
             return;
         }
         self.after_continue(note_failed, cx);
+    }
+
+    /// The cards' keys of the agents whose adapter is put on this computer in the background: the agents that the plan gives a Thread to
+    /// (`Plan::adapters`), with the switch as `on` says.
+    fn adapters_to_fetch(&self, on: bool) -> Vec<&'static str> {
+        plan::plan(&self.rows, on).adapters()
+    }
+
+    /// Puts those adapters on this computer in the background (`adapters::install_in_background`: nothing is told or waited for, and a test
+    /// and a scripted window never reach for the network). What Continue does, and what Skip does (b4749).
+    fn fetch_adapters(&self, on: bool) {
+        for name in self.adapters_to_fetch(on) {
+            #[cfg(test)]
+            FETCHED.with(|fetched| fetched.borrow_mut().push(name));
+            crate::adapters::install_in_background(name);
+        }
     }
 
     /// Esc and the cross: the welcome goes, and sets nothing more up. What Continue had already set up before a failure kept it open is
@@ -684,6 +760,9 @@ impl WelcomeView {
             return;
         }
         if self.done.is_empty() && self.failed.is_empty() {
+            // Skip sets nothing up, but the first Thread of an agent that is here is as quick as after Continue (b4749): the same fetch, of the same
+            // adapters, into Cursio's own folder, with the switch taken as on, for the switch is about what is written into the agents' folders and this is not.
+            self.fetch_adapters(true);
             cx.emit(WelcomeEvent::Done);
         } else {
             self.finish(self.trouble.is_some(), cx);
@@ -731,13 +810,24 @@ impl WelcomeView {
 
     /// The mark of one agent, `size` points square: its logo on a tile of its own colour, and one dot at the corner that says how it stands. An
     /// agent that is not installed is a quiet tile with its logo faint and a grey dot. While the programs are asked there is no dot yet. A
-    /// failure shows as a red dot.
+    /// failure shows as a red dot. A mark with no dot because the agent is only found says why when it is pointed at: Cursio cannot see whether it is signed in.
     fn mark(&self, row: &Row, size: f32) -> AnyElement {
         let title = row.agent.title();
         let slug = probe::slug(title, String::new);
         let failed = self.failed.iter().any(|(agent, _)| *agent == row.agent);
         let stand = if failed { Some(Stand::Failed) } else { (!self.asking).then(|| Dot::of_row(row).stand()) };
-        named(agent_tile(self.theme, title, size, stand), move || format!("welcome-mark-{slug}")).into_any_element()
+        let theme = self.theme;
+        let tile = named(agent_tile(theme, title, size, stand), move || format!("welcome-mark-{slug}"));
+        if stand != Some(Stand::Found) {
+            return tile.into_any_element();
+        }
+        let label = format!("{title}: {}", Stand::Found.plain());
+        div()
+            .id(SharedString::from(format!("welcome-mark-tip-{}", row.agent.title())))
+            .flex_none()
+            .child(tile)
+            .tooltip(widgets::tip_with(label, plan::found_note(1), theme))
+            .into_any_element()
     }
 
     /// The row of marks, one for each agent that Cursio knows, `size` points each and `gap` apart (`marks_fit` says both).
@@ -764,18 +854,29 @@ impl WelcomeView {
             .child(text)
     }
 
-    /// The line of an agent that has to sign in first, with the small action that starts its own sign-in in a terminal tab. In a short window
-    /// the action is `HIT` high (not 28) and the line has the height of the action.
-    fn sign_in_line(&self, ix: usize, agent: Agent, cx: &mut Context<Self>) -> Div {
+    /// The row of an agent that is here and not ready, with the small action that starts its own sign-in in a terminal tab: every agent that is not ready carries its one next
+    /// step on its own row. One that said it is signed out has its sentence in the tone of the screen and the step as a button; one that is only found has both quiet (dim
+    /// words, a step with nothing round it), for nothing says that it needs the step. In a short window the action is `HIT` high (not 28) and the row has the height of the action.
+    fn agent_row(&self, ix: usize, agent: Agent, stand: Stand, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let slug = probe::slug(agent.title(), String::new);
-        let mut action = widgets::button(("sign-in", ix), Stand::SignIn.action().unwrap_or_default(), Kind::Secondary, theme);
-        if self.short {
+        let found = stand == Stand::Found;
+        let (words, tone, weight, kind) = if found {
+            (plan::found_line(agent), theme.text_dim, gpui_kit::FontWeight::NORMAL, Kind::Quiet)
+        } else {
+            (plan::sign_in_line(agent), theme.text, gpui_kit::FontWeight::MEDIUM, Kind::Secondary)
+        };
+        let mut action = widgets::button(("sign-in", ix), stand.action().unwrap_or_default(), kind, theme);
+        if found {
+            // A step that nothing says is needed is as short as the action of a short window (24, not 28) and has the colour of its own words, so that the rows of twelve agents that are
+            // only found are a list that is quiet and short enough to leave the switch on the screen, and not a wall of white `Sign in`.
+            action = action.h(px(controls::HIT)).text_color(theme.text_dim);
+        } else if self.short {
             action = action.h(px(controls::HIT));
         }
         div()
             .flex_none()
-            .pt(px(self.gap(2.0, 6.0)))
+            .pt(px(if found { self.gap(0.0, 2.0) } else { self.gap(2.0, 6.0) }))
             .flex()
             .items_center()
             .gap(px(controls::MD))
@@ -783,9 +884,9 @@ impl WelcomeView {
                 div()
                     .text_size(px(13.5))
                     .when(self.short, |text| text.line_height(px(20.0)))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(SharedString::from(plan::sign_in_line(agent))),
+                    .font_weight(weight)
+                    .text_color(tone)
+                    .child(SharedString::from(words)),
             )
             .child(named(
                 action.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.sign_in(agent, cx))),
@@ -947,22 +1048,47 @@ impl WelcomeView {
     fn install_block(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let button = named(
-            widgets::button("first-tab-install", firstrun::SHOW_HOW_TO_INSTALL, Kind::Secondary, theme)
+            widgets::button("first-tab-install", tr!(firstrun::SHOW_HOW_TO_INSTALL), Kind::Secondary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_install_lines(cx))),
             || "first-tab-install".to_string(),
         );
         div().flex_none().pt(px(10.0)).flex().flex_col().items_start().child(button).when(self.installing, |column| {
-            column.child(self.install_lines(cx))
+            column.child(self.install_lines(None, cx))
         })
     }
 
-    /// How each agent is installed, under the action that shows them: its name with the one control that the Agents page has for a line,
+    /// For when some agents are here and some are not: one quiet line under the rows says which are not on this computer, and has "Install…", which shows how each of
+    /// those is installed (the lines and the control of each that `install_block` has, for these agents only). Nothing is run from here.
+    fn not_here_block(&self, not_here: &[Agent], cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let button = named(
+            widgets::button("welcome-install-more", tr!("Install…"), if self.installing { Kind::Secondary } else { Kind::Quiet }, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_install_lines(cx))),
+            || "welcome-install-more".to_string(),
+        );
+        let said = plan::not_here_line(not_here).unwrap_or_default();
+        // The names of up to twelve agents are longer than the card, so the sentence is the card's width and wraps (in one row with the button it was one line that the card's edge cut, and
+        // the button went under it); the button is under it, with its own padding pulled back so that its word starts where the sentence starts, as that of `What exactly?` does.
+        div()
+            .flex_none()
+            .pt(px(self.gap(6.0, 12.0)))
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(named(self.said(said).w_full(), || "welcome-not-here".to_string()))
+            .child(div().flex_none().ml(px(-14.0)).child(button))
+            .when(self.installing, |column| column.child(self.install_lines(Some(not_here), cx)))
+    }
+
+    /// How each agent is installed (those that `only` names, or every agent that has a way), under the action that shows them: its name with the one control that the Agents page has for a line,
     /// and the line whole under them. The control types the line into a new shell tab and leaves its Return to the person: nothing is run
     /// from here, and the controls are stops of the Tab key as the card's other buttons are. An agent that has no line for this system and whose
     /// card says where to look has those words in the box and no control: there is nothing to type.
-    fn install_lines(&self, cx: &mut Context<Self>) -> Div {
+    fn install_lines(&self, only: Option<&[Agent]>, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        div().flex_none().w_full().flex().flex_col().gap(px(10.0)).pt(px(10.0)).children(firstrun::get_its().into_iter().map(|(agent, how)| {
+        let wanted = firstrun::get_its().into_iter().filter(|(agent, _)| only.is_none_or(|only| only.contains(agent)));
+        // Where the card comes back from is said FIRST, above the lines: it is about what a press of any of their controls does, and under twelve lines it was below the fold.
+        div().flex_none().w_full().flex().flex_col().gap(px(10.0)).pt(px(10.0)).child(self.palette_clause()).children(wanted.map(|(agent, how)| {
             let slug = probe::slug(agent.title(), String::new);
             let id = format!("agent-install-terminal-{slug}");
             let name = id.clone();
@@ -970,8 +1096,8 @@ impl WelcomeView {
             let note_id = format!("first-tab-install-note-{slug}");
             let control = match how {
                 firstrun::GetIt::Line(line) => Some(named(
-                    widgets::button(SharedString::from(id), firstrun::INSTALL_IN_A_TERMINAL, Kind::Quiet, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.type_in_new_tab(line, cx))),
+                    widgets::button(SharedString::from(id), tr!(firstrun::INSTALL_IN_A_TERMINAL), Kind::Quiet, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.type_in_new_tab(agent, line, cx))),
                     move || name,
                 )),
                 firstrun::GetIt::Words(_) => None,
@@ -1004,6 +1130,16 @@ impl WelcomeView {
         }))
     }
 
+    /// What the lines that install an agent say once, under them: where the card comes back from. One clause; the name of the palette's command is the palette's own word.
+    fn palette_clause(&self) -> Div {
+        named(div().min_w_0().text_size(px(11.5)).line_height(px(16.0)).text_color(self.theme.text_faint).child(SharedString::from(Self::palette_words())), || "welcome-install-back".to_string())
+    }
+
+    /// The words of that clause, which name the palette's command by the palette's own word (`Command::OpenWelcome`).
+    fn palette_words() -> String {
+        tr_f!("This screen comes back when the install ends, or from {command} in the command palette.", command = tr!(crate::palette::SET_UP_AGENTS))
+    }
+
     /// The container of the body: it scrolls when the screen is longer than the card.
     fn body(&self) -> Stateful<Div> {
         div()
@@ -1031,6 +1167,7 @@ impl Render for WelcomeView {
         let theme = self.theme;
         let viewport = crate::scale::viewport(window);
         self.short = f32::from(viewport.height) < SHORT;
+        self.low = f32::from(viewport.height) < NOT_HERE_FROM;
         let short = self.short;
         // The card stands 5 % down and is 90 % high; in a short window it takes what is left between two small margins.
         let (top, height) = if short {
@@ -1042,7 +1179,7 @@ impl Render for WelcomeView {
         let settled = !self.asking;
         let none = settled && readiness.none_found();
         // The update line is in the box of the switch when there is one and the window is not short; otherwise it is in the foot.
-        let line_in_box = !short && settled && !readiness.ready.is_empty();
+        let line_in_box = !short && settled && readiness.serves();
         let on_folders = self.folders.on_page();
 
         // The body, piece by piece: the child that "What exactly?" is, is remembered, for where the body goes when the table opens.
@@ -1068,19 +1205,30 @@ impl Render for WelcomeView {
             parts.push(self.line(looking).text_color(theme.text_dim).into_any_element());
         } else if none {
             parts.push(self.line(plan::none_found()).into_any_element());
-        } else if let Some(line) = plan::ready_line(&self.ready_and_not_failed(&readiness)) {
+        } else if let Some(line) = plan::ready_line(&self.not_failed(&readiness.ready)) {
             parts.push(self.line(line).into_any_element());
         }
         if settled {
-            for (ix, agent) in readiness.needs_sign_in.iter().enumerate() {
-                let line = self.sign_in_line(ix, *agent, cx);
+            // Every agent that is here and not ready carries its one next step on its own row: first those that said they are signed out, then those that are only found,
+            // and under the second the one sentence that says why they are not ready.
+            let found = self.not_failed(&readiness.found);
+            let rows = readiness.needs_sign_in.iter().map(|agent| (*agent, Stand::SignIn)).chain(found.iter().map(|agent| (*agent, Stand::Found)));
+            for (ix, (agent, stand)) in rows.enumerate() {
+                let row = self.agent_row(ix, agent, stand, cx);
                 // The first of them is the line under the marks when nothing is ready.
                 parts.push(if readiness.ready.is_empty() && ix == 0 {
-                    line.pt(px(self.gap(10.0, 14.0))).into_any_element()
+                    row.pt(px(self.gap(10.0, 14.0))).into_any_element()
                 } else {
-                    line.into_any_element()
+                    row.into_any_element()
                 });
             }
+            if !found.is_empty() {
+                parts.push(self.said(plan::found_note(found.len())).flex_none().pt(px(self.gap(4.0, 8.0))).into_any_element());
+            }
+        }
+        // Some agents are here and some are not: one quiet line says which are not, and has the way to install them (a window lower than `NOT_HERE_FROM` leaves it out).
+        if settled && !self.low && readiness.some_are_not_here() {
+            parts.push(self.not_here_block(&readiness.not_here, cx).into_any_element());
         }
         // Where a Thread is offered on a PC and `node` was not found, one line says that the Thread needs Node.js and where to get it.
         if settled && let Some(line) = plan::node_line(&readiness, cfg!(windows), self.node_found) {
@@ -1106,7 +1254,7 @@ impl Render for WelcomeView {
         if none {
             parts.push(self.install_block(cx).into_any_element());
         }
-        if settled && !readiness.ready.is_empty() {
+        if settled && readiness.serves() {
             parts.push(self.switch_box(window, cx).into_any_element());
             self.exactly_at = parts.len();
             parts.push(self.exactly_block(cx).into_any_element());
@@ -1252,6 +1400,15 @@ mod tests {
         // The second click of a double click is not an answer, however late it is read.
         assert!(!settling.takes(at + Duration::from_secs(5), 2));
         assert!(!Settling::default().takes(at, 2));
+    }
+
+    /// The one clause under the install lines says where the card comes back from by the word of the palette's own command, so that a command that is renamed is renamed in it too.
+    #[test]
+    fn the_clause_under_the_install_lines_names_the_command_of_the_palette_by_its_own_title() {
+        let clause = WelcomeView::palette_words();
+        assert_eq!(crate::palette::Command::OpenWelcome.title(), crate::palette::SET_UP_AGENTS);
+        assert!(clause.contains(crate::palette::SET_UP_AGENTS), "{clause}");
+        assert!(!clause.contains("{command}"), "the hole is filled: {clause}");
     }
 
     #[test]
