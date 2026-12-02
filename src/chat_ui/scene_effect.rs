@@ -151,7 +151,8 @@ fn per_point(look: Look) -> f32 {
 /// How much of the effect stands at the point `x`, `y` of the room (points from its corner), 0 to 1: the whole of it at the top and beside the reading column, and, down from the top, less and less of it in
 /// the column and a little way beside it, down to `LEAST` of it.
 pub fn clearing(room: Room, x: f32, y: f32) -> f32 {
-    let half = (room.column / 2.0).clamp(1.0, room.size.0.max(2.0) * 0.45);
+    // Under two and a quarter points across, 45% of the width is less than the one point that half the column is held to, and `clamp` panics where its most is below its least.
+    let half = (room.column / 2.0).clamp(1.0, (room.size.0.max(2.0) * 0.45).max(1.0));
     let in_column = 1.0 - smooth(((x - room.size.0 / 2.0).abs() - half) / COLUMN_EDGE);
     let lower = smooth((y / room.size.1.max(1.0) - FULL_TOP) / FADE_SPAN);
     1.0 - (1.0 - LEAST) * in_column * lower
@@ -523,6 +524,21 @@ mod tests {
                 assert!((0.0..=1.0).contains(&at), "{x} {y}: {at}");
             }
         }
+    }
+
+    #[test]
+    fn a_room_a_few_points_across_has_a_clearing_and_does_not_ask_clamp_for_a_most_below_its_least() {
+        for width in [0.0, 1.0, 2.0, 2.2, 2.3, 3.0] {
+            for column in [0.0, 1.0, 400.0] {
+                let room = Room { size: (width, 600.0), column };
+                for (x, y) in [(0.0, 0.0), (width / 2.0, 330.0), (width, 599.0)] {
+                    let at = clearing(room, x, y);
+                    assert!((0.0..=1.0).contains(&at), "a room {width} across, a column of {column}, at {x} {y}: {at}");
+                }
+            }
+        }
+        // A width that is not a number gives no answer worth looking at, and it must not panic.
+        let _ = clearing(Room { size: (f32::NAN, 600.0), column: 400.0 }, 0.0, 0.0);
     }
 
     #[test]
