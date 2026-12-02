@@ -16,6 +16,7 @@
 
 use crate::command_link::first_run::{self, Marker};
 use crate::command_link::{self, Disk, Entry, Gathered, RealDisk};
+use crate::vendors::VendorId;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
@@ -23,6 +24,8 @@ use std::path::{Path, PathBuf};
 mod stays_tests;
 #[cfg(test)]
 mod steps_tests;
+#[cfg(test)]
+mod window_steps_tests;
 
 pub const USAGE: &str = "usage: cursio uninstall [--dry-run] [--yes]
        the way back, in one command: takes Cursio out of your agents (its hooks, the
@@ -121,22 +124,22 @@ fn pictures_folder(host: &Host) -> Option<PathBuf> {
 /// Every place that Cursio writes to outside the folder of the app, in the order that the page and the command say them. The first three are Cursio's own folders; the
 /// rest were written because a person let Cursio set up an agent, install completions, draw on the screen or run a Task.
 pub const PLACES: &[Row] = &[
-    row("settings", After::Stays, Place::Folder(settings_folder), "Your settings and plugins", &["~/.config/cursio"]),
+    row("settings", After::Stays, Place::Folder(settings_folder), tr_const!("Your settings and plugins"), &["~/.config/cursio"]),
     row(
         "state",
         After::Stays,
         Place::Folder(state_folder),
-        "Cursio's state and logs (the adapters, and the scratch folder of each Thread that began with no project)",
+        tr_const!("Cursio's state and logs (the adapters, and the scratch folder of each Thread that began with no project)"),
         &["~/Library/Application Support/Cursio"],
     ),
-    row("panes", After::Stays, Place::Folder(panes_folder), "The link that Cursio's own panes use for the cursio command", &["~/.cursio/bin"]),
+    row("panes", After::Stays, Place::Folder(panes_folder), tr_const!("The link that Cursio's own panes use for the cursio command"), &["~/.cursio/bin"]),
     Row {
         how: "delete the ones you do not want; the one that `hooks uninstall` leaves is your own file as it was before Cursio changed it",
         ..row(
             "backups",
             After::Stays,
             Place::Spread,
-            "Copies of agent files: beside each agent file that Cursio changed, NAME.cursio-backup keeps it as it was before Cursio changed it",
+            tr_const!("Copies of agent files: beside each agent file that Cursio changed, NAME.cursio-backup keeps it as it was before Cursio changed it"),
             &[".cursio-backup"],
         )
     },
@@ -173,7 +176,7 @@ pub const PLACES: &[Row] = &[
             "agent-keys",
             After::Stays,
             Place::Spread,
-            "Keys in agents' own settings that you set through Cursio: the model roles of omp (config.yml in ~/.omp/agent) and four keys of Codex's ~/.codex/config.toml",
+            tr_const!("Keys in agents' own settings that you set through Cursio: the model roles of omp (config.yml in ~/.omp/agent) and four keys of Codex's ~/.codex/config.toml"),
             &["omp's `config.yml`", "~/.codex/config.toml"],
         )
     },
@@ -185,7 +188,7 @@ pub const PLACES: &[Row] = &[
             "checkpoints",
             After::Stays,
             Place::Spread,
-            "Checkpoints in your projects: commits under refs/cursio/checkpoints/ in each project's own .git",
+            tr_const!("Checkpoints in your projects: commits under refs/cursio/checkpoints/ in each project's own .git"),
             &["refs/cursio/checkpoints/"],
         )
     },
@@ -197,7 +200,7 @@ pub const PLACES: &[Row] = &[
             "worktrees",
             After::Stays,
             Place::Spread,
-            "The Worktrees of your Tasks (the folder PROJECT-worktrees/TASK next to a project) and their cursio/TASK branches",
+            tr_const!("The Worktrees of your Tasks (the folder PROJECT-worktrees/TASK next to a project) and their cursio/TASK branches"),
             &["<project>-worktrees/<task>", "`cursio/<task>`"],
         )
     },
@@ -207,11 +210,11 @@ pub const PLACES: &[Row] = &[
             "far-builds",
             After::Stays,
             Place::Spread,
-            "Builds on each Computer that you gave one with Install there (Settings, Computers)",
+            tr_const!("Builds on each Computer that you gave one with Install there (Settings, Computers)"),
             &["**Install there**"],
         )
     },
-    row("pictures", After::Stays, Place::Folder(pictures_folder), "Pictures from Point at the screen", &["~/Library/Caches/Cursio/points"]),
+    row("pictures", After::Stays, Place::Folder(pictures_folder), tr_const!("Pictures from Point at the screen"), &["~/Library/Caches/Cursio/points"]),
     Row {
         on_a_mac_only: true,
         ..row("login-item", After::Taken, Place::Spread, "Open Cursio at login", &["Open Cursio at login"])
@@ -223,7 +226,7 @@ pub const PLACES: &[Row] = &[
             "spotlight",
             After::Stays,
             Place::Spread,
-            "Spotlight's names of your newest Threads (up to 300, with the agent and the project)",
+            tr_const!("Spotlight's names of your newest Threads (up to 300, with the agent and the project)"),
             &["Spotlight"],
         )
     },
@@ -232,10 +235,10 @@ pub const PLACES: &[Row] = &[
         #[cfg(test)]
         way_words: &["tccutil reset All dev.cursio.terminal"],
         how: "run `tccutil reset All dev.cursio.terminal` in Terminal, or take each one out in System Settings, Privacy & Security",
-        ..row("privacy", After::Stays, Place::Spread, "What macOS keeps of your Privacy answers, under the name of the app", &["Privacy & Security"])
+        ..row("privacy", After::Stays, Place::Spread, tr_const!("What macOS keeps of your Privacy answers, under the name of the app"), &["Privacy & Security"])
     },
     // Its line is `app_away()`: a Mac drags the app to the Trash and a PC deletes the folder of the program, so the words are not in the table.
-    row("app", After::Stays, Place::App, "The app", &["drag Cursio from Applications"]),
+    row("app", After::Stays, Place::App, tr_const!("The app"), &["drag Cursio from Applications"]),
 ];
 
 /// How the app is taken away by hand. The command never does it: the app is what runs the command.
@@ -343,6 +346,16 @@ pub trait Outside {
     fn login_item(&self) -> Login;
     /// Switches the login item off, and says how it stands then.
     fn login_item_off(&self) -> Result<Login, String>;
+    /// What each agent has of Cursio's now. Only a window asks (see `Runner`): it plans a take-out from this and reads from it which agents are out afterwards. The command line has
+    /// the verbs say it, so a stand-in that is only for the command has nothing to give.
+    fn agents_have(&self) -> Vec<Has> {
+        Vec::new()
+    }
+    /// Step `at` (one of the first four) for the agents of `plan` that have something it takes, as a window does it: agent by agent, and what went wrong with an agent in its own
+    /// words. `None` where the one who is asked has no hands of its own for it: the step is then the verb of the command line, which says only how it ended.
+    fn agents_step(&self, _at: usize, _plan: &[Has]) -> Option<Vec<Trouble>> {
+        None
+    }
 }
 
 /// Runs the verb that `words` name, in this process: what `Real::verb` does, and what a test's stand-in does when it is to change the files of its own home.
@@ -614,14 +627,14 @@ fn the_server(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, String>
 
 /// The steps, in the order of section 8 of `docs/INSTALL.md`.
 const STEPS: &[Step] = &[
-    Step { title: "Take Cursio's hooks out of your agents", how: "cursio hooks uninstall", go: the_hooks },
-    Step { title: "Take the cursio skill link out of your agents", how: "cursio library uninstall cursio", go: the_skill_link },
-    Step { title: "Take Cursio's tools off your agents' lists", how: "cursio mcp uninstall", go: the_tools },
-    Step { title: "Give Claude Code its own status line back", how: "cursio hooks uninstall claude --usage", go: the_status_line },
-    Step { title: "Take out the completions that `completions install` wrote", how: "cursio completions uninstall", go: the_completions },
-    Step { title: "Take away the cursio command link", how: "the link that Settings, Terminal, Command line, Remove takes away", go: the_command_link },
-    Step { title: "Switch Open Cursio at login off", how: "Settings, General", go: the_login_item },
-    Step { title: "End the session server and the programs in its panes", how: "cursio --kill-server", go: the_server },
+    Step { title: tr_const!("Take Cursio's status out of your agents"), how: "cursio hooks uninstall", go: the_hooks },
+    Step { title: tr_const!("Take the cursio skill link out of your agents"), how: "cursio library uninstall cursio", go: the_skill_link },
+    Step { title: tr_const!("Take Cursio's tools off your agents' lists"), how: "cursio mcp uninstall", go: the_tools },
+    Step { title: tr_const!("Give Claude Code its own status line back"), how: "cursio hooks uninstall claude --usage", go: the_status_line },
+    Step { title: tr_const!("Take out the shell completions that Cursio wrote"), how: "cursio completions uninstall", go: the_completions },
+    Step { title: tr_const!("Take away the cursio command link"), how: "the link that Settings, Terminal, Command line, Remove takes away", go: the_command_link },
+    Step { title: tr_const!("Switch Open Cursio at login off"), how: "Settings, General", go: the_login_item },
+    Step { title: tr_const!("End the session server and the programs in its panes"), how: "cursio --kill-server", go: the_server },
 ];
 
 /// Goes through `steps`, each as a plan (`dry`: what it would do) or for real. The next step runs whatever the one before it did. How many could not be done.
@@ -647,6 +660,124 @@ fn go_through(ctx: &Ctx, steps: &[Step], dry: bool, out: &mut dyn Write) -> usiz
         }
     }
     failed
+}
+
+// ---- the steps, for a window ---------------------------------------------------------------------------------------------------------
+//
+// Settings has two doors to this command: `Take Cursio out of all my agents` (Agents) runs the first four steps and `Remove Cursio from this Mac…` (About) runs all of them. Each
+// is a sheet that says what it will do, ticks the steps as they run and says what came of each, so it needs what the command prints as things it can read: the steps one at a
+// time, what went wrong with which agent, and what stays. It runs the SAME `STEPS` through the same `Outside`, so a test gives a stand-in and no test ends a real server or edits
+// a real agent's file.
+
+/// How many of the steps are about the agents: the first four (hooks, skill link, tools, status line). The door of Settings, Agents runs these and no more.
+pub const AGENT_STEPS: usize = 4;
+
+/// The step of the completions, the first that is not about the agents: the only one that asks zsh where its folders are.
+const COMPLETIONS_AT: usize = AGENT_STEPS;
+
+/// What one agent has of Cursio's, as each of the first four steps takes it out: its hooks (for pi and OpenCode, their extension), the `cursio` skill link, Cursio's tools on its list,
+/// and, for Claude Code, Cursio's status line. A window reads it before a take-out, to say which agents change and what comes out of each, and after it, to say which are out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Has {
+    pub agent: VendorId,
+    pub hooks: bool,
+    pub skill: bool,
+    pub tools: bool,
+    pub status_line: bool,
+}
+
+impl Has {
+    /// Whether step `at` (0 to 3, the order of `STEPS`) has something of Cursio's to take out of this agent.
+    pub fn at(&self, at: usize) -> bool {
+        match at {
+            0 => self.hooks,
+            1 => self.skill,
+            2 => self.tools,
+            3 => self.status_line,
+            _ => false,
+        }
+    }
+
+    /// Whether any of the four steps has.
+    pub fn any(&self) -> bool {
+        (0..AGENT_STEPS).any(|at| self.at(at))
+    }
+}
+
+/// What went wrong with one agent in a step, as a cause that a person can read (`io_words`), with the agent's name in front where the code behind the step says it so.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trouble {
+    pub agent: VendorId,
+    pub text: String,
+}
+
+/// How a step ended, as a window ticks it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Came {
+    Done,
+    /// There was nothing of Cursio's to take out.
+    Nothing,
+    /// Left for the person to do: the lines of the step say how.
+    Skipped,
+    /// It could not be done, and why.
+    Failed(String),
+}
+
+/// What one step did: how it ended, what went wrong with which agent (the four steps about the agents, where the one asked has hands of its own for them), and the lines the step
+/// said by itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ran {
+    pub came: Came,
+    pub trouble: Vec<Trouble>,
+    pub lines: Vec<String>,
+}
+
+/// The titles of the steps, in the order they run.
+pub fn titles() -> Vec<&'static str> {
+    STEPS.iter().map(|step| step.title).collect()
+}
+
+/// The steps of the list for a window: each is run by itself, so that the window can tick it when it ends and say what came of it before the next begins. It is made where the
+/// steps run (not on the window's thread): the step of the completions asks zsh, which is slow.
+pub struct Runner<'a> {
+    host: &'a Host,
+    outside: &'a dyn Outside,
+    /// The folders of zsh's `fpath`, asked once, and only by the step that reads them.
+    fpath: std::cell::OnceCell<Vec<PathBuf>>,
+}
+
+impl<'a> Runner<'a> {
+    pub fn new(host: &'a Host, outside: &'a dyn Outside) -> Runner<'a> {
+        Runner { host, outside, fpath: std::cell::OnceCell::new() }
+    }
+
+    /// Does step `at` for real. `plan` is the agents that have something of Cursio's (`Outside::agents_have`), which the four steps about the agents are for; the others read none.
+    /// The next step runs whatever this one did, and a step that cannot be done says why in its `came`.
+    pub fn step(&self, at: usize, plan: &[Has]) -> Ran {
+        let Some(step) = STEPS.get(at) else {
+            return Ran { came: Came::Failed(format!("there is no step {}", at + 1)), trouble: Vec::new(), lines: Vec::new() };
+        };
+        if at < AGENT_STEPS
+            && let Some(trouble) = self.outside.agents_step(at, plan)
+        {
+            let came = match trouble.first() {
+                Some(first) => Came::Failed(first.text.clone()),
+                None if plan.iter().any(|has| has.at(at)) => Came::Done,
+                None => Came::Nothing,
+            };
+            return Ran { came, trouble, lines: Vec::new() };
+        }
+        let fpath: &[PathBuf] = if at == COMPLETIONS_AT { self.fpath.get_or_init(|| self.outside.zsh_folders()) } else { &[] };
+        let ctx = Ctx { host: self.host, outside: self.outside, fpath };
+        let mut out = Vec::new();
+        let came = match (step.go)(&ctx, false, &mut out) {
+            Ok(Told::Done) => Came::Done,
+            Ok(Told::Nothing) => Came::Nothing,
+            Ok(Told::Skipped) => Came::Skipped,
+            Err(why) => Came::Failed(why),
+        };
+        Ran { came, trouble: Vec::new(), lines: String::from_utf8_lossy(&out).lines().map(str::to_string).collect() }
+    }
 }
 
 // ---- what stays ----------------------------------------------------------------------------------------------------------------------
@@ -715,24 +846,57 @@ fn take_folder_away(folder: &Path) -> String {
     }
 }
 
+/// One place that stays, as a window shows it: what it is, and for a folder where it is and how much it holds, and the line that takes it away.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stays {
+    /// What it is, as `PLACES` says it (a text of the window: `tr!` gives it in the person's language).
+    pub what: &'static str,
+    /// Where it is, as a person is shown a path, for a place that is a folder or the app.
+    pub shown: Option<String>,
+    /// How much it holds, for a place that was measured.
+    pub size: Option<String>,
+    /// The line that takes it away.
+    pub away: String,
+}
+
+impl Stays {
+    /// The line that names it, in English, as the command prints it.
+    fn title(&self) -> String {
+        match (&self.shown, &self.size) {
+            (Some(shown), Some(size)) => format!("{}: {shown} ({size})", self.what),
+            _ => self.what.to_string(),
+        }
+    }
+}
+
+/// Each row of `PLACES` that stays, in the order of the table: a folder with its size and the line that removes it, and the rest with how to take it away by hand. It reads the disk
+/// (a walk of each folder that stops after `MOST_ENTRIES`), so a window asks it off its own thread.
+pub fn stays(host: &Host) -> Vec<Stays> {
+    let mut places = Vec::new();
+    for row in PLACES.iter().filter(|row| row.after == After::Stays && (!row.on_a_mac_only || cfg!(target_os = "macos"))) {
+        let shown = |folder: &Path| command_link::shown(folder, Some(host.home()));
+        let place = match row.place {
+            Place::Spread => Stays { what: row.what, shown: None, size: None, away: row.how.to_string() },
+            Place::Folder(of) => {
+                let Some(folder) = of(host).filter(|folder| folder.is_dir()) else { continue };
+                Stays { what: row.what, shown: Some(shown(&folder)), size: Some(folder_size_words(&folder)), away: take_folder_away(&folder) }
+            }
+            Place::App => match host.app.as_deref().filter(|app| app.is_dir()) {
+                Some(app) => Stays { what: row.what, shown: Some(shown(app)), size: Some(folder_size_words(app)), away: app_away().to_string() },
+                None => Stays { what: row.what, shown: None, size: None, away: app_away().to_string() },
+            },
+        };
+        places.push(place);
+    }
+    places
+}
+
 /// Says what stays: each row of `PLACES` that stays, a folder with its size and the line that removes it, and the rest with how to take it away by hand.
 fn say_what_stays(host: &Host, out: &mut dyn Write) {
     let _ = writeln!(out, "\nWhat stays. This command touches none of it:");
-    for row in PLACES.iter().filter(|row| row.after == After::Stays && (!row.on_a_mac_only || cfg!(target_os = "macos"))) {
-        let shown = |folder: &Path| command_link::shown(folder, Some(host.home()));
-        let (title, how) = match row.place {
-            Place::Spread => (row.what.to_string(), row.how.to_string()),
-            Place::Folder(of) => {
-                let Some(folder) = of(host).filter(|folder| folder.is_dir()) else { continue };
-                (format!("{}: {} ({})", row.what, shown(&folder), folder_size_words(&folder)), take_folder_away(&folder))
-            }
-            Place::App => match host.app.as_deref().filter(|app| app.is_dir()) {
-                Some(app) => (format!("{}: {} ({})", row.what, shown(app), folder_size_words(app)), app_away().to_string()),
-                None => (row.what.to_string(), app_away().to_string()),
-            },
-        };
-        let _ = writeln!(out, "  {title}");
-        let _ = writeln!(out, "      To take it away: {how}");
+    for place in stays(host) {
+        let _ = writeln!(out, "  {}", place.title());
+        let _ = writeln!(out, "      To take it away: {}", place.away);
     }
 }
 

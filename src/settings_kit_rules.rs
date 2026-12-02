@@ -50,6 +50,9 @@ pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
     ("src/settings_ui/about_page.rs", 2, "while a newer version is out: Update of the card that opens General (the page of its row moved from About) until the file is whole, and then the file's Show in Finder (never both)"),
     ("src/settings_ui/catalogue_page/account_row.rs", 1, "while the form is open: Add of the account form of an agent"),
     ("src/settings_ui/keyboard_page.rs", 1, "while a preset is picked: Apply of a preset of keys"),
+    // MENDED to the new fact (b4685): the sheet of `Take Cursio out of all my agents` has one button that does the work, and it is a Primary because what it takes out is only what Cursio wrote and
+    // `Set up` puts it back; the sheet of the Mac, whose button ends the panes, is drawn by `controls::destructive_button` and is not one.
+    ("src/settings_ui/leave.rs", 1, "while the sheet that takes Cursio out of all the agents asks: its button Take Cursio out, until it is pressed"),
     ("src/settings_ui/library_page.rs", 1, "while a change is looked at: Apply of the Library"),
     ("src/settings_ui/plugins_get.rs", 1, "while the Plugins page is open: Install of a plugin from a line, dim until something is typed"),
     ("src/settings_ui/plugins_page.rs", 2, "while it is asked: Turn on and Remove, the two confirm steps of a plugin (Remove is the card that says what taking a plugin away means; the row's own button stays Quiet)"),
@@ -131,7 +134,9 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (b1702): the row `Fence OpenCode, omp and Pi` (the switch of the Mac's fence for the three agents that have none of their own, key `fence_agents`) is one more row of this fold, after `Offer to compact a quiet Thread`, 42 -> 43.
     // Mended to the new fact (the row `Check spelling while typing`, key `spell_check`): the switch of the spell check of the field of a Thread is one more row of this fold, after `Show the status bar in a Thread`, 43 -> 44.
     // Mended to the new fact (his A1163d): the rows `Show thinking`, `Calls in a Thread` and `Hide calls` are one choice, `What a Thread shows`: the fold loses two rows, 44 -> 42.
-    ("Agents", "fold agents", 42, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, the switch of the visuals, and three forms: the Agents page's own item splits it"),
+    // Mended to the new fact (`Take Cursio out of all my agents`, b4685): the one row that takes Cursio out of every agent stands last in this fold, after the three forms, 42 -> 43. A card of its own would be a card of one row,
+    // which the rule forbids, and it is no row of the list of agents above: it is done to all of them at once.
+    ("Agents", "fold agents", 43, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, the switch of the visuals, three forms, and the row that takes Cursio out of every agent: the Agents page's own item splits it"),
     // Mended to the new fact (b3783): the Browser's rows (how it stands, the panel, the search engine, the zoom, the browsers found, the profile) left `More` for a card of their own under a head, six rows, and `More` keeps four
     // (the pointer to the key for the screen, `Try it now`, Claude Code's limits and the switch of where the agent runs): both are within the rule, so the line that listed `fold tools` at ten is taken out.
     // New fact (b2780) and mended (b2837): the page had one switch of its own, `Show what is left` (key `limits_left`), alone under the cards of the plans that it turns, and so was a card of one row. The row

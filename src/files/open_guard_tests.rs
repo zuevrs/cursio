@@ -120,7 +120,7 @@ const NEEDLES: [&str; 5] = ["files::open(", "files::open_told(", "\"/usr/bin/ope
 
 /// Every place outside the tests that hands the Mac a path, with how many times and what the path is and how it is opened. A row says
 /// whether the Mac's `open` can RUN what it is given and what stops it.
-const FILE_DOORS: [(&str, &str, usize, &str); 19] = [
+const FILE_DOORS: [(&str, &str, usize, &str); 20] = [
     // MENDED to the new fact (agent_page_retire): the sheet of an agent's settings is gone, and its one row (three calls) with it; the page of an agent has the one call that it kept.
     (
         "files::open(",
@@ -172,6 +172,14 @@ const FILE_DOORS: [(&str, &str, usize, &str); 19] = [
         "Settings, Diagnostics: `Show folder` on the folder where Cursio keeps its logs and, in the group Storage, on the folder of its state, shown in Finder \
          (`Open::Show`, `-R`: the Mac selects the folder and runs nothing; both folders are Cursio's own and the buttons open no file in them), and `Open log` \
          on `window.log`, the file that Cursio itself writes, opened as text (`Open::Text`, `-t`: the Mac shows it in a text editor and runs nothing)",
+    ),
+    // MENDED to the new fact (b4685): the sheet `Remove Cursio from this Mac…` shows Cursio's own app in Finder where it cannot move it to the Trash itself.
+    (
+        "files::open(",
+        "src/settings_ui/leave.rs",
+        1,
+        "Settings, About, the sheet `Remove Cursio from this Mac…`: its last button shows the app's own bundle in Finder (`Open::Show`, `-R`: the Mac selects it and runs nothing) when the app is not in \
+         Applications, or when the move to the Trash was refused; the path is the program that is running, never one that a person or a clone gave",
     ),
     ("files::open(", "src/workspace/firstrun.rs", 1, "the report that Report a Problem wrote, shown in Finder (`Open::Show`)"),
     (

@@ -401,6 +401,8 @@ impl SettingsView {
         inside.push(Item::Block { label: tr!(ADD_AGENT), words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
         inside.push(Item::Block { label: tr!(PROGRAMS), words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });
         inside.push(Item::Block { label: tr!(PALETTE_AGENTS), words: PALETTE_AGENTS_WORDS, body: self.palette_agents(window, cx).into_any_element() });
+        // The way out of every agent at once stands last: it undoes what the rows above and the page's Set up did, and the question it asks is its own sheet (`leave.rs`).
+        inside.push(self.leave_agents_row(cx));
         self.advanced_titled(ADVANCED_AGENTS, tr!("More"), tr!(MORE_ABOUT), inside, cx)
     }
 

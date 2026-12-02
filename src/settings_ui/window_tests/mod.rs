@@ -802,3 +802,5 @@ mod quick_terminal_rows;
 mod tab_list_chrome_line;
 // The older titles of the rows that were joined each find the row that took their place (his A1163d): a person who types one, and a script, meets ONE row
 mod older_titles_found;
+// The two sheets that take Cursio out (b4685): `Take Cursio out of all my agents` at the foot of More and `Remove Cursio from this Mac…` in About: what each says before it begins, the order of the steps, what it says of each agent after, and the one button at the end of the second.
+mod leave_sheets;

@@ -201,7 +201,8 @@ fn the_plan_has_every_step_in_the_order_of_the_page_and_changes_nothing() {
     assert_eq!(code, 0, "{said}");
     let mut from = 0;
     for title in [
-        "Take Cursio's hooks out of your agents",
+        // Mended to the NEW fact (b4685): the first step is titled with the window's own word, `status`, since the sheets of Settings show these titles and the glossary has no `hooks` for a person.
+        "Take Cursio's status out of your agents",
         "Take the cursio skill link out of your agents",
         "Take Cursio's tools off your agents' lists",
         "Give Claude Code its own status line back",

@@ -413,6 +413,8 @@ impl SettingsView {
             || "about-copy-settings-path".to_string(),
         );
         items.push(self.row(tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL), SETTINGS_FILE_WORDS, copy));
+        // The way out of the app is the last row of the card that says what the app is: Version, Server and the settings file are the facts of this install, and this is what is done with all of it.
+        items.push(self.leave_mac_row(cx));
         // The card of the guide, the list of the settings, the way to tell what is wrong and the licenses (`about_links.rs`).
         items.extend(self.about_links_items(cx));
         items
@@ -720,6 +722,7 @@ impl SettingsView {
         entries.push((tr!("Server"), self.about.server_words(), SERVER_WORDS, None));
         entries.push((tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL).to_string(), AGENT_RETURN_WORDS, None));
         entries.push((tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL).to_string(), SETTINGS_FILE_WORDS, None));
+        entries.push((tr!(leave::MAC_TITLE), tr!(leave::MAC_ABOUT).to_string(), leave::MAC_WORDS, None));
         entries.extend(SettingsView::about_links_searchable());
         entries
     }

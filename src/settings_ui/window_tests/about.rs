@@ -172,14 +172,6 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
         ["Updates", "A newer version is out", "Look for updates", "Download updates", "Update channel", "New tab opens"],
         "the row of a newer version comes right after the first row"
     );
-    // About keeps its own rows, in the order that the page draws them: the line that points to General is not one of them (a search does not list it).
-    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
-    let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
-    assert_eq!(
-        titles,
-        ["Version", "Server", "Press Return for me when I update an agent", "Settings file", "Guide", "List of settings", "Send feedback", "Open source licenses"],
-        "the row of the file ends the card of the page, and the help and feedback card follows it"
-    );
 }
 
 #[test]

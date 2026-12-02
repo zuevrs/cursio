@@ -1,0 +1,964 @@
+//! Taking Cursio out, from Settings: two sheets, one for each door of `cursio uninstall` (`uninstall.rs`).
+//!
+//! `Take Cursio out of all my agents` (Settings, Agents, the last row of More) runs the first four steps of the command for every agent that has something of Cursio's: its hooks, the
+//! `cursio` skill link, Cursio's tools on its list and Claude Code's own status line given back. `Remove Cursio from this Mac…` (Settings, About) runs all eight, then says what stays
+//! and ends with one button that moves the app to the Trash and quits. Each sheet says, before it begins, which agents change and what comes out of each; ticks each step as it ends;
+//! and says after it, for each agent, that it is out or why not.
+//!
+//! There is one way to do each thing, so the sheets build nothing of their own: the steps are the command's `STEPS` (`uninstall::Runner`), and the four about the agents are done by the
+//! parts of the Agents page that the button `Take Cursio out of it` uses (`agents_page::take_out_skill` and `take_out_hooks`), by `mcp_setup::change_one` (the verb `mcp uninstall`) and by
+//! `install::usage_change` (the verb `hooks uninstall claude --usage`), agent by agent, so that a failure is told for the agent it belongs to. A test gives the sheet a `Machine` of its
+//! own: no test ends a real server, switches a real login item off, moves a real app or edits a real agent's file.
+//!
+//! A window that keeps its data apart from the person's own (a trial window, `Places::keeps_apart`) refuses both: it leaves the folders of the agents and this Mac as they are.
+
+use super::agents_page::{self, Places};
+use super::*;
+use crate::design::card as anatomy;
+use crate::library::State as Skill;
+use crate::uninstall::{self, AGENT_STEPS, Came, Has, Host, Outside, Ran, Runner, Stays, Trouble};
+use crate::vendors::VendorId;
+use crate::welcome::Standing as Hooks;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[cfg(test)]
+pub(in crate::settings_ui) mod stand_in_tests;
+#[cfg(test)]
+mod leave_logic_tests;
+
+/// The title of the row at the foot of More on the Agents page, what is said under it and the words that find it.
+pub(super) const AGENTS_TITLE: &str = tr_const!("Take Cursio out of all my agents");
+pub(super) const AGENTS_ABOUT: &str = tr_const!("Takes the status, the skill and the tools of Cursio out of every agent that has them, and gives Claude Code its own status line back. It asks first.");
+pub(super) const AGENTS_WORDS: &str = "take out remove uninstall all every agents hooks skill link tools mcp status line claude undo set up cursio";
+
+/// The same for the row at the foot of the first card of About.
+pub(super) const MAC_TITLE: &str = tr_const!("Remove Cursio from this Mac\u{2026}");
+pub(super) const MAC_ABOUT: &str = tr_const!("Takes Cursio out of your agents and off this Mac, ends all panes and moves the app to the Trash. It asks first.");
+pub(super) const MAC_WORDS: &str = "remove uninstall delete erase trash app quit cursio mac agents hooks login item server panes completions command link";
+
+/// What a window that keeps its data apart is told by either sheet.
+const REFUSED: &str = tr_const!("This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.");
+
+/// How wide a sheet is. It is as wide as the other sheets of the settings (the question of an Archive Task is 400).
+const SHEET_WIDTH: f32 = 440.0;
+
+// ---- what each agent has, and what comes of it ----------------------------------------------------------------------------------------
+
+/// How each agent that has something of Cursio's stands after the steps: out, or why not (`why`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Verdict {
+    pub agent: VendorId,
+    pub why: Option<String>,
+}
+
+/// What an agent still has, in words: the parts of Cursio's that the take-out left in it.
+fn parts_of(has: &Has) -> Vec<&'static str> {
+    let mut parts = Vec::new();
+    if has.hooks {
+        parts.push(tr!("status"));
+    }
+    if has.skill {
+        parts.push(tr!("skill"));
+    }
+    if has.tools {
+        parts.push(tr!("tools"));
+    }
+    if has.status_line {
+        parts.push(tr!("status line"));
+    }
+    parts
+}
+
+/// What is left of an agent that the steps did not say a cause for: it still has these.
+fn what_is_left(has: &Has) -> String {
+    tr_f!("it still has {what}", what = parts_of(has).join(", "))
+}
+
+/// How each agent that had something of Cursio's before the steps stands after them. `trouble` is what the steps said went wrong with an agent, the first line of an agent being its
+/// reason; an agent that has nothing now is out whatever was said, and one that still has something with no cause said is told by what is left in it.
+pub(super) fn verdicts(before: &[Has], after: &[Has], trouble: &[Trouble]) -> Vec<Verdict> {
+    before
+        .iter()
+        .map(|had| {
+            let left = after.iter().find(|has| has.agent == had.agent);
+            let said = trouble.iter().find(|one| one.agent == had.agent).map(|one| one.text.clone());
+            let why = left.map(|left| said.unwrap_or_else(|| what_is_left(left)));
+            Verdict { agent: had.agent, why }
+        })
+        .collect()
+}
+
+/// A line of the take-out without the agent's name in front of it: the sheet names the agent over the line, and the lines that the steps say begin with the name too (`Codex: ...`).
+pub(super) fn without_name<'a>(text: &'a str, title: &str) -> &'a str {
+    text.strip_prefix(title).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(text)
+}
+
+/// What the app's own button does at the end of the sheet of the Mac, from where the app stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Last {
+    /// The app is in Applications: the button moves it to the Trash and quits.
+    Trash(PathBuf),
+    /// The app is somewhere else (a disk image, the Downloads folder, a place a download is run from): nothing here moves it, so the button shows it in Finder and says where it is.
+    Show(PathBuf),
+    /// This program is not an app at all (a build that was run from a folder).
+    NoApp,
+}
+
+/// Where the app stands, for the one button at the end of the sheet of the Mac: `/Applications` and the Applications folder of the person's own home are where it is moved from.
+pub(super) fn last_of(app: Option<&Path>, home: &Path) -> Last {
+    let Some(app) = app else { return Last::NoApp };
+    let in_applications = app.parent().is_some_and(|folder| folder == Path::new("/Applications") || folder == home.join("Applications"));
+    if in_applications { Last::Trash(app.to_path_buf()) } else { Last::Show(app.to_path_buf()) }
+}
+
+// ---- the seams ----------------------------------------------------------------------------------------------------------------------
+
+/// What the steps about the agents ask of the agents' own lists and of Claude Code's settings: the two things that are read and changed through programs and files that the page has no
+/// parts for. A test gives its own, so that it never runs an agent's program or edits the settings of a real Claude Code.
+pub(super) trait Tools: Send + Sync {
+    /// Whether Cursio's tools are on this agent's list.
+    fn on_list(&self, agent: crate::mcp_setup::Agent) -> bool;
+    /// Takes them off its list, as `cursio mcp uninstall AGENT` does: what was said, and what went wrong.
+    fn take_off(&self, agent: crate::mcp_setup::Agent) -> Vec<crate::mcp_setup::Line>;
+    /// Whether Claude Code's status line is Cursio's.
+    fn status_line_is_ours(&self) -> bool;
+    /// Gives Claude Code its own status line back, as `cursio hooks uninstall claude --usage` does: what was said, and what went wrong.
+    fn status_line_back(&self) -> (Vec<String>, Option<String>);
+}
+
+/// This computer's own lists and settings.
+struct RealTools;
+
+impl Tools for RealTools {
+    fn on_list(&self, agent: crate::mcp_setup::Agent) -> bool {
+        matches!(crate::mcp_setup::listed(agent), crate::mcp_setup::Listed::Yes { .. })
+    }
+
+    fn take_off(&self, agent: crate::mcp_setup::Agent) -> Vec<crate::mcp_setup::Line> {
+        // `change_one` leaves an agent whose program is not here alone and calls that no failure (the command line asks for every agent at once); the sheet is asked about this
+        // one, and tools that are still on its list are no good news, so it says why they are.
+        if crate::mcp_setup::program_of_card(agent.id()).is_none() {
+            return vec![crate::mcp_setup::Line::failed(tr_f!("{title}: its program is not installed here, so its list was left alone", title = agent.title()))];
+        }
+        match std::env::current_exe() {
+            Ok(exe) => crate::mcp_setup::change_one(agent, true, false, true, &[], &exe),
+            Err(error) => vec![crate::mcp_setup::Line::failed(format!("{}: {}", agent.title(), crate::io_words::cannot("find", "cursio", &error)))],
+        }
+    }
+
+    fn status_line_is_ours(&self) -> bool {
+        crate::install::usage_on()
+    }
+
+    fn status_line_back(&self) -> (Vec<String>, Option<String>) {
+        crate::install::usage_change("uninstall")
+    }
+}
+
+/// What the steps of the command run through when a window runs them: the four about the agents are done here, agent by agent and through the parts of the page, and the rest by `rest`
+/// (this computer's, or a test's stand-in).
+pub(super) struct WindowOutside {
+    places: Places,
+    tools: Box<dyn Tools>,
+    rest: Box<dyn Outside>,
+}
+
+impl WindowOutside {
+    pub(super) fn new(places: Places, tools: Box<dyn Tools>, rest: Box<dyn Outside>) -> WindowOutside {
+        WindowOutside { places, tools, rest }
+    }
+
+    /// What one agent has of Cursio's now, read from its files as the page reads them. Hooks whose file cannot be read count as there: the take-out then says why it could not.
+    fn has_of(&self, agent: welcome::Agent) -> Has {
+        let look = self.places.look(agent);
+        let hooks = matches!(look.hooks, Some(Hooks::Done | Hooks::Some(..) | Hooks::Untrusted | Hooks::Old | Hooks::Trouble(_)));
+        let skill = look.skill == Some(Skill::Installed);
+        let tools = crate::mcp_setup::Agent::try_from(agent.id()).is_ok_and(|listed| self.tools.on_list(listed));
+        let status_line = agent.id() == VendorId::Claude && self.tools.status_line_is_ours();
+        Has { agent: agent.id(), hooks, skill, tools, status_line }
+    }
+}
+
+impl Outside for WindowOutside {
+    fn zsh_folders(&self) -> Vec<PathBuf> {
+        self.rest.zsh_folders()
+    }
+
+    fn verb(&self, words: &[String]) -> i32 {
+        self.rest.verb(words)
+    }
+
+    fn server(&self) -> uninstall::Server {
+        self.rest.server()
+    }
+
+    fn end_server(&self) -> Result<(), String> {
+        self.rest.end_server()
+    }
+
+    fn in_a_pane(&self) -> bool {
+        self.rest.in_a_pane()
+    }
+
+    fn login_item(&self) -> uninstall::Login {
+        self.rest.login_item()
+    }
+
+    fn login_item_off(&self) -> Result<uninstall::Login, String> {
+        self.rest.login_item_off()
+    }
+
+    fn agents_have(&self) -> Vec<Has> {
+        welcome::Agent::all().iter().copied().map(|agent| self.has_of(agent)).filter(Has::any).collect()
+    }
+
+    fn agents_step(&self, at: usize, plan: &[Has]) -> Option<Vec<Trouble>> {
+        let mut trouble = Vec::new();
+        for has in plan.iter().filter(|has| has.at(at)) {
+            let agent = welcome::Agent::from(has.agent);
+            let lines: Vec<String> = match at {
+                0 => agents_page::take_out_hooks(&self.places, agent),
+                1 => agents_page::take_out_skill(&self.places, agent),
+                2 => match crate::mcp_setup::Agent::try_from(has.agent) {
+                    Ok(listed) => self.tools.take_off(listed).into_iter().filter(|line| line.bad).map(|line| line.text).collect(),
+                    Err(()) => Vec::new(),
+                },
+                3 => self.tools.status_line_back().1.into_iter().map(|problem| format!("{}: {problem}", agent.title())).collect(),
+                _ => Vec::new(),
+            };
+            trouble.extend(lines.into_iter().map(|text| Trouble { agent: has.agent, text }));
+        }
+        Some(trouble)
+    }
+}
+
+/// What the sheets run on: the folders and the disk of the steps, what they run through, and the two things the last button of the Mac's sheet does with the app. This computer's is
+/// `ThisMac`; a test gives its own (`SettingsView::leave_machine`).
+pub(super) trait Machine: Send + Sync {
+    /// What the steps run through, for the files of `places`: made where the steps run, off the window's thread.
+    fn outside(&self, places: Places) -> Box<dyn Outside>;
+    /// The folders and the disk of the steps.
+    fn host(&self) -> Host;
+    /// Moves the app to the Trash, and says why in a few words when it could not.
+    fn trash(&self, app: &Path) -> Result<(), String>;
+    /// Shows a file or a folder in Finder.
+    fn show(&self, path: &Path);
+}
+
+/// This Mac.
+struct ThisMac;
+
+impl Machine for ThisMac {
+    fn outside(&self, places: Places) -> Box<dyn Outside> {
+        Box::new(WindowOutside::new(places, Box::new(RealTools), Box::new(uninstall::Real)))
+    }
+
+    fn host(&self) -> Host {
+        Host::real()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn trash(&self, app: &Path) -> Result<(), String> {
+        crate::macos::trash_item(app)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn trash(&self, _app: &Path) -> Result<(), String> {
+        Err(tr!("only a Mac has the Trash that this uses").to_string())
+    }
+
+    fn show(&self, path: &Path) {
+        crate::files::open(path, crate::files::Open::Show);
+    }
+}
+
+// ---- what a sheet is -----------------------------------------------------------------------------------------------------------------
+
+/// Which of the two doors a sheet was opened from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Which {
+    /// Settings, Agents: `Take Cursio out of all my agents`, the first four steps.
+    Agents,
+    /// Settings, About: `Remove Cursio from this Mac…`, every step.
+    Mac,
+}
+
+impl Which {
+    /// How many of the steps this door runs.
+    fn steps(self) -> usize {
+        match self {
+            Which::Agents => AGENT_STEPS,
+            Which::Mac => uninstall::titles().len(),
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Which::Agents => tr!(AGENTS_TITLE),
+            Which::Mac => tr!("Remove Cursio from this Mac"),
+        }
+    }
+}
+
+/// How far a sheet has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// What each agent has is being read, off the window's thread.
+    Reading,
+    /// The sheet says what it will do and waits for the press.
+    Asking,
+    /// The steps run, one at a time; the one that runs is `ticks.len()`.
+    Running,
+    /// Every step ended.
+    Done,
+    /// The window keeps its data apart: the sheet says that it leaves everything as it is.
+    Refused,
+}
+
+/// One open sheet.
+pub(super) struct Sheet {
+    which: Which,
+    focus: FocusHandle,
+    stage: Stage,
+    /// What each agent had when the sheet read it, before any step ran.
+    plan: Vec<Has>,
+    /// How each step ended, in order.
+    ticks: Vec<Ran>,
+    /// How each agent that had something stands after the steps.
+    verdicts: Vec<Verdict>,
+    /// What stays on this Mac, read after the steps (the sheet of the Mac).
+    stays: Option<Vec<Stays>>,
+    /// What the last button of the Mac's sheet does, once the steps are done.
+    last: Option<Last>,
+    /// What stopped the move to the Trash, in a few words.
+    last_failed: Option<String>,
+    /// Whether the app is being moved to the Trash now.
+    leaving: bool,
+    /// The job that reads, runs or moves; dropped with the sheet.
+    task: Option<Task<()>>,
+}
+
+impl Sheet {
+    fn new(which: Which, focus: FocusHandle) -> Sheet {
+        Sheet {
+            which,
+            focus,
+            stage: Stage::Reading,
+            plan: Vec::new(),
+            ticks: Vec::new(),
+            verdicts: Vec::new(),
+            stays: None,
+            last: None,
+            last_failed: None,
+            leaving: false,
+            task: None,
+        }
+    }
+
+    /// Whether a press of Escape or on the ground puts the sheet away: not while the steps run or the app is being moved, for a step that is cut off half way leaves what it was doing.
+    fn can_close(&self) -> bool {
+        self.stage != Stage::Running && !self.leaving
+    }
+
+    /// How many steps could not be done.
+    fn failed(&self) -> usize {
+        self.ticks.iter().filter(|ran| matches!(ran.came, Came::Failed(_))).count()
+    }
+}
+
+/// What the window keeps of the sheets.
+#[derive(Default)]
+pub(super) struct Leave {
+    sheet: Option<Sheet>,
+    /// A test's machine. Where there is none the steps are this Mac's.
+    machine: Option<Arc<dyn Machine>>,
+}
+
+impl Leave {
+    fn machine(&self) -> Arc<dyn Machine> {
+        self.machine.clone().unwrap_or_else(|| Arc::new(ThisMac))
+    }
+}
+
+// ---- the rows and what a press does ----------------------------------------------------------------------------------------------
+
+impl SettingsView {
+    /// The row at the foot of More on the Agents page: its button opens the sheet.
+    pub(super) fn leave_agents_row(&self, cx: &mut Context<Self>) -> Item {
+        let open = named(
+            widgets::button("leave-agents-open", tr!("Take out\u{2026}"), Kind::Quiet, self.theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.leave_open(Which::Agents, window, cx))),
+            || "leave-agents-open".to_string(),
+        );
+        self.row(tr!(AGENTS_TITLE), tr!(AGENTS_ABOUT), AGENTS_WORDS, open)
+    }
+
+    /// The row at the foot of the first card of About.
+    pub(super) fn leave_mac_row(&self, cx: &mut Context<Self>) -> Item {
+        let open = named(
+            controls::destructive_button("leave-mac-open", tr!("Remove\u{2026}"), false, self.theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.leave_open(Which::Mac, window, cx))),
+            || "leave-mac-open".to_string(),
+        );
+        self.row(tr!(MAC_TITLE), tr!(MAC_ABOUT), MAC_WORDS, open)
+    }
+
+    /// A test's machine for the sheets: what the steps run through, and what the last button does with the app.
+    #[cfg(test)]
+    pub(super) fn leave_machine(&mut self, machine: Arc<dyn Machine>) {
+        self.leave.machine = Some(machine);
+    }
+
+    /// Opens a sheet and reads, off this thread, what each agent has of Cursio's. A window that keeps its data apart gets the sheet that says it does nothing.
+    fn leave_open(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
+        if self.leave.sheet.is_some() {
+            return;
+        }
+        let places = self.setup_places();
+        // A test that opens a sheet gives the window a home of its own first: the sheet reads the folders of the agents and, once pressed, takes things out of them.
+        #[cfg(test)]
+        assert!(places.is_throwaway() || places.keeps_apart(), "a test that opens the sheet that takes Cursio out gives the page a home of its own (`Places::under`)");
+        let focus = cx.focus_handle();
+        let mut sheet = Sheet::new(which, focus.clone());
+        if places.keeps_apart() {
+            sheet.stage = Stage::Refused;
+        } else {
+            let machine = self.leave.machine();
+            sheet.task = Some(cx.spawn(async move |this, cx| {
+                let have = cx.background_executor().spawn(async move { machine.outside(places).agents_have() }).await;
+                let _ = this.update(cx, |this, cx| this.leave_read(have, cx));
+            }));
+        }
+        self.leave.sheet = Some(sheet);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// What each agent has was read: the sheet says it and waits.
+    fn leave_read(&mut self, have: Vec<Has>, cx: &mut Context<Self>) {
+        let Some(sheet) = self.leave.sheet.as_mut().filter(|sheet| sheet.stage == Stage::Reading) else { return };
+        sheet.plan = have;
+        sheet.stage = Stage::Asking;
+        sheet.task = None;
+        cx.notify();
+    }
+
+    /// The press that begins: every step in order, each as a job of its own so that the sheet ticks it when it ends and says what came of it before the next begins. A page that is
+    /// changing the files of an agent right now is waited for by the person (the press is not heard), so that two jobs never write one file.
+    fn leave_start(&mut self, cx: &mut Context<Self>) {
+        if self.setup_files_going() {
+            return;
+        }
+        let places = self.setup_places();
+        let machine = self.leave.machine();
+        let Some(sheet) = self.leave.sheet.as_mut().filter(|sheet| sheet.stage == Stage::Asking && (sheet.which == Which::Mac || !sheet.plan.is_empty())) else { return };
+        let (which, plan) = (sheet.which, sheet.plan.clone());
+        sheet.stage = Stage::Running;
+        sheet.ticks.clear();
+        let total = which.steps();
+        sheet.task = Some(cx.spawn(async move |this, cx| {
+            for at in 0..total {
+                let ran = cx
+                    .background_executor()
+                    .spawn({
+                        let (machine, plan, places) = (machine.clone(), plan.clone(), places.clone());
+                        async move {
+                            let (host, outside) = (machine.host(), machine.outside(places));
+                            Runner::new(&host, &*outside).step(at, &plan)
+                        }
+                    })
+                    .await;
+                if this.update(cx, |this, cx| this.leave_stepped(ran, cx)).is_err() {
+                    return;
+                }
+            }
+            // What each agent has after the steps (the verdicts are read from it), and for the Mac what stays and where the app stands.
+            let (after, more) = cx
+                .background_executor()
+                .spawn(async move {
+                    let after = machine.outside(places).agents_have();
+                    let host = machine.host();
+                    let more = (which == Which::Mac).then(|| (uninstall::stays(&host), last_of(host.app.as_deref(), host.home())));
+                    (after, more)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| this.leave_finished(after, more, cx));
+        }));
+        cx.notify();
+    }
+
+    /// A step ended: it is ticked.
+    fn leave_stepped(&mut self, ran: Ran, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.leave.sheet.as_mut() {
+            sheet.ticks.push(ran);
+        }
+        cx.notify();
+    }
+
+    /// Every step ended and what is left was read: each agent is out or says why not.
+    fn leave_finished(&mut self, after: Vec<Has>, more: Option<(Vec<Stays>, Last)>, cx: &mut Context<Self>) {
+        let Some(sheet) = self.leave.sheet.as_mut() else { return };
+        let trouble: Vec<Trouble> = sheet.ticks.iter().flat_map(|ran| ran.trouble.iter().cloned()).collect();
+        sheet.verdicts = verdicts(&sheet.plan, &after, &trouble);
+        if let Some((stays, last)) = more {
+            sheet.stays = Some(stays);
+            sheet.last = Some(last);
+        }
+        sheet.stage = Stage::Done;
+        sheet.task = None;
+        // The rows of the Agents page say how each agent stands from its files: they are read again.
+        self.catalogue_ask_health(cx);
+        cx.notify();
+    }
+
+    /// The one button at the end of the Mac's sheet: the app is moved to the Trash and the window quits; or the app is shown in Finder where nothing here may move it; or, for a program
+    /// that is no app, the sheet is put away.
+    fn leave_finish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let machine = self.leave.machine();
+        let Some(sheet) = self.leave.sheet.as_mut().filter(|sheet| sheet.stage == Stage::Done && !sheet.leaving) else { return };
+        match sheet.last.clone() {
+            Some(Last::Trash(app)) => {
+                sheet.leaving = true;
+                sheet.task = Some(cx.spawn(async move |this, cx| {
+                    let moved = cx
+                        .background_executor()
+                        .spawn({
+                            let app = app.clone();
+                            async move { machine.trash(&app) }
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, cx| this.leave_moved(moved, app, cx));
+                }));
+            }
+            Some(Last::Show(app)) => machine.show(&app),
+            Some(Last::NoApp) | None => self.leave_close(window, cx),
+        }
+        cx.notify();
+    }
+
+    /// The move to the Trash ended: the window quits and ends the panes by the one function that does it (`SettingsEvent::QuitAndEnd`), or the sheet says why it could not and offers to show
+    /// the app in Finder.
+    fn leave_moved(&mut self, moved: Result<(), String>, app: PathBuf, cx: &mut Context<Self>) {
+        let Some(sheet) = self.leave.sheet.as_mut() else { return };
+        sheet.leaving = false;
+        sheet.task = None;
+        match moved {
+            Ok(()) => cx.emit(SettingsEvent::QuitAndEnd),
+            Err(why) => {
+                sheet.last_failed = Some(why);
+                sheet.last = Some(Last::Show(app));
+            }
+        }
+        cx.notify();
+    }
+
+    /// The sheet is put away, and the keyboard goes back to the page.
+    fn leave_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.leave.sheet.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// Escape, or a press on the ground round the card: puts the sheet away where it may be put away.
+    fn leave_dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.leave.sheet.as_ref().is_some_and(Sheet::can_close) {
+            self.leave_close(window, cx);
+        }
+    }
+
+    /// Every key while a sheet is open is the sheet's: Escape puts it away, and the page behind hears none of the others. Whether a key was the sheet's.
+    pub(super) fn leave_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.leave.sheet.is_none() {
+            return false;
+        }
+        if event.keystroke.key == "escape" {
+            self.leave_dismiss(window, cx);
+        }
+        true
+    }
+
+    /// What the window says of an open sheet, for the scripts: which, how far, what each agent has, how each step ended and what became of each agent.
+    pub(super) fn leave_describe(&self) -> String {
+        let Some(sheet) = self.leave.sheet.as_ref() else { return String::new() };
+        // The words of the dump are the names of what the sheet holds, in lower case (`agents`, `asking`, `done`), so that a script and a test read one name for one thing.
+        let mut out = format!("  leave sheet: {:?}, {:?}\n", sheet.which, sheet.stage).to_lowercase();
+        for has in &sheet.plan {
+            out.push_str(&format!("    has {}: {}\n", has.agent.spec().key, parts_of(has).join(", ")));
+        }
+        for (at, ran) in sheet.ticks.iter().enumerate() {
+            let word = format!("{:?}", mark_of(&ran.came)).to_lowercase();
+            let came = match &ran.came {
+                Came::Failed(why) => format!("{word}: {why}"),
+                _ => word,
+            };
+            out.push_str(&format!("    step {}: {came}\n", at + 1));
+        }
+        for verdict in &sheet.verdicts {
+            let key = verdict.agent.spec().key;
+            match &verdict.why {
+                None => out.push_str(&format!("    {key}: out\n")),
+                Some(why) => out.push_str(&format!("    {key}: not out: {why}\n")),
+            }
+        }
+        if let Some(stays) = &sheet.stays {
+            out.push_str(&format!("    stays: {} places\n", stays.len()));
+        }
+        if let Some(why) = &sheet.last_failed {
+            out.push_str(&format!("    trash failed: {why}\n"));
+        }
+        match &sheet.last {
+            Some(Last::Trash(app)) => out.push_str(&format!("    last: move {} to the Trash\n", app.display())),
+            Some(Last::Show(app)) => out.push_str(&format!("    last: show {} in Finder\n", app.display())),
+            Some(Last::NoApp) => out.push_str("    last: no app\n"),
+            None => {}
+        }
+        out
+    }
+}
+
+// ---- what is drawn ----------------------------------------------------------------------------------------------------------------
+
+/// How a step stands in the list of the sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mark {
+    /// Not begun.
+    Todo,
+    /// Running now.
+    Now,
+    Done,
+    /// There was nothing of Cursio's to take out.
+    Nothing,
+    /// Left for the person to do.
+    Left,
+    Failed,
+}
+
+fn mark_of(came: &Came) -> Mark {
+    match came {
+        Came::Done => Mark::Done,
+        Came::Nothing => Mark::Nothing,
+        Came::Skipped => Mark::Left,
+        Came::Failed(_) => Mark::Failed,
+    }
+}
+
+/// What is said under a step that ended, and in which ink: why it failed, or what was left to the person. A step that had nothing to take out says nothing: its row is fainter, and
+/// eight lines of "nothing to take out" under the eight steps of a Mac that has none of Cursio's were the loudest thing on the sheet.
+fn told_of(ran: &Ran, theme: &Theme) -> Option<(String, Hsla)> {
+    match &ran.came {
+        Came::Done | Came::Nothing => None,
+        Came::Skipped => ran.lines.last().cloned().map(|line| (line, theme.warn)),
+        Came::Failed(why) => Some((why.clone(), theme.danger)),
+    }
+}
+
+/// What the line of a place that stays says: what it is, where it is and how much it holds, where the place was measured.
+fn stays_line(place: &Stays) -> String {
+    let what = tr!(place.what);
+    match (&place.shown, &place.size) {
+        (Some(shown), Some(size)) => format!("{what}: {shown} ({size})"),
+        (Some(shown), None) => format!("{what}: {shown}"),
+        _ => what.to_string(),
+    }
+}
+
+impl SettingsView {
+    /// A button of a sheet, named for the tests and scripts that press it.
+    fn leave_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        kind: Kind,
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        named(
+            widgets::button(id, label, kind, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| act(this, window, cx))),
+            || id.to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The main button of a sheet: filled with the colour of danger, the way a confirm step of an act that cannot be taken back is (`controls::destructive_button`).
+    fn leave_main(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        named(
+            controls::destructive_button(id, label, true, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| act(this, window, cx))),
+            || id.to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// A step's mark: a round badge, filled by how it ended.
+    fn leave_badge(&self, mark: Mark) -> Div {
+        let theme = self.theme;
+        let badge = div().size(px(20.0)).flex_none().flex().items_center().justify_center().shaped(Form::Round);
+        match mark {
+            Mark::Done => badge.bg(theme.ok).child(glyph(assets::CHECK, controls::ICON_SMALL, theme.on_fill)),
+            Mark::Left => badge.bg(theme.waiting).child(glyph(assets::ALERT, controls::ICON_SMALL, theme.on_fill)),
+            Mark::Failed => badge.bg(theme.danger).child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.on_fill)),
+            Mark::Now => badge.bg(design::primary(&theme).fill),
+            Mark::Nothing => badge.tone(&theme, Tone::Sunken).child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text_faint)),
+            // A small faint dot, the mark of a step that waits: a sunken disc the size of the others was a black blot in the dark look and a pale one in the light, and said nothing.
+            Mark::Todo => badge.child(widgets::dot(theme.text_faint, 6.0)),
+        }
+    }
+
+    /// The steps of the sheet in the order they run, each with its mark and, once it ended, what came of it.
+    fn leave_steps(&self, sheet: &Sheet) -> Div {
+        let theme = self.theme;
+        let rows: Vec<AnyElement> = uninstall::titles()
+            .into_iter()
+            .take(sheet.which.steps())
+            .enumerate()
+            .map(|(at, title)| {
+                let (mark, told) = match sheet.ticks.get(at) {
+                    Some(ran) => (mark_of(&ran.came), told_of(ran, &theme)),
+                    None if sheet.stage == Stage::Running && at == sheet.ticks.len() => (Mark::Now, None),
+                    None => (Mark::Todo, None),
+                };
+                let ink = match mark {
+                    Mark::Todo => theme.text_faint,
+                    Mark::Now => theme.text,
+                    Mark::Done => theme.text_dim,
+                    Mark::Nothing => theme.text_faint,
+                    Mark::Left => theme.warn,
+                    Mark::Failed => theme.danger,
+                };
+                let words = div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(anatomy::sub(ink).child(SharedString::from(tr!(title))))
+                    .children(told.map(|(text, ink)| anatomy::sub(ink).child(SharedString::from(text))));
+                named(div().flex().items_start().gap(px(controls::SM)).child(self.leave_badge(mark)).child(words), move || format!("leave-step-{}", at + 1)).into_any_element()
+            })
+            .collect();
+        div().flex().flex_col().gap(px(anatomy::ROW_GAP)).children(rows)
+    }
+
+    /// The agents that will change, each with what comes out of it: its name over the parts, a fact of the card.
+    fn leave_facts(&self, plan: &[Has]) -> Vec<AnyElement> {
+        let theme = self.theme;
+        plan.iter()
+            .map(|has| {
+                let title = welcome::Agent::from(has.agent).title();
+                named(
+                    anatomy::fact(anatomy::label(&theme, title), anatomy::sub(theme.text_dim).child(SharedString::from(parts_of(has).join(", ")))),
+                    || format!("leave-agent-{}", has.agent.spec().key),
+                )
+                .into_any_element()
+            })
+            .collect()
+    }
+
+    /// What became of each agent, by name: out, or why not. Only the agents that are not out when `only_trouble` is set (the sheet of the Mac says the rest in its steps).
+    fn leave_verdicts(&self, sheet: &Sheet, only_trouble: bool) -> Vec<AnyElement> {
+        let theme = self.theme;
+        sheet
+            .verdicts
+            .iter()
+            .filter(|verdict| !only_trouble || verdict.why.is_some())
+            .map(|verdict| {
+                let title = welcome::Agent::from(verdict.agent).title();
+                let (text, ink) = match &verdict.why {
+                    None => (tr!("Cursio is out").to_string(), theme.ok),
+                    Some(why) => (tr_f!("not out: {why}", why = without_name(why, title)), theme.danger),
+                };
+                named(
+                    anatomy::fact(anatomy::label(&theme, title), anatomy::sub(ink).child(SharedString::from(text))),
+                    || format!("leave-verdict-{}", verdict.agent.spec().key),
+                )
+                .into_any_element()
+            })
+            .collect()
+    }
+
+    /// What stays on this Mac after the steps, as the command says it: a place to a line, with its size.
+    fn leave_stays(&self, stays: &[Stays]) -> Div {
+        let theme = self.theme;
+        let lines = stays.iter().enumerate().map(|(at, place)| {
+            named(anatomy::sub(theme.text_dim).child(SharedString::from(stays_line(place))), move || format!("leave-stays-{}", at + 1)).into_any_element()
+        });
+        div().flex().flex_col().gap(px(anatomy::ROW_GAP)).child(anatomy::label(&theme, tr!("What stays"))).children(lines)
+    }
+
+    /// The card of the sheet: its head, what it says and shows, and its foot.
+    fn leave_body(&self, sheet: &Sheet, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let agents = sheet.which == Which::Agents;
+        let say = |ink: Hsla, text: &str| anatomy::sub(ink).child(SharedString::from(text.to_string()));
+        let mut subs: Vec<Div> = Vec::new();
+        let mut middle: Vec<AnyElement> = Vec::new();
+        let mut buttons: Vec<AnyElement> = Vec::new();
+        let close = |this: &Self, label: &'static str, cx: &mut Context<Self>| this.leave_button("leave-close", label, Kind::Secondary, cx, |this, window, cx| this.leave_close(window, cx));
+        match sheet.stage {
+            Stage::Reading => {
+                let words = if agents { tr!("Looking at what your agents have of Cursio's\u{2026}") } else { tr!("Looking at what Cursio has set up on this Mac\u{2026}") };
+                subs.push(say(theme.text_dim, words));
+                buttons.push(self.leave_button("leave-cancel", tr!("Cancel"), Kind::Quiet, cx, |this, window, cx| this.leave_close(window, cx)));
+            }
+            Stage::Refused => {
+                subs.push(say(theme.text_dim, tr!(REFUSED)));
+                buttons.push(close(self, tr!("Close"), cx));
+            }
+            Stage::Asking => {
+                let nothing = sheet.plan.is_empty();
+                if agents {
+                    subs.push(if nothing {
+                        say(theme.text_dim, tr!("None of your agents has anything of Cursio's."))
+                    } else {
+                        say(theme.text_dim, tr!("Each agent below has something of Cursio's. It comes out of each of them; what is your own in their folders stays."))
+                    });
+                } else {
+                    subs.push(say(
+                        theme.text_dim,
+                        tr!("This takes Cursio out of your agents and off this Mac, step by step. It ends the session server and every program in every pane, so save what you are doing first. Your settings and projects stay."),
+                    ));
+                    middle.push(self.leave_steps(sheet).into_any_element());
+                    // The line over the agents stands over them, after the steps: in the head it would be read over the steps.
+                    middle.push(if nothing { say(theme.text_dim, tr!("None of your agents has anything of Cursio's.")) } else { say(theme.text_dim, tr!("These agents change:")) }.into_any_element());
+                }
+                middle.extend(self.leave_facts(&sheet.plan));
+                if agents && nothing {
+                    buttons.push(close(self, tr!("Close"), cx));
+                } else {
+                    buttons.push(self.leave_button("leave-cancel", tr!("Cancel"), Kind::Quiet, cx, |this, window, cx| this.leave_close(window, cx)));
+                    let go = if agents { tr!("Take Cursio out") } else { tr!("Remove Cursio") };
+                    // What the agents' sheet takes out is put back from each agent's page (Set up), so its button is the plain main one; the Mac's ends the panes and cannot be undone, so it is red.
+                    buttons.push(if agents {
+                        self.leave_button("leave-go", go, Kind::Primary, cx, |this, _, cx| this.leave_start(cx))
+                    } else {
+                        self.leave_main("leave-go", go, cx, |this, _, cx| this.leave_start(cx))
+                    });
+                }
+            }
+            Stage::Running => {
+                subs.push(say(theme.text_dim, if agents { tr!("Taking Cursio out\u{2026}") } else { tr!("Removing Cursio\u{2026}") }));
+                middle.push(self.leave_steps(sheet).into_any_element());
+            }
+            Stage::Done if agents => {
+                let out = sheet.verdicts.iter().filter(|verdict| verdict.why.is_none()).count();
+                let all = sheet.verdicts.len();
+                let (ink, words) = if out == all {
+                    (theme.ok, tr_n!(all, "Cursio is out of {n} agent.", "Cursio is out of all {n} agents."))
+                } else {
+                    (theme.danger, tr_f!("Cursio is out of {out} of the {all} agents; the rest are below.", out = out, all = all))
+                };
+                subs.push(say(ink, &words));
+                middle.extend(self.leave_verdicts(sheet, false));
+                buttons.push(close(self, tr!("Done"), cx));
+            }
+            Stage::Done => {
+                let failed = sheet.failed();
+                subs.push(if failed == 0 {
+                    say(theme.ok, tr!("Every step is done."))
+                } else {
+                    say(theme.danger, &tr_n!(failed, "{n} step could not be done.", "{n} steps could not be done."))
+                });
+                // What the one button at the foot does, and why it is no longer the move after a move that failed, is said in the head: under the list of what stays, which is long, it was
+                // out of sight, and the button changed its words with no reason to be seen.
+                if let Some(why) = &sheet.last_failed {
+                    subs.push(say(theme.danger, &tr_f!("Cursio could not be moved to the Trash: {why}", why = why)));
+                }
+                match &sheet.last {
+                    Some(Last::Trash(_)) => {
+                        subs.push(say(theme.text_dim, tr!("Cursio is still open. The button below moves it to the Trash and quits.")));
+                        let label = if sheet.leaving { tr!("Moving Cursio to the Trash\u{2026}") } else { tr!("Move Cursio to the Trash and quit") };
+                        buttons.push(self.leave_main("leave-finish", label, cx, |this, window, cx| this.leave_finish(window, cx)));
+                    }
+                    Some(Last::Show(app)) => {
+                        // After a move that failed the app does stand in Applications: the cause is said above, and what is left is to do it by hand.
+                        let said = if sheet.last_failed.is_some() {
+                            tr!("Show it in Finder and drag it to the Trash yourself.").to_string()
+                        } else {
+                            let folder = app.parent().map(|folder| folder.display().to_string()).unwrap_or_default();
+                            tr_f!("Cursio runs from {folder}, not from Applications, so it cannot move itself to the Trash. Show it in Finder and drag it there.", folder = folder)
+                        };
+                        subs.push(say(theme.text_dim, &said));
+                        buttons.push(self.leave_button("leave-finish", tr!("Show in Finder"), Kind::Secondary, cx, |this, window, cx| this.leave_finish(window, cx)));
+                    }
+                    Some(Last::NoApp) | None => {
+                        subs.push(say(theme.text_dim, tr!("This copy of Cursio is not an app that can be moved to the Trash from here. Delete the folder it runs from by hand.")));
+                        buttons.push(close(self, tr!("Close"), cx));
+                    }
+                }
+                middle.push(self.leave_steps(sheet).into_any_element());
+                middle.extend(self.leave_verdicts(sheet, true));
+                if let Some(stays) = &sheet.stays {
+                    middle.push(self.leave_stays(stays).into_any_element());
+                }
+            }
+        }
+        // The head and the foot keep their places and the middle scrolls: in the least window the settings are made at (`MIN_HEIGHT`) the steps, the agents and the places that stay
+        // are taller than the card, and a foot that is cut off is a button nobody can press.
+        anatomy::sheet_frame(&theme)
+            .min_h_0()
+            .gap(px(controls::MD))
+            .p(px(anatomy::SHEET_PAD))
+            .child(anatomy::head(&theme, sheet.which.title(), subs).flex_none())
+            .children((!middle.is_empty()).then(|| {
+                named(
+                    div().id("leave-scroll").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(anatomy::GAP)).children(middle),
+                    || "leave-scroll".to_string(),
+                )
+            }))
+            .children((!buttons.is_empty()).then(|| anatomy::foot(buttons).flex_none()))
+    }
+
+    /// The open sheet over the whole window, on the scrim that takes the press and the keyboard: the card, which the keys of the window do not reach (`leave_key`).
+    pub(super) fn leave_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let sheet = self.leave.sheet.as_ref()?;
+        let theme = self.theme;
+        let body = self.leave_body(sheet, cx);
+        Some(
+            named(
+                div()
+                    .id("leave-sheet")
+                    // The sheet holds Tab (`focus_trap`): its stops go round, and the stops of the page behind it, which nobody can see, are never reached.
+                    .focus_trap("leave-trap", &sheet.focus)
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .occlude()
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .bg(theme.scrim)
+                    // A press beside the card puts it away where it may be (not while a step runs). `prevent_default`: the root of the sheet tracks a focus handle (`focus_trap`), and GPUI
+                    // gives the focus to such an element after its listeners have run, so the keyboard that `leave_close` puts back into the page would go into the handle of the sheet that
+                    // is gone (the question of a task says the same). The press goes no further: the window under the sheet takes the keyboard back at every press.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            this.leave_dismiss(window, cx);
+                        }),
+                    )
+                    .child(widgets::arrive(
+                        div()
+                            .w(px(SHEET_WIDTH))
+                            .max_w(gpui_kit::relative(0.94))
+                            .max_h(gpui_kit::relative(0.94))
+                            .flex()
+                            .flex_col()
+                            .overflow_hidden()
+                            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+                            .child(body),
+                        "leave-card",
+                    )),
+                || "leave-sheet".to_string(),
+            )
+            .into_any_element(),
+        )
+    }
+}

@@ -1533,6 +1533,9 @@ mod agent_name_tests;
 /// A chat of Cursor that runs the hooks of Claude Code's settings is one row, named for Cursor Agent, in the folder of the chat.
 #[cfg(test)]
 mod cursor_by_claude_tests;
+/// What a hook line does once the app is dragged to the Trash: nothing, outside a pane, whether the server's socket is still there or not.
+#[cfg(all(test, unix))]
+mod app_gone_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

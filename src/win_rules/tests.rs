@@ -139,6 +139,9 @@ const FILE_MANAGER_WORDS: Table = Table {
         // Mended to the NEW fact (his A1046a-c, the tab chain): the command that brings a put-away strip or list back is called `Reveal the tabs`, a verb for tabs and no file manager.
         // Mended to the NEW fact (the setting `Pane head`): the command that draws the head of a pane again when it is hidden is called `Reveal pane head`, the same verb for something put away.
         ("src/palette.rs", 2, "`Command::RevealTabs` is titled `Reveal the tabs`, the verb for bringing the put-away tabs back, and `Command::RevealPaneHead` is titled `Reveal pane head`, the same verb for the head of a pane: no file manager is meant by either"),
+        // Mended to the NEW fact (b4685): the sheet `Remove Cursio from this Mac…` moves the app to the Trash and shows it in Finder, which only a Mac has. Its row is in `mac_only::ABSENT`, so a Windows
+        // window never draws it or the button, and `ThisMac::trash` says no on any other system; the same file's sheet of all my agents says neither word.
+        ("src/settings_ui/leave.rs", 14, "the sheet of the Mac says Trash and Finder for the two things its last button does on a Mac; Windows hides its row (`mac_only::ABSENT`) and has no such sheet"),
         ("src/settings_ui/terminal_page.rs", 1, "`hidden_words` names that command in the sentence under the Tab list row, `Reveal the tabs`: no file manager is meant"),
         ("src/theme/custom/delete.rs", 1, "`system_bin` names `.Trash`, the folder of a Mac's bin, which is a path and no words"),
     ],

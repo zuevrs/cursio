@@ -8685,3 +8685,62 @@ the new build did not start, so the old one was put back	новая сборка
 # The card that chooses the scene behind the Threads, where the front Thread has a choice of its own (src/chat_ui/scene_card.rs)
 This Thread	Этот Тред
 Follow the project	Как в проекте
+
+# Settings, Agents and About: the two sheets that take Cursio out (src/settings_ui/leave.rs, b4685), and the steps of `cursio uninstall` that they list (src/uninstall.rs)
+Take Cursio out of all my agents	Убрать Cursio из всех моих агентов
+Takes the status, the skill and the tools of Cursio out of every agent that has them, and gives Claude Code its own status line back. It asks first.	Убирает состояние, навык и инструменты Cursio из каждого агента, у которого они есть, и возвращает Claude Code его собственную строку состояния. Сначала спрашивает.
+Take out…	Убрать…
+Remove Cursio from this Mac…	Удалить Cursio с этого Mac…
+Takes Cursio out of your agents and off this Mac, ends all panes and moves the app to the Trash. It asks first.	Убирает Cursio из ваших агентов и с этого Mac, завершает все панели и перемещает приложение в Корзину. Сначала спрашивает.
+Remove…	Удалить…
+Remove Cursio from this Mac	Удалить Cursio с этого Mac
+This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов и этот Mac. Здесь ничего не убирается.
+tools	инструменты
+status line	строка состояния
+it still has {what}	у него остаётся: {what}
+not out: {why}	не убран: {why}
+Cursio is out	Cursio убран
+{title}: its program is not installed here, so its list was left alone	{title}: его программы здесь нет, поэтому его список не тронут
+only a Mac has the Trash that this uses	Корзина, которую это использует, есть только на Mac
+Looking at what your agents have of Cursio's…	Смотрим, что у ваших агентов есть от Cursio…
+Looking at what Cursio has set up on this Mac…	Смотрим, что Cursio настроил на этом Mac…
+None of your agents has anything of Cursio's.	Ни у одного из ваших агентов нет ничего от Cursio.
+Each agent below has something of Cursio's. It comes out of each of them; what is your own in their folders stays.	У каждого агента ниже есть что-то от Cursio. Оно уберётся из каждого из них; ваше собственное в их папках останется.
+This takes Cursio out of your agents and off this Mac, step by step. It ends the session server and every program in every pane, so save what you are doing first. Your settings and projects stay.	Cursio будет убран из ваших агентов и с этого Mac шаг за шагом. Это завершит сервер сессий и все программы во всех панелях, поэтому сначала сохраните свою работу. Ваши настройки и проекты останутся.
+These agents change:	Изменятся эти агенты:
+Take Cursio out	Убрать Cursio
+Remove Cursio	Удалить Cursio
+Taking Cursio out…	Убираем Cursio…
+Removing Cursio…	Удаляем Cursio…
+Cursio is out of {n} agent.	Cursio убран из {n} агента.	Cursio убран из всех {n} агентов.	Cursio убран из всех {n} агентов.
+Cursio is out of {out} of the {all} agents; the rest are below.	Cursio убран из {out} из {all} агентов; остальные ниже.
+Every step is done.	Все шаги выполнены.
+{n} step could not be done.	{n} шаг не удалось выполнить.	{n} шага не удалось выполнить.	{n} шагов не удалось выполнить.
+What stays	Что остаётся
+Cursio could not be moved to the Trash: {why}	Cursio не удалось переместить в Корзину: {why}
+Cursio is still open. The button below moves it to the Trash and quits.	Cursio ещё открыт. Кнопка ниже переместит его в Корзину и завершит работу.
+Move Cursio to the Trash and quit	Переместить Cursio в Корзину и выйти
+Moving Cursio to the Trash…	Перемещаем Cursio в Корзину…
+Cursio runs from {folder}, not from Applications, so it cannot move itself to the Trash. Show it in Finder and drag it there.	Cursio запущен из папки {folder}, а не из папки «Программы», поэтому сам себя в Корзину переместить не может. Покажите его в Finder и перетащите туда.
+Show it in Finder and drag it to the Trash yourself.	Покажите его в Finder и перетащите в Корзину сами.
+This copy of Cursio is not an app that can be moved to the Trash from here. Delete the folder it runs from by hand.	Эта копия Cursio — не приложение, которое можно переместить в Корзину отсюда. Удалите папку, из которой она запущена, вручную.
+Take Cursio's status out of your agents	Убрать из ваших агентов то, что сообщает Cursio об их состоянии
+Take the cursio skill link out of your agents	Убрать из ваших агентов ссылку на навык cursio
+Take Cursio's tools off your agents' lists	Убрать инструменты Cursio из списков ваших агентов
+Give Claude Code its own status line back	Вернуть Claude Code его собственную строку состояния
+Take out the shell completions that Cursio wrote	Убрать автодополнение оболочки, которое записал Cursio
+Take away the cursio command link	Убрать ссылку на команду cursio
+Switch Open Cursio at login off	Выключить «Открывать Cursio при входе»
+End the session server and the programs in its panes	Завершить сервер сессий и программы в его панелях
+Your settings and plugins	Ваши настройки и плагины
+Cursio's state and logs (the adapters, and the scratch folder of each Thread that began with no project)	Состояние и журналы Cursio (адаптеры и черновая папка каждого Треда, начатого без проекта)
+The link that Cursio's own panes use for the cursio command	Ссылка, которой собственные панели Cursio пользуются для команды cursio
+Copies of agent files: beside each agent file that Cursio changed, NAME.cursio-backup keeps it as it was before Cursio changed it	Копии файлов агентов: рядом с каждым файлом агента, который изменил Cursio, NAME.cursio-backup хранит его таким, каким он был до изменения
+Keys in agents' own settings that you set through Cursio: the model roles of omp (config.yml in ~/.omp/agent) and four keys of Codex's ~/.codex/config.toml	Ключи в собственных настройках агентов, которые вы задали через Cursio: роли моделей в omp (config.yml в ~/.omp/agent) и четыре ключа в ~/.codex/config.toml у Codex
+Checkpoints in your projects: commits under refs/cursio/checkpoints/ in each project's own .git	Контрольные точки в ваших проектах: коммиты в refs/cursio/checkpoints/ в собственном .git каждого проекта
+The Worktrees of your Tasks (the folder PROJECT-worktrees/TASK next to a project) and their cursio/TASK branches	Рабочие деревья ваших Задач (папка PROJECT-worktrees/TASK рядом с проектом) и их ветки cursio/TASK
+Builds on each Computer that you gave one with Install there (Settings, Computers)	Сборки на каждом компьютере, которому вы поставили её кнопкой «Установить там» (Настройки, Компьютеры)
+Pictures from Point at the screen	Картинки из «Указать на экран»
+Spotlight's names of your newest Threads (up to 300, with the agent and the project)	Названия ваших новейших Тредов в Spotlight (до 300, с агентом и проектом)
+What macOS keeps of your Privacy answers, under the name of the app	Что macOS хранит из ваших ответов в разделе «Конфиденциальность» под именем приложения
+The app	Приложение

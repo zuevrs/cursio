@@ -102,6 +102,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/region_ui.rs", "count 1", "the size of the frame (W x H) is a figure that is read and not pressed"),
     ("src/settings_ui/computers.rs", "bar 4, disc 1", "the transfer bar, the load meter and the disc of a step badge"),
     ("src/settings_ui/count_badge.rs", "count 1", "the number on a page of the list of pages that has something to look at, 14 points across"),
+    ("src/settings_ui/leave.rs", "state 1", "the badge of a step in the sheets that take Cursio out says how the step stands: a check, an alert, a cross, or nothing yet"),
     ("src/settings_ui/notify_grid.rs", "dot 1", "the dot that says which state a row of the notification grid is, 7 points"),
     ("src/settings_ui/pc_setup_page.rs", "state 1", "the badge of a step on the page that sets this PC up says how the step stands: a check, an alert, or the number of the step"),
     ("src/settings_ui/plugins_page.rs", "state 1", "the plugin status pill says a state"),

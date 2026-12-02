@@ -257,6 +257,19 @@ impl Places {
         Places { library: Library::at(data.join("library")), trial: true, ..Places::under(home) }
     }
 
+    /// Whether this window keeps its data in a folder of its own (a trial window): it shows how an agent stands and never writes in the folders of an agent, nor takes anything out of
+    /// them. The two sheets that take Cursio out (`leave.rs`) are refused there for the same reason.
+    pub(super) fn keeps_apart(&self) -> bool {
+        self.trial
+    }
+
+    /// Whether this is a home that a test made (`Places::under`), and not this computer's own: a test that opens a sheet which takes things out checks it first, so that none can
+    /// ever take anything out of a real agent's folder by a page that was never told where the files are.
+    #[cfg(test)]
+    pub(super) fn is_throwaway(&self) -> bool {
+        self.throwaway
+    }
+
     /// The folder of a card that has hooks and no place in `Folders` (Grok's, dsh's, Droid's, Devin's and Antigravity's, and a card that is added), in a throwaway home: where its hooks are put and read.
     fn kept_other(&self, agent: welcome::Agent) -> Option<&std::path::Path> {
         self.others.iter().find(|(id, _)| *id == agent.id()).map(|(_, folder)| folder.as_path())
@@ -413,28 +426,57 @@ pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Ve
     if places.trial {
         return left_alone(agent);
     }
+    // Taking out is its two halves one after the other, the skill and then the hooks: the sheet of `Take Cursio out of all my agents` (`leave.rs`) runs the same two as two steps
+    // of its own, for every agent at a time, so that it says after each what came of it. There is one way to take either out.
+    if remove {
+        let mut trouble = take_out_skill(places, agent);
+        trouble.extend(take_out_hooks(places, agent));
+        return trouble;
+    }
     let mut trouble: Vec<String> = Vec::new();
-    let before = (!remove).then(|| Before::of(places, agent));
+    let before = Before::of(places, agent);
     if let Some(who) = skill_agent(agent) {
         // An agent that is here may not have made its folder yet: the first run makes it too, and the skill is linked into it.
-        if !remove {
-            let _ = std::fs::create_dir_all(places.folders.folder(who));
-        }
+        let _ = std::fs::create_dir_all(places.folders.folder(who));
         // The plan says by its typed cause, and not by the words of its line, that the place is the agent's own: nothing is asked of `teach_apply` then, which would say it as a
         // line that is `bad` for the command line's sake, and which leaves the note at the start of a session out beside a skill that is not Cursio's.
-        let own = !remove && library_skills::skills_plan(&places.library, who, &places.folders, &[SKILL.to_string()], false).left_alone();
+        let own = library_skills::skills_plan(&places.library, who, &places.folders, &[SKILL.to_string()], false).left_alone();
         if !own {
-            trouble.extend(teach_apply(&places.library, &places.folders, remove, &[who]).into_iter().filter(|(_, bad)| *bad).map(|(line, _)| line));
+            trouble.extend(teach_apply(&places.library, &places.folders, false, &[who]).into_iter().filter(|(_, bad)| *bad).map(|(line, _)| line));
         }
     }
-    if can_of(agent).hooks && (remove || trouble.is_empty()) {
-        let (_, problem) = places.change_hooks(agent, remove);
+    if can_of(agent).hooks && trouble.is_empty() {
+        let (_, problem) = places.change_hooks(agent, false);
         trouble.extend(problem.map(|problem| format!("{}: {problem}", agent.title())));
     }
-    if let Some(before) = before.filter(|_| !trouble.is_empty()) {
+    if !trouble.is_empty() {
         trouble.push(before.take_back(places));
     }
     trouble
+}
+
+/// The first half of taking Cursio out of an agent: its `cursio` skill link, taken out as far as it is Cursio's (a skill of the person's own with that name is left as it is). What
+/// went wrong, a line each; nothing where the agent has no folder of skills.
+pub(super) fn take_out_skill(places: &Places, agent: welcome::Agent) -> Vec<String> {
+    if places.trial {
+        return left_alone(agent);
+    }
+    match skill_agent(agent) {
+        Some(who) => teach_apply(&places.library, &places.folders, true, &[who]).into_iter().filter(|(_, bad)| *bad).map(|(line, _)| line).collect(),
+        None => Vec::new(),
+    }
+}
+
+/// The second half: the hooks of the agent (for pi and OpenCode their extension), taken out as far as they are Cursio's. What went wrong, a line each, with the agent's name first.
+pub(super) fn take_out_hooks(places: &Places, agent: welcome::Agent) -> Vec<String> {
+    if places.trial {
+        return left_alone(agent);
+    }
+    if !can_of(agent).hooks {
+        return Vec::new();
+    }
+    let (_, problem) = places.change_hooks(agent, true);
+    problem.map(|problem| format!("{}: {problem}", agent.title())).into_iter().collect()
 }
 
 /// What the line under a row asks for when it offers `Install hooks` or `Install extension`: the hooks, or the extension of pi and OpenCode, of this
@@ -606,6 +648,11 @@ impl SettingsView {
     /// its word until the change is over, and has no button meanwhile.
     pub(super) fn setup_busy(&self, agent: welcome::Agent) -> Option<bool> {
         self.setup.presses.files_going_of(agent).map(|press| press != Press::TakeOut)
+    }
+
+    /// Whether a press of the page is changing the files of an agent now: the sheet that takes Cursio out of every agent waits for it, so that two jobs never write one file.
+    pub(super) fn setup_files_going(&self) -> bool {
+        self.setup.presses.files_going().is_some()
     }
 
     /// The row's choice of how the agent opens, a Thread or the Terminal: Enter starts the first and Alt-Enter the other. It writes the

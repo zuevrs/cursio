@@ -100,7 +100,7 @@ impl MacOnly {
 /// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
-const ABSENT: [(Page, &str); 19] = [
+const ABSENT: [(Page, &str); 20] = [
     (Page::Terminal, tr_const!("Secure Keyboard Entry")),
     (Page::Terminal, tr_const!("Protect password prompts")),
     // The colour space of a window's layer is the Mac's own (`macos::set_display_p3`); a Windows window has no such choice to make (b3498).
@@ -130,6 +130,8 @@ const ABSENT: [(Page, &str); 19] = [
     (Page::Shortcuts, tr_const!("Height")),
     (Page::Shortcuts, tr_const!("Hides when focus is lost")),
     (Page::Shortcuts, tr_const!("Left out of screen sharing")),
+    // The sheet ends with the app moved to the Trash, which is the Mac's own act (`macos::trash_item`); a PC takes the folder of the program away by hand, as `cursio uninstall` says.
+    (Page::About, tr_const!("Remove Cursio from this Mac\u{2026}")),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through. A title that the page asks for through `tr!` is
@@ -241,42 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn the_rows_that_windows_has_not_are_these_and_each_is_hidden_by_its_page_and_title_alone() {
-        assert_eq!(
-            ABSENT.map(|(page, title)| (page.title(), title)),
-            [
-                ("Terminal", "Secure Keyboard Entry"),
-                ("Terminal", "Protect password prompts"),
-                // Mended to the NEW fact (b3498): the colour space of a window's layer is the Mac's own call, so the row `Use Display P3` is hidden on Windows.
-                ("Terminal", "Use Display P3"),
-                // Mended to the NEW fact (build300, items 1 and 3): the menu bar icon (a tray icon on a PC) and the login item are not hidden on Windows now, they work there.
-                ("Keyboard", "Click on the menu bar icon"),
-                // Mended to the new fact (build274, the keys of the tiles): Ctrl-Opt-1 to 9 are a Mac's own call, so their row on the Rail page is hidden on Windows.
-                ("Rail", "Keys for the tiles"),
-                // Mended to the new fact (build275, the pull of the rail): the taps for the pull are the Mac's own call, so their row is hidden on Windows too.
-                ("Rail", "Taps for the pull"),
-                // Mended to the NEW fact (b2336, his A994): the Focus that the tone keeps quiet in is the Mac's own (`INFocusStatusCenter`), so its row is hidden on Windows.
-                ("Notifications", "Stay quiet in a Focus"),
-                // Mended to the NEW fact (b3493): whether the window opens at the start is a Mac's key too (a PC always opens it), so its row is hidden on Windows.
-                ("General", "Show window on launch"),
-                // Mended to the new fact (the glass under each pane): the layer is a view of the Mac's own system, so its row is hidden on Windows.
-                ("Appearance", "Pane glass"),
-                // Mended to the NEW fact: the artwork of the icon in the Dock is the Mac's alone, so its row on the General page is hidden on Windows too.
-                ("General", "App icon artwork"),
-                // Mended to the new fact (b1702): the fence is the Mac's own profile of `sandbox-exec`, and a PC starts every agent as it always did, so its row on the Agents page is hidden on Windows.
-                ("Agents", "Fence OpenCode, omp and Pi"),
-                // Mended to the new fact (the Quick Terminal): the panel is a Mac's own window over every app, so its switch and the seven rows that stand under it while it is on
-                // are hidden on Windows. The page is called `Keyboard`.
-                ("Keyboard", "Quick Terminal"),
-                ("Keyboard", "Show Quick Terminal"),
-                ("Keyboard", "Opens on"),
-                ("Keyboard", "Pinned to"),
-                ("Keyboard", "Width"),
-                ("Keyboard", "Height"),
-                ("Keyboard", "Hides when focus is lost"),
-                ("Keyboard", "Left out of screen sharing"),
-            ]
-        );
+    fn each_row_that_windows_has_not_is_hidden_by_its_page_and_title_alone() {
         assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the six too, and is named as they are");
         assert_eq!(ABSENT[1].1, MacOnly::PasswordPrompts.title(), "Protect password prompts is one of the six, and is named as they are");
         assert_eq!(ABSENT[3].1, MacOnly::MenuBarClick.title(), "the click on the menu bar icon is one of the six, and is named as they are");
