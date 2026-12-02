@@ -22,6 +22,7 @@ pub mod pi;
 pub mod power;
 pub mod settings_sheet;
 pub mod update_feed;
+pub mod menu_notes;
 pub mod side;
 pub mod wake;
 pub mod npm_spec;
@@ -592,10 +593,11 @@ pub struct VendorSpec {
     /// release of a GitHub repository, a package of npm, a JSON manifest or an install script. `Feed::None` gives the agent no row in the list of
     /// newer versions.
     pub update_feed: update_feed::Feed,
-    /// The line that updates the agent, as the agent's own `--help` words it (looked at on 2026-10-25, help text only, nothing was run):
+    /// The line that updates the agent, as the agent's own `--help` words it (looked at on 2026-10-25, help text only, nothing was run), or, for an
+    /// agent whose help names none, the card's own `npm install -g PACKAGE` way of getting it, which fetches the newest from the package that the feed reads:
     /// the notices' `Update` runs it where it is pressed, as a child of the person's login shell with no terminal (`agent_update_run.rs`), and
     /// `Open in Terminal`, which a row offers where the line needs the person, TYPES it into a new terminal tab, where Return is the person's.
-    /// `None` where no line is verified: a newer version of that agent is told and has no button.
+    /// `None` where no line can stand: a newer version of that agent is told, and the row says in plain words to update it in its own screen.
     pub update_line: Option<&'static str>,
     /// The one mode of the agent in which it only reads, and what is known of a fork of its session (`side`): a SIDE, a question asked beside
     /// a Thread, is offered only for an agent that has one (`chat_ui/side`). `side::NO_SIDE` says it has none, and then it is never offered.

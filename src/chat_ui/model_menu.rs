@@ -868,6 +868,13 @@ impl ModelMenu {
         self.make_next(window, cx);
     }
 
+    /// What the quiet line under the lit tab's models says (`unknown`): why the agent has no Effort row where its card says so (`MenuNotes::no_effort`: Cursor Agent), else that its settings
+    /// appear when a Thread opens.
+    fn foot_words(&self) -> SharedString {
+        let why = self.next.as_ref().and_then(|(key, _)| crate::vendors::by_key(key)).and_then(|vendor| vendor.spec().menu_notes().no_effort);
+        SharedString::from(why.map_or_else(|| tr!("Settings appear when a Thread opens.").to_string(), |words| tr!(words).to_string()))
+    }
+
     /// The Thread's own foot comes back where its tab is lit again.
     fn restore_own(&mut self) {
         self.next = None;
@@ -1360,6 +1367,9 @@ impl Render for ModelMenu {
         let theme = self.live.get();
         // The room the menu was clamped to where it fits neither over its chip nor under it (`ChatView::menu_clamped`): it is held to it and scrolls, and the field stays.
         let limit = self.view.upgrade().and_then(|view| view.read(cx).open_limit());
+        // A menu with a row of tabs is as tall under every tab as it was planned for its tallest (`ChatView::open_tall`), and never taller than the room it was clamped to: the row of tabs is the head of the
+        // menu and stays where it was when another tab is lit; the body under it is what changes, and a body that is shorter leaves air at its foot, as the list of a picker that scrolls inside has.
+        let least = self.head.as_ref().and_then(|_| self.view.upgrade()).and_then(|view| view.read(cx).open_tall()).map(|tall| limit.map_or(tall, |limit| tall.min(limit)));
         let dark = theme.appearance == crate::theme::Appearance::Dark;
         // The rows have the corner of the rows of every menu (`Form::of_height`) and the wash of the library's own, so that this menu and the lists beside it read as one.
         let wash = design::wash(&theme);
@@ -1568,7 +1578,7 @@ impl Render for ModelMenu {
                 .py(px(S1))
                 .text_size(px(META))
                 .text_color(theme.text_dim)
-                .child(SharedString::from(tr!("Settings appear when a Thread opens.")));
+                .child(self.foot_words());
             items.push(named(said, || "chat-model-foot-unknown".to_string()).into_any_element());
         }
         if let Some(block) = &self.block {
@@ -1590,12 +1600,14 @@ impl Render for ModelMenu {
                 .on_mouse_down_out(cx.listener(Self::pressed_away))
                 .w(panel)
                 .when_some(limit, |this, limit| this.max_h(px(limit)))
+                .when_some(least, |this, least| this.min_h(px(least)))
                 .relative()
                 .occlude()
                 .child({
                     div()
                         .flex()
                         .flex_col()
+                        .flex_grow(1.0)
                         .gap_y(gpui_kit::px(2.0))
                         .w_full()
                         .children(items)

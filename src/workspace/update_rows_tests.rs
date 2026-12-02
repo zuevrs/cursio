@@ -78,8 +78,8 @@ fn a_newer_agent_has_a_row_after_the_apps_in_the_order_of_the_agents_page_and_on
             Action::OpenPage("https://github.com/cursio-dev/cursio/releases/latest".to_string()),
             Action::RunLine { key: "claude", line: "claude update" },
             Action::RunLine { key: "codex", line: "codex update" },
-            // No line was verified for Gemini CLI: it is told, and has no button.
-            Action::Told { key: "gemini" },
+            // Mended to the new fact: Gemini CLI's help names no command that updates it, so its button runs the card's own npm way of getting it (it was told, with no button, before).
+            Action::RunLine { key: "gemini", line: "npm install -g @google/gemini-cli" },
             Action::RunLine { key: "cursor", line: "cursor-agent update" },
         ]
     );
@@ -105,10 +105,11 @@ fn the_card_and_the_marks_tooltip_say_one_thing_in_its_own_words_and_several_by_
     assert_eq!(update_notice::headline(&notice.rows), "Claude Code 2.1.9 is out");
     let detail = update_notice::detail(&notice.rows);
     assert!(detail.starts_with("You have 2.1.2.") && detail.contains("`claude update`"), "the card says what runs and the very line that Update runs: {detail}");
-    // A newer agent that has no line: only what it has, and nothing is said of a button.
+    // A newer agent whose card has only the npm way of getting it says that very line, which its Update runs.
     notice.learn(record("", vec![look("gemini", "0.63.1", "0.65.0")]));
     assert_eq!(update_notice::headline(&notice.rows), "Gemini CLI 0.65.0 is out");
-    assert_eq!(update_notice::detail(&notice.rows), "You have 0.63.1.");
+    let detail = update_notice::detail(&notice.rows);
+    assert!(detail.starts_with("You have 0.63.1.") && detail.contains("`npm install -g @google/gemini-cli`"), "the card says what runs and the very line that Update runs: {detail}");
     // Several, Cursio first and then the agents in the order of the Agents page.
     notice.learn(record(NEWEST, vec![look("claude", "2.1.2", "2.1.9")]));
     assert_eq!(update_notice::headline(&notice.rows), "2 updates are out");
@@ -277,11 +278,12 @@ fn the_card_for_one_agent_has_its_own_button(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_card_for_an_agent_without_a_line_has_only_later(cx: &mut TestAppContext) {
+fn the_card_for_an_agent_whose_line_is_its_npm_way_has_its_update_as_any_other_does(cx: &mut TestAppContext) {
+    // Mended to the new fact: the card of Gemini CLI had only `Later` because its card had no line; it has the npm way of getting it now, and the button that runs it.
     let (_guard, handle, _, _) = open(cx, 1440.0, "gemini", record("", vec![look("gemini", "0.63.1", "0.65.0")]), false);
     let all = boxes(cx, handle);
-    assert!(drawn(&all, "update-card") && drawn(&all, "update-card-later"), "{:?}", all.keys().collect::<Vec<_>>());
-    assert!(!drawn(&all, "update-card-update") && !drawn(&all, "update-card-review"), "told and nothing to press: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(drawn(&all, "update-card") && drawn(&all, "update-card-later") && drawn(&all, "update-card-update"), "{:?}", all.keys().collect::<Vec<_>>());
+    assert!(!drawn(&all, "update-card-review"), "one thing has no list to review: {:?}", all.keys().collect::<Vec<_>>());
 }
 
 #[gpui_kit::test]
@@ -302,7 +304,7 @@ fn the_list_has_a_row_for_each_agent_and_a_button_in_each_row_that_has_a_line(cx
         let (row, press) = (all[&format!("update-list-row-{key}")], all[&format!("update-list-update-{key}")]);
         assert!(inside(press, row) && press[0] > row[0] + row[2] / 2.0, "{key}: the button is at the right end of its row: {press:?} {row:?}");
     }
-    assert!(!drawn(&all, "update-list-update-gemini"), "Gemini CLI has no line that was verified: its row is told and has no button");
+    assert!(drawn(&all, "update-list-update-gemini"), "Gemini CLI has the npm way of getting it for its line: its row has the button that runs it");
     // An agent's row has the mark of its logo and so is taller than text alone; the app's row is the one that build33 drew.
     assert!(all["update-list-row-claude"][3] >= 28.0, "{:?}", all["update-list-row-claude"]);
     // The mark of the bar says how many.

@@ -2925,7 +2925,7 @@ pub const TIP_MOST: f64 = 288.0;
 
 /// How wide `words` are when set at `size`, about: counted by the kind of letter, since the window is made before anything is
 /// drawn in it. A little over is better than a little under, which cuts the last letters off.
-fn words_width(words: &str, size: f64) -> f64 {
+pub(crate) fn words_width(words: &str, size: f64) -> f64 {
     let ems: f64 = words
         .chars()
         .map(|ch| match ch {

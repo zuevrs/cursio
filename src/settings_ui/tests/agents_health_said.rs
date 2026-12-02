@@ -100,9 +100,10 @@ fn a_newer_version_that_the_head_tells_is_not_told_again_and_one_that_it_does_no
     assert_eq!(said(VendorId::Claude, &news, RESTING), Some((Kind::Update, "2.1.310 is out".to_string(), Some(Fix::ShowUpdateLine))));
     let update = Head { stand: Stand::Update, step: Some(Step::Update("claude update")), update: false };
     assert_eq!(said(VendorId::Claude, &news, update).map(|said| said.2), Some(None), "the row's own Update types the same line");
-    // An agent whose card has no line to update by is told, with no button.
-    assert!(VendorId::Gemini.spec().update_line.is_none());
-    assert_eq!(said(VendorId::Gemini, &news, RESTING).map(|said| said.2), Some(None));
+    // Mended to the new fact: Gemini CLI's card has its npm way of getting it for a line since 2026-12-02, so it is told with the Update beside it as Claude Code is (the line of the cards that have
+    // none is `agents_health/tests.rs`, over every card).
+    assert!(VendorId::Gemini.spec().update_line.is_some());
+    assert_eq!(said(VendorId::Gemini, &news, RESTING).map(|said| said.2), Some(Some(Fix::ShowUpdateLine)));
 }
 
 #[test]

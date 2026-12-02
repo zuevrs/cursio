@@ -427,10 +427,12 @@ fn the_agents_page_opens_the_terminal_by_the_cards_key_and_an_agent_with_no_line
     assert_eq!(follows(cx, &scene), [("claude", pane, Stage::Typed)]);
     let before = scene.2.read_with(cx, |ws, _| ws.update.follows[0].before.clone());
     assert_eq!(before.as_deref(), Some("2.1.2"), "the version that the check found is the one that is compared with");
-    // An agent whose card has no line, and a key that no card has: nothing is opened, nothing is followed. (Grok was in this list until its card took the
-    // line `grok update` from its CLI reference, 2026-11-19: it opens a tab as Claude Code does, and the line is pinned in `vendors::update_feed_tests`.)
+    // A key that no card has: nothing is opened, nothing is followed. (Grok was in this list until its card took the line `grok update` from its CLI reference, 2026-11-19, and
+    // Gemini CLI and dsh until theirs took the npm way of getting them, 2026-12-02: their `Update` runs that line in place as every other agent's does, and the lines are pinned in
+    // `vendors::update_feed_tests`. Mended to the new fact: they are no longer asked here, for pressing `Update` of theirs in this window would run a real `npm`, where a stand-in of the test's own is
+    // what `agent_update_in_place_tests.rs` runs.)
     let tabs = scene.2.read_with(cx, |ws, _| ws.tabs.len());
-    for key in ["gemini", "dsh", "nobody"] {
+    for key in ["nobody"] {
         handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.agent_update_by_key(key, true, window, cx))).unwrap();
         assert_eq!(scene.2.read_with(cx, |ws, _| ws.tabs.len()), tabs, "{key}: no tab");
         assert!(scene.2.read_with(cx, |ws, _| ws.update.runs.is_empty()), "{key}: nothing runs");

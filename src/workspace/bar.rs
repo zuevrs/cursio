@@ -1286,9 +1286,10 @@ impl Workspace {
         // The three buttons of a Windows window stand at the right end of this row, over it (`caption.rs`): the bar is the caption, and what it draws keeps clear of them. A list at
         // the right holds that corner (its head keeps clear: `side_column`), and the bar ends short of it.
         let caption = bar_caption_room(edges.right, crate::caption::room(window));
-        // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points, and over a head that has no room for the word.
-        let mark_dot = self.update_mark_is_dot(window_width, edges.list(), left, caption, merged);
-        let mark_room = if mark_in_the_foot { 0.0 } else { update_notice::mark_room_of(self.update_mark_count(), mark_dot) };
+        // The mark that a newer Cursio or agent is out (`update_notice`): the marks and the word `Update (3)`, the marks and the count where the window is under `WORD_FROM` points, or the dot alone in a window
+        // under 480 points and over a head that has no room for the chip.
+        let mark_shown = self.update_mark_shown(window_width, edges.list(), left, caption, merged);
+        let mark_room = if mark_in_the_foot { 0.0 } else { update_notice::mark_room_of(self.update_mark_count(), mark_shown) };
         // What stands to the left of the right side and does not give way: the traffic lights' room, the button that brings the list back (and the new tab's plus that stands after
         // it, `capsule_plus`), the clock of the Sessions where the strip has it (a button and the gap after it), the scope's chip, the least of the tabs (the list of them) and the room of the plus (the last button of the right
         // group along the top, `strip_plus`, which the other buttons may not take), and the gap that the free space between them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
@@ -1632,7 +1633,7 @@ impl Workspace {
             // With the sessions beside the panes, the project is told there, at the head of their panel.
             .when(draws.project, |this| this.child(self.render_project_chip(cx)))
             // A newer Cursio is out: its mark stands before the buttons, at the right end of the bar (in the foot of the list while the list is in the layout).
-            .children(if mark_in_the_foot { None } else { self.render_update_mark(mark_dot, window, cx) })
+            .children(if mark_in_the_foot { None } else { self.render_update_mark(mark_shown, window, cx) })
             // A key mode is on (`keymap::modes`): its name stands there too, quietly, and a press on it turns the mode off.
             .children(self.render_key_mode_chip(window, cx))
             // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,

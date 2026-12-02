@@ -23,13 +23,16 @@ fn row_of(count: usize) -> f32 {
     count as f32 * LEAST_TAB + count.saturating_sub(1) as f32 * TAB_GAP
 }
 
+// Mended to the new fact (the strip of the model menu holds nine tabs at the most, as Cursor's picker does): a row that has the room for more still holds `MOST_TABS`, so "one more would not stand"
+// holds only below that number.
 #[test]
-fn a_row_holds_as_many_tabs_as_fit_at_their_narrowest_and_draws_each_as_wide_as_the_room_allows() {
+fn a_row_holds_as_many_tabs_as_fit_at_their_narrowest_up_to_nine_and_draws_each_as_wide_as_the_room_allows() {
     for tenth in 0..4000 {
         let room = tenth as f32 / 10.0;
         let held = tabs_that_fit(room);
+        assert!(held <= MOST_TABS, "{held} tabs in {room} are more than a row holds");
         assert!(held == 0 || row_of(held) <= room + 0.001, "{held} tabs at their narrowest stand in {room}");
-        assert!(row_of(held + 1) > room - 0.001, "and one more would not: {held} tabs in {room}");
+        assert!(held == MOST_TABS || row_of(held + 1) > room - 0.001, "and one more would not: {held} tabs in {room}");
         for count in 1..=held {
             let each = tab_width(room, count);
             assert!((LEAST_TAB..=TAB_BOX).contains(&each), "{count} tabs in {room} are {each} wide each");
@@ -62,6 +65,8 @@ fn the_tail_of_the_list_goes_under_the_plus_and_the_star_the_plus_the_own_agent_
                     let lit = full.items[lit_at].clone();
                     let (shown, at) = full.fitted(row, &lit);
                     let what = format!("{count} agents, the own one at {own_at}, a row of {held} tabs, the tab {lit_at} lit");
+                    // The row holds nine tabs at the most, whatever the room (`MOST_TABS`).
+                    let held = held.min(MOST_TABS);
                     assert_eq!(shown.items.len(), (count + 2).min(held), "{what}: the row is as full as it can be and no fuller");
                     assert_eq!(shown.items.first(), Some(&Tab::Star), "{what}: the star is the first");
                     assert_eq!(shown.items.last(), Some(&Tab::More), "{what}: the plus is the last");

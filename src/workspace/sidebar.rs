@@ -2980,14 +2980,14 @@ impl Workspace {
         let more = (doors.more == chrome_buttons::Home::Foot).then(|| self.more_button("side-more", cx));
         // The mark of a newer Cursio or agent stands before the menu's button while the list is in the layout (his A858): the chip of the marks, or its dot alone where the column is
         // too narrow for it (`update_notice::foot_dot`). The card (once for each version) and the list that the mark opens stay where they were.
-        let update_dot = update_notice::foot_dot(self.update_mark_count(), width, board_count);
-        let update = if doors.update == Some(chrome_buttons::Home::Foot) { self.render_update_mark(update_dot, window, cx) } else { None };
+        let update_shown = if update_notice::foot_dot(self.update_mark_count(), width, board_count) { update_notice::Shown::Dot } else { update_notice::Shown::Count };
+        let update = if doors.update == Some(chrome_buttons::Home::Foot) { self.render_update_mark(update_shown, window, cx) } else { None };
         // The number of what waits for the person stands by the funnel while the bar has no Board button for it to come back as (his A858, R6): the Board's door at the foot.
         let count = if board_count { self.funnel_count(alerts, window, cx) } else { None };
         let limits = self.list_limits_strip(&limit_lines, cx);
         // What the buttons at the right of the foot take, with the gaps between them: what is left of the row is the room of the open field, and where that is too little for the word it says none.
         let right_widths: Vec<f32> = [
-            update.as_ref().map(|_| if update_dot { controls::CONTROL } else { update_notice::chip_width(self.update_mark_count()) }),
+            update.as_ref().map(|_| update_notice::chip_width(self.update_mark_count(), update_shown)),
             more.as_ref().map(|_| controls::CONTROL),
             plus.as_ref().map(|_| controls::CONTROL),
         ]

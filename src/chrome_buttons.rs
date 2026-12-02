@@ -378,7 +378,7 @@ pub struct Plan {
     pub search: Home,
     pub more: Home,
     /// The mark of a newer Cursio or agent: none while nothing is newer, else in the foot of the list (between the funnel and the one menu) while the list stands in the layout,
-    /// and at the right end of the bar, before its buttons, everywhere else. Its probe names (`update-mark`, `update-mark-KEY`, `update-mark-arrow`, `update-mark-more`) are the
+    /// and at the right end of the bar, before its buttons, everywhere else. Its probe names (`update-mark`, `update-mark-KEY`, `update-mark-word`) are the
     /// same in both places. A window in one row has no bar for the second home: there the mark is the dot on the first head's window menu and the first line of that menu
     /// (`Workspace::window_door_dot`, `updates_line`), and the foot of the list's drawer still has the mark itself.
     pub update: Option<Home>,

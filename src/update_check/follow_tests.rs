@@ -132,7 +132,7 @@ fn a_tab_is_waited_in_for_ten_minutes_at_the_most_each_time() {
 }
 
 /// The lines that Return may follow: plain words, as the cards that have a line say them. Mended to the new fact (2026-11-21): the sentence said "the six agents", and Grok, Droid, Hermes Agent,
-/// Devin CLI and Antigravity have a line each since; Gemini CLI and dsh are told and have none.
+/// Devin CLI and Antigravity have a line each since; Gemini CLI and dsh have the line of their npm package since 2026-12-02 (`npm install -g @scope/name`, plain words as well).
 #[test]
 fn the_update_line_of_each_card_that_has_one_is_plain_enough_to_run_with_return() {
     for vendor in crate::vendors::VendorId::ALL {

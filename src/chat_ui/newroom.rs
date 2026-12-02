@@ -710,6 +710,12 @@ impl ChatView {
         self.placing.open.and_then(|open| open.limit)
     }
 
+    /// How tall the menu that is open was planned to be (`menu_fit`, `menus::first_tabbed`): the plan is the tallest state of the first menu, which is its own agent's tab with the rows under its head,
+    /// and the menu keeps that height under every tab, so that the row of tabs stands where it stood when the menu opened and the body under it is what changes.
+    pub(super) fn open_tall(&self) -> Option<f32> {
+        self.placing.open.map(|open| open.tall)
+    }
+
     /// A menu of the footer was opened or shut. `at`, `way` and `tall` are what the chip knew when it was drawn (`menu_way`). One that has a
     /// place in the middle of the pane leaves the field where it is; one that has none (`MenuPlace::Glide`) is as much in the way of the head
     /// as a list of offers is, and the field stands by the same rule (`field_stands`).

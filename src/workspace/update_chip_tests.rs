@@ -1,12 +1,14 @@
 //! The chip of the update mark (build285, his A836 and A837: «сделано прикольнее иконками, а не просто 3 апдейтс»): the marks of the things that have a newer version,
-//! up to three, each a step on from the one before, `+N` after the third, a download arrow and no words. Windows of GPUI's test platform with the rows given by hand
-//! (`update_rows_tests::open`), so no program is started and nothing is asked of a network: no agent with an update, one, three and five, and the width rules of the bar.
+//! up to three, one size and one step apart, and after them the words `Update (3)` (the count alone where the window is under `WORD_FROM`, the green dot alone under 480 points). Windows
+//! of GPUI's test platform with the rows given by hand (`update_rows_tests::open`), so no program is started and nothing is asked of a network: no agent with an update, one, three and
+//! five, and the width rules of the bar.
 //!
 //! His A1085e (rule 8): the marks lost their plate and their hairline rim, so the pins of the rim (a mark's box was the 18 within its rim) and of the overlap of the cards (a third, 5 to
-//! 8 of 20) are mended to the new fact or deleted: they fixed the look, not a behaviour. What stays is the order, the line, the step and the widths the bar was told.
+//! 8 of 20) are mended to the new fact or deleted: they fixed the look, not a behaviour. What stays is the order, the line, the step and the widths the bar was told. The `+N` after the
+//! third mark and the arrow after it are gone (the words say how many, and the marks of the fourth thing on are not drawn): the pins of their places went with them.
 
 use super::popover_kit::click;
-use super::update_notice::{self, CHIP_PAD, MARK_SIZE, MARK_STEP};
+use super::update_notice::{self, CHIP_PAD, MARK_SIZE, MARK_STEP, Shown};
 use super::update_rows_tests::{boxes, drawn, look, open, record, three};
 use crate::design::rhythm::CONTROL;
 use crate::update_check::agents::AgentLook;
@@ -45,19 +47,19 @@ fn no_agent_with_an_update_has_no_chip_and_no_part_of_one(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn one_agent_is_its_mark_and_the_arrow_and_the_chip_is_as_wide_as_they_are_and_no_wider(cx: &mut TestAppContext) {
+fn one_agent_is_its_mark_and_the_words_and_the_chip_is_as_wide_as_they_are_and_no_wider(cx: &mut TestAppContext) {
     let (_guard, handle, _, _) = open(cx, 1000.0, "chip-one", record("", vec![look("claude", "2.1.2", "2.1.9")]), true);
     let all = boxes(cx, handle);
-    let (chip, claude, arrow) = (all["update-mark"], all["update-mark-claude"], all["update-mark-arrow"]);
-    assert_eq!(parts(&all), ["claude", "arrow"], "the mark and the arrow, and no `+N`, no word: {:?}", all.keys().collect::<Vec<_>>());
-    // The chip is a button of the bar's own height, and as wide as its padding, the mark, the step to the arrow and the arrow: no word takes any room.
+    let (chip, claude, word) = (all["update-mark"], all["update-mark-claude"], all["update-mark-word"]);
+    assert_eq!(parts(&all), ["claude", "word"], "the mark and the words, and no `+N`, no arrow: {:?}", all.keys().collect::<Vec<_>>());
+    // The chip is a button of the bar's own height, and as wide as its padding, the mark, the step to the words and the room of the words.
     assert!(near(chip[3], CONTROL), "{chip:?}");
-    assert!(near(chip[2], update_notice::chip_width(1)), "{chip:?} against {}", update_notice::chip_width(1));
+    assert!(near(chip[2], update_notice::chip_width(1, Shown::Word)), "{chip:?} against {}", update_notice::chip_width(1, Shown::Word));
     assert!(near(claude[2], MARK_SIZE) && near(claude[3], MARK_SIZE), "a mark's box is 20 across: {claude:?}");
     assert!(near(claude[0], chip[0] + CHIP_PAD), "the mark stands after the padding: {claude:?} {chip:?}");
     assert!(near(claude[1] + claude[3] / 2.0, chip[1] + chip[3] / 2.0), "and in the middle of the chip's height: {claude:?} {chip:?}");
-    assert!(arrow[0] >= claude[0] + claude[2] && near(arrow[0] + arrow[2], chip[0] + chip[2] - CHIP_PAD), "the arrow is the last thing, before the padding: {arrow:?} {chip:?}");
-    assert!(near(arrow[1] + arrow[3] / 2.0, chip[1] + chip[3] / 2.0), "{arrow:?}");
+    assert!(word[0] >= claude[0] + claude[2] && near(word[0] + word[2], chip[0] + chip[2] - CHIP_PAD), "the words are the last thing, before the padding: {word:?} {chip:?}");
+    assert!(near(word[1] + word[3] / 2.0, chip[1] + chip[3] / 2.0), "{word:?}");
     // A press opens what it opens today: the list.
     click(cx, handle, "", "update-mark");
     let all = boxes(cx, handle);
@@ -69,28 +71,30 @@ fn three_agents_are_three_marks_that_stand_a_step_apart_on_one_line_in_the_order
     let (_guard, handle, _, _) = open(cx, 1000.0, "chip-three", record("", three()), true);
     let all = boxes(cx, handle);
     let (chip, claude, codex, gemini) = (all["update-mark"], all["update-mark-claude"], all["update-mark-codex"], all["update-mark-gemini"]);
-    assert_eq!(parts(&all), ["claude", "codex", "gemini", "arrow"], "the order of the list, no `+N` for three: {:?}", all.keys().collect::<Vec<_>>());
+    assert_eq!(parts(&all), ["claude", "codex", "gemini", "word"], "the order of the list, the words after the marks: {:?}", all.keys().collect::<Vec<_>>());
     for mark in [claude, codex, gemini] {
         assert!(near(mark[2], MARK_SIZE) && near(mark[3], MARK_SIZE), "{mark:?}");
         assert!(near(mark[1], claude[1]), "on one line: {mark:?} {claude:?}");
     }
     // Each begins one step on from the one before (the layout lands on whole points, so a half point is lost).
     assert!(near(codex[0] - claude[0], MARK_STEP) && near(gemini[0] - codex[0], MARK_STEP), "{claude:?} {codex:?} {gemini:?}");
-    assert!(near(chip[2], update_notice::chip_width(3)), "{chip:?}");
+    assert!(near(chip[2], update_notice::chip_width(3, Shown::Word)), "{chip:?}");
     // A sum of boxes that were each put on a whole point is told to the whole point.
-    let end = gemini[0] + gemini[2] + crate::controls::SM + crate::controls::ICON + CHIP_PAD;
-    assert!((end - (chip[0] + chip[2])).abs() <= 1.0, "the last mark, a step, the arrow and the padding end the chip: {gemini:?} {chip:?}");
+    let word = all["update-mark-word"];
+    let end = gemini[0] + gemini[2] + crate::controls::SM + word[2] + CHIP_PAD;
+    assert!((end - (chip[0] + chip[2])).abs() <= 1.0, "the last mark, a step, the words and the padding end the chip: {gemini:?} {chip:?}");
 }
 
 #[gpui_kit::test]
-fn five_agents_are_three_marks_and_plus_two_and_the_marks_after_the_third_are_not_drawn(cx: &mut TestAppContext) {
+fn five_agents_are_three_marks_and_the_words_and_the_marks_after_the_third_are_not_drawn(cx: &mut TestAppContext) {
     let (_guard, handle, _, _) = open(cx, 1000.0, "chip-five", record("", five()), true);
     let all = boxes(cx, handle);
-    assert_eq!(parts(&all), ["claude", "codex", "gemini", "more", "arrow"], "{:?}", all.keys().collect::<Vec<_>>());
-    assert!(!drawn(&all, "update-mark-cursor") && !drawn(&all, "update-mark-pi"), "the fourth and the fifth are in the `+2`, not drawn");
-    let (chip, gemini, more, arrow) = (all["update-mark"], all["update-mark-gemini"], all["update-mark-more"], all["update-mark-arrow"]);
-    assert!(more[0] >= gemini[0] + gemini[2] && more[0] + more[2] <= arrow[0], "`+2` stands between the third mark and the arrow: {gemini:?} {more:?} {arrow:?}");
-    assert!(near(chip[2], update_notice::chip_width(5)) && near(chip[3], CONTROL), "{chip:?}");
+    assert_eq!(parts(&all), ["claude", "codex", "gemini", "word"], "{:?}", all.keys().collect::<Vec<_>>());
+    assert!(!drawn(&all, "update-mark-cursor") && !drawn(&all, "update-mark-pi"), "the fourth and the fifth are told by the count of the words, not drawn");
+    assert!(!drawn(&all, "update-mark-more") && !drawn(&all, "update-mark-arrow"), "no `+2` and no arrow: the words say how many");
+    let (chip, gemini, word) = (all["update-mark"], all["update-mark-gemini"], all["update-mark-word"]);
+    assert!(word[0] >= gemini[0] + gemini[2], "the words stand after the third mark: {gemini:?} {word:?}");
+    assert!(near(chip[2], update_notice::chip_width(5, Shown::Word)) && near(chip[3], CONTROL), "{chip:?}");
     // The list that it opens has the five rows, which the chip does not draw.
     click(cx, handle, "", "update-mark");
     let all = boxes(cx, handle);
@@ -103,8 +107,8 @@ fn five_agents_are_three_marks_and_plus_two_and_the_marks_after_the_third_are_no
 fn cursios_own_mark_is_the_first_of_the_chip_when_the_app_is_newer_too(cx: &mut TestAppContext) {
     let (_guard, handle, _, _) = open(cx, 1000.0, "chip-app", record(NEWEST, three()), true);
     let all = boxes(cx, handle);
-    assert_eq!(parts(&all), ["app", "claude", "codex", "more", "arrow"], "Cursio first, then the agents, and `+1` for Gemini CLI: {:?}", all.keys().collect::<Vec<_>>());
-    assert!(near(all["update-mark"][2], update_notice::chip_width(4)));
+    assert_eq!(parts(&all), ["app", "claude", "codex", "word"], "Cursio first, then the agents, and the words count Gemini CLI too: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(near(all["update-mark"][2], update_notice::chip_width(4, Shown::Word)));
 }
 
 #[gpui_kit::test]
@@ -112,7 +116,7 @@ fn the_chip_has_the_width_that_the_bar_was_told(cx: &mut TestAppContext) {
     for (count, looks) in [(1, five()[..1].to_vec()), (2, five()[..2].to_vec()), (3, three()), (5, five())] {
         let (_guard, handle, _, _) = open(cx, 1000.0, &format!("chip-width-{count}"), record("", looks), true);
         let all = boxes(cx, handle);
-        assert!(near(all["update-mark"][2], update_notice::mark_room_of(count, false) - crate::controls::SM), "{count}: the room the bar keeps is the chip and the step after it");
+        assert!(near(all["update-mark"][2], update_notice::mark_room_of(count, Shown::Word) - crate::controls::SM), "{count}: the room the bar keeps is the chip and the step after it");
     }
 }
 
@@ -128,7 +132,7 @@ fn the_geometry_of_the_chip_does_not_depend_on_the_look_of_the_agents_icons(cx: 
         boxes(cx, handle)
     };
     crate::widgets::set_agent_icons(crate::config::AgentIcons::Plain);
-    for name in ["update-mark", "update-mark-claude", "update-mark-codex", "update-mark-gemini", "update-mark-more", "update-mark-arrow"] {
+    for name in ["update-mark", "update-mark-claude", "update-mark-codex", "update-mark-gemini", "update-mark-word"] {
         assert!(plain[name].iter().zip(colour[name]).all(|(a, b)| near(*a, b)), "{name}: {:?} against {:?}", plain[name], colour[name]);
     }
 }
@@ -140,27 +144,40 @@ fn under_480_points_the_chip_is_the_green_dot_alone_and_has_no_marks_in_it(cx: &
         let all = boxes(cx, handle);
         let chip = all["update-mark"];
         assert!(near(chip[2], CONTROL) && near(chip[3], CONTROL), "a button of the bar and nothing more: {chip:?}");
-        assert!(parts(&all).is_empty(), "no mark, no `+N`, no arrow in a button that is a dot: {:?}", all.keys().collect::<Vec<_>>());
-        assert!(near(update_notice::mark_room_of(6, true), CONTROL + crate::controls::SM), "and it takes the room it always took");
+        assert!(parts(&all).is_empty(), "no mark, no words in a button that is a dot: {:?}", all.keys().collect::<Vec<_>>());
+        assert!(near(update_notice::mark_room_of(6, Shown::Dot), CONTROL + crate::controls::SM), "and it takes the room it always took");
     }
-    // A window of 480 points has the chip, in the room that the bar gives it. (The room is there because the strip's chip, at the left of the tabs, is the folder and its dot alone under
-    // 576 points, `strip_scope::COMPACT_UNDER`, which was 540 before the clock stood at the left of the strip again: with its words the chip took 85 points more and `bar-more` stood 25 points
+    // A window of 480 points has the chip with the count, in the room that the bar gives it. (The room is there because the strip's chip, at the left of the tabs, is the folder and its dot alone
+    // under 576 points, `strip_scope::COMPACT_UNDER`, which was 540 before the clock stood at the left of the strip again: with its words the chip took 85 points more and `bar-more` stood 25 points
     // over the edge of a window of 480.)
     let (_guard, handle, _, _) = open(cx, 480.0, "chip-480", record(NEWEST, five()), true);
     let all = boxes(cx, handle);
-    assert!(near(all["update-mark"][2], update_notice::chip_width(6)) && drawn(&all, "update-mark-app"), "{:?}", all.keys().collect::<Vec<_>>());
+    assert!(near(all["update-mark"][2], update_notice::chip_width(6, Shown::Count)) && drawn(&all, "update-mark-app"), "{:?}", all.keys().collect::<Vec<_>>());
     let (chip, search, more) = (all["update-mark"], all["palette"], all["bar-more"]);
     assert!(chip[0] + chip[2] <= search[0] && search[0] + search[2] <= more[0] && more[0] + more[2] <= 480.0, "{chip:?} {search:?} {more:?}");
+}
+
+/// The words of the chip (`Update (3)`) come with a window of `WORD_FROM` points: under it the marks have the count alone, which is the room the bar has to spare beside the clock, the strip's
+/// chip, the search and the menu.
+#[gpui_kit::test]
+fn the_chip_has_the_words_from_the_width_that_has_the_room_for_them_and_the_count_alone_under_it(cx: &mut TestAppContext) {
+    let wide = update_notice::WORD_FROM;
+    for (width, shown) in [(wide - 1.0, Shown::Count), (wide, Shown::Word), (wide + 1.0, Shown::Word)] {
+        let (_guard, handle, _, _) = open(cx, width, &format!("chip-form-{width}"), record(NEWEST, five()), true);
+        let all = boxes(cx, handle);
+        assert!(near(all["update-mark"][2], update_notice::chip_width(6, shown)), "{width}: the chip is the {shown:?} form: {:?}", all["update-mark"]);
+    }
+    assert_eq!((update_notice::form_by_width(479.0), update_notice::form_by_width(480.0), update_notice::form_by_width(wide - 1.0), update_notice::form_by_width(wide)), (Shown::Dot, Shown::Count, Shown::Count, Shown::Word));
 }
 
 /// The chip of Cursio and five agents stands inside every window from 480 points up, beside the clock, the strip's chip, the search and the menu, and no part of the bar's row lies over
 /// another (`build_horizontal_sessions_door`, his A983c: the clock takes 36 points at the left of the strip again, and `strip_scope::COMPACT_UNDER` was set when it was not there: at 540
 /// the right group stood a point past the edge, so the width is 576 now). The widths are where the room of the row runs out: the edge of the compact chip (575 and 576, 539 and 540
-/// where it was before the clock) and the rest.
+/// where it was before the clock), the edge of the chip's words (799 and 800) and the rest.
 #[gpui_kit::test]
 fn the_chip_of_five_agents_stands_inside_a_window_from_480_points_with_the_clock_and_the_strips_chip(cx: &mut TestAppContext) {
     let mut over = Vec::new();
-    for width in [480.0_f32, 500.0, 520.0, 539.0, 540.0, 541.0, 560.0, 575.0, 576.0, 577.0, 600.0, 700.0, 1000.0] {
+    for width in [480.0_f32, 500.0, 520.0, 539.0, 540.0, 541.0, 560.0, 575.0, 576.0, 577.0, 600.0, 700.0, 799.0, 800.0, 801.0, 1000.0] {
         let (_guard, handle, _, _) = open(cx, width, &format!("chip-at-{width}"), record(NEWEST, five()), true);
         let all = boxes(cx, handle);
         let row: Vec<(&str, [f32; 4])> = ["sessions", "strip-scope-chip", "update-mark", "palette", "bar-more"]

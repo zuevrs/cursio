@@ -20,8 +20,9 @@
 //!   so a restart does not bring it again): one row says its own words (`Claude Code 2.1.9 is out`), several say how many and name them
 //!   (`2 updates are out`) with `Review`, which opens the list. `Later` and `Update` put it away; neither takes the mark away.
 //! - the MARK, at the right end of the bar, before its buttons: the marks of the things that have a newer version (the agents' own, in the look
-//!   the person chose, and Cursio's), up to three, overlapping by a third, `+N` after the third and a download arrow, with no words (build285);
-//!   its tooltip lists each one's two versions, and the words `Update` / `3 updates` are what a screen reader is told. The green dot alone where
+//!   the person chose, and Cursio's as the download arrow), up to three, one size and one step apart, and after them the words `Update (3)` that
+//!   say what they are for and how many things there are (the foot of the list, which has less room, has the count alone); its tooltip lists each
+//!   one's two versions, and the words `Update` / `3 updates` are what a screen reader is told. The green dot alone where
 //!   the bar has no room for the marks (`dot_alone`). It stays while a newer version is out and the check is on.
 //! - the LIST, a popover that the mark opens: a row for each newer thing, with its button, and one line of when it was looked.
 //!
@@ -46,15 +47,16 @@ pub(super) const CARD_WIDTH: f32 = 320.0;
 const LIST_WIDTH: f32 = 344.0;
 /// What the mark takes of the bar, with the gap that follows it: the dot alone is a button of the bar's own size; the wide form is `chip_width`.
 const MARK_DOT_ROOM: f32 = crate::design::rhythm::CONTROL + controls::SM;
-/// The wide form of the mark (build285, his A836 and A837: «сделано прикольнее иконками, а не просто 3 апдейтс», the picture of Zeron's chip): the marks of the things that have a
-/// newer version, `MARK_SIZE` across and at most `MOST_MARKS` of them, each `MARK_STEP` further on than the one before (their boxes overlap by 6.5 of 20 and stay on the half point, so that
-/// the edges fall on whole pixels at twice the size; the picture in each is the 12 that a tile of 20 gives, bare since his A1085e), `+N` after the last for the rest, and the download arrow of the ladder's `ICON`.
+/// The wide form of the mark (build285, his A836 and A837: «сделано прикольнее иконками, а не просто 3 апдейтс», the picture of Zeron's chip): one mark for each thing that has a newer
+/// version, every one `MARK_SIZE` across (the picture in each is the 12 that a tile of 20 gives, bare since his A1085e) and a step of `MARK_STEP` from the one before, so that the gap between
+/// two pictures is one gap whatever the pictures are, at most `MOST_MARKS` of them. After them stand words that say what the marks are for and how many (`tail_text`): `Update (3)` in the bar,
+/// the count alone in the foot of the list, which has less room.
 pub(super) const MARK_SIZE: f32 = 20.0;
-pub(super) const MARK_STEP: f32 = 13.5;
+pub(super) const MARK_STEP: f32 = 16.0;
 const MOST_MARKS: usize = 3;
-/// The room of `+N` at 12.5 points: two signs, a `+` and one digit. Cursio and the agents whose cards name a place for their newest version are not so many that `N` has two digits.
-const MORE_ROOM: f32 = 16.0;
-/// What the chip has at each end, so that its arrow stands as the picture of a button of the bar does (a button is 28 across and its picture 16).
+/// The size of the words after the marks, in points: the medium weight of a loud word of the bar.
+const TAIL_SIZE: f32 = 12.5;
+/// What the chip has at each end, so that its words stand as the picture of a button of the bar does (a button is 28 across and its picture 16).
 pub(super) const CHIP_PAD: f32 = (crate::design::rhythm::CONTROL - controls::ICON) / 2.0;
 /// Which act of the list is its one filled action (his A949e, the block's rule 1 and 4): `Update all` where two agents have a line to run, else the one button that there is, else none
 /// (two things to press and no way to say which is THE one: every button of the rows is a quiet word).
@@ -134,6 +136,18 @@ pub(super) fn dot_alone(window_width: f32) -> bool {
     window_width < crate::sidebar::WINDOW_LEAST
 }
 
+/// The form the mark has in a window of this width, by the width alone: the dot under `WINDOW_LEAST` (`dot_alone`), the marks with the count from there, and with the word from `WORD_FROM`.
+/// A bar whose head has less room than this form needs goes down a form (`Workspace::update_mark_shown`).
+pub(super) fn form_by_width(window_width: f32) -> Shown {
+    if dot_alone(window_width) {
+        Shown::Dot
+    } else if window_width < WORD_FROM {
+        Shown::Count
+    } else {
+        Shown::Word
+    }
+}
+
 /// What the foot keeps for what is not the chip, in points: the margins at both ends, the funnel, the one menu and the plus (a button of the bar's size each), the gap that each of
 /// the two last has before it, and `SM` of room between the funnel and the chip, so that the chip never touches it. While the list stands in the layout the mark stands in the foot,
 /// between the funnel and the one menu (his A858, the study `research95`).
@@ -143,45 +157,75 @@ const FOOT_KEEPS: f32 = 2.0 * super::sidebar::FOOT_SIDE
     + controls::SM;
 
 /// Whether the mark is its dot alone in the foot of a list `column` points wide for `count` newer things: only where the chip would leave less than `FOOT_KEEPS` of the column to
-/// the rest of the foot (the list at its least, 200 points, has room for two marks and not for three; the usual 240 has it for three marks and `+N`, which is as wide as the chip gets,
-/// however many things are newer). It was the dot from four things whatever the column was, and the owner asked where the marks had gone (his A960, 2026-11-17 10:58, with five agents
+/// the rest of the foot (the foot's chip is the marks and the count, three marks at the most, so from the third thing on it grows only by the digits of the count). It was the dot from four things whatever the column was, and the owner asked where the marks had gone (his A960, 2026-11-17 10:58, with five agents
 /// behind). While the Board's count stands by the funnel (`board_count`, `sidebar::FUNNEL_COUNT_ROOM`) the foot has that much less for the chip.
 pub(super) fn foot_dot(count: usize, column: f32, board_count: bool) -> bool {
     let kept = FOOT_KEEPS + if board_count { super::sidebar::FUNNEL_COUNT_ROOM } else { 0.0 };
-    chip_width(count) > column - kept
+    chip_width(count, Shown::Count) > column - kept
 }
 
-/// What the mark takes of the bar for `count` newer things (0 when it is not drawn) in the form it is drawn in, the dot alone (`dot`) or the chip of marks (`chip_width`, a gap after
-/// it): the bar keeps what is left (`bar_keeps`). More things are wider, up to the fourth, whose `+N` takes its room once.
-pub(super) fn mark_room_of(count: usize, dot: bool) -> f32 {
-    match (count, dot) {
+/// What the mark takes of the bar for `count` newer things (0 when it is not drawn) in the form it is drawn in, the dot alone or the chip of marks and words (`chip_width`, a gap after
+/// it): the bar keeps what is left (`bar_keeps`). More things are wider, up to the fourth, whose marks stop and whose count goes on telling them all.
+pub(super) fn mark_room_of(count: usize, shown: Shown) -> f32 {
+    match (count, shown) {
         (0, _) => 0.0,
-        (_, true) => MARK_DOT_ROOM,
-        (_, false) => chip_width(count) + controls::SM,
+        (_, Shown::Dot) => MARK_DOT_ROOM,
+        (_, _) => chip_width(count, shown) + controls::SM,
     }
 }
 
-/// How many marks the chip draws for `count` newer things: all of them up to `MOST_MARKS`, and then `+N` says the rest.
+/// How many marks the chip draws for `count` newer things: all of them up to `MOST_MARKS`; the count after them says how many there are in all.
 pub(super) fn marks_drawn(count: usize) -> usize {
     count.min(MOST_MARKS)
 }
 
-/// How wide the chip is in its wide form for `count` newer things (0 when nothing is drawn): its padding at both ends, the marks (the first whole and each next one `MARK_STEP` further on),
-/// `+N` with its gap when there are more than `MOST_MARKS`, and the arrow, which stands a step (`SM`) from what comes before it.
-pub(super) fn chip_width(count: usize) -> f32 {
+/// How the mark is drawn, from what there is room for: the marks and the words `Update (3)` (`Word`: a window of `WORD_FROM` points and more), the marks and the count alone (`Count`: a narrower window,
+/// and the foot of the list, which has the column's room and no more), or the green dot alone (`Dot`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Shown {
+    Dot,
+    Count,
+    Word,
+}
+
+/// The words after the marks of `count` newer things: `Update (3)` in the form with the word, as the menus of Cursor say `Install Update... (1)` (a word for what it is and the count in parentheses),
+/// and `3` in the form with the count alone. A count of one is `Update (1)` too, so that the chip reads the same as it grows. The dot has none.
+pub(super) fn tail_text(count: usize, shown: Shown) -> String {
+    match shown {
+        Shown::Word => tr_f!("Update ({count})", count = count),
+        Shown::Count => count.to_string(),
+        Shown::Dot => String::new(),
+    }
+}
+
+/// The room that the words after the marks take, about (`rail::words_width`, counted by the kind of letter, a little over): the window is made before anything is drawn in it, and the bar and the
+/// foot keep this much for them. What is drawn is as wide as its words are.
+fn tail_room(count: usize, shown: Shown) -> f32 {
+    crate::rail::words_width(&tail_text(count, shown), f64::from(TAIL_SIZE)).ceil() as f32
+}
+
+/// How wide the mark is for `count` newer things in the form `shown` (0 when nothing is drawn): the dot is a button of the bar's own size; the other forms are the padding at both ends, the marks (the first whole
+/// and each next one `MARK_STEP` further on) and their words, which stand a step (`SM`) from the last mark.
+pub(super) fn chip_width(count: usize, shown: Shown) -> f32 {
     if count == 0 {
         return 0.0;
     }
+    if shown == Shown::Dot {
+        return crate::design::rhythm::CONTROL;
+    }
     let drawn = marks_drawn(count);
-    let more = if count > drawn { controls::XS + MORE_ROOM } else { 0.0 };
-    CHIP_PAD + MARK_SIZE + (drawn - 1) as f32 * MARK_STEP + more + controls::SM + controls::ICON + CHIP_PAD
+    CHIP_PAD + MARK_SIZE + (drawn - 1) as f32 * MARK_STEP + controls::SM + tail_room(count, shown) + CHIP_PAD
 }
 
-/// What the mark takes of the bar at this window width for `count` newer things: the dot alone in a narrow window (`dot_alone`), else the dot and its word. The bar asks `mark_room_of`
+/// From which width of the window the bar's mark has its word (`Update (3)`): the chip with the word is some 50 points wider than the chip with the count alone, which a bar of a narrower window
+/// does not have to spare beside the clock, the strip's chip, the search and the menu.
+pub(super) const WORD_FROM: f32 = 800.0;
+
+/// What the mark takes of the bar at this window width for `count` newer things: the dot alone in a narrow window (`dot_alone`), else the marks with the count, or with the word from `WORD_FROM`. The bar asks `mark_room_of`
 /// once it knows the form (a head with no room for the word makes it the dot too); this is the form by the window's width alone, which the pins of the mark read.
 #[cfg(test)]
 pub(super) fn mark_room(count: usize, window_width: f32) -> f32 {
-    mark_room_of(count, dot_alone(window_width))
+    mark_room_of(count, form_by_width(window_width))
 }
 
 /// What the bar's own menu button and the rim at the window's edge keep at the right end of the row, whatever the bar has no room for: the buttons of the bar's right side give way to
@@ -213,7 +257,8 @@ pub(super) enum Action {
     /// Runs the agent's own update line (`vendors::update_line`) where the button is, with no Terminal (`agent_update_run.rs`): the row says how it goes, and
     /// an update that needs the person has `Open in Terminal`, which types the line into a new tab. `key` is the card's.
     RunLine { key: &'static str, line: &'static str },
-    /// No button: the agent's card has no line that was verified, so a newer version of it is told and nothing more. `key` is the card's.
+    /// No button: no line can stand for the agent (its card has none: not its own update command and no npm line either), so a newer version of it is told, and the row says in plain
+    /// words to update it in its own screen. `key` is the card's.
     Told { key: &'static str },
 }
 
@@ -243,11 +288,12 @@ impl Action {
     }
 }
 
-/// Why a row has no button, in three words at most, where the list draws it in the button's place (his A1013d): only the row of an agent whose card knows no line to update it
-/// has none for that reason. An update that is on its way says so in the row's own words (`agent_update_sentence`), and the row of Cursio itself always has its button.
+/// What a row that has no button says in the button's place, in plain words and on the row's one line (his A1013d): only the row of an agent whose card has no line to update it by
+/// has none for that reason, and it says what to do instead, which is the one place where it can be done. An update that is on its way says so in the row's own words
+/// (`agent_update_sentence`), and the row of Cursio itself always has its button.
 pub(super) fn why_no_button(action: &Action) -> Option<&'static str> {
     match action {
-        Action::Told { .. } => Some(tr!("No command known")),
+        Action::Told { .. } => Some(tr!("Update in its own screen")),
         Action::OpenPage(_) | Action::InWindow | Action::RunLine { .. } => None,
     }
 }
@@ -279,7 +325,7 @@ impl Newer {
             Action::OpenPage(_) => tr_f!("You have {installed}. Update opens the download page.", installed = installed),
             Action::InWindow => tr_f!("You have {installed}. Update brings the new build in beside this one; nothing restarts until you say so.", installed = installed),
             Action::RunLine { line, .. } => tr_f!("You have {installed}. Update runs `{line}`.", installed = installed, line = line),
-            Action::Told { .. } => tr_f!("You have {installed}.", installed = installed),
+            Action::Told { .. } => tr_f!("You have {installed}. Update it in its own screen.", installed = installed),
         }
     }
 
@@ -321,7 +367,7 @@ pub(super) fn detail_drawn(rows: &[Newer]) -> String {
 }
 
 /// A row for each agent that has a newer version out, in the order of the Agents page (`agents::newer`). An agent whose card has a line gets a
-/// button that types it, any other is told.
+/// button that runs it, any other is told in plain words where to update it.
 fn agent_rows(record: &Record) -> Vec<Newer> {
     update_check::agents::newer(record)
         .into_iter()
@@ -556,14 +602,15 @@ impl Notice {
 }
 
 /// The mark of one thing that has a newer version, for the chip: an agent's own, in the look the person chose (`agent_icons`: `plain` the quiet tile with the logo in the colour of the text, `colour`
-/// the logo in its own colours, as every mark of an agent is drawn), told by its card's key; Cursio's own is the letters of its name on a tile, as a program with no logo of its own gets
-/// one. The picture alone, with no plate and no line under it: every other button of the foot is a bare glyph (his A1085e, Rex Beta's foot), so the marks are bare pictures too, at the size
-/// a picture has on a tile of `MARK_SIZE` (12), centred in a box of that width that each stands a step on from the one before. They were cards of a stack with a hairline rim each.
+/// the logo in its own colours, as every mark of an agent is drawn), told by its card's key; Cursio's own is the download arrow, a picture as every other mark is (its two letters on a tile were
+/// a text among pictures, of another size and another weight). The picture alone, with no plate and no line under it: every other button of the foot is a bare glyph (his A1085e, Rex Beta's foot), so the
+/// marks are bare pictures too, at the size a picture has on a tile of `MARK_SIZE` (12), centred in a box of that width that each stands a step on from the one before. They were cards of a stack with a
+/// hairline rim each.
 fn row_mark(row: &Newer, theme: Theme) -> gpui_kit::Div {
     let title = row.action.agent().unwrap_or(row.name.as_str());
     let face = match crate::mark::auto_logo(title) {
         Some(path) => widgets::Face::Logo(path),
-        None => widgets::Face::Initials(crate::rail::monogram(title)),
+        None => widgets::Face::Glyph(assets::ARROW_DOWN),
     };
     let place = widgets::Place { lifted: false, ..widgets::Place::square(MARK_SIZE) };
     let paint = widgets::card_painted(place, crate::mark::auto_rgb(title).into(), &face, true, theme);
@@ -785,27 +832,33 @@ impl Workspace {
         self.update_rows().len()
     }
 
-    /// Whether the mark is the dot alone in this frame's bar: in a narrow window (`dot_alone`), and, where the bar's buttons stand over the head of a card (`merged`), when that head
-    /// cannot spare the room for the word (`dot_over_a_head`). `list` is what the sidebars take of the row, `left` where the bar begins and `caption` what a Windows window keeps for its
-    /// own buttons: the same figures that the bar judges its buttons by.
-    pub(super) fn update_mark_is_dot(&self, window_width: f32, list: f32, left: f32, caption: f32, merged: bool) -> bool {
+    /// How the mark is drawn in this frame's bar: the form that the window's width gives (`form_by_width`), and, where the bar's buttons stand over the head of a card (`merged`), the next form down for as long
+    /// as that head cannot spare the room for the form (`dot_over_a_head`), the dot alone at the end of them. `list` is what the sidebars take of the row, `left` where the bar begins and `caption` what a Windows
+    /// window keeps for its own buttons: the same figures that the bar judges its buttons by.
+    pub(super) fn update_mark_shown(&self, window_width: f32, list: f32, left: f32, caption: f32, merged: bool) -> Shown {
         let count = self.update_mark_count();
-        if dot_alone(window_width) {
-            return count > 0;
+        let wanted = form_by_width(window_width);
+        if !merged || wanted == Shown::Dot {
+            return wanted;
         }
-        let with_the_word = self.heads_take(left) + mark_room_of(count, false) + controls::SM + caption + self.room_the_card_edge_takes();
-        merged && dot_over_a_head(count, window_width - list - with_the_word)
+        let kept = self.heads_take(left) + controls::SM + caption + self.room_the_card_edge_takes();
+        [Shown::Word, Shown::Count]
+            .into_iter()
+            .filter(|shown| *shown <= wanted)
+            .find(|shown| !dot_over_a_head(count, window_width - list - (kept + mark_room_of(count, *shown))))
+            .unwrap_or(Shown::Dot)
     }
 
-    /// The mark: the chip of the marks of what has a newer version (`chip_width`), or the dot alone (`alone`: a narrow window, or a head under it with no room for the chip). It is a button of
-    /// the bar's own size and kind, lit when pointed at and while its list is open; its tooltip lists each thing with its two versions (`tip_line`), and a screen reader is told its words
-    /// (`mark_word`: `Update`, `3 updates`), which the chip does not draw.
-    pub(super) fn render_update_mark(&self, alone: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    /// The mark: the chip of the marks of what has a newer version and the words after them (`chip_width`; `shown` says which words), or the dot alone (a narrow window, or a head under it
+    /// with no room for the chip). It is a button of the bar's own size and kind, lit when pointed at and while its list is open; its tooltip lists each thing with its two versions (`tip_line`),
+    /// and a screen reader is told its words (`mark_word`: `Update`, `3 updates`).
+    pub(super) fn render_update_mark(&self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let rows = self.update_rows();
         if rows.is_empty() {
             return None;
         }
         let theme = self.theme;
+        let alone = shown == Shown::Dot;
         let open = self.update.list;
         let count = rows.len();
         let tip = widgets::tip_rows_of(mark_tip_rows(rows), None, theme);
@@ -830,29 +883,29 @@ impl Workspace {
         } else {
             let ink = if open { theme.text } else { theme.text_dim };
             let drawn = marks_drawn(count);
-            // The marks are bare pictures (`row_mark`), each in a box that stands a step on from the one before, so their boxes lie over one another and their pictures, 12 points each, do not touch.
+            // The marks are bare pictures (`row_mark`), each in a box of one size that stands a step on from the one before, so their boxes lie over one another and their pictures, 12 points each, are one gap apart.
             let marks = div().relative().flex_none().w(px(MARK_SIZE + (drawn - 1) as f32 * MARK_STEP)).h(px(MARK_SIZE)).children(rows.iter().take(drawn).enumerate().map(|(at, row)| {
                 probe::named(row_mark(row, theme).absolute().top_0().left(px(at as f32 * MARK_STEP)), {
                     let key = row.action.key();
                     move || format!("update-mark-{key}")
                 })
             }));
-            let more = (count > drawn).then(|| {
-                probe::named(
-                    div()
-                        .flex_none()
-                        .w(px(MORE_ROOM))
-                        .ml(px(controls::XS))
-                        .whitespace_nowrap()
-                        .text_size(px(12.5))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(ink)
-                        .child(SharedString::from(format!("+{}", count - drawn))),
-                    || "update-mark-more".to_string(),
-                )
-            });
-            let arrow = probe::named(div().flex_none().ml(px(controls::SM)).child(glyph(assets::ARROW_DOWN, controls::ICON, ink)), || "update-mark-arrow".to_string());
-            button.child(marks).children(more).child(arrow)
+            // The words after the marks stand in the room that the bar was told they take (`tail_room`, a little over what they are), in the middle of it, so that the chip is as wide as the bar kept it
+            // and the little that is over is shared by both sides.
+            let tail = probe::named(
+                div()
+                    .flex_none()
+                    .w(px(tail_room(count, shown)))
+                    .ml(px(controls::SM))
+                    .whitespace_nowrap()
+                    .text_center()
+                    .text_size(px(TAIL_SIZE))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(ink)
+                    .child(SharedString::from(tail_text(count, shown))),
+                || "update-mark-word".to_string(),
+            );
+            button.child(marks).child(tail)
         };
         Some(probe::named(
             button.tip_beside(tip).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -1426,26 +1479,43 @@ mod room_tests {
         assert!(dot_over_a_head(1, MENU_KEEPS - 1.0) && dot_over_a_head(4, -30.0));
         assert!(!dot_over_a_head(4, MENU_KEEPS) && !dot_over_a_head(1, 300.0), "where the menu's button has its room the word stays");
         // The dot is narrower than the word of one thing and of several, and says the same for any count.
-        assert!(mark_room_of(1, true) < mark_room_of(1, false) && mark_room_of(4, false) > mark_room_of(1, false));
-        assert_eq!(mark_room_of(4, true), mark_room_of(1, true));
-        assert_eq!(mark_room_of(0, false), 0.0);
+        assert!(mark_room_of(1, Shown::Dot) < mark_room_of(1, Shown::Word) && mark_room_of(4, Shown::Word) > mark_room_of(1, Shown::Word));
+        assert_eq!(mark_room_of(4, Shown::Dot), mark_room_of(1, Shown::Dot));
+        assert_eq!(mark_room_of(0, Shown::Word), 0.0);
         // A narrow window is the dot alone as it was, and a wide one has the word.
-        assert_eq!(mark_room(2, 360.0), mark_room_of(2, true));
-        assert_eq!(mark_room(2, 1440.0), mark_room_of(2, false));
+        assert_eq!(mark_room(2, 360.0), mark_room_of(2, Shown::Dot));
+        assert_eq!(mark_room(2, 1440.0), mark_room_of(2, Shown::Word));
     }
 
-    /// build285: what the chip asks of the bar is its marks (three at most, a step apart), the room of `+N` once there are more, and the arrow; it is the same from the fourth thing on.
+    /// What the chip asks of the bar is a mark for each thing, three at the most, and the words after them; it asks more for each mark and never less for a longer count, and nothing for no thing.
+    /// (The sizes themselves are no pin: the chip's pictures say how it looks.)
     #[test]
-    fn the_chip_asks_the_room_of_its_marks_and_its_arrow_and_the_same_from_four_things_on() {
-        assert_eq!((chip_width(0), marks_drawn(0)), (0.0, 0));
+    fn the_chip_draws_three_marks_at_the_most_and_asks_the_room_of_what_it_draws() {
+        assert_eq!((chip_width(0, Shown::Word), chip_width(0, Shown::Count), chip_width(0, Shown::Dot), marks_drawn(0)), (0.0, 0.0, 0.0, 0));
         assert_eq!((marks_drawn(1), marks_drawn(3), marks_drawn(4), marks_drawn(40)), (1, 3, 3, 3));
-        let (one, two, three) = (chip_width(1), chip_width(2), chip_width(3));
-        assert!((two - one - MARK_STEP).abs() < 0.01 && (three - two - MARK_STEP).abs() < 0.01, "a mark more is one step more: {one} {two} {three}");
-        assert!((chip_width(4) - three - (controls::XS + MORE_ROOM)).abs() < 0.01, "`+N` takes its own room, once");
-        assert_eq!(chip_width(4), chip_width(5));
-        assert_eq!(chip_width(5), chip_width(40));
-        assert!(chip_width(40) < 110.0, "{}: the bar's right side does not pay a lot for the new look", chip_width(40));
-        assert_eq!(mark_room_of(3, false), three + controls::SM);
+        for shown in [Shown::Word, Shown::Count] {
+            let widths: Vec<f32> = (1..=12).map(|count| chip_width(count, shown)).collect();
+            assert!(widths.windows(2).all(|pair| pair[0] <= pair[1]), "{shown:?}: a thing more is never less room: {widths:?}");
+            assert!(widths[0] < widths[1] && widths[1] < widths[2], "{shown:?}: each of the first three things has a mark of its own: {widths:?}");
+            // Past the third thing no mark is drawn, and the count is the only thing that grows: by a digit at the most, from nine to ten.
+            assert!(widths[8] - widths[3] < 0.01, "{shown:?}: from the fourth thing to the ninth the chip is as wide as it was: {widths:?}");
+            assert!(widths[9] - widths[8] < 10.0, "{shown:?}: a count of two digits takes one digit more: {widths:?}");
+        }
+        assert!(chip_width(2, Shown::Count) < chip_width(2, Shown::Word), "the count alone asks less of its room than the word and the count");
+        assert_eq!(chip_width(2, Shown::Dot), crate::design::rhythm::CONTROL, "the dot is a button of the bar's own size");
+        assert_eq!(mark_room_of(3, Shown::Word), chip_width(3, Shown::Word) + controls::SM);
+        assert_eq!(mark_room_of(3, Shown::Dot), MARK_DOT_ROOM);
+    }
+
+    /// The words after the marks: `Update (3)`, for one thing too (the chip reads the same as it grows), or the count alone where the room is short.
+    #[test]
+    fn the_words_after_the_marks_are_the_word_and_the_count_or_the_count_alone() {
+        for count in [1usize, 2, 3, 9, 10, 40] {
+            assert_eq!(tail_text(count, Shown::Word), format!("Update ({count})"));
+            assert_eq!(tail_text(count, Shown::Count), count.to_string());
+            assert_eq!(tail_text(count, Shown::Dot), "");
+        }
+        assert_ne!(tail_text(1, Shown::Word), mark_word(1), "the screen reader is told `Update` and the chip draws what it counts");
     }
 
     /// The tip of the chip has a line for each thing, named and with both versions, and a build that is named by its day is told by the day; none is longer than a line of a tip.

@@ -85,30 +85,34 @@ fn the_tab_of_an_agent_with_no_list_has_no_field_says_why_over_its_row_and_the_m
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }
 
-/// The window's list with Gemini CLI ready too: its name is ten letters, which the line over its row said again.
-fn with_gemini() -> AgentList {
+/// The window's list with an agent of a long name ready too, one that Cursio has no card for, so its tab says the plain sentence that dsh's does.
+const LONG_NAME: &str = "Stand-in Agent With A Long Name";
+
+fn with_long_name() -> AgentList {
     let mut list = agents();
-    list.rows.push(ready("Gemini CLI", false));
+    list.rows.push(ready(LONG_NAME, false));
     list
 }
 
 /// His A1013d (`pack_cards_text_walls_1119`): the line began with the name of the agent, which the tab, the row under the line and the chip say already, and it ran to two lines for
 /// `Gemini CLI` where it was one for `dsh` (the picture `83_models_gemini`). It is one line whatever the name is. The test platform sets every character 0.6 of its size wide (7.2 points at 12), about 1.4
 /// times the app's face, and the menu's words are about 38 characters wide there: the old sentence was two lines for BOTH names here and could not tell them apart, so the test asks for one line.
+/// MENDED to the new fact (b4748): the card of Gemini CLI names the command that would list its models and its line says that Cursio has not run it, a second sentence and so two lines on purpose;
+/// what the pin keeps is that the NAME makes no line longer, so it is asked of a name of thirty-one letters whose line is the plain one, against dsh's.
 #[gpui_kit::test]
 fn the_line_that_says_why_there_is_no_list_is_one_line_for_a_long_name_as_for_a_short_one(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
     crate::small_jobs::forget(key_of("dsh"));
-    crate::small_jobs::forget(key_of("Gemini CLI"));
-    tell(cx, &view, with_gemini);
+    tell(cx, &view, with_long_name);
     opened(cx, handle, &terminal, &view);
     click(cx, handle, "chat-model-tab-dsh");
     let short = settled(cx, handle).get("chat-model-nolist").copied().expect("the line of dsh is drawn");
-    click(cx, handle, "chat-model-tab-gemini-cli");
+    let tab = crate::catalogue::slug(LONG_NAME);
+    click(cx, handle, &format!("chat-model-tab-{tab}"));
     let boxes = settled(cx, handle);
-    assert_eq!(lit_tab(&boxes), ["gemini-cli"], "{:?}", names_with(&boxes, "chat-model-"));
-    let long = boxes.get("chat-model-nolist").copied().unwrap_or_else(|| panic!("the line of Gemini CLI is drawn: {:?}", names_with(&boxes, "chat-model-")));
-    assert!((long.3 - short.3).abs() <= 0.5, "one line for dsh, {} points, and as tall for Gemini CLI: {short:?} {long:?}", short.3);
+    assert_eq!(lit_tab(&boxes), [tab.as_str()], "{:?}", names_with(&boxes, "chat-model-"));
+    let long = boxes.get("chat-model-nolist").copied().unwrap_or_else(|| panic!("the line of the long name is drawn: {:?}", names_with(&boxes, "chat-model-")));
+    assert!((long.3 - short.3).abs() <= 0.5, "one line for dsh, {} points, and as tall for the long name: {short:?} {long:?}", short.3);
     assert!(long.3 < 2.0 * crate::chat_ui::META, "and it is one line of the quiet size, not two: {long:?}");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }

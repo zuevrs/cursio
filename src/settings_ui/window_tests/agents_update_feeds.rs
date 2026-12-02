@@ -84,11 +84,11 @@ fn the_page_of_a_newer_hermes_agent_tells_the_version_that_the_release_of_its_re
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_page_of_a_newer_dsh_tells_the_version_that_its_npm_package_gave_and_has_no_button_for_its_card_has_no_line(cx: &mut TestAppContext) {
+fn the_page_of_a_newer_dsh_tells_the_version_that_its_npm_package_gave_with_the_update_of_its_npm_way_of_getting_it(cx: &mut TestAppContext) {
     let dir = folder("page-feed-npm");
     curl(&dir);
     agent(&dir, "dsh", "0.1.5-rc.2");
     says(&dir, &feed_url(VendorId::Dsh), DSH_BODY);
-    assert!(VendorId::Dsh.spec().update_line.is_none(), "no line of dsh's own help is known, so it is told as Gemini CLI is");
+    assert_eq!(VendorId::Dsh.spec().update_line, Some("npm install -g @deepseek-ai/dsh"), "no command of dsh's own help updates it, so its button runs the card's npm way of getting it, as Gemini CLI's does");
     the_page_of_a_newer_agent(cx, "page-feed-dsh", &dir, VendorId::Dsh, "0.1.5-rc.2", "0.2.2-rc.5");
 }

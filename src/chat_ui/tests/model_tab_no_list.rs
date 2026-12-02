@@ -52,7 +52,8 @@ fn a_tab_of_an_agent_with_no_list_says_why_in_one_quiet_line_keeps_its_row_and_h
             said,
             // MENDED (his A1013d, `pack_cards_text_walls_1119`): the line does not say the agent's name again, so it is one line for a name of ten letters as for three.
             // MENDED (the owner's A1196: the sentence changed): the pin asks the code for the sentence and no longer writes it out, a word being a pin of LOOK.
-            [Entry::NoList(agent_tabs::no_list_words()), Entry::Continue(who.clone())],
+            // MENDED (b4748): where the card names the command that would list the agent's models (`menu_notes`) the line says that Cursio has not run it: the line is `no_list_words_of` the tab's agent.
+            [Entry::NoList(agent_tabs::no_list_words_of(who)), Entry::Continue(who.clone())],
             "{name}: nothing kept and nothing being read, so the one line that says why and the row that goes on with it"
         );
         assert!(!said[0].is_row() && said[1].is_row(), "{name}: the line is no row, so the arrows rest on the row alone: {said:?}");

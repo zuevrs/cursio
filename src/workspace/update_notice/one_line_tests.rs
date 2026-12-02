@@ -1,6 +1,6 @@
 //! The list of the updates reads as lines and not as a wall of words (his A1013d, 2026-11-19, reopening A949e, `pack_cards_text_walls_1119`; his picture `8b_updates_card.png`): a row is ONE line of
 //! words where its name, its versions and its button fit one (`Claude Code  2.1.2 → 2.1.9  Update` fits the 344 points of the list), and where they do not the versions stand under the name as they
-//! did, whole and never cut in the middle; a row that has no button says why in the same line, in three words at most; and when the look was made is the quiet line of the head, not a foot of
+//! did, whole and never cut in the middle; a row that has no button says what to do instead in the same line (no card of an agent is left without one); and when the look was made is the quiet line of the head, not a foot of
 //! its own. Every number is read from the drawn boxes (`probe::drawn_of`), never from a string. The windows are GPUI's test platform with the rows given by hand: nothing is started or asked.
 
 use super::language_tests::{at, opened, the_list};
@@ -60,20 +60,15 @@ fn the_rows_are_of_one_height_whether_they_are_one_line_or_two(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn a_row_without_a_button_says_why_in_the_same_line_in_three_words_at_most(cx: &mut TestAppContext) {
+fn a_row_with_a_button_says_no_why_and_only_a_told_row_does(cx: &mut TestAppContext) {
+    // The rows that the pictures show all have a button now (no card is left without a line), so none of them says a why in the button's place.
     let (_scene, all) = the_list(cx, 1440.0, "why");
-    assert!(!drawn(&all, "update-list-update-gemini"), "Gemini CLI has no line that was verified, so no button: {:?}", all.keys().collect::<Vec<_>>());
-    assert!(drawn(&all, "update-list-why-gemini"), "and the word that says why stands in its place: {:?}", all.keys().collect::<Vec<_>>());
-    let (why, row, title) = (at("update-list-why-gemini"), at("update-list-row-gemini"), at("update-list-gemini-title"));
-    assert!(why[0] > row[0] + row[2] / 2.0 && why[0] + why[2] <= row[0] + row[2] + 0.5, "it is at the right end of its row: {why:?} {row:?}");
-    assert!((middle(why) - middle(row)).abs() < 1.0, "in the middle of the row's height, where a button would stand: {why:?} {row:?}");
-    assert!((why[3] - NOTE_LINE).abs() < 0.5, "it is ONE line of the quiet size: {why:?}");
-    assert!(title[0] + title[2] <= why[0] + 0.5, "and the name is not under it: {title:?} {why:?}");
-    for key in ["app", "claude", "codex"] {
-        assert!(!drawn(&all, &format!("update-list-why-{key}")), "{key} has its button and says no why");
+    for key in ["app", "claude", "codex", "gemini"] {
+        assert!(drawn(&all, &format!("update-list-update-{key}")) && !drawn(&all, &format!("update-list-why-{key}")), "{key} has its button and says no why: {:?}", all.keys().collect::<Vec<_>>());
     }
-    let words = why_no_button(&Action::Told { key: "gemini" }).expect("a row that is told says why");
-    assert!(words.split_whitespace().count() <= 3, "three words at most: {words:?}");
+    // A row that is told stands in for a card that has no line: it says what to do instead, and a row that has a button says none.
+    let words = why_no_button(&Action::Told { key: "gemini" }).expect("a row that is told says what to do instead");
+    assert!(!words.trim().is_empty());
     assert!(why_no_button(&Action::RunLine { key: "claude", line: "claude update" }).is_none() && why_no_button(&Action::InWindow).is_none(), "a row with a button says none");
 }
 

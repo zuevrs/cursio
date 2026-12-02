@@ -22,13 +22,13 @@ fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
             ("cursor", Feed::Script { url: "https://cursor.com/install", marker: "https://downloads.cursor.com/lab/" }, Some("cursor-agent update")),
             // The 2 line is released on GitHub and not under the npm name `opencode-ai`, whose `latest` stays on the 1 line: the feed is the repository's latest release.
             ("opencode", Feed::GithubTag("anomalyco/opencode"), Some("opencode upgrade")),
-            // A feed and no verified line: its row is told and has no button.
-            ("gemini", Feed::Npm("@google/gemini-cli"), None),
+            // Mended to the new fact (2026-12-02): its help names no command that updates it, so its row has the button of the card's own npm way of getting it, which fetches the newest from the package that the feed reads.
+            ("gemini", Feed::Npm("@google/gemini-cli"), Some("npm install -g @google/gemini-cli")),
             // Mended to a deliberate change (2026-11-19): Grok's package is the one the ACP registry runs, and its CLI reference lists `grok update`; nothing was run.
             ("grok", Feed::Npm("@xai-official/grok"), Some("grok update")),
             // Mended to the new fact (the real look of 2026-11-21): dsh is the npm package `@deepseek-ai/dsh`, whose `latest` was `0.2.2-rc.5`; its `--help` names no command that updates it,
-            // so it has a feed and no line, as Gemini CLI has: its row is told and has no button.
-            ("dsh", Feed::Npm("@deepseek-ai/dsh"), None),
+            // so (mended again, 2026-12-02) its row has the button of the card's own npm way of getting it, as Gemini CLI's has.
+            ("dsh", Feed::Npm("@deepseek-ai/dsh"), Some("npm install -g @deepseek-ai/dsh")),
             // Mended to the new fact (the real look of 2026-11-21): a page whose body is the version (`1.17.1`), and `droid update` from its own `--help`; nothing was run.
             ("droid", Feed::Text("https://downloads.factory.ai/factory-cli/LATEST"), Some("droid update")),
             // Mended to the new fact (the real look of 2026-11-21): the latest release of its repository (a redirect to `.../tag/v0.23.3`), and `hermes update` from its own `--help`; nothing was run.
@@ -47,17 +47,24 @@ fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
     );
 }
 
-/// The line is TYPED into a new tab and never run: it is one line of plain words that starts with the agent's own program, and has nothing
-/// in it that a shell would take for more than words (no Return, no `;`, no pipe, no quote, no substitution, no redirect).
+/// The line is one line of plain words that starts with the agent's own program, or is the card's own npm way of getting it for the package that the feed reads (an agent whose help names no
+/// command that updates it: `npm install -g @scope/name`), and has nothing in it that a shell would take for more than words (no Return, no `;`, no pipe, no quote, no substitution, no redirect).
+/// The `@` and the `/` of a package's scope are the only signs that the second kind may have beyond the first's.
 #[test]
-fn an_update_line_is_one_line_of_plain_words_that_starts_with_the_agents_own_program() {
+fn an_update_line_is_one_line_of_plain_words_that_starts_with_the_agents_own_program_or_is_its_npm_way() {
     for vendor in VendorId::ALL {
         let spec = vendor.spec();
         let Some(line) = spec.update_line else { continue };
-        assert_eq!(line.split(' ').next(), Some(spec.tui_binary), "{}: the line runs the agent's own program: {line}", spec.key);
+        let npm_way = spec.install.iter().any(|way| way.label == "npm" && way.line == line);
+        if npm_way {
+            let Feed::Npm(package) = spec.update_feed else { panic!("{}: an npm line gets what the feed of npm reads: {line}", spec.key) };
+            assert_eq!(line, format!("npm install -g {package}"), "{}: the line gets the package that the feed reads", spec.key);
+        } else {
+            assert_eq!(line.split(' ').next(), Some(spec.tui_binary), "{}: the line runs the agent's own program: {line}", spec.key);
+        }
         assert!(line.len() <= 40 && !line.starts_with(' ') && !line.ends_with(' ') && !line.contains("  "), "{}: {line:?}", spec.key);
         assert!(
-            line.chars().all(|sign| sign.is_ascii_alphanumeric() || matches!(sign, ' ' | '-' | '_' | '.')),
+            line.chars().all(|sign| sign.is_ascii_alphanumeric() || matches!(sign, ' ' | '-' | '_' | '.') || (npm_way && matches!(sign, '@' | '/'))),
             "{}: only words and dashes, nothing that a shell would act on: {line:?}",
             spec.key
         );

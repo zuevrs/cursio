@@ -18,6 +18,9 @@ pub static HOOKS: DshHooks = DshHooks;
 pub struct DshQuirks;
 pub static QUIRKS: DshQuirks = DshQuirks;
 
+/// The line that gets dsh from the npm registry: the card's `npm` way of getting it, and the line of the button that takes a version that is behind to the newest (the package is the one that `update_feed` reads).
+const NPM_LINE: &str = "npm install -g @deepseek-ai/dsh";
+
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What dsh keeps of the seven kinds of the Customize view (`customize.rs`): its hooks, its skills and, since 2026-12-01, its rules are read. Its skills are the folders of `<its home>/skills` (the
 /// card's `skills_subdir`: `p3_11_dsh_skills` found it, rank 400 in its own docs; mended in r206, `build172` had written `Unknown` before that fact was in the card and
@@ -132,10 +135,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The package `@deepseek-ai/dsh` of the npm registry (its program is `dsh`, MIT): its `latest` was `0.2.2-rc.5` on 2026-11-21, while 0.1.5-rc.2 was installed (SEEN). Both are release candidates,
     // which `update_version::is_newer` tells apart (`0.1.5-rc.2` is older than `0.2.2-rc.5`, which is not older than itself).
     update_feed: super::update_feed::Feed::Npm("@deepseek-ai/dsh"),
-    // None: its own `--help` (read 2026-10-28) names no command that updates it, only `web` and `plugin`, so no line is the agent's own word (a card's line runs the agent's own program:
-    // `update_feed_tests`). A newer one is told and has no button, as Gemini CLI's is. Owed: whether its install line (the card's `install` below: `npm install -g @deepseek-ai/dsh`, which fetches
-    // the newest as well) may stand as the button too.
-    update_line: None,
+    // Its own `--help` (read 2026-10-28) names no command that updates it, only `web` and `plugin`, so the button runs the card's npm way of getting it (`install` below), which fetches the newest
+    // from the same package that the feed reads, as Gemini CLI's does.
+    update_line: Some(NPM_LINE),
     // Its mode `plan`: "Read-only planning mode" (its power is still `unknown`: only its mode is named here).
     side: Some(super::side::plan(
         "Read-only planning mode",
@@ -152,8 +154,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // same picture). So Cursio gives it its own.
     lacks_question_tool: true,
     // The line of an npm package, SEEN 2026-11-21 in the registry: `@deepseek-ai/dsh` (MIT) gives the program `dsh`, so `npm install -g @deepseek-ai/dsh` is how it is put on a computer that has
-    // npm. Shown, copied or typed into a tab, never run by Cursio. NEVER a `brew` line: `brew info dsh` is another program (Dancer's shell), not this one.
-    install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @deepseek-ai/dsh" }],
+    // npm. Shown, copied or typed into a tab by the first run, and run by the person's own `Update` when a newer one is out (`update_line`). NEVER a `brew` line: `brew info dsh` is another program (Dancer's shell), not this one.
+    install: &[super::first_hour::InstallWay { label: "npm", line: NPM_LINE }],
     sign_in: "dsh",
     known_bad: &[],
     // The Node that dsh runs on, as the notes of its release 0.2.3-alpha.2 name it: 24.22.3 or later within 24.x, or 26.13.1 or later. It is said beside its npm line, where a person with an older Node

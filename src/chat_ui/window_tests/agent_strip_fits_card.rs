@@ -159,8 +159,9 @@ fn the_lit_tab_stays_a_tab_when_the_card_gets_narrower_and_the_agents_that_it_ma
     click(cx, handle, &format!("chat-model-tab-stand-in-{last:02}"));
     let lit = seen(cx, handle);
     assert_eq!(lit_tab(&lit), [format!("stand-in-{last:02}")], "{lit:?}");
+    // Mended to the new fact: a row never holds more than `MOST_TABS` (nine), and a card of 226 still has the room of nine, so the card is made narrower than that: 180 holds eight.
     cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(px(226.0), px(760.0)));
+        window.resize(gpui_kit::size(px(180.0), px(760.0)));
         window.bounds_changed(cx);
     })
     .unwrap();

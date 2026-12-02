@@ -169,7 +169,7 @@ fn the_field_says_its_word_only_where_the_word_fits_whole() {
     use super::foot_filter::{field_room, word_fits};
     let button = controls::CONTROL;
     let gap = crate::design::rhythm::BETWEEN_BUTTONS;
-    let chip = super::update_notice::chip_width(5);
+    let chip = super::update_notice::chip_width(5, super::update_notice::Shown::Count);
     assert!(!word_fits(field_room(240.0, chip + 2.0 * button + 2.0 * gap, false)), "the chip takes the row: the field has a few points and says nothing, not a letter of its word");
     assert!(word_fits(field_room(240.0, 2.0 * button + gap, false)), "the same list with no chip has the room for the word");
     assert!(word_fits(field_room(200.0, 3.0 * button + 2.0 * gap, false)), "the least list with the dot of an update in the foot has it as well");

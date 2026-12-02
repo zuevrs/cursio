@@ -192,6 +192,25 @@ pub(super) fn starting_words_at(who: &str, preparing: Option<u32>, waited: Durat
     format!("{words} {}", crate::elapsed::took_secs(waited.as_secs()))
 }
 
+/// What a start whose card says it is long says under its count, so that a person who reads `Starting Hermes Agent… 14s` is told it is not stuck: where the card names a start that takes long
+/// (`VendorSpec::initialize_within_secs`: the launcher of Hermes Agent syncs a new data root before it answers, 20 to 82 s) the first start takes about as long as the card's own number of
+/// seconds (`typical_start_secs`), told in minutes. None for an agent whose card says nothing of a long start. `command` finds the card as the clock of a start finds it.
+pub(super) fn long_start_words(who: &str, command: Option<&str>) -> Option<String> {
+    let card = crate::vendors::acp_vendor(&program_words(command), who, false)?;
+    card.initialize_within_secs?;
+    Some(first_start_words(card.typical_start_secs))
+}
+
+/// `The first start takes about a minute.` for a start of `typical` seconds, and the same in the window's own way of saying a time (`2m`) for a longer one.
+pub(super) fn first_start_words(typical: u64) -> String {
+    let minutes = typical.saturating_add(30) / 60;
+    if minutes <= 1 {
+        tr!("The first start takes about a minute.").to_string()
+    } else {
+        tr_f!("The first start takes about {time}.", time = crate::elapsed::span(minutes.saturating_mul(60)))
+    }
+}
+
 /// When, counted from the line's first frame, it is next different from what is drawn at `waited`: when its count begins, then at each change of
 /// the count (every second to ten minutes, which `took_secs` tells to the second, and every minute after), and when the wait for the second line ends,
 /// whichever is first. A line has no clock of its own and the spinner asks for no frame where motion is off, so the card asks for a look at that moment.
@@ -472,10 +491,21 @@ impl RenderOnce for Starting {
             })
             .detach();
         }
+        // A start that the card calls long (`long_start_words`) says so under the count from the moment the count begins, so that the seconds do not read as a hang; it is told of the
+        // agent and not of the time that went by, so a picture that takes no count has none of it.
+        let long = long_start_words(&self.who, self.command.as_deref()).filter(|_| waited >= COUNT_FROM);
         if waited < after {
-            return if slow { stacked(line, under(tr!(SLOW_SHELL).to_string())) } else { line.into_any_element() };
+            return match (slow, long) {
+                (true, _) => stacked(line, under(tr!(SLOW_SHELL).to_string())),
+                (false, Some(long)) => stacked(line, under(long)),
+                (false, None) => line.into_any_element(),
+            };
         }
         let silent = silent_words_for(&self.who, self.command.as_deref(), self.local, self.bad);
+        let silent = match long {
+            Some(long) => format!("{long} {silent}"),
+            None => silent,
+        };
         stacked(line, under(under_starting(slow, silent)))
     }
 }
@@ -3221,3 +3251,5 @@ mod chip_words_tests;
 mod silent_words_tests;
 #[cfg(test)]
 mod busy_words_tests;
+#[cfg(test)]
+mod long_start_tests;

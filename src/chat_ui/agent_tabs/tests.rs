@@ -264,7 +264,8 @@ fn a_tab_of_an_agent_that_told_no_models_has_one_row_that_goes_on_with_it_for_ev
                 // that had not loaded, so the row now stands under a quiet line that says why, and the tab has no field (`model_tab_no_list` pins the rest). Still no list is made up.
                 // MENDED again (his A1013d, `pack_cards_text_walls_1119`): the line no longer begins with the agent's name, which the tab and the row under it say already, so it is the same for every agent.
                 // MENDED (the owner's A1196: the sentence is «Models appear when a Thread opens.»): the pin asks the code for the sentence and no longer writes it out, a word being a pin of LOOK.
-                let said = Entry::NoList(no_list_words());
+                // MENDED (b4748): where the card names the command that would list the agent's models (`menu_notes`) the line says that Cursio has not run it (`no_list_words_of`).
+                let said = Entry::NoList(no_list_words_of(other));
                 assert_eq!(lines, [said, Entry::Continue(other.clone())], "{who}: {} has told nothing, so no list is made up for it", other.name);
                 assert!(!shows_field(&lines), "{who}: {} has nothing to search", other.name);
                 // The query changes nothing there: the row is not a model.

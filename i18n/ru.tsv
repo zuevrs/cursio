@@ -2232,7 +2232,7 @@ Show Thread	Показать Тред
 # src/workspace/thread_scratch.rs
 {shown} is a project now	{shown} теперь проект
 # src/workspace/update_notice.rs
-No command known	Команда неизвестна
+Update in its own screen	Обновите в его собственном экране
 Looked {ago}	Проверено {ago}
 # src/workspace/update_window.rs
 Updates are off	Обновления выключены
@@ -6085,9 +6085,10 @@ it is still on {}	он по-прежнему на {}
 The update of {name} failed	Не удалось обновить {name}
 The update of {name} needs you: open it in a Terminal	Для обновления {name} нужны вы: откройте его в Терминале
 Open sessions keep the old version until they restart.	Открытые сессии остаются на старой версии, пока их не перезапустят.
-You have {installed}.	У вас {installed}.
+You have {installed}. Update it in its own screen.	У вас {installed}. Обновите его в собственном экране.
 {n} update is out	Вышло {n} обновление	Вышло {n} обновления	Вышло {n} обновлений
 Update all	Обновить всё
+Update ({count})	Обновить ({count})
 Updates available	Доступны обновления
 Later	Позже
 Update and end the panes	Обновить и завершить панели
@@ -6401,7 +6402,10 @@ Search starred models…	Искать среди отмеченных модел
 Add an agent	Добавить агента
 The agent offered {} models; the list has the first {}	Агент предложил моделей: {}; в списке первые {}
 Models appear when a Thread opens.	Модели появятся, когда откроется Тред.
+Models appear when a Thread opens. Cursio has not run `{command}`.	Модели появятся, когда откроется Тред. Cursio не запускал `{command}`.
 As {} listed them {ago}	Так их перечислил {} — {ago}
+# src/vendors/menu_notes.rs
+Effort is part of the model's name.	Уровень рассуждения входит в название модели.
 # src/models_probe/why.rs
 {agent} did not answer in {secs} s	Нет ответа от {agent} за {secs} с
 {agent} is not on this computer yet; its first Thread puts it there	{agent} ещё нет на этом компьютере; его первый Тред поставит его
@@ -6537,6 +6541,8 @@ The Mac is busy (load {})	Mac занят (нагрузка {})
 It has not answered yet.{download}{busy} Its Terminal may show why.	Он ещё не ответил.{download}{busy} Его Терминал может показать причину.
 It has not answered yet.{download}{busy}	Он ещё не ответил.{download}{busy}
 Your shell is slow to start, so the agent starts late.	Ваша оболочка медленно запускается, поэтому агент стартует поздно.
+The first start takes about a minute.	Первый запуск занимает около минуты.
+The first start takes about {time}.	Первый запуск занимает около {time}.
 Add to your message	Добавить к сообщению
 {path} · not sent until you press Send	{path} · не отправлено, пока вы не нажмёте «Отправить»
 {command} exited with {code}	Команда {command} завершилась с кодом {code}

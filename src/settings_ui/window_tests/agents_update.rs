@@ -111,9 +111,10 @@ fn a_newer_agent_has_one_quiet_line_in_its_version_block_and_an_update_that_asks
 
 #[gpui_kit::test]
 fn an_agent_whose_card_has_no_line_is_told_and_has_no_button(cx: &mut TestAppContext) {
-    // Gemini CLI has a place that says its newest version and no line that is verified to update it by.
-    assert!(VendorId::Gemini.spec().update_line.is_none() && VendorId::Gemini.spec().update_feed.is_told());
-    let (_guard, handle, view) = the_page(cx, "agents-update-told", &["Gemini CLI"], vec![newer(VendorId::Gemini, "0.5.0", "0.6.0")]);
+    // No card is left without a line (Gemini CLI's is its npm way of getting it since 2026-12-02), so a fact that carries no line, as one of a card that has none would, stands for it: the page
+    // reads the line from the fact and has no button where there is none.
+    assert!(VendorId::Gemini.spec().update_feed.is_told());
+    let (_guard, handle, view) = the_page(cx, "agents-update-told", &["Gemini CLI"], vec![AgentNewer { line: None, ..newer(VendorId::Gemini, "0.5.0", "0.6.0") }]);
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
     assert!(seen.contains("  newer gemini-cli: 0.6.0 is out, you have 0.5.0 [no button]\n"), "{seen}");

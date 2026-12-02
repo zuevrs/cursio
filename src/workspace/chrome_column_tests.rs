@@ -344,7 +344,7 @@ fn a_bar_that_holds_neither_still_says_a_hidden_search_in_the_menu() {
 
 // ---- the mark of an update (R2) ----
 
-/// While the list stands in the layout the mark of a newer Cursio stands in its foot, between the funnel and the one menu (the chip: `chip_width` of its marks and the arrow),
+/// While the list stands in the layout the mark of a newer Cursio stands in its foot, between the funnel and the one menu (the chip: `chip_width` of its marks and their count),
 /// on the middle of the foot, inside the column, and the bar has none; at the left edge and at the right.
 #[gpui_kit::test]
 fn the_mark_of_an_update_stands_in_the_foot_between_the_funnel_and_the_menu(cx: &mut TestAppContext) {
@@ -358,8 +358,8 @@ fn the_mark_of_an_update_stands_in_the_foot_between_the_funnel_and_the_menu(cx: 
         assert_eq!(plan.update, Some(Home::Foot), "{side:?}");
         assert_the_doors_stand_where_the_plan_says(&seen, plan, &format!("{side:?} with an update"));
         let (list, funnel, mark, more, plus) = (seen["sidebar"], seen["side-eye"], seen["update-mark"], seen["side-more"], seen["new-tab"]);
-        assert!(near_a_point(mark[2], crate::workspace::update_notice::chip_width(2)) && near(mark[3], controls::CONTROL), "{side:?}: the chip of two marks, the bar's height: {mark:?}");
-        assert!(seen.contains_key("update-mark-arrow") && !seen.contains_key("update-mark-more"), "{side:?}: two things are two marks and the arrow, no `+N`");
+        assert!(near_a_point(mark[2], crate::workspace::update_notice::chip_width(2, crate::workspace::update_notice::Shown::Count)) && near(mark[3], controls::CONTROL), "{side:?}: the chip of two marks, the bar's height: {mark:?}");
+        assert!(seen.contains_key("update-mark-word") && !seen.contains_key("update-mark-more") && !seen.contains_key("update-mark-arrow"), "{side:?}: two things are two marks and their count, no `+N` and no arrow");
         assert!(near_a_point(mark[0] + mark[2] + crate::design::rhythm::BETWEEN_BUTTONS, more[0]), "{side:?}: the chip stands right before the menu's button: {mark:?} {more:?}");
         assert!(funnel[0] + funnel[2] < mark[0], "{side:?}: and after the funnel: {funnel:?} {mark:?}");
         assert!(near(mark[1] + mark[3] / 2.0, plus[1] + plus[3] / 2.0), "{side:?}: on the middle of the foot: {mark:?} {plus:?}");
@@ -368,7 +368,7 @@ fn the_mark_of_an_update_stands_in_the_foot_between_the_funnel_and_the_menu(cx: 
     }
 }
 
-/// The foot keeps the chip of marks for four things and more too (three marks, `+N` and the arrow, which is as wide as the chip gets: his A960, with five agents behind the foot drew
+/// The foot keeps the chip of marks for four things and more too (three marks and the count, which is as wide as the chip gets: his A960, with five agents behind the foot drew
 /// a green dot and he asked where the marks had gone); the dot alone stands only where the column has no room for the chip, and the list at its least (200 points) has it for two marks
 /// and not for three. In each case nothing in the foot lies over another control and everything is inside the column.
 #[gpui_kit::test]
@@ -382,11 +382,11 @@ fn the_mark_in_the_foot_keeps_its_chip_for_four_things_and_more_and_is_the_dot_a
         let what = format!("{count} newer in a column of {column}");
         let (list, mark) = (seen["sidebar"], seen["update-mark"]);
         assert!(near(list[2], column), "{what}: the column is {column} wide: {list:?}");
-        assert_eq!(!seen.contains_key("update-mark-arrow"), dot, "{what}: the dot alone is {dot}");
+        assert_eq!(!seen.contains_key("update-mark-word"), dot, "{what}: the dot alone is {dot}");
         if dot {
             assert!(near(mark[2], controls::CONTROL), "{what}: the dot is a button of the bar's size: {mark:?}");
         } else {
-            assert!(near_a_point(mark[2], crate::workspace::update_notice::chip_width(count)), "{what}: the chip: {mark:?}");
+            assert!(near_a_point(mark[2], crate::workspace::update_notice::chip_width(count, crate::workspace::update_notice::Shown::Count)), "{what}: the chip: {mark:?}");
         }
         let foot: Vec<(&str, [f32; 4])> = ["side-eye", "update-mark", "side-more", "new-tab"].into_iter().map(|name| (name, seen[name])).collect();
         for (at, (name, one)) in foot.iter().enumerate() {
@@ -416,7 +416,7 @@ fn the_bar_keeps_the_mark_where_the_list_is_not_in_the_layout(cx: &mut TestAppCo
         let (mark, search) = (seen["update-mark"], seen["palette"]);
         assert!(mark[1] + mark[3] <= 60.0, "{width}: the mark is in the bar's row, not in a foot: {mark:?}");
         assert!(mark[0] + mark[2] <= search[0], "{width}: and before the buttons: {mark:?} {search:?}");
-        assert_eq!(!seen.contains_key("update-mark-arrow"), width < crate::sidebar::WINDOW_LEAST, "{width}: the chip, or its dot alone in a window under 480 points");
+        assert_eq!(!seen.contains_key("update-mark-word"), width < crate::sidebar::WINDOW_LEAST, "{width}: the chip, or its dot alone in a window under 480 points");
     }
 }
 
@@ -432,17 +432,17 @@ fn the_mark_in_the_foot_opens_the_list_that_stays_under_the_top_row(cx: &mut Tes
     assert!(list[1] < 80.0 && list[0] + list[2] <= 1000.0 + 0.5, "the list stands under the top row at the right, as it did: {list:?}");
 }
 
-/// What the foot draws for the mark (`update_notice::foot_dot`): the chip of the marks wherever the column has the room, for any number of newer things (three marks and `+N` is the
+/// What the foot draws for the mark (`update_notice::foot_dot`): the chip of the marks wherever the column has the room, for any number of newer things (three marks and the count is the
 /// widest it gets), and the dot alone wherever the chip would take what the funnel, the menu and the plus keep.
 #[test]
 fn the_foot_draws_the_chip_where_it_has_the_room_and_the_dot_alone_where_it_has_not() {
-    use crate::workspace::update_notice::{chip_width, foot_dot};
+    use crate::workspace::update_notice::{Shown, chip_width, foot_dot};
     assert!(!foot_dot(1, 200.0, false) && !foot_dot(2, 200.0, false), "the least column has the room for one and for two marks");
     assert!(foot_dot(3, 200.0, false), "and not for three");
     assert!(!foot_dot(3, 240.0, false) && !foot_dot(3, 380.0, false), "the usual column has it for three");
-    assert!(!foot_dot(4, 240.0, false) && !foot_dot(5, 240.0, false) && !foot_dot(4, 380.0, false) && !foot_dot(10, 1000.0, false), "four or more are three marks and `+N`, and the usual column has the room for that too");
+    assert!(!foot_dot(4, 240.0, false) && !foot_dot(5, 240.0, false) && !foot_dot(4, 380.0, false) && !foot_dot(10, 1000.0, false), "four or more are three marks and the count, and the usual column has the room for that too");
     assert!(foot_dot(4, 200.0, false) && foot_dot(10, 200.0, false), "the least column has not: the dot alone");
-    assert_eq!(chip_width(4), chip_width(10), "past three the chip is as wide as it was, so the number of things never makes it wider");
+    assert_eq!(chip_width(4, Shown::Count), chip_width(9, Shown::Count), "past three the chip is as wide as it was: only a count of two digits makes it wider");
     // The Board's count by the funnel takes its room (R6): the usual column has it for two marks and not for three, the least one for none, and a wide one has it for the full chip.
     assert!(!foot_dot(2, 240.0, true) && foot_dot(3, 240.0, true), "the usual column with the count: two marks, not three");
     assert!(foot_dot(1, crate::sidebar::LEAST, true), "the least column with the count has the dot alone");
@@ -454,7 +454,7 @@ fn the_foot_draws_the_chip_where_it_has_the_room_and_the_dot_alone_where_it_has_
                 if !foot_dot(count, column, board_count) {
                     // Whatever it draws, the foot's other controls keep their room: the margins, the funnel and its count, the menu and the plus, and a gap of `SM` after the funnel.
                     let rest = 2.0 * crate::workspace::sidebar::FOOT_SIDE + 3.0 * controls::CONTROL + 2.0 * crate::design::rhythm::BETWEEN_BUTTONS + controls::SM + count_room;
-                    assert!(chip_width(count) + rest <= column + 0.01, "{count} marks do not fit a column of {column} (the count by the funnel: {board_count})");
+                    assert!(chip_width(count, Shown::Count) + rest <= column + 0.01, "{count} marks do not fit a column of {column} (the count by the funnel: {board_count})");
                 }
                 if foot_dot(count, column + 10.0, board_count) {
                     assert!(foot_dot(count, column, board_count), "{count} marks: a narrower column ({column}) never has the chip where a wider one has the dot");
@@ -596,7 +596,7 @@ fn the_mark_of_an_update_and_the_boards_count_share_the_foot_without_lying_over_
         let what = format!("{count} newer in a column of {column}, and a tab asks");
         assert_the_doors_stand_where_the_plan_says(&seen, plan_now(cx, &workspace, 1000.0), &what);
         let dot = crate::workspace::update_notice::foot_dot(count, column, true);
-        assert_eq!(!seen.contains_key("update-mark-arrow"), dot, "{what}: the dot alone is {dot}");
+        assert_eq!(!seen.contains_key("update-mark-word"), dot, "{what}: the dot alone is {dot}");
         let list = seen["sidebar"];
         let foot: Vec<(&str, [f32; 4])> = ["side-eye", "side-eye-badge", "update-mark", "side-more", "new-tab"].into_iter().map(|name| (name, seen[name])).collect();
         for (at, (name, one)) in foot.iter().enumerate() {

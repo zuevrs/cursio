@@ -58,9 +58,13 @@ pub(super) fn tab_width(room: f32, count: usize) -> f32 {
     ((room - TAB_GAP * (count - 1.0)) / count).clamp(LEAST_TAB, TAB_BOX)
 }
 
-/// How many tabs a row `room` points wide holds, every one of them at its narrowest (`LEAST_TAB`) with a gap between each two.
+/// The most tabs a row holds, the star and the `+` among them: Cursor's picker holds nine and puts the rest behind its one door, and a row of more is a strip of marks too small to tell apart (with
+/// fifteen agents ready they were 17 points wide). The agents that have no tab are the first rows of the `+` (`More::ready`).
+pub(super) const MOST_TABS: usize = 9;
+
+/// How many tabs a row `room` points wide holds, every one of them at its narrowest (`LEAST_TAB`) with a gap between each two, and never more than `MOST_TABS`.
 fn tabs_that_fit(room: f32) -> usize {
-    ((room + TAB_GAP) / (LEAST_TAB + TAB_GAP)).floor().max(0.0) as usize
+    (((room + TAB_GAP) / (LEAST_TAB + TAB_GAP)).floor().max(0.0) as usize).min(MOST_TABS)
 }
 
 /// An agent of the row of tabs.
@@ -386,6 +390,16 @@ pub(crate) fn no_list_words() -> String {
     tr!("Models appear when a Thread opens.").to_string()
 }
 
+/// `no_list_words` for the tab of `who`: where the agent's card names the command of its program that lists its models and that Cursio never ran (`VendorSpec::menu_notes`), the line says so
+/// in its second sentence, so that a list that is empty has its reason in the tab (a person sees that nothing hid the list, and what would make it come). Nothing is run to find out.
+pub(super) fn no_list_words_of(who: &Who) -> String {
+    let command = who.key.and_then(crate::vendors::by_key).and_then(|vendor| vendor.spec().menu_notes().list_command);
+    match command {
+        Some(command) => tr_f!("Models appear when a Thread opens. Cursio has not run `{command}`.", command = command),
+        None => no_list_words(),
+    }
+}
+
 fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
     let listed = who.key.map(|key| (facts.seen)(key)).unwrap_or_default();
     if listed.is_empty() {
@@ -396,7 +410,7 @@ fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
             // The read gave none: a field over the one row searched nothing and read as models that had not loaded, so the tab says why, over the row.
             Told::Failed(words) => vec![Entry::Failed { words, who: who.clone() }, Entry::Continue(who.clone())],
             // Nothing is kept and nothing is being read (a card that has no way to ask for the models): the tab says when they come, over the row.
-            Told::Quiet => vec![Entry::NoList(no_list_words()), Entry::Continue(who.clone())],
+            Told::Quiet => vec![Entry::NoList(no_list_words_of(who)), Entry::Continue(who.clone())],
         };
     }
     let stars = who.key.map(|key| (facts.starred)(key)).unwrap_or_default();

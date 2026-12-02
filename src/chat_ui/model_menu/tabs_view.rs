@@ -536,6 +536,8 @@ impl Render for AgentTabs {
             .w_full()
             .flex()
             .flex_col()
+            // Where the menu is taller than this tab's body (`ChatView::open_tall`) the head takes the air, at the foot of its list, so that what stands under the head is at the foot of the menu.
+            .flex_grow(1.0)
             .key_context("PopupMenu")
             // Where no field is drawn the keyboard's place is the head itself. The field's focus handle is still the one that is focused, and a handle that no drawn element holds is none: a key
             // would go to the window and not to the menu, which would hear neither Escape nor Return.
