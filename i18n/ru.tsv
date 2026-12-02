@@ -3952,6 +3952,7 @@ Left alone: {why}	Не тронуто: {why}
 checking…	проверяем…
 {title} was left as it was before this try	{title} оставлен в том виде, какой был до этой попытки
 {title}: what this try put in could not all be taken away again: {first}	{title}: не всё, что внесла эта попытка, удалось убрать: {first}
+{file} holds more than this try put in, so it was kept	{file} содержит не только то, что внесла эта попытка, поэтому файл оставлен
 Cursio could not be taken out of {title}	Не удалось убрать Cursio из {title}
 Cursio could not be taken out of {title} on {place}	Не удалось убрать Cursio из {title} на {place}
 Cursio could not be set up for {title}	Не удалось настроить Cursio для {title}

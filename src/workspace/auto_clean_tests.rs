@@ -267,6 +267,49 @@ fn a_task_with_a_tab_open_in_it_stays_and_says_so_once_and_is_cleaned_when_the_t
     assert_eq!(scene.history()[1]["event"], "cleaned");
 }
 
+/// A program of the person's that is no pane of this window and works in `folder`: an agent of another window, of a trial window or of a terminal that is not Cursio's.
+/// It sleeps there, and is ended when this goes out of scope (a failed test too).
+#[cfg(unix)]
+struct Elsewhere(std::process::Child);
+
+#[cfg(unix)]
+impl Elsewhere {
+    fn working_in(folder: &Path) -> Elsewhere {
+        Elsewhere(Command::new("sleep").arg("30").current_dir(folder).spawn().expect("a program that sleeps"))
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Elsewhere {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_task_that_a_program_outside_this_window_works_in_stays_and_is_cleaned_when_that_program_has_ended(cx: &mut TestAppContext) {
+    let scene = scene(cx, "auto-clean-outside", 7, true);
+    let now = at(LOOKS_ON);
+    // No pane of this window is in the Task (the one pane is in the project), and a program that is no pane of it is: it is due by its days and its merge.
+    let program = Elsewhere::working_in(&scene.task);
+    scene.look(cx, now);
+    assert!(scene.task.is_dir(), "a program is working in it, though no tab of this window is");
+    assert_eq!(scene.line(cx), "window notice: \"The Worktree of fix stays: a tab is open in it.\"\n");
+    assert_eq!(scene.history().len(), 1);
+    assert_eq!(scene.history()[0]["event"], "stays");
+    assert_eq!(scene.history()[0]["why"], "open");
+
+    // The program ends: the next look cleans the Worktree, which is always said.
+    drop(program);
+    scene.put_the_line_away(cx);
+    scene.look(cx, now + 3_600);
+    assert!(!scene.task.exists(), "nothing works in it any more");
+    assert_eq!(scene.history().len(), 2);
+    assert_eq!(scene.history()[1]["event"], "cleaned");
+}
+
 #[gpui_kit::test]
 fn a_task_with_a_file_that_is_not_committed_stays_as_it_was_and_says_why(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-dirty", 7, true);

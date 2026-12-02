@@ -338,6 +338,28 @@ impl Places {
     }
 }
 
+/// Whether `text`, the file of an agent's hooks after the edit that takes Cursio's hooks out of it, holds nothing but what that edit leaves of a file that was all Cursio's: no text at all,
+/// or an object of JSON whose every value is empty, and the `version` that Cursor's file carries (`{}` is what Claude Code, Codex, Gemini and Droid are left with, and
+/// `{"version": 1}` Cursor). Anything else is somebody's, and so is a text that is no JSON.
+pub(super) fn left_by_the_edit(text: &str) -> bool {
+    fn empty(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::Null => true,
+            serde_json::Value::String(text) => text.is_empty(),
+            serde_json::Value::Array(items) => items.iter().all(empty),
+            serde_json::Value::Object(members) => members.values().all(empty),
+            serde_json::Value::Bool(_) | serde_json::Value::Number(_) => false,
+        }
+    }
+    if text.trim().is_empty() {
+        return true;
+    }
+    match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(serde_json::Value::Object(members)) => members.iter().all(|(key, value)| key == "version" || empty(value)),
+        _ => false,
+    }
+}
+
 /// What stood in an agent's folders before a Set up, so that a Set up that fails half-way takes back what it wrote and nothing that was
 /// there: the person's own files are never among what is taken back, only what this run made.
 pub(super) struct Before {
@@ -387,18 +409,45 @@ impl Before {
             let plan = library_skills::skills_plan(&places.library, who, &places.folders, &[SKILL.to_string()], true);
             left.extend(library_skills::apply(&plan).into_iter().filter(|line| line.bad).map(|line| line.text));
         }
-        if self.hooks_none && !matches!(places.hooks(self.agent), Hooks::Open | Hooks::Absent) {
+        // Whether the run put its hooks in: none stood before it, and some stand now. Asked once, before they are taken out, for the file below.
+        let ours_in_it = self.hooks_none && !matches!(places.hooks(self.agent), Hooks::Open | Hooks::Absent);
+        if ours_in_it {
             let (_, problem) = places.change_hooks(self.agent, true);
             left.extend(problem.map(|problem| format!("{title}: {problem}")));
         }
-        // A file of the hooks that this run made is the run's own, and so is the copy that the edit which took the hooks out kept of it.
+        // A file of the hooks that this run made is the run's own, and so is the copy that the edit which took the hooks out kept of it, while it holds what the run put there and
+        // nothing else (b4624). What is there NOW decides it, not what was there before the run: the agent or the person may have written in it since, or made it themselves while
+        // the run went, and a file that somebody wrote is theirs. Cursio's hooks are out of it by now, so what is left in a file that was all the run's is the empty shell that the
+        // edit leaves (`left_by_the_edit`); more than that, or a file that none of the run's hooks were in, stays as it is, with its copy.
         if let Some((file, _)) = self.hooks_file.as_ref().filter(|(_, was)| !was) {
             let backup = crate::install::backup_path(file);
-            for gone in [Some(file), (!self.backup_was).then_some(&backup)].into_iter().flatten() {
-                if gone.is_file()
-                    && let Err(error) = std::fs::remove_file(gone)
-                {
-                    left.push(format!("{title}: {}", crate::io_words::cannot("take away", crate::install::shown(gone), &error)));
+            // Whether the file stays, with its copy: it is not the run's own, or it holds more than the run put there.
+            let keep = file.is_file()
+                && match (self.hooks_none, ours_in_it) {
+                    // The run put none of its hooks there: a file that stands there now is somebody's, and nothing is said of it.
+                    (true, false) => true,
+                    // Its hooks are out of it above: what is left decides.
+                    (true, true) => match std::fs::read_to_string(file) {
+                        Ok(text) if left_by_the_edit(&text) => false,
+                        Ok(_) => {
+                            left.push(tr_f!("{file} holds more than this try put in, so it was kept", file = crate::install::shown(file)));
+                            true
+                        }
+                        Err(error) => {
+                            left.push(format!("{title}: {}", crate::io_words::cannot("read", crate::install::shown(file), &error)));
+                            true
+                        }
+                    },
+                    // Hooks stood somewhere before the run, so none were taken out of this file above: it is judged as it always was.
+                    (false, _) => false,
+                };
+            if !keep {
+                for gone in [Some(file), (!self.backup_was).then_some(&backup)].into_iter().flatten() {
+                    if gone.is_file()
+                        && let Err(error) = std::fs::remove_file(gone)
+                    {
+                        left.push(format!("{title}: {}", crate::io_words::cannot("take away", crate::install::shown(gone), &error)));
+                    }
                 }
             }
         }

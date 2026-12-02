@@ -40,6 +40,18 @@ fn a_folder_that_is_a_path_from_here_is_sent_whole_by_spawn_and_agent_start() {
 }
 
 #[test]
+fn a_start_in_another_projects_folder_still_carries_the_pane_that_began_it_which_is_what_the_family_is_decided_by() {
+    // b4713: the Manager (the pane 7) starts a helper with `--cwd` in a second project. The folder and the Manager are two things that the start says, and the family is the second.
+    let other = crate::testkit::whole("/work/second-project");
+    let spawned = spawn_launch(&spawn_args(&["--cwd", &other, "--run", "ls"]), Some(7), None);
+    assert_eq!((spawned.cwd, spawned.parent_pane), (Some(other.clone()), Some(7)));
+    let options = ["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model"];
+    let agent = Args::read(&words(&["--cwd", &other]), &["--wait", "--terminal"], &options).unwrap();
+    let started = agent_start_launch(&agent, "claude", Some(7), None);
+    assert_eq!((started.cwd, started.parent_pane), (Some(other), Some(7)));
+}
+
+#[test]
 fn tab_new_takes_its_folder_from_the_same_place() {
     let tab = Args::read(&words(&["--cwd", "sub/dir"]), &["--json", "--focus", "--same-folder"], &["--name", "--cwd", "--layout", "--ratio", "--idem"]).unwrap();
     assert_eq!(folder_given(&tab, None), Some(under(&["sub", "dir"])));

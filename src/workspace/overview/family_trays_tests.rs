@@ -247,3 +247,7 @@ mod decide;
 /// `Close done` and `Review` in the head of that bar (`build214`): the helpers that are done are closed as a person closes each, and the Board opens on the family.
 #[path = "family_close_done_tests.rs"]
 mod close_done;
+
+/// A helper that works in another project's folder is in its Manager's family as any other is (`b4713`): the roster, the count and the Board's families read the pane that began it, not a folder.
+#[path = "family_other_project_tests.rs"]
+mod other_project;

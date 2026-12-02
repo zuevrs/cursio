@@ -612,7 +612,9 @@ fn the_list_button_of_the_bar_brings_the_drawer_and_a_hand_drawer_stays_until_es
     assert_eq!(cause(cx, &workspace), Some(Cause::Hand));
     let seen = spots(cx, handle, "");
     // Mended to the new fact by his A1018 (rule 8): the drawer used to have the same button in the same place, and a second press there put it away. Now the drawer is the list's own
-    // column and has no such button, so the bar's lies under it, where it was, and what puts away a drawer that a hand asked for is Escape.
+    // column and has no such button, so the bar's lies under it, where it was, and what puts away a drawer that a hand asked for is Escape. What the head of that column has in its first
+    // place is the pin (`side-keep`, his A1179a): a press on it asks the shell for `tabs_hide = never`, which keeps the list open and so takes the drawer away, and it is no second press of
+    // the bar's button. This window has no shell to write that word, so the drawer is still up after the press below.
     assert!(!seen.contains_key("tabs-layout"), "no layout button (fix417): {:?}", names(&seen));
     assert_eq!(seen["tabs-list"], first, "the bar's button did not move, and the drawer has no button of its own there");
     point_at(cx, handle, OVER_THE_PANES, MIDDLE);
@@ -621,7 +623,7 @@ fn the_list_button_of_the_bar_brings_the_drawer_and_a_hand_drawer_stays_until_es
     press_at(cx, handle, first[0] + first[2] / 2.0, first[1] + first[3] / 2.0, 2);
     settle(cx);
     draw(cx, handle);
-    assert!(up(cx, &workspace), "the press fell on the first row of the drawer, which has no button there: {:?}", cause(cx, &workspace));
+    assert!(up(cx, &workspace), "the press fell on the first row of the drawer, whose first place is the pin and no second press of the bar's button: {:?}", cause(cx, &workspace));
     type_key(cx, handle, "escape");
     assert!(!up(cx, &workspace), "Escape puts away a drawer that a hand asked for");
 }
@@ -638,9 +640,10 @@ fn in_the_drawer(at: [f32; 4]) -> bool {
 }
 
 /// The drawer of a list that hides itself is the list's own column floated over the panes (his A1018, «она же должна быть в футтере. т.е. при наведении открывается совсем другой сайдбар»):
-/// its head has the search and, under it, the chip of the projects, and its foot the funnel, the one menu and the plus, in the places the list has them. Its first button is where the list has
-/// its hide button, and a list that hides itself has no layout to come back to, so that place is empty: the three-line sign `tabs-list` is the bar's, for a drawer that is down, and the bar
-/// keeps it, under the drawer.
+/// its head has the search and, under it, the chip of the projects, and its foot the funnel, the one menu and the plus, in the places the list has them. Its first place is where the list has
+/// its hide button, and what stands there is the pin (`side-keep`, his A1179a, «Keep the tab list open»: a press writes `tabs_hide = never`, the list stays and the drawer goes away), not a
+/// button that puts the drawer away or brings a layout back, which a list that hides itself has none to come back to: the three-line sign `tabs-list` is the bar's, for a drawer that is
+/// down, and the bar keeps it, under the drawer.
 #[gpui_kit::test]
 fn the_drawer_of_a_list_that_hides_is_the_lists_own_column_and_has_no_first_button(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
@@ -663,18 +666,19 @@ fn the_drawer_of_a_list_that_hides_is_the_lists_own_column_and_has_no_first_butt
     assert!(seen["side-eye"][0] < seen["side-more"][0] && seen["side-more"][0] < seen["new-tab"][0], "the foot is the list's: the funnel at its left, then the menu, then the plus");
     assert!(seen["side-eye"][1] > 600.0 && seen["side-more"][1] > 600.0 && seen["new-tab"][1] > 600.0, "and it is the last row of the column");
     for gone in ["tabs-layout", "side-show", "side-hide"] {
-        assert!(!seen.contains_key(gone), "{gone}: a list that hides has no layout to come back to, and the drawer no first button of its own: {:?}", names(&seen));
+        assert!(!seen.contains_key(gone), "{gone}: a list that hides has no layout to come back to, and the first place of the drawer is the pin: {:?}", names(&seen));
     }
     assert_eq!(seen["tabs-list"], first, "the bar's button is where it was, under the drawer: nothing at the bar's left end moved");
     // MENDED to the new fact (his A1089a, rule 8): this line said that the drawer leaves the Sessions in their panel. There is no panel: the first assertion above says that the Sessions are
     // the last group of the drawer, which is the list's own column, and the drawer moves nothing of them.
 
-    // What lies at the place of the bar's button is the drawer's own first row, which has no button there, so a press at it is nothing.
+    // What lies at the place of the bar's button is the drawer's own first row, and what that row has in its first place is the pin: a press there asks the shell for `tabs_hide = never` (the
+    // pin's own test is in `tab_list_hide_tests`) and is no second press of the bar's button, which this window, with no shell to write the word, leaves as the drawer is.
     edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
     press_at(cx, handle, first[0] + first[2] / 2.0, first[1] + first[3] / 2.0, 2);
     settle(cx);
     draw(cx, handle);
-    assert!(up(cx, &workspace), "a press at the place of the bar's button does not put the drawer away: it has no button there");
+    assert!(up(cx, &workspace), "a press at the place of the bar's button does not put the drawer away by itself: what the first row has there is the pin, which asks the shell to keep the list");
 }
 
 /// The list in the layout is what it was: the drawer changed and nothing else. Its head has the hide button and the search, the chip row under it, its foot the funnel, the one menu and the

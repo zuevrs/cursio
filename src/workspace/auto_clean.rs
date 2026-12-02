@@ -20,6 +20,8 @@ use crate::worktree::clean::{self, Ask, History, Outcome};
 use crate::worktree::idle;
 use std::time::Duration;
 
+mod in_use;
+
 /// How long after the window starts the first look comes (the first minute of a window has enough to do), and how long between two looks.
 pub(super) const FIRST_LOOK: Duration = Duration::from_secs(90);
 pub(super) const EVERY: Duration = Duration::from_secs(30 * 60);
@@ -104,16 +106,19 @@ impl Workspace {
         let unused: Vec<(PathBuf, u32)> = days.iter().filter(|rule| rule.2 > 0).map(|rule| (rule.0.clone(), rule.2)).collect();
         let file = self.auto_clean.file.clone().unwrap_or_else(history_file);
         // The folders that the panes of this window are in: a Worktree that one is in stays (its tab is open).
-        let open: Vec<PathBuf> = self.panes.values().filter_map(|pane| pane.terminal.read(cx).cwd.clone()).collect();
+        let own: Vec<PathBuf> = self.panes.values().filter_map(|pane| pane.terminal.read(cx).cwd.clone()).collect();
         // What the person gave to run before a Worktree goes (`worktree_removed_command`), as the window's own removal runs it.
         let removed_command = self.config.worktree_removed_command.clone();
-        let held = cap::Ask { now, caps, open: open.clone(), removed_command: removed_command.clone() };
-        let idle_ask = idle::Ask { now, open: open.clone(), removed_command: removed_command.clone() };
-        let ask = Ask { now, days: 0, open, removed_command };
         self.auto_clean.pass = Some(cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
                 .spawn(async move {
+                    // A Worktree stays while anything works in it, not only a pane of this window: an agent of another window, of a trial window or of a terminal that is not Cursio's has
+                    // no pane here (b4711). What is there now is asked once, here, away from the window's thread, and the three rules are handed the one list.
+                    let open = in_use::with_outside(own);
+                    let held = cap::Ask { now, caps, open: open.clone(), removed_command: removed_command.clone() };
+                    let idle_ask = idle::Ask { now, open: open.clone(), removed_command: removed_command.clone() };
+                    let ask = Ask { now, days: 0, open, removed_command };
                     let history = History::at(file);
                     // The Tasks that GitHub merged go first (where a project's setting is on), and the Worktrees left alone and then what is over a cap are looked at after them.
                     let mut report = clean::Report::default();
