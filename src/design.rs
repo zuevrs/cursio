@@ -402,6 +402,12 @@ pub fn shadow(theme: &Theme, tone: Tone) -> Vec<BoxShadow> {
     shadow_in(theme.appearance == Appearance::Dark, tone)
 }
 
+/// What a tone casts when it stands at the window's FOOT: the same layers turned over, so that each falls up from the box onto what lies above it, as `shadow` falls down from a box at the top
+/// onto what lies below. A shadow that falls down from a bar that is the window's last row falls out of the window and is not seen (the bar at the foot that lies over the panes had none to show).
+pub fn shadow_up(theme: &Theme, tone: Tone) -> Vec<BoxShadow> {
+    shadow(theme, tone).into_iter().map(|layer| BoxShadow { offset: point(layer.offset.x, -layer.offset.y), ..layer }).collect()
+}
+
 /// The same for a place that knows only whether the window is dark (the library's menus).
 pub fn shadow_in(dark: bool, tone: Tone) -> Vec<BoxShadow> {
     match tone {

@@ -25,6 +25,24 @@ fn room(value: f32) -> Option<DefiniteLength> {
     Some(px(value).into())
 }
 
+/// The bar at the window's foot casts what the same bar casts at the top, turned over (his A1176b and A1212b: the foot is the top turned over, shadow and all): every layer of `shadow` has its
+/// fall reversed in `shadow_up` and keeps its blur, spread and colour, so what lies above the bar gets the shadow that what lies below a bar at the top gets. A relation, no number of a look.
+#[test]
+fn a_shadow_at_the_foot_is_the_shadow_at_the_top_turned_over() {
+    for (name, theme) in themes() {
+        for tone in [Tone::Ground, Tone::Raised, Tone::Floating] {
+            let (down, up) = (shadow(&theme, tone), shadow_up(&theme, tone));
+            assert_eq!(down.len(), up.len(), "{name} {tone:?}: the same layers");
+            for (below, above) in down.iter().zip(&up) {
+                assert_eq!(above.offset.y, -below.offset.y, "{name} {tone:?}: the fall is reversed");
+                assert_eq!(above.offset.x, below.offset.x, "{name} {tone:?}: nothing moves sideways");
+                assert_eq!((above.blur_radius, above.spread_radius, above.color), (below.blur_radius, below.spread_radius, below.color), "{name} {tone:?}: as soft and as dark");
+            }
+        }
+        assert!(shadow_up(&theme, Tone::Floating).iter().any(|layer| layer.offset.y < px(0.0)), "{name}: what floats has a layer that falls up");
+    }
+}
+
 /// What floats casts the tight shadow of a step since `halo_and_line` (s3); until then it was the sheet's. This pin said "Floating is the sheet's shadow, so that moving the
 /// constants into a table moves no picture", and is mended to the new fact: Floating is `SHADOW_POP`, and the sheet's own shadow is asked for by name (`sheet_tone`).
 #[test]

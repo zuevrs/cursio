@@ -233,6 +233,12 @@ impl StripMoves {
         let ink = design::edge(theme, design::Tone::Floating);
         // Inside what the strip clips to, as the pill of a chip was: the strip's edge cuts it where it cuts the chips.
         window.with_content_mask(Some(ContentMask { bounds: view }), |window| {
+            // A plate that stands on the bar itself is lifted off it by the shadow of `picked_look`, the one the pill of a picked tab has everywhere else (the sidebar's rows, a chip that is chosen with others),
+            // and it is the same at the top and at the foot because this is the one place that paints it. A plate held by a capsule or a family casts none: the holder has the rim and the shadow, and a
+            // second shadow inside it was a dark line beside the rim (his A1144f, A1151b).
+            if !held {
+                window.paint_drop_shadows(bounds, corners, &[design::picked_look(theme).shadow]);
+            }
             window.paint_quad(gpui_kit::PaintQuad { corner_radii: corners, ..fill(bounds, design::picked_fill(theme, in_capsule)) });
             if !held {
                 window.paint_quad(outline(bounds, ink, BorderStyle::default()).corner_radii(corners).background(Hsla { a: 0.0, ..ink }));

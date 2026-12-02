@@ -107,7 +107,8 @@ impl Workspace {
         let theme = self.theme;
         let over = self.strip_hides();
         probe::named(
-            bar.when_some(fill.filter(|_| over), |this, fill| this.bg(fill).shadow(design::shadow(&theme, Tone::Floating)))
+            // The shadow falls UP onto the panes: at the top a bar that lies over them casts down, and one that cast down at the foot cast it out of the window (nothing to see).
+            bar.when_some(fill.filter(|_| over), |this, fill| this.bg(fill).shadow(design::shadow_up(&theme, Tone::Floating)))
                 .when(over, |this| this.occlude())
                 // The line between the row and the panes that it lies over: the hairline that the list's drawer has at its edge.
                 .when(over, |this| this.child(div().absolute().left_0().right_0().top_0().h(px(1.0)).bg(design::edge(&theme, Tone::Ground)))),
