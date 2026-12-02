@@ -183,3 +183,24 @@ fn what_is_kept_of_manifests_is_bounded_in_number_and_in_bytes() {
     let (_, bytes) = manifest_memo::held();
     assert!(bytes <= manifest_memo::KEPT_BYTES, "{bytes} bytes of text are kept");
 }
+
+/// Only a file is read as a manifest. A device has no size that the cap on a manifest could stop (the size of `/dev/zero` is nothing) and is read for as long as it gives, which for that one is for ever, and
+/// a pipe is waited for until somebody writes to it; a folder of work that is a link to a repository that somebody else made can hold a link of the kind at the place of `plugin.toml`. A device that ends at
+/// once is the one that a test can try: what it gives is not what is asked, it is not read at all.
+#[cfg(unix)]
+#[test]
+fn a_manifest_that_is_not_a_file_is_not_read_whatever_it_would_give() {
+    let device = Scratch::new("manifest-memo-device");
+    device.create();
+    std::os::unix::fs::symlink("/dev/null", device.join("plugin.toml")).unwrap();
+    let folder = Scratch::new("manifest-memo-folder");
+    folder.create();
+    std::fs::create_dir(folder.join("plugin.toml")).unwrap();
+    for (name, dir) in [("a link to a device", &device), ("a folder", &folder)] {
+        let reads = manifest_memo::reads();
+        let found = look(dir, later());
+        assert_eq!(found.manifest.as_ref().expect_err("what is no file is no manifest"), "line 1: cannot read plugin.toml (it is not a file)", "{name}");
+        assert_eq!((found.manifest_sha256, found.run_sha256), (None, None), "{name}");
+        assert_eq!(manifest_memo::reads() - reads, 0, "{name}: it was read, and a device that does not end is read until the memory does");
+    }
+}

@@ -324,10 +324,11 @@ impl SceneCard {
         }
     }
 
-    /// The project's table changed under the card, or the front tab is in another project: the choices at the head and the one that stands are of the project now.
+    /// The project's table changed under the card, or the front tab is in another project: the choices at the head and the one that stands are of the project now. A tab that is in no project has no
+    /// `This project`, so a card that was on it goes to all projects; a card that is on `This Thread` stays on it, as the Thread is still there (`set_thread` says where it is not).
     pub fn set_front(&mut self, front: Option<Front>, cx: &mut Context<Self>) {
         if self.front != front {
-            if front.is_none() {
+            if front.is_none() && self.scope == Scope::This {
                 self.scope = Scope::All;
             }
             self.front = front;

@@ -938,6 +938,17 @@ fn discover_one_by(folder_name: &str, dir: &Path, now: SystemTime, stamp_of: fn(
             };
         }
     };
+    // Only a file is read. A device has no size that the cap below could stop (`/dev/zero` says it has none) and is read for as long as it gives, which may be for ever, and a pipe is waited for.
+    if !meta.is_file() {
+        manifest_memo::forget(&manifest_path);
+        return DiscoveredPlugin {
+            id: folder_name.to_string(),
+            dir: dir.to_path_buf(),
+            manifest_sha256: None,
+            run_sha256: None,
+            manifest: Err("line 1: cannot read plugin.toml (it is not a file)".to_string()),
+        };
+    }
     if meta.len() > MAX_MANIFEST_BYTES as u64 {
         manifest_memo::forget(&manifest_path);
         return DiscoveredPlugin {

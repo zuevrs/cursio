@@ -432,3 +432,18 @@ fn the_choice_of_the_front_thread_goes_away_with_it_and_the_card_goes_back_to_al
     assert!(!told.contains("scene card thread") && told.contains("stands glyphs"), "the tab that was in front has no Thread now: all projects, and the general background stands: {told}");
     assert!(!drawn(cx, handle).has("scene-card-scope-thread"));
 }
+
+#[gpui_kit::test]
+fn a_front_tab_that_leaves_its_project_keeps_the_card_on_this_thread_and_a_choice_there_is_the_thread_s_and_not_every_project_s(cx: &mut TestAppContext) {
+    let (_guard, handle, card) = card_window_for(cx, ThreadBackground::Glyphs, Some(alpha(None)), Some(mine(Some(ThreadBackground::Dusk))));
+    let (told, _listening) = listening(cx, &card);
+    settle(cx, handle);
+    assert!(said(cx, &card).contains("scene card thread: scope thread"), "a Thread that has a scene of its own opens on it: {}", said(cx, &card));
+    cx.update(|cx| card.update(cx, |card, cx| card.set_front(None, cx)));
+    settle(cx, handle);
+    let now = said(cx, &card);
+    assert!(now.contains("scene card thread: scope thread"), "the tab is in no project now but still shows its Thread, so the card stays on it: {now}");
+    click(cx, handle, &tile("aurora"));
+    assert_eq!(told.borrow().last(), Some(&Heard::SaveThread("session-one".to_string(), ThreadBackground::Aurora)), "kept for the Thread: {:?}", told.borrow());
+    assert!(told.borrow().iter().all(|heard| !matches!(heard, Heard::Save(_))), "no background of every project is written for it: {:?}", told.borrow());
+}
