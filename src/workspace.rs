@@ -117,6 +117,8 @@ mod key_mode_chip;
 mod key_run;
 mod key_commands;
 mod notice;
+/// The panes by kind and the scene that the remark key keeps (`remarks.rs`).
+mod remark_report;
 /// The list of the notices that the pane head's `...`, the palette and the View menu open (build240, item 4).
 mod notices_list;
 mod tab_drop;

@@ -99,6 +99,8 @@
 //!                     picture there, as a screenshot is (an offscreen build
 //!                     only: the real clipboard is the user's)
 //! describe /tmp/s.txt    the tabs and panes, which one is focused
+//! remark TEXT         type TEXT in the sheet of the remark key (a trial window has it: `key alt-cmd-shift-r` opens it, `key enter` keeps what was typed,
+//!                     `key escape` leaves it); `describe` says `remark: writing "..."`, then `remark: kept 001` while the line is at the foot
 //! tabnames /tmp/s.txt    what each tab says of itself, as the strip, the sidebar and the lists draw it
 //! facts /tmp/s.txt       what each tab knows about itself: its branch, its ports, the last thing its agent said
 //! chat /tmp/s.txt     the conversation of the agent in the pane in front, when it tells one
@@ -1942,6 +1944,19 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     });
                     if !typed {
                         eprintln!("cursio: no card of a question of ssh to type in");
+                    }
+                }
+                "remark" => {
+                    // `remark TEXT`: what is typed in the sheet of the remark key of a trial window (`key alt-cmd-shift-r` opens it, `key enter` keeps, `key escape` leaves).
+                    let text = unescape(rest);
+                    let mut typed = false;
+                    let _ = window.update(cx, |_, window, cx| {
+                        if let Some(shell) = shell.upgrade() {
+                            typed = shell.update(cx, |shell, cx| shell.type_into_remark(&text, window, cx));
+                        }
+                    });
+                    if !typed {
+                        eprintln!("cursio: no sheet of the remark key to type in");
                     }
                 }
                 "settingslibrary" => {

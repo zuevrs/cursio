@@ -8758,3 +8758,8 @@ Pictures from Point at the screen	Картинки из «Указать на э
 Spotlight's names of your newest Threads (up to 300, with the agent and the project)	Названия ваших новейших Тредов в Spotlight (до 300, с агентом и проектом)
 What macOS keeps of your Privacy answers, under the name of the app	Что macOS хранит из ваших ответов в разделе «Конфиденциальность» под именем приложения
 The app	Приложение
+# The remark key of a trial window: the sheet and the line that says what came of it (src/remark_ui.rs, src/shell/remark.rs)
+Remark	Заметка
+Kept as {}	Сохранено как {}
+Kept as {}, without {}	Сохранено как {}, без {}
+Not kept: {}	Не сохранено: {}

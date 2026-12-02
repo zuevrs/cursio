@@ -260,6 +260,8 @@ actions!(
         ChatFieldBack,
         // Mark as Unread on the pane that has the keyboard, whatever it is: a Terminal, a Browser or a Thread (`palette::Command::MarkAsUnread`, `workspace/unread_marks.rs`). Its key is Option-Command-U (`keymap/table.rs`).
         MarkAsUnread,
+        // The remark key of a trial window (`remarks.rs`, `remark_ui.rs`): bound only where `CURSIO_HOME` is set, and in no table, menu or page.
+        OpenRemark,
     ]
 );
 

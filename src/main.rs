@@ -606,6 +606,14 @@ mod models_probe;
 mod dotenv;
 // `cursio setting`: every setting of the settings file by its id, to read and to write from a program (b3520).
 mod setting_cli;
+// The remark key of a trial window and `cursio remarks`: the state of the window kept beside a line of words, under `~/.cursio-remarks/`.
+mod remarks;
+#[cfg(test)]
+mod remarks_tests;
+#[cfg(feature = "gui")]
+mod remark_picture;
+#[cfg(feature = "gui")]
+mod remark_ui;
 
 use wire::Request;
 
@@ -986,6 +994,7 @@ fn main() {
         Some("report") => std::process::exit(report::command(&rest())),
         Some("actions") => std::process::exit(action_list::command(&rest())),
         Some("setting") => std::process::exit(setting_cli::command(&rest())),
+        Some("remarks") => std::process::exit(remarks::command(&rest())),
         Some("import") => std::process::exit(import::command(&rest())),
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))

@@ -20,7 +20,7 @@ const QUICK_TERMINAL: &str = "the quick terminal is a panel of a Mac's alone so 
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 128] = [
+const STEPS: [(&str, &str); 129] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -102,6 +102,8 @@ const STEPS: [(&str, &str); 128] = [
     ("railshot", WORKS),
     ("railtype", WORKS),
     ("rclick", WORKS),
+    // Mended to the new fact (the remark key of a trial window): the table is 129 rows, not 128, with the step `remark`, which types a line into the sheet of that key and goes by the same arm on every system; written from the code, not run on a Windows PC.
+    ("remark", WORKS),
     ("render", WORKS),
     ("resize", WORKS),
     ("reveal", WORKS),

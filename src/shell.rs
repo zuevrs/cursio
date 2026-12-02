@@ -136,6 +136,10 @@ mod window_capture_key;
 mod window_capture_key_tests;
 #[cfg(all(test, feature = "offscreen", unix))]
 mod ssh_questions_tests;
+// The remark key of a trial window: what is gathered at the press, the sheet and the keep (`remarks.rs`).
+mod remark;
+#[cfg(all(test, feature = "offscreen", unix))]
+mod remark_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, PageStart, Watching};
 use crate::design::{Form, Shaped};
@@ -492,6 +496,8 @@ pub struct Shell {
     _ask_events: Option<Subscription>,
     put_away: Vec<u64>,
     ask_watch: Option<Task<()>>,
+    /// The sheet of the remark key, while it is up and for the moment after it (`remark.rs`): only a trial window has one.
+    remark: Option<remark::OpenRemark>,
 }
 
 impl Shell {
@@ -720,6 +726,7 @@ impl Shell {
             _ask_events: None,
             put_away: Vec::new(),
             ask_watch: None,
+            remark: None,
         };
         shell.style = state.style.unwrap_or(shell.config.hotkey.style);
         // What the microphone and the recognizer say comes here, from any thread.
@@ -3044,6 +3051,9 @@ impl Shell {
             let mono = SharedString::from(self.config.font.family.clone());
             ask.update(cx, |ask, cx| ask.set_look(theme, mono, cx));
         }
+        if let Some(open) = &self.remark {
+            open.view().update(cx, |view, cx| view.set_look(theme, cx));
+        }
         let agents = self.rail_entries(cx);
         self.wake_watching(window, cx);
         self.read_far_menu(&agents, window, cx);
@@ -4690,6 +4700,7 @@ impl Shell {
         }
         out.push_str(&self.describe_theme_editor(cx));
         out.push_str(&self.describe_scene_card(cx));
+        out.push_str(&self.describe_remark(cx));
         out
     }
 
@@ -4907,7 +4918,7 @@ impl Render for Shell {
         // The notice that a newer Cursio is out waits while a sheet is over the window (build33_update_notices): beside the sheet it
         // would show dimmed and cut in half. The window under is told when this changes, and every sheet notifies the shell as it opens
         // and closes.
-        let covered = self.customize.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some() || self.scene_card.is_some() || self.ask.is_some();
+        let covered = self.customize.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some() || self.scene_card.is_some() || self.ask.is_some() || self.remark_is_writing();
         if let Slot::Ready { workspace, .. } = &self.list[self.active].slot
             && workspace.read(cx).update_covered() != covered
         {
@@ -4930,6 +4941,8 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ClosePane, window, cx| {
                 if this.ask.is_some() {
                     this.put_the_question_away(window, cx);
+                } else if this.remark_is_writing() {
+                    this.close_remark(window, cx);
                 } else if this.scene_card.is_some() {
                     this.close_scene_card(window, cx);
                 } else if this.theme_editor.is_some() {
@@ -4968,6 +4981,7 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &CopyDiagnostics, window, cx| this.copy_diagnostics(window, cx)))
             .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| this.check_for_updates(cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenRemark, window, cx| this.open_remark(crate::remarks::is_trial(), window, cx)))
             .child(body)
             // Over everything else, with the keyboard.
             // The sheet of Customize is not drawn while the card that chooses the background is open (it is the Thread behind that the card is for) and is not closed either (`scene.rs`).
@@ -4976,6 +4990,8 @@ impl Render for Shell {
             .children(self.import.clone().map(|sheet| over_the_window(layer_deferred, sheet)))
             .children(self.theme_editor.as_ref().map(|open| over_the_window(layer_deferred, open.view.clone())))
             .children(self.scene_card.as_ref().map(|open| over_the_window(layer_deferred, open.view.clone())))
+            // The sheet of the remark key is the last of the sheets but what ssh asks.
+            .children(self.remark.as_ref().map(|open| over_the_window(layer_deferred, open.view())))
             // What ssh asks is over all of them: it is what a connection waits for.
             .children(self.ask.clone().map(|sheet| over_the_window(layer_deferred, sheet)));
         // A Windows window has no buttons of the system's in its bar: its three buttons go over all of this, at the right end of the bar, and a strip that moves the window stays

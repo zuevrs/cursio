@@ -584,6 +584,8 @@ pub(crate) fn bind_keys_with(cx: &mut gpui_kit::App, keys: &config::KeysConfig) 
     crate::diary::install(cx);
     let mut bindings = crate::keymap::bindings(keys, cx);
     bindings.extend(field_keys());
+    // The remark key is outside the table of keys on purpose: it is in no menu, palette or page, and only a trial window has it (`remark_ui::bindings`).
+    bindings.extend(crate::remark_ui::bindings(cx));
     cx.bind_keys(bindings);
 }
 
