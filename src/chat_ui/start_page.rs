@@ -9,7 +9,7 @@
 //! of the list is its way). Since `design56_new_tab_modern` (the owner's words of 2026-11-15: «дизайн нового таба конечно отвратительный. колхозный и не современный») the page is
 //! drawn by ONE table of numbers, the top of this file: the type is a ladder of four steps (a title of 24 over names of 13), every gap is a rung of the spacing scale (8 under the
 //! title, 24 to the chips, 16 to the grid, 12 between cells, 24 to the hint), and the grid is of equal cells of 136 by 72 points, four to a row at the most. A cell has the agent's mark at
-//! its top left, its name at its bottom left, and at its top right how it stands: the green dot of an agent that is ready, the word of what it waits for (`Sign in`), or the key of
+//! its top left, its name at its bottom left, and at its top right what it waits for (`Sign in`; an agent that is ready says nothing there, and has no tip: b4680), or the key of
 //! the Terminal. A cell is seen at rest (its fill and its hairline are held to a contrast over the pane by the tests); the lit cell, the agent that a new tab would take
 //! (`agent_for_new_thread`), has the quiet fill of a chosen choice and is the one that Return starts; the ring of the keyboard is drawn only on a cell that a key has moved it to, or
 //! that the Tab key came to, and never on a cell that nobody chose.
@@ -42,9 +42,8 @@ pub(crate) const PAGE: &str = "chat-start-page";
 pub(crate) const TILE_PREFIX: &str = "chat-start-tile-";
 /// The name of the Terminal's key where it stands at the corner of its cell.
 pub(crate) const KEY_PROBE: &str = "chat-start-key";
-/// The names of the quiet line under the title, of the green dot of a ready agent (`chat-start-dot-codex`) and of the word that an agent that is not ready says (`chat-start-word-opencode`).
+/// The names of the quiet line under the title and of the word that an agent that is not ready says (`chat-start-word-opencode`). An agent that is ready says nothing at its corner.
 const QUIET_PROBE: &str = "chat-start-quiet";
-const DOT_PREFIX: &str = "chat-start-dot-";
 const WORD_PREFIX: &str = "chat-start-word-";
 /// What the page calls itself, and what its tab, its head and the palette call it until a cell is chosen.
 pub(crate) const NEW_TAB: &str = tr_const!("New tab");
@@ -75,13 +74,11 @@ const GAP_HINT: f32 = S5;
 /// Between a chip's own parts (its picture, its words and its caret).
 const CHIP_STEP: f32 = design::HALF;
 
-/// A cell of the grid, 136 by 72, with 12 round what is in it: the mark (28) at the top left, the name at the bottom left, how the agent stands at the top right.
+/// A cell of the grid, 136 by 72, with 12 round what is in it: the mark (28) at the top left, the name at the bottom left, what the agent waits for at the top right.
 const CELL_W: f32 = 136.0;
 const CELL_H: f32 = 72.0;
 const CELL_PAD: f32 = S3;
 const MARK: f32 = 28.0;
-/// The dot of an agent that is ready, at the corner of its cell.
-const DOT: f32 = 6.0;
 /// How many cells stand in a row at most: more are not a choice at a glance, and the rows that the width needs hold the rest.
 const MOST_PER_ROW: usize = 4;
 /// A chip: as high as a control of a form (`design::rhythm::CONTROL`), 12 at the sides, and a step of 6 between its parts.
@@ -265,12 +262,13 @@ pub(crate) struct Tile {
     pub lit: bool,
     /// The agent is here but waits for something that the person does (a sign-in) or its last check failed: the mark and the name are dim, and its tip says why.
     pub dim: bool,
-    /// The word that the list of agents says of an agent that is not ready (`Sign in`, `Failed`, `Not installed`), which stands at the cell's corner in place of the dot (`corner_of`).
-    /// Empty for an agent that is ready, which has the green dot, and for the shell and the Browser, which have no state to say.
+    /// The word that the list of agents says of an agent that is not ready (`Sign in`, `Failed`, `Not installed`), which stands at the cell's corner (`corner_of`).
+    /// Empty for an agent that is ready, which says nothing there, and for the shell and the Browser, which have no state to say.
     pub status: String,
-    /// What the tip says, one row for each, and where the tile has a key of its own the key at the right of the last one.
+    /// What the tip says, one row for each, and where the tile has a key of its own the key at the right of the last one. Empty for an agent that is ready: there is nothing in it that a
+    /// person does something about (the start line and what the agent lacks are the list's and the page of the agent in Settings'), and a tile that has nothing to say has no tip.
     pub says: Vec<String>,
-    /// What is known of the agent besides: the default, how much of its plan is left, why its check failed (`AgentRow::note`). Empty where nothing is.
+    /// What is known of the agent besides, for an agent that waits: the default, how much of its plan is left, why its check failed (`AgentRow::note`). Empty where nothing is.
     pub note: String,
     /// The key that does the same as the tile (`Terminal` only: New Terminal's): at the cell's corner where it is short enough (`corner_of`), and always in the tip.
     pub keys: Option<&'static str>,
@@ -302,9 +300,13 @@ fn sentence(words: &str) -> String {
 
 impl Tile {
     fn of_agent(row: &AgentRow) -> Tile {
-        let says = reason_of(&row.word).map(str::to_string).into_iter().chain(row.tip_lines()).collect();
-        // The list says a word only where there is something to do or something wrong; an agent that it says nothing of can be started, and the tile says nothing of it either.
-        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: !row.word.is_empty(), status: row.word.clone(), says, note: row.note.clone(), keys: None, shell: false, browser: false }
+        // The list says a word only where there is something to do or something wrong; an agent that it says nothing of can be started, and the tile says nothing of it either: no dot and no
+        // tip (b4680, his words: «какая польза для юзера?»). What it would have said is kept where a person looks for it: the start line and what the agent lacks are in the tip of its row in the
+        // list of agents, and its page in Settings has the command and the way to make it the default.
+        let waits = !row.word.is_empty();
+        let says = if waits { reason_of(&row.word).map(str::to_string).into_iter().chain(row.tip_lines()).collect() } else { Vec::new() };
+        let note = if waits { row.note.clone() } else { String::new() };
+        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: waits, status: row.word.clone(), says, note, keys: None, shell: false, browser: false }
     }
 
     /// The tile `Browser`: a globe, the name, and one sentence in its tip. It has no key of its own (the palette's `New Browser tab` is its other way in) and is never lit: it is no
@@ -768,27 +770,23 @@ fn picker(name: &'static str, parts: Vec<AnyElement>, theme: Theme, wire: Wire) 
     named(crate::controls::key_stop(element, &handle, name, &theme), move || name.to_string()).into_any_element()
 }
 
-/// What stands at the top right of a cell: how the agent stands, or the key that does the same as the cell.
+/// What stands at the top right of a cell: what the agent waits for, or the key that does the same as the cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Corner<'a> {
-    /// An agent that is ready: the green dot.
-    Ready,
     /// An agent that waits for something that the person does, or whose check failed: the word that the list of agents says of it (`Sign in`, `Failed`, `Not installed`).
     Waits(&'a str),
     /// The key that does the same as the cell (the Terminal's), where it is short enough to stand there; a longer one is left to the tip.
     Key(&'a str),
-    /// Nothing: the Browser has no key of its own, and a Terminal whose key is too long has it in its tip.
+    /// Nothing: an agent that is ready has nothing to say that a person does something about (b4680), the Browser has no key of its own, and a Terminal whose key is too long has it in its tip.
     Empty,
 }
 
-/// What `tile` says at its corner. An agent that waits for something says the word and no dot, so that a dot always means ready.
+/// What `tile` says at its corner: the word of what an agent waits for, the Terminal's key, or nothing.
 pub(crate) fn corner_of(tile: &Tile) -> Corner<'_> {
     if !tile.status.is_empty() {
         Corner::Waits(&tile.status)
     } else if let Some(keys) = tile.keys.filter(|keys| keys.chars().count() <= KEY_FITS) {
         Corner::Key(keys)
-    } else if tile.is_agent() {
-        Corner::Ready
     } else {
         Corner::Empty
     }
@@ -801,28 +799,11 @@ struct Setting {
     menu_open: bool,
 }
 
-/// The least that the dot of a ready agent may read on its cell, as the theme holds the dots of how something stands on every surface of its ladder (`Theme::done`: 3 : 1).
-const DOT_LEAST: f32 = 3.0;
-
-/// The colour of the dot on a cell filled with `fill`: the theme's own `done`, and, where the cell's fill is one that the theme's ladder does not hold it on (the lit cell's, which is
-/// a step off it: the dot read 2.80 : 1 there in Cursio Light), `done` moved toward the text by as little as makes it read `DOT_LEAST`.
-fn dot_ink(theme: Theme, fill: gpui_kit::Hsla) -> gpui_kit::Hsla {
-    let reads = |ink: gpui_kit::Hsla| crate::theme::contrast(crate::theme::over(ink, fill), fill) >= DOT_LEAST;
-    if reads(theme.done) {
-        return theme.done;
-    }
-    (1..=10).map(|step| crate::theme::mix(theme.done, theme.text, step as f32 / 10.0)).find(|tried| reads(*tried)).unwrap_or(theme.text)
-}
-
-/// The corner of a cell, drawn: the dot, the word or the key, each with a name that a script knows it by (`chat-start-dot-codex`, `chat-start-word-opencode`, `chat-start-key`). The word
-/// is the warning's colour moved only as far as it needs to read on the cell's own fill, and the dot's colour is held the same way (`dot_ink`).
+/// The corner of a cell, drawn: the word or the key, each with a name that a script knows it by (`chat-start-word-opencode`, `chat-start-key`). The word is the warning's colour moved only
+/// as far as it needs to read on the cell's own fill.
 fn corner_element(tile: &Tile, fill: gpui_kit::Hsla, theme: Theme) -> Option<AnyElement> {
     let quiet = || div().flex_none().whitespace_nowrap().text_size(px(MICRO)).line_height(px(MICRO_H));
     match corner_of(tile) {
-        Corner::Ready => {
-            let name = format!("{DOT_PREFIX}{}", tile.id);
-            Some(named(widgets::dot(dot_ink(theme, fill), DOT), move || name).into_any_element())
-        }
         Corner::Waits(word) => {
             let name = format!("{WORD_PREFIX}{}", tile.id);
             Some(named(quiet().text_color(legible_on(theme.warn, fill, theme)).child(SharedString::from(word.to_string())), move || name).into_any_element())
@@ -832,9 +813,9 @@ fn corner_element(tile: &Tile, fill: gpui_kit::Hsla, theme: Theme) -> Option<Any
     }
 }
 
-/// One cell: its mark at the top left, how the agent stands at the top right and its name at the bottom left. At rest it has the fill of a card and its hairline, so that it is a cell on the
+/// One cell: its mark at the top left, what the agent waits for at the top right (nothing, where it is ready) and its name at the bottom left. At rest it has the fill of a card and its hairline, so that it is a cell on the
 /// pane; the lit one has the quiet fill of a chosen choice, the pointer's wash is for the others, and the ring of the keyboard is for the one that a key has moved it to. Each is a stop of
-/// the Tab key, and says in its tip what it is not told by its words.
+/// the Tab key. One that waits says in its tip why; one that is ready has no tip, but for the name that its cell cuts.
 fn tile_element(ix: usize, tile: &Tile, cell_w: f32, setting: Setting, ringed: bool, handle: &FocusHandle, me: &WeakEntity<StartPage>) -> AnyElement {
     let Setting { theme, menu_open } = setting;
     let probe = format!("{TILE_PREFIX}{}", tile.id);
@@ -1188,11 +1169,12 @@ mod tests {
     }
 
     #[test]
-    fn a_cell_says_at_its_corner_that_an_agent_is_ready_or_what_it_waits_for_or_the_key_of_the_terminal() {
+    fn a_cell_says_at_its_corner_what_an_agent_waits_for_or_the_key_of_the_terminal_and_nothing_for_an_agent_that_is_ready() {
         let rows = vec![row("claude-code", "Claude Code", "", true), row("opencode", "OpenCode", "Sign in", false), row("gemini", "Gemini CLI", "Failed", false), row("grok", "Grok", "Not installed", false)];
         let tiles = tiles(&AgentList { browser: true, ..list(rows, true) });
         let corners: Vec<Corner> = tiles.iter().map(corner_of).collect();
-        assert_eq!(corners[..4], [Corner::Ready, Corner::Waits("Sign in"), Corner::Waits("Failed"), Corner::Waits("Not installed")], "a dot means ready, and an agent that waits says what for: never both");
+        // Mended to the new fact (b4680, his words «какая польза для юзера?»): the dot of a ready agent is gone, an agent that is ready says nothing at its corner and one that waits says what for.
+        assert_eq!(corners[..4], [Corner::Empty, Corner::Waits("Sign in"), Corner::Waits("Failed"), Corner::Waits("Not installed")], "an agent that is ready says nothing, and one that waits says what for");
         assert_eq!(corners[4], Corner::Empty, "the Browser has no key of its own and no state to say");
         assert_eq!(corners[5], agent_list::terminal_keys().map_or(Corner::Empty, Corner::Key), "the Terminal carries its key where the key is bound");
         assert_eq!((tiles[5].keys, tiles[5].status.as_str()), (agent_list::terminal_keys(), ""), "and keeps it for the tip too");
@@ -1458,6 +1440,26 @@ mod tests {
     }
 
     #[test]
+    fn a_ready_agent_has_no_tip_whatever_is_known_of_it_but_for_its_name_where_the_cell_cuts_it_and_one_that_waits_keeps_its_own() {
+        // b4680, his words «зачем еще кстати показывать при наведении на карточку вот это и ставить зеленую точку? какая польза для юзера?»: the start line and the sentences of what an agent lacks,
+        // which a ready agent's cell used to say, are the list's (the tip of its row) and the page of the agent in Settings'; the cell of an agent that is ready says nothing a person does something about.
+        let mut ready = row("pi", "pi", "", false);
+        ready.note = "The default \u{b7} 40% of the plan is left".into();
+        ready.lacks = "no side questions \u{b7} stops to send".into();
+        let tile = Tile::of_agent(&ready);
+        assert_eq!((tile.status.as_str(), tile.note.as_str(), tile.says.len(), tile.dim), ("", "", 0, false), "nothing to say of an agent that is ready, and it is not dimmed");
+        assert!(tile.tip_rows(true).is_empty(), "a cell that holds its name has no tip at all");
+        assert_eq!(tile.tip_rows(false), [("pi".to_string(), None)], "a cell that cuts its name has the name and nothing else");
+        // An agent that waits keeps its word at the corner and the reason first in its tip, as it had them.
+        let mut waits = row("opencode", "OpenCode", "Sign in", false);
+        waits.lacks = ready.lacks.clone();
+        let tile = Tile::of_agent(&waits);
+        assert_eq!(corner_of(&tile), Corner::Waits("Sign in"));
+        assert_eq!(tile.tip_rows(true)[0].0, "Needs a sign-in before it can answer");
+        assert!(tile.dim);
+    }
+
+    #[test]
     fn the_terminal_tile_says_what_it_is_and_its_own_key_is_at_the_right_of_the_last_row() {
         let shell = Tile::of_shell();
         assert_eq!((shell.id.as_str(), shell.name.as_str(), shell.lit, shell.dim), ("terminal", "Terminal", false, false));
@@ -1528,7 +1530,7 @@ mod tests {
         // there, and a ring of 5.4 : 1 stood on a tile that nobody had chosen. Here the fill is held to 1.10 : 1 and the hairline to 1.25 : 1, at rest, pointed at and lit; the ring to the theme's own
         // 3 : 1 (`FOCUS_LEAST`) on the cell at rest, which is a tone of its ladder, and on the pane round it, where the ring's outer edge lies in every state. On the lifted fill of the pointer and
         // of the choice the ring reads a step less (2.66 at the lowest, Nord's lit cell) and is held to 2.5: a ring is drawn only where a key moved it, and no second ring colour is made for it. A
-        // name is held to 4.5 : 1 in the ink it is drawn in, the dot of a ready agent (`dot_ink`) and the key of the Terminal to 3 : 1, the word of what an agent waits for to 4.5 : 1.
+        // name is held to 4.5 : 1 in the ink it is drawn in, the key of the Terminal to 3 : 1, the word of what an agent waits for to 4.5 : 1.
         const FILL_LEAST: f32 = 1.10;
         const RIM_LEAST: f32 = 1.25;
         const RING_ON_LIFTED_FILL_LEAST: f32 = 2.5;
@@ -1548,7 +1550,6 @@ mod tests {
                     ("the ring on the cell", ring, if what == "at rest" { FOCUS_LEAST } else { RING_ON_LIFTED_FILL_LEAST }),
                     ("the ring on the pane round the cell", contrast(over(theme.focus, ground), ground), FOCUS_LEAST),
                     ("the name", contrast(over(name, fill), fill), 4.5),
-                    ("the dot of a ready agent", contrast(over(dot_ink(theme, fill), fill), fill), DOT_LEAST),
                     ("the word of what an agent waits for", contrast(legible_on(theme.warn, fill, theme), fill), 4.5),
                 ];
                 for (reading, got, least) in readings {

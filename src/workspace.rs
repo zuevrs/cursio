@@ -269,6 +269,9 @@ mod tab_menu_card_tests;
 // The card of a row of the list stands beside the list (`beside_card.rs`, b1706).
 #[cfg(all(test, feature = "offscreen"))]
 mod beside_card_tests;
+// The card of a row is painted over the cards docked over a Thread's field and not under them (b4648).
+#[cfg(all(test, feature = "offscreen"))]
+mod beside_over_dock_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod close_leaks_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1021,10 +1024,17 @@ mod look_editor;
 // `Insert recent path...` (`build186`, l2): the list, the typing of the path that is picked, and the key that a person gives it.
 #[cfg(all(test, feature = "offscreen"))]
 mod recent_paths_window_tests;
+// The head of a pane is painted over the scene that lies behind its Thread, and the buttons of a float's head too (b4679).
+#[cfg(all(test, feature = "offscreen"))]
+mod head_over_scene_tests;
 // With the list of the tabs at the left the head of a pane stands in the bar's row: one row at the top of the window, not two (`design22_one_row_chrome`).
 mod head_row;
 #[cfg(all(test, feature = "offscreen"))]
 mod head_row_tests;
+// A pointer that did not move brings no head: the window changed under it (the pill went, a pane moved) and the head that is newly under it is not lit until it moves (b4681).
+mod heads_still;
+#[cfg(all(test, feature = "offscreen"))]
+mod heads_still_tests;
 // The cards of the window as ONE surface, in either interface style of a Mac: how much ground they leave at the window's edges and what each side of a card meets (`design31_glass_one_surface`).
 mod one_surface;
 // The list of the vertical tabs at the right edge as well as the left (`tabs_side`, `build187`, b673): where it stands, from one place, and what a change of the side lets go of.
@@ -1132,6 +1142,9 @@ mod bar_room_tests;
 // A lone tab is drawn whole or told by the chip of the tabs, and the search and the menu are never cut by the window's edge, at every width.
 #[cfg(all(test, feature = "offscreen"))]
 mod lone_tab_tests;
+// A capsule of the bar's right end that has no room is dropped whole and never cut by the window's edge (b4649).
+#[cfg(all(test, feature = "offscreen"))]
+mod bar_whole_capsules_tests;
 // A helper whose Thread is on its way up is told to the roster over its Manager's field as starting, once the start has gone on for two seconds (`starting_helpers`).
 #[cfg(all(test, feature = "offscreen"))]
 mod family_starting_tests;
@@ -3067,6 +3080,8 @@ pub struct Workspace {
     pending_pages: HashSet<PaneId>,
     /// The panes whose head a hand brought whole with `Reveal pane head`, until the command is run again for them (`pane_head_shows.rs`).
     head_revealed: HashSet<PaneId>,
+    /// Whether the heads may be lit by what lies under a pointer that has not moved (`heads_still.rs`, b4681).
+    heads_still: heads_still::HeadsStill,
     /// The clone that `Open repository...` is making, if one is going on (`open_repo.rs`).
     open_repo: open_repo::State,
     /// The look that cleans away the Worktree of a Task whose pull request was merged, when the setting is on (`auto_clean.rs`, b872).
@@ -3595,6 +3610,9 @@ impl Render for Workspace {
         } else {
             self.tabs[self.active].root.layout_zoomed(area, pane_gap(), self.tabs[self.active].zoomed)
         };
+        // Where the panes stand and whether the pill is up, for the rule that a pointer which did not move brings no head (`heads_still.rs`).
+        let sight = self.heads_sight();
+        self.heads_still.frame(sight);
         // What the row is, told to the heads and the panel that are drawn below: which card wears the window's corner, and which heads take the window by.
         self.note_one_row(one_row, at_foot, &self.layout.panes, top, window);
         // In a window of a Mac, in either style, the heads stay in their cards and the bar's buttons stand over the right end of the head of the card at the window's right edge: the
@@ -3852,7 +3870,9 @@ impl Render for Workspace {
             // The gutter above the cards, where the bar that hides is not: a place to take the window by.
             .children(self.host_edge_drag(window))
             // The ear of the pill (`chrome_pill.rs`): the pointer in the strip at the top left corner, a press, the pointer leaving; none unless the buttons are asked to show on hover.
-            .children(self.chrome_ears(cx));
+            .children(self.chrome_ears(cx))
+            // The ear of the heads (`heads_still.rs`): where the pointer moves, so that a head is lit only by a move that was made.
+            .child(self.heads_ear(cx));
         // The window's width follows the list's, when the switch says so (`sidebar_width.rs`).
         self.keep_work_width(edges.list(), window, cx);
         // The bar's buttons that stand OVER the heads of the cards (a window of a Mac) are laid after the cards, over them: see below.

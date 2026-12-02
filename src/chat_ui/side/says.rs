@@ -2,17 +2,16 @@
 //! words that stand in its field and the round button at the end of it, for each state the side is in. The window reads these and draws them; nothing
 //! here touches a pane, so each state a person can see is a test of data.
 //!
-//! The card is quiet at rest and answers the moment a question goes: the field empties and says it waits, the arrow becomes the square that ends the
-//! question, and (in `live`) one dim line under the question says what the side does, with its time. A question that is typed while another is on its
-//! way waits its turn, and the field says so.
+//! The card is quiet at rest and answers the moment a question goes: the field empties, the arrow becomes the square that ends the question, and (in
+//! `live`) ONE dim line under the question says what the side does, with its time. Nothing else says it (b4647: the card said one fact in three places, the
+//! row of the thought, the line and the field's words): the field keeps its own words while an answer is on its way, and the row of the thought that is being
+//! thought is not drawn while the line says it (`in_the_line`). A question that is typed while another is on its way waits its turn, and the field says so.
 
 use super::phase::Phase;
 use crate::chat::Item;
 
-/// What the field says while it waits for a question.
+/// What the field says while it waits for a question, and while an answer is on its way (what the side does then is the line's to say).
 pub(super) const ASK: &str = tr_const!("Ask on the side");
-/// What the field says from the moment a question has gone until the answer is over.
-pub(super) const WAITING: &str = tr_const!("Waiting for the answer\u{2026}");
 /// What the field says while a second question is already waiting for its turn: short, because the field is a card's width.
 pub(super) const NEXT_WAITS: &str = tr_const!("Next question waits\u{2026}");
 
@@ -60,14 +59,12 @@ pub(super) fn busy(phase: &Phase, facts: &Facts) -> bool {
 }
 
 /// What the field and the button say. While an answer is on its way a field with nothing in it has the square (it is the one thing to do), and a
-/// field with words keeps the arrow: that question waits its turn.
+/// field with words keeps the arrow: that question waits its turn. The field keeps its own words while the answer is on its way: that the side works is
+/// the line's to say, and `Waiting for the answer` said it a second time (b4647); the field speaks only of what the line does not, a second question that
+/// waits for its turn.
 pub(super) fn say(phase: &Phase, facts: Facts) -> Say {
     let on_its_way = busy(phase, &facts);
-    let placeholder = match (on_its_way, facts.queued) {
-        (false, _) => tr!(ASK),
-        (true, false) => tr!(WAITING),
-        (true, true) => tr!(NEXT_WAITS),
-    };
+    let placeholder = if on_its_way && facts.queued { tr!(NEXT_WAITS) } else { tr!(ASK) };
     let button = if on_its_way && !facts.words { Button::Stop { stopping: facts.stopping } } else { Button::Send { lit: facts.words } };
     Say { placeholder, button }
 }
@@ -89,6 +86,13 @@ pub(super) fn turn_open(items: &[Item]) -> bool {
         }
     }
     false
+}
+
+/// Whether the row at `at` is the thought that is being thought: the last of the log, in a turn that has no word of its answer yet. The line under the question
+/// says it (`Thinking`, the title that the thought gave itself and the time), so the row would say it a second time (b4647): while the line stands the row is not
+/// drawn, and it is the thought's own row (`Thought 4s`) from the moment the thought is over, as in every Thread.
+pub(super) fn in_the_line(items: &[Item], at: usize) -> bool {
+    at + 1 == items.len() && matches!(items.get(at), Some(Item::Thought(_))) && turn_open(items) && !answering(items)
 }
 
 /// The words of the last question that was asked in the side, whether or not it has begun: what `Try again` asks once more.

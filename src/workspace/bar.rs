@@ -1638,8 +1638,34 @@ impl Workspace {
             // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,
             // the board of the agents), then the panel of files and changes and the one menu that has the rest.
             .child({
+                // A group with nothing in it (the search and the eye hidden, and no new task or board) is not there, with its gap. Each group stands in a capsule of its own (`bar_capsules.rs`, b3302),
+                // unless the whole right end is one capsule already (a strip that hides, `capsules`, b3314).
+                let actions = self.bar_group(
+                    "bar-capsule-actions",
+                    super::bar_capsules::Holding::of(in_capsules, capsules),
+                    [
+                        draws.activity.then(|| self.activity_button(in_plate, cx).into_any_element()),
+                        draws.palette.then(|| self.search_button_in("palette", in_plate, cx).into_any_element()),
+                        draws.board.then(|| self.cockpit_strip(alerts, in_plate, window, cx).into_any_element()),
+                        // The strip's plus is the last button of the right group, as in Rex Beta's bar (the eye, the command, the plus), and stays where it is as the tabs come and go (b3931).
+                        // It comes and goes with a strip that hides, as the tabs do.
+                        (build_strip && new_tab_drawn && !plus_given_up).then(|| {
+                            let fade = (self.strip_hides() && !whole).then(|| self.strip_out()).filter(|out| *out < 1.0);
+                            self.strip_plus(in_plate, fade, cx)
+                        }),
+                    ],
+                );
+                // The panel of files and changes and the one menu. The menu is in the foot of the list while the list stands in the layout (`carried`), and a group with neither
+                // is not there, with its gap.
+                let window_group = self.bar_group(
+                    "bar-capsule-window",
+                    super::bar_capsules::Holding::of(in_capsules, capsules),
+                    [
+                        draws.files.then(|| self.files_button_in(false, in_plate, cx).into_any_element()),
+                        (!carried).then(|| self.more_button_in("bar-more", in_plate, cx).into_any_element()),
+                    ],
+                );
                 let groups = div()
-                    .flex_none()
                     .flex()
                     .items_center()
                     // In the one capsule of a strip that floats the two groups stand as buttons of one, discs that touch; in a capsule each they are as far apart as two capsules of a row of the strip
@@ -1650,34 +1676,32 @@ impl Workspace {
                         design::rhythm::BETWEEN_CAPSULES
                     } else {
                         design::rhythm::BETWEEN_GROUPS
-                    }))
-                    // A group with nothing in it (the search and the eye hidden, and no new task or board) is not there, with its gap. Each group stands in a capsule of its own (`bar_capsules.rs`, b3302),
-                    // unless the whole right end is one capsule already (a strip that hides, `capsules`, b3314).
-                    .children(self.bar_group(
-                        "bar-capsule-actions",
-                        super::bar_capsules::Holding::of(in_capsules, capsules),
-                        [
-                            draws.activity.then(|| self.activity_button(in_plate, cx).into_any_element()),
-                            draws.palette.then(|| self.search_button_in("palette", in_plate, cx).into_any_element()),
-                            draws.board.then(|| self.cockpit_strip(alerts, in_plate, window, cx).into_any_element()),
-                            // The strip's plus is the last button of the right group, as in Rex Beta's bar (the eye, the command, the plus), and stays where it is as the tabs come and go (b3931).
-                            // It comes and goes with a strip that hides, as the tabs do.
-                            (build_strip && new_tab_drawn && !plus_given_up).then(|| {
-                                let fade = (self.strip_hides() && !whole).then(|| self.strip_out()).filter(|out| *out < 1.0);
-                                self.strip_plus(in_plate, fade, cx)
-                            }),
-                        ],
-                    ))
-                    // The panel of files and changes and the one menu. The menu is in the foot of the list while the list stands in the layout (`carried`), and a group with neither
-                    // is not there, with its gap.
-                    .children(self.bar_group(
-                        "bar-capsule-window",
-                        super::bar_capsules::Holding::of(in_capsules, capsules),
-                        [
-                            draws.files.then(|| self.files_button_in(false, in_plate, cx).into_any_element()),
-                            (!carried).then(|| self.more_button_in("bar-more", in_plate, cx).into_any_element()),
-                        ],
-                    ));
+                    }));
+                // Two capsules that stand side by side keep whichever of them fit and drop the other WHOLE, never cut by the window's edge (b4649, the pictures of a bar in a window under the
+                // least: the capsule of the menu stood half out of the window). The row is one line tall and clips, and wraps: what does not fit goes to a second line that is out of sight. It is
+                // laid out from the right, so that the capsule that has the one menu is the first that stays (the menu is never taken away) and the search and the plus go before it. A row that
+                // fits is laid out as it was.
+                let groups = if in_capsules {
+                    // It gives up room only after everything else in the bar has given up what it can: a shrink factor near nothing, where a plain one shared the loss with the tabs and wrapped a
+                    // row that has room (the two capsules at 700 points with two tabs). Near nothing is still something, and a line breaks when its items are a hair wider than the row, so the
+                    // last item of the row is a box of no size that is never seen: it is the one that goes to the second line, and the gap before it is the room that a hair of shrink takes
+                    // from. The margin at the left takes that room back from the bar's own count, so that the row stands where a row with no such box stood.
+                    let some = window_group.is_some() || actions.is_some();
+                    let mut row = groups
+                        .flex_row_reverse()
+                        .flex_wrap()
+                        .content_start()
+                        .h(px(self.capsule_height()))
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .children(window_group)
+                        .children(actions)
+                        .when(some, |row| row.ml(px(-design::rhythm::BETWEEN_CAPSULES)).child(div().flex_none().w(px(0.0)).h(px(0.0))));
+                    row.style().flex_shrink = Some(0.001);
+                    row
+                } else {
+                    groups.flex_none().children(actions).children(window_group)
+                };
                 if capsules {
                     probe::named(strip_capsules::capsule(&theme, capsule_h, design::rhythm::PLATE_DISC).flex_none().child(groups), || "strip-capsule-buttons".to_string()).into_any_element()
                 } else {

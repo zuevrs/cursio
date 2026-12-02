@@ -1541,7 +1541,14 @@ impl Workspace {
         // which stays as it is meanwhile (`AtRest`), and its buttons wait for no group. The same holds while the pointer is on the room beside the head that the bar's buttons lie
         // over (`head_pointed_at`): that is the head to the eye, and the bar's buttons are drawn then.
         let held_open = self.head_held_open(id) || self.head_pointed_at(id);
-        let buttons = if held_open { SharedString::from(controls::NO_GROUP) } else { head_group.clone() };
+        // A head that the pointer's place does not light (`heads_still.rs`) has no group: its buttons wait for the name that no group has, so that the pointer on one of them brings it no face.
+        let buttons = if held_open {
+            SharedString::from(controls::NO_GROUP)
+        } else if self.heads_still.lights(id) {
+            head_group.clone()
+        } else {
+            SharedString::from(controls::HELD)
+        };
         // The problems in the list of the notices that this pane's `...` wears a dot for (`notices_list.rs`).
         let unseen_notices = self.notices_unseen_at(id);
         // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
@@ -2008,8 +2015,9 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(head_style.gap))
-            // The band that the head and its buttons are drawn with (`AtRest`, `with_head`).
-            .group(head_group.clone())
+            // The band that the head and its buttons are drawn with (`AtRest`, `with_head`). A pointer that did not move does not light it: GPUI looks again at what lies under the pointer's last place
+            // at every frame, so a pill that goes or a pane that moves under it would show a head for the frames before the card is gone (`heads_still.rs`, b4681). No group is none lit.
+            .when(self.heads_still.lights(id), |head| head.group(head_group.clone()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -2393,6 +2401,8 @@ impl Workspace {
                     header
                         .when(head_keeps_card && in_row.is_none(), |header| header.rounded_tl(px(shape.radii.top_left)).rounded_tr(px(shape.radii.top_right)).bg(theme.card))
                         .id(("pane-head", id))
+                        // GPUI says on a move of the pointer that it is now on the head or has left it, which is how the head under the pointer is known (`heads_still.rs`, b4681).
+                        .on_hover(cx.listener(move |this, on: &bool, _, _| this.heads_still.onto(id, *on)))
                         .when_some(card, |head, card| head.hoverable_tooltip(card)),
                 &head_focus,
                 SharedString::from(format!("pane-head-{id}")),
@@ -2412,8 +2422,17 @@ impl Workspace {
         let fade = if self.overview.is_some() { pane_fade::Fade { surface: 1.0, ..fade } } else { fade };
         let clear = 1.0 - fade.surface;
 
-        // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
-        let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
+        // In the bar's row the head is a box over the card (`head_row.rs`). In its card it takes the first `head_style.height` of the column, as a box that is empty, and is itself PAINTED LAST of what the card
+        // holds but for the zones of a drop and the naming card: a Thread's scene is laid over the whole card, the band of the head included (`Plan::on_card`), and a head that was the first child was painted
+        // under the scene's pictures while its buttons still took the pointer (b4679). Where the head is in the column and where it is painted are two things.
+        let (room, inside, above) = match in_row {
+            Some(_) => (None, None, Some(header)),
+            None => (
+                Some(div().h(px(head_style.height)).flex_none()),
+                Some(header.absolute().top_0().left_0().when(under_group <= 0.0, |head| head.right_0())),
+                None,
+            ),
+        };
         // Every card has its line on all four sides and a round corner at all four corners, wherever it stands (`one_surface.rs`).
         // The corner bends continuously, as Rex Beta's do, and a box of GPUI can only be round: the box keeps the card's place, room and lift (what it holds is clipped by the box inside it, `held`), and its fill and its line are the two skins
         // (`design::skin`), the fill as the first child, under what the card holds, and the line as the last, over it, as a box paints them. The box says its border and no colour for it, and no fill.
@@ -2444,8 +2463,9 @@ impl Workspace {
                     ))
                 }
             })
-            .children(inside)
+            .children(room)
             .children(body)
+            .children(inside)
             // While a pane is carried: where it would go if it were dropped against an edge of this one.
             .children(self.drop_zones(id, rect, cx))
             // While a row of an earlier session is carried: the pane takes it, and the session goes back here (`session_drop`).

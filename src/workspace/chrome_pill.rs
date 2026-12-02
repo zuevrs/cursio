@@ -190,6 +190,12 @@ impl Chrome {
         self.corner.pill.is_up()
     }
 
+    /// Whether the window's buttons are drawn as a pill that is up in the last frame: the corner's, or the title row of the list that is shown. The pill lies over the first head, so the pointer
+    /// that is on its buttons is not on the head, and the frame in which it goes is one that the heads must not take for the pointer's own move (`heads_still.rs`).
+    pub(super) fn pill_is_up(&self) -> bool {
+        (self.corner.applies && self.corner.pill.is_up()) || (self.head.applies && self.head.pill.is_up())
+    }
+
     /// Whether the last frame drew some buttons away at rest and the rule has no pill up for them: what a glance at the bar has to bring (`glance.rs`). The corner's pill and the title row of a
     /// list that is shown are each one set of buttons (`Revealed`), and a set is away while its last frame hid it and its rule has it down.
     pub(super) fn is_away(&self) -> bool {

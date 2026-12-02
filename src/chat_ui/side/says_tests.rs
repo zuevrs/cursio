@@ -25,12 +25,13 @@ fn at_rest_the_field_asks_and_the_arrow_is_dim_until_there_are_words() {
     }
 }
 
+// MENDED to the new fact (b4647): the field keeps its own words while an answer is on its way, for the line under the question is the one that says what the side
+// does. The old line that pinned the words `Waiting for the answer…` is deleted with the words: it pinned a word of the window (rule 8).
 #[test]
-fn from_the_press_the_field_waits_and_the_arrow_is_the_square_before_the_program_has_said_a_word() {
+fn from_the_press_the_arrow_is_the_square_and_the_field_keeps_its_words_before_the_program_has_said_a_word() {
     // The phase is still Ready: the program has not said that it works. The card knows that a question went.
     let said = say(&Phase::Ready, facts(true, false, false, false));
-    assert_eq!(said, Say { placeholder: WAITING, button: Button::Stop { stopping: false } });
-    assert_eq!(WAITING, "Waiting for the answer\u{2026}");
+    assert_eq!(said, Say { placeholder: ASK, button: Button::Stop { stopping: false } });
 }
 
 #[test]
@@ -44,7 +45,8 @@ fn a_side_that_says_it_works_is_busy_whether_or_not_the_card_remembers_the_press
 fn a_field_with_words_keeps_the_arrow_while_an_answer_is_on_its_way_because_that_question_waits_its_turn() {
     let said = say(&Phase::Asking, facts(true, false, true, false));
     assert_eq!(said.button, Button::Send { lit: true });
-    assert_eq!(said.placeholder, WAITING, "the placeholder is for the empty field; what stands there says what the field does when it is empty");
+    // MENDED to the new fact (b4647): it was `WAITING`; the words of the field are the same while an answer is on its way as at rest.
+    assert_eq!(said.placeholder, ASK, "the placeholder is for the empty field; what stands there says what the field does when it is empty");
 }
 
 #[test]
@@ -114,7 +116,30 @@ fn a_question_that_is_in_the_log_with_no_end_to_its_turn_is_an_open_turn() {
 fn a_question_that_went_by_another_door_keeps_the_card_busy_until_the_program_says_it_works() {
     let open = Facts { went: false, open: true, queued: false, words: false, stopping: false };
     assert!(busy(&Phase::Ready, &open));
-    assert_eq!(say(&Phase::Ready, open), Say { placeholder: WAITING, button: Button::Stop { stopping: false } });
+    assert_eq!(say(&Phase::Ready, open), Say { placeholder: ASK, button: Button::Stop { stopping: false } });
+}
+
+#[test]
+fn the_thought_that_is_being_thought_is_the_lines_to_say_and_has_no_row_until_it_is_over() {
+    let thought = || Item::Thought("let me look".into());
+    // A question, and the agent thinks: the thought is the last of the log and no word of the answer has come, so the line says it and the row is left out.
+    let thinking = [user("which file?", false), thought()];
+    assert!(in_the_line(&thinking, 1));
+    assert!(!in_the_line(&thinking, 0), "the question is a row");
+    // The answer's first word takes the line away, and the thought is a row (`Thought 4s`) as in every Thread.
+    let said = [user("which file?", false), thought(), Item::Said("src".into())];
+    assert!(!in_the_line(&said, 1));
+    // A thought that is followed by a call is not the last word: the line says the call.
+    let called = [user("which file?", false), thought(), Item::Note { text: "a call".into(), bad: false }];
+    assert!(!in_the_line(&called, 1));
+    // A turn that is over has no line, so its thought keeps its row.
+    let over = [user("which file?", false), thought(), footer()];
+    assert!(!in_the_line(&over, 1));
+    // A thought that comes after an answer that was given is of the next question's turn only once that question is taken into the log.
+    let again = [user("a", false), Item::Said("one".into()), footer(), thought()];
+    assert!(!in_the_line(&again, 3), "no question is open: nothing says the thought");
+    let next = [user("a", false), Item::Said("one".into()), footer(), user("b", false), thought()];
+    assert!(in_the_line(&next, 4));
 }
 
 #[test]

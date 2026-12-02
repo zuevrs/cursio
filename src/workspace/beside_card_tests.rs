@@ -36,7 +36,7 @@ fn open(cx: &mut TestAppContext, side: TabsSide) -> Scene {
 }
 
 /// Time passes, and what waited for it has happened. A card that came up in the frame drawn here has arrived (`popover_kit::arrived`) when this returns, so that the boxes read after it are where it stands.
-fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, millis: u64) {
+pub(super) fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, millis: u64) {
     cx.executor().advance_clock(Duration::from_millis(millis));
     crate::widgets::advance_clock(Duration::from_millis(millis));
     cx.run_until_parked();
@@ -51,7 +51,7 @@ fn beside_row(card: (f32, f32, f32, f32), row: (f32, f32, f32, f32)) -> bool {
 }
 
 /// The pointer comes onto the row `name` and rests there for `millis`.
-fn rest_on(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str, millis: u64) {
+pub(super) fn rest_on(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str, millis: u64) {
     move_to(handle, center_of(name), cx);
     pass(cx, handle, millis);
 }
@@ -65,7 +65,7 @@ fn overlaps(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
     a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
 }
 
-fn card_up(name: &str) -> bool {
+pub(super) fn card_up(name: &str) -> bool {
     probe::drawn_of(name).is_some()
 }
 

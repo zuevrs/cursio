@@ -1596,7 +1596,7 @@ impl ChatView {
                 .children(self.small_menu_layer(cx))
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.picker_sheet.as_ref().map(|open| open.sheet.clone()))
-                .children(self.side_card())
+                .children(self.side_card((margin + gutter, margin), cx))
                 .children(self.btw_card())
                 .children(self.table_layer(cx))
                 .children(self.link_ask_layer(cx)),

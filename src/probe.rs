@@ -214,6 +214,14 @@ std::thread_local! {
     static PAINTED: std::cell::RefCell<BTreeMap<String, Vec<Place>>> = const { std::cell::RefCell::new(BTreeMap::new()) };
 }
 
+// The turn in which each name was last painted since the last `start_counting_places`, counted from one: a window paints its elements in the order of its tree, so the name with the
+// greater number lies over the one with the less (`painted_over`). The first of the pair is the count. It is kept only once a test has started the count, so a window that never asks
+// (`chat_ui::window_tests::hostile_third` holds the menu of two thousand models to a bound that it comes within a few KiB of) pays nothing for it.
+#[cfg(all(test, feature = "offscreen"))]
+std::thread_local! {
+    static TURNS: std::cell::RefCell<Option<(u64, BTreeMap<String, u64>)>> = const { std::cell::RefCell::new(None) };
+}
+
 #[cfg(all(test, feature = "offscreen"))]
 fn painted(name: &str, at: Seen) {
     let place = (at.0.round() as i32, at.1.round() as i32, at.2.round() as i32, at.3.round() as i32);
@@ -224,6 +232,28 @@ fn painted(name: &str, at: Seen) {
             places.push(place);
         }
     });
+    TURNS.with(|turns| {
+        if let Some((count, seen)) = turns.borrow_mut().as_mut() {
+            *count += 1;
+            match seen.get_mut(name) {
+                Some(turn) => *turn = *count,
+                None => {
+                    seen.insert(name.to_string(), *count);
+                }
+            }
+        }
+    });
+}
+
+/// Whether `name` was painted after `other` since `start_counting_places`, so that it lies over it: none if either was not painted in that time. A test of the window asks it of a
+/// control and of the scene that is laid over a card (`workspace::head_over_scene_tests`), where a picture of the pixels would have to read colours.
+#[cfg(all(test, feature = "offscreen"))]
+pub fn painted_over(name: &str, other: &str) -> Option<bool> {
+    TURNS.with(|turns| {
+        let turns = turns.borrow();
+        let (_, seen) = turns.as_ref()?;
+        Some(seen.get(name)? > seen.get(other)?)
+    })
 }
 
 // What each name was painted at last, cut to what the elements round it let through (an `overflow_hidden` box clips what lies outside it): a test of the window asks whether a
@@ -251,6 +281,7 @@ pub fn visible_part(name: &str) -> Option<[f32; 4]> {
 #[cfg(all(test, feature = "offscreen"))]
 pub fn start_counting_places() {
     PAINTED.with(|all| all.borrow_mut().clear());
+    TURNS.with(|turns| *turns.borrow_mut() = Some((0, BTreeMap::new())));
 }
 
 /// The names that were painted at more than one place since `start_counting_places`, one line for each, with the places.

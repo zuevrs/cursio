@@ -22,6 +22,10 @@ pub(super) const HIDE: Duration = Duration::from_millis(500);
 pub(super) const GAP: f32 = crate::design::XS;
 /// The room kept between the card and the edge of the window, in design points.
 const MARGIN: f32 = crate::design::SM;
+/// Where the card is laid among the window's deferred layers: over the cards docked over a Thread's field (`foot_card`, the default 0), under the window's menus (2) and the kit's popups
+/// (100) and tooltips (200). The card came in the tree's own order, which is before every deferred layer, so the process card of a Thread's field was painted over its last line
+/// (b4648); Cursor's hover widget stands over the panes' cards (`.cursorHoverWidget`, z-index 100000) and under its tooltips.
+pub(super) const CARD_PRIORITY: usize = 1;
 
 /// What makes the card of a row when it is asked for, as `facts_card` gives it.
 pub(super) type Build = Rc<dyn Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView>;
@@ -275,7 +279,8 @@ impl Workspace {
         let (left, placement) = if self.list_at_right() { (whole - edge, Placement::Left) } else { (gpui_kit::px(0.0), Placement::Right) };
         let trigger = gpui_kit::Bounds::new(point(left, at.origin.y), gpui_kit::size(edge, at.size.height));
         let card = div().id("beside-card").on_hover(cx.listener(|this, now: &bool, window, cx| this.beside_card_pointed(*now, window, cx))).child(view);
-        Some(Positioner::side(trigger).placement(placement).align(Align::Start).offset(px(GAP)).margin(px(MARGIN)).occlude().child(card).into_any_element())
+        let positioned = Positioner::side(trigger).placement(placement).align(Align::Start).offset(px(GAP)).margin(px(MARGIN)).occlude().child(card);
+        Some(gpui_kit::deferred(positioned).with_priority(CARD_PRIORITY).into_any_element())
     }
 }
 

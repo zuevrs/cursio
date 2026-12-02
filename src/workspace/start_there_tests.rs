@@ -91,7 +91,7 @@ fn the_page_of_a_window_with_no_tab_has_no_chip_for_a_computer_and_a_cell_chosen
     let (seen, _listening) = watch(cx, &ws);
     assert_eq!(tabs(cx, &ws), 0, "the window has no tab");
     assert_eq!(drawn(cx, handle, "chat-new-"), ["chat-new-folder"], "the page asks for the folder and for nothing else: a Computer is gone to, not aimed at");
-    assert!(drawn(cx, handle, "chat-start-dot-").contains(&"chat-start-dot-alpha".to_string()), "and a ready agent has its dot: the page is for this Mac");
+    assert!(drawn(cx, handle, "chat-start-tile-").contains(&"chat-start-tile-alpha".to_string()), "and a ready agent has its cell: the page is for this Mac");
 
     // The Terminal, started from the page, starts here: the first tab is made in this window and no Computer is asked for anything.
     click(cx, handle, "chat-start-", "chat-start-tile-terminal");

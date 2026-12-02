@@ -27,7 +27,11 @@ fn point_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)
 /// returns.
 fn rest_on(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str, name: &str) -> (std::collections::BTreeMap<String, [f32; 4]>, [f32; 4]) {
     let control = spots(cx, handle, prefix).get(name).copied().unwrap_or_else(|| panic!("{name} is not drawn"));
-    point_to(cx, handle, (control[0] + control[2] / 2.0, control[1] + control[3] / 2.0));
+    // A hand comes onto a control by more than one move. The window of a test has just changed under a pointer that has not moved, so the heads are held (`HeadsStill`): the first move lets
+    // them go and the buttons of the head hang their tooltips only in the frame after it, and the move after that is what starts the time of the tooltip.
+    let middle = (control[0] + control[2] / 2.0, control[1] + control[3] / 2.0);
+    point_to(cx, handle, (middle.0 - 4.0, middle.1));
+    point_to(cx, handle, middle);
     let time = std::time::Duration::from_millis(1500);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);

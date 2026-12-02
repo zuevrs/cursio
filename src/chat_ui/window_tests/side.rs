@@ -33,6 +33,8 @@ mod fork_from_a_side;
 mod link_in_a_side;
 // The head of the card says that the side may not have the newest words while the Thread works (b2430).
 mod stale_head;
+// The card says what it waits for once, and its sheet stands on the edges of the Thread's field (b4647).
+mod one_statement;
 
 pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 
@@ -432,7 +434,10 @@ fn a_narrow_pane_has_a_sheet_over_its_lower_half_and_the_card_follows_a_resize(c
         let sheet = boxes.get("chat-side-sheet").copied().unwrap_or_else(|| panic!("a sheet at {width}: {:?}", boxes.keys().filter(|name| name.starts_with("chat-side")).collect::<Vec<_>>()));
         assert!((sheet.2 - width).abs() < 1.0, "the root is the pane's whole width: {sheet:?}");
         let card = boxes["chat-side-card"];
-        assert!((card.2 - (width - 24.0)).abs() < 1.0, "the card is the pane less its margins at {width}: {card:?}");
+        // MENDED to the new fact (b4647, `pack_heads_cards_and_overlays_1201`): the sheet is no longer the pane less a margin of 12 of its own, it stands on the left and the right edge of the Thread's
+        // field, which are the column's own margin (16, and 8 in a Small pane): a sheet 4 points wider than the field under it read as a second, loose thing.
+        let field = boxes.get("chat-field").copied().unwrap_or_else(|| panic!("the Thread's field at {width}: {:?}", boxes.keys().collect::<Vec<_>>()));
+        assert!((card.0 - field.0).abs() < 1.0 && (card.2 - field.2).abs() < 1.0, "the card is over the edges of the Thread's field at {width}: {card:?} over {field:?}");
         assert!((card.3 - height * 0.5).abs() < 1.0, "over the lower half at {width}: {card:?}");
         // The new fact: its foot stands above the 140 points that the Thread's own field and its send button keep (it stood on the pane's foot less the
         // margin, 12, and covered them).

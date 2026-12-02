@@ -421,7 +421,7 @@ fn a_computer_that_is_open_changes_nothing_on_the_page_of_this_mac_which_starts_
     frames(cx, handle);
     let (seen, _listening) = watch(cx, &ws);
     let before = tabs(cx, &ws);
-    assert!(drawn(cx, handle, "chat-start-dot-").contains(&"chat-start-dot-alpha".to_string()), "a ready agent has its dot: the page is for this Mac");
+    assert!(drawn(cx, handle, "chat-start-tile-").contains(&"chat-start-tile-alpha".to_string()), "a ready agent has its cell: the page is for this Mac");
     // The folders are this Mac's own, with the chooser of this Mac: a Computer is a place that a person goes to, and asks nothing of a new tab.
     let lines = cx.update(|cx| ws.read(cx).folder_plan(Some(page), cx));
     assert!(!folders_of(&lines).iter().any(|(dir, _)| dir.starts_with("/srv")), "no folder of the Computer: {lines:?}");

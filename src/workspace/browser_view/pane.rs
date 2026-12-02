@@ -140,6 +140,8 @@ struct BrowserHead {
     plan: HeadPlan,
     /// The fill under arrows that lie over the address (`arrows_backing`): solid, so that the words under the arrows do not show.
     backing: Hsla,
+    /// The window, which is told where the pointer was moved onto the head (`HeadsStill::onto`).
+    window: gpui_kit::WeakEntity<Workspace>,
 }
 
 /// The fill under arrows that lie over the left end of the address. It is solid in every look: the head has no fill of its own, and the pane's card is see-through on the Glass (a dark Glass of
@@ -215,7 +217,7 @@ fn arrows_fade_of(pane: PaneId, wanted: bool, window: &mut Window) -> (f32, bool
 
 impl gpui_kit::RenderOnce for BrowserHead {
     fn render(self, window: &mut Window, cx: &mut gpui_kit::App) -> impl IntoElement {
-        let BrowserHead { pane, head, before, bar, keep, height, controls, plan, backing } = self;
+        let BrowserHead { pane, head, before, bar, keep, height, controls, plan, backing, window: workspace } = self;
         let pointed = window.use_keyed_state(("browser-head-pointed", pane), cx, |_, _| false);
         let wanted = keep || *pointed.read(cx);
         let Bar { arrows, address, newtab, tools } = bar;
@@ -237,14 +239,20 @@ impl gpui_kit::RenderOnce for BrowserHead {
                 .flex()
                 .items_center()
                 .gap(px(APART))
-                // Over the address's left end the arrows have a fill of their own, so the words under them do not show through.
-                .when(!beside, |row| row.pr(px(APART)).shaped(Form::Chip).bg(backing))
+                // Over the address's left end the arrows have a fill of their own, so the words under them do not show through. It is as high as the address's well and in its corners, so that it
+                // lies in the well's left end and does not hang out of it above and below (it was the head's whole height, seen in a pane 440 points wide).
+                .when(!beside, |row| {
+                    row.top(px((height - controls::CONTROL) / 2.0)).h(px(controls::CONTROL)).pr(px(APART)).shaped(Form::of_height(controls::CONTROL)).bg(backing)
+                })
                 .children(arrows);
             // Only their clearness moves. The window's probe is told how clear they are, since it does not see an opacity that is set plain.
             crate::probe::with_opacity(shown, (0.0, 0.0), row.when(shown < 1.0, |row| row.opacity(shown)))
         });
-        head.on_hover(move |on, _, cx| put_pointed(&pointed, *on, cx))
-            .children(before)
+        head.on_hover(move |on, _, cx| {
+            put_pointed(&pointed, *on, cx);
+            let _ = workspace.update(cx, |this, _| this.heads_still.onto(pane, *on));
+        })
+        .children(before)
             .child(div().flex_1().min_w_0())
             .when(has_right, |head| head.child(div().flex_none().flex().items_center().gap(px(APART)).children(newtab).children(tools)))
             .child(controls)
@@ -501,13 +509,19 @@ impl Workspace {
         // with the pointer, and stay where a menu of the pane or the card that hangs from the head is open and the pointer is on that (`head_held_open`, as a Thread's head does).
         let head_group = SharedString::from(format!("pane-head-{id}"));
         let held_open = self.head_held_open(id) || self.head_pointed_at(id);
-        let buttons = if held_open { SharedString::from(controls::NO_GROUP) } else { head_group.clone() };
-        // What the pane is picked up by, as the name of any pane is: carried to another tab, or against another pane. The tile is drawn at rest only where the window names its tabs
-        // (`window_names_its_tabs`: the list is shown, or the strip along the top is), whether the pane has a strip of its own or not; with the list put away it comes with the pointer on the head,
-        // clear and not gone, so it is still what the pane is picked up by, and the address does not move (`head_plan` keeps its room). It is whole where the head is held whole: a menu of the head
-        // is open, or the address is typed in (`editing`).
+        let buttons = if held_open {
+            SharedString::from(controls::NO_GROUP)
+        } else if self.heads_still.lights(id) {
+            head_group.clone()
+        } else {
+            SharedString::from(controls::HELD)
+        };
+        // What the pane is picked up by, as the name of any pane is: carried to another tab, or against another pane. At rest the head of the Browser says what the heads of a Thread and a
+        // terminal say, which is nothing: its resting head is its address (a field, b4646) and the tile waits for the pointer on the head, in every window (the head at rest, `pack_heads_cards_and_overlays_1201`
+        // row 7: it was drawn at rest wherever the list or the strip named the tabs, which is where the tab's own icon already is). It stays clear and not gone, so it is still what the pane is picked up
+        // by and the address does not move (`head_plan` keeps its room). It is whole where the head is held whole: a menu of the head is open, or the address is typed in (`editing`).
         let editing = holds && self.browser_address_has_keyboard(window, cx);
-        let tile_kept = held_open || editing || self.window_names_its_tabs(window);
+        let tile_kept = held_open || editing;
         let mark = probe::named(
             probe::named(
                 super::super::pane_view::with_head(
@@ -612,7 +626,8 @@ impl Workspace {
                 .into_any_element()
             });
         let header = div()
-            .group(head_group.clone())
+            // A pointer that did not move does not light the head (`heads_still.rs`, b4681): no group is none lit. Where the pointer was moved onto the head is told by `BrowserHead`, which hears the hover.
+            .when(self.heads_still.lights(id), |head| head.group(head_group.clone()))
             .h(px(height))
             // In the bar's row the head is as wide as its card less what the bar's buttons lie over, and the same in its card, inside the card's line on each side.
             .when_some(in_row, |head, row| head.w(px((rect.w - row.taken).max(0.0))))
@@ -683,6 +698,7 @@ impl Workspace {
             controls: controls.children(self.list_door_in_the_head(id, buttons.clone(), false, cx)).into_any_element(),
             plan,
             backing: arrows_backing(&theme),
+            window: cx.weak_entity(),
         };
         // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };

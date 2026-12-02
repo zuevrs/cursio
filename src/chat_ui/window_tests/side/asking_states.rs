@@ -80,7 +80,8 @@ fn the_card_answers_the_moment_a_question_goes_and_says_what_the_side_does_until
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
     assert_eq!(phase(cx, &view).map(|(word, _)| word), Some("ready"), "the program has said nothing");
     assert!(boxes.contains_key("side-stop") && !boxes.contains_key("side-send"), "the arrow is the square: {:?}", names(&boxes));
-    assert_eq!(says(cx, &view), "Waiting for the answer\u{2026}");
+    // (The line that pinned the words of the field here, `Waiting for the answer…`, is deleted with them: b4647 made the line under the question the one place that says
+    // what the side does, and the words of the field are those it has at rest. A word is no pin: rule 8.)
     assert_eq!(cx.update(|cx| view.read(cx).side_field(cx).expect("a field").read(cx).value().to_string()), "", "the field is empty");
     assert!(boxes.contains_key("chat-side-mark"), "the head says who works: {:?}", names(&boxes));
     // The program takes the question and works: the line under the question says so, in the Thread's own words, after the Thread's own wait.
@@ -241,7 +242,8 @@ fn the_answer_streams_into_its_row_under_its_thought_with_its_copy_button_after_
     drawn(cx, handle, &view, 860.0, 700.0);
     crate::widgets::advance_clock(Duration::from_millis(400));
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
-    assert!(boxes.contains_key("chat-thought-1"), "the Thread's own row of a thought keeps its place in the card: {:?}", names(&boxes));
+    // MENDED to the new fact (b4647): a side that only thinks says it ONCE, in the line, and the row of the thought that is being thought is not drawn while the line stands (`one_statement`).
+    assert!(!boxes.contains_key("chat-thought-1"), "the thought that is being thought has no row while the line says it: {:?}", names(&boxes));
     assert!(boxes.contains_key("chat-side-live"), "a side that only thinks has the line: {:?}", names(&boxes));
     // The first piece of the answer: its row, and no line.
     side_hears(cx, &standing, vec![Event::Said { text: "src/main".into(), fresh: true }]);

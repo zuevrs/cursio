@@ -331,11 +331,14 @@ fn the_tools_and_the_buttons_of_every_pane_come_with_the_pointer_on_the_head_as_
         assert_eq!(picture(cx, handle, name, pane), Some(false), "{name} waits for the pointer");
     }
     assert!(!drawn_part(cx, handle, ("browser-tools", pane)), "so do the tools that read the page for an agent, which stand in one box that comes and goes with the head");
-    assert!(drawn_part(cx, handle, ("pane-drag", pane)), "what the head is for stays: the tile that the pane is picked up by");
+    // MENDED to the new fact (the head at rest, row 7 of `pack_heads_cards_and_overlays_1201`; rule 8): the tile that the pane is picked up by waits for the pointer too, as a Thread's does; it was
+    // drawn at rest. The part is clear and not gone, so the place to pick the pane up by is where the pointer finds it (`tile_tests`).
+    assert!(!drawn_part(cx, handle, ("pane-drag", pane)), "the tile that the pane is picked up by waits for the pointer, and the head at rest is the address");
     // The pointer comes onto the head: all of it is drawn, and nothing stands elsewhere. NEW FACT (his A1039b): the address does not move at all (it used to give the three arrows its
     // left part and keep only its right edge); the arrows come in beside it (`head_steady_tests`).
     let at_rest = kit::spots(cx, handle, "browser-");
     point_at(cx, handle, on);
+    assert!(drawn_part(cx, handle, ("pane-drag", pane)), "the pointer on the head brings the tile");
     for name in BUTTONS {
         assert_eq!(picture(cx, handle, name, pane), Some(true), "{name} is drawn with the pointer on the head");
     }
@@ -374,10 +377,9 @@ fn the_buttons_of_the_page_wear_the_quiet_ink_of_the_frame_and_stand_on_the_grid
 }
 
 #[gpui_kit::test]
-fn the_address_has_no_frame_at_rest_and_takes_it_while_the_keyboard_is_in_it(cx: &mut TestAppContext) {
+fn the_address_takes_the_keyed_frame_while_the_keyboard_is_in_it(cx: &mut TestAppContext) {
+    // b4646 (the judge's row 2): the claim of this test that the address has NO well at rest is DELETED, because the address is drawn as the field it is (`FieldState::Rest`); it was a pin of look.
     let ((_guard, handle, ws), _pane) = idle_browser(cx);
-    let url = kit::spots(cx, handle, "browser-url")["browser-url"];
-    assert!(!a_well_is_painted(cx, handle, url), "the address is quiet text in the head until it is typed in: no well is painted under it");
     kit::click(cx, handle, "browser-", "browser-url");
     frames(cx, handle);
     assert!(cx.update_window(handle, |_, window, cx| ws.read(cx).browser_address_has_keyboard(window, cx)).expect("the window is open"), "the keyboard is in the address");

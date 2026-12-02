@@ -1098,12 +1098,14 @@ fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
         .w_full()
         .flex_none()
         .h(px(FOLD_ROW_H))
-        .pl(px(10.0))
+        // One left edge for the whole list (the judge's row 8 of `pack_heads_cards_and_overlays_1201`): the dots stand where a row's mark stands and the words where its title does, in the boxes that
+        // the list's own rows have (`calm::ROW_INSET`, `TILE`, `ROW_GAP`), and the notes under the rows stand at the title's edge too (`cut_row`, `hidden_row`).
+        .pl(px(calm::ROW_INSET))
         .pr(px(6.0))
         .flex()
         .items_center()
-        .gap(px(10.0))
-        .child(div().size(px(22.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint)))
+        .gap(px(calm::ROW_GAP))
+        .child(div().size(px(calm::TILE)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint)))
         .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(text.into()))
 }
 
@@ -1116,9 +1118,12 @@ fn cut_words(bound: usize) -> String {
 /// How tall `cut_row` is: the past rows of the list count the line under them by it (`past_rows.rs`).
 const CUT_ROW_H: f32 = 26.0;
 
+/// Where a note under the rows of the list begins, from the row's edge: where a row's title does (`calm::ROW_INSET` + `TILE` + `ROW_GAP`), the one left edge of the dots' words, the titles and the notes.
+pub(super) const NOTE_EDGE: f32 = calm::ROW_INSET + calm::TILE + calm::ROW_GAP;
+
 /// `cut_words` as a line under the past rows of the list of tabs: no press and no mark, the faint ink of a note, in a box of a height that the list can count.
 fn cut_row(bound: usize, theme: Theme) -> gpui_kit::Div {
-    div().w_full().flex_none().h(px(CUT_ROW_H)).px(px(11.0)).flex().items_center().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(cut_words(bound)))
+    div().w_full().flex_none().h(px(CUT_ROW_H)).pl(px(NOTE_EDGE)).pr(px(11.0)).flex().items_center().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(cut_words(bound)))
 }
 
 /// What the list of All folders says of the agents that are asked (build164 s8): each can say only what it was asked of, which is the folders

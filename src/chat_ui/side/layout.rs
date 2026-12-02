@@ -1,8 +1,8 @@
 //! Where the card of a side stands over its pane, as arithmetic of the pane's size in design points: data, so that each width is a test.
 //!
 //! The card is over the right part of the pane and moves nothing under it: the Thread keeps its rows, its field and its scroll where they were.
-//! A pane narrower than `SHEET_BELOW` has no room for a card beside what it shows, so there it is a sheet over the lower half of the pane, the whole
-//! width of the pane less the margin. Neither covers the Thread's own field: a card ends and a sheet stands above the `FIELD_ROOM` that the foot of the
+//! A pane narrower than `SHEET_BELOW` has no room for a card beside what it shows, so there it is a sheet over the lower half of the pane, on the edges of the
+//! Thread's field (the column's own margin, told by the Thread: `ChatView::side_card`). Neither covers the Thread's own field: a card ends and a sheet stands above the `FIELD_ROOM` that the foot of the
 //! pane keeps (`over_the_field`, `sheet_foot`), so that the field and its send button stay in view and in reach under either. The pane's size is what
 //! the last frame measured; before the first frame is measured the pane is taken as a roomy one, which is right for nearly every window, and the frame
 //! after puts it where it belongs.
@@ -18,7 +18,7 @@ use crate::config::SideCardState;
 
 /// A pane narrower than this has a sheet over the lower half of the pane in place of a card at its right.
 pub(in crate::chat_ui) const SHEET_BELOW: f32 = 480.0;
-/// The room kept clear round the card, and the sheet's room at its sides and its foot.
+/// The room kept clear round the card, and the sheet's room at its foot (at its sides a sheet stands on the Thread's column: `Place::Sheet`).
 pub(in crate::chat_ui) const MARGIN: f32 = 12.0;
 /// The least and the most that the card is wide.
 pub(in crate::chat_ui) const CARD_LEAST: f32 = 320.0;
@@ -42,7 +42,7 @@ pub(in crate::chat_ui) enum Place {
     /// is as high as they are, and once there are rows to list it is the most that the card may be high, the room it has (`fit` takes it down to
     /// what the rows come to, so that a short answer leaves no void).
     Card { width: f32, height: Option<f32> },
-    /// Over the lower half of the pane, `height` high, the width of the pane less the margin at each side, its foot above the Thread's own field
+    /// Over the lower half of the pane, `height` high, from the left edge of the Thread's field to its right edge (b4647), its foot above the Thread's own field
     /// (`sheet_foot`).
     Sheet { height: f32 },
 }

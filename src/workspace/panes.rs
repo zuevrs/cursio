@@ -319,6 +319,7 @@ impl Workspace {
             empty_page: None,
             pending_pages: HashSet::new(),
             head_revealed: HashSet::new(),
+            heads_still: Default::default(),
             finish_told: HashSet::new(),
             open_repo: Default::default(),
             auto_clean: Default::default(),

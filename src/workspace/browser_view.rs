@@ -26,7 +26,6 @@ mod loading_bar;
 mod native_pane;
 mod pane;
 mod tab_chip;
-mod tile;
 #[cfg(test)]
 mod pc_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2461,14 +2460,14 @@ impl Workspace {
         ]
     }
 
-    /// The address in the bar: plain text in the head, which takes the well and the ring only while it is typed in (`editing`). The one field is in one place: a bar that is not the one
+    /// The address in the bar: a field, drawn as one at rest (the well and its edge, as every field of the window is) and with the keyed edge while it is typed in (`editing`), in the one box, so that
+    /// the text stands at the same place in both and nothing moves when it takes the keyboard (b4646: a box that takes input is drawn as a box). The one field is in one place: a bar that is not the one
     /// that draws the page, in a tab that has two panes of the Browser, only says the address.
     fn browser_address(&self, editing: bool, loading: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let address = shown_address(&self.browser.at.url);
         probe::named(
-            // The address is plain text in the head; it takes the well and the ring only while it is being typed (`FieldState::Quiet` has the box of the other, so no letter moves).
-            controls::field_well(&theme, if editing { FieldState::Focused } else { FieldState::Quiet })
+            controls::field_well(&theme, if editing { FieldState::Focused } else { FieldState::Rest })
                 .id("browser-url")
                 .flex_1()
                 .min_w_0()
@@ -2492,12 +2491,11 @@ impl Workspace {
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_address_key(event, window, cx)))
                         .child(field.clone())
                         .into_any_element(),
-                    // At rest the address is the middle of the head, so its words are in the middle of their box; while it is typed in, they start at the left, as a field's do.
+                    // The words start at the left of the box at rest as they do while it is typed in, as a field's do: the box is in the middle of the head, its words are not.
                     _ => div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_center()
                         .text_size(px(12.5))
                         .text_color(if address.is_empty() { theme.text_faint } else { theme.text })
                         .child(SharedString::from(if address.is_empty() { tr!("Type an address").to_string() } else { address }))

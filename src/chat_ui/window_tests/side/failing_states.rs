@@ -3,7 +3,7 @@
 //! the button opens another side in its place with the last question held for it; a side that has no program any more says why in the Thread's own words; a
 //! question that has had no word of an answer for a minute says so, with Stop, and goes on waiting. No agent runs: the side is told by hand.
 
-use super::asking_states::{QUESTION, ask, names, press_named, says, up, works};
+use super::asking_states::{QUESTION, ask, names, press_named, up, works};
 use super::*;
 use std::time::Duration;
 
@@ -41,7 +41,7 @@ fn a_question_that_ends_in_an_error_has_the_threads_error_row_and_its_try_again_
     side_hears(cx, &standing, vec![message(QUESTION)]);
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
     assert!(boxes.contains_key("side-stop") && boxes.contains_key("chat-side-mark"), "the card answers to the second try as to the first: {:?}", names(&boxes));
-    assert_eq!(says(cx, &view), "Waiting for the answer\u{2026}");
+    // (The line that pinned the words of the field here, `Waiting for the answer…`, is deleted with them: b4647, see `asking_states`.)
 }
 
 #[gpui_kit::test]

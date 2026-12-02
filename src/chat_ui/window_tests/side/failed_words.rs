@@ -62,7 +62,11 @@ fn the_details_of_a_failed_side_stay_inside_a_card_and_inside_a_sheet(cx: &mut T
         let card = boxes.get("chat-side-card").copied().unwrap_or_else(|| panic!("a card at {width}: {:?}", boxes.keys().collect::<Vec<_>>()));
         let lines = boxes.get("chat-side-detail-lines").copied().unwrap_or_else(|| panic!("the words at {width}"));
         assert!(lines.0 >= card.0 - 0.5 && lines.0 + lines.2 <= card.0 + card.2 + 0.5, "{width}: the words ({lines:?}) are within the width of the card {card:?}");
-        assert!(lines.1 + lines.3 <= card.1 + card.3 + 0.5, "{width}: and within its height ({lines:?} in {card:?})");
+        // MENDED to the new fact (b4647): the sheet stands on the Thread's field's edges, 8 points narrower at 300, and the program's words came to one line more than the sheet's room over the field
+        // (348 in a pane of 500): they were cut off by the foot of the sheet. They scroll now: the area that holds the failure is inside the card, and the words begin inside it.
+        let area = boxes.get("chat-side-failure").copied().unwrap_or_else(|| panic!("the area that holds the failure at {width}: {:?}", boxes.keys().collect::<Vec<_>>()));
+        assert!(area.1 >= card.1 - 0.5 && area.1 + area.3 <= card.1 + card.3 + 0.5, "{width}: the area that holds the failure ({area:?}) is within the height of the card {card:?}: what is longer scrolls in it");
+        assert!(lines.1 >= area.1 - 0.5 && lines.1 < area.1 + area.3, "{width}: and the words ({lines:?}) begin inside it");
         let close = boxes["chat-side-close"];
         assert!(close.1 >= card.1 && close.0 + close.2 <= card.0 + card.2 + 0.5, "{width}: the close button stays where it was");
     }

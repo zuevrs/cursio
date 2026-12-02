@@ -32,8 +32,9 @@ fn the_sheet_of_a_narrow_pane_ends_above_the_threads_field_and_its_send_button(c
             let send = boxes.get("chat-send").or_else(|| boxes.get("chat-voice")).or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("{height} {state}: the Thread's send: {:?}", boxes.keys().collect::<Vec<_>>()));
             assert!(sheet.1 + sheet.3 <= field.1 + 0.5, "{height} {state}: the sheet {sheet:?} ends above the top of the Thread's field {field:?}");
             assert!(!overlap(sheet, send), "{height} {state}: the Thread's send button {send:?} is not under the sheet {sheet:?}");
-            // Still a sheet and not a new look: the width of the pane less its margins, over its lower part, never off the top of the pane.
-            assert!((sheet.2 - (400.0 - 24.0)).abs() < 1.0 && sheet.1 >= 0.0, "{height} {state}: {sheet:?}");
+            // Never off the top of the pane. (The half of this line that pinned the sheet's width, the pane's less 24, is deleted: a width is a pin of look, rule 8, and
+            // b4647 put the sheet on the edges of the Thread's field, which the test of `one_statement` holds as a relation.)
+            assert!(sheet.1 >= 0.0, "{height} {state}: {sheet:?}");
         }
     }
 }

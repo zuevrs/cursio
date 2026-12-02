@@ -591,7 +591,8 @@ fn the_terminals_key_stands_at_the_corner_of_its_cell_at_every_width_and_the_bro
 }
 
 #[gpui_kit::test]
-fn a_ready_agent_has_the_green_dot_and_one_that_waits_for_a_sign_in_says_so_in_its_corner_and_has_no_dot(cx: &mut TestAppContext) {
+fn a_ready_agent_says_nothing_in_its_corner_and_one_that_waits_for_a_sign_in_says_so_there(cx: &mut TestAppContext) {
+    // Mended to the new fact (b4680, his words «какая польза для юзера?»): the green dot of a ready agent is gone. The corner says what an agent waits for and nothing of one that is ready.
     // The page asks the window for its list at every frame, and the window's answer is a cell that this test changes (a page keeps the source it was made with, so the source is told first).
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     let told = Rc::new(RefCell::new(Some(the_list())));
@@ -603,24 +604,26 @@ fn a_ready_agent_has_the_green_dot_and_one_that_waits_for_a_sign_in_says_so_in_i
             drawn(window, cx, 1024.0, 760.0)
         })
         .unwrap();
-    // Claude Code and Codex are ready: the dot is 6 by 6 at the top right of the cell, 12 points from its edge and on the line of the mark, and they say no word.
+    // Claude Code and Codex are ready: the cell is there and says nothing at its corner, no dot and no word.
     for id in ["claude-code", "codex"] {
-        let (cell, dot) = (at(&boxes, &format!("chat-start-tile-{id}")), at(&boxes, &format!("chat-start-dot-{id}")));
-        assert!((dot.2 - 6.0).abs() <= 0.5 && (dot.3 - 6.0).abs() <= 0.5, "{id}: the dot is 6 by 6: {dot:?}");
-        assert!((cell.0 + cell.2 - 12.0 - (dot.0 + dot.2)).abs() <= 0.5, "{id}: it ends 12 points inside the cell's right edge: {dot:?} {cell:?}");
-        assert!((dot.1 + dot.3 / 2.0 - (cell.1 + 12.0 + 14.0)).abs() <= 1.5, "{id}: it is on the line of the mark: {dot:?} {cell:?}");
-        assert!(!boxes.contains_key(&format!("chat-start-word-{id}")), "{id}: a ready agent says no word: {:?}", start_names(&boxes));
+        assert!(boxes.contains_key(&format!("chat-start-tile-{id}")), "{id}: the cell is there: {:?}", start_names(&boxes));
+        assert!(
+            !boxes.contains_key(&format!("chat-start-dot-{id}")) && !boxes.contains_key(&format!("chat-start-word-{id}")),
+            "{id}: a ready agent says nothing in its corner, he saw the dot of it and asked what it was for: {:?}",
+            start_names(&boxes)
+        );
     }
-    // OpenCode waits for a sign-in: the word stands where the dot would, and there is no dot, so that a dot always means ready.
+    // OpenCode waits for a sign-in: the word stands at the corner, and no dot.
     let (cell, word) = (at(&boxes, "chat-start-tile-opencode"), at(&boxes, "chat-start-word-opencode"));
-    assert!(!boxes.contains_key("chat-start-dot-opencode"), "an agent that waits for a sign-in has no green dot: {:?}", start_names(&boxes));
+    assert!(!boxes.contains_key("chat-start-dot-opencode"), "an agent that waits for a sign-in has no dot: {:?}", start_names(&boxes));
     assert!((cell.0 + cell.2 - 12.0 - (word.0 + word.2)).abs() <= 0.5, "the word ends 12 points inside the cell's right edge: {word:?} {cell:?}");
     assert!(word.3 <= 14.5 && (word.1 + word.3 / 2.0 - (cell.1 + 12.0 + 14.0)).abs() <= 1.5, "one quiet line, on the line of the mark: {word:?} {cell:?}");
-    // The list changes under the page (the sign-in is done): the dot is there and the word is gone, in the next frame.
+    // The list changes under the page (the sign-in is done): the word is gone, in the next frame, and nothing took its place.
     cx.update_window(handle, |_, window, cx| {
         *told.borrow_mut() = Some(AgentList { rows: vec![agent("Claude Code", "", true), agent("Codex", "", false), agent("OpenCode", "", false)], ..the_list() });
         let after = drawn(window, cx, 1024.0, 760.0);
-        assert!(after.contains_key("chat-start-dot-opencode") && !after.contains_key("chat-start-word-opencode"), "signed in: the dot and no word: {:?}", start_names(&after));
+        assert!(after.contains_key("chat-start-tile-opencode"), "the cell stays: {:?}", start_names(&after));
+        assert!(!after.contains_key("chat-start-dot-opencode") && !after.contains_key("chat-start-word-opencode"), "signed in: no word and no dot: {:?}", start_names(&after));
     })
     .unwrap();
 }

@@ -1928,7 +1928,7 @@ pub fn tile_card(place: Place, paint: Painted, face: Face, ring: Option<gpui_kit
             None => crate::workspace::glyph(path, crate::controls::in_tile(size), paint.on).into_any_element(),
         },
     })
-    .children(ring.map(|colour| status_dot(size, colour)))
+    .children(ring.map(status_dot))
 }
 
 /// The picture of a face with no card behind it, in one ink: the mark of a pane in the card of panes (`build147`, t4), where Rex draws a pane's
@@ -1964,10 +1964,25 @@ fn banded_glyph(path: &'static str, tile: f32, bands: [gpui_kit::Hsla; GLYPH_BAN
     }))
 }
 
-/// How a tile or a disc says how its agent stands: one dot at its corner, in the colour of the state. No ring goes round it.
-pub fn status_dot(size: f32, colour: gpui_kit::Hsla) -> Div {
-    let across = (size * 0.34).clamp(6.0, 9.0).round();
-    dot(colour, across).absolute().top(px(-across / 4.0)).right(px(-across / 4.0))
+/// How wide the dot is that says how an agent stands, in points: 6, as Cursor's `AgentStatusDot` is (the judge's row 9 of `pack_heads_cards_and_overlays_1201`; it was a third of the tile, 7 across
+/// on a tile of 20 and up to 9 on a larger one, which touched the rays of the logo under it).
+pub const STATUS_DOT: f32 = 6.0;
+/// The box that dot stands in, in points: 14 across, the dot in the middle of it, as Cursor's `AgentStatusDot` has it. The box hangs at the corner of the tile so that its middle is a point in from the
+/// corner, the place the sign of work has always been in (`mark::WORKING_OUT`), so that every state of a tile stands at the same place and the dot is clear of the picture on the tile.
+pub const STATUS_BOX: f32 = 14.0;
+
+/// How a tile or a disc says how its agent stands: one dot at its corner, in the colour of the state, in its own box (`STATUS_BOX`). No ring goes round it.
+pub fn status_dot(colour: gpui_kit::Hsla) -> Div {
+    div()
+        .absolute()
+        .top(px(1.0 - STATUS_BOX / 2.0))
+        .right(px(1.0 - STATUS_BOX / 2.0))
+        .size(px(STATUS_BOX))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(dot(colour, STATUS_DOT))
 }
 
 /// A third of a ring that turns while something is at work (a tool that runs, an agent that thinks). Where motion is not

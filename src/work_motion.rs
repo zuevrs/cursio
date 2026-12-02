@@ -252,6 +252,10 @@ pub fn dots(place: Place, in_front: bool, theme: Theme, id: impl Into<ElementId>
     let label = id.clone();
     let mark = match (turns, place) {
         (true, Place::Tab) => sign(theme.working(), id),
+        // The sign of a tab that does not move (a run with no motion, a tab in front whose live line tells the work) is ONE dot, as every other state at the corner of a tile is, and not the creature
+        // standing still: that was ten points of grey that touched the rays of the logo under it (the judge's row 9 of `pack_heads_cards_and_overlays_1201`, `list_badges`).
+        (false, Place::Tab) if pulses => widgets::quiet(still_sign(theme.working()), id),
+        (false, Place::Tab) => still_sign(theme.working()).into_any_element(),
         (true, _) => alive(MARK, theme.working(), eyes_at(widgets::clock_elapsed()), id),
         (false, _) if pulses => widgets::quiet(creature(MARK, theme.working(), Eyes::AHEAD), id),
         (false, _) => creature(MARK, theme.working(), Eyes::AHEAD).into_any_element(),
@@ -275,6 +279,12 @@ pub fn sign_level(dot: usize, elapsed: Duration) -> f32 {
         (SIGN_LOW, SIGN_LOW, 0.0)
     };
     from + (to - from) * share * share * (3.0 - 2.0 * share)
+}
+
+/// The sign of a tab at work where nothing moves: the one dot that every state of a tile's corner is (`widgets::STATUS_DOT`), in the box of the mark (`MARK`), so that what stands beside it
+/// does not move when the sign begins to turn.
+fn still_sign(colour: Hsla) -> Div {
+    div().flex_none().size(px(MARK)).flex().items_center().justify_center().child(widgets::dot(colour, widgets::STATUS_DOT))
 }
 
 /// The three dots of the sign as they stand at `elapsed`, in `colour`, in the box of the mark (`MARK`).

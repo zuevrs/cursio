@@ -87,6 +87,9 @@ pub(in crate::chat_ui) struct SideCard {
     pub(super) placeholder: &'static str,
     /// The pane's size as the last frame measured it, shared with the Thread that holds the card.
     pub(super) room: Rc<Cell<(f32, f32)>>,
+    /// How far the Thread's column stands from the left and from the right edge of the Thread (its margin, and the strip's gutter at the left): the edges of the
+    /// field that a sheet stands over, told by the Thread each frame (`ChatView::side_card`). Before the first frame, the margin that a card keeps.
+    pub(super) edges: Cell<(f32, f32)>,
     /// What the paint saw of the list's height, which the card's own height follows once there are rows (`fit`).
     fit: Rc<fit::Fit>,
     /// What the person's hand made of the card (carried, wider, taller) and holds, which the window shares between its Threads (`grips`).
@@ -217,6 +220,7 @@ impl SideCard {
             tick: None,
             placeholder: tr!(says::ASK),
             room,
+            edges: Cell::new((layout::MARGIN, layout::MARGIN)),
             fit,
             // The card begins where the hand last put one in this window (none: where it comes).
             hand: Hand::new(memory),
@@ -654,7 +658,10 @@ impl SideCard {
             .child(first)
             .child(ways)
             .children(fold);
-        div().flex_none().px(px(anatomy::PAD)).pb(px(anatomy::PAD)).child(inner)
+        // The program's own words can be long, and the sheet of a narrow pane has only the room over the Thread's field: what does not fit scrolls inside the sheet and is never cut off by it. It
+        // was a line from being cut at 300 points before the sheet stood on the field's edges (b4647), which took 8 points of its width and made the words one line longer.
+        let scroll = named(div().id("chat-side-failure-scroll").w_full().min_h_0().overflow_y_scroll().child(inner), || "chat-side-failure".to_string());
+        div().min_h_0().flex().flex_col().px(px(anatomy::PAD)).pb(px(anatomy::PAD)).child(scroll)
     }
 
     /// The line that stands in place of the working line when a question has had no word of an answer for a minute: it says so and keeps waiting, with Stop to
@@ -826,8 +833,11 @@ impl Render for SideCard {
         let header = named(if sheet { header } else { self.carry_by(header, cx) }, || "chat-side-head".to_string());
 
         let definite = !matches!(place, layout::Place::Card { height: None, .. });
+        // The line that says what the side does (or, after a minute, that there is no answer yet) is the card's one statement of it: the row of the thought that is
+        // being thought is left out while it stands (`says::in_the_line`).
+        let line_up = silent || laid.line.is_some();
         let rows = has_rows.then(|| {
-            let list = self.view.update(cx, |view, cx| view.side_list(&self.fit, window, cx));
+            let list = self.view.update(cx, |view, cx| view.side_list(&self.fit, line_up, window, cx));
             named(div().w_full().flex_1().min_h_0().relative().child(list).child(self.fit.viewport()), || "chat-side-answer".to_string())
         });
         let padded = |words: SharedString, ink, name: &'static str| {
@@ -870,7 +880,10 @@ impl Render for SideCard {
                 // points at 300 wide). Its foot stands over the Thread's own field and its send button, as the foot of a card does (`layout::sheet_foot`).
                 let says = failed && !has_rows;
                 let high = if says { layout::most_height(self.room.get()) } else { height };
-                let frame = frame.left(px(layout::MARGIN)).right(px(layout::MARGIN)).bottom(px(layout::sheet_foot(self.room.get(), high)));
+                // It stands on the edges of the field it is over, which the Thread tells each frame (`edges`), and not on a margin of its own: a sheet four points wider
+                // than the field under it read as a second, loose thing (b4647).
+                let (left, right) = self.edges.get();
+                let frame = frame.left(px(left)).right(px(right)).bottom(px(layout::sheet_foot(self.room.get(), high)));
                 if says { frame.max_h(px(high)) } else { frame.h(px(high)) }
             }
         };

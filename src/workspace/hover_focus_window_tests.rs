@@ -161,6 +161,9 @@ fn a_pane_that_asks_the_person_keeps_the_keyboard_until_it_is_answered(cx: &mut 
 
 #[gpui_kit::test]
 fn a_pane_that_closes_under_a_pointer_that_stays_does_not_take_the_keyboard_and_a_move_does(cx: &mut TestAppContext) {
+    // The pane beside the closed one glides to its room on a spring of the motion clock, and the box it is drawn in reaches the middle of its end place only once it has gone a few points of
+    // the way: on the wall clock the pointer that goes there at once is a race that a quick frame loses. The clock is pinned and let go on by hand.
+    let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = open(cx, true, &[1, 2, 3]);
     let rest = middle_of(cx, &view, 1);
     move_to(cx, handle, rest);
@@ -173,6 +176,10 @@ fn a_pane_that_closes_under_a_pointer_that_stays_does_not_take_the_keyboard_and_
     frame(cx, handle);
     frame(cx, handle);
     assert_eq!(keyboard(cx, handle, &view), Some(1), "the pointer did not move: nothing came to it");
+    // The glide ends, and the pointer goes to the middle of the place where pane 3 stands then.
+    crate::widgets::advance_clock(std::time::Duration::from_millis(1000));
+    frame(cx, handle);
+    frame(cx, handle);
     let at = middle_of(cx, &view, 3);
     move_to(cx, handle, at);
     assert_eq!(keyboard(cx, handle, &view), Some(3), "a move of the pointer is what counts");

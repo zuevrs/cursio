@@ -24,6 +24,7 @@ impl Workspace {
 
     /// The word, as the last line of the list.
     pub(super) fn hidden_row(&self, count: usize) -> gpui_kit::AnyElement {
-        probe::named(said(hidden_words(count), self.theme), || "sessions-hidden".to_string()).into_any_element()
+        // At the title's edge, as the foot's own words and the note of the cap are (`NOTE_EDGE`).
+        probe::named(said(hidden_words(count), self.theme).pl(px(NOTE_EDGE)), || "sessions-hidden".to_string()).into_any_element()
     }
 }

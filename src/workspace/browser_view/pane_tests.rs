@@ -379,9 +379,10 @@ fn the_head_of_a_browser_pane_is_drawn_at_rest_where_the_head_of_a_shell_is_not(
     let shell_head = kit::spots(cx, handle, "pane-head-")[&format!("pane-head-{shell}")];
     point_at(cx, handle, (shell_head[0] + shell_head[2] / 2.0, shell_head[1] + shell_head[3] + 150.0));
     assert!(!drawn_part(cx, handle, ("pane-head-tile", shell)) && !drawn_part(cx, handle, ("pane-drag", shell)), "the head of a shell waits for the pointer: this is what the Browser's does not do");
-    // The tile and the address are the part of the Browser's head that is there at rest, because the address is what asks the person for something. Its tools and buttons wait for the pointer
-    // as those of a Thread's head do (b2357, `head_like_thread_tests`): they were drawn at rest before.
-    assert!(drawn_part(cx, handle, ("pane-drag", browser)), "the Browser's tile is drawn at rest, because the address beside it is what asks the person for something");
+    // MENDED to the new fact (the head at rest, row 7 of `pack_heads_cards_and_overlays_1201`; rule 8): the address, a field, is the one part of the Browser's head that is there at rest, because it is
+    // what asks the person for something; the tile waits for the pointer as the shell's does (it was drawn at rest beside the address). Its tools and buttons wait for the pointer as those of a
+    // Thread's head do (b2357, `head_like_thread_tests`): they were drawn at rest before.
+    assert!(!drawn_part(cx, handle, ("pane-drag", browser)), "the Browser's tile waits for the pointer, as a shell's does: its resting head is the address");
     let bar = kit::spots(cx, handle, "browser-");
     // NEW FACT (his A1020, the form's way B): at rest the head is the tile and the address and the three arrows are not in it at all; they come in with the pointer (`head_like_thread_tests`).
     assert!(bar.contains_key("browser-url"), "the address is in the head at rest: {:?}", bar.keys().collect::<Vec<_>>());

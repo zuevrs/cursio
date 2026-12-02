@@ -64,6 +64,10 @@ pub fn segment_corners() -> (Corner, Corner) {
 /// What `IconButton::shown_with` is given where the picture is to stay drawn: no group to wait for.
 pub const NO_GROUP: &str = "";
 
+/// What `IconButton::shown_with` is given by a head that the pointer's place does not light (`workspace::heads_still`): no group of the window has this name, so the picture stays out as it
+/// does at rest, and the button draws no face for a pointer that is on it without having moved: that would be a square with nothing in it. It is still found and pressed where it stands.
+pub const HELD: &str = "held-head";
+
 /// How big an icon button is.
 pub const ICON_BUTTON: f32 = 24.0;
 /// The least that a control is hit in, each way, in points: a thumb or a trackpad finds a box of this size, and no smaller one (`hit_box`).
@@ -491,6 +495,8 @@ pub struct IconButton {
     /// A press on it opens a list, and whether that list is open now (`opens_list`).
     list: Option<bool>,
     reveal: Option<SharedString>,
+    /// It waits for the group `HELD`: its head is not lit by the pointer's place, so the pointer on it brings it no face.
+    held: bool,
     /// It stands on the window's own frame (`chrome`): its picture rests in `Theme::chrome_rest`.
     chrome: bool,
     /// The picture is drawn in this colour and not in the ink of the button's state (`ink`: the green check of a copy that was done).
@@ -526,6 +532,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         tipped: false,
         list: None,
         reveal: None,
+        held: false,
         chrome: false,
         own_ink: None,
     }
@@ -631,6 +638,10 @@ impl IconButton {
 
     /// Has the tooltip that `build` makes stand beside it, and draws the mark that says where it is.
     fn hung(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
+        // A button that waits for `HELD` is not drawn, and the tooltip of a button that is not drawn says what nothing shows (a slip of the hand over it would bring it).
+        if self.held {
+            return self;
+        }
         self.anchor.hang(self.el.interactivity(), build);
         self.tipped = true;
         self
@@ -641,7 +652,9 @@ impl IconButton {
     /// picture is left out of the frame, as a hidden thing is. `NO_GROUP` is no group to wait for: the picture stays, as it does for a
     /// button that was not told to wait (a head whose menu is open has the pointer on the menu, and its buttons stay drawn).
     pub fn shown_with(mut self, group: impl Into<SharedString>) -> Self {
-        self.reveal = Some(group.into()).filter(|group| !group.is_empty());
+        let group = group.into();
+        self.held = group.as_ref() == HELD;
+        self.reveal = Some(group).filter(|group| !group.is_empty());
         self
     }
 
@@ -706,10 +719,23 @@ pub fn pictures_drawn() -> Drawn {
     PICTURES.with(|list| list.borrow().clone())
 }
 
-/// Puts the list of `pictures_drawn` away, so that what a test reads is what the next frame drew.
+// The ids of the icon buttons that waited for `HELD` the last time they were drawn: a window test reads that they have no face for the pointer, which GPUI keeps to itself.
+#[cfg(test)]
+thread_local! {
+    static HELD_FACES: std::cell::RefCell<std::collections::BTreeSet<String>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+}
+
+/// The icon buttons that drew no face for the pointer since the last `forget_pictures`, by id: the buttons of a head that the pointer's place does not light.
+#[cfg(test)]
+pub fn faces_held() -> std::collections::BTreeSet<String> {
+    HELD_FACES.with(|set| set.borrow().clone())
+}
+
+/// Puts the list of `pictures_drawn` and that of `faces_held` away, so that what a test reads is what the next frame drew.
 #[cfg(test)]
 pub fn forget_pictures() {
     PICTURES.with(|list| list.borrow_mut().clear());
+    HELD_FACES.with(|set| set.borrow_mut().clear());
 }
 
 impl Styled for IconButton {
@@ -766,7 +792,12 @@ impl RenderOnce for IconButton {
             (fill_on(State::Hover, &theme, self.on), fill_on(State::Pressed, &theme, self.on))
         };
         let gate = self.list.filter(|_| self.tipped).map(|open| list_gate(&self.anchor, self.id.clone(), open, window, cx));
-        let el = lit_with(el, self.id, self.selected || self.disabled, self.corner, fills, self.pad, press_inset(ICON_BUTTON - 2.0 * self.pad), window, cx);
+        // A button whose head is held (`HELD`) is not lit by the pointer that is on it: its picture is out, and a face with no picture on it is the one thing that would show.
+        #[cfg(test)]
+        if self.held {
+            HELD_FACES.with(|set| set.borrow_mut().insert(self.id.to_string()));
+        }
+        let el = lit_with(el, self.id, self.selected || self.disabled || self.held, self.corner, fills, self.pad, press_inset(ICON_BUTTON - 2.0 * self.pad), window, cx);
         let el = el.when_some(gate, pressed_gate);
         let mark = self.tipped.then(|| self.anchor.mark());
         // look-allow: the picture of an icon button is the size the caller gave `IconButton::size`, which is one of the three
@@ -1262,8 +1293,6 @@ pub enum FieldState {
     Focused,
     /// What is in it is refused: the well takes a little of the red, and the line that says why is written under it.
     Refused,
-    /// The text of a head that is a field only while it is typed in: no well and no edge, in the box that `Focused` has, so that the edge comes without a letter moving (b2357).
-    Quiet,
 }
 
 /// The well a text is typed in: sunken, a control tall, with the corners of one and the edge of the design round it (`design::edge`: one
@@ -1276,7 +1305,6 @@ pub fn field_well(theme: &Theme, state: FieldState) -> Div {
         FieldState::Rest => well.tone(theme, Tone::Well).edge(theme, Tone::Well),
         FieldState::Focused => well.tone(theme, Tone::Well).keyed(theme, Tone::Well),
         FieldState::Refused => well.bg(design::refused(theme)).edged(design::edge_on(theme, design::refused(theme))),
-        FieldState::Quiet => well,
     }
 }
 

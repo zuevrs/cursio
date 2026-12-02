@@ -263,8 +263,10 @@ impl Workspace {
             .when(!carried, |frame| frame.occlude())
             .when(clear < 1.0, |frame| frame.opacity(clear))
             .child(skin.fill(float_fill(&theme)).element())
-            .child(head)
+            // The head takes its band of the column as an empty box and is painted after the body, over a scene that lies behind the Thread (the split's head does the same: `pane_view`, b4679).
+            .child(div().h(px(HEAD)).flex_none())
             .children(self.pane_body(id, rect, has_it, cx))
+            .child(head)
             .children(grips)
             .child(skin.ring(if has_it { theme.pane_focus } else { design::edge_on(&theme, float_fill(&theme)) }, gpui_kit::px(1.0)).element());
         let frame = probe::named(frame, move || format!("float-{id}"));
@@ -281,6 +283,7 @@ impl Workspace {
 
     /// The slim head: the pane's tile and name (what a float is picked up by: carried to a corner, or against another pane), and at its end
     /// Minimize, Return and Close, which come with the pointer. A double press on it returns the float; a right press opens the pane's menu.
+    /// It lies over the top of the frame (`HEAD` of it, which the frame keeps free with an empty box) so that it can be painted after the body.
     fn float_head(&self, id: PaneId, group: SharedString, has_it: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let FloatLook { name: heading, tint, face, status } = self.float_look(id, cx);
@@ -353,8 +356,11 @@ impl Workspace {
         );
         let head = div()
             .id(("float-head", id))
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
             .h(px(HEAD))
-            .flex_none()
             .flex()
             .items_center()
             .gap(px(2.0))

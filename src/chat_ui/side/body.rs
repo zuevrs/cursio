@@ -7,8 +7,9 @@ use std::rc::Rc;
 
 impl ChatView {
     /// The list of rows of this view, as the card draws it: from the first row that is built to the end of what the side said, scrolling
-    /// inside the card and following the end while an answer is written.
-    pub(super) fn side_list(&mut self, fit: &Rc<fit::Fit>, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// inside the card and following the end while an answer is written. `line_up` is whether the line under the question is drawn in this frame:
+    /// the thought that is being thought has no row while it is (`says::in_the_line`), for the line says it with its time and the card says a fact once.
+    pub(super) fn side_list(&mut self, fit: &Rc<fit::Fit>, line_up: bool, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         // The answer that is being written comes into view by whole words, at the pace of the stream, as it does in the Thread.
         self.reveal_frame(cx);
@@ -30,6 +31,9 @@ impl ChatView {
             };
             if entry.parts_len > 1 {
                 return said_part_row(entry.ix, entry.part, entry.parts_len, theme, &mono, &view, window, cx);
+            }
+            if line_up && terminal.read(cx).chat().is_some_and(|log| super::says::in_the_line(&log.items, entry.ix)) {
+                return div().into_any_element();
             }
             let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
             match item {

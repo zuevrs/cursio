@@ -404,12 +404,15 @@ pub fn tile_at(
     working: impl FnOnce() -> gpui_kit::AnyElement,
 ) -> gpui_kit::Div {
     use gpui_kit::{ParentElement, Styled, div};
-    let dot = status.filter(|status| *status != Status::Working).map(|status| status.colour(theme));
-    let tile = crate::widgets::brand_card_in(place, tint, face, dot, colour, theme);
-    match status {
-        Some(Status::Working) => tile.child(div().absolute().top(crate::scale::px(-WORKING_OUT)).right(crate::scale::px(-WORKING_OUT)).child(working())),
-        _ => tile,
-    }
+    // The card is drawn alone, and the dot or the sign of work stands BESIDE it in a box of the card's size, not inside it (the judge's row 9 of `pack_heads_cards_and_overlays_1201`): a card of
+    // a stack has a hairline round it, which the card paints AFTER what it holds, so a dot that was inside it was crossed by the line (`list_badges`); beside the card it is painted over the line.
+    let card = crate::widgets::brand_card_in(place, tint, face, None, colour, theme);
+    let badge = match status {
+        None => return card,
+        Some(Status::Working) => div().absolute().top(crate::scale::px(-WORKING_OUT)).right(crate::scale::px(-WORKING_OUT)).child(working()),
+        Some(other) => crate::widgets::status_dot(other.colour(theme)),
+    };
+    div().relative().w(crate::scale::px(place.w)).h(crate::scale::px(place.h)).flex_none().child(card).child(badge)
 }
 
 /// Whether the icon of a tab shows its colour (`tab_icon_colour`, `build117` t3): the ONE rule that the strip, the list of tabs and the
