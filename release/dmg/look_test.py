@@ -20,7 +20,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import dsstore  # noqa: E402
-import fileicon  # noqa: E402
 import macalias  # noqa: E402
 import pngio  # noqa: E402
 import write_look  # noqa: E402
@@ -91,56 +90,6 @@ class Store(unittest.TestCase):
         self.assertEqual(again, records)
 
 
-class Icon(unittest.TestCase):
-    def test_the_fork_holds_the_icon_and_is_read_back(self):
-        data = fileicon.icns([("ic07", b"x" * 33)])
-        fork = fileicon.resource_fork(data)
-        self.assertEqual(fileicon.resources(fork), {(b"icns", -16455): data})
-        self.assertEqual(struct.unpack(">I", fork[:4])[0], 256, "the data begins after the 256 byte head")
-
-    def test_the_icns_says_its_own_length_and_its_parts(self):
-        data = fileicon.icns([("ic07", b"a" * 10), ("ic08", b"b" * 20)])
-        self.assertEqual(data[:4], b"icns")
-        self.assertEqual(struct.unpack(">I", data[4:8])[0], len(data))
-        self.assertEqual(data[8:12], b"ic07")
-        self.assertEqual(struct.unpack(">I", data[12:16])[0], 18)
-
-    def test_the_finder_info_has_the_flag_and_is_32_bytes(self):
-        info = fileicon.finder_info()
-        self.assertEqual(len(info), 32)
-        self.assertEqual(struct.unpack(">H", info[8:10])[0], 0x0400)
-        # Mended to the new fact: the readme is shown by its words alone, so its info can also say that the extension is hidden, and then only that bit is added.
-        hidden = fileicon.finder_info(hide_extension=True)
-        self.assertEqual(len(hidden), 32)
-        self.assertEqual(struct.unpack(">H", hidden[8:10])[0], 0x0400 | 0x0010)
-
-    def test_the_icon_that_is_kept_in_the_repository_is_a_picture_to_macos(self):
-        path = os.path.join(HERE, "readme_icon.icns")
-        with open(path, "rb") as handle:
-            data = handle.read()
-        self.assertEqual(data[:4], b"icns")
-        self.assertEqual(struct.unpack(">I", data[4:8])[0], len(data))
-        if shutil.which("sips"):
-            import subprocess
-            said = subprocess.run(["sips", "-g", "pixelWidth", path], capture_output=True, text=True).stdout
-            self.assertIn("pixelWidth: 512", said)
-
-    @unittest.skipUnless(fileicon.available(), "attributes are written on macOS")
-    def test_a_file_gets_the_icon_and_says_so(self):
-        folder = tempfile.mkdtemp(prefix="cursio-icon-test.")
-        try:
-            path = os.path.join(folder, "a.txt")
-            with open(path, "w") as handle:
-                handle.write("x")
-            self.assertFalse(fileicon.has_custom_icon(path))
-            with open(os.path.join(HERE, "readme_icon.icns"), "rb") as handle:
-                fileicon.set_custom_icon(path, handle.read())
-            self.assertTrue(fileicon.has_custom_icon(path))
-            self.assertEqual(open(path).read(), "x", "the file's own bytes are not touched")
-        finally:
-            shutil.rmtree(folder)
-
-
 class Alias(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="cursio-alias-test.")
@@ -184,8 +133,6 @@ class Look(unittest.TestCase):
         for name in ("background.png", "background@2x.png"):
             shutil.copy(os.path.join(HERE, name), os.path.join(self.mount, ".background", name))
         os.mkdir(os.path.join(self.mount, "Cursio.app"))
-        with open(os.path.join(self.mount, "Read me first.txt"), "w") as handle:
-            handle.write("read me")
 
     def tearDown(self):
         shutil.rmtree(self.mount)
@@ -194,19 +141,10 @@ class Look(unittest.TestCase):
         layout = layout or self.layout
         with open(os.path.join(self.mount, ".DS_Store"), "wb") as handle:
             handle.write(dsstore.build(write_look.records(layout, self.mount, "Cursio", None)))
-        self.assertEqual(write_look.set_icons(layout, self.mount), [])
 
     def test_what_is_written_checks_out(self):
         self.write()
         self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", None), [])
-
-    @unittest.skipUnless(fileicon.available(), "attributes are written on macOS")
-    def test_the_readme_is_shown_by_its_words_without_its_extension(self):
-        self.write()
-        info = fileicon.get_attribute(os.path.join(self.mount, "Read me first.txt"), fileicon.FINDER_INFO)
-        flags = struct.unpack(">H", info[8:10])[0]
-        self.assertTrue(flags & fileicon.EXTENSION_IS_HIDDEN, "Finder would show Read me first.txt")
-        self.assertTrue(flags & fileicon.HAS_CUSTOM_ICON, "and the icon of its own would be lost")
 
     def test_it_says_what_finder_will_read(self):
         self.write()
@@ -232,7 +170,6 @@ class Look(unittest.TestCase):
         os.rename(os.path.join(self.mount, "Cursio.app"), os.path.join(self.mount, "Cursio Trial.app"))
         with open(os.path.join(self.mount, ".DS_Store"), "wb") as handle:
             handle.write(dsstore.build(write_look.records(self.layout, self.mount, "Cursio", "Cursio Trial.app")))
-        self.assertEqual(write_look.set_icons(self.layout, self.mount), [])
         self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", "Cursio Trial.app"), [])
         self.assertTrue(write_look.problems(self.layout, self.mount, "Cursio", None), "under the layout's own name the app is missing")
 
@@ -282,10 +219,15 @@ class Look(unittest.TestCase):
         self.assertTrue(any("background.tiff" in line for line in found), found)
 
     def test_a_place_for_something_that_is_gone_is_found(self):
-        self.write()
-        os.remove(os.path.join(self.mount, "Read me first.txt"))
+        # Mended to the new fact: the layout has the app alone, so the store is written with a place for one more file, which is then taken away.
+        more = copy.deepcopy(self.layout)
+        more["items"]["notes.txt"] = {"x": 100, "y": 100}
+        with open(os.path.join(self.mount, "notes.txt"), "w") as handle:
+            handle.write("x")
+        self.write(more)
+        os.remove(os.path.join(self.mount, "notes.txt"))
         found = write_look.problems(self.layout, self.mount, "Cursio", None)
-        self.assertTrue(any("Read me first.txt" in line and "not in the image" in line for line in found), found)
+        self.assertTrue(any("notes.txt" in line and "not in the image" in line for line in found), found)
 
     def test_something_else_in_the_image_is_found_visible_or_hidden(self):
         self.write()
@@ -335,16 +277,6 @@ class Look(unittest.TestCase):
         found = write_look.problems(self.layout, self.mount, "Cursio", None)
         self.assertTrue(any("the image has no .background/background.png" in line for line in found), found)
 
-    @unittest.skipUnless(fileicon.available(), "attributes are written on macOS")
-    def test_a_readme_with_no_icon_of_its_own_is_found_when_strict_only(self):
-        self.write()
-        os.remove(os.path.join(self.mount, "Read me first.txt"))
-        with open(os.path.join(self.mount, "Read me first.txt"), "w") as handle:
-            handle.write("read me")
-        found = write_look.problems(self.layout, self.mount, "Cursio", None)
-        self.assertTrue(any("Read me first.txt has no icon of its own" in line for line in found), found)
-        self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", None, lenient=True), [])
-
     def test_a_missing_app_is_found(self):
         self.write()
         os.rmdir(os.path.join(self.mount, "Cursio.app"))
@@ -353,7 +285,8 @@ class Look(unittest.TestCase):
 
     def test_the_image_has_one_icon_and_no_link_to_applications(self):
         # The app puts itself into Applications, so a link or an alias to that folder, which asks for a drag, has no place in the image.
-        self.assertEqual(sorted(self.layout["items"]), ["Cursio.app", "Read me first.txt"])
+        # Mended to the new fact: the image holds the app alone, with no note beside it, so the layout has the one place.
+        self.assertEqual(sorted(self.layout["items"]), ["Cursio.app"])
         self.write()
         os.symlink("/Applications", os.path.join(self.mount, "Applications"))
         found = write_look.problems(self.layout, self.mount, "Cursio", None)

@@ -1,6 +1,7 @@
 //! The line that installs Cursio from a web address (b2218). The head of `release/install.sh` says that `cursio.dev/install.sh` is where the file is meant to be served from and that
-//! nothing serves it yet. A page that gives the line as the way in sends a person to an address that answers nothing, so while the head says so the README and `docs/INSTALL.md` name
-//! the installer by its path and say that the way in is the disk image of the release page; when something serves the address and the head stops saying so, the line is on both
+//! nothing serves it yet. A page that gives the line as the way in sends a person to an address that answers nothing, so while the head says so `docs/INSTALL.md` names
+//! the installer by its path and says that the way in is the disk image of the release page, and the README, which carries no instruction, names neither the installer nor the
+//! address and sends a person to the Releases page for the disk image; when something serves the address and the head stops saying so, the line is on both
 //! pages again. `launch/check_readme.sh` holds the same for the README.
 
 use super::root;
@@ -38,15 +39,18 @@ fn the_pages_give_the_install_line_when_something_serves_it_and_not_before() {
     }
 }
 
+/// Mended to the new fact (the image holds the app alone and the README carries no instruction): the install page still names the installer by its path, and the README no
+/// longer names it at all; it says only where the disk image is.
 #[test]
-fn until_it_is_served_the_pages_name_the_installer_by_its_path_and_the_release_page_as_the_way_in() {
+fn until_it_is_served_the_install_page_names_the_installer_and_the_readme_names_only_the_release_page() {
     if served() {
         return;
     }
-    for page in PAGES {
-        let text = text(page);
-        assert!(text.contains("`release/install.sh`") && text.contains("sh release/install.sh"), "{page} names neither the installer nor how it runs today");
-        assert!(text.to_lowercase().contains("release page") || text.contains("Releases page"), "{page} does not send a person to the release page for the disk image");
-        assert!(text.contains("Nothing serves it from a web address yet"), "{page} does not say that nothing serves the installer from a web address");
-    }
+    let install = text("docs/INSTALL.md");
+    assert!(install.contains("`release/install.sh`") && install.contains("sh release/install.sh"), "docs/INSTALL.md names neither the installer nor how it runs today");
+    assert!(install.to_lowercase().contains("release page") || install.contains("Releases page"), "docs/INSTALL.md does not send a person to the release page for the disk image");
+    assert!(install.contains("Nothing serves it from a web address yet"), "docs/INSTALL.md does not say that nothing serves the installer from a web address");
+    let readme = text("README.md");
+    assert!(!readme.contains("install.sh"), "the README names the installer: it carries no instruction, and the way in is the disk image on the Releases page");
+    assert!(readme.contains("Releases page"), "the README does not send a person to the Releases page for the disk image");
 }

@@ -19,7 +19,6 @@ const ASSETS: &[&str] = &[
     "Cursio-0.1.0-alpha.3-x86_64.dmg.sha256",
     "SHA256SUMS",
     "THIRD-PARTY-LICENSES.txt",
-    "INSTALL.md",
     "cursio-0.1.0-alpha.3-windows-x64.zip",
     "cursio-0.1.0-alpha.3-windows-x64.zip.sha256",
 ];
@@ -64,7 +63,7 @@ fn a_release_with_the_files_of_one_system_alone_has_none_for_another() {
     // What every release has, and then the file of one system and its checksum.
     for held in systems {
         let name = held.file_name(version);
-        let list: Vec<String> = ["SHA256SUMS", "THIRD-PARTY-LICENSES.txt", "INSTALL.md"].iter().map(|file| file.to_string()).chain([name.clone(), format!("{name}.sha256")]).collect();
+        let list: Vec<String> = ["SHA256SUMS", "THIRD-PARTY-LICENSES.txt"].iter().map(|file| file.to_string()).chain([name.clone(), format!("{name}.sha256")]).collect();
         for asked in systems {
             assert_eq!(list.contains(&asked.file_name(version)), asked == held, "{asked:?} asks a release that has the files of {held:?} alone");
         }
@@ -290,6 +289,7 @@ fn the_pages_name_the_dmg_of_each_cpu_as_the_program_asks_for_it_and_say_which_r
     for word in ["`arch`", "`x86_64`", "Run workflow", "by hand", "`lipo -archs`"] {
         assert!(release.contains(word), "RELEASE.md does not say {word} in its section about the Intel dmg");
     }
-    // The five files of every release are the arm64 ones: the page says the Intel dmg is no part of them.
-    assert!(release.contains("always these five files: the dmg, its `.sha256`, `SHA256SUMS`, `THIRD-PARTY-LICENSES.txt` and `INSTALL.md`"), "RELEASE.md changed the five files of a release");
+    // The four files of every release are the arm64 ones: the page says the Intel dmg is no part of them. Mended to the new fact: no page of instructions goes with a
+    // release, so the five files became four.
+    assert!(release.contains("always these four files: the dmg, its `.sha256`, `SHA256SUMS` and `THIRD-PARTY-LICENSES.txt`"), "RELEASE.md changed the four files of a release");
 }

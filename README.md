@@ -14,15 +14,13 @@ Cursio is a terminal for Claude Code, Codex, Gemini CLI and the other coding age
 
 ## Install
 
-Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/zuevrs/cursio/releases), open it and double-click **Cursio**: it copies itself into Applications and opens the copy there. A version that is not signed is stopped by macOS the first time you open it: **Open Anyway** in System Settings, Privacy & Security lets it through once, and [docs/INSTALL.md](docs/INSTALL.md) has the steps. To copy it yourself instead, drag **Cursio** onto **Applications**. You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. On macOS 15 the tests of a release run with the window drawn offscreen.
-
-There is a one-line installer too, `release/install.sh`. It fetches the release's own disk image, checks it against its checksum and puts **Cursio** in Applications. It asks for no password and changes no file of your shell. Nothing serves it from a web address yet, so for now it runs from a copy of this repository: `sh release/install.sh`.
+Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/zuevrs/cursio/releases) and open it. You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. On macOS 15 the tests of a release run with the window drawn offscreen.
 
 <!-- intel-dmg -->
 A release has a build for Macs with an Intel processor only when `Cursio-<version>-x86_64.dmg` is on its page, and that file is made when someone asks for it.
 Intel Mac or Windows on ARM? Open an issue on the [Issues page](https://github.com/zuevrs/cursio/issues). Cursio has not been tried on either, so you would be the first, and how many people ask tells us whether to build for them.
 
-This is an alpha (`0.1.0-alpha.8`), free under the [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) licence, as you choose, and [NOTICES.md](NOTICES.md) has the licences of the software inside the app. It is not signed with an Apple developer account yet: [docs/INSTALL.md](docs/INSTALL.md) has the checksum and the steps. The coding agents are not in the app: install the ones you use, and Cursio finds them on your Mac.
+This is an alpha (`0.1.0-alpha.8`), free under the [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) licence, as you choose, and [NOTICES.md](NOTICES.md) has the licences of the software inside the app. It is not signed with an Apple developer account yet. The coding agents are not in the app: install the ones you use, and Cursio finds them on your Mac.
 
 On a PC? There is a first build for 64-bit Windows 11, and the runs that are written down were on Windows 11: [what does not work yet](docs/WINDOWS.md#what-does-not-work-yet) has the steps and the list.
 

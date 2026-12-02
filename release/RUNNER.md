@@ -40,7 +40,7 @@ A swap that is full of old pages on a Mac with free memory holds no job: only th
 
 ## Where the dmg is built, and what the owner does
 
-On the Mac mini, by this runner, when `CI_RUNS_ON` names it; otherwise on a GitHub Mac. The dmg from the Mac mini is **unsigned**: the run never signs and never notarizes, whatever secrets exist (`release.yml` turns signing off whenever the variable is set). The same run makes `SHA256SUMS` and the `.sha256` file of the dmg, and leaves a DRAFT release with the five files, as `docs/RELEASE.md` says. Publishing stays the owner's: in the draft, untick `Set as a pre-release` and tick `Set as the latest release`, then press the green button. Nothing on this page changes the steps of `docs/RELEASE.md`.
+On the Mac mini, by this runner, when `CI_RUNS_ON` names it; otherwise on a GitHub Mac. The dmg from the Mac mini is **unsigned**: the run never signs and never notarizes, whatever secrets exist (`release.yml` turns signing off whenever the variable is set). The same run makes `SHA256SUMS` and the `.sha256` file of the dmg, and leaves a DRAFT release with the four files, as `docs/RELEASE.md` says. Publishing stays the owner's: in the draft, untick `Set as a pre-release` and tick `Set as the latest release`, then press the green button. Nothing on this page changes the steps of `docs/RELEASE.md`.
 
 ## What the runner can reach
 

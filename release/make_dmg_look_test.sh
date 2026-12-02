@@ -1,7 +1,8 @@
 #!/bin/sh
 # The look of the disk image's window: the picture behind the icon, the window's size and the place of the icon, which release/make_dmg.sh
-# puts into the image and release/check_dmg.sh looks at; the image's contents (the app alone, no link to Applications, the readme only
-# where DMG_EXTRA says so); and the plain image that is made, with one line that says so, when there is no look (DMG_LOOK=0, or no python3). A stand-in app (a copy of a program that macOS has, an Info.plist, the licences file, an ad hoc
+# puts into the image and release/check_dmg.sh looks at; the image's contents (the app alone and nothing beside it to read: no link to
+# Applications, no note, and a DMG_EXTRA that an older caller still sets puts nothing in); and the plain image that is made, with one line
+# that says so, when there is no look (DMG_LOOK=0, or no python3). A stand-in app (a copy of a program that macOS has, an Info.plist, the licences file, an ad hoc
 # signature: nothing is compiled) is made into an image in each of the ways, and check_dmg.sh is run on each of them.
 #
 #   sh release/make_dmg_look_test.sh [MAKE_DMG [CHECK_DMG]]     prints one line for each case, and exits 1 when one went the wrong way
@@ -80,13 +81,13 @@ printf 'Copyright (c) Hugeicons\n' > "$app/Cursio.app/Contents/Resources/THIRD-P
 codesign --force --deep --sign - "$app/Cursio.app" >/dev/null 2>&1
 printf 'a file that the layout has no place for\n' > "$tmp/notes.txt"
 
-# make NAME [VAR=VALUE ...]: release/make_dmg.sh makes $tmp/NAME.dmg of the stand-in app, with the readme beside it as a release has; sets
+# make NAME [VAR=VALUE ...]: release/make_dmg.sh makes $tmp/NAME.dmg of the stand-in app, the way a release has it: the app alone; sets
 # made_rc and made_said.
 make_image() {
     name=$1
     shift
     made_rc=0
-    made_said=$(env DMG_EXTRA="$here/Read me first.txt" "$@" sh "$make" "$app/Cursio.app" "$tmp/$name.dmg" 2>&1) || made_rc=$?
+    made_said=$(env "$@" sh "$make" "$app/Cursio.app" "$tmp/$name.dmg" 2>&1) || made_rc=$?
 }
 
 # look IMAGE [VAR=VALUE ...]: release/check_dmg.sh on the image; sets rc and said.
@@ -115,12 +116,12 @@ contents() {
     detach "$m"
 }
 
-# attributes IMAGE FILE: the names of the extended attributes that FILE has inside the image (a custom icon is two of them).
-attributes() {
-    m="$tmp/mnt-attributes"
+# visible IMAGE: the names at the top of the image that Finder shows, which is all a person sees (the hidden ones are left out).
+visible() {
+    m="$tmp/mnt-visible"
     mkdir -p "$m"
     hdiutil attach "$1" -readonly -noverify -nobrowse -noautoopen -mountpoint "$m" >/dev/null
-    ls -@l "$m/$2" 2>/dev/null | awk 'NR > 1 { print $1 }' | tr '\n' ' '
+    ls -A "$m" | grep -v '^\.' | tr '\n' ' ' | sed 's/ $//'
     detach "$m"
 }
 
@@ -148,15 +149,6 @@ for tool in sh uname dirname basename mkdir mktemp lipo hdiutil ditto ln cp du a
 done
 ln -s "$@" "$tmp/bin/"
 
-# finder_info IMAGE FILE: the first line of the hex of FILE's Finder info inside the image (its flags are the ninth and tenth byte).
-finder_info() {
-    m="$tmp/mnt-finder"
-    mkdir -p "$m"
-    hdiutil attach "$1" -readonly -noverify -nobrowse -noautoopen -mountpoint "$m" >/dev/null
-    xattr -px com.apple.FinderInfo "$m/$2" 2>/dev/null | head -1
-    detach "$m"
-}
-
 # 1. The image with the look.
 make_image look
 expect "an image is made with the look" "$made_rc" 0
@@ -165,22 +157,15 @@ lacks "and it does not say the image is plain" "$made_said" "plain image"
 top=$(contents "$tmp/look.dmg")
 has "the image holds the hidden folder of the picture" "$top" ".background"
 has "the image holds the .DS_Store of the window" "$top" ".DS_Store"
-has "the image holds the readme beside the app" "$top" "Read me first.txt"
+# Mended to the new fact: the app is the whole of what a person sees in the image; there is no readme beside it and no icon of one.
+expect "the app alone is what a person sees in the image" "$(visible "$tmp/look.dmg")" "Cursio.app"
+lacks "the image holds no readme beside the app" "$top" "Read me"
 lacks "the image holds no link to Applications: the app installs itself" "$top" "Applications"
-kept=$(attributes "$tmp/look.dmg" "Read me first.txt")
-has "the readme has an icon of its own, a resource fork" "$kept" "com.apple.ResourceFork"
-has "and the flag in its Finder info that makes Finder draw it" "$kept" "com.apple.FinderInfo"
-flags=$(finder_info "$tmp/look.dmg" "Read me first.txt")
-has "and its Finder info says to show its name without the .txt" "$flags" "00 00 00 00 00 00 00 00 04 10"
 look "$tmp/look.dmg"
 expect "check_dmg.sh passes an image that has the look" "$rc" 0
 has "and it says the picture and the window were looked at" "$said" "the .DS_Store names the picture, the window's size and the places of the icons"
 has "and that the app installs itself" "$said" "no link to Applications: the app installs itself"
-look "$tmp/look.dmg" DMG_EXTRA="$here/Read me first.txt"
-expect "check_dmg.sh passes an image whose readme is the one DMG_EXTRA names" "$rc" 0
-look "$tmp/look.dmg" DMG_EXTRA=
-expect "check_dmg.sh fails an image that holds a readme when DMG_EXTRA says there is none" "$rc" 1
-has "and it names the readme" "$said" "Read me first.txt is in the image beside the app"
+has "and that nothing stands beside the app" "$said" "beside the app: nothing"
 
 # 2. The plain image, asked for with DMG_LOOK=0.
 make_image plain DMG_LOOK=0
@@ -190,8 +175,8 @@ top=$(contents "$tmp/plain.dmg")
 lacks "the plain image has no picture folder" "$top" ".background"
 lacks "the plain image has no .DS_Store" "$top" ".DS_Store"
 has "the plain image still has the app" "$top" "Cursio.app"
+expect "the app alone is what a person sees in the plain image too" "$(visible "$tmp/plain.dmg")" "Cursio.app"
 lacks "the plain image has no link to Applications either" "$top" "Applications"
-lacks "the readme of the plain image keeps Finder's own icon" "$(attributes "$tmp/plain.dmg" "Read me first.txt")" "com.apple.ResourceFork"
 look "$tmp/plain.dmg"
 expect "check_dmg.sh fails a plain image when it is asked for the look" "$rc" 1
 has "and it says the picture is not there" "$said" "the image has no .background/background.png"
@@ -200,44 +185,38 @@ expect "check_dmg.sh passes the plain image when DMG_LOOK=0 says plain is meant"
 
 # 3. A Mac with no python3 on its PATH makes the plain image and says so.
 made_rc=0
-made_said=$(env PATH="$tmp/bin" DMG_EXTRA="$here/Read me first.txt" /bin/sh "$make" "$app/Cursio.app" "$tmp/nopython.dmg" 2>&1) || made_rc=$?
+made_said=$(env PATH="$tmp/bin" /bin/sh "$make" "$app/Cursio.app" "$tmp/nopython.dmg" 2>&1) || made_rc=$?
 expect "with no python3 on the PATH the image is still made" "$made_rc" 0
 has "and make_dmg.sh says why it is the plain one" "$made_said" "no python3 that runs was found: making the plain image"
 top=$(contents "$tmp/nopython.dmg")
 lacks "the image made with no python3 has no .DS_Store" "$top" ".DS_Store"
 
-# 4. Something else in the image, which the layout has no place for.
-make_image extra DMG_EXTRA="$tmp/notes.txt"
-expect "an image with another file beside the app is made" "$made_rc" 0
-has "and the other file does not take the look away from it" "$made_said" "the window's look is in the image"
+# 4. A DMG_EXTRA that an older caller still sets puts nothing into the image: the image holds the app alone, and the checker does not read it.
+make_image leftover DMG_EXTRA="$tmp/notes.txt"
+expect "an image is made when DMG_EXTRA is still set" "$made_rc" 0
+has "and the look is in it" "$made_said" "the window's look is in the image"
+expect "and DMG_EXTRA puts nothing beside the app" "$(visible "$tmp/leftover.dmg")" "Cursio.app"
+look "$tmp/leftover.dmg" DMG_EXTRA="$tmp/notes.txt"
+expect "check_dmg.sh passes it, whatever DMG_EXTRA says" "$rc" 0
+
+# 5. Something beside the app, which the image may not hold: a file that a person could read or open.
+tamper "$tmp/look.dmg" extra 'cp "$tmp/notes.txt" .'
 look "$tmp/extra.dmg"
-expect "check_dmg.sh fails an image that holds something the layout has no place for" "$rc" 1
+expect "check_dmg.sh fails an image that holds a file beside the app" "$rc" 1
 has "and it names the file" "$said" "notes.txt is in the image and the layout has no place for it"
-
-# 5. An image with no readme is whole: the readme is only for a build that is not notarized.
-make_image bare DMG_EXTRA=
-expect "an image with no readme is made" "$made_rc" 0
-lacks "the image with no readme holds no readme" "$(contents "$tmp/bare.dmg")" "Read me first.txt"
-look "$tmp/bare.dmg"
-expect "check_dmg.sh passes it" "$rc" 0
-look "$tmp/bare.dmg" DMG_EXTRA=
-expect "check_dmg.sh passes it when DMG_EXTRA says there is no readme" "$rc" 0
-look "$tmp/bare.dmg" DMG_EXTRA="$here/Read me first.txt"
-expect "check_dmg.sh fails it when DMG_EXTRA names a readme that is not there" "$rc" 1
-has "and it says so" "$said" "DMG_EXTRA names Read me first.txt and the image does not hold it"
-
-# 5b. A plain image with something beside the app is found as well, though no look reads it.
-make_image extraplain DMG_LOOK=0 DMG_EXTRA="$tmp/notes.txt"
+tamper "$tmp/plain.dmg" extraplain 'cp "$tmp/notes.txt" .'
 look "$tmp/extraplain.dmg" DMG_LOOK=0
-expect "check_dmg.sh fails a plain image that holds another file beside the app" "$rc" 1
-has "and it names the file" "$said" "notes.txt is in the image beside the app"
+expect "check_dmg.sh fails a plain image that holds a file beside the app, though no look reads it" "$rc" 1
+has "and it names the file, and says only the app may be there" "$said" "notes.txt is in the image beside the app: only the app may be there"
 
 # 6. The look damaged after it was made.
 tamper "$tmp/look.dmg" nostore 'rm .DS_Store'
 look "$tmp/nostore.dmg"
 expect "check_dmg.sh fails an image whose .DS_Store is gone" "$rc" 1
 has "and it says so" "$said" "the image has no .DS_Store"
-tamper "$tmp/look.dmg" junkstore 'printf "not a store, only a file of the same name and some length to it" > .DS_Store'
+# A store with the head of one and nothing after it. (A .DS_Store with no such head is taken off the volume by macOS soon after it is written, as seen
+# on macOS 15.6, so such a case would find no store at all and not one that cannot be read.)
+tamper "$tmp/look.dmg" junkstore 'printf "\000\000\000\001Bud1 and then bytes that are not the rest of a store" > .DS_Store'
 look "$tmp/junkstore.dmg"
 expect "check_dmg.sh fails an image whose .DS_Store is not one" "$rc" 1
 has "and it says it cannot be read" "$said" ".DS_Store cannot be read"
@@ -254,11 +233,6 @@ tamper "$tmp/look.dmg" aliased 'ln -s Cursio.app "Cursio alias"'
 look "$tmp/aliased.dmg"
 expect "check_dmg.sh fails an image that has a link of any name at its top" "$rc" 1
 has "and it says that nothing is to be dragged" "$said" "there is a link at the top of the image"
-
-tamper "$tmp/look.dmg" noicon 'xattr -d com.apple.ResourceFork "Read me first.txt"'
-look "$tmp/noicon.dmg"
-expect "check_dmg.sh fails an image whose readme lost its icon" "$rc" 1
-has "and it names the readme" "$said" "Read me first.txt has no icon of its own"
 
 echo
 echo "$((total - bad)) of $total cases went as they should"

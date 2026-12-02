@@ -1,14 +1,12 @@
 {
-  "about": "The one table of places, in points, y down, measured in the window's content (under the title bar). The window's width and height are the content's; Finder's frame adds the title bar (28 points since macOS 11). An item's x and y are the centre of its icon. make_background.py draws the picture around these places and write_look.py writes the same places into the image's .DS_Store. The image holds ONE icon, Cursio, in the middle: opening the app from the image copies it into Applications by itself, so there is no folder of Applications to drag onto. `ground` is the colour Finder shows where the picture does not reach and the ground of the picture itself. The readme (only in an image of a build that is not notarized) carries an icon of its own (icons: a file of this folder), a small pale page, because Finder's own icon for a text file is a large white sheet; it stands small at the foot, out of the way of the words under the icon, and not lower than 318: Finder writes its name under the icon's box, and below that the name would fall outside a 400 point window.",
+  "about": "The one table of places, in points, y down, measured in the window's content (under the title bar). The window's width and height are the content's; Finder's frame adds the title bar (28 points since macOS 11). An item's x and y are the centre of its icon. make_background.py draws the picture around these places and write_look.py writes the same places into the image's .DS_Store. The image holds ONE icon, Cursio, in the middle of the window, and nothing to read: opening the app from the image copies it into Applications by itself, so there is no folder of Applications to drag onto and no note beside the app. `ground` is the colour Finder shows where the picture does not reach and the ground of the picture itself.",
   "volume": "Cursio",
   "background": ".background/background.png",
   "window": {"x": 200, "y": 120, "width": 660, "height": 400, "title_bar": 28},
   "ground": "ffffff",
   "icon_size": 104,
   "text_size": 12,
-  "icons": {"Read me first.txt": "readme_icon.icns"},
   "items": {
-    "Cursio.app": {"x": 330, "y": 150},
-    "Read me first.txt": {"x": 76, "y": 318}
+    "Cursio.app": {"x": 330, "y": 200}
   }
 }

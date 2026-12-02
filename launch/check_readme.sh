@@ -29,12 +29,12 @@ others=$(grep '^## ' "$readme" | grep -vc '^## What stays on your Mac$')
 grep -q '^## Install$' "$readme" || say "there is no '## Install' section"
 
 # The install line, on a line of its own, once something serves it; and the disk image said in plain words.
-# MENDED to the new fact (b2218): the head of release/install.sh says that nothing serves cursio.dev/install.sh yet, and while it says so the README names the installer by its
-# path and gives no address that answers nothing (`docs_tests::install_line_tests` holds the same for the README and docs/INSTALL.md). The line goes back on a line of its own
-# when something serves it and the head stops saying so.
+# MENDED to the new fact (b2218, then the image that holds the app alone): the head of release/install.sh says that nothing serves cursio.dev/install.sh yet, and while it says so the
+# README gives no address that answers nothing and does not name the installer either: it carries no instruction and sends a person to the disk image on the Releases page
+# (`docs_tests::install_line_tests` holds the same for the README and docs/INSTALL.md). The line goes back on a line of its own when something serves it and the head stops saying so.
 if grep -qF 'nothing serves it yet' release/install.sh; then
   ! grep -qF 'cursio.dev/install.sh' "$readme" || say "the README gives the address cursio.dev/install.sh, and release/install.sh says that nothing serves it yet"
-  grep -qF 'release/install.sh' "$readme" || say "the README does not name release/install.sh, the installer that is not served yet"
+  ! grep -qF 'install.sh' "$readme" || say "the README names the installer: it carries no instruction, and the way in is the disk image on the Releases page"
 else
   grep -qxF 'curl -fsSL https://cursio.dev/install.sh | sh' "$readme" || say "the install line 'curl -fsSL https://cursio.dev/install.sh | sh' is not on a line of its own"
 fi

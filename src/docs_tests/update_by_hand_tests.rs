@@ -2,7 +2,7 @@
 //! repository is closed and Cursio offers nothing). With no page of releases to read there is no mark, no card and no download (`update_check.rs`), so section 7 of
 //! `docs/INSTALL.md` has a part, `By hand`, with the steps for a Mac and for Windows (on Windows they are also what is left when the download of the card is refused: since
 //! build238 the card of Windows fetches the zip and does the steps itself, and `update_in_window_tests.rs` holds what is said of that), and the `Read me first.txt`
-//! that stands beside the app in the dmg and the one in the Windows zip say the same in a few lines. The headings of the page are held (other pages say
+//! in the Windows zip says the same in a few lines (the disk image of the Mac holds the app alone, with no read-me beside it). The headings of the page are held (other pages say
 //! `section 7` and link `#7-update`), and each fact in the steps is held to the file that makes it true, so a changed key, file name or folder fails here and
 //! says which text to mend. Only text is read: `keymap` is a window module, and these tests run headless too.
 
@@ -126,23 +126,18 @@ fn the_by_hand_steps_for_windows_are_the_ones_the_zip_and_the_app_have() {
     assert!(read("src/os_paths.rs").contains(r"%APPDATA%\cursio\config.toml") && read("src/os_paths.rs").contains(r"%LOCALAPPDATA%\cursio"), "os_paths no longer spells the two folders so");
 }
 
-/// The two `Read me first.txt` files say the same in a few lines: that the app is updated by hand (Cursio never replaces itself), that the new one REPLACEs the old,
-/// and what ends the server. The Windows one is plain ASCII with the names of the files in it (`win_image_tests` holds that it is ASCII and is copied with CRLF).
+/// The `Read me first.txt` of the Windows zip says in a few lines that the app is updated by hand (Cursio never replaces itself), that the new one REPLACEs the old, and what
+/// ends the server. It is plain ASCII with the names of the files in it (`win_image_tests` holds that it is ASCII and is copied with CRLF). Mended to the new fact: the disk
+/// image of the Mac holds the app alone, with no read-me beside it, so there is no Mac read-me to hold to the same words; the Mac's steps are the part `By hand` of the page.
 #[test]
-fn the_two_read_me_texts_say_how_to_update_and_to_replace() {
-    let mac = read("release/Read me first.txt");
+fn the_windows_read_me_says_how_to_update_and_to_replace() {
     let windows = read("release/windows/Read me first.txt");
-    for (name, text) in [("release/Read me first.txt", &mac), ("release/windows/Read me first.txt", &windows)] {
-        let lower = text.to_lowercase();
-        assert!(lower.contains("update"), "{name} does not say how to update");
-        assert!(lower.contains("replace"), "{name} does not say that the new one replaces the old");
-        assert!(lower.contains("server"), "{name} does not say that the quit must end the session server");
-        assert!(lower.contains("settings"), "{name} does not say that the settings stay");
-    }
-    assert!(mac.contains("Option-Command-Q") && mac.contains("Quit and End All Panes") && mac.contains("Command-Q"), "the Mac's read-me names the two quits and their keys");
-    // Mended to the new fact: the image has one icon and no Applications to drag onto, so the read-me ends in opening the new image, which replaces the old copy in Applications.
-    assert!(mac.contains("Double-click Cursio in the new disk image") && mac.contains("replaces the old one in") && mac.contains("Applications"), "the Mac's read-me ends in opening the new disk image, which replaces the old copy in Applications");
-    assert!(mac.contains("INSTALL.md") && mac.contains("By hand"), "the Mac's read-me points to the part of INSTALL.md");
+    let lower = windows.to_lowercase();
+    let name = "release/windows/Read me first.txt";
+    assert!(lower.contains("update"), "{name} does not say how to update");
+    assert!(lower.contains("replace"), "{name} does not say that the new one replaces the old");
+    assert!(lower.contains("server"), "{name} does not say that the quit must end the session server");
+    assert!(lower.contains("settings"), "{name} does not say that the settings stay");
     assert!(windows.contains("Alt+Shift+Q") && windows.contains(&format!("{LAUNCHER} --kill-server")), "the Windows read-me names the key and the command");
     for name in [LAUNCHER, STUB, CURRENT] {
         assert!(windows.contains(name), "the Windows read-me does not name {name}");

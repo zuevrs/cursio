@@ -1,8 +1,8 @@
 # The release of Cursio: a dmg for Macs with Apple silicon (macOS 15 or newer), and a DRAFT release that a person publishes. A second dmg, for Macs
 # with an Intel processor, is made only when "Run workflow" asks for it (see below) and is never part of a draft.
 #
-# One file, two states. With none of the six secrets below, the dmg is UNSIGNED: it has the ad hoc signature that bundle.sh gives,
-# and a note inside that says how to open it. When all six exist, the same run signs with the Developer ID certificate, has Apple
+# One file, two states. With none of the six secrets below, the dmg is UNSIGNED: it has the ad hoc signature that bundle.sh gives.
+# When all six exist, the same run signs with the Developer ID certificate, has Apple
 # notarize the app and the dmg, staples the tickets and checks them. Nothing in this file is edited to turn that on. With only some
 # of the six set, the run says so and signs nothing. A run for a pull request never signs, whoever opened it.
 #
@@ -318,8 +318,7 @@ jobs:
           set -euo pipefail
           out="dist/Cursio-$VERSION-$CURSIO_MAC_ARCH.dmg"
           if [ -n "$IDENTITY" ]; then export SIGN_IDENTITY="$IDENTITY"; fi
-          # A build that is not notarized carries the note on how to open it.
-          if [ "${NOTARIZED:-}" != true ]; then export DMG_EXTRA="release/Read me first.txt"; fi
+          # The image holds the app alone, signed or not.
           DMG_VERSION="$VERSION" sh release/make_dmg.sh target/Cursio.app "$out"
 
       - name: Check the dmg
@@ -350,11 +349,9 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
-          # The page that tells a person how to install goes with the files. A missing page stops the run: a release without it is not one.
-          cp docs/INSTALL.md dist/INSTALL.md
           dmg="Cursio-$VERSION-$CURSIO_MAC_ARCH.dmg"
           # Made again now: stapling a ticket changed the dmg after make_dmg.sh wrote its checksum.
-          (cd dist && shasum -a 256 "$dmg" > "$dmg.sha256" && shasum -a 256 "$dmg" THIRD-PARTY-LICENSES.txt INSTALL.md > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+          (cd dist && shasum -a 256 "$dmg" > "$dmg.sha256" && shasum -a 256 "$dmg" THIRD-PARTY-LICENSES.txt > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
           who="Macs with Apple silicon"
           if [ "$CURSIO_MAC_ARCH" = x86_64 ]; then who="Macs with an Intel processor"; fi
           {
@@ -363,10 +360,10 @@ jobs:
             if [ "${NOTARIZED:-}" = true ]; then
               echo "It is signed with an Apple Developer ID certificate and notarized by Apple, so it opens with a double-click."
             else
-              echo "It is NOT signed with an Apple developer account yet. macOS warns the first time you open it, and you allow it once in System Settings. The steps are in INSTALL.md."
+              echo "It is NOT signed with an Apple developer account yet, so macOS warns the first time you open it."
             fi
             echo
-            echo "SHA-256 of the dmg: \`$(cut -d' ' -f1 "dist/$dmg.sha256")\`. SHA256SUMS lists the dmg and the two text files of this release; to check them, save them in one folder and run \`shasum -a 256 -c SHA256SUMS\` there."
+            echo "SHA-256 of the dmg: \`$(cut -d' ' -f1 "dist/$dmg.sha256")\`. SHA256SUMS lists the dmg and the licences file of this release; to check them, save them in one folder and run \`shasum -a 256 -c SHA256SUMS\` there."
             echo
             # The notes of a version that has a text in the tree (release/WHAT_CHANGED_alpha2.md for 0.1.0-alpha.2) go in as they are; with
             # no text, the old line.
@@ -431,7 +428,7 @@ jobs:
           set -euo pipefail
           cd dist
           dmg="Cursio-$VERSION-arm64.dmg"
-          for f in "$dmg" "$dmg.sha256" SHA256SUMS THIRD-PARTY-LICENSES.txt INSTALL.md RELEASE_NOTES.md; do
+          for f in "$dmg" "$dmg.sha256" SHA256SUMS THIRD-PARTY-LICENSES.txt RELEASE_NOTES.md; do
             [ -f "$f" ] || { echo "::error::$f is not among the files of the build"; exit 1; }
           done
           # The files went through an upload and a download: they are still what was made. (shasum is on a Mac and on Ubuntu; sha256sum is
@@ -451,6 +448,6 @@ jobs:
           [ "$PRE" != true ] || flags+=(--prerelease)
           # The tag exists in this repository and must be the one this run started from.
           flags+=(--verify-tag)
-          url=$(gh release create "$TAG" "${flags[@]}" "$dmg" "$dmg.sha256" SHA256SUMS THIRD-PARTY-LICENSES.txt INSTALL.md)
+          url=$(gh release create "$TAG" "${flags[@]}" "$dmg" "$dmg.sha256" SHA256SUMS THIRD-PARTY-LICENSES.txt)
           echo "A DRAFT release for $TAG is in $repo: $url"
           echo "A person reads it, writes what changed, and presses Publish." | tee -a "$GITHUB_STEP_SUMMARY"

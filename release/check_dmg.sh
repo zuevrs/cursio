@@ -5,8 +5,7 @@
 #
 # It checks that the image is whole (`hdiutil verify`), mounts it read-only at a folder of its own (nothing under /Volumes), lists
 # what is in it, checks that there is ONE app and no link, alias or folder of Applications beside it (the app copies itself into Applications when it is
-# opened from the image, so nothing is dragged) and that nothing else stands beside it but the readme that DMG_EXTRA names (DMG_EXTRA unset: the readme may
-# be there, a build that is not notarized has it; set to nothing: none is; set to a file: that file is), checks the executable bit, checks that the CPU in the name of the image (`-arm64.dmg`, `-x86_64.dmg`)
+# opened from the image, so nothing is dragged) and that nothing else stands beside it (the image holds the app and nothing to read), checks the executable bit, checks that the CPU in the name of the image (`-arm64.dmg`, `-x86_64.dmg`)
 # is the CPU of the program inside (the update check of the program picks a release's file by that word), checks that the licences of other people's software are in
 # the app and carry the one of the icons (THIRD-PARTY-LICENSES.txt, b898), checks that the app asks for macOS 15.0 as the oldest
 # system (release/check_minimum.sh), checks the app's signature (`codesign --verify --deep --strict`), compares the app with the
@@ -66,7 +65,7 @@ app=$(ls -d "$mnt"/*.app 2> /dev/null | head -1 || true)
 [ -n "$app" ] || die "there is no .app in the image"
 [ "$(ls -d "$mnt"/*.app | wc -l | tr -d ' ')" = "1" ] || die "there is more than one .app in the image"
 # The app puts itself into Applications when it is opened from the image, so there is nothing to drag: no link, alias or folder of Applications beside
-# it. (Anything else beside the app is looked for below, once the window's look has named what the layout has a place for.)
+# it. (Anything else beside the app is looked for below.)
 [ ! -e "$mnt/Applications" ] && [ ! -L "$mnt/Applications" ] || die "there is an Applications in the image: the app installs itself, so nothing is dragged onto it"
 [ -z "$(find "$mnt" -maxdepth 1 -type l 2> /dev/null)" ] || die "there is a link at the top of the image: nothing in the image is to be dragged"
 ok "one app, and no link to Applications: the app installs itself"
@@ -89,23 +88,16 @@ else
     ok "the .DS_Store names the picture, the window's size and the places of the icons as the layout says, and nothing else is in the image"
 fi
 
-# What stands beside the app: the readme that DMG_EXTRA names, and nothing else. DMG_EXTRA unset: the readme (a build that is not notarized has it) may be
-# there; set to nothing: none is; set to a file: that file is. A file that is none of these, a Finder alias too, would be one more thing to open or to drag.
-extra_name=""
-[ -z "${DMG_EXTRA:-}" ] || extra_name=$(basename "$DMG_EXTRA")
+# What stands beside the app: nothing a person could see. A note, a file or a Finder alias would be one more thing to read, to open or to drag.
 ls -A "$mnt" > "$work/top"
-found_extra=""
 while IFS= read -r name; do
     case "$name" in
         .*) continue ;;
         "$(basename "$app")") continue ;;
     esac
-    if [ -n "$extra_name" ] && [ "$name" = "$extra_name" ]; then found_extra=1; continue; fi
-    if [ -z "${DMG_EXTRA+set}" ] && [ "$name" = "Read me first.txt" ]; then continue; fi
-    die "$name is in the image beside the app: only the app and the file DMG_EXTRA names may be there (DMG_EXTRA is ${DMG_EXTRA-not set})"
+    die "$name is in the image beside the app: only the app may be there"
 done < "$work/top"
-[ -z "$extra_name" ] || [ -n "$found_extra" ] || die "DMG_EXTRA names $extra_name and the image does not hold it"
-ok "beside the app: ${extra_name:-nothing but what DMG_EXTRA allows}"
+ok "beside the app: nothing"
 
 exe_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 [ -x "$app/Contents/MacOS/$exe_name" ] || die "$exe_name inside the app is not executable"

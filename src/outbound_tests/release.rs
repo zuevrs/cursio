@@ -364,9 +364,9 @@ fn the_app_is_made_of_named_files_alone() {
     }
     let dmg = read("release/make_dmg.sh");
     // The look of the installer window (release/dmg) is two named pictures in a hidden folder of the image, one line for both: the 1x and the 2x
-    // one, which `tiffutil` may join into a third file there. A folder or a pattern is still not a copy that this allows.
+    // one, which `tiffutil` may join into a third file there. A folder or a pattern is still not a copy that this allows. Mended to the new fact: the image holds the
+    // app alone, so the line that copied a note beside it (`DMG_EXTRA`) is gone and nothing but the look is staged.
     let staged: BTreeSet<String> = [
-        r#"cp "$DMG_EXTRA" "$stage/""#,
         r#"cp "$here/dmg/background.png" "$here/dmg/background@2x.png" "$stage/.background/""#,
         r#"cp "$icon" "$stage/.VolumeIcon.icns""#,
     ]
@@ -378,8 +378,9 @@ fn the_app_is_made_of_named_files_alone() {
     assert_eq!(dittoed.len(), 2, "make_dmg.sh copies the app and the stage, nothing more: {dittoed:?}");
     let release = read(RELEASE);
     let release_copies = copies(&release, "cp ");
-    assert_eq!(release_copies.len(), 2, "release.yml puts the licences and INSTALL.md in, nothing more: {release_copies:?}");
-    assert!(release_copies.iter().all(|line| line.contains("THIRD-PARTY-LICENSES.txt") || line.contains("docs/INSTALL.md")), "{release_copies:?}");
+    // Mended to the new fact: no page of instructions goes with a release, so the licences are the one file that release.yml copies in.
+    assert_eq!(release_copies.len(), 1, "release.yml puts the licences in, nothing more: {release_copies:?}");
+    assert!(release_copies.iter().all(|line| line.contains("THIRD-PARTY-LICENSES.txt")), "{release_copies:?}");
 }
 
 /// The keys between the first `<dict>` and its `</dict>`, the comment of the file left out.

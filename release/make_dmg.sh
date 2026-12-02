@@ -20,8 +20,8 @@
 #   DMG_FORMAT    ULMO (lzma, the default: macOS 10.15 and later read it), UDZO (zlib, readable everywhere), ULFO (lzfse) or UDBZ (bzip2).
 #                 For the 59 MiB app of 2026-10-24: ULMO 17 MiB in 5 s, UDBZ 21 MiB in 5 s, UDZO 23 MiB in 5 s, ULFO 23 MiB in 7 s.
 #   DMG_FS        HFS+ (default) or APFS
-#   DMG_EXTRA     a file to put beside the app (release/Read me first.txt, for a build that is not notarized): the one thing the window
-#                 has a place for besides the app
+#                 (There is no variable for a file beside the app: the image holds the app alone and nothing to read. A DMG_EXTRA that an
+#                 older caller still sets is not read.)
 #   DMG_LOOK      0 makes the plain image: Finder's own window, no picture behind the icons (default: the look of release/dmg, which
 #                 needs a python3 that runs: the window's size, the picture and the places of the icons are written into the image's
 #                 .DS_Store, which Finder reads when the window opens)
@@ -88,10 +88,6 @@ retry() {
 stage="$work/stage"
 mkdir -p "$stage"
 ditto "$app" "$stage/$(basename "$app")"
-if [ -n "${DMG_EXTRA:-}" ]; then
-    [ -f "$DMG_EXTRA" ] || die "DMG_EXTRA $DMG_EXTRA is not a file"
-    cp "$DMG_EXTRA" "$stage/"
-fi
 # The window's look: the picture behind the icons (a PNG pair, and one TIFF of both so that a Retina screen gets the sharp one) goes in
 # a hidden folder, and release/dmg/write_look.py writes the window's size and the places of the icons into the image's .DS_Store once the
 # files are on the volume (Finder finds the picture again by the numbers the volume gave it, which only a mounted volume knows). Nothing

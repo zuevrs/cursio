@@ -28,7 +28,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import dsstore  # noqa: E402
-import fileicon  # noqa: E402
 import macalias  # noqa: E402
 import pngio  # noqa: E402
 
@@ -121,24 +120,6 @@ def records(layout, mount, volume, app):
     return out
 
 
-def set_icons(layout, mount):
-    """Gives each item that the layout has an icon for (`icons`) that icon, and has it shown by its words alone (`Read me first`, not `Read me first.txt`);
-    returns a line for each one that could not be given, which are not a reason to stop: the item then shows Finder's own icon."""
-    failed = []
-    if not fileicon.available():
-        return failed
-    for name, file in layout.get("icons", {}).items():
-        target = os.path.join(mount, name)
-        if not os.path.lexists(target):
-            continue
-        try:
-            with open(os.path.join(HERE, file), "rb") as handle:
-                fileicon.set_custom_icon(target, handle.read(), hide_extension=True)
-        except OSError as why:
-            failed.append("%s keeps Finder's own icon: %s" % (name, why))
-    return failed
-
-
 def read_look(data):
     """What a .DS_Store says about its folder's window, as plain data."""
     entries = dsstore.table(dsstore.read(data))
@@ -167,7 +148,7 @@ def problems(layout, mount, volume, app, lenient=False):
     """The reasons the volume's .DS_Store does not give the window the layout asks for; an empty list when it does.
 
     Unless `lenient`, anything at the top of the image or in the picture's folder that the layout has no place for is a reason too: the
-    image that is made may carry another file (a readme of another name), the image that is released may not.
+    image that is made may carry another file, the image that is released may not.
     """
     path = os.path.join(mount, ".DS_Store")
     if not os.path.isfile(path):
@@ -215,10 +196,6 @@ def problems(layout, mount, volume, app, lenient=False):
     for name in sorted(os.listdir(mount)):
         if name not in allowed and not lenient:
             found.append("%s is in the image and the layout has no place for it" % name)
-    if not lenient and fileicon.available():
-        for name in layout.get("icons", {}):
-            if os.path.lexists(os.path.join(mount, name)) and not fileicon.has_custom_icon(os.path.join(mount, name)):
-                found.append("%s has no icon of its own: Finder would show its large white sheet" % name)
     return found
 
 
@@ -271,8 +248,6 @@ def main(argv):
         with open(target, "wb") as handle:
             handle.write(data)
         print("write_look.py: wrote %s (%d bytes)" % (target, len(data)))
-        for line in set_icons(layout, args.where):
-            print("write_look.py: " + line, file=sys.stderr)
         return 0
     found = problems(layout, args.where, args.volume, args.app, args.lenient)
     for line in found:
