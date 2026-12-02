@@ -2107,6 +2107,9 @@ pub mod near;
 // Antigravity's quotas, which a person asks its CLI for (`antigravity_ask.rs`).
 mod antigravity_ask;
 mod codex_ask;
+// The agents whose own screen says what they used, and the commands that say it (b4767): the Subscriptions page names them; the window alone draws that card.
+#[cfg(feature = "gui")]
+pub mod own_usage;
 // The window's cards ask and say; the headless server has no card.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use codex_ask::Ask;

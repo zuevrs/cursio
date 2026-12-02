@@ -121,7 +121,7 @@ fn a_level_of_effort_that_is_picked_in_a_hermes_thread_goes_to_the_agent_as_its_
 }
 
 #[test]
-fn a_hermes_turn_that_reads_a_file_shows_the_call_its_numbered_lines_and_a_reply_that_came_in_one_chunk() {
+fn a_hermes_turn_that_reads_a_file_shows_the_call_with_what_was_read_and_not_the_numbered_lines_and_a_reply_that_came_in_one_chunk() {
     let lines = capture();
     let mut talk = up();
     let mut log = chat::ChatLog::default();
@@ -137,8 +137,11 @@ fn a_hermes_turn_that_reads_a_file_shows_the_call_its_numbered_lines_and_a_reply
     let call = rows.iter().find(|row| row.starts_with("tool ")).unwrap_or_else(|| panic!("a row of the call: {rows:?}"));
     assert!(call.starts_with("tool done: ") && call.contains("[read]"), "a read that was answered without an ask is a call that is done: {call}");
     assert!(call.contains("a.txt"), "{call}");
-    // NO PROSE of the lines is made here: they are in the call, as the agent worded them, with its numbers (`1|one`). A reading that took the numbers off, as
-    // Claude Code's is taken, would need a word in the card (`acp_quirks`) that no method has yet; this pins what is drawn today.
+    // Mended to the new fact (b4737): the call kept the lines of the file as the agent worded them, with its numbers (`1|one`), because no word of the card could say that they are no part of what a
+    // read shows. `read_result_without_numbers` is that word: the row keeps the header that says what was read and how long it is, and not the numbered fence of the file.
+    let tool = log.items.iter().find_map(|item| if let chat::Item::Tool(tool) = item { Some(tool) } else { None }).expect("the call is a row of the Thread");
+    let lines: Vec<&str> = tool.details.iter().filter_map(|detail| if let crate::acp::Detail::Output(line) = detail { Some(line.as_str()) } else { None }).collect();
+    assert_eq!(lines, ["Read a.txt - 3 total lines"], "the header says what was read and how long it is, and the numbered fence of the file is not in the row: {:?}", tool.details);
     let said = rows.iter().find(|row| row.starts_with("said: ")).unwrap_or_else(|| panic!("the reply: {rows:?}"));
     assert!(said.contains("The second line is two."), "{said}");
     assert!(rows.iter().any(|row| row.starts_with("footer fine")), "the turn ended well: {rows:?}");

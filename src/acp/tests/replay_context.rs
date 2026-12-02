@@ -12,6 +12,7 @@
 //! message, the answers of the tool it asked for, and the next typed message.
 
 use super::*;
+use crate::vendors::VendorId;
 
 /// A preamble of the shape that was seen: its opening tag and sentence, a tree of a folder of `files` lines, its closing tags. 200 lines are about the
 /// shorter preamble that was seen, 380 the longer one.
@@ -28,12 +29,19 @@ fn user_chunk_of(words: &str) -> Value {
     json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": words}})
 }
 
-/// Every draw that these updates make, in order, with the last words of the user made whole as the end of a load makes them.
-fn drawn(updates: &[Value]) -> Vec<Draw> {
+/// Every draw that these updates make, in order, as the Thread of the agent whose card is `vendor` tells them (none: an agent that is not known), with the last words of the user made whole as the end of a
+/// load makes them. What the agent writes that nobody typed is the card's to say (`is_replay_preamble`, `is_replay_tool_answer`: b4736).
+fn drawn_by(vendor: Option<VendorId>, updates: &[Value]) -> Vec<Draw> {
     let mut transcript = Transcript::default();
+    transcript.quirks = vendor.map(|id| id.spec().acp_quirks);
     let mut draws: Vec<Draw> = updates.iter().flat_map(|update| transcript.update(update)).collect();
     draws.extend(transcript.whole_asked());
     draws
+}
+
+/// The same, for a Thread of Gemini CLI, whose replay these tests tell.
+fn drawn(updates: &[Value]) -> Vec<Draw> {
+    drawn_by(Some(VendorId::Gemini), updates)
 }
 
 /// The words of the messages of the person among `draws`, in order.
@@ -131,6 +139,22 @@ fn words_that_only_mention_a_placeholder_are_a_message_and_stay_whole() {
     ] {
         let draws = drawn(&[user_chunk_of(words), said("ok")]);
         assert_eq!(messages_of_the_person(&draws), [words], "{draws:?}");
+    }
+}
+
+#[test]
+fn the_words_that_gemini_writes_are_the_agents_only_where_its_card_says_so() {
+    // What Gemini CLI writes and nobody typed is known by its card and by no other (b4736): a Thread of another agent, and one whose agent is not known, keeps the same words as messages of the person.
+    let preamble = gemini_preamble(2);
+    let placeholder = tool_answer_of("read_file");
+    let others = [None, Some(VendorId::Claude), Some(VendorId::Codex), Some(VendorId::Omp), Some(VendorId::Pi), Some(VendorId::Cursor), Some(VendorId::OpenCode), Some(VendorId::Grok)];
+    for vendor in others {
+        let who = vendor.map_or("no card", |id| id.spec().key);
+        let draws = drawn_by(vendor, &[user_chunk_of(&preamble), user_chunk_of(&placeholder), said("ok")]);
+        let messages = messages_of_the_person(&draws);
+        assert_eq!(messages.len(), 2, "{who}: two records, two messages: {draws:?}");
+        assert!(messages[0].starts_with("<session_context>"), "{who}: {draws:?}");
+        assert_eq!(messages[1], placeholder, "{who}: {draws:?}");
     }
 }
 

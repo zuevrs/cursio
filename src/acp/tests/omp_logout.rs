@@ -152,6 +152,28 @@ fn the_end_of_a_sign_out_is_a_note_that_names_the_account_and_says_how_it_went()
     assert!(failed.len() == 1 && failed[0].1 && failed[0].0.contains("Credential 12 is not stored for anthropic") && failed[0].0.contains("Anthropic"), "{failed:?}");
 }
 
+#[test]
+fn a_sign_out_that_the_provider_could_not_confirm_says_so_in_the_same_note_as_a_bad_one() {
+    // omp 19.4.1 adds `signOutError` to the answer of `logout` where the provider could not confirm revoking the login (b4772): omp forgot the account, and the login may still stand at the
+    // provider. The Thread said `Signed out of ...` and no more; the same note says why the login may stand, and a person who reads it knows to look at the provider.
+    let mut talk = omp_thread();
+    talk.update(json!({"sessionUpdate": "omp_logout_done", "providerId": "anthropic", "name": "Anthropic", "label": "home@example.com", "signOutError": "the provider timed out"}));
+    let told = notes(&talk.heard());
+    assert_eq!(told.len(), 1, "one note says both that the account went and that the login may stand: {told:?}");
+    let (text, bad) = &told[0];
+    assert!(text.contains("home@example.com") && text.contains("Anthropic") && text.contains("the provider timed out"), "{text}");
+    assert!(*bad, "the login may still stand, which is no quiet note: {text}");
+    // The reason is omp's own words and is bounded as the other reasons are; where there is none the note is the quiet one it was.
+    talk.update(json!({"sessionUpdate": "omp_logout_done", "providerId": "anthropic", "name": "Anthropic", "signOutError": "x".repeat(2000)}));
+    let long = notes(&talk.heard());
+    assert!(long.len() == 1 && long[0].0.chars().count() < 600, "{:?}", long.iter().map(|(text, _)| text.chars().count()).collect::<Vec<_>>());
+    for odd in [json!(""), json!("   "), json!(5), json!(null), json!({"why": "x"})] {
+        talk.update(json!({"sessionUpdate": "omp_logout_done", "providerId": "anthropic", "name": "Anthropic", "label": "home@example.com", "signOutError": odd.clone()}));
+        let quiet = notes(&talk.heard());
+        assert!(quiet.len() == 1 && !quiet[0].1, "{odd}: {quiet:?}");
+    }
+}
+
 // ---- the bridge ----
 
 #[test]
@@ -262,7 +284,33 @@ fn a_sign_out_that_left_nothing_remaining_says_none() {
     let (_, told) = bridge.from_rpc(&reply(&id, "logout", true, json!({})));
     let ended = updates(&told, "omp_logout_done");
     assert_eq!(ended.len(), 1, "{told:?}");
-    assert!(ended[0].get("remaining").is_none() && ended[0].get("error").is_none(), "{}", ended[0]);
+    assert!(ended[0].get("remaining").is_none() && ended[0].get("error").is_none() && ended[0].get("signOutError").is_none(), "{}", ended[0]);
+}
+
+#[test]
+fn a_sign_out_that_the_provider_could_not_confirm_carries_omps_words_to_the_engine_and_still_reads_the_models_again() {
+    // The stand-in answer holds the key that omp 19.4.1 adds (`signOutError`, b4772): the account is gone from omp, so the models are read again, and the reason goes on to the engine. It is
+    // the program's answer and nothing of any credential: this reads no file and asks nobody.
+    let mut bridge = OmpRpcBridge::new();
+    let (sent, _) = bridge.from_engine(&notice("omp/logout", json!({"providerId": "anthropic", "credentialId": 12, "name": "Anthropic", "label": "home@example.com"})));
+    let id = ids(&sent).remove(0);
+    let (sent, told) = bridge.from_rpc(&reply(&id, "logout", true, json!({"signOutError": "the provider timed out"})));
+    assert_eq!(types(&sent), vec!["get_available_models"], "a sign-out takes models away, confirmed or not");
+    let ended = updates(&told, "omp_logout_done");
+    assert_eq!(ended.len(), 1, "{told:?}");
+    assert_eq!(ended[0]["signOutError"], "the provider timed out");
+    assert!(ended[0].get("error").is_none(), "the sign-out itself went well: {}", ended[0]);
+    // A refusal has no such reason of its own to carry (omp's `error` says it), and an answer whose key is empty or no words carries none.
+    let (sent, _) = bridge.from_engine(&notice("omp/logout", json!({"providerId": "anthropic", "credentialId": 13, "name": "Anthropic", "label": "work@example.com"})));
+    let id = ids(&sent).remove(0);
+    let (_, told) = bridge.from_rpc(&refusal(&id, "logout", "Credential 13 is not stored for anthropic"));
+    assert!(updates(&told, "omp_logout_done")[0].get("signOutError").is_none(), "{told:?}");
+    for odd in [json!(""), json!(5), json!(null)] {
+        let (sent, _) = bridge.from_engine(&notice("omp/logout", json!({"providerId": "anthropic", "credentialId": 14, "name": "Anthropic", "label": "x"})));
+        let id = ids(&sent).remove(0);
+        let (_, told) = bridge.from_rpc(&reply(&id, "logout", true, json!({"signOutError": odd.clone()})));
+        assert!(updates(&told, "omp_logout_done")[0].get("signOutError").is_none(), "{odd}: {told:?}");
+    }
 }
 
 #[test]

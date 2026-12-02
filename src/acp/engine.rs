@@ -1206,6 +1206,8 @@ impl Engine {
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());
         engine.transcript.kindless = kindless;
+        // And how it tells a saved session again, where it writes words that nobody typed (`is_replay_preamble`, `is_replay_tool_answer`, b4736).
+        engine.transcript.quirks = engine.vendor().map(|card| card.acp_quirks);
         engine.transcript.folder = engine.opts.cwd.clone();
         engine
     }

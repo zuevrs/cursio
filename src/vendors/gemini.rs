@@ -9,7 +9,7 @@
 //! screen made (a Thread's, by its id, was seen to come back), a real sign-in (`oauth-personal`, `vertex-ai`, `gateway`: never a person's own), `SessionStart` over ACP on a version newer than 0.68.0, a turn after a `session/load`, the folders of subagents and plugins,
 //! Windows, and the `theme` key of the settings sheet. Where a cell says `0.68.0` it is a fact of that version and that day, never of "latest".
 
-use super::{McpConfigShape, VendorHooks, VendorId, VendorSpec};
+use super::{McpConfigShape, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsFile, folder_file, project_file};
 use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, other_step, pretty_json, run_for, text};
@@ -109,10 +109,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[("commands", true)],
     hooks: Some(&HOOKS),
     sessions: None,
-    // None needed: a real read turn and a real shell turn of 0.68.0 (2026-11-21) are told as they stand, with the default words (`acp::tests::gemini_real_wires`): a `tool_call` of kind `read` titled with the path and a
-    // `tool_call_update` completed; one of kind `execute` titled with the command, `pending` first, then ONE `session/request_permission` (its offers come `proceed_always` "Allow for this session" first and `proceed_once`
-    // "Allow" second; the third was cut from the record and is assumed to be `cancel` "Reject") and then `completed`; the answer in `agent_message_chunk`s and a `stopReason` of `end_turn`.
-    acp_quirks: &super::NO_QUIRKS,
+    // A turn needs none of the dialect's words: a real read turn and a real shell turn of 0.68.0 (2026-11-21) are told as they stand, with the default words (`acp::tests::gemini_real_wires`): a `tool_call` of kind
+    // `read` titled with the path and a `tool_call_update` completed; one of kind `execute` titled with the command, `pending` first, then ONE `session/request_permission` (its offers come `proceed_always` "Allow for
+    // this session" first and `proceed_once` "Allow" second; the third was cut from the record and is assumed to be `cancel` "Reject") and then `completed`; the answer in `agent_message_chunk`s and a `stopReason` of
+    // `end_turn`. What the card says is how it tells a saved session again (`GeminiQuirks`, b4736): its own context and the placeholder of the answer of a tool are no message of the person.
+    acp_quirks: &ACP_QUIRKS,
     // Kept, and the list that it gives stays EMPTY: a real 0.68.0 (2026-11-21) lists no `sessionCapabilities` in `initialize`, and a `session/list` sent all the same answered
     // `{"code": -32601, "message": "\"Method not found\": session/list", "data": {"method": "session/list"}}`, so the lister stops at `NO_LIST` before it sends one and the Sessions panel has nothing asked of it (`acp::tests::gemini_real_list` pins both).
     // `None` would take `Product::Gemini` away, and with it the line that starts Gemini CLI again in a session (`gemini --resume ID`: `Product::resume_pane`, `lineage::way_back`), with nothing gained: the list was never filled.
@@ -250,7 +251,15 @@ pub const SPEC: VendorSpec = VendorSpec {
     air: &[],
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "its help names two ways to list the models, `gemini models` and `--list-models` (0.68.0, 2026-11-21), and neither was run to see what it prints; a session made only to read them has no way back, for its `initialize` lists no `sessionCapabilities` and `session/list` answers -32601" },
-    screen_only: &[],
+    // The commands of Gemini CLI's own screen, from the table of its page of commands (the docs of its main branch, as a study saved them: the names and the aliases that sit beside
+    // them, in the page's order, less `?`, which is a mark and no name), but the ones that the window answers first (`/clear`, `/extensions`, `/model`, `/plan`, `/settings`, ...) and the names of the common list
+    // (`chat_offer::TERMINAL_ONLY`: `/hooks`, `/mcp`, `/permissions`, `/resume`, `/theme`, `/vim`, ...). The page is of the main branch and not a run of the installed program (the names that its
+    // live `available_commands_update` gives are owed), so a name that its version lacks is a door to a screen that does not have it, which is quiet, and a name that it says it has stays the agent's
+    // (`Talk::has`). `chat_offer::four_pages_tests` walks the page word by word.
+    screen_only: &[
+        "about", "agents", "auth", "bug", "chat", "commands", "compress", "copy", "directory", "dir", "docs", "editor", "help", "ide", "init", "memory", "policies",
+        "privacy", "quit", "exit", "restore", "rewind", "shells", "bashes", "setup-github", "skills", "stats", "terminal-setup", "tools", "upgrade",
+    ],
     // Its Google way (`oauth-personal`) opens its own first screen at the terminal of the pane, as Antigravity's does, whose Google page ended in a code to paste. That Gemini's own page ends in a
     // code is NOT SEEN: its own screen says that its Google sign-in normally ends by a redirect to localhost, and what it shows where the browser cannot open was never run, so this follows
     // Antigravity's. Its key (`gemini-api-key`), Vertex AI and the gateway have no page: the real Gemini CLI 0.68.0 answered `authenticate` of its key with `{}` and the Thread went on, so
@@ -259,6 +268,51 @@ pub const SPEC: VendorSpec = VendorSpec {
     initialize_within_secs: None,
     delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
 };
+
+// ---- the replay of a saved session -----------------------------------------------------------
+
+/// The longest name of a tool that `is_replay_tool_answer` takes for one: the names of Gemini CLI's tools and of the tools of MCP servers are a few words.
+const MOST_TOOL_NAME: usize = 128;
+
+/// How Gemini CLI tells a saved session again (SEEN on 0.68.0, `acp::tests::gemini_replay_wire`): each record is ONE chunk of the user with no id, and two kinds of record are nothing that a person typed, its
+/// own context at the head of every session and the placeholder of the answer of a tool. The transcript asks the card (`Transcript::user_chunk`), so a message of another agent's person that looks like them
+/// is never cut out of its Thread.
+pub struct GeminiQuirks;
+
+pub static ACP_QUIRKS: GeminiQuirks = GeminiQuirks;
+
+impl VendorAcpQuirks for GeminiQuirks {
+    /// The context that Gemini CLI writes as the first record of every session of its own (`<session_context>` ... `</session_context>`: its date, its system, a tree of the folder). It tells the record again
+    /// with the rest when a session is loaded, as a message of the user with no id, so nobody typed it and the words of the first real message were glued to it. Both ends and the whole text: words that only
+    /// mention the tag, and a cut one, are the person's.
+    fn is_replay_preamble(&self, text: &str) -> bool {
+        let text = text.trim();
+        text.starts_with("<session_context>") && text.ends_with("</session_context>")
+    }
+
+    /// What Gemini CLI writes where it tells a record of the user again whose parts are the answers of tools: `[Function Response: read_file]` for each, run together or apart (its own text of a part that is no
+    /// words). Nobody typed it. The whole text must be such placeholders, each with a name that is one word of letters, digits and `_-.:`: words that only mention one, one with no name, one that is cut and one that
+    /// has words after it are the person's.
+    fn is_replay_tool_answer(&self, text: &str) -> bool {
+        let mut rest = text.trim();
+        if rest.is_empty() {
+            return false;
+        }
+        while !rest.is_empty() {
+            let Some(after) = rest.strip_prefix("[Function Response: ") else {
+                return false;
+            };
+            let Some((name, tail)) = after.split_once(']') else {
+                return false;
+            };
+            if name.is_empty() || name.len() > MOST_TOOL_NAME || !name.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | ':')) {
+                return false;
+            }
+            rest = tail.trim_start();
+        }
+        true
+    }
+}
 
 /// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`), which a real `session/new` of 0.68.0 (2026-11-21) gives again id for id: Default "prompts for approval", Auto Edit `autoEdit` (the edits
 /// are approved), YOLO `yolo` "auto-approves all tools" and Plan. Its ACP page words the call `setSessionMode` as "the approval level for tool calls, for example

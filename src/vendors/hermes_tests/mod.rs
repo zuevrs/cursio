@@ -17,6 +17,7 @@ mod power;
 mod windows;
 mod unknown;
 mod seen;
+mod read_numbers;
 
 /// The card of Hermes Agent, as a word of a person's finds it.
 fn hermes() -> &'static VendorSpec {

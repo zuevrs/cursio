@@ -1,0 +1,98 @@
+//! The saved pages of four agents' own commands, walked word by word (b4757): Antigravity's page of its CLI commands, Devin's slash commands, Gemini CLI's commands and Grok's, as each was
+//! saved in November. A word of a page is one of two things in a Thread of that agent: a command that the window answers (its own `Builtin`s and the common list of `TERMINAL_ONLY`), or a
+//! name that the agent's card lists (`VendorSpec::screen_only`), which is said where the screen is. A word that is neither goes to the model as a prompt that is billed, and the walk
+//! fails on it, as `screen_lists_tests` does for the first six cards. What the agent says it has under a name stays its own (`Talk::has`), which the tests of that file say of every list.
+
+use super::screen_lists_tests::{ADVERTISED, thread_of, typed_forms};
+use super::*;
+use crate::vendors::VendorId;
+
+/// One page walked. Every name of `screen` is what the card lists, in the page's order, and is said where the screen is in each way a person types it; every name of `window` is answered by
+/// the window before the card's list is read, so it is no words for the model either, and the card does not list it; and no name stands twice on the page.
+fn walk_the_page(id: VendorId, screen: &[&'static str], window: &[&'static str]) {
+    let card = id.spec();
+    let who = card.display_name;
+    let talk = thread_of(card, &ADVERTISED);
+    for &name in screen {
+        for text in typed_forms(name) {
+            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{who}: {text:?} is a command of its screen, and the Thread has none of it");
+        }
+    }
+    assert_eq!(card.screen_only, screen, "{who}: the card lists the names of its page that the window does not answer, in the page's order, and no other");
+    for &name in window {
+        assert!(!card.screen_only.contains(&name), "{who}: /{name} is answered by the window, so the card does not list it");
+        for text in typed_forms(name) {
+            assert_ne!(said(&talk, &[], &text), Said::Agent, "{who}: {text:?} is on its page, and no words for its model");
+        }
+    }
+    let page: Vec<&str> = screen.iter().chain(window).copied().collect();
+    for (at, name) in page.iter().enumerate() {
+        assert!(!page[..at].contains(name), "{who}: /{name} stands twice on its page");
+    }
+}
+
+/// Antigravity's page (`antigravity_cli_commands`): the names and the aliases of its table, and the ones that its text names beside it.
+const ANTIGRAVITY_SCREEN: &[&str] = &[
+    "add-dir", "agents", "agy-customizations", "antigravity-guide", "artifact", "boost", "browser", "changelog", "codesearch", "cs", "search", "context", "copy", "credits", "exit",
+    "quit", "feedback", "goal", "grill-me", "help", "keybindings", "learn", "open", "plugin", "rename", "remote-control", "switch", "conversation", "rewind", "schedule", "skills",
+    "statusline", "swarm", "teamwork", "title", "usage", "quota", "record",
+];
+const ANTIGRAVITY_WINDOW: &[&str] = &[
+    "btw", "clear", "new", "config", "settings", "diff", "effort", "fork", "branch", "hooks", "logout", "mcp", "model", "permissions", "plan", "plugins", "resume", "undo", "tasks", "voice",
+];
+
+#[test]
+fn every_word_of_antigravitys_page_is_said_where_it_is_or_answered_by_the_window_and_none_goes_to_the_model() {
+    walk_the_page(VendorId::Antigravity, ANTIGRAVITY_SCREEN, ANTIGRAVITY_WINDOW);
+}
+
+/// Devin's page (`devin_commands_flags`, the slash commands): `/ask` is on it, and is the window's own only where the agent has an ask mode to switch, which Devin has not.
+const DEVIN_SCREEN: &[&str] = &[
+    "normal", "code", "accept-edits", "smart", "ask", "bypass", "yolo", "dangerous", "autonomous", "fusion", "continue", "steps", "ls", "list-sessions", "rename", "title", "rename-session",
+    "recap", "rm-session", "export", "exit", "quit", "workspace", "workspaces", "add-dir", "undo-add-dir", "remove-dir", "help", "shortcuts", "bug", "upgrade", "login-status", "org", "copy",
+    "feedback", "mouse", "context", "usage", "session-stats", "stats", "compact", "confetti", "cloud", "handoff", "repo", "platform", "open", "ssh", "pickup", "archive",
+];
+const DEVIN_WINDOW: &[&str] =
+    &["mode", "plan", "model", "fast", "theme", "clear", "new", "fork", "revert", "resume", "btw", "hooks", "mcp", "config", "update", "login", "logout", "status", "vim"];
+
+#[test]
+fn every_word_of_devins_page_is_said_where_it_is_or_answered_by_the_window_and_none_goes_to_the_model() {
+    walk_the_page(VendorId::Devin, DEVIN_SCREEN, DEVIN_WINDOW);
+}
+
+#[test]
+fn ask_is_a_door_where_the_agent_has_no_ask_mode_and_stays_the_windows_where_it_has_one() {
+    // `/ask` asks one question in Devin's own screen; Devin has no ask mode that the window switches, so the word is the screen's. Cursor Agent has one, and there it is the window's.
+    assert_eq!(said(&thread_of(VendorId::Devin.spec(), &ADVERTISED), &[], "/ask why is the build red"), Said::Away("ask"));
+    assert!(
+        matches!(said(&thread_of(VendorId::Cursor.spec(), &ADVERTISED), &[], "/ask why is the build red"), Said::Own(Builtin::Ask, _) | Said::Cannot(_)),
+        "Cursor Agent's /ask is the window's own"
+    );
+}
+
+/// Gemini CLI's page (`gemini_main_docs_commands`, less `?`, which is a mark and no name that a card can list): its table's names and aliases.
+const GEMINI_SCREEN: &[&str] = &[
+    "about", "agents", "auth", "bug", "chat", "commands", "compress", "copy", "directory", "dir", "docs", "editor", "help", "ide", "init", "memory", "policies", "privacy", "quit", "exit",
+    "restore", "rewind", "shells", "bashes", "setup-github", "skills", "stats", "terminal-setup", "tools", "upgrade",
+];
+const GEMINI_WINDOW: &[&str] = &["resume", "clear", "extensions", "hooks", "mcp", "model", "permissions", "plan", "settings", "theme", "vim"];
+
+#[test]
+fn every_word_of_gemini_clis_page_is_said_where_it_is_or_answered_by_the_window_and_none_goes_to_the_model() {
+    walk_the_page(VendorId::Gemini, GEMINI_SCREEN, GEMINI_WINDOW);
+}
+
+/// Grok's page (`grok_docs_commands`): its table's names and aliases. `m` and `t` are the short names of `/model` and `/theme` on its screen; the Thread has neither command.
+const GROK_SCREEN: &[&str] = &[
+    "dashboard", "agents-dashboard", "sessions", "compact", "context", "session-info", "info", "rewind", "copy", "export", "quit", "exit", "home", "welcome", "delete", "rename", "title", "m",
+    "context-window", "always-approve", "auto", "multiline", "ml", "history", "compact-mode", "vim-mode", "edit-prompt", "minimal", "fullscreen", "full", "view-plan", "show-plan", "plan-view",
+    "memory", "mem", "flush", "dream", "remember", "marketplace", "skills", "imagine", "imagine-video", "loop", "goal", "deep-research", "workflow", "workflows", "t", "feedback", "mcps",
+    "terminal-setup", "terminal-check", "terminal-info", "release-notes", "changelog", "docs", "howto", "guides", "tutorial", "tour", "onboarding", "import-claude", "config-agents", "agents",
+    "personas", "usage", "cost", "privacy", "preferences", "prefs", "timestamps", "find", "jump", "timeline", "expand",
+];
+const GROK_WINDOW: &[&str] = &["new", "clear", "resume", "status", "fork", "undo", "model", "effort", "plan", "hooks", "plugins", "theme", "btw", "doctor", "login", "logout", "settings", "config"];
+
+#[test]
+fn every_word_of_groks_page_is_said_where_it_is_or_answered_by_the_window_and_none_goes_to_the_model() {
+    walk_the_page(VendorId::Grok, GROK_SCREEN, GROK_WINDOW);
+}

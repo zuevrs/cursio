@@ -37,7 +37,7 @@
 //! The hooks, the servers and the sessions that the screen began are built (2026-11-22) and are told at `hooks`, at `mcp_config_rel` and at `session` and `asked_sessions`, each with what no run has seen yet.
 
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
-use super::{VendorId, VendorSpec};
+use super::{VendorAcpQuirks, VendorId, VendorSpec};
 
 /// What Hermes keeps of the seven kinds of the Customize view (`customize.rs`). It has skills, servers, hooks and a plugin folder of its own. Its servers are the `mcp_servers:` mapping of `config.yaml`, and
 /// the Customize view lists their NAMES from the lines of that file (`yaml_mcp.rs`; a file that does not read cleanly is a line in words and no count). Its hooks are the `hooks:` mapping of the same
@@ -107,6 +107,57 @@ impl super::VendorAskedStore for HermesAsked {
     fn has_content(&self, dir: &std::path::Path, who: &str, cwd: &std::path::Path, id: &str) -> bool {
         crate::asked::has_content(dir, who, cwd, id)
     }
+}
+
+// ---- the numbered fence of a read ------------------------------------------------------------
+
+/// How Hermes Agent words what its read tool gave back (b4737). SEEN of a real turn that read a file: the answer is a header that says what was read and how long it is (`Read a.txt - 3 total lines`), then the lines
+/// of the file in a fence of their own with the number of each in front (`1|one`). The numbers are the agent's way of citing a line and no part of what a read shows, so a row of the Thread keeps the header and
+/// leaves the fence out. What is not that shape is never cut on a guess.
+pub struct HermesQuirks;
+
+pub static ACP_QUIRKS: HermesQuirks = HermesQuirks;
+
+impl VendorAcpQuirks for HermesQuirks {
+    /// The answer of a read without its numbered fence, or `None` where it has none (see `without_numbered_fences`).
+    fn read_result_without_numbers(&self, text: &str) -> Option<String> {
+        without_numbered_fences(text)
+    }
+}
+
+/// Whether a line of a file as Hermes Agent numbers it: digits (after the spaces that pad them), a bar, then the line itself, which may be empty (`12|`).
+fn is_numbered(line: &str) -> bool {
+    let line = line.trim_start_matches(' ');
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    digits > 0 && line.as_bytes().get(digits) == Some(&b'|')
+}
+
+/// The text without each fence that opens with three backticks alone on a line and whose lines, up to the line of three backticks alone that closes it (or the end of the text, where it was cut), are numbered, and
+/// at least one is. A fence with a language after its backticks, an empty one and one that has a line that is not numbered stay whole, as does every line outside a numbered fence: the lines that are left are joined
+/// as they stood. `None` where no fence was left out, so that words of another shape are shown as they were said.
+fn without_numbered_fences(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut kept: Vec<&str> = Vec::with_capacity(lines.len());
+    let mut left_out = false;
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at];
+        if !line.trim_end().starts_with("```") {
+            kept.push(line);
+            at += 1;
+            continue;
+        }
+        let close = lines[at + 1..].iter().position(|inner| inner.trim_end() == "```").map(|offset| at + 1 + offset);
+        let after = close.map_or(lines.len(), |close| close + 1);
+        let inside = &lines[at + 1..close.unwrap_or(lines.len())];
+        if line.trim_end() == "```" && !inside.is_empty() && inside.iter().all(|inner| is_numbered(inner)) {
+            left_out = true;
+        } else {
+            kept.extend(&lines[at..after]);
+        }
+        at = after;
+    }
+    left_out.then(|| kept.join("\n"))
 }
 
 pub const SPEC: VendorSpec = VendorSpec {
@@ -182,10 +233,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // SEEN: its sessions are rows of `<home>/.hermes/state.db` (SQLite: the tables `sessions` and `messages` among 14 others). A reader of that file is a feature of its own and is not
     // built, so no list of its past sessions is read from disk; what it says when asked, and the table that its screen's own program prints, are `asked_sessions` below.
     sessions: None,
-    // NO_QUIRKS: SEEN of a real read: a `tool_call` of kind `read` titled `read_file: NAME`, no permission ask, 19 `agent_thought_chunk`s, and a reply in one chunk that begins with two
-    // newlines, all as the protocol words them. The numbered fence of a file it read (`1|one`) is not a quirk that a card can say today, and the replay of that turn (`traces/hermes`) shows
-    // what a Thread draws of it; that replay is a typed copy of these shapes and not the real file, so a replay of the real wire is owed.
-    acp_quirks: &super::NO_QUIRKS,
+    // SEEN of a real read: a `tool_call` of kind `read` titled `read_file: NAME`, no permission ask, 19 `agent_thought_chunk`s, and a reply in one chunk that begins with two newlines, all as the protocol
+    // words them, so the card says nothing of those. What it does say is the numbered fence of a file it read (`1|one`): `read_result_without_numbers` (b4737) leaves it out of the row of the call. The replay
+    // of that turn (`traces/hermes`) is a typed copy of these shapes and not the real file, so a replay of the real wire is owed.
+    acp_quirks: &ACP_QUIRKS,
     // Its sessions are the ones it says it has when it is asked (`ASKED` above; SEEN: `sessionCapabilities` has `list`, a real call answered `{sessions: []}` for a fresh folder, and on 2026-11-21 a
     // list that had the sessions of protocol runs and NOT the ones that its screen began): the Sessions panel lists them, and with them the screen's own, from the table of `hermes sessions list --source cli`
     // that `asked::refresh` reads (`hermes_sessions.rs`), and a row goes back to one by `session.resume_words`, in its own screen, or as a Thread by `session/load` of the same id (both SEEN to work).

@@ -1120,9 +1120,10 @@ fn cannot(which: Builtin, talk: &Talk) -> String {
         Builtin::Plan => tr_f!("{who} has no plan mode to switch.", who = who),
         Builtin::Ask => tr_f!("{who} has no ask mode to switch.", who = who),
         Builtin::Model => tr_f!("{who} has no model to switch.", who = who),
-        // OpenCode's screen has a `/thinking` that shows or hides the thinking: the Thread has no level of it to set, and the words must not say that there is no such command.
+        // OpenCode's screen has a `/thinking` that shows or hides the thinking: the Thread has no level of it to set, and the words must not say that there is no such command. The level that
+        // a person who types it wants is its `/variants`, a name on its card's list that the Thread says where it is (b4770).
         Builtin::Thinking if talk.terminal() == Some(Product::OpenCode) => {
-            tr_f!("{who}'s /thinking shows or hides the thinking in its own screen; a Thread has no thinking level to set.", who = who)
+            tr_f!("{who}'s /thinking shows or hides the thinking in its own screen; a Thread has no thinking level to set. Its /variants picks the level: type /variants for the way to it.", who = who)
         }
         Builtin::Thinking => tr_f!("{who} has no thinking level to set.", who = who),
         Builtin::Mode => tr_f!("{who} has no mode to change.", who = who),
@@ -1618,6 +1619,15 @@ mod origin_tests;
 mod shell_words_tests;
 #[cfg(test)]
 mod scattered_letters_tests;
+// The saved pages of four agents' commands walked word by word (b4757).
+#[cfg(test)]
+mod four_pages_tests;
+// `/fork` in a Thread of an agent that has no fork of its own is the window's own branch and never the refusal (b4765).
+#[cfg(test)]
+mod fork_door_tests;
+// The refusal of `/thinking` in a Thread of OpenCode names the command of its screen that sets the level (b4770).
+#[cfg(test)]
+mod thinking_door_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

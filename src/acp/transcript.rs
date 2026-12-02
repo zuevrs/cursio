@@ -319,9 +319,13 @@ pub struct Transcript {
     /// What the user said, as the agent tells it again (see `Draw::Asked`): in pieces, until it is whole. Its id, its words and the files
     /// of its pictures.
     asked: Option<(Option<String>, String, Vec<String>)>,
-    /// Whether the chunks of what the user said that this transcript was told are Gemini CLI's replay of a saved session: its own context preamble was among them (`is_gemini_context_preamble`).
-    /// That program tells each record of a session as ONE chunk and gives none an id, so after it a chunk with no id is a message of its own and not the next piece of the one before.
-    gemini_replay: bool,
+    /// Whether the chunks of what the user said that this transcript was told are the replay of a saved session by an agent that writes a context of its own at the head of its sessions: that record
+    /// was among them (`VendorAcpQuirks::is_replay_preamble`, which Gemini CLI's card says). That program tells each record of a session as ONE chunk and gives none an id, so after it a chunk with no id
+    /// is a message of its own and not the next piece of the one before.
+    replay: bool,
+    /// The agent's card's words for what it writes in the replay of a saved session that nobody typed (`is_replay_preamble`, `is_replay_tool_answer`). The engine gives the card when it is made and a swap of
+    /// the session keeps it; a transcript that is read back or made by a test has none, and takes no chunk of what the user said for the agent's own.
+    pub(super) quirks: Option<&'static dyn crate::vendors::VendorAcpQuirks>,
     /// Whether a turn of ours has begun on this transcript (`began_turn`): until it has, what is told is a load, a record at a time (`user_chunk`).
     turned: bool,
     /// The words that the agent's card says name no kind where one stands in front of a title (`dialect::is_kindless_echo`, b782). The engine gives
@@ -1057,6 +1061,21 @@ fn spread_json(content: &mut [Value]) {
     }
 }
 
+/// What the card of an agent makes of the words of the answer of its read tool, block by block (`VendorAcpQuirks::read_result_without_numbers`): a block that the card says nothing of is left as it was said.
+fn leave_out_numbers(content: &mut [Value], card: &dyn crate::vendors::VendorAcpQuirks) {
+    for entry in content {
+        if text(entry, "type") != Some("content") {
+            continue;
+        }
+        let Some(block) = entry.get_mut("content") else { continue };
+        if !matches!(text(block, "type"), Some("text") | None) {
+            continue;
+        }
+        let Some(kept) = text(block, "text").and_then(|words| card.read_result_without_numbers(words)) else { continue };
+        block["text"] = Value::String(kept);
+    }
+}
+
 /// The lines of one `diff` block: from the exact patch of its file where it carries one that is read (`air::diff_patch_of`, `patch::lines`), which tells where in the file the first of them
 /// is, and from the text of its snippet where it does not. A block whose patch is not read has text fields that a bridge puts in to satisfy the schema, and they say nothing, so it is
 /// the name of a file with no lines and never an empty file.
@@ -1333,7 +1352,7 @@ pub(super) fn command_of(input: &Value) -> Option<String> {
 impl Transcript {
     /// A transcript for a session that begins where this one stands: none of this one's talk, and the same words of the agent's card and the same folder.
     pub(super) fn begun_again(&self) -> Transcript {
-        Transcript { kindless: self.kindless, folder: self.folder.clone(), ..Transcript::default() }
+        Transcript { kindless: self.kindless, quirks: self.quirks, folder: self.folder.clone(), ..Transcript::default() }
     }
 
     /// Parses a `usage_update`, `task_done`, or `omp` usage metadata payload into `chat::Event::Usage`.
@@ -1373,21 +1392,21 @@ impl Transcript {
             return draws;
         }
         let words = matches!(content.and_then(|content| text(content, "type")), Some("text") | None);
-        // The context that Gemini CLI writes at the head of its own sessions is no message of the person (`is_gemini_context_preamble`), and with no id on
+        // The context that an agent writes at the head of its own sessions, where its card says so (`VendorAcpQuirks::is_replay_preamble`: Gemini CLI's), is no message of the person, and with no id on
         // its chunks it would be glued to the words of the first message that is. Seeing it says whose replay this is.
-        if words && is_gemini_context_preamble(&piece) {
-            self.gemini_replay = true;
+        if words && self.quirks.is_some_and(|card| card.is_replay_preamble(&piece)) {
+            self.replay = true;
             return draws;
         }
-        // What the same program writes for a part of a record that is no words, the answer of a tool (`is_gemini_tool_answer`), is no message of the person either, and
+        // What the same program writes for a part of a record that is no words, the answer of a tool (`is_replay_tool_answer`), is no message of the person either, and
         // the words before it are whole: they were typed, and the answer came after them.
-        if words && is_gemini_tool_answer(&piece) {
+        if words && self.quirks.is_some_and(|card| card.is_replay_tool_answer(&piece)) {
             draws.extend(self.whole_asked());
             return draws;
         }
         // A record of that program's replay is one chunk with no id, so a chunk with none that follows another is another message: two that the person typed one after the other
         // (a Stop before the answer, a second line while a tool ran) were joined into one.
-        if words && id.is_none() && self.gemini_replay {
+        if words && id.is_none() && self.replay {
             draws.extend(self.whole_asked());
         }
         // A load tells a record at a time, and a record that names no message is a message of its own: two of them are two messages. What names its message joins the
@@ -1623,6 +1642,7 @@ impl Transcript {
             return draws;
         }
         let kindless = self.kindless;
+        let quirks = self.quirks;
         let tool = self.tools.entry(id.to_string()).or_default();
         // What the live tail of a command is read from, as it stood before this telling, and whether the telling says more of it than the call held:
         // an agent that says the whole of what a command printed in each of its updates says the same words again and again, and neither a copy of them
@@ -1827,6 +1847,12 @@ impl Transcript {
             // made, the window has the change too (b729). One that was refused changed nothing, and its row says no more than the screen does.
             if child::is_mcp(&tool.title, tool.name.as_deref()) {
                 spread_json(&mut shown.content);
+            }
+            // What a read gave back, where the card says that the agent numbers the lines of the file in a fence (`read_result_without_numbers`, b4737): the row keeps what was read and not a copy of the file.
+            if tool.kind == "read"
+                && let Some(card) = quirks
+            {
+                leave_out_numbers(&mut shown.content, card);
             }
             let on_screen = details_of(&shown.content, tool.diff_shown);
             let in_window = (tool.diff_shown && parent_ok).then(|| details_of(&shown.content, false));
@@ -2165,40 +2191,6 @@ fn strip_dropped_suffix(text: &str) -> &str {
         return head;
     }
     text
-}
-
-/// Whether `text` is the context that Gemini CLI writes as the first record of every session of its own (`<session_context>` ... `</session_context>`: its date, its
-/// system, a tree of the folder). It tells the record again with the rest when a session is loaded, as a message of the user with no id, so nobody typed it and the
-/// words of the first real message were glued to it. Both ends and the whole text: words that only mention the tag, and a cut one, are the person's.
-fn is_gemini_context_preamble(text: &str) -> bool {
-    let text = text.trim();
-    text.starts_with("<session_context>") && text.ends_with("</session_context>")
-}
-
-/// The longest name of a tool that `is_gemini_tool_answer` takes for one: the names of Gemini CLI's tools and of the tools of MCP servers are a few words.
-const MOST_TOOL_NAME: usize = 128;
-
-/// Whether `text` is what Gemini CLI writes where it tells a record of the user again whose parts are the answers of tools: `[Function Response: read_file]` for each, run together or
-/// apart (its own text of a part that is no words). Nobody typed it. The whole text must be such placeholders, each with a name that is one word of letters, digits and `_-.:`: words that
-/// only mention one, one with no name, one that is cut and one that has words after it are the person's.
-fn is_gemini_tool_answer(text: &str) -> bool {
-    let mut rest = text.trim();
-    if rest.is_empty() {
-        return false;
-    }
-    while !rest.is_empty() {
-        let Some(after) = rest.strip_prefix("[Function Response: ") else {
-            return false;
-        };
-        let Some((name, tail)) = after.split_once(']') else {
-            return false;
-        };
-        if name.is_empty() || name.len() > MOST_TOOL_NAME || !name.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | ':')) {
-            return false;
-        }
-        rest = tail.trim_start();
-    }
-    true
 }
 
 #[cfg(test)]

@@ -330,7 +330,20 @@ pub const SPEC: VendorSpec = VendorSpec {
     // from that answer and no session is made. Its `grok models` is not used: nothing that it printed was recorded.
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Initialize,
-    screen_only: &[],
+    // The commands of Grok CLI's own screen, from the table of its docs page of commands (as a study saved it: the names and the aliases that sit beside them, in the page's order), but the ones that the
+    // window answers first (`/new`, `/clear`, `/fork`, `/undo`, `/model`, `/effort`, `/plan`, `/btw`, ...) and the names of the common list (`chat_offer::TERMINAL_ONLY`: `/settings`, `/hooks`,
+    // `/plugins`, `/resume`, `/theme`, ...). `/compact` is one of them: the window says a typed `/compact` to the agent as words, so where the agent does not say it has a command of that name the
+    // one that is meant is its screen's, as for Cursor Agent. `/m` and `/t` are the short names of its `/model` and `/theme` on its screen, which a Thread has neither of. The page is the docs and not
+    // a run of the installed program (the names that its live `available_commands_update` gives are owed), so a name that its version lacks is a door to a screen that does not have it, which is quiet,
+    // and a name that it says it has stays the agent's (`Talk::has`). `chat_offer::four_pages_tests` walks the page word by word.
+    screen_only: &[
+        "dashboard", "agents-dashboard", "sessions", "compact", "context", "session-info", "info", "rewind", "copy", "export", "quit", "exit", "home", "welcome", "delete",
+        "rename", "title", "m", "context-window", "always-approve", "auto", "multiline", "ml", "history", "compact-mode", "vim-mode", "edit-prompt", "minimal",
+        "fullscreen", "full", "view-plan", "show-plan", "plan-view", "memory", "mem", "flush", "dream", "remember", "marketplace", "skills", "imagine", "imagine-video",
+        "loop", "goal", "deep-research", "workflow", "workflows", "t", "feedback", "mcps", "terminal-setup", "terminal-check", "terminal-info", "release-notes",
+        "changelog", "docs", "howto", "guides", "tutorial", "tour", "onboarding", "import-claude", "config-agents", "agents", "personas", "usage", "cost", "privacy",
+        "preferences", "prefs", "timestamps", "find", "jump", "timeline", "expand",
+    ],
     // The page that Grok opens in the browser ends in a code to paste (the owner's words, 2026-11-21: «если бы я через туи был - норм. но в треде то где я вставлю»), and a Thread has no
     // place for it: `Sign in` with `grok.com` runs `grok login` at the terminal of the pane, where the code goes in. Its other way, `xai.api_key`, is a key of the person's own (`XAI_API_KEY`
     // or the config file) and has no page, so it stays with the agent.

@@ -574,7 +574,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     air: &[],
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "`devin models list` exists and its output was never seen, so nothing reads it" },
-    screen_only: &[],
+    // The commands of Devin's own screen, from the slash commands of its page of commands and flags (a copy saved on 2026-11-18, in the page's order), but the ones that the window answers first
+    // (`/btw`, `/clear`, `/fast`, `/fork`, `/mode`, `/model`, `/new`, `/plan`, `/revert`) and the names of the common list (`chat_offer::TERMINAL_ONLY`: `/hooks`, `/mcp`, `/config`, `/resume`, ...).
+    // `/ask` is on it: the window's own `/ask` switches an ask mode that a Thread has to switch (`chat_offer::has_ask_mode`), and Devin's card names none, so the name is its screen's, which asks
+    // one question there; where a Thread's footer lists an ask mode the window's own answers first, as it does for Cursor Agent. A name that the agent says it has stays the agent's all the same
+    // (`Talk::has`), and `chat_offer::four_pages_tests` walks the page word by word.
+    screen_only: &[
+        "normal", "code", "accept-edits", "smart", "ask", "bypass", "yolo", "dangerous", "autonomous", "fusion", "continue", "steps", "ls", "list-sessions", "rename",
+        "title", "rename-session", "recap", "rm-session", "export", "exit", "quit", "workspace", "workspaces", "add-dir", "undo-add-dir", "remove-dir", "help",
+        "shortcuts", "bug", "upgrade", "login-status", "org", "copy", "feedback", "mouse", "context", "usage", "session-stats", "stats", "compact", "confetti", "cloud",
+        "handoff", "repo", "platform", "open", "ssh", "pickup", "archive",
+    ],
     // Devin's page gives a one-time code that a person pasted into a Thread and the agent never saw (the owner's words, 2026-11-21): `Sign in` runs `devin auth login` at the terminal
     // of the pane, whose screen has a way to paste a token. The one way that its handshake lists is the browser's.
     sign_in_route: super::SignInRoute::AtTerminal(&["devin-browser"]),

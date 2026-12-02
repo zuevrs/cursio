@@ -51,8 +51,8 @@ impl Engine {
         self.window(out, chat::Event::LogoutAccounts { accounts, error });
     }
 
-    /// The sign-out ended (`omp_logout_done`): a note says how it went, with omp's own reason where it did not, and where omp says the provider is still signed in by
-    /// another way, which.
+    /// The sign-out ended (`omp_logout_done`): a note says how it went, with omp's own reason where it did not, where omp forgot the account and the provider could not confirm revoking the
+    /// login (`signOutError`: the login may still stand there, which is a note that is red, and why), and where omp says the provider is still signed in by another way, which.
     pub(super) fn logout_done(&mut self, update: &Value, out: &mut Vec<Out>) {
         let name = shown_name(text(update, "name").unwrap_or_default(), text(update, "providerId").unwrap_or_default());
         let label = text(update, "label").and_then(|label| crate::wire::tidy(label, LABEL_CHARS));
@@ -62,11 +62,17 @@ impl Engine {
                     Some(label) => tr_f!("Signed out {label} from {name}.", label = label, name = name),
                     None => tr_f!("Signed out of {name}.", name = name),
                 };
+                let mut unconfirmed = false;
+                if let Some(why) = text(update, "signOutError").and_then(|why| crate::wire::tidy(why, WORDS_CHARS)) {
+                    unconfirmed = true;
+                    said.push(' ');
+                    said.push_str(&tr_f!("{name} could not confirm revoking the login, so it may still stand there: {why}", name = name, why = why));
+                }
                 if let Some(source) = text(update, "remaining").and_then(|source| crate::wire::tidy(source, WORDS_CHARS)) {
                     said.push(' ');
                     said.push_str(&tr_f!("{name} is still signed in through {source}.", name = name, source = source));
                 }
-                self.window(out, chat::Event::Note { text: said, bad: false });
+                self.window(out, chat::Event::Note { text: said, bad: unconfirmed });
             }
             Some(why) => {
                 let why = why.as_str().and_then(|why| crate::wire::tidy(why, WORDS_CHARS)).unwrap_or_else(|| tr!("omp gave no reason").to_string());

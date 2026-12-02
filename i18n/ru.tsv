@@ -3596,6 +3596,7 @@ omp could not list its accounts: {why}	omp не смог показать сво
 Signed out {label} from {name}.	Вы вышли из {name}: {label}.
 Signed out of {name}.	Вы вышли из {name}.
 {name} is still signed in through {source}.	{name} всё ещё подключён через {source}.
+{name} could not confirm revoking the login, so it may still stand there: {why}	{name} не смог подтвердить, что вход отозван, поэтому он может всё ещё действовать там: {why}
 Signing out of {name} failed: {why}	Не удалось выйти из {name}: {why}
 # The budget of a Task (b1721): the row of the Subscriptions page and the card over the field of a Thread whose Task has used it (src/task_budget.rs, chat_ui/budget_guard.rs)
 Task budget	Бюджет задачи
@@ -6287,7 +6288,7 @@ There is no message yet to go back to.	Пока нет сообщения, к к
 {who} has no fast mode to switch.	У {who} нет быстрого режима, который можно переключить.
 {who} has no plan mode to switch.	У {who} нет режима плана, который можно переключить.
 {who} has no model to switch.	У {who} нет модели, которую можно сменить.
-{who}'s /thinking shows or hides the thinking in its own screen; a Thread has no thinking level to set.	/thinking у {who} показывает или скрывает размышления на его собственном экране; у Треда нет уровня размышлений, который можно задать.
+{who}'s /thinking shows or hides the thinking in its own screen; a Thread has no thinking level to set. Its /variants picks the level: type /variants for the way to it.	/thinking у {who} показывает или скрывает размышления на его собственном экране; у Треда нет уровня размышлений, который можно задать. Уровень выбирает его /variants: введите /variants, чтобы узнать путь к нему.
 {who} has no thinking level to set.	У {who} нет уровня размышлений, который можно задать.
 {who} has no mode to change.	У {who} нет режима, который можно изменить.
 This folder has no git repository to stage in.	В этой папке нет репозитория git, где можно добавлять в индекс.
@@ -7524,6 +7525,7 @@ Resets now	Сбрасывается сейчас
 {window} runs out in {time} at this pace	{window} закончится через {time} при таком темпе
 Used up faster than the time passes	Расходуется быстрее, чем идёт время
 Press the sign to ask {name} for what is left of its quotas.	Нажмите на знак, чтобы спросить у {name}, что осталось от его квот.
+Not read here: look in {name}'s own screen (Show Terminal, then {commands}).	Здесь не читается: загляните на собственный экран {name} («Показать Терминал», затем {commands}).
 # src/firstrun.rs
 Go through it there: this card comes back when it is done.	Пройдите это там: эта карточка вернётся, когда всё закончится.
 Type /login in it. This card comes back when it ends.	Введите в нём /login. Эта карточка вернётся, когда это закончится.

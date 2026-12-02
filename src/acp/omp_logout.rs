@@ -110,11 +110,16 @@ pub(super) struct SigningOut {
     pub label: String,
 }
 
-/// The update that says a sign-out that the window began is over: `remaining` is what omp says the provider is still signed in through, and `error` is omp's reason where it did not end well.
-pub(super) fn logout_done_update(done: &SigningOut, remaining: Option<&str>, error: Option<&str>) -> Value {
+/// The update that says a sign-out that the window began is over: `remaining` is what omp says the provider is still signed in through, `unconfirmed` is omp's reason where it forgot the
+/// account and the provider could not confirm revoking the login (`signOutError` of its answer, omp 19.4.1: the login may still stand there), and `error` is omp's reason where it did
+/// not end well.
+pub(super) fn logout_done_update(done: &SigningOut, remaining: Option<&str>, unconfirmed: Option<&str>, error: Option<&str>) -> Value {
     let mut update = json!({"sessionUpdate": "omp_logout_done", "providerId": done.provider, "name": done.name, "label": done.label});
     if let Some(source) = remaining {
         update["remaining"] = json!(source);
+    }
+    if let Some(why) = unconfirmed {
+        update["signOutError"] = json!(why);
     }
     if let Some(why) = error {
         update["error"] = json!(why);
@@ -219,10 +224,11 @@ mod tests {
     #[test]
     fn the_end_of_a_sign_out_names_the_account_and_what_omp_said_of_it() {
         let done = SigningOut { provider: "anthropic".into(), name: "Anthropic".into(), label: "home@example.com".into() };
-        let ok = logout_done_update(&done, None, None);
+        let ok = logout_done_update(&done, None, None, None);
         assert_eq!((ok["sessionUpdate"].as_str(), ok["providerId"].as_str(), ok["name"].as_str(), ok["label"].as_str()), (Some("omp_logout_done"), Some("anthropic"), Some("Anthropic"), Some("home@example.com")));
-        assert!(ok.get("error").is_none() && ok.get("remaining").is_none(), "{ok}");
-        assert_eq!(logout_done_update(&done, Some("env"), None)["remaining"], "env");
-        assert_eq!(logout_done_update(&done, None, Some("Credential 12 is not stored for anthropic"))["error"], "Credential 12 is not stored for anthropic");
+        assert!(ok.get("error").is_none() && ok.get("remaining").is_none() && ok.get("signOutError").is_none(), "{ok}");
+        assert_eq!(logout_done_update(&done, Some("env"), None, None)["remaining"], "env");
+        assert_eq!(logout_done_update(&done, None, Some("the provider timed out"), None)["signOutError"], "the provider timed out");
+        assert_eq!(logout_done_update(&done, None, None, Some("Credential 12 is not stored for anthropic"))["error"], "Credential 12 is not stored for anthropic");
     }
 }

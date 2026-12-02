@@ -361,6 +361,9 @@ mod grok_mcp_group_tests;
 // A start line is read as `cursio acp` runs it: the words after it are cut by the one walker that `parse_args` takes its cut from (b4538).
 #[cfg(test)]
 mod power_acp_cut_tests;
+// What Gemini CLI's card says of how it tells a saved session again, and that no other card says it (b4736).
+#[cfg(test)]
+mod gemini_replay_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -1311,6 +1314,28 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// (`chat_offer::said`), so nothing here forbids a command. Empty for every agent whose screen shows what its adapter lists.
     fn hidden_commands(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    /// Whether `text` is the context that this agent writes as the first record of every session of its own and tells again, as a message of the user with no id, when a session is loaded
+    /// (Gemini CLI's `<session_context>` block, SEEN on 0.68.0; b4736): nobody typed it, so the load leaves it out and the words of the first message that was typed are not glued to it.
+    /// The whole text must be that block: words that only mention its tag, and a cut one, are the person's. False for every agent that writes no such record.
+    fn is_replay_preamble(&self, _text: &str) -> bool {
+        false
+    }
+
+    /// Whether `text` is what this agent writes where it tells a record of the user again whose parts are the answers of tools (Gemini CLI's `[Function Response: NAME]`, one for each part): nobody typed
+    /// it, so the load leaves it out and the words before it are whole. The whole text must be such placeholders: words that only mention one, and a cut one, are the person's. False for every agent
+    /// that writes no such placeholder.
+    fn is_replay_tool_answer(&self, _text: &str) -> bool {
+        false
+    }
+
+    /// What the read tool of this agent gave back, without the numbers of the lines of the file, or `None` where the words are not of the shape that this agent gives (b4737). Hermes Agent words an answer of a read as
+    /// a header that says what was read and how long it is, then the lines of the file in a fence of their own with the number of each in front (`1|one`): the numbers are the agent's way of citing a line and no part of
+    /// what a read shows, so the row of the Thread keeps the header and leaves the fence out. Asked of the answer of every call of kind `read`, so it must leave alone, and say `None` of, any words that it does not know to the
+    /// byte. `None` for every other agent: what they say of a read is shown as it was said.
+    fn read_result_without_numbers(&self, _text: &str) -> Option<String> {
+        None
     }
 }
 

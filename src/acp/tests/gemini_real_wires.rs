@@ -4,8 +4,8 @@
 //! characters. A part that the cut took (the `locations` of a tool, the text in the content of the shell row, what the permission request names its tool call by, the last of its
 //! options) is not typed as seen: a line says ASSUMED where one stands in its place. No agent runs here, and no hook is fired.
 //!
-//! What it shows of the card: its `acp_quirks` is `NO_QUIRKS`, and these wires are the proof that nothing needs more (a row that begins and ends, a word of the answer for each
-//! piece, an ask that is one card, the turn that ends); its `asked_sessions` is a list that the program cannot give, which `gemini_real_list` shows.
+//! What it shows of the card: its `acp_quirks` says only how the program tells a saved session again (b4736), and these wires are the proof that a turn needs no word (a row that begins
+//! and ends, a word of the answer for each piece, an ask that is one card, the turn that ends); its `asked_sessions` is a list that the program cannot give, which `gemini_real_list` shows.
 
 use super::dialect_helpers::{last_prompt, ids, ready, say, setting, state_of, thread_of, values};
 use super::gemini_dialect::{ASK, hello};
@@ -122,8 +122,20 @@ fn a_thread_of_gemini_0_68_0_is_ready_with_the_four_modes_and_the_six_models_tha
 
 #[test]
 fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and_no_quirk_was_needed_to_tell_it() {
-    // The card says that nothing about its wording needs a quirk of its own (`NO_QUIRKS`); this turn is what that is held against.
-    assert!(include_str!("../../vendors/gemini.rs").contains("acp_quirks: &super::NO_QUIRKS"));
+    // Mended to the new fact (b4736): this said that the card had `NO_QUIRKS`. It has two quirks now, and both are how the program tells a SAVED session again (`is_replay_preamble` and
+    // `is_replay_tool_answer`, which the replay tests hold); the card says no word of a turn, and this turn is what that is held against.
+    let card = include_str!("../../vendors/gemini.rs");
+    assert!(!card.contains("acp_quirks: &super::NO_QUIRKS") && card.contains("acp_quirks: &ACP_QUIRKS"), "the card names the quirks of its replay");
+    let overridden: Vec<&str> = card
+        .split("impl VendorAcpQuirks for GeminiQuirks {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .into_iter()
+        .flat_map(str::lines)
+        .filter_map(|line| line.strip_prefix("    fn "))
+        .filter_map(|rest| rest.split('(').next())
+        .collect();
+    assert_eq!(overridden, ["is_replay_preamble", "is_replay_tool_answer"], "no word of how a turn is told is the card's");
     let mut talk = up_on_real_answers(thread_of(VendorId::Gemini));
     say(&mut talk, "Read the file notes.txt in the current folder with your read tool and tell me its first word.");
     assert_eq!(state_of(&talk), Some(AgentState::Working));

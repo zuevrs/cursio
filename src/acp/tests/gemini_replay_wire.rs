@@ -4,7 +4,9 @@
 //! typed); this file reads the chunks themselves, in their order and their words, through the engine as a window does when it goes back to a session. The folder
 //! of that session was empty, so its context is the short one. No real agent.
 
+use super::dialect_helpers::thread_of;
 use super::*;
+use crate::vendors::VendorId;
 
 const SESSION: &str = "5b3b7644-1534-46e4-8a82-997d1e907e1f";
 
@@ -28,7 +30,7 @@ fn recorded() -> Vec<(&'static str, &'static str)> {
 
 /// What a window reads when the program tells these chunks as the answer to `session/load`.
 fn loaded(chunks: &[(&str, &str)]) -> chat::ChatLog {
-    let mut talk = Talk::new(Options { resume: Some(SESSION.into()), ..chatty() });
+    let mut talk = Talk::new(Options { resume: Some(SESSION.into()), ..thread_of(VendorId::Gemini) });
     up_with(&mut talk, json!({"loadSession": true}));
     assert_eq!(talk.sent.last().expect("a request")["method"], "session/load", "{:?}", talk.sent_methods());
     for (who, words) in chunks {

@@ -5650,15 +5650,18 @@ impl OmpRpcBridge {
                 }
             }
             // A sign-out that omp has done takes models away: the list that the window was told is read again. When it was the window's own, how it went is told too: what omp says the
-            // provider is still signed in through (`remainingSource`) or its reason where it failed.
+            // provider is still signed in through (`remainingSource`), the reason where omp forgot the account and the provider could not confirm revoking the login (`signOutError`, omp 19.4.1,
+            // read beside `remainingSource`: the login may still stand there), or its reason where it failed.
             "logout" => {
                 if resp.success {
                     self.send_cmd(RpcCommand::GetAvailableModels, to_rpc);
                 }
                 if let Some(done) = resp.id.as_ref().and_then(|id| self.signing_out.remove(id)) {
-                    let remaining = resp.data.as_ref().filter(|_| resp.success).and_then(|data| data.get("remainingSource")).and_then(Value::as_str);
+                    let data = resp.data.as_ref().filter(|_| resp.success);
+                    let remaining = data.and_then(|data| data.get("remainingSource")).and_then(Value::as_str);
+                    let unconfirmed = data.and_then(|data| data.get("signOutError")).and_then(Value::as_str).filter(|why| !why.trim().is_empty());
                     let error = if resp.success { None } else { Some(resp.error.as_deref().unwrap_or("omp gave no reason")) };
-                    to_engine.push(session_update_notice(&self.session_id, logout_done_update(&done, remaining, error)));
+                    to_engine.push(session_update_notice(&self.session_id, logout_done_update(&done, remaining, unconfirmed, error)));
                 }
             }
             "get_available_thinking_levels" => {

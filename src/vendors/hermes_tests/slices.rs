@@ -11,10 +11,14 @@ use crate::vendors::wake::Wake;
 use crate::vendors::{NO_QUIRKS, ToolsDoor, VendorAcpQuirks};
 
 #[test]
-fn its_quirks_are_the_default_ones_until_a_recorded_turn_differs_from_what_the_protocol_words() {
-    // The numbered fence of a file it read (`1|one`) is a dialect that no method of the trait can word today: the replay of that turn
-    // (`traces/hermes`, `acp/tests/hermes_wire.rs`) pins what a Thread draws of it, and says that it is the raw text.
-    assert!(std::ptr::addr_eq(hermes().acp_quirks, &NO_QUIRKS as &dyn VendorAcpQuirks));
+fn its_quirks_are_the_default_ones_but_for_the_numbered_fence_of_a_read() {
+    // Mended to the new fact (b4737): this said that the card had `NO_QUIRKS`, because the numbered fence of a file it read (`1|one`) was a dialect that no method of the trait could word. `read_result_without_numbers`
+    // words it (`read_numbers.rs` of this folder; `doctor::cards_tests` names it), and the card says nothing else, so the other words are the default ones.
+    let quirks = hermes().acp_quirks;
+    assert!(!std::ptr::addr_eq(quirks, &NO_QUIRKS as &dyn VendorAcpQuirks), "the card has a quirk of its own now");
+    assert!(quirks.read_result_without_numbers("Read a.txt - 1 total line\n```\n1|one\n```").is_some());
+    assert!(!quirks.stop_leaves_commands() && quirks.hidden_commands().is_empty() && quirks.kindless_title_words().is_empty());
+    assert!(!quirks.is_replay_preamble("<session_context>\n</session_context>") && !quirks.is_replay_tool_answer("[Function Response: read_file]"));
 }
 
 #[test]

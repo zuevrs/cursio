@@ -722,7 +722,16 @@ pub const SPEC: VendorSpec = VendorSpec {
     model_list: super::model_list::ModelList::None {
         why: "its `models` command prints a table of slugs and labels that no reader here takes yet, and no recorded session of it shows a one-shot way that leaves nothing behind",
     },
-    screen_only: &[],
+    // The commands of Antigravity's own screen, from its page of CLI commands (a copy saved on 2026-11-18: the names of its table, the aliases that sit beside them and the names that its
+    // text gives under them, in the page's order), but the ones that the window answers first (`/btw`, `/clear`, `/new`, `/diff`, `/effort`, `/fork`, `/model`, `/plan`, `/undo`) and the names of
+    // the common list (`chat_offer::TERMINAL_ONLY`: `/settings`, `/hooks`, `/mcp`, `/resume`, ...). Its screen draws each of these and a Thread has none, so a word that is not here went to the model
+    // as a prompt that is billed. The page is a saved copy and not a run of the program: a name that the agent says it has stays the agent's all the same (`Talk::has`), and
+    // `chat_offer::four_pages_tests` walks the page word by word.
+    screen_only: &[
+        "add-dir", "agents", "agy-customizations", "antigravity-guide", "artifact", "boost", "browser", "changelog", "codesearch", "cs", "search", "context", "copy",
+        "credits", "exit", "quit", "feedback", "goal", "grill-me", "help", "keybindings", "learn", "open", "plugin", "rename", "remote-control", "switch", "conversation",
+        "rewind", "schedule", "skills", "statusline", "swarm", "teamwork", "title", "usage", "quota", "record",
+    ],
     // Google's page ends in a code to paste (the owner's words, 2026-11-21): `Sign in` with `oauth-personal` opens Antigravity's own first screen at the terminal of the pane, where the code goes in.
     // The other three ways (`oauth-business`, `agent-platform` and the key) were not seen to open a page that ends in a code, so they stay with the agent, and the Thread offers the terminal while
     // one of them waits.

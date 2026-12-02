@@ -176,6 +176,10 @@ impl SettingsView {
         for name in unasked_agents(&said_names) {
             items.push(Item::Card { label: name, words: PLAN_WORDS, body: self.unasked_card(name).into_any_element() });
         }
+        // The agents that say what they used in their own screen and whose plans nothing here reads (b4767): a card that names the command and the way to it. Nothing is read from them or asked of them.
+        for own in limits::own_usage::installed() {
+            items.push(Item::Card { label: own.name, words: PLAN_WORDS, body: self.own_usage_card(&own).into_any_element() });
+        }
         if self.subs.source.place.is_some() {
             items.push(Item::About(tr!(HERE_ONLY)));
         }
@@ -221,6 +225,10 @@ impl SettingsView {
         for (name, [five, week, month]) in told_figures.chain(unasked.iter().map(|name| (*name, [&nothing; 3]))) {
             let _ = writeln!(out, "  subscription: {name}: 5h {}, week {}, month {}{left}", percent(five), percent(week), percent(month));
         }
+        // A line of the dump ends with its newline in the literal, as the lines of the Agents page do, so that the scan for English outside `tr!` knows it for a line for scripts.
+        for own in limits::own_usage::installed() {
+            out.push_str(&format!("  own usage: {}: {}\n", own.name, own.typed()));
+        }
         let Some(spent) = &self.subs.spent else { return out };
         let spend = spent.of(self.subs.month);
         if let Some(trouble) = &spent.trouble {
@@ -253,7 +261,7 @@ impl SettingsView {
         let told = told_agents();
         let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
         let mut found: Vec<(&'static str, String, &'static str, Option<&'static str>)> =
-            told.iter().map(|(name, _)| *name).chain(unasked_agents(&said_names)).map(|name| (name, String::new(), PLAN_WORDS, None)).collect();
+            told.iter().map(|(name, _)| *name).chain(unasked_agents(&said_names)).chain(limits::own_usage::installed().into_iter().map(|own| own.name)).map(|name| (name, String::new(), PLAN_WORDS, None)).collect();
         found.push((tr!(SHOW_LEFT), tr!(SHOW_LEFT_ABOUT).to_string(), SHOW_LEFT_WORDS, None));
         found.push((tr!(IN_LIST), tr!(IN_LIST_ABOUT).to_string(), IN_LIST_WORDS, None));
         found.push((tr!(TASK_BUDGET), tr!(TASK_BUDGET_ABOUT).to_string(), TASK_BUDGET_WORDS, None));
@@ -291,6 +299,15 @@ impl SettingsView {
         let sign = limits_card::sign(&stem, name, ask == limits::Ask::Asking, Tone::Card, theme);
         let mark = crate::welcome_ui::agent_tile(theme, name, card_kit::TILE, None).into_any_element();
         let body = limits_card::unasked(name, &ask, mark, vec![sign], &stem, &theme);
+        controls::settings_card(&theme).p(px(controls::MD)).child(named(body, move || stem))
+    }
+
+    /// The card of an agent that says what it used in its own screen and whose plan nothing here reads: its head and the line that names the command and the way to the screen (`limits_card::own_word`, b4767).
+    fn own_usage_card(&self, own: &limits::own_usage::OwnUsage) -> gpui_kit::Div {
+        let theme = self.theme;
+        let stem = format!("card-subscriptions-{}", probe::slug(own.name, || "agent".to_string()));
+        let mark = crate::welcome_ui::agent_tile(theme, own.name, card_kit::TILE, None).into_any_element();
+        let body = limits_card::own_word(own.name, &own.typed(), mark, &stem, &theme);
         controls::settings_card(&theme).p(px(controls::MD)).child(named(body, move || stem))
     }
 

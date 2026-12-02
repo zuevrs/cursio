@@ -6,11 +6,11 @@ use super::*;
 use crate::vendors::{VendorId, VendorSpec};
 
 /// What a stand-in agent says it has: none of it is a name on any card's list (a test that needs an advertised name of a list says so).
-const ADVERTISED: [&str; 2] = ["review", "pr-comments"];
+pub(super) const ADVERTISED: [&str; 2] = ["review", "pr-comments"];
 
 /// A Thread of the agent of `card`, ready, with one message that the agent has taken and `advertised` as the commands it says it has. The screen is there wherever the
 /// machine is, which is the stand-in's fact (the tests of the menu say it the same way), so that no test reads the home of whoever runs it.
-fn thread_of(card: &VendorSpec, advertised: &[&str]) -> Talk {
+pub(super) fn thread_of(card: &VendorSpec, advertised: &[&str]) -> Talk {
     Talk {
         who: card.display_name.into(),
         ready: true,
@@ -38,7 +38,7 @@ fn cards_with_a_list() -> Vec<&'static VendorSpec> {
 }
 
 /// A name as a person types it in a Thread: alone, with words after it, and in capitals.
-fn typed_forms(name: &str) -> [String; 3] {
+pub(super) fn typed_forms(name: &str) -> [String; 3] {
     [format!("/{name}"), format!("/{name} what is this"), format!("/{}", name.to_uppercase())]
 }
 
@@ -64,8 +64,8 @@ fn no_name_that_a_card_lists_is_said_to_its_agent_as_words() {
 #[test]
 fn a_card_lists_a_name_once_and_never_one_that_is_answered_before_its_list_is_read() {
     for card in cards() {
-        // A list that no Thread reads is a fault: the Thread reads the list of an agent that Cursio knows as a product. A card with no list (Grok's has none: nothing is known to be
-        // missing from its screen, which it has) has nothing for a Thread to read.
+        // A list that no Thread reads is a fault: the Thread reads the list of an agent that Cursio knows as a product. A card with no list (Droid's and Hermes's have none yet: their pages of
+        // commands are not saved) has nothing for a Thread to read.
         assert!(card.screen_only.is_empty() || Product::named(card.display_name).is_some(), "{}: a list that no Thread reads", card.display_name);
         for (at, name) in card.screen_only.iter().enumerate() {
             let who = card.display_name;
@@ -75,10 +75,10 @@ fn a_card_lists_a_name_once_and_never_one_that_is_answered_before_its_list_is_re
             // The window's own command of the name is answered first (`said`), so a name that the window runs would never be read from the list: only `/compact`, which the
             // window leaves to the agent, is looked up on the card.
             // Mended to the new fact (b3392): `/shell` is the window's own and gives way to a card that lists the name (`said` and `offers` look the card up first), as Cursor Agent's does.
-            assert!(Builtin::named(name).is_none_or(|own| own.is_said() || own == Builtin::Shell), "{who}: /{name} is a command of the window's own");
+            // Mended to the new fact (b4757): `/ask` is the window's own only where the Thread has an ask mode to switch (`has_ask_mode`), so Devin's card, which names none, lists it as its screen's.
+            assert!(Builtin::named(name).is_none_or(|own| own.is_said() || own == Builtin::Shell || own == Builtin::Ask), "{who}: /{name} is a command of the window's own");
         }
     }
-    assert!(VendorId::Grok.spec().screen_only.is_empty(), "Grok's card lists no command of its screen: none has been read from the program");
 }
 
 #[test]
@@ -121,8 +121,13 @@ fn a_name_on_one_agents_card_is_no_other_agents_screen_command() {
             let talk = thread_of(other, &ADVERTISED);
             // A name that the other agent's own card lists, the common list has, or omp's own windows answer is answered there; the rest is words for its model.
             // (Mended to the new fact, b3392: `/shell` is the window's own wherever the card of the agent does not list it, so it is no words for the model of the others.)
+            // (Mended to the new fact, b4757: `/ask` is the window's own wherever the agent of the Thread has an ask mode, as Cursor Agent has.)
             let theirs = card.screen_only.iter().filter(|name| {
-                !other.screen_only.contains(name) && !TERMINAL_ONLY.contains(name) && Sheet::named(&talk, name).is_none() && Builtin::named(name) != Some(Builtin::Shell)
+                !other.screen_only.contains(name)
+                    && !TERMINAL_ONLY.contains(name)
+                    && Sheet::named(&talk, name).is_none()
+                    && Builtin::named(name) != Some(Builtin::Shell)
+                    && Builtin::named(name) != Some(Builtin::Ask)
             });
             for name in theirs {
                 assert_eq!(said(&talk, &[], &format!("/{name} x")), Said::Agent, "{}: /{name} is on the card of {}, not on this one", other.display_name, card.display_name);
@@ -304,12 +309,9 @@ fn a_name_that_opencode_advertises_stays_its_own_though_its_screen_has_it_as_wel
 }
 
 #[test]
-fn thinking_is_not_denied_where_opencodes_screen_has_it_and_is_denied_as_before_where_no_screen_does() {
-    // OpenCode's `/thinking` shows or hides the thinking in its screen: a Thread has no thinking level to set, which is all that the old words were right about.
-    assert_eq!(
-        said(&thread_of(Product::OpenCode.spec(), &ADVERTISED), &[], "/thinking"),
-        Said::Cannot("OpenCode's /thinking shows or hides the thinking in its own screen; a Thread has no thinking level to set.".into())
-    );
+fn thinking_is_denied_as_before_where_no_screen_has_it() {
+    // The words for OpenCode, whose screen has a `/thinking`, are not pinned here: they name its `/variants` since b4770 (the pin of the old words is DELETED, and `thinking_door_tests` reads the
+    // new ones for the name of a door).
     // An agent whose screen has no such command keeps the words that were always said.
     assert_eq!(said(&thread_of(Product::Codex.spec(), &ADVERTISED), &[], "/thinking"), Said::Cannot("Codex has no thinking level to set.".into()));
 }
