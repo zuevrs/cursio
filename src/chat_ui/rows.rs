@@ -2146,6 +2146,8 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
     let go = view.clone();
     rich::OnLine::new(("fold-hover", ix), move |pointed, layer, window, cx| {
         let pointed = pointed || rich::keyboard_on(&stop, window);
+        // The note after the words (`last command failed`) is in the ink of the verb, as it was before the line had two greys: it is no louder than the line it stands in.
+        let note_ink = (if pointed { line_inks_lit(theme) } else { line_inks(theme) }).action;
         // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
         // its words start where the words of the answer and the face over them start.
         // It may be narrower than its words (they are cut short with an ellipsis): a flex item is never narrower than what it holds unless it says so (`min_w_0`).
@@ -2184,6 +2186,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
                         .id(("fold-note", ix))
                         .flex_none()
                         .cursor_pointer()
+                        .text_color(note_ink)
                         .hover(move |style| style.text_color(theme.text))
                         .child(SharedString::from(format!("\u{b7} {}", activity::LAST_COMMAND_FAILED)))
                         .on_click(move |_: &ClickEvent, _, cx| {
