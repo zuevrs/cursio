@@ -332,11 +332,15 @@ pub fn code_words(spec: &crate::vendors::VendorSpec) -> Option<&'static str> {
     if !spec.sign_in_route.any_at_terminal() || spec.sign_in.is_empty() {
         return None;
     }
-    Some(if spec.id == VendorId::Devin {
+    Some(match spec.id {
         // Its own screen lists `Paste a token manually` among the ways to log in, which is where a one-time code goes.
-        tr!("choose \"Paste a token manually\" if the browser shows a code, paste it there")
-    } else {
-        tr!("sign in there, paste the code from the browser if it asks")
+        VendorId::Devin => tr!("choose \"Paste a token manually\" if the browser shows a code, paste it there"),
+        // What its first screens ask, as its card SAW them on a real 0.68.0 with no sign-in (`vendors/gemini.rs`): whether to trust the folder, and then how to authenticate, with Google, a Gemini API key and Vertex AI. The card
+        // does not say what to press, so the words do not either: the screen asks, and the person answers it.
+        VendorId::Gemini => tr!("answer what it asks (whether to trust the folder, then how to sign in: Google, a Gemini API key or Vertex AI), paste the code from the browser if it asks"),
+        // What its first screen asks with no sign-in, as its card SAW it (`vendors/antigravity.rs`, 1.5.14): `You are currently not signed in`, `Select login method` with Google OAuth and a Google Cloud project.
+        VendorId::Antigravity => tr!("answer what it asks (how to sign in: Google OAuth, or a Google Cloud project), paste the code from the browser if it asks"),
+        _ => tr!("sign in there, paste the code from the browser if it asks"),
     })
 }
 
@@ -377,11 +381,11 @@ fn own_sign_in_note(agent: Agent) -> Option<std::borrow::Cow<'static, str>> {
     use crate::vendors::VendorId;
     use std::borrow::Cow;
     Some(Cow::Borrowed(match agent.id() {
-        // pi and omp sign in inside the program: `/login` lists the providers (pi 1.5.2's own source, omp's own screen).
-        VendorId::Pi | VendorId::Omp => tr!("Type /login in it. This card comes back when it ends."),
+        // pi and omp sign in inside the program: `/login` lists the providers (pi 1.5.2's own source, omp's own screen). The program goes on after the sign-in, so the person quits it (as Gemini CLI's note says).
+        VendorId::Pi | VendorId::Omp => tr!("Type /login in it, then quit it. This card comes back when it ends."),
         // dsh and Droid are typed as their program alone, and the program asks on its first screen. SEEN on a real screen with no sign-in (2026-11-21): Droid 1.17.0 (a login wall: `Login`, `Sign in to a
-        // Factory Custom Deployment`, `Exit`); the first screen of dsh was not looked at. The program goes on after the sign-in, so the card comes back when the person leaves it.
-        VendorId::Dsh | VendorId::Droid => tr!("It asks how to sign in on its first screen. This card comes back when it ends."),
+        // Factory Custom Deployment`, `Exit`); the first screen of dsh was not looked at. The program goes on after the sign-in, so the person quits it, and the card comes back when they leave it.
+        VendorId::Dsh | VendorId::Droid => tr!("It asks how to sign in on its first screen: answer it, then quit it. This card comes back when it ends."),
         // Gemini CLI, Antigravity, Grok and Devin send the way of their Thread's sign-in whose page may end in a code to paste to a terminal (`SignInRoute::AtTerminal`; a key has no page): the note says
         // what to do on the agent's own screen in the words that Settings and the Thread's card use (`code_words`). Grok's and Devin's commands end by themselves, which brings the card back; Gemini CLI and Antigravity
         // are typed as their program alone, which goes on after the sign-in, so the card comes back when the person leaves it (Antigravity says so in its own words: "Authenticate once with an interactive
@@ -682,14 +686,11 @@ mod tests {
             note(VendorId::Devin),
             "Opens Devin\u{2019}s own screen: choose \"Paste a token manually\" if the browser shows a code, paste it there. This card comes back when it is done."
         );
-        assert_eq!(
-            note(VendorId::Gemini),
-            "Opens Gemini CLI\u{2019}s own screen: sign in there, paste the code from the browser if it asks, then quit it. This card comes back when it ends."
-        );
-        assert_eq!(
-            note(VendorId::Antigravity),
-            "Opens Antigravity\u{2019}s own screen: sign in there, paste the code from the browser if it asks, then quit it. This card comes back when it ends."
-        );
+        // The exact notes of Gemini CLI and Antigravity are no longer pinned (a pin of words, deleted when their first screens' questions were put into `code_words`, b4746): that the note says what the card's
+        // `code_words` says is `the_three_places_that_offer_a_sign_in_at_the_terminal_say_the_same_words_and_name_the_same_line`, and that a program that goes on after the sign-in says so is the loop below.
+        for card in VendorId::ALL {
+            assert_eq!(note(card).contains("then quit it"), card.spec().sign_in == card.spec().tui_binary, "{card:?}: a program that goes on after the sign-in says that it is quit, and no other does: {}", note(card));
+        }
         // The four whose sign-in nobody has seen say so, in words, and are not given the general words.
         for card in [VendorId::Claude, VendorId::Codex, VendorId::Cursor, VendorId::OpenCode] {
             assert!(note(card).contains("has not seen this sign-in yet"), "{card:?}: {}", note(card));

@@ -28,9 +28,11 @@ use gpui_kit::{
 };
 
 mod adapter_words;
+mod details_trigger;
+pub(crate) use details_trigger::{CHEVRON as DETAILS_CHEVRON, details_trigger};
 mod ended;
 pub use ended::{
-    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, ended_from_log, ended_reason, end_thread, install_line_of, install_note_of, install_probe_of, install_words_of,
+    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, no_screen_words, plain_here, ended_from_log, ended_reason, end_thread, install_line_of, install_note_of, install_probe_of, install_words_of,
     is_ended_item, is_ended_note, not_brought_back_events, not_installed_reason, program_missing, start_buttons, who_of_command,
     NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
@@ -1378,13 +1380,11 @@ impl States {
         let toggle = named(
             div()
                 .id("chat-state-fold")
-                .flex()
-                .items_center()
-                .gap(px(S1))
                 .cursor_pointer()
                 .text_size(px(META))
                 .text_color(dim)
-                .child(SharedString::from(format!("{} {}", if self.open { "\u{25be}" } else { "\u{25b8}" }, tr!(words::DETAILS))))
+                .hover(move |style| style.text_color(theme.text))
+                .child(details_trigger(self.open, theme.text_faint))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.open = !this.open;
                     cx.notify();
@@ -1680,6 +1680,9 @@ pub struct Plain {
     /// for the first is another model. None for every other failure, which has the one thing to do that it always had.
     pub also: Option<Action>,
     pub details: String,
+    /// A sentence of Cursio's own that the card sets under the line, for what the line cannot carry: why the one thing it would offer is not there (`plain_here`: dsh
+    /// has no screen to sign in on, b4743). It is a sentence of its own, never the end of the line, which is the title of the card and is read as one. None for every failure that `plain_error_for` tells.
+    pub note: Option<String>,
 }
 
 /// What a failure says in plain words, with the time of day it is read at (a limit that lifts at a time says how long that is).
@@ -1713,7 +1716,7 @@ pub fn plain_error_for(raw: &str, next_profile: Option<&str>, next_agent: Option
     } else {
         said.to_string()
     };
-    Plain { line, action, also, details }
+    Plain { line, action, also, details, note: None }
 }
 
 /// The line of a failure that the table of `errors_form` has a sentence for, and none where it has not (the line is then only that the agent stopped with an

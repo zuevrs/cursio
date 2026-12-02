@@ -273,8 +273,8 @@ const NEIGHBOURS: &[(&str, &str, &str)] = &[
     ),
     (
         "the note of a card about the silence of its agent",
-        "OpenCode says nothing until a provider is set up. Set one up in its Terminal.",
-        "OpenCode says nothing until a provider is set up. Set one up in its Terminal. Try the other one.",
+        "OpenCode says nothing until a provider is set up. Set one up in its Terminal with opencode auth login.",
+        "OpenCode says nothing until a provider is set up. Set one up in its Terminal with opencode auth login. Try the other one.",
     ),
     ("words that say nothing a person can use", "<none>", "None of the files could be read"),
     ("a sentence that the engine wrote of a turn that gave up", "The answer did not come after pi tried again", "The answer did not come after pi tri"),

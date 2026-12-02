@@ -58,7 +58,6 @@ pub(crate) fn secret_to_note(file: &str) -> String {
 /// said of why is behind `Details`.
 pub(crate) const SIGN_IN_NOTE: &str = tr_const!("Sign in to use it here.");
 pub(crate) const SIGN_IN: &str = tr_const!("Sign in");
-const DETAILS: &str = tr_const!("Details");
 /// How many lines the words of the last row grow to before they scroll in it.
 pub(super) const FIELD_LINES: usize = 5;
 /// What the text area keeps of its own at the left and the right of its words; the row lets it out by as much, so that the words begin where
@@ -2016,7 +2015,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
 const DETAIL_LINES: usize = 8;
 
 /// What the agent said of why it wants signing in (`Spec::code` of a sign-in), behind `Details`: a quiet word at the left that opens its lines
-/// as small plain words under it, and `Hide` that shuts them. It is never the sunken block that a command is (the words are the agent's, said to be read once,
+/// as small plain words under it, and shuts them by the same word (its chevron turns: `chat_states::details_trigger`, the one trigger of every card of the Thread). It is never the sunken block that a command is (the words are the agent's, said to be read once,
 /// and a black box made them look like something to run). `None` where the card is not a sign-in or the agent said nothing.
 fn details_of(spec: &Spec, draft: &Draft, theme: Theme, on: &On) -> Option<AnyElement> {
     if !spec.sign_in {
@@ -2047,7 +2046,7 @@ fn details_of(spec: &Spec, draft: &Draft, theme: Theme, on: &On) -> Option<AnyEl
             .text_size(px(THREAD_META))
             .text_color(dim(theme))
             .hover(move |style| style.text_color(theme.text))
-            .child(if whole { tr!(HIDE) } else { tr!(DETAILS) })
+            .child(crate::chat_states::details_trigger(whole, theme.text_faint))
             .on_click(move |_: &ClickEvent, window, cx| on(Act::WholeCode(!whole), window, cx)),
         move || format!("chat-ask-{id}-details"),
     );

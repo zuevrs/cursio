@@ -92,8 +92,8 @@ pub enum Source {
     SavedInTable,
     /// Nothing says it, so it is the agent's own choice.
     OwnDefault,
-    /// The agent's own file cannot be read, so what it says of this is not known.
-    Unreadable(String),
+    /// The agent's own file cannot be read, so what it says of this is not known: where the file is, and why it cannot be read (the words of the file's own line, `FileState::Unreadable`).
+    Unreadable(String, String),
 }
 
 impl Source {
@@ -104,7 +104,9 @@ impl Source {
             Source::SavedInFile(file) => tr_f!("saved in {file}", file = file),
             Source::SavedInTable => tr!("saved in Cursio\u{2019}s settings").to_string(),
             Source::OwnDefault => tr_f!("{agent}\u{2019}s own default", agent = agent),
-            Source::Unreadable(file) => tr_f!("{file} cannot be read", file = file),
+            // The reason is the one that the line of the file above the rows already gives (`Unreadable`), so that the chip that says `Unknown` is never a bare word.
+            Source::Unreadable(file, why) if why.trim().is_empty() => tr_f!("{file} cannot be read", file = file),
+            Source::Unreadable(file, why) => tr_f!("{file} cannot be read: {why}", file = file, why = super::after_a_colon(why.trim().trim_end_matches('.'))),
         }
     }
 }
@@ -150,8 +152,9 @@ pub struct Inputs<'a> {
     pub label: Option<&'a str>,
     /// Whether the keys that Cursio writes in that file may be changed now (`Facts::can_change`).
     pub can_write: bool,
-    /// Whether the file is there and cannot be read: what it says is not known, so no row claims that the agent is on its own default.
-    pub unreadable: bool,
+    /// Why the file is there and cannot be read (`FileState::Unreadable`): what it says is not known, so no row claims that the agent is on its own default, and the rows say why. None
+    /// where the file can be read or is not there.
+    pub unreadable: Option<&'a str>,
     /// What the person's table says for this agent.
     pub table: Option<&'a AgentStart>,
     /// The models that the agent listed: the value and the name, in its order.
@@ -207,8 +210,10 @@ fn table_control(inputs: &Inputs, part: Part, word: StartWord, said: Option<&str
     let (lit, stands, source) = match (said, file_says(inputs.file, file_id)) {
         (Some(said), _) => (position_of(&choices, said), String::new(), Source::SavedInTable),
         (None, Some(file)) => (position_of(&choices, &file), file, Source::FromFile(label)),
-        (None, None) if inputs.unreadable => (Some(0), String::new(), Source::Unreadable(label)),
-        (None, None) => (Some(0), String::new(), Source::OwnDefault),
+        (None, None) => match inputs.unreadable {
+            Some(why) => (Some(0), String::new(), Source::Unreadable(label, why.to_string())),
+            None => (Some(0), String::new(), Source::OwnDefault),
+        },
     };
     Control { part, writes: Writes::Table(word), choices, lit, stands, source, editable: true, hint }
 }
@@ -234,8 +239,8 @@ pub(super) fn file_control_of(find: &dyn Fn(VendorId, &str) -> Option<&'static S
     choices.extend(pick.words.iter().map(|word| Choice { value: Some(word.value.to_string()), shown: word.shown.to_string() }));
     let shown_of = |word: &str| -> String { pick.words.iter().chain(pick.named).find(|candidate| candidate.value == word).map_or_else(|| word.to_string(), |word: &Word| word.shown.to_string()) };
     let label = inputs.label.unwrap_or_default().to_string();
-    if inputs.unreadable {
-        return Some(Control { part, writes: Writes::File(id), choices, lit: None, stands: tr!("Unknown").to_string(), source: Source::Unreadable(label), editable: false, hint: None });
+    if let Some(why) = inputs.unreadable {
+        return Some(Control { part, writes: Writes::File(id), choices, lit: None, stands: tr!("Unknown").to_string(), source: Source::Unreadable(label, why.to_string()), editable: false, hint: None });
     }
     let (lit, stands, source) = match held {
         Held::Unset => (Some(0), String::new(), Source::OwnDefault),
@@ -391,7 +396,7 @@ pub fn profile_menus(card: Option<VendorId>, models: &[(String, String)], said: 
     }
     let mut menus = vec![menu(Part::Model, model_choices(models), model_said)];
     // Codex's Effort on its page is the key of its own file; its words are the same menu's.
-    let page = Inputs { card, file: &[], label: None, can_write: false, unreadable: false, table: None, models: &[] };
+    let page = Inputs { card, file: &[], label: None, can_write: false, unreadable: None, table: None, models: &[] };
     let levels = file_control(Part::Effort, "effort", &page).map_or_else(|| level_choices(card), |control| control.choices);
     if levels.len() > 1 || effort_said.is_some() {
         menus.push(menu(Part::Effort, levels, effort_said));

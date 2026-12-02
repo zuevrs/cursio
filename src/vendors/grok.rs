@@ -41,7 +41,7 @@ use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// `.agents/`, `.claude/` and `.cursor/` too, by default and configurably (`compat`), and no place of those is listed: each is the folder of an agent whose own cell reads it, and a mark of Grok on a
 /// thing found there is a choice that is not made here.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Base, Cell, Customize, MD, Place, Spot};
+    use super::customize::{Base, Cell, Customize, Kind, MD, Place, Spot};
     Customize {
         // `08-skills.md` ("Skill Locations") names `skills/`, a folder with a `SKILL.md` each, in `~/.grok/` (`$GROK_HOME`) and in `.grok/` from the working folder up to the repository root. Unknown and not
         // `Has` because a skills cell that reads is also the card's `skills_subdir` (`customize_tests.rs` ties the two), and that field makes the Library give a skill to `~/.grok/skills` as a SYMLINK into its
@@ -64,6 +64,9 @@ const CUSTOMIZE: super::customize::Customize = {
         // of `customize.rs` reads a folder of plugin folders (`PluginList` is Claude Code's file, `PluginCache` Cursor Agent's cache), and a listing of the folder would draw as present what the program does
         // not load.
         plugins: Cell::Unknown,
+        // The reason of its skills, said by the page under `Not read yet` (b4753): the guide names the folder, and whether to list it waits for the one real run with a linked skill (above), which is not
+        // the page's to decide; the words are the card's `no_skills_reason` said for the list and not for the Library.
+        unread: &[(Kind::Skills, "its guide names a folder of skills, and Cursio does not list it yet")],
     }
 };
 

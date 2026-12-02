@@ -112,7 +112,15 @@ fn every_kind_is_a_line_for_every_agent_as_its_card_stands_and_a_line_that_is_no
                     let reason = letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect::<String>());
                     ("none", format!("    none: {slug} | {reason}\n"))
                 }
-                Cell::Unknown => ("unread", format!("    not read: {slug}\n")),
+                Cell::Unknown => match card.customize.unread_reason(kind) {
+                    // The card's reason, said under `Not read yet` with a capital, as the reason of `None` is.
+                    Some(why) => {
+                        let mut letters = why.chars();
+                        let reason = letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect::<String>());
+                        ("unread", format!("    not read: {slug} | {reason}\n"))
+                    }
+                    None => ("unread", format!("    not read: {slug}\n")),
+                },
             };
             assert_eq!(lines, [want], "{}: {slug} is one line, of the kind its card stands for: {:?}", card.key, names(&boxes));
             assert!(seen.contains(&line), "{}: {slug}: {seen}", card.key);

@@ -12,7 +12,7 @@ fn codex_keys(_card: VendorId, id: &str) -> Option<&'static SettingKey> {
 }
 
 fn inputs_of(card: VendorId) -> Inputs<'static> {
-    Inputs { card, file: &[], label: Some("~/.agent/config"), can_write: true, unreadable: false, table: None, models: &[] }
+    Inputs { card, file: &[], label: Some("~/.agent/config"), can_write: true, unreadable: None, table: None, models: &[] }
 }
 
 #[test]

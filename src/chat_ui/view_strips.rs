@@ -481,7 +481,21 @@ impl ChatView {
             let more = long.then(|| failure_more(row, "chat-error-card-more", self.stop_handle(&format!("chat-error-card-more-{row}"), cx), expanded, theme, &view));
             div().w_full().min_w_0().px(px(thread_card::SIDE)).pb(px(S1)).flex().flex_col().items_start().child(text).children(more)
         });
-        let mut card = ThreadCard::new(Seat::Field, theme).named("chat-error-card").head(head).parts(said);
+        // What Cursio itself adds to the sentence (why there is no `Sign in` where the agent has no screen for it) is a line of its own under the head, in the same quiet ink as what the program said and wrapping as it does,
+        // never the end of the title, which is one line (b4743).
+        let note = ways.plain.note.as_ref().map(|note| {
+            div()
+                .id(("chat-error-card-note", row))
+                .w_full()
+                .min_w_0()
+                .px(px(thread_card::SIDE))
+                .pb(px(S1))
+                .text_size(px(THREAD_META - 0.5))
+                .line_height(px(ERROR_TEXT_LINE))
+                .text_color(dim(theme))
+                .child(SharedString::from(note.clone()))
+        });
+        let mut card = ThreadCard::new(Seat::Field, theme).named("chat-error-card").head(head).parts(note).parts(said);
         if !ways.buttons.is_empty() || ways.copy_id.is_some() {
             card = card.foot(Foot::new().lead(ways.copy_id).actions(ways.buttons));
         }

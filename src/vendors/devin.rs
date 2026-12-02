@@ -69,6 +69,7 @@ const CUSTOMIZE: super::customize::Customize = {
             Spot::new(Base::Project, ".agents/agents", MD),
         ])),
         plugins: Cell::Unknown,
+        unread: &[],
     }
 };
 

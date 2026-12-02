@@ -54,7 +54,7 @@ use folders_page::Folders;
 // The short list of the keys that came along from another terminal.
 mod moved_keys;
 use crate::import::keys_apply::Moved;
-use crate::design::{Form, Shaped};
+use crate::design::Shaped;
 
 /// When a failure was put in front of the person, and what the Continue that answers it does with a click. A double click on Continue
 /// that fails the first time would otherwise try again, and go on, in the same gesture, before a word of why can have been read. The
@@ -160,29 +160,21 @@ fn marks_fit(count: usize, card: f32) -> (f32, f32) {
 
 /// The mark of one agent, `size` points square, as the first screen draws it and as the rows of Settings, Agents do: its logo on a tile of
 /// its own colour, and one dot at the corner that says how it stands (green when it is ready, amber for one step, a sign-in or an update, red when
-/// its Check failed; none when it is only found, for a dot is what Cursio knows and nothing says of a found agent whether it is signed in). An agent that is not
-/// installed is a quiet tile with its logo faint and a grey dot. `None` is no dot yet: the programs are still being asked.
+/// its Check failed; none when it is only found, for a dot is what Cursio knows and nothing says of a found agent whether it is signed in). An agent that is not installed is its own tile faded on the ground it
+/// stands on (half of it, as the reference fades what is not available: a palette row, a field of a group and an icon that are disabled are half, half and four tenths), with a grey dot that is not faded. It was a
+/// fill darker than the ground (`Tone::Sunken`, #080808 on #191919), so seven rows of the list of Settings, Agents read as holes beside the ones that are here. `None` is no dot yet: the programs are still being asked.
 pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Stand>) -> Div {
     let logo = crate::mark::auto_logo(title);
+    let face = match logo {
+        Some(path) => widgets::Face::Logo(path),
+        None => widgets::Face::Initials(crate::rail::monogram(title)),
+    };
     if stand == Some(Stand::NotInstalled) {
-        let face = match logo {
-            Some(path) => crate::workspace::glyph(path, controls::in_tile(size), theme.text_faint).into_any_element(),
-            None => div()
-                .text_size(px(widgets::initials_size(size, 2)))
-                .text_color(theme.text_faint)
-                .child(SharedString::from(crate::rail::monogram(title)))
-                .into_any_element(),
-        };
         return div()
             .relative()
             .size(px(size))
             .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .shaped(Form::of_side(size))
-            .tone(&theme, Tone::Sunken)
-            .child(face)
+            .child(widgets::brand_tile(size, crate::mark::auto_rgb(title), face, None, theme).opacity(NOT_HERE_FADE))
             .child(widgets::dot(theme.text_faint, 6.0).absolute().top(px(-2.0)).right(px(-2.0)));
     }
     let ring = match stand {
@@ -191,12 +183,11 @@ pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Sta
         Some(Stand::Failed) => Some(theme.danger),
         Some(Stand::Found | Stand::NotInstalled) | None => None,
     };
-    let face = match logo {
-        Some(path) => widgets::Face::Logo(path),
-        None => widgets::Face::Initials(crate::rail::monogram(title)),
-    };
     widgets::brand_tile(size, crate::mark::auto_rgb(title), face, ring, theme)
 }
+
+/// How much of an agent's tile is left where the agent is not installed: half, as the reference's disabled rows and fields are (its Palette and InputGroup `disabled`).
+const NOT_HERE_FADE: f32 = 0.5;
 
 /// How big the library's switch is drawn, in points.
 const SWITCH: (f32, f32) = (36.0, 20.0);
@@ -809,7 +800,7 @@ impl WelcomeView {
     // ---- the pieces ----------------------------------------------------------
 
     /// The mark of one agent, `size` points square: its logo on a tile of its own colour, and one dot at the corner that says how it stands. An
-    /// agent that is not installed is a quiet tile with its logo faint and a grey dot. While the programs are asked there is no dot yet. A
+    /// agent that is not installed is its own tile at half and a grey dot (`agent_tile`). While the programs are asked there is no dot yet. A
     /// failure shows as a red dot. A mark with no dot because the agent is only found says why when it is pointed at: Cursio cannot see whether it is signed in.
     fn mark(&self, row: &Row, size: f32) -> AnyElement {
         let title = row.agent.title();

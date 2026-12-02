@@ -126,6 +126,8 @@ pub enum Hold {
     HasNone(&'static str),
     /// Cursio does not read this kind of this agent yet: no count is drawn, for a list that is not read and a list that is empty look the same as numbers.
     NotRead,
+    /// The same, and the card says why (`Customize::unread`), in words that fit after the agent's name.
+    NotReadBecause(&'static str),
 }
 
 /// One kind of what an agent has, and how it stands.
@@ -197,7 +199,7 @@ impl Data {
                         Hold::Reads { count, add_in: if count == 0 { add_in(vendor, kind, &places) } else { None }, names }
                     }
                     Cell::Not(why) => Hold::HasNone(why),
-                    Cell::Unknown => Hold::NotRead,
+                    Cell::Unknown => card.customize.unread_reason(kind).map_or(Hold::NotRead, Hold::NotReadBecause),
                 };
                 Has { kind, hold }
             })
@@ -232,6 +234,16 @@ fn add_in(vendor: VendorId, kind: Kind, places: &Places) -> Option<String> {
         }?;
         Some(agent_sheet::tilde_in(&places.home, &path))
     })
+}
+
+/// The words of a line of status where they follow a colon: the first letter lower where the first word is a plain one (`Hooks are not installed` after `Needs one step:`), and as they stand where it is a name.
+pub fn after_a_colon(words: &str) -> String {
+    let first = words.split(' ').next().unwrap_or_default();
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(letter) if first.chars().skip(1).all(|rest| !rest.is_uppercase()) => letter.to_lowercase().chain(letters).collect(),
+        _ => words.to_string(),
+    }
 }
 
 /// The models that the agent with this key listed the last time a Thread of it said them (the value and the name, in its order). Only a window keeps them (`small_jobs`), so a build
@@ -271,6 +283,9 @@ pub mod cursio;
 mod cursio_tests;
 #[cfg(test)]
 mod earlier_tests;
+pub mod examples;
+#[cfg(test)]
+mod examples_tests;
 pub mod starts;
 #[cfg(test)]
 mod starts_tests;

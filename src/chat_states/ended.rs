@@ -432,6 +432,33 @@ pub fn action_here(action: Action, who: &str, local: bool) -> Action {
     }
 }
 
+/// What the card of a failure that wants a sign-in says besides its line, where `action_here` has turned `Sign in` into the retry that every line has because the agent has no screen to sign in on (b4743). Only dsh is such a
+/// card: the screen that a Thread goes to is the profile `tui` that a person makes in dsh's home (`vendors::dsh::SCREEN_PROFILE`), so the true sentence is that a Thread opens it by that profile only. It does not say that Cursio
+/// knows no way to sign in to dsh: the page of dsh in Settings, Agents has its `Sign in`, which runs dsh in a tab, and the sentence sends the person there. On another computer there is no screen to reach from here, and that tab
+/// would be this computer's. None for every other agent, and for dsh where the profile is there: the line offers `Sign in` then.
+pub fn no_screen_words(who: &str, local: bool) -> Option<String> {
+    if !matches!(Product::named(who), Some(Product::Dsh)) || Product::Dsh.has_screen(local) {
+        return None;
+    }
+    Some(if local {
+        tr!("Cursio opens dsh\u{2019}s own screen from a Thread only by its profile tui, and dsh\u{2019}s home has none. Sign in to dsh in Settings, Agents instead.").to_string()
+    } else {
+        tr!("Cursio cannot open dsh\u{2019}s own screen on another computer, and knows no other way to sign in to dsh.").to_string()
+    })
+}
+
+/// A failure as the Thread of `who` says it where `local` says whether the Thread is on this computer: where it wants a sign-in and the agent has no screen to do it in (`action_here` makes its button the retry that every
+/// line has), the card carries the reason as a note of its own (`no_screen_words`), so that a line that offers `Try again` and nothing else is not left to be guessed at (b4743). The line stays the title it was: a
+/// sentence put on the end of it ran on with no stop and was cut off by the head, which has one line. Every other failure is as it was.
+pub fn plain_here(mut plain: Plain, who: &str, local: bool) -> Plain {
+    if plain.action == Some(Action::SignIn)
+        && let Some(why) = no_screen_words(who, local)
+    {
+        plain.note = Some(why);
+    }
+    plain
+}
+
 /// The line that installs an agent, which Settings already shows (never run by Cursio), by the name the Thread has for it or by the
 /// program its command starts.
 pub fn install_line_of(who: &str, command: Option<&str>) -> Option<&'static str> {
@@ -549,13 +576,11 @@ impl States {
             named(
                 div()
                     .id("chat-ended-fold")
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
                     .cursor_pointer()
                     .text_size(px(META))
                     .text_color(dim)
-                    .child(SharedString::from(format!("{} {}", if self.open { "\u{25be}" } else { "\u{25b8}" }, tr!(words::DETAILS))))
+                    .hover(move |style| style.text_color(theme.text))
+                    .child(details_trigger(self.open, theme.text_faint))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.open = !this.open;
                         cx.notify();

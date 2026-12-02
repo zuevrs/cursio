@@ -83,10 +83,13 @@ fn the_banner_says_what_now_happens_and_no_longer_sends_the_person_to_the_palett
         "Opens Grok\u{2019}s own screen: sign in there, paste the code from the browser if it asks. This card comes back when it is done."
     );
     // The two that sign in inside the agent and the one that asks on its first screen keep their own first sentence; Gemini CLI, which asked on its first screen too, is one of the four that say what to do
-    // on the agent's own screen now (mended to the same fact as Grok's).
+    // on the agent's own screen now (mended to the same fact as Grok's). Mended to the new fact (b4745, b4746): all of these programs go on after the sign-in, so the notes say that it is quit (the first words of the
+    // note are what the pin keeps, no more), and Gemini CLI's says what its screen asks and not `sign in there`.
     for agent in [Agent::Pi, Agent::Omp] {
-        assert!(crate::firstrun::sign_in_note(agent).starts_with("Type /login in it."), "{agent:?}");
+        let note = crate::firstrun::sign_in_note(agent);
+        assert!(note.starts_with("Type /login in it") && note.contains("then quit it"), "{agent:?}: {note}");
     }
-    assert!(crate::firstrun::sign_in_note(Agent::Dsh).starts_with("It asks how to sign in on its first screen."), "{:?}", Agent::Dsh);
-    assert!(crate::firstrun::sign_in_note(Agent::Gemini).starts_with("Opens Gemini CLI\u{2019}s own screen: sign in there"), "{:?}", Agent::Gemini);
+    let dsh = crate::firstrun::sign_in_note(Agent::Dsh);
+    assert!(dsh.starts_with("It asks how to sign in on its first screen") && dsh.contains("then quit it"), "{:?}: {dsh}", Agent::Dsh);
+    assert!(crate::firstrun::sign_in_note(Agent::Gemini).starts_with("Opens Gemini CLI\u{2019}s own screen: "), "{:?}", Agent::Gemini);
 }

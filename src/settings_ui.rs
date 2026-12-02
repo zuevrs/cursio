@@ -5184,6 +5184,8 @@ impl SettingsView {
                     // The page as `agent_page_items` lays it out: the row that stands for the list and the head (a search for an agent or for how it stands finds the page by it), the frames
                     // of the picked agent, then what belongs to the page and to no one agent.
                     (catalogue_page::AGENT_LIST, String::new(), catalogue_page::AGENT_LIST_WORDS, None),
+                    // The door `Sign in` that every agent that is here has (b4739), the first block under the head.
+                    (tr!(catalogue_page::agent_page::FRAME_SIGN_IN.0), String::new(), catalogue_page::agent_page::FRAME_SIGN_IN.1, None),
                     (tr!(catalogue_page::agent_page::FRAME_STARTS.0), String::new(), catalogue_page::agent_page::FRAME_STARTS.1, None),
                     (tr!(catalogue_page::agent_page::FRAME_CURSIO.0), String::new(), catalogue_page::agent_page::FRAME_CURSIO.1, None),
                     (tr!(catalogue_page::agent_page::FRAME_HAS.0), String::new(), catalogue_page::agent_page::FRAME_HAS.1, None),
@@ -6028,6 +6030,7 @@ impl Render for SettingsView {
 
         self.plugins_prepare(window, cx);
         self.customize_prepare(window, cx);
+        self.agent_examples_prepare(window, cx);
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
         self.rows_in_column.set(!shape.narrow && (self.agent_page_shown(searching) || (!self.sheet && row_line_width(across) < ROWS_STACK_BELOW)));

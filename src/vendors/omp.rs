@@ -71,6 +71,7 @@ const CUSTOMIZE: super::customize::Customize = {
         ])),
         subagents: Cell::Has(Place::of(&[Spot::new(Base::Agent, "agents", MD), Spot::new(Base::Project, ".omp/agents", MD)])),
         plugins: Cell::Has(Place::of(&[Spot::new(Base::Agent, "extensions", SCRIPTS), Spot::new(Base::Project, ".omp/extensions", SCRIPTS)])),
+        unread: &[],
     }
 };
 

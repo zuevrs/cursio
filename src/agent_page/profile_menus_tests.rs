@@ -10,7 +10,7 @@ fn listed(models: &[(&str, &str)]) -> Vec<(String, String)> {
 
 /// The rows of the page of an agent whose file says nothing and whose table says nothing, with these models listed.
 fn page_of(card: VendorId, models: &[(String, String)]) -> Vec<Row> {
-    rows(&Inputs { card, file: &[], label: None, can_write: true, unreadable: false, table: None, models })
+    rows(&Inputs { card, file: &[], label: None, can_write: true, unreadable: None, table: None, models })
 }
 
 fn parts(menus: &[ProfileMenu]) -> Vec<Part> {

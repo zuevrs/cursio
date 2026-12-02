@@ -45,7 +45,7 @@ use super::{VendorAcpQuirks, VendorId, VendorSpec};
 /// programs are on, because that mapping is YAML and no reader of its entries is built. Its rules are read since 2026-12-01, from the page of its context files (`rules` below). The four others stay `Unknown`
 /// with the reason over each, which is drawn as a line that says Cursio does not read it, never as none.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Base, Cell, Customize, Place, Shape, Spot};
+    use super::customize::{Base, Cell, Customize, Kind, Place, Shape, Spot};
     Customize {
         // hermes-agent.nousresearch.com/docs/user-guide/features/skills, "Skill Directory Structure" and "Project-Local Skills": the skills are in `~/.hermes/skills/` and, in a git checkout, `.hermes/skills/`
         // and `.agents/skills/`, which makes the folders known. But the page puts a skill one level below a CATEGORY folder (`~/.hermes/skills/mlops/axolotl/SKILL.md`, and the bundled and hub-installed skills
@@ -77,6 +77,8 @@ const CUSTOMIZE: super::customize::Customize = {
         // hermes-agent.nousresearch.com/docs/user-guide/features/plugins: a plugin is a folder with a manifest and Python code, kept in `~/.hermes/plugins/`; none of the shapes of the view reads such a folder
         // (`PluginList` and `PluginCache` are Claude Code's and Cursor Agent's files, `SCRIPTS` is single `.ts` and `.js` files).
         plugins: Cell::Unknown,
+        // The reason of its skills, said by the page under `Not read yet` (b4753): the card knows the place and not how to list it, which is the whole of why the cell is `Unknown`.
+        unread: &[(Kind::Skills, "it keeps each skill one folder down, inside a category folder, and Cursio does not list that level yet")],
     }
 };
 

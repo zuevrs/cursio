@@ -423,16 +423,17 @@ fn an_agent_that_needs_sign_in_says_so_beside_a_small_sign_in_and_the_switch_sta
 fn agents_that_are_watched_and_not_taught_are_named_in_one_honest_line_and_omp_is_said_as_it_is(cx: &mut TestAppContext) {
     // Gemini CLI and Grok are given no skill: they are watched, and not taught. dsh was named here too, and is not of them
     // any more: it reads `~/.dsh/skills` (its own docs, `p3_11_dsh_skills`), so it is given the skill and the note and has no line.
-    // Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the two are a line each now, since their cells say different things (Gemini CLI's is `Not`, Grok's is `Unknown`),
+    // Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the two were a line each, since their cells said different things (Gemini CLI's was `Not`, Grok's `Unknown`),
     // where the pin said one line for the two with the words "there is no skills folder to teach in"; the words of the lines are not pinned (a pin of look), the agents of each line are.
+    // Mended again to the NEW fact (2026-12-02, b4756): Gemini CLI's cell is `Unknown` too now (Cursio has not read where it keeps its skills; its card does not say that it has none), so the two have ONE reason
+    // and ONE line names both.
     let mix = vec![ready(Agent::Claude), ready(Agent::Gemini), ready(Agent::Grok), ready(Agent::Dsh), away(Agent::Codex)];
     let (_guard, _handle, view) = welcome_window(cx, mix, None, WIDE);
     let said = describe(cx, &view);
-    // Mended to the new fact (b4750: the lines say "Cursio watches Gemini CLI but cannot teach it yet" and no longer begin with the agent's name): each line is found by the agent it names.
+    // Mended to the new fact (b4750: the lines say "Cursio watches Gemini CLI but cannot teach it yet" and no longer begin with the agent's name): each line is found by the agents it names.
     let also: Vec<&str> = said.lines().filter(|line| line.starts_with("  also:")).collect();
-    assert!(also.iter().any(|line| line.contains("Gemini CLI") && !line.contains("Grok")), "{said}");
-    assert!(also.iter().any(|line| line.contains("Grok") && !line.contains("Gemini CLI")), "{said}");
-    assert_eq!(also.len(), 2, "a line for each reason, and the two have two: {said}");
+    assert_eq!(also.len(), 1, "a line for each reason, and the two have one: {said}");
+    assert!(also[0].contains("Gemini CLI") && also[0].contains("Grok"), "{said}");
     assert!(also.iter().all(|line| !line.contains("dsh")), "dsh is taught: {said}");
     drop(view);
 

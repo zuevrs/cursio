@@ -72,6 +72,7 @@ const CUSTOMIZE: super::customize::Customize = {
         // page ("Built-in droids") says that a few built-in droids for its missions are written to `~/.factory/droids/`, so that list can name some that the person did not write.
         subagents: Cell::Has(Place::of(&[Spot::new(Base::Agent, "droids", MD), Spot::new(Base::Project, ".factory/droids", MD)])),
         plugins: Cell::Unknown,
+        unread: &[],
     }
 };
 

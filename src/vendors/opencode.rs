@@ -52,6 +52,7 @@ const CUSTOMIZE: super::customize::Customize = {
         hooks: Cell::Has(Place::FROM_CARD),
         subagents: Cell::Unknown,
         plugins: Cell::Has(Place::of(&[Spot::new(Base::Agent, "plugins", SCRIPTS), Spot::new(Base::Project, ".opencode/plugins", SCRIPTS)])),
+        unread: &[],
     }
 };
 
@@ -351,9 +352,10 @@ impl VendorAcpQuirks for OpenCodeQuirks {
 
     /// Found with a real OpenCode on 2026-10-22: with a config that names no provider it says nothing at all to a Thread, not even an error,
     /// and with one it starts at once. The Thread says it while it waits, and the engine says it when its wait ends in the failure to start
-    /// (`fix193`, b819), where it said a question about the protocol.
+    /// (`fix193`, b819), where it said a question about the protocol. The words name the command that sets a provider up, which is the line of the card's own `sign_in` (b4751): a person who is sent to
+    /// its Terminal knows what to type there.
     fn silent_start_note(&self) -> Option<&'static str> {
-        Some("OpenCode says nothing until a provider is set up. Set one up in its Terminal.")
+        Some("OpenCode says nothing until a provider is set up. Set one up in its Terminal with opencode auth login.")
     }
 
     /// Found with a real OpenCode on 2026-11-03 (`fix182`, b721): at the usage limit of its free model the agent says nothing at all on the

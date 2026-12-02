@@ -243,9 +243,18 @@ pub struct Customize {
     pub hooks: Cell,
     pub subagents: Cell,
     pub plugins: Cell,
+    /// Why a kind that is `Unknown` above is not read, where the card says so: in words that fit after the agent's name (`it keeps each skill one folder down`), one for a kind. The page of the agent
+    /// says it under `Not read yet`, so that a line that says Cursio has not read a list also says why and is never taken for a list that is empty. A kind that is `Unknown` with no word here is a kind
+    /// that nobody has looked up; a kind that is not `Unknown` has none (`customize_tests`).
+    pub unread: &'static [(Kind, &'static str)],
 }
 
 impl Customize {
+    /// Why the card does not read this kind, in the card's own words: None where the card does not say (`unread`).
+    pub fn unread_reason(&self, kind: Kind) -> Option<&'static str> {
+        self.unread.iter().find(|(of, _)| *of == kind).map(|(_, why)| *why)
+    }
+
     pub const fn cell(&self, kind: Kind) -> Cell {
         match kind {
             Kind::Skills => self.skills,

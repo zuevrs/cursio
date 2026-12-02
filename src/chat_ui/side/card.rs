@@ -619,13 +619,11 @@ impl SideCard {
             let toggle = named(
                 div()
                     .id("chat-side-fold")
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
                     .cursor_pointer()
                     .text_size(px(THREAD_META))
                     .text_color(theme.text_dim)
-                    .child(SharedString::from(format!("{} {}", if open { "\u{25be}" } else { "\u{25b8}" }, chat_states::words::DETAILS)))
+                    .hover(move |style| style.text_color(theme.text))
+                    .child(chat_states::details_trigger(open, theme.text_faint))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.details_open = !this.details_open;
                         cx.notify();

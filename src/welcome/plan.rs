@@ -495,7 +495,9 @@ mod tests {
             (Omp, Itself, true, false, vec![TellsItself]),
             // These two are watched and not taught, and get no note either. Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the reason is the cell's and no longer one
             // for all: Gemini CLI's cell is `Not` (its own command manages its skills, and Cursio has not read where it keeps them), Grok's is `Unknown`. The rows said `NoSkillsFolder` for both.
-            (Gemini, Writes, false, false, vec![NoSkillsFolder]),
+            // Mended to the NEW fact (2026-12-02, b4756): Gemini CLI's cell is `Unknown` too now, for that is what its card says (Cursio has not read where it keeps its skills; it does not say that it has none),
+            // so its reason is `SkillsNotRead`; the row said `NoSkillsFolder`, which says that Cursio knows of no folder for them.
+            (Gemini, Writes, false, false, vec![SkillsNotRead]),
             (Grok, Writes, false, false, vec![SkillsNotRead]),
             // Droid is watched by the hooks that are written for it (its folder's `hooks.json`) and is not taught: no skill is put in its skills folder, which its page names and Cursio reads now, because no page
             // says that it follows a link out of `skills/`; so no note either. Mended to the new fact (2026-12-01): its cell is `Has`, so the reason is `SkillsNotLinked` (the row said `NoSkillsFolder`).
@@ -631,11 +633,11 @@ mod tests {
         let said = with_gemini.exceptions();
         // Mended to the new fact (b4750: the lines say "Cursio watches Gemini CLI but cannot teach it yet", where they began with the agent's name): the line is found by the agents it names.
         assert!(said.len() == 1 && said[0].contains("Gemini CLI"), "{said:?}");
-        // dsh stands among them on purpose: it was one of the three until `p3_11_dsh_skills` (it reads `~/.dsh/skills`), and is given all of it now. Gemini CLI and Grok are two lines now, and were one: the
-        // cell of the first is `Not` and the cell of the second is `Unknown`, which are two reasons.
+        // dsh stands among them on purpose: it was one of the three until `p3_11_dsh_skills` (it reads `~/.dsh/skills`), and is given all of it now. Gemini CLI and Grok were two lines (the cell of the first was
+        // `Not`, the cell of the second `Unknown`: two reasons) and are ONE now (mended to the NEW fact, b4756: both cells are `Unknown`, Cursio has not read where either keeps its skills).
         let several = plan(&[row(Agent::Gemini, true, None), row(Agent::Grok, true, None), row(Agent::Dsh, true, None)], true);
         let said = several.exceptions();
-        assert!(said.len() == 2 && said[0].contains("Gemini CLI") && !said[0].contains("Grok") && said[1].contains("Grok") && !said[1].contains("Gemini CLI"), "{said:?}");
+        assert!(said.len() == 1 && said[0].contains("Gemini CLI") && said[0].contains("Grok"), "{said:?}");
         assert!(said.iter().all(|line| !line.contains("dsh")), "dsh is given all of it: {said:?}");
         assert!(plan(&[row(Agent::Claude, true, Some(true))], true).exceptions().is_empty());
         // One that is not ready is not watched at all, so the line is not said of it.
@@ -644,18 +646,19 @@ mod tests {
 
     #[test]
     fn the_agents_that_are_watched_and_not_taught_are_one_line_for_each_reason_in_the_order_of_the_cells_and_omp_comes_last() {
-        // All thirteen are ready. Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the agents of the three standings of the cell are three lines, each naming
+        // All thirteen are ready. Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the agents of the standings of the cell are a line each, each naming
         // the agents of its standing in the order of the marks, and the one that tells Cursio by itself is said after them. This pins which agents stand in which line, never the words.
+        // Mended again to the NEW fact (b4756): Gemini CLI's cell is `Unknown` like Grok's and Hermes Agent's, so no card stands as `Not` any more: the three standings were three lines and are two.
         let said = plan(&all_ready(), true).exceptions();
-        assert_eq!(said.len(), 4, "{said:?}");
-        // Mended to the new fact (b4750: each of the first three begins "Cursio watches ..." and no longer with the names): the names stand in each line in the order of the marks.
-        let names = ["Gemini CLI", "Grok and Hermes Agent", "Droid, Antigravity and Devin"];
+        assert_eq!(said.len(), 3, "{said:?}");
+        // Mended to the new fact (b4750: each of the first two begins "Cursio watches ..." and no longer with the names): the names stand in each line in the order of the marks.
+        let names = ["Gemini CLI, Grok and Hermes Agent", "Droid, Antigravity and Devin"];
         for (line, names) in said.iter().zip(names) {
             assert!(line.contains(names), "{line:?} should name {names:?}");
         }
-        assert!(said[3].starts_with("omp "), "{:?}", said[3]);
-        // No agent that is given the skill is named in any of the lines of the first three.
-        for line in &said[..3] {
+        assert!(said[2].starts_with("omp "), "{:?}", said[2]);
+        // No agent that is given the skill is named in any of the lines of the first two.
+        for line in &said[..2] {
             assert!(["Claude Code", "Codex", "Cursor Agent", "dsh", "OpenCode"].iter().all(|given| !line.contains(given)), "{line:?}");
         }
     }

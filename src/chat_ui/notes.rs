@@ -15,9 +15,8 @@ pub(super) const ONE_LINE: usize = 36;
 /// last point would wrap for one letter.
 const SLACK: f32 = 6.0;
 
-/// The words of the button that opens what a note said besides its line, and of the one that shuts it.
+/// The word of the button that opens what a note said besides its line, and shuts it (its chevron says which: `chat_states::details_trigger`).
 const DETAILS: &str = tr_const!("Details");
-const HIDE: &str = tr_const!("Hide");
 
 /// What a note shows: its line, and under `Details` what it said besides (the lines after the first, or the rest of a first line that
 /// is longer than a line). Nothing that it said is lost.
@@ -298,7 +297,7 @@ pub(super) fn look_at(text: &str, window: &Window, room: f32) -> Look {
     if room <= 0.0 {
         return look_of(text);
     }
-    let button = (measured(window, tr!(DETAILS)) + 2.0 * S1).max(PILL) + S2;
+    let button = (measured(window, tr!(DETAILS)) + S1 + crate::chat_states::DETAILS_CHEVRON + 2.0 * S1).max(PILL) + S2;
     look_in(text, &|line, details| measured(window, line) + SLACK <= room - if details { button } else { 0.0 })
 }
 
@@ -375,7 +374,7 @@ fn details_toggle(ix: usize, expanded: bool, theme: Theme, view: &WeakEntity<Cha
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
         .hover(move |style| style.text_color(theme.text))
-        .child(if expanded { tr!(HIDE) } else { tr!(DETAILS) })
+        .child(crate::chat_states::details_trigger(expanded, theme.text_faint))
         .on_click(move |_: &ClickEvent, _, cx| {
             view.update(cx, |this, cx| this.toggle(&format!("note-{ix}"), ix, cx)).ok();
         });

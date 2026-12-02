@@ -45,6 +45,7 @@ const CUSTOMIZE: super::customize::Customize = {
         hooks: Cell::Has(Place::of(&[Spot::new(Base::Agent, "hooks.json", HOOKS_NESTED)])),
         subagents: Cell::Unknown,
         plugins: Cell::Unknown,
+        unread: &[],
     }
 };
 

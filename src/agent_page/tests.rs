@@ -136,7 +136,7 @@ fn nothing_in_the_file_leaves_every_empty_row_saying_where_to_put_one() {
     for has in &data.has {
         match &has.hold {
             Hold::Reads { count, .. } => assert_eq!(*count, 0, "{:?}", has.kind),
-            Hold::NotRead => assert!(matches!(has.kind, Thing::Subagents | Thing::Plugins), "Codex has two kinds that Cursio does not read yet: {:?}", has.kind),
+            Hold::NotRead | Hold::NotReadBecause(_) => assert!(matches!(has.kind, Thing::Subagents | Thing::Plugins), "Codex has two kinds that Cursio does not read yet: {:?}", has.kind),
             Hold::HasNone(_) => panic!("Codex has every kind that it is read for: {:?}", has.kind),
         }
     }
@@ -153,12 +153,14 @@ fn an_agent_that_is_not_installed_has_no_program_and_stands_as_not_installed() {
 
     assert_eq!(data.stand, Stand::NotInstalled);
     assert_eq!(data.program, None);
-    // The card says what Gemini CLI does not keep, in its own words, and no count is drawn for what Cursio does not read.
-    // Mended to the new fact (2026-11-22): the card's reason named an experimental flag, which the help of a real 0.68.0 does not have, and was reworded; this pin held the old words, and holds
-    // now that the page says the card's own reason whatever it is.
+    // Cursio has not read where Gemini CLI keeps its skills, so the page says that, with no count, and the card's own reason under it; it never says `None`.
+    // Mended to the NEW fact (2026-12-02, b4756): the card's skills cell was `Not` (the agent has none), which the page drew as `None` over a reason that says Cursio has not read where they are; it is
+    // `Unknown` now, so the hold is `NotReadBecause` and not `HasNone`. The pin held the cell's `Not` words since 2026-11-22 and holds now that the page says the card's own reason whatever it is.
     let skills = data.has.iter().find(|has| has.kind == Thing::Skills).expect("a row for every kind");
-    let crate::vendors::customize::Cell::Not(reason) = VendorId::Gemini.spec().customize.skills else { panic!("the card of Gemini CLI says it has none of the kind that Cursio reads") };
-    assert_eq!(skills.hold, Hold::HasNone(reason), "{:?}", skills.hold);
+    let card = VendorId::Gemini.spec();
+    let reason = card.customize.unread_reason(Thing::Skills).expect("the card of Gemini CLI says why Cursio does not read its skills");
+    assert_eq!(skills.hold, Hold::NotReadBecause(reason), "{:?}", skills.hold);
+    assert_eq!(Some(reason), card.no_skills_reason, "the Library and the page say why in one set of words");
 }
 
 #[test]

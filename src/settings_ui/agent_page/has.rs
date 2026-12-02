@@ -36,7 +36,8 @@ impl SettingsView {
             .map(|has| match &has.hold {
                 Hold::Reads { count, names, add_in } => self.agent_page_has_row(data.vendor, has.kind, *count, names, add_in.as_deref(), cx),
                 Hold::HasNone(why) => self.agent_page_has_none(has.kind, why),
-                Hold::NotRead => self.agent_page_has_not_read(has.kind),
+                Hold::NotRead => self.agent_page_has_not_read(has.kind, None),
+                Hold::NotReadBecause(why) => self.agent_page_has_not_read(has.kind, Some(*why)),
             })
             .collect();
         (!lines.is_empty()).then(|| self.agent_page_frame(tr!(FRAME_HAS.0), FRAME_HAS.1, "has", lines))
@@ -50,11 +51,11 @@ impl SettingsView {
         self.agent_page_line(name, kind.title(), Some(tr!("None").to_string()), Some((with_a_capital(why), self.theme.text_dim)))
     }
 
-    /// A kind that Cursio does not read of this agent yet: the words say so and there is no count, for a list that is not read and a list that is empty must not look the same. No press
-    /// either; it is named `agent-page-unread-KIND`.
-    fn agent_page_has_not_read(&self, kind: Thing) -> AnyElement {
+    /// A kind that Cursio does not read of this agent yet: the words say so and there is no count, for a list that is not read and a list that is empty must not look the same. Where the card says
+    /// why (`Customize::unread`), the reason stands under it as under `None`. No press either; it is named `agent-page-unread-KIND`.
+    fn agent_page_has_not_read(&self, kind: Thing, why: Option<&str>) -> AnyElement {
         let name = format!("agent-page-unread-{}", kind.slug());
-        self.agent_page_line(name, kind.title(), Some(tr!("Not read yet").to_string()), None)
+        self.agent_page_line(name, kind.title(), Some(tr!("Not read yet").to_string()), why.map(|why| (with_a_capital(why), self.theme.text_dim)))
     }
 
     /// What a line with nothing in it says to do: the place where one is put, and where the card names none, the door that does have it. A plugin is installed by the agent itself.
@@ -120,6 +121,7 @@ impl SettingsView {
                 }
                 Hold::HasNone(why) => out.push_str(&format!("    none: {} | {}\n", has.kind.slug(), with_a_capital(why))),
                 Hold::NotRead => out.push_str(&format!("    not read: {}\n", has.kind.slug())),
+                Hold::NotReadBecause(why) => out.push_str(&format!("    not read: {} | {}\n", has.kind.slug(), with_a_capital(why))),
             }
         }
         match &data.earlier.lives_in {

@@ -13,7 +13,7 @@
 
 use super::rows::Step;
 use super::*;
-use crate::agent_page::{Data, Known, Source};
+use crate::agent_page::{after_a_colon, Data, Known, Source};
 use crate::agent_sheet::FileState;
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
@@ -54,6 +54,7 @@ pub(in crate::settings_ui) const COLUMN_MOST: f32 = super::MOST_ACROSS - super::
 pub(in crate::settings_ui) const COLUMN_LEAST: f32 = 480.0;
 // What a search lists of the page of an agent, each by its label and its words. The table of the search (`searchable_plan`) and the page read them from here, and the page draws a
 // frame with nothing in it until it has read the agent's files (`agent_page_unread`), so a search finds a frame at once and takes the person to it where the page has it.
+pub(in crate::settings_ui) const FRAME_SIGN_IN: (&str, &str) = (tr_const!("Sign in"), "sign in login account");
 pub(in crate::settings_ui) const FRAME_STARTS: (&str, &str) = (tr_const!("How it starts"), "starts settings file model effort mode");
 pub(in crate::settings_ui) const FRAME_CURSIO: (&str, &str) = (CURSIO_IN, "cursio status hooks skill tools helper opens default small jobs account");
 pub(in crate::settings_ui) const FRAME_HAS: (&str, &str) = (tr_const!("What it has"), "has skills servers rules commands hooks subagents plugins add");
@@ -523,7 +524,7 @@ impl SettingsView {
             // Nothing of an agent that is not here is shown but how to get it.
             Stand::NotInstalled => items.push(self.agent_page_get(row, cx)),
             _ => {
-                items.extend((stand == Stand::SignIn).then(|| self.agent_page_sign_in_says(row.agent)));
+                items.extend(self.agent_page_sign_in_says(row, stand, cx));
                 items.extend(self.agent_page_update_says(row, stand, cx));
                 if let Some(data) = data {
                     items.push(self.frame_starts(row, data, window, cx));
@@ -634,15 +635,49 @@ impl SettingsView {
 
     // ---- the states -----------------------------------------------------------------------------
 
-    /// The sentence under the head of an agent that is not signed in: where Sign in goes, and the line that signs in there.
-    fn agent_page_sign_in_says(&self, agent: welcome::Agent) -> Item {
+    /// The door `Sign in`, which is in the same place on the page of every agent that is here and whose card has a line to sign in with (the old block was drawn only for an agent that had said it needed one,
+    /// and a page that has no door for the sign-in sends a new person to look for it): where it goes and the line that signs in there, and, for an agent whose card has no command that says whether it is signed in, that
+    /// Cursio cannot see that. The button is the head's own where the head has a `Sign in` (the agent said it needs one), and is not drawn twice; it opens the agent's own screen in a tab, as that one does, and
+    /// Cursio reads nothing of what is typed there. None for a card that has no line.
+    fn agent_page_sign_in_says(&self, row: &Listed<'_>, stand: Stand, cx: &mut Context<Self>) -> Option<Item> {
         let theme = self.theme;
-        let says = Self::agent_page_sign_in_text(agent);
-        let body = div().w_full().max_w(px(COLUMN_MOST)).flex_none().px(px(controls::MD)).child(named(
-            div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(says)),
-            || "agent-page-says-sign-in".to_string(),
-        ));
-        Item::Block { label: tr!("Sign in"), words: "sign in login account", body: body.into_any_element() }
+        if row.agent.spec().sign_in.is_empty() {
+            return None;
+        }
+        let working = self.row_working(row.entry, &row.line);
+        let step = self.row_step(row.entry, &row.line, stand, working.is_some());
+        let line = |name: &'static str, words: String| {
+            named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(words)), move || name.to_string()).into_any_element()
+        };
+        let lines: Vec<AnyElement> = Self::agent_page_sign_in_unseen(row.agent, stand)
+            .map(|words| line("agent-page-says-unseen", words))
+            .into_iter()
+            .chain([line("agent-page-says-sign-in", Self::agent_page_sign_in_text(row.agent))])
+            .collect();
+        let button = (!matches!(step, Some(Step::SignIn | Step::OpenInTab)) && working.is_none()).then(|| {
+            let id = row.entry.id.clone();
+            named(
+                widgets::button("agent-page-sign-in", tr!("Sign in"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_sign_in(&id, cx))),
+                || "agent-page-sign-in".to_string(),
+            )
+        });
+        let body = div()
+            .w_full()
+            .max_w(px(COLUMN_MOST))
+            .flex_none()
+            .px(px(controls::MD))
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).children(lines))
+            .children(button.map(|button| div().flex_none().child(button)));
+        Some(Item::Block { label: tr!(FRAME_SIGN_IN.0), words: FRAME_SIGN_IN.1, body: body.into_any_element() })
+    }
+
+    /// That Cursio cannot see whether the agent is signed in: said for every agent whose card has no command of its own that answers it (Claude Code and Codex have one, and what it answered is the word of their head),
+    /// and not once the agent has said that it needs the sign-in, for then Cursio is told.
+    fn agent_page_sign_in_unseen(agent: welcome::Agent, stand: Stand) -> Option<String> {
+        (stand != Stand::SignIn && agent.spec().first_screen.signed_in.command.is_none()).then(|| tr_f!("Cursio cannot see whether {name} is signed in.", name = agent.title()))
     }
 
     /// What the old row said under the agent's name of its version, kept first on the page: the version that the card knows not to work, a newer version that the check found (`2.1.9 is
@@ -877,7 +912,10 @@ impl SettingsView {
         let step = self.row_step(row.entry, &row.line, stand, working.is_some()).filter(|step| !matches!(step, Step::SetUp(_))).map_or("none", Step::label);
         out.push_str(&format!("    picked: {} | {} | {}\n", row.agent.spec().key, head_word(stand, working, self.agent_page_data(row.agent).map(|data| &data.status)), step));
         out.push_str(&self.agent_page_program_describe(row));
-        if stand == Stand::SignIn {
+        if stand != Stand::NotInstalled && !row.agent.spec().sign_in.is_empty() {
+            if let Some(unseen) = Self::agent_page_sign_in_unseen(row.agent, stand) {
+                out.push_str(&format!("    unseen: {unseen}\n"));
+            }
             out.push_str(&format!("    says: {}\n", Self::agent_page_sign_in_text(row.agent)));
         }
         if let Some(words) = self.catalogue.bad.get(&row.entry.id) {
@@ -921,16 +959,6 @@ fn head_word(stand: Stand, working: Option<&'static str>, status: Option<&crate:
     match status {
         Some(status) if stand == Stand::OneStep && working.is_none() && status.fault && !status.words.is_empty() => SharedString::from(format!("{word}: {}", after_a_colon(&status.words))),
         _ => SharedString::from(word),
-    }
-}
-
-/// The words of a line of status where they follow a colon: the first letter lower where the first word is a plain one (`Hooks are not installed` after `Needs one step:`), and as they stand where it is a name.
-fn after_a_colon(words: &str) -> String {
-    let first = words.split(' ').next().unwrap_or_default();
-    let mut letters = words.chars();
-    match letters.next() {
-        Some(letter) if first.chars().skip(1).all(|rest| !rest.is_uppercase()) => letter.to_lowercase().chain(letters).collect(),
-        _ => words.to_string(),
     }
 }
 

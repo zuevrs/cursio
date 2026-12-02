@@ -15,8 +15,20 @@ fn rows_in(home: &TestHome, vendor: VendorId, table: Option<&AgentStart>, models
     let settings = facts.as_ref().map_or(&[][..], |facts| facts.settings.as_slice());
     let label = facts.as_ref().and_then(|facts| facts.file.as_ref()).map(|file| file.label.clone());
     let can_write = facts.as_ref().is_some_and(Facts::can_change);
-    let unreadable = facts.as_ref().and_then(|facts| facts.file.as_ref()).is_some_and(|file| matches!(file.state, crate::agent_sheet::FileState::Unreadable(_)));
+    let unreadable = facts.as_ref().and_then(|facts| facts.file.as_ref()).and_then(|file| match &file.state {
+        crate::agent_sheet::FileState::Unreadable(why) => Some(why.as_str()),
+        _ => None,
+    });
     rows(&Inputs { card: vendor, file: settings, label: label.as_deref(), can_write, unreadable, table, models: &models })
+}
+
+/// The reason that the file of the test says for itself when it cannot be read: the one the rows must carry, so that a chip that says `Unknown` says why.
+fn why_unreadable(home: &TestHome, vendor: VendorId) -> String {
+    let facts = Facts::read_in(vendor, &Places::under(vendor, home.home()), &home.project()).expect("the agent has a file");
+    match facts.file.expect("the file is there").state {
+        crate::agent_sheet::FileState::Unreadable(why) => why,
+        other => panic!("the file should not be readable: {other:?}"),
+    }
 }
 
 fn row(rows: &[Row], part: Part) -> &Row {
@@ -102,15 +114,31 @@ fn a_file_that_cannot_be_read_offers_no_key_of_it_and_does_not_say_the_agent_is_
     let home = TestHome::new("starts-codex-broken");
     home.write(".codex/config.toml", "approval_policy = \n[[[\n");
     let rows = rows_in(&home, VendorId::Codex, None, &[]);
+    // The reason is the file's own, the one its line above the rows says: an `Unknown` chip never stands without it.
+    let why = why_unreadable(&home, VendorId::Codex);
+    assert!(!why.is_empty());
+    let unreadable = Source::Unreadable("~/.codex/config.toml".to_string(), why.clone());
     for control in row(&rows, Part::Effort).controls.iter().chain(&row(&rows, Part::Mode).controls) {
         assert!(!control.editable, "{:?} is only said", control.part);
-        assert_eq!(control.source, Source::Unreadable("~/.codex/config.toml".to_string()), "{:?}", control.part);
+        assert_eq!(control.source, unreadable, "{:?}", control.part);
         assert_eq!(control.chip(), "Unknown");
     }
     let model = &row(&rows, Part::Model).controls[0];
     assert!(model.editable, "the word that is given to a start is the table's, and the table is Cursio's own");
-    assert_eq!(model.source, Source::Unreadable("~/.codex/config.toml".to_string()));
+    assert_eq!(model.source, unreadable);
     assert_eq!(model.writes, Writes::Table(StartWord::Model));
+}
+
+#[test]
+fn the_words_of_an_unreadable_file_carry_its_reason_after_a_colon_in_plain_letters() {
+    let words = |why: &str| Source::Unreadable("~/.codex/config.toml".to_string(), why.to_string()).words("Codex");
+    // The reason of the file line is a sentence ("Not valid TOML at line 2."); after the colon it is lower case with no full stop, and a name stays as it is spelled.
+    let said = words("Not valid TOML at line 2.");
+    assert!(said.contains("~/.codex/config.toml") && said.ends_with(": not valid TOML at line 2"), "{said}");
+    assert!(words("Permission denied").ends_with(": permission denied"));
+    assert!(words("JSON5 is not read").ends_with(": JSON5 is not read"));
+    // A reason that is empty is not a colon with nothing after it.
+    assert!(!words("").contains(':'));
 }
 
 #[test]
@@ -262,7 +290,6 @@ fn the_source_of_a_value_is_said_in_the_words_of_the_page() {
     assert_eq!(Source::SavedInFile("~/.codex/config.toml".to_string()).words("Codex"), "saved in ~/.codex/config.toml");
     assert_eq!(Source::SavedInTable.words("Codex"), "saved in Cursio\u{2019}s settings");
     assert_eq!(Source::OwnDefault.words("Codex"), "Codex\u{2019}s own default");
-    assert_eq!(Source::Unreadable("~/.codex/config.toml".to_string()).words("Codex"), "~/.codex/config.toml cannot be read");
 }
 
 #[test]

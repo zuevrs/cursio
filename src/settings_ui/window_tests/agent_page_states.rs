@@ -5,6 +5,7 @@
 
 use super::agent_list::entries_named;
 use super::agent_page::{pick, the_page};
+use super::agents_update::tabs_asked;
 use super::*;
 use crate::catalogue::State;
 use crate::welcome::Agent;
@@ -54,6 +55,8 @@ fn an_agent_that_is_not_signed_in_says_where_sign_in_goes_and_the_rest_of_its_pa
     let boxes = pick(cx, handle, "codex");
     let seen = said(cx, &view);
     assert!(boxes.has("agent-page-action-sign-in") && boxes.has("agent-page-says-sign-in"), "{:?}", names(&boxes));
+    // One `Sign in` on the page: the head has it, so the door's block does not draw a second, and Codex has a command that says whether it is signed in, so nothing is said of Cursio not seeing it.
+    assert!(!boxes.has("agent-page-sign-in") && !boxes.has("agent-page-says-unseen"), "{:?}", names(&boxes));
     let command = Agent::Codex.spec().sign_in;
     let says = if command.is_empty() {
         "Sign in opens Codex\u{2019}s own screen in a tab, where it signs you in.".to_string()
@@ -69,6 +72,32 @@ fn an_agent_that_is_not_signed_in_says_where_sign_in_goes_and_the_rest_of_its_pa
     assert!(seen.contains("    file: ") && seen.contains("(found)"), "{seen}");
     assert!(seen.contains("    has skills: 1 | one\n"), "{seen}");
     assert!(boxes.has("agent-page-has-skills-value") && boxes.has("agent-page-file"), "{:?}", names(&boxes));
+}
+
+#[gpui_kit::test]
+fn every_agent_that_is_here_has_the_door_sign_in_where_the_head_has_none_and_says_that_cursio_cannot_see_it_where_its_card_has_no_command_for_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-door-sign-in", &[]);
+    let (tabs, _listening) = tabs_asked(cx, &view);
+    for agent in Agent::all() {
+        let (spec, key) = (agent.spec(), agent.spec().key);
+        let boxes = pick(cx, handle, key);
+        let seen = said(cx, &view);
+        // Every card has a line to sign in with, so every page has the door: its sentence, its one `Sign in` (the head's where the agent has that step, the block's where it has not) and the frames after it.
+        assert!(!spec.sign_in.is_empty(), "{key}: the card has a line");
+        assert!(boxes.has("agent-page-says-sign-in") && seen.contains("    says: "), "{key}: {:?}", names(&boxes));
+        assert!(boxes.has("agent-page-sign-in") != boxes.has("agent-page-action-sign-in"), "{key}: one Sign in on the page: {:?}", names(&boxes));
+        let (door, starts) = (boxes.at("agent-page-says-sign-in"), boxes.at("agent-page-frame-starts"));
+        assert!(door.y + door.h <= starts.y + 0.5, "{key}: the door is above the frames: {door:?} {starts:?}");
+        // That Cursio cannot see whether it is signed in is said of the agents whose card has no command for it (Claude Code and Codex have one), and of no other.
+        let can_ask = spec.first_screen.signed_in.command.is_some();
+        assert_eq!(boxes.has("agent-page-says-unseen"), !can_ask, "{key}: {:?}", names(&boxes));
+        assert_eq!(seen.contains("    unseen: "), !can_ask, "{key}: {seen}");
+    }
+    // A press opens the agent's own screen in a tab, as the head's button does: the window is asked for the chat that signs in, and for nothing else.
+    pick(cx, handle, "gemini");
+    click(cx, handle, "agent-page-sign-in");
+    let line = entries_named(&[Agent::Gemini.title()]).remove(0).sign_in_line(&[]);
+    assert_eq!(*tabs.borrow(), [(line, true)], "the agent is started in a new tab, where it asks the person to sign in");
 }
 
 #[gpui_kit::test]

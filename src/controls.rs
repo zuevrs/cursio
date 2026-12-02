@@ -3500,9 +3500,9 @@ mod icon_tests {
         }
     }
 
-    /// What there is already that the scan reads and that is not for this set to answer for: nothing. (The chat's triangle
-    /// before "Details" in `chat_states.rs` is picked by an `if` inside `SharedString::from(`, which the scan does not follow;
-    /// it wants the chevron icon and is named in design2's icons.md.)
+    /// What there is already that the scan reads and that is not for this set to answer for: nothing. (The chat's typed triangle
+    /// before "Details" in `chat_states.rs` was picked by an `if` inside `SharedString::from(`, which the scan did not follow;
+    /// it is the chevron icon now, `chat_states::details_trigger`, b4732.)
     const KNOWN: &[(&str, &str)] = &[];
 
     #[test]

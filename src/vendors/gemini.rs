@@ -27,22 +27,27 @@ pub static HOOKS: GeminiHooks = GeminiHooks;
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Gemini CLI keeps of the seven kinds of the Customize view and where (`customize.rs`): rules as the agent sheet names them, commands as TOML
 /// files. Its skills have a command of their own and no folder that Cursio has read: the real help of 0.68.0 (2026-11-21) lists `gemini skills <command>` "Manage agent skills" and names no flag that turns them on and no folder,
-/// so the card's old reason (skills behind an experimental flag, with no settled folder) was a page's and is not said. The cell stays `Not`, which counts the kind as none and draws no line for it. `Unknown` is the cell that says what is
-/// true of it, and it draws a quiet line in the Customize view: a change of what the window shows, which the card does not make on its own. Its settings are `~/.gemini/settings.json` and `<project>/.gemini/settings.json`,
+/// so the card's old reason (skills behind an experimental flag, with no settled folder) was a page's and is not said. The cell is `Unknown` (it was `Not`, which counts the kind as none, so the page of the agent said `None`
+/// over a reason that says Cursio has not read where it keeps them: b4756, 2026-12-02): the page says `Not read yet` and the reason below (`unread`), and the Customize view draws the quiet line that says Cursio does not read
+/// them. The Library still says why it gives Gemini CLI no skill (`no_skills_reason`, the same words). Its settings are `~/.gemini/settings.json` and `<project>/.gemini/settings.json`,
 /// the project's winning (its settings page), which is where the servers and the hooks are; its hooks page names `/etc/gemini-cli/settings.json` and extensions as further layers.
 /// Subagents and plugins stay `Unknown`: no page that was read names a folder for either (an extension is a layer of its hooks, and where one lives is not said).
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Base, Cell, Customize, HOOKS_NESTED, Place, Shape, Spot, TOML};
+    use super::customize::{Base, Cell, Customize, HOOKS_NESTED, Kind, Place, Shape, Spot, TOML};
     Customize {
-        skills: Cell::Not("it manages its skills with its own gemini skills command, and Cursio has not read where it keeps them"),
+        skills: Cell::Unknown,
         servers: Cell::Has(Place::FROM_CARD),
         rules: Cell::Has(Place::of(&[Spot::new(Base::Project, "GEMINI.md", Shape::File), Spot::new(Base::Agent, "GEMINI.md", Shape::File)])),
         commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "commands", TOML)])),
         hooks: Cell::Has(Place::of(&[Spot::new(Base::Agent, "settings.json", HOOKS_NESTED), Spot::new(Base::Project, ".gemini/settings.json", HOOKS_NESTED)])),
         subagents: Cell::Unknown,
         plugins: Cell::Unknown,
+        unread: &[(Kind::Skills, SKILLS_OWN_COMMAND)],
     }
 };
+
+/// Why Cursio lists no skills of Gemini CLI and gives it none: said by the page of the agent under `Not read yet` and by the Library (`no_skills_reason`), in one set of words.
+const SKILLS_OWN_COMMAND: &str = "it manages its skills with its own gemini skills command, and Cursio has not read where it keeps them";
 
 /// The line that gets Gemini CLI from the npm registry: the card's `npm` way of getting it, and the line of the button that takes a version that is known not to work to a newer one (b2827).
 const NPM_LINE: &str = "npm install -g @google/gemini-cli";
@@ -105,7 +110,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     mcp_home_discovery_rels: &[".gemini/settings.json"],
     mcp_has_embedded_projects_table: false,
     skills_subdir: None,
-    no_skills_reason: Some("it manages its skills with its own gemini skills command, and Cursio has not read where it keeps them"),
+    no_skills_reason: Some(SKILLS_OWN_COMMAND),
     parent_dir_marks_presence: false,
     // True for its own screen: its `SessionStart` hook ran there in a real Gemini CLI 0.68.0 (2026-11-21, `source: "startup"`), and where Cursio has a hint the card answers it with
     // `hookSpecificOutput.additionalContext` (the shape is the page's: the real runs answered `{}` to every event, so that the program takes the hint from it is not seen). Over ACP, which is how a

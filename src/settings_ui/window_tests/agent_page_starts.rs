@@ -123,6 +123,24 @@ fn an_agent_that_listed_no_model_says_how_to_have_it_list_them(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn the_examples_of_the_two_fields_are_the_picked_agents_own_and_none_where_the_agent_has_none(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-examples", &[]);
+    crate::small_jobs::forget("gemini");
+    crate::small_jobs::forget("pi");
+    crate::small_jobs::read("gemini", vec![("auto".to_string(), "Auto".to_string()), ("gemini-2.5-pro".to_string(), "Pro".to_string())]);
+    // An agent that listed a model with a version has it for the example of the field, and the line of its own card is the example of the program: the page of Gemini CLI says nothing of Claude's or of Pi's.
+    pick(cx, handle, "gemini");
+    let line = crate::agent_page::examples::program_example(crate::vendors::VendorId::Gemini.spec()).unwrap_or("none");
+    let seen = said(cx, &view);
+    assert!(seen.contains(&format!("    examples: model gemini-2.5-pro | program {line}\n")), "{seen}");
+    // An agent that listed nothing has no model for an example (no id is made up), and its program is the one its card has, or none.
+    pick(cx, handle, "pi");
+    let line = crate::agent_page::examples::program_example(crate::vendors::VendorId::Pi.spec()).unwrap_or("none");
+    let seen = said(cx, &view);
+    assert!(seen.contains(&format!("    examples: model none | program {line}\n")) && !seen.contains("gemini-2.5-pro"), "{seen}");
+}
+
+#[gpui_kit::test]
 fn codex_has_two_menus_in_its_mode_and_writes_its_own_file_with_an_undo_and_nothing_else_of_it(cx: &mut TestAppContext) {
     let (_guard, handle, view, home) = the_page(cx, "agent-page-starts-codex", &[]);
     let before = "# mine\nmodel = \"a-model\"\napproval_policy = \"never\"\nsandbox_mode = \"workspace-write\" # keep\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n";

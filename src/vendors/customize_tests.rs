@@ -60,6 +60,30 @@ fn a_cell_that_is_not_read_is_never_a_count_of_none() {
 }
 
 #[test]
+fn a_card_that_says_why_it_does_not_read_a_kind_says_it_of_a_kind_that_is_unknown_and_says_it_once() {
+    for id in VendorId::ALL {
+        let spec = card(id);
+        for (at, (kind, why)) in spec.customize.unread.iter().enumerate() {
+            assert!(matches!(spec.customize.cell(*kind), Cell::Unknown), "{} {}: a reason for a kind that Cursio reads, or that the agent has none of", spec.key, kind.slug());
+            assert!(!why.trim().is_empty() && !why.ends_with('.'), "{} {}: one clause that follows the name, with no full stop", spec.key, kind.slug());
+            assert!(spec.customize.unread[..at].iter().all(|(earlier, _)| earlier != kind), "{} {}: said twice", spec.key, kind.slug());
+            assert_eq!(spec.customize.unread_reason(*kind), Some(*why), "{} {}", spec.key, kind.slug());
+        }
+        // A kind that is read, or that has none, has no reason to give.
+        for kind in Kind::ALL {
+            if !matches!(spec.customize.cell(kind), Cell::Unknown) {
+                assert_eq!(spec.customize.unread_reason(kind), None, "{} {}", spec.key, kind.slug());
+            }
+        }
+    }
+    // The three lines of the first hour that said only `Not read yet` (b4753) and Gemini CLI's skills, which the card called `None` (b4756), say why now.
+    for (id, kind) in [(VendorId::Gemini, Kind::Skills), (VendorId::Hermes, Kind::Skills), (VendorId::Grok, Kind::Skills), (VendorId::Dsh, Kind::Servers)] {
+        assert!(matches!(card(id).customize.cell(kind), Cell::Unknown), "{} {}", card(id).key, kind.slug());
+        assert!(card(id).customize.unread_reason(kind).is_some(), "{} {}: it says why", card(id).key, kind.slug());
+    }
+}
+
+#[test]
 fn a_pill_is_drawn_when_an_agent_here_may_have_the_kind() {
     assert!(kinds_here(&[]).is_empty(), "no agent here, no pill");
     // pi has no subagents on purpose (its own document says so): the pill is not drawn for pi alone, and is for pi and Claude Code.

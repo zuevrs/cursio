@@ -41,6 +41,7 @@ const CUSTOMIZE: super::customize::Customize = {
         hooks: Cell::Has(Place::FROM_CARD),
         subagents: Cell::Not("it has no subagents, on purpose"),
         plugins: Cell::Has(Place::of(&[Spot::new(Base::Agent, "extensions", SCRIPTS)])),
+        unread: &[],
     }
 };
 

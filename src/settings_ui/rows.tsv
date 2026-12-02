@@ -220,6 +220,7 @@ terminal	-	Code size
 terminal	-	Match the head
 terminal	-	Bold and italic
 agents	-	Agents on this computer
+agents	-	Sign in
 agents	-	How it starts
 agents	-	Cursio in the agent
 agents	-	What it has

@@ -92,3 +92,28 @@ fn pi_says_the_row_of_its_card_only_when_its_version_is_in_the_window_and_the_ge
     assert_eq!(silent_words_for("pi", Some(&pi), true, Some(row)), row);
     assert_eq!(silent_words_for("pi", None, false, Some(row)), row);
 }
+
+#[test]
+fn a_command_that_a_line_names_is_held_together_at_its_spaces_and_the_words_are_otherwise_as_they_were() {
+    // Every card that signs in by a command of more than one word: the command stays one piece for the wrap of the line, and with the no-break spaces put back it is the sentence it was (b4751).
+    let mut commands = 0;
+    for id in crate::vendors::all() {
+        let line = id.spec().sign_in;
+        if !line.contains(' ') {
+            continue;
+        }
+        commands += 1;
+        let sentence = format!("Set one up in its Terminal with {line}, then come back.");
+        let drawn = held_together(sentence.clone());
+        assert!(!drawn.contains(line), "{line}: its spaces are no-break spaces");
+        assert_eq!(drawn.replace('\u{a0}', " "), sentence, "{line}");
+        assert_eq!(drawn.matches('\u{a0}').count(), line.matches(' ').count(), "{line}: nothing else is held");
+    }
+    assert!(commands > 0, "some card signs in by a command of several words");
+    // A line with no command of a card in it is as it was, and so are the words that a script is told, which are never held.
+    assert_eq!(held_together("It has not answered yet. Its Terminal may show why.".to_string()), "It has not answered yet. Its Terminal may show why.");
+    let command = pane("OpenCode", "opencode acp");
+    let note = crate::vendors::VendorId::OpenCode.spec().acp_quirks.silent_start_note().expect("OpenCode's card has a note of its silence");
+    assert_eq!(silent_words("OpenCode", Some(&command), true), note);
+    assert!(held_together(note.to_string()).contains("opencode\u{a0}auth\u{a0}login."), "the command of OpenCode's note is one piece when it is drawn");
+}

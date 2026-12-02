@@ -69,6 +69,7 @@ const CUSTOMIZE: super::customize::Customize = {
         hooks: Cell::Has(Place::FROM_CARD),
         subagents: Cell::Unknown,
         plugins: Cell::Unknown,
+        unread: &[],
     }
 };
 

@@ -67,7 +67,10 @@ impl SettingsView {
             file: facts.map_or(&[][..], |facts| facts.settings.as_slice()),
             label: data.file.as_ref().map(|file| file.label.as_str()),
             can_write: facts.is_some_and(|facts| facts.can_change()),
-            unreadable: data.file.as_ref().is_some_and(|file| matches!(file.state, FileState::Unreadable(_))),
+            unreadable: data.file.as_ref().and_then(|file| match &file.state {
+                FileState::Unreadable(why) => Some(why.as_str()),
+                _ => None,
+            }),
             table: self.config.agent_start_of(data.vendor),
             models: &data.models,
         }
@@ -85,7 +88,7 @@ impl SettingsView {
             let stem = format!("agent-page-{}", control.part.slug());
             let source = control.source.words(title);
             let source = if two { format!("{}: {source}", control.part.caption()) } else { source };
-            let ink = if matches!(control.source, model::Source::Unreadable(_)) { theme.warn } else { theme.text_dim };
+            let ink = if matches!(control.source, model::Source::Unreadable(..)) { theme.warn } else { theme.text_dim };
             says.push(self.agent_page_start_says(format!("{stem}-says"), source, ink));
             if let Some(hint) = &control.hint {
                 says.push(self.agent_page_start_says(format!("{stem}-hint"), hint.clone(), theme.text_faint));

@@ -15,7 +15,8 @@ use std::time::Duration;
 /// What an old pi's card says, and OpenCode's: the facts that the live checks of 2026-10-22 found, as the person reads them.
 #[cfg(unix)]
 const PI_WORDS: &str = "This pi may be too old to start. Replace it: npm uninstall -g @mariozechner/pi-coding-agent, then npm install -g @earendil-works/pi-coding-agent.";
-const OPENCODE_WORDS: &str = "OpenCode says nothing until a provider is set up. Set one up in its Terminal.";
+// Mended to the new fact (b4751): the note names the command that sets a provider up, which is the card's own line to sign in with (`opencode auth login`), where it said only `in its Terminal`.
+const OPENCODE_WORDS: &str = "OpenCode says nothing until a provider is set up. Set one up in its Terminal with opencode auth login.";
 /// What every other agent's line says: with the way to its Terminal where it has one, and without it where it has none.
 const WITH_A_DOOR: &str = "It has not answered yet. Its Terminal may show why.";
 const WITHOUT_ONE: &str = "It has not answered yet.";
@@ -71,7 +72,10 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
         // Mended to the new fact (fix164, A3): pi's words are no longer the quirk of its card, which said them for every pi; they are a row of its
         // `known_bad`, with the window of versions that they hold for, and are drawn only for a pi that is in it (the last test of this file).
         match spec.display_name {
-            "OpenCode" => assert_eq!(note, Some(OPENCODE_WORDS)),
+            "OpenCode" => {
+                assert_eq!(note, Some(OPENCODE_WORDS));
+                assert!(OPENCODE_WORDS.contains(spec.sign_in), "the words name the command that the card signs in with: {}", spec.sign_in);
+            }
             other => assert_eq!(note, None, "{other}: it is not known why this agent would be silent"),
         }
     }

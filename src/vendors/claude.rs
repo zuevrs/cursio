@@ -55,6 +55,7 @@ const CUSTOMIZE: super::customize::Customize = {
         ])),
         subagents: Cell::Has(Place::of(&[Spot::new(Base::Agent, "agents", MD), Spot::new(Base::Project, ".claude/agents", MD)])),
         plugins: Cell::Has(Place::of(&[Spot::new(Base::Agent, "plugins/installed_plugins.json", Shape::PluginList)])),
+        unread: &[],
     }
 };
 

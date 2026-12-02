@@ -45,7 +45,9 @@ fn the_first_screen_and_the_agents_page_show_that_line_and_type_that_sign_in_and
     if !cfg!(windows) {
         assert_eq!(crate::firstrun::install_line(agent), Some("curl -fsSL https://app.factory.ai/cli | sh"));
     }
-    assert!(crate::firstrun::sign_in_note(agent).starts_with("It asks how to sign in on its first screen."), "its program is what is typed, and it stays open");
+    // Mended to the new fact (b4745): its program is what is typed and it stays open, so the note says that it is quit.
+    let note = crate::firstrun::sign_in_note(agent);
+    assert!(note.starts_with("It asks how to sign in on its first screen") && note.contains("then quit it"), "its program is what is typed, and it stays open: {note}");
     let page = crate::catalogue::builtin();
     let entry = page.iter().find(|entry| entry.name == "Droid").expect("the Agents page lists Droid");
     assert!(entry.auth.contains(&crate::catalogue::AuthHint::Terminal("droid".to_string())), "{:?}", entry.auth);

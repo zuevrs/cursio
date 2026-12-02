@@ -454,7 +454,7 @@ impl RenderOnce for Starting {
         // The line under the first, set in under the words of the first (the spinner's width and the gap after it), not under the spinner.
         let under = |words: String| {
             named(
-                div().pl(px(crate::controls::ICON_SMALL + S2)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(words)),
+                div().pl(px(crate::controls::ICON_SMALL + S2)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(held_together(words))),
                 || "chat-starting-silent".to_string(),
             )
         };
@@ -519,6 +519,12 @@ pub(super) const SLOW_SHELL: &str = tr_const!("Your shell is slow to start, so t
 /// start takes long goes first, since the agent has not been started at all while the shell is not through, and the agent's own silence follows it.
 pub(super) fn under_starting(slow_shell: bool, silent: String) -> String {
     if slow_shell { format!("{} {silent}", tr!(SLOW_SHELL)) } else { silent }
+}
+
+/// A command that a sentence names is read, and typed, as one thing, so the wrap of the line must not break it at its spaces: the spaces of every card's line to sign in with that has any are held together by the no-break
+/// space (b4751: the note of OpenCode ended a line with `opencode auth` and began the next with `login.`). Only what is drawn is changed: the words as the card has them, and as a script is told them (`silent_describe`), are not.
+fn held_together(words: String) -> String {
+    crate::vendors::all().iter().map(|id| id.spec().sign_in).filter(|line| line.contains(' ')).fold(words, |words, line| words.replace(line, &line.replace(' ', "\u{a0}")))
 }
 
 impl ChatView {
@@ -1635,8 +1641,8 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
     } else {
         None
     };
-    let plain = chat_states::plain_error_for(words, next_profile.as_deref(), next.as_ref().map(|next| next.vendor), crate::limits::now());
     let local = this.local;
+    let plain = chat_states::plain_here(chat_states::plain_error_for(words, next_profile.as_deref(), next.as_ref().map(|next| next.vendor), crate::limits::now()), who, local);
     let request_id = chat_states::extract_request_id(clean);
     let mut action_els: Vec<AnyElement> = Vec::new();
     // The first way out and, where the failure has one (a refusal of the agent's provider), the second, drawn the same way and in that order.

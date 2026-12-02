@@ -27,7 +27,7 @@ use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// the two met in the merge). Its rules are the instruction files of the package that loads them (`rules` below). It has no MCP file on its card; its plugins are named in its `--help`
 /// (`dsh plugin`), and its commands are registered by plugins in code (`docs/subsystems/commands.md` of its repository: "plugin-owned commands"), which is no folder of files to list. All of that stays `Unknown`.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Base, Cell, Customize, Place, Shape, Spot};
+    use super::customize::{Base, Cell, Customize, Kind, Place, Shape, Spot};
     Customize {
         skills: Cell::Has(Place::of(&[Spot::new(Base::Agent, "skills", Shape::SkillDirs)])),
         servers: Cell::Unknown,
@@ -40,6 +40,8 @@ const CUSTOMIZE: super::customize::Customize = {
         hooks: Cell::Has(Place::FROM_CARD),
         subagents: Cell::Unknown,
         plugins: Cell::Unknown,
+        // The reason of its servers, said by the page under `Not read yet` (b4753): the card has no file of MCP servers for it (`mcp_config_rel`), so there is nothing to read.
+        unread: &[(Kind::Servers, "Cursio knows of no file where it keeps its MCP servers")],
     }
 };
 

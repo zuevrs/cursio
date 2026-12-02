@@ -75,7 +75,7 @@ fn a_row_that_is_not_one_of_the_four_keys_never_names_a_key_of_a_file() {
     use crate::agent_page::starts::{Inputs, Writes, rows};
     // Whatever a card says, a row of another agent than Codex writes the table and never a file.
     for vendor in VendorId::ALL.into_iter().filter(|vendor| *vendor != VendorId::Codex) {
-        let inputs = Inputs { card: vendor, file: &[], label: None, can_write: true, unreadable: false, table: None, models: &[] };
+        let inputs = Inputs { card: vendor, file: &[], label: None, can_write: true, unreadable: None, table: None, models: &[] };
         for row in rows(&inputs) {
             for control in row.controls {
                 assert!(matches!(control.writes, Writes::Table(_)), "{vendor:?}: {:?} would write a file of the agent", control.part);

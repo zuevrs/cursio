@@ -233,6 +233,8 @@ Opens {name}’s own screen: {what}. This card comes back when it is done.	От�
 Opens {name}’s own screen: {what}, then quit it. This card comes back when it ends.	Откроется собственный экран {name}: {what}, затем закройте его. Эта карточка вернётся, когда он закроется.
 Sign in opens {name}’s own screen in a tab: {what} ({command}).	Вход откроет собственный экран {name} во вкладке: {what} ({command}).
 sign in there, paste the code from the browser if it asks	войдите там, вставьте код из браузера, если он спросит
+answer what it asks (whether to trust the folder, then how to sign in: Google, a Gemini API key or Vertex AI), paste the code from the browser if it asks	ответьте на его вопросы (доверять ли папке, затем как войти: через Google, ключом Gemini API или через Vertex AI), вставьте код из браузера, если он спросит
+answer what it asks (how to sign in: Google OAuth, or a Google Cloud project), paste the code from the browser if it asks	ответьте на его вопросы (как войти: через Google OAuth или через проект Google Cloud), вставьте код из браузера, если он спросит
 choose "Paste a token manually" if the browser shows a code, paste it there	выберите «Paste a token manually», если браузер показывает код, и вставьте его там
 Signing in to {who}…	Вход в {who}…
 The browser asks for a code?	Браузер просит код?
@@ -1144,6 +1146,7 @@ Update	Обновить
 Version	Версия
 Sign in opens {name}’s own screen in a tab, where it signs you in.	«Войти» открывает во вкладке собственный экран {name}, где вы входите.
 Sign in opens {name}’s own screen in a tab, where it signs you in ({command}).	«Войти» открывает во вкладке собственный экран {name}, где вы входите ({command}).
+Cursio cannot see whether {name} is signed in.	Cursio не видит, выполнен ли вход в {name}.
 Cursio sets itself up for {name} once it is here.	Cursio настроится для {name}, как только он появится.
 Copied	Скопировано
 Copy	Копировать
@@ -1202,8 +1205,10 @@ Undo	Отменить
 This Thread uses {name}	Этот Тред использует {name}
 omp keeps its settings in its own sheet, over a Thread of omp.	omp хранит свои настройки на собственном листе поверх Треда omp.
 Open omp’s settings	Открыть настройки omp
-A model id, like claude-opus-4-1	Идентификатор модели, например claude-opus-4-1
-A program and its flags, like /opt/tools/gemini --experimental-acp	Программа и её флаги, например /opt/tools/gemini --experimental-acp
+A model id, as the agent spells it	Идентификатор модели, как его пишет агент
+A model id, like {id}	Идентификатор модели, например {id}
+A program and its flags	Программа и её флаги
+A program and its flags, like {line}	Программа и её флаги, например {line}
 A new Thread starts with {id}. A Thread says so, and ends, if the agent does not offer it.	Новый Тред начинается с {id}. Если агент его не предлагает, Тред сообщает об этом и завершается.
 For a model that the list does not have: its id as the agent spells it.	Для модели, которой нет в списке: её идентификатор в написании агента.
 Model id	Идентификатор модели
@@ -3024,6 +3029,7 @@ saved in {file}	сохранено в {file}
 saved in Cursio’s settings	сохранено в настройках Cursio
 {agent}’s own default	собственное значение {agent} по умолчанию
 {file} cannot be read	{file} не удаётся прочитать
+{file} cannot be read: {why}	{file} не удаётся прочитать: {why}
 Default	По умолчанию
 Unknown	Неизвестно
 Start a Thread of it to list its models	Начните его Тред, чтобы увидеть список его моделей
@@ -7451,6 +7457,8 @@ This model is not available	Эта модель недоступна
 The model's provider has no balance left	У провайдера модели закончился баланс
 You are not signed in	Вы не вошли в аккаунт
 Signing in failed	Не удалось войти
+Cursio opens dsh’s own screen from a Thread only by its profile tui, and dsh’s home has none. Sign in to dsh in Settings, Agents instead.	Cursio открывает собственный экран dsh из Треда только через его профиль tui, а в домашней папке dsh его нет. Войти в dsh можно в Настройках, на странице «Агенты».
+Cursio cannot open dsh’s own screen on another computer, and knows no other way to sign in to dsh.	Cursio не может открыть собственный экран dsh на другом компьютере и не знает другого способа войти в dsh.
 The connection was lost	Связь потеряна
 The service is busy	Сервис занят
 Another program has this Thread open	Другая программа открыла этот Тред
@@ -7534,8 +7542,8 @@ Press the sign to ask {name} for what is left of its quotas.	Нажмите на
 Not read here: look in {name}'s own screen (Show Terminal, then {commands}).	Здесь не читается: загляните на собственный экран {name} («Показать Терминал», затем {commands}).
 # src/firstrun.rs
 Go through it there: this card comes back when it is done.	Пройдите это там: эта карточка вернётся, когда всё закончится.
-Type /login in it. This card comes back when it ends.	Введите в нём /login. Эта карточка вернётся, когда это закончится.
-It asks how to sign in on its first screen. This card comes back when it ends.	Он спрашивает, как войти, на первом экране. Эта карточка вернётся, когда это закончится.
+Type /login in it, then quit it. This card comes back when it ends.	Введите в нём /login, затем закройте его. Эта карточка вернётся, когда это закончится.
+It asks how to sign in on its first screen: answer it, then quit it. This card comes back when it ends.	Он спрашивает, как войти, на первом экране: ответьте ему, затем закройте его. Эта карточка вернётся, когда это закончится.
 It sets up its provider there: answer what it asks. This card comes back when it is done.	Он настраивает своего провайдера там: отвечайте на его вопросы. Эта карточка вернётся, когда всё закончится.
 Go through what it asks there; Cursio has not seen this sign-in yet. This card comes back when it is done.	Пройдите то, что он спрашивает, там; Cursio ещё не видел этот вход. Эта карточка вернётся, когда всё закончится.
 # src/io_words.rs
