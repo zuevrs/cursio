@@ -1,5 +1,5 @@
 //! What each card says its agent's own screen takes for the things that Settings reaches too (`own_screen`): every word is spelled as a screen spells it, is a door in the Thread as
-//! well (but the few that have none yet), and a line that signs out begins with the agent's own program.
+//! well, and a line that signs out begins with the agent's own program.
 
 use super::own_screen::{NOTHING_KNOWN, SignOut, Way};
 use super::{VendorId, customize::Kind};
@@ -20,25 +20,18 @@ fn every_word_that_settings_opens_on_a_screen_is_spelled_as_a_screen_spells_it()
     }
 }
 
-/// Words that an agent's screen has and that a Thread of it names no door for yet: typed there they go to the agent as plain words (Grok's card lists no command of its screen on purpose, and the
-/// cards of Antigravity and Gemini CLI have not been read for these). The list only gets shorter: a word that is given its door is taken out of it.
-#[cfg(feature = "gui")]
-const NO_DOOR_YET: [(VendorId, &str); 4] = [(VendorId::Antigravity, "/plugin"), (VendorId::Gemini, "/memory"), (VendorId::Gemini, "/policies"), (VendorId::Grok, "/mcps")];
-
+// Mended to the new fact: four words (Antigravity `/plugin`, Gemini CLI `/memory` and `/policies`, Grok `/mcps`) had no door in the Thread when this was written and sat in a list of what was owed;
+// the cards of those agents name them now (`screen_only`), so the list is gone and every word is held to the door.
 // The Thread is the window's: a build with no window has no door to look for.
 #[cfg(feature = "gui")]
 #[test]
-fn every_word_that_settings_opens_on_a_screen_is_a_door_in_the_thread_too_but_the_four_that_have_none_yet() {
+fn every_word_that_settings_opens_on_a_screen_is_a_door_in_the_thread_too() {
     for id in VendorId::ALL {
         for word in id.spec().own_screen.words() {
-            let door = crate::chat_offer::is_screen_word(id, word.trim_start_matches('/'));
-            let owed = NO_DOOR_YET.contains(&(id, word));
             assert!(
-                door != owed,
-                "{} takes {word} on its screen; a Thread of it {} a door for it{}",
-                id.spec().display_name,
-                if door { "names" } else { "names no" },
-                if door { ": take it out of NO_DOOR_YET" } else { ": add its name to the `screen_only` of the card or to NO_DOOR_YET" }
+                crate::chat_offer::is_screen_word(id, word.trim_start_matches('/')),
+                "{} takes {word} on its screen; a Thread of it names no door for it: add its name to the `screen_only` of the card",
+                id.spec().display_name
             );
         }
     }
