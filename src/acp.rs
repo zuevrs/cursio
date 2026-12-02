@@ -150,3 +150,6 @@ use self::wire::*;
 
 /// The version of the protocol this speaks.
 pub const PROTOCOL: u64 = 1;
+
+#[cfg(test)]
+mod dialect_hostile_tests;

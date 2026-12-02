@@ -1908,3 +1908,5 @@ mod padding_tests;
 mod theme_file_tests;
 #[cfg(test)]
 mod json_shape_tests;
+#[cfg(test)]
+mod hostile_configs_tests;

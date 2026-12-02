@@ -1,6 +1,7 @@
 //! Taking an import back decides whether the config was changed since on the text that it replaces (b4550): the look and the write are one step, under the turn that `install::rewrite` holds
 //! on the folder. A look that was made before the undo read what to put back could be older than the file, and a change that came in between would be written over without a word.
 
+#[cfg(unix)]
 use super::*;
 
 /// The undo of an import whose config was changed by somebody else AFTER the undo had looked at it and BEFORE it wrote: what was kept to put back is a pipe, so that the test is exactly

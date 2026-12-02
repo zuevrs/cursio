@@ -1991,3 +1991,6 @@ Which parts? (2/2)
         assert_eq!(find("  Do you trust the contents of this directory?\n\n  /work/app\n"), None);
     }
 }
+
+#[cfg(test)]
+mod hostile_tests;

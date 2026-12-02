@@ -1307,6 +1307,12 @@ mod outbound_tests;
 mod clock_rules;
 
 #[cfg(test)]
+mod panic_rules;
+
+#[cfg(test)]
+mod hostile_readers_tests;
+
+#[cfg(test)]
 mod cli_contract_tests;
 
 #[cfg(all(test, feature = "gui"))]

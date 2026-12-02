@@ -530,3 +530,6 @@ mod tests {
         assert!(stroke_of("KP0").is_err());
     }
 }
+
+#[cfg(test)]
+mod hostile_tests;
