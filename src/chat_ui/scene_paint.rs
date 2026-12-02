@@ -29,8 +29,9 @@
 //! plain ground. A picture that is still being read draws nothing yet (a scene never shows with only some of its layers), and one that cannot be decoded is left out and the others are drawn.
 //!
 //! THE SCENE'S OWN MOTION. A layer may have a table of keys that says what it does while the scene lives (`plugin_proto::LayerMotion`: it drifts, sways, winks, steps, crosses the room), and the person may
-//! slow it (`Pace`: normal, calm, off). The scene has a clock of its own that runs only while the room is the empty Thread and the pane may move (the window in front, the keyboard here), at the pace the person
-//! chose, so a window that is behind another, a Thread that has a conversation in it, a window that asked for less motion and a scene whose motion is off draw the scene as it was composed and ask for NO frame.
+//! slow it (`Pace`: normal, calm, off). The scene has a clock of its own that runs wherever the scene is shown, in the empty Thread and behind a conversation alike (a scene that stood still from the first message on
+//! was the owner's second complaint of it, A1212), while the pane may move (the window in front, the keyboard here), at the pace the person chose, so a window that is behind another, a pane that has not the keyboard,
+//! a window that asked for less motion and a scene whose motion is off draw the scene as it was composed and ask for NO frame.
 //! Every layer's pose is a function of that one number (`plugin_scenes::motion`), so a layer is in the same place at the same second on every machine. The clock is moved on, and the poses are worked out,
 //! when the Thread is built (`layers`), and the layers are painted from them: a layer that shows only part of itself needs an element of its own whose opacity is the pose's (the painter cannot set one in a
 //! picture), so a scene that has such a layer is a canvas that works the frame out (`layer`) and one canvas for each layer and for the veil, and every other scene is the one canvas it was. The next frame is
@@ -599,8 +600,8 @@ impl State {
     }
 
     /// Where each layer of `scene` is at `now`, with the scene's clock moved on to it: a layer whose table says how it moves takes the pose of the clock where the scene `animated` (it has such a layer,
-    /// the person has not turned it off and the window may move), and every other layer is at rest. The clock itself runs only where `runs` (the scene is in the empty room and its pane may move), at the pace the
-    /// person chose. What is worked out here is what the frame is drawn from, and the opacity of each layer's own element is the pose's.
+    /// the person has not turned it off and the window may move), and every other layer is at rest. The clock itself runs only where `runs` (the scene is shown, in the empty room or behind a conversation, and its pane
+    /// may move), at the pace the person chose. What is worked out here is what the frame is drawn from, and the opacity of each layer's own element is the pose's.
     fn poses(&mut self, scene: &SceneData, animated: bool, runs: bool, now: Instant) -> Vec<Pose> {
         self.keep_for(scene);
         let before = self.clock.seconds;
@@ -901,7 +902,7 @@ struct Frame {
     follows: bool,
     /// Whether this is the still picture (a window that asked for less motion, a scripted run).
     still: bool,
-    /// Whether the scene's clock runs in this frame: the scene moves, the room is the empty Thread and the pane may move.
+    /// Whether the scene's clock runs in this frame: the scene moves, the room has it (the empty Thread or a conversation) and the pane may move.
     runs: bool,
     /// Whether the scene is painted by a canvas for each layer (it has a layer that moves or shows only part of itself, which needs an element of its own) and not by this one.
     split: bool,
@@ -1129,10 +1130,10 @@ fn veil(state: Rc<RefCell<State>>) -> AnyElement {
 }
 
 /// Whether the scene's own clock runs in a frame, and so whether the scene asks for frames at all: the window may move (`still` is false), the scene has a layer that moves and the person has not turned it
-/// off, the pane may move (`keyed`: the window in front, the keyboard here) and the room is the empty Thread (`calm` is 0: a conversation, a state or a sheet over the pane, and a background on its way out stand
-/// the scene still). Where it does not run the scene is drawn as it was composed and nothing is asked of the window.
-pub fn clock_runs(scene: &SceneData, still: bool, keyed: bool, calm: Option<f32>, lively: bool) -> bool {
-    !still && keyed && scene.moves() && matches!(calm, Some(at) if at <= 0.0 || lively)
+/// off, the pane may move (`keyed`: the window in front, the keyboard here) and the room has the scene at all (`calm` is something: the empty Thread and a conversation both have it, whether or not the
+/// agent is at work; none is a background on its way out, which keeps the picture it had). Where it does not run the scene is drawn as it was composed and nothing is asked of the window.
+pub fn clock_runs(scene: &SceneData, still: bool, keyed: bool, calm: Option<f32>) -> bool {
+    !still && keyed && scene.moves() && calm.is_some()
 }
 
 /// The layers of a plugin's scene for the frame the room's clock gave `shown` (none: the window may not move, so the picture is the still one, if the room is one that has it). `on` is whether this frame
@@ -1147,18 +1148,17 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
     }
     let Some((fade, moment)) = backdrops::clock_of(view, on, keyed, shown) else { return Vec::new() };
     let follows = keyed && !still && (scene.travels() || scene.pointer.is_some());
-    // The scene's own motion: it runs where the window may move and the scene has a layer that does; its clock runs in the empty room while the pane may move (a conversation, or a window behind another,
-    // stands the scene still), and where it does not run nothing asks for a frame.
+    // The scene's own motion: it runs where the window may move and the scene has a layer that does; its clock runs wherever the scene is shown, in the empty room and behind a conversation, while the pane
+    // may move (a window behind another stands the scene still), and where it does not run nothing asks for a frame.
     let animated = !still && (scene.moves() || scene.reacts());
-    // The session behind the scene, from what the pane knows of it: the scene's own motion goes on behind a conversation while the agent works, and rests when it does not.
+    // The session behind the scene, from what the pane knows of it: it does not start or stop the scene's motion, it says how much quicker the layers go and how much of the scene shows while the agent works.
     let session = if still { answer::Session::default() } else { view.terminal.read(cx).chat().map(|log| answer::Session::of(&log.items, log.working.is_some())).unwrap_or_default() };
     let state = view.glyphs.scene();
     let now = rhythm::clock(cx);
     if !still {
         state.borrow_mut().step_levels(&scene, session, now);
     }
-    let lively = session.lively() || state.borrow().levels.busy > 0.0;
-    let runs = clock_runs(&scene, still, keyed, calm, lively);
+    let runs = clock_runs(&scene, still, keyed, calm);
     let wears = scene.answers.wears_effect();
     let split = scene.blends() || wears;
     let worn = scene.clone();

@@ -19,6 +19,10 @@ use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// The scene behind a Thread that has forty rows in it: its clock runs there as in the empty Thread (A1212). It uses the helpers of this file, so it is one of its modules.
+#[path = "scene_conversation_motion.rs"]
+mod conversation_motion;
+
 /// The scenes given to the list for the length of a test, and none when the guard goes: a thread that a test leaves a registry on is the next test's.
 struct Listed;
 

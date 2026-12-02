@@ -42,7 +42,6 @@ fn helpers_are_counted_up_to_four_and_only_those_that_still_work() {
     items.push(tool(crate::activity::SUBAGENT, ToolState::Done));
     let session = Session::of(&items, true);
     assert_eq!(session.helpers, MOST_HELPERS);
-    assert!(session.lively());
 }
 
 #[test]
@@ -51,7 +50,6 @@ fn an_agent_that_waits_for_the_person_is_waiting_and_not_busy() {
     let session = Session::of(&[user(), tool("execute", ToolState::Running), ask], true);
     assert!(session.waiting && !session.busy, "a turn that stands for the person is not at work");
     assert_eq!(session.pace, 0);
-    assert!(!session.lively());
 }
 
 #[test]

@@ -19,7 +19,9 @@
 //! WHERE THEY STAND (A1145: a scene that left with the first message was seen on the start screen only). The field of letters is the first screen's own mark and keeps its rule: it is the
 //! EMPTY Thread's, and the first message dissolves it. A picture of this list and a plugin's scene stand behind the Thread whatever is in it (`Stands::BehindThread`, `calm_of`): the first
 //! message does not dissolve one, the conversation stands over it under a stronger veil (`CONVERSATION_SHARE` of what the empty room shows, reached over `CALM_SECONDS`), so the words read at
-//! least as well as in the empty room; a state that covers the Thread, or a sheet over the pane, takes it away as it takes the room's.
+//! least as well as in the empty room; a state that covers the Thread, or a sheet over the pane, takes it away as it takes the room's. A scene's own motion goes on
+//! behind a conversation as it does in the empty room (`scene_paint::clock_runs`: the window in front and the keyboard here, the agent at work or not); one that stood still from the first message on was the
+//! second complaint of the owner about it (A1212).
 //!
 //! THE CLOCK is the field's (`rhythm`): they come over 0.4 s, are dissolved over 0.4 s when the Thread stops having a room for them, move only while the window is in front and this pane has the keyboard, rest after
 //! twenty seconds without a key, the pointer or a scroll, and take `widgets::moves()` first: a window that asked for less motion and a scripted run draw the still picture (the moment 0,

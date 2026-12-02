@@ -65,7 +65,7 @@ fn every_pose_is_one_function_of_the_clock_and_a_scene_that_does_not_run_stands_
     assert_eq!(start[1].x, 0.0);
     let ten = state.poses(&scene, true, true, t0 + seconds(10));
     assert!((ten[1].x - 0.02).abs() < 1e-6, "{ten:?}");
-    // The window behind another, a conversation: the clock stands and so does the pose, however long it is.
+    // The window behind another, or a pane that has not the keyboard: the clock stands and so does the pose, however long it is.
     let frozen = state.poses(&scene, true, false, t0 + seconds(500));
     assert_eq!(frozen, ten);
     let still = state.poses(&scene, false, false, t0 + seconds(900));
@@ -80,6 +80,8 @@ fn every_pose_is_one_function_of_the_clock_and_a_scene_that_does_not_run_stands_
     assert_eq!(state.poses(&elsewhere, true, true, t0 + seconds(1000)), vec![Pose::at_rest(1.0), Pose::at_rest(1.0)], "a clock of its own, which has only just begun");
 }
 
+// Mended to the new fact (A1212, the second time he said a scene stood still once the Thread had begun): the row `Some(1.0)` said that a conversation stands the scene still, and every call carried a flag
+// for the agent being at work. Behind a conversation the clock runs as it does in the empty room, so the row is `true` and the flag is gone.
 #[test]
 fn a_scene_asks_for_frames_only_where_its_clock_runs_and_a_calm_one_less_often() {
     let scene = clouds();
@@ -88,18 +90,18 @@ fn a_scene_asks_for_frames_only_where_its_clock_runs_and_a_calm_one_less_often()
         (nothing, everything, Some(0.0), true),
         (everything, everything, Some(0.0), false),
         (nothing, nothing, Some(0.0), false),
-        (nothing, everything, Some(1.0), false),
+        (nothing, everything, Some(1.0), true),
         (nothing, everything, None, false),
     ] {
-        assert_eq!(clock_runs(&scene, still, keyed, calm, false), runs, "still {still}, keyed {keyed}, calm {calm:?}");
+        assert_eq!(clock_runs(&scene, still, keyed, calm), runs, "still {still}, keyed {keyed}, calm {calm:?}");
     }
     let mut off = clouds();
     off.answers.pace = Pace::Off;
-    assert!(!clock_runs(&off, false, true, Some(0.0), false), "a scene whose motion is off asks for nothing");
+    assert!(!clock_runs(&off, false, true, Some(0.0)), "a scene whose motion is off asks for nothing");
     let bare = scene_of(vec![layer(1.0, None)]);
-    assert!(!clock_runs(&bare, false, true, Some(0.0), false), "a scene with no table asks for nothing");
+    assert!(!clock_runs(&bare, false, true, Some(0.0)), "a scene with no table asks for nothing");
     let held = scene_of(vec![layer(1.0, Some(LayerMotion { keys: vec![MotionKey::default(), MotionKey { at: 1.0, ..MotionKey::default() }], ..drift(40.0, 0.0) }))]);
-    assert!(!held.moves() && !clock_runs(&held, false, true, Some(0.0), false), "a table whose keys are all alike moves nothing");
+    assert!(!held.moves() && !clock_runs(&held, false, true, Some(0.0)), "a table whose keys are all alike moves nothing");
 
     let sizes = [Some((1920.0, 1080.0)), Some((1920.0, 1080.0))];
     assert_eq!(next_wait(&scene, &times(&scene, 3.0), false, &sizes), None, "where the clock does not run, nothing is asked");
@@ -126,16 +128,41 @@ fn a_layer_that_goes_with_the_work_is_a_step_away_sooner_and_a_slow_one_later() 
     assert!((1.0 / MOST_FRAMES..=LONGEST_WAIT).contains(&quick) && (1.0 / MOST_FRAMES..=LONGEST_WAIT).contains(&slow), "and neither is outside the frames a scene may ask for");
 }
 
+// Mended to the new fact (A1212): this test said that behind a conversation the clock ran only while the agent was at work and stood when it was not, which is a scene that stands still in every Thread that
+// has begun and is being read. The clock now runs behind a conversation whether or not the agent is at work (the work only makes the layers go quicker, `answer::extra_of`); what stops it is the window,
+// the pane, the person's own choice and a scene that has nothing that moves.
 #[test]
-fn behind_a_conversation_the_clock_runs_only_while_the_agent_is_at_work() {
+fn behind_a_conversation_the_clock_runs_whether_or_not_the_agent_is_at_work() {
     let scene = clouds();
-    assert!(clock_runs(&scene, false, true, Some(1.0), true), "the agent is at work: the scene's clock goes behind the conversation");
-    assert!(!clock_runs(&scene, false, true, Some(1.0), false), "and it stands when it is not");
-    assert!(!clock_runs(&scene, true, true, Some(1.0), true), "a window that asked for less motion has none, work or not");
-    assert!(!clock_runs(&scene, false, false, Some(1.0), true), "nor one behind another window");
-    assert!(!clock_runs(&scene, false, true, None, true), "nor a scene that is behind no Thread");
+    assert!(clock_runs(&scene, false, true, Some(1.0)), "a conversation has the scene's clock, the agent at work or not");
+    assert!(clock_runs(&scene, false, true, Some(0.4)), "and so has the half second in which the veil rises from the empty room's strength to a conversation's");
+    assert!(!clock_runs(&scene, true, true, Some(1.0)), "a window that asked for less motion has none");
+    assert!(!clock_runs(&scene, false, false, Some(1.0)), "nor one behind another window, or whose pane has not the keyboard");
+    assert!(!clock_runs(&scene, false, true, None), "nor a scene that is behind no Thread");
     let bare = scene_of(vec![layer(1.0, None)]);
-    assert!(!clock_runs(&bare, false, true, Some(1.0), true), "nor a scene that has nothing that moves");
+    assert!(!clock_runs(&bare, false, true, Some(1.0)), "nor a scene that has nothing that moves");
+}
+
+#[test]
+fn behind_a_conversation_the_poses_at_nought_two_and_four_seconds_all_differ_and_with_less_motion_they_are_one() {
+    let scene = clouds();
+    let sizes = [Some((1920.0, 1080.0)), Some((1920.0, 1080.0))];
+    let t0 = Instant::now();
+    // A Thread that has a conversation in it (`calm` 1), the window in front and the keyboard here: the plan's clock goes with the window's, and each pose is a function of it.
+    let runs = clock_runs(&scene, false, true, Some(1.0));
+    let mut state = State::default();
+    let at: Vec<Vec<Pose>> = [0u64, 2, 4].iter().map(|second| state.poses(&scene, true, runs, t0 + seconds(*second))).collect();
+    assert_eq!(state.clock.seconds, 4.0, "the scene's clock went four seconds behind the conversation");
+    assert!(at[0] != at[1] && at[1] != at[2] && at[0] != at[2], "the three moments are three different poses: {at:?}");
+    assert!(next_wait(&scene, &times(&scene, state.clock.seconds), runs, &sizes).is_some(), "and the scene asks for its next frame");
+    // A window that asked for less motion: the clock does not run, every layer is at rest, and the three moments are the one pose, with no frame asked for.
+    let still = clock_runs(&scene, true, true, Some(1.0));
+    assert!(!still);
+    let mut quiet = State::default();
+    let at: Vec<Vec<Pose>> = [0u64, 2, 4].iter().map(|second| quiet.poses(&scene, false, still, t0 + seconds(*second))).collect();
+    assert!(at[0] == at[1] && at[1] == at[2], "with less motion the scene is the one picture: {at:?}");
+    assert_eq!(quiet.clock.seconds, 0.0, "and its clock has not gone");
+    assert_eq!(next_wait(&scene, &times(&scene, 0.0), still, &sizes), None, "nothing is asked of the window");
 }
 
 #[test]
@@ -150,7 +177,7 @@ fn a_layer_that_answers_the_work_runs_ahead_of_the_scene_while_it_goes_and_never
     state.poses(&scene, true, true, t0);
     let mut last = [0.0f64; 3];
     for tick in 1..=300u64 {
-        // Thirty seconds, the agent at work for the first twenty, the levels easing home after, and the clock running through the ease.
+        // Thirty seconds, the agent at work for the first twenty, the levels easing home after, and the clock running through the ease and then standing (the window is put behind another).
         let session = if tick <= 200 { answer::Session { busy: true, pace: 4, ..Default::default() } } else { answer::Session::default() };
         state.step_levels(&scene, session, t0 + Duration::from_millis(tick * 100));
         let runs = tick <= 200 || state.levels.busy > 0.0;
@@ -257,6 +284,39 @@ fn the_scenes_that_ship_all_move_and_ask_for_thirty_frames_a_second_at_the_most_
         assert_eq!(off, 0, "{}: a scene whose motion is off asks for nothing", scene.key());
     }
     assert!(busy.is_empty(), "{busy:#?}");
+}
+
+// A1212: the two scenes he named, as the plugins ship them (the window reads the same files): behind a conversation, with the window in front and the keyboard here, the clock of each runs and each is in three
+// different poses at 0, 2 and 4 seconds; with less motion every layer is at rest and the three are one.
+#[test]
+fn koi_mosaic_and_aurora_as_they_ship_are_in_three_poses_at_nought_two_and_four_seconds_behind_a_conversation_and_in_one_with_less_motion() {
+    use crate::config::Config;
+    use crate::plugin_host::ApprovalStore;
+    use crate::plugin_included::{self, Roots};
+    use crate::plugin_scenes::scenes_in;
+
+    let scratch = crate::testkit::scratch::Scratch::new("scenes-behind-a-conversation");
+    let own = scratch.create().join("own");
+    std::fs::create_dir_all(&own).expect("the person's folder");
+    let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
+    let roots = Roots { own, included: Some(plugins.clone()) };
+    let approvals = ApprovalStore::default().with_included(Some(plugins.as_path()));
+    let on = plugin_included::on(&Config::parse("").expect("an empty file"), &roots);
+    let found = scenes_in(&roots, &on, &approvals, false, &|_| None);
+    let t0 = Instant::now();
+    for key in ["open-scenes/koi-mosaic", "open-scenes/aurora"] {
+        let scene = found.scenes.iter().find(|scene| scene.key() == key).unwrap_or_else(|| panic!("{key} ships: {:?}", found.skipped));
+        assert!(clock_runs(scene, false, true, Some(1.0)), "{key}: its clock runs behind a conversation");
+        let mut state = State::default();
+        let moving: Vec<Vec<Pose>> = [0u64, 2, 4].iter().map(|second| state.poses(scene, true, true, t0 + seconds(*second))).collect();
+        assert!(moving[0] != moving[1] && moving[1] != moving[2] && moving[0] != moving[2], "{key}: the three moments are three different poses");
+        assert_eq!(state.clock.seconds, 4.0, "{key}: four seconds of its own clock");
+        // A window that asked for less motion: the clock does not run, every layer is at rest, and the three moments are the one pose.
+        assert!(!clock_runs(scene, true, true, Some(1.0)), "{key}: no clock with less motion");
+        let mut quiet = State::default();
+        let still: Vec<Vec<Pose>> = [0u64, 2, 4].iter().map(|second| quiet.poses(scene, false, false, t0 + seconds(*second))).collect();
+        assert!(still[0] == still[1] && still[1] == still[2], "{key}: with less motion the scene is the one picture");
+    }
 }
 
 #[test]

@@ -94,11 +94,6 @@ impl Session {
         session.pace = if session.busy { (1 + running.min(2) + u8::from(session.helpers > 0) + u8::from(session.making)).min(MOST_PACE) } else { 0 };
         session
     }
-
-    /// Whether the layers' own motion goes on for this session: the agent is at work, or helpers are.
-    pub fn lively(self) -> bool {
-        self.busy || self.helpers > 0
-    }
 }
 
 /// How long each level takes to come to its whole and to go back to nothing, in seconds.
