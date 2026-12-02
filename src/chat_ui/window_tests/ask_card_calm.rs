@@ -87,9 +87,10 @@ fn the_parts_of_the_card_that_asks_leave_are_a_gap_apart_and_a_padding_from_its_
             is(shut.1 - card.1, anatomy::PAD, "the head's room at the top", &when);
             is(right(card) - right(shut), anatomy::PAD, "the head's room at the right", &when);
             // The parts, a gap apart: the head (its one button is taller than its line, so the button is the head's height), the block, and the
-            // foot, which is `CONTROL` high. A script's box for a button is the line of its label, in the middle of the button, so the foot is read from the sum.
+            // foot, which is `PILL` high (it was `CONTROL`, 28, until the foot of the card was the pill of every other foot). A script's box for a
+            // button is the line of its label, in the middle of the button, so the foot is read from the sum.
             is(code.1 - bottom(shut), anatomy::GAP, "the room under the head", &when);
-            let sum = 2.0 * anatomy::PAD + shut.3 + code.3 + 2.0 * anatomy::GAP + crate::controls::CONTROL;
+            let sum = 2.0 * anatomy::PAD + shut.3 + code.3 + 2.0 * anatomy::GAP + crate::chat_ui::PILL;
             assert!((card.3 - sum).abs() < 1.0, "the card is {} high and is to be {sum}: padding, head, gap, block, gap, foot, padding {when}", card.3);
             // The foot is at the bottom right, and what is main is the last of it.
             is(right(card) - (right(allow) + ask_card::BUTTON_PAD), anatomy::PAD, "the foot's room at the right", &when);

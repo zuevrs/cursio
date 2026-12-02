@@ -8,7 +8,7 @@
 //!
 //! - the FRAME (`Seat::frame`): one corner of the ladder, one fill, one edge, the seat's room all round (`Measures::room`), and nothing else. There are three seats, because
 //!   there are three places a card stands: `Seat::Thread`, among the rows of the Thread, is the box of the user's own words (`Form::Card`, `card_ground`,
-//!   `user_box::edge`); `Seat::Field`, the card that a chip under the field opens (the queue, the plan), is the field's own surface (`field_ground`, `design::edge_on`), so a card that
+//!   `user_box::edge`); `Seat::Field`, the card that a chip under the field opens (the queue, the plan), is the field's own surface (`field_ground`, `Theme::outline_of`), so a card that
 //!   sits on the field is of the field's family in its fill and its edge, and of the Thread's cards in its corner: EVERY card of the Thread is a `Form::Card`, in the rows, at the end
 //!   of an answer and over the field alike (ask, failed turn, queue, plan, helpers), so the Thread has one corner; `Seat::Turn`, at the end of an answer, is Cursor's own card of the files
 //!   that the turn changed: quieter than the box of the user's words, and measured by its own `Measures` (`TURN_MEASURES`). The seats share everything under the frame.
@@ -181,12 +181,14 @@ impl Seat {
         }
     }
 
-    /// The colour of the one edge, mixed into the card's own fill (`Surface::edged` draws it inside the box, so it takes no room).
+    /// The colour of the one edge, mixed into the card's own fill (`Surface::edged` draws it inside the box, so it takes no room). Every seat has the outline of the Thread
+    /// (`Theme::outline_of`, which is `design::edge_on` in a Dark look): the card at the end of an answer and the card over the field had the plain 7 per cent in a Light look too,
+    /// `#efefef` round a white card on a sheet of `#f5f5f9`, 1.04 : 1, a line that the eye does not find, while the box of the user's words, the writing field under them and every
+    /// block of the Thread (`code_blocks::rim`) had the line that is found (`#dfdfe0`).
     pub(super) fn edge(self, theme: Theme) -> gpui_kit::Hsla {
         match self {
             Seat::Thread => user_box::edge(&theme),
-            Seat::Field => design::edge_on(&theme, field_ground(theme)),
-            Seat::Turn => design::edge_on(&theme, self.ground(theme)),
+            Seat::Field | Seat::Turn => theme.outline_of(self.ground(theme)),
         }
     }
 

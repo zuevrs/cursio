@@ -51,8 +51,8 @@ pub(in crate::chat_ui) const ROW_GAPS: &[Allowed] = &[
     allowed(
         list_slots::STRIP_GAP,
         "STRIP_GAP",
-        "the room above a row that follows an older answer: the line's `STRIP_HANG` and `STRIP_AIR` of air (`list_slots::STRIP_GAP`); more than 4 points from \
-         every window that was measured (Cursor 14, bb, Synara and T3 Code 8 to 16), chosen so that nothing moves when a row comes after the last answer",
+        "the room above a row that follows an older answer: the line's `STRIP_HANG` and `STRIP_AIR` of air (`list_slots::STRIP_GAP`), the air that a line inside a turn has (`BLOCK_GAP`), \
+         chosen so that nothing moves when a row comes after the last answer",
     ),
 ];
 

@@ -45,7 +45,8 @@ const EXPECT: &[Expect] = &[
     expect("chat-details-", &["box"], true),
     expect("chat-visual-preview-", &["box"], true),
     expect("chat-visual-source-", &["box"], true),
-    expect("chat-plan-", &["words"], true),
+    // The card of a plan is a plate as the others are and hangs out to the box's edge (mended to the new fact; it began the words' `TEXT_IN` in, a plate that stood out from the rest).
+    expect("chat-plan-", &["box"], true),
     expect("chat-footer-", &["words"], true),
     // The words of a note that is cut stop short of the button that opens the rest.
     expect("chat-note-", &["words"], false),

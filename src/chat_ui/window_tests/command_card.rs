@@ -232,8 +232,8 @@ fn the_verb_follows_the_state_of_the_call_and_a_command_at_work_opens_to_the_com
         assert_eq!(said.get("chat-tool-1"), Some(&("Running".to_string(), "Wait for the build to settle".to_string())), "at work: {said:?}");
         assert_eq!(said.get("chat-tool-2"), Some(&("Run".to_string(), "The tests".to_string())), "stopped, and the agent's `Run` that the verb says already is cut: {said:?}");
         assert_eq!(said.get("chat-tool-3"), Some(&("Ran".to_string(), "Check the code for mistakes".to_string())), "failed: {said:?}");
-        // A code that is not zero is still the quiet word at the end of the failed row.
-        assert!(rest.contains_key("chat-line-chip-3-0"), "the failed row keeps its `exit 1`: {:?}", names_with(&rest, "chat-"));
+        // A code that is not zero is no word at the end of the failed row: it is the line at the foot of its box (`command_exit.rs` opens it).
+        assert!(!rest.contains_key("chat-line-chip-3-0"), "the failed row has no word of its `exit 1`: {:?}", names_with(&rest, "chat-"));
         // The command at work has printed nothing: its card is the command alone.
         let open = opened(window, cx, "chat-tool-1");
         let (card, raw) = (box_of(&open, "chat-shell-card-1", "at work"), box_of(&open, "chat-raw-1", "at work"));

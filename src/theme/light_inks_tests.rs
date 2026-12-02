@@ -10,6 +10,15 @@ use crate::glass_style::{Platform, Strength};
 /// A hair for the rounding of the sRGB bytes.
 const SLACK: f32 = 0.01;
 
+/// How much of the colour of a change a diff's row has over the block's surface (`chat_ui::code_blocks::DIFF_TINT`, written again: a test of this folder cannot reach the Thread's private names).
+const DIFF_TINT: f32 = 0.12;
+
+/// The ONE surface that every block of the Thread stands on, and so what a diff's rows are laid over (`chat_ui::code_blocks::block_ground`, written again from the same lines: a fiftieth of the
+/// text over the pane in a dark look, the paper in a light one). It was the `Sunken` tone, which the rows of a patch were tried on before the Thread's surfaces were made one.
+fn block_surface(theme: &Theme) -> Hsla {
+    if theme.appearance == Appearance::Dark { mix(to_hsla(theme.term.bg), theme.text, 0.02) } else { design::fill(theme, Tone::Raised) }
+}
+
 /// Every light scheme of the catalogue.
 fn lights() -> Vec<&'static Scheme> {
     schemes::all().iter().filter(|scheme| scheme.family == Appearance::Light).collect()
@@ -144,13 +153,13 @@ fn the_rows_of_a_patch_have_a_hue_and_are_told_apart_in_every_light_look_and_are
     let mut wrong = Vec::new();
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
-        let well = design::fill(&theme, Tone::Sunken);
-        let (added, removed) = (theme.diff_fill(well, true, 0.16), theme.diff_fill(well, false, 0.16));
+        let well = block_surface(&theme);
+        let (added, removed) = (theme.diff_fill(well, true, DIFF_TINT), theme.diff_fill(well, false, DIFF_TINT));
         if scheme.family == Appearance::Dark {
             if (theme.diff_tint(true), theme.diff_tint(false)) != (theme.diff_add(), theme.diff_del()) {
                 wrong.push(format!("{}: the fill of a dark look is made of the mark's own colour, as it was", scheme.name));
             }
-            if (added, removed) != (mix(well, theme.diff_add(), 0.16), mix(well, theme.diff_del(), 0.16)) {
+            if (added, removed) != (mix(well, theme.diff_add(), DIFF_TINT), mix(well, theme.diff_del(), DIFF_TINT)) {
                 wrong.push(format!("{}: the rows of a dark look are what they were", scheme.name));
             }
             continue;
@@ -194,12 +203,12 @@ fn the_rows_of_a_patch_have_a_hue_and_are_told_apart_in_every_light_look_and_are
 fn the_setting_diff_colours_still_uses_the_marks_that_it_chose_for_the_fill_of_a_line() {
     for scheme in schemes::all() {
         let plain = Theme::from_scheme(scheme);
-        let well = design::fill(&plain, Tone::Sunken);
+        let well = block_surface(&plain);
         for choice in [DiffColours::ColourBlind, DiffColours::HighContrast] {
             let chosen = plain.with_diff_colours(choice);
             assert_eq!((chosen.diff_tint(true), chosen.diff_tint(false)), (chosen.diff_add(), chosen.diff_del()), "{} {choice:?}: the fill is made of the mark that the setting chose", scheme.name);
-            assert_eq!(chosen.diff_fill(well, true, 0.16), mix(well, chosen.diff_add(), chosen.diff_wash(0.16)), "{} {choice:?}: an added row is what it always was", scheme.name);
-            assert_eq!(chosen.diff_fill(well, false, 0.16), mix(well, chosen.diff_del(), chosen.diff_wash(0.16)), "{} {choice:?}: a removed row too", scheme.name);
+            assert_eq!(chosen.diff_fill(well, true, DIFF_TINT), mix(well, chosen.diff_add(), chosen.diff_wash(DIFF_TINT)), "{} {choice:?}: an added row is what it always was", scheme.name);
+            assert_eq!(chosen.diff_fill(well, false, DIFF_TINT), mix(well, chosen.diff_del(), chosen.diff_wash(DIFF_TINT)), "{} {choice:?}: a removed row too", scheme.name);
         }
         // `standard` hands the look back its own tint.
         assert_eq!(plain.with_diff_colours(DiffColours::ColourBlind).with_diff_colours(DiffColours::Standard).diff_tint(true), plain.diff_tint(true), "{}", scheme.name);

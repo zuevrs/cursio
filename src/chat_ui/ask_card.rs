@@ -1179,8 +1179,8 @@ struct Btn {
 }
 
 /// How far the fill of a button of the foot goes beyond its label at each side, in points. The box that a script has for a button is the
-/// label's, and the button is this much wider both ways.
-pub(super) const BUTTON_PAD: f32 = 14.0;
+/// label's, and the button is this much wider both ways (`cards::pill_shape`: the pill of the Thread's other cards).
+pub(super) const BUTTON_PAD: f32 = S3;
 
 fn foot_button(Btn { id, name, label, weight, tip, off, key }: Btn, theme: Theme, cx: &mut App, on: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
     let under = match weight {
@@ -1191,13 +1191,9 @@ fn foot_button(Btn { id, name, label, weight, tip, off, key }: Btn, theme: Theme
     let button = gpui_kit::component::button::Button::new(id)
         .label(SharedString::from(label))
         // A button that cannot be pressed now keeps its cap, dim, so that the row does not move when it can.
-        .when_some(key, |button, (key, ask)| button.child(key_hints::cap(key, ask, under, theme, off)))
-        .with_size(Size::Small)
-        .h(px(controls::CONTROL))
-        .px(px(BUTTON_PAD))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
-        .shaped(Form::Control)
+        .when_some(key, |button, (key, ask)| button.child(key_hints::cap(key, ask, under, theme, off)));
+    // The one pill of the Thread's cards, as `Try again` is (it was a button of 28 with a corner of 10 and words of 12.5 in the medium weight).
+    let button = pill_shape(button)
         .disabled(off)
         .map(|button| weighed(button, weight, theme, cx))
         .when_some(tip, |button, tip| button.tooltip(tip))
@@ -1250,10 +1246,10 @@ fn way_on_buttons(id: u64, label: &str, list: &super::agent_list::AgentList, off
     let caret = weighed(gpui_kit::component::button::Button::new(("ask-continue-with-caret", id as usize)), Weight::Ghost, theme, cx)
         .compact()
         .with_size(Size::XSmall)
-        .h(px(controls::CONTROL))
-        .w(px(controls::CONTROL))
+        .h(px(PILL))
+        .w(px(PILL))
         .px(px(0.0))
-        .shaped(Form::Control)
+        .shaped(Form::Chip)
         .disabled(off)
         .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, dim(theme)));
     let pick: super::agent_list::PickAgent = Rc::new(move |agent: &str, alt: bool, _: &mut Window, cx: &mut App| {
@@ -1326,19 +1322,21 @@ fn shown_details(details: &[Detail]) -> Vec<Detail> {
         .collect()
 }
 
-/// The lines of the block that a command or a change is shown in: sunken, mono, with no line round it. Added lines and removed ones take a
-/// step of the green and the red over the well, solid.
+/// The lines of the block that a command or a change is shown in: on the one surface of every block (`well_ground`), mono, with the one hairline of every block laid over it (`rim_in`: in a light look
+/// the surface is the card's own paper, and the line is what says where the block is). Added lines and removed ones take a tint of the green and the red over it (`DIFF_TINT`), solid. Its corner is the
+/// card's less the room between them, as a frame inside a padded frame has it (`Form::within`).
 fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) -> Div {
-    let well = design::fill(&theme, Tone::Sunken);
+    let well = well_ground(theme);
     let dim = dim(theme);
     div()
         .w_full()
         .flex()
         .flex_col()
         .py(px(design::SM))
-        .shaped(Form::Card)
+        .relative()
+        .shaped(Form::Chip)
         .overflow_hidden()
-        .tone(&theme, Tone::Sunken)
+        .bg(well)
         .font_family(mono.clone())
         .text_size(px(code_text_size()))
         .line_height(relative(1.45))
@@ -1348,8 +1346,8 @@ fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) 
                 Detail::At(_) => (" ", String::new(), dim, None),
                 Detail::Output(text) => (" ", drawn_line(text), theme.text, None),
                 Detail::File(path) => ("\u{2022}", drawn_line(path), dim, None),
-                Detail::Added(text) => ("+", drawn_line(text), theme.text, Some(theme.diff_fill(well, true, 0.18))),
-                Detail::Removed(text) => ("\u{2212}", drawn_line(text), theme.text, Some(theme.diff_fill(well, false, 0.18))),
+                Detail::Added(text) => ("+", drawn_line(text), theme.text, Some(theme.diff_fill(well, true, DIFF_TINT))),
+                Detail::Removed(text) => ("\u{2212}", drawn_line(text), theme.text, Some(theme.diff_fill(well, false, DIFF_TINT))),
                 Detail::Same(text) => (" ", drawn_line(text), dim, None),
                 Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => ("\u{2026}", super::rows::gap_words(line).unwrap_or_default(), dim, None),
                 Detail::Exit(code) => (" ", tr_f!("exit {code}", code = code), legible_on(theme.danger, well, theme), None),
@@ -1366,6 +1364,7 @@ fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) 
                 // block is where a command is read before it is allowed, and a cut line (`b223`) hid the end of it. A short line is one line, as before.
                 .child(div().flex_1().min_w_0().child(SharedString::from(text)))
         }))
+        .child(super::code_blocks::rim_in(theme, Form::Chip))
 }
 
 /// How many lines the block has when it is shown whole.

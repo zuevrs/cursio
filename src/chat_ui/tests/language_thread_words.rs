@@ -39,7 +39,7 @@ fn a_sentence_of_the_thread_with_holes_is_put_together_by_the_sentence_of_the_ta
 
 #[test]
 fn a_counted_noun_of_the_thread_has_the_three_forms_of_russian_and_the_two_that_english_always_had() {
-    for (count, words) in [(1, "1 File Changed"), (2, "2 Files Changed"), (1_234, "1,234 Files Changed")] {
+    for (count, words) in [(1, "1 file changed"), (2, "2 files changed"), (1_234, "1,234 files changed")] {
         assert_eq!(turn::changed_words(count), words);
     }
     assert_eq!(visual::about_words(1, false, 1), "1 row \u{b7} 1 column");

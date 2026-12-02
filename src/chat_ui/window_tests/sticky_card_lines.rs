@@ -5,14 +5,15 @@
 //! The test platform draws no picture, so the height is read from the box that the card was laid out in (`chat-sticky-prompt`). Each message that a person
 //! can send is tried both ways: the turn is over, and the message was sent while a turn runs (the case of his screenshot, A542).
 
-use super::cursor::{STICKY_LINE, STICKY_LINES};
+use super::cursor::{STICKY_LINE, STICKY_LINES, STICKY_PAD};
 use super::*;
 
 /// The window of the usual size: shorter than the answer, so that the message is above what is in sight at the end of the Thread.
 const WINDOW: (f32, f32) = (860.0, 520.0);
 
-/// The most that the card can be high: its four lines, the eight points over them and the twelve under them (the fade and the arrow stand in that room).
-const MOST: f32 = S2 + STICKY_LINES as f32 * STICKY_LINE + S3;
+/// The most that the card can be high: its four lines and the room over them and under them (the fade stands in that room; the arrow at the corner is the height of the last line, which
+/// it lies over). It was 8 over and 12 under until the card took the room of the box of a message in the flow.
+const MOST: f32 = 2.0 * STICKY_PAD + STICKY_LINES as f32 * STICKY_LINE;
 
 /// One turn: the message, and an answer long enough that the message is above what is in sight at the end of the Thread. The turn is over, or it
 /// is still working (the agent has begun and has said part of its answer), which is when the card comes up for a person.
@@ -50,7 +51,7 @@ fn the_card_holds_to_four_lines(cx: &mut TestAppContext, what: &str, prompt: &st
             let files = files.iter().map(|file| file.to_string()).collect();
             let card = card_in(cx, width, turn(prompt, files, running)).unwrap_or_else(|| panic!("{what}: the prompt sticks over the long answer ({width} wide, working: {running})"));
             assert!(card.3 <= MOST + 0.5, "{what} ({width} wide, working: {running}): the card is at most {MOST} high, got {card:?}");
-            assert!(card.3 >= S2 + STICKY_LINE + S3 - 1.0, "{what} ({width} wide, working: {running}): and it is not an empty strip, got {card:?}");
+            assert!(card.3 >= 2.0 * STICKY_PAD + STICKY_LINE - 1.0, "{what} ({width} wide, working: {running}): and it is not an empty strip, got {card:?}");
         }
     }
 }
@@ -67,8 +68,8 @@ fn a_prompt_of_one_two_four_and_five_lines_is_as_high_as_its_lines_up_to_four(cx
     for (lines, taller) in [(1, false), (2, true), (4, true), (5, true)] {
         let card = card_in(cx, WINDOW.0, turn(&a_message_of_lines(lines), Vec::new(), false)).expect("the prompt sticks over the long answer");
         let shown = lines.min(STICKY_LINES) as f32;
-        assert!((card.3 - (S2 + shown * STICKY_LINE + S3)).abs() <= 1.0, "{lines} lines show {shown} of them: got {card:?}");
-        assert_eq!(taller, card.3 > S2 + STICKY_LINE + S3 + 1.0, "{lines} lines");
+        assert!((card.3 - (2.0 * STICKY_PAD + shown * STICKY_LINE)).abs() <= 1.0, "{lines} lines show {shown} of them: got {card:?}");
+        assert_eq!(taller, card.3 > 2.0 * STICKY_PAD + STICKY_LINE + 1.0, "{lines} lines");
     }
 }
 

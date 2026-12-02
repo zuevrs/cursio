@@ -58,7 +58,7 @@ fn the_colours_of_the_ring_are_the_dots_done_waiting_and_danger() {
     for scheme in [Appearance::Dark, Appearance::Light] {
         let theme = Theme::from_scheme(schemes::default_for(scheme));
         assert_eq!(Status::Needs.colour(theme), theme.waiting);
-        assert_eq!(Status::Failed.colour(theme), theme.danger);
+        assert_eq!(Status::Failed.colour(theme), theme.failed_mark());
         assert_eq!(Status::Unseen.colour(theme), theme.done);
     }
 }

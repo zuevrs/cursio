@@ -54,6 +54,7 @@ pub(super) fn tree(value: &Value, (ix, root): (usize, usize), theme: Theme, mono
     });
     div()
         .w_full()
+        .relative()
         .flex()
         .flex_col()
         .py(px(S2))
@@ -64,6 +65,7 @@ pub(super) fn tree(value: &Value, (ix, root): (usize, usize), theme: Theme, mono
         .text_size(px(code_text_size()))
         .line_height(relative(well::LINE_RATIO))
         .children(lines.iter().map(|line| row(line, (ix, root), theme, view)))
+        .child(rim(theme))
         .into_any_element()
 }
 

@@ -6,7 +6,7 @@ use gpui_kit::Hsla;
 
 /// How wide a figure is, in the share of the code's size that the column of a number is given for each of its digits: a figure of a monospaced face is about 0.6 of its size, and a little more
 /// leaves room for a face that is wider. The numbers are set to the right of their column, so the room that is left stands at its left.
-const DIGIT: f32 = 0.62;
+pub(super) const DIGIT: f32 = 0.62;
 
 /// The numbers of one row: its line in the file as it was and in the file as it is. A line that was put in has no number in the old file, and a line that was taken away has none in the new.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -22,7 +22,7 @@ fn what_asks_and_what_finished_unseen_are_in_warn_and_ok_in_words_and_in_waiting
         assert_eq!(Status::Needs.colour(theme), theme.waiting, "{name}: and in `waiting` in its dot");
         assert_eq!(Status::Unseen.colour(theme), theme.done, "{name}: and in `done` in its dot");
         assert_eq!(Status::Failed.word_colour(theme), theme.danger, "{name}: a failure is in `danger` in words");
-        assert_eq!(Status::Failed.colour(theme), theme.danger, "{name}: and in its dot: the red is made to be read already");
+        assert_eq!(Status::Failed.colour(theme), theme.failed_mark(), "{name}: and its dot is the vivid red of a mark, which is read at 3 : 1, where the words are the pale red read at 4.5 : 1");
         assert_eq!(Status::Working.word_colour(theme), Status::Working.colour(theme), "{name}: work is the one colour for a word and for a mark");
         for status in [Status::Needs, Status::Unseen] {
             assert_ne!(status.word_colour(theme), status.colour(theme), "{name}: {status:?} has a colour of its own for words");

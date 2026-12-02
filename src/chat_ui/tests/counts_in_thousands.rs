@@ -33,7 +33,7 @@ fn the_way_to_the_whole_of_a_print_and_the_rows_for_lines_that_are_left_out_have
 #[test]
 fn what_a_turn_changed_is_said_with_commas_in_the_card_at_its_end() {
     for (count, said) in BIG {
-        assert_eq!(turn::changed_words(count), format!("{said} Files Changed"));
+        assert_eq!(turn::changed_words(count), format!("{said} files changed"));
         assert_eq!(turn::more_words(count), format!("and {said} more in Review"));
         assert_eq!(turn::show_more_words(count), format!("Show {said} more"));
     }

@@ -425,23 +425,23 @@ pub(super) fn time_words(state: ToolState, took: Option<Duration>) -> Option<Str
     }
 }
 
-/// What the row of a command says of how it ended: `exit 101` when it ended with a code that is not zero, and nothing for one that went well,
-/// one that was stopped (its verb says that it did not end, and the code that a signal gives, 143 or 137, would say it twice) and one that is at work. The
-/// code is the last entry of what the call printed (`Detail::Exit`, which the engine puts after the cut and only for a code that is not zero):
-/// before this a row that failed and one that went well looked alike until one was pressed, and a Thread of forty rows was read by opening them.
-pub(super) fn exit_words(details: &[Detail], state: ToolState) -> Option<String> {
+/// The code that a command ended with, for the box that its row opens to (`exit 101` is a line at the foot of it): the code when it is not zero, and none for a command that went well,
+/// one that was stopped (its verb says that it did not end, and the code that a signal gives, 143 or 137, would say it twice) and one that is at work. The code is the last entry of what the call
+/// printed (`Detail::Exit`, which the engine puts after the cut and only for a code that is not zero). The row itself says nothing of it: a row is the verb and the command, as Cursor's is.
+pub(super) fn exit_code(details: &[Detail], state: ToolState) -> Option<i32> {
     match (state, details.last()) {
-        (ToolState::Done | ToolState::Failed, Some(Detail::Exit(code))) if *code != 0 => Some(tr_f!("exit {code}", code = code)),
+        (ToolState::Done | ToolState::Failed, Some(Detail::Exit(code))) if *code != 0 => Some(*code),
         _ => None,
     }
 }
 
 /// The verb of a row (`Reading`, `Ran`). The one sign that a tool is at work is that its verb shimmers; where motion is not wanted the
-/// verb is in the colour of the text and not the dim one. It is the quiet one when the tool failed too (a read or an edit says `attempted`).
-pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, theme: Theme) -> AnyElement {
+/// verb is in the colour of the text and not the dim one. It is the quiet one when the tool failed too (a read or an edit says `attempted`). `lit` is the row pointed at that opens:
+/// it has no fill under the pointer, so its verb goes one step up, to the text.
+pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, lit: bool, theme: Theme) -> AnyElement {
     let running = state == ToolState::Running;
     let moves = widgets::moves();
-    let ink = if running && !moves { theme.text } else { dim(theme) };
+    let ink = if (running && !moves) || lit { theme.text } else { dim(theme) };
     #[cfg(test)]
     agent_row::note_inks(&format!("chat-verb-{ix}"), ink, None);
     let word = div().flex_none().text_size(px(THREAD_ROW)).text_color(ink);
@@ -605,7 +605,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
     }));
     let more = usual.is_some();
     let toggle = look.view.clone();
-    // A row has no fill at rest and no frame: the tone of the pane a step towards the text when it is pointed at, and corners of 6.
+    // A row has no fill at rest, no frame and none under the pointer: a row that opens has the hand, the chevron that comes in and its words one step up (`lit`) to say so.
     let stop = look.view.read_with(cx, |this, cx| this.stop_handle(&format!("tool-open-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
     // The row of a child agent has a card of what it was sent to do, which comes after the pointer has rested on the row (`assign_card`).
     let assign = assign_card::of(look.tool, look.view, theme, cx);
@@ -619,6 +619,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
     // one word space (`S1`, the gap that the line of a run has) from it, where the words end at the edge of the line it stands at that edge and never over them.
     let header = OnLine::new(("tool-hover", ix), move |pointed, layer, window, cx| {
         let pointed = pointed || keyboard_on(&stop, window);
+        let lit = pointed && more;
         let header = div()
             .id(("tool", ix))
             .relative()
@@ -639,7 +640,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
                 })
             })
             .when(more, |this| {
-                let line = this.cursor_pointer().eased_hover_tone(&theme, Tone::Raised).on_click({
+                let line = this.cursor_pointer().on_click({
                     let key = key.clone();
                     move |_: &ClickEvent, _, cx| {
                         let key = key.clone();
@@ -663,9 +664,9 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
                     .gap(px(S1))
                     // Named by the row, so that a test or a script reads how wide the words of the verb are (`Read attempted` is wider than `Read`).
                     // Not `chat-tool-…`: what counts the boxes of that prefix counts the rows. A row that says no verb (a slash command) has none.
-                    .when(!verb.is_empty(), |this| this.child(named(div().flex().flex_none().child(verb_el(verb, state, ix, theme)), move || format!("chat-verb-{ix}"))))
+                    .when(!verb.is_empty(), |this| this.child(named(div().flex().flex_none().child(verb_el(verb, state, ix, lit, theme)), move || format!("chat-verb-{ix}"))))
                     // The object is as wide as its words and gives way at the end of the line (it has no room of its own to grow into), and the ink that it and its parts take is the line's.
-                    .child(named(div().min_w_0().flex().overflow_hidden().text_color(thing).child(object), move || format!("chat-line-object-{ix}")))
+                    .child(named(div().min_w_0().flex().overflow_hidden().text_color(if lit { dim(theme) } else { thing }).child(object), move || format!("chat-line-object-{ix}")))
                     .children(said)
                     .when(more, |this| this.child(line_chevron(open, moving, ("tool-chevron", ix), "tool-chevron-fade", format!("chat-line-chevron-{ix}"), pointed, theme, window, cx))),
             )
@@ -710,11 +711,12 @@ fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>
     let none: &[Inked] = &[];
     let ink = Some((look.ix, none));
     if !pictures::carries(lines) {
-        return details_ink(lines, most.min(MOST_CARD), look.theme, look.mono, lang, ink).into_any_element();
+        return details_ink(lines, most.min(MOST_CARD), look.theme, look.mono, lang, ink).child(rim(look.theme)).into_any_element();
     }
     let (addresses, words) = pictures::split_pictures(lines);
     details_ink(&words, most.min(MOST_CARD), look.theme, look.mono, lang, ink)
         .child(pictures::tool_pictures(&addresses, look.ix, look.theme, !words.is_empty(), look.view))
+        .child(rim(look.theme))
         .into_any_element()
 }
 
@@ -722,7 +724,7 @@ fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>
 /// `chat-binary-…` so that a test or a script knows that the bytes were not set. The lines themselves stay in the call.
 fn binary_el(words: String, look: &Look) -> AnyElement {
     let ix = look.ix;
-    named(details_lit(&[Detail::Output(words)], 1, look.theme, look.mono, None), move || format!("chat-binary-{ix}")).into_any_element()
+    named(details_lit(&[Detail::Output(words)], 1, look.theme, look.mono, None).child(rim(look.theme)), move || format!("chat-binary-{ix}")).into_any_element()
 }
 
 /// The lines that the call printed in colour, as the log of the window was told them (`Event::Ink`): none for a call that printed none.
@@ -805,10 +807,9 @@ pub(super) fn command_runs_drawn() -> std::collections::BTreeMap<String, Vec<(us
     COMMAND_RUNS.with(|runs| runs.borrow().clone())
 }
 
-/// A command: its words as code, how it ended and how long it took. It is one line at rest, with none of what it printed under it, also when
-/// it did not go well (Cursor's way: nothing is red); a code that is not zero is the quiet word `exit 101` at the end of the line (`exit_words`,
-/// the one word of a failure that is given back, a word of state in the ink of the verb and never red); it opens to the box of `shell_card`: what it printed, the code that it ended with among
-/// it, scrolled in at most 200 points, and the way to all of it where the card holds more.
+/// A command: its words as code and how long it took. It is one line at rest, with none of what it printed under it, also when
+/// it did not go well (Cursor's way: nothing is red, and the row has no word of the code); it opens to the box of `shell_card`: what it printed, scrolled in at most 200 points, and under it, outside
+/// the scroll, the code that it ended with as a line of its own (`exit_code`, `exit 101`, in the ink of the rest of it), and the way to all of it where the card holds more.
 /// Where the agent said what the command is for (`Tool::purpose`) the row says those words (`Ran Count the lines of the Rust files`, as `chat_tools::purpose_words` reads them) and no longer the command
 /// line, and the box holds the command itself, whole, over what it printed.
 fn command(look: &Look, cx: &App) -> AnyElement {
@@ -835,8 +836,10 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let (kept, left) = counted(tool, lines);
     // The box scrolls what it holds, so it has no count of the lines under its edge: the way to all of the lines is the accent word that the other rows have, where the call holds more than the card shows.
     let all = binary.is_none().then(|| (opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL));
+    // The code that it ended with is a line of its own at the foot of its box, under what scrolls, and no word at the end of its row.
+    let code = exit_code(&tool.details, look.state);
     let (details, whole) = (plain(lines), plain(&tool.whole));
-    let mut chips: Vec<AnyElement> = exit_words(&tool.details, look.state).map(|words| chip(words, dim(look.theme), None)).into_iter().collect();
+    let mut chips: Vec<AnyElement> = Vec::new();
     // A command at work may be sent to the background where the agent's steer does that (b1699): the one action of its row.
     if look.state == ToolState::Running {
         chips.extend(command_background::offer(look.ix, look.theme, look.view, cx));
@@ -844,7 +847,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     // A command that the row says in fewer words than it was worded in (its shell and its folder taken away, or what it looks at) opens, even
     // if it printed nothing: the card keeps what ran.
     let raw = said.raw;
-    let parts = Parts { verb: said.verb, object, chips, usual: (turn::opens(&tool.details) || raw.is_some()).then_some(false), line: None };
+    let parts = Parts { verb: said.verb, object, chips, usual: (turn::opens(&tool.details) || code.is_some() || raw.is_some()).then_some(false), line: None };
     let ix = look.ix;
     frame_with(
         look,
@@ -860,6 +863,15 @@ fn command(look: &Look, cx: &App) -> AnyElement {
                 Some(words) => binary_line(words.clone(), look),
                 None => scrolled(printed(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, &ink), ix, all_open, look.view, cx),
             });
+            // The code is under the box that scrolls and not the last of its lines: a print of more than the 200 points that the box shows would keep it behind its scroll.
+            let foot = code.map(|code| {
+                let ground = box_ground(look.theme);
+                printed_ink(&[Detail::Exit(code)], 1, look.theme, quiet_on(look.theme, ground), ground, None).into_any_element()
+            });
+            let output = match (output, foot) {
+                (Some(lines), Some(foot)) => Some(div().w_full().flex().flex_col().child(lines).child(foot).into_any_element()),
+                (lines, foot) => lines.or(foot),
+            };
             // The box holds the command, whole, where the row says it in other words than its own (the agent's words, or the shell and the folder taken away); a row that says the line itself has the box of
             // what it printed alone.
             (raw.is_some() || output.is_some()).then(|| shell_card(raw.as_deref(), output, look, cx, true, format!("chat-shell-card-{ix}")))
@@ -1192,11 +1204,12 @@ fn hunk_cards(
             // said the agent's whole path and cut it at its end.
             let (head_front, head_name) = head_parts(&look.folder, hunk.path.as_deref(), hunk.skipped_before, h);
             let (head_probe, front_probe, name_probe) = (id_prefix.clone(), id_prefix.clone(), id_prefix.clone());
-            // What came of a hunk is a word with a little of its colour in the well (solid, no tint laid over it). In a light look the head is the pane's own ground with a hairline under it:
-            // a head that is a grey step from the well is the one flat strip of the card, and the rows under it are the only part that has a hue.
+            // What came of a hunk is a word with a little of its colour in the well (solid, no tint laid over it). The head is a hair of the text over the well, a tint over the block's one surface and
+            // never a grey of its own (it was the pane's own ground in a light look and a darker band in a dark one); in a light look a hairline lies under it as well, as a head that is only a grey step
+            // from the well is the one flat strip of the card, and the rows under it are the only part that has a hue.
             let light = theme.appearance == crate::theme::Appearance::Light;
             let well = well_ground(theme);
-            let bar_fill = if light { pane(theme) } else { mix(well, theme.text, 0.04) };
+            let bar_fill = mix(well, theme.text, 0.04);
             let status_badge = match state {
                 tools::HunkState::Pending => None,
                 tools::HunkState::Accepted => {
@@ -1255,6 +1268,8 @@ fn hunk_cards(
                 .flex()
                 .items_center()
                 .gap(px(S2))
+                // `overflow_hidden` of the card cuts to a rectangle and does not round what is inside, so the band has the card's own top corners or it paints square ones over the arc.
+                .shaped_top(Form::Card)
                 .bg(bar_fill)
                 .relative()
                 .text_size(px(THREAD_META))
@@ -1295,7 +1310,7 @@ fn hunk_cards(
                 .when(light, |bar| bar.child(div().absolute().left_0().right_0().bottom_0().h(px(1.0)).bg(design::line(&theme, Tone::Sunken))));
             // A change that came with an exact patch has the line of each row beside it (`hunk.starts`); one that came as text has no place in its file and is as it was.
             let body = details_placed(&hunk.lines, take, theme, &mono, None, None, hunk.starts);
-            div().w_full().flex().flex_col().shaped(Form::Card).overflow_hidden().bg(well).child(bar).child(body)
+            div().w_full().relative().flex().flex_col().shaped(Form::Card).overflow_hidden().bg(well).child(bar).child(body).child(rim(theme))
         }))
         .into_any_element()
 }
@@ -2181,7 +2196,8 @@ fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, 
     let reveal = view.clone();
     // What is blocked is said in the head as well as in the list, as the drawer says it: a list that is shut must not hide it.
     let blocked = phases.map_or(0, |phases| crate::acp::plan::tally(phases).blocked);
-    let mut head = Head::new(("plan", 0), strip.words())
+    // The head names the plan and the step at work; how far it has come is the ring, the line under the head and the chip under the card (`Plan 1/3`), so it is not said a fourth time.
+    let mut head = Head::new(("plan", 0), tr!("Plan"))
         .sign(widgets::ring(percent, 14.0, if blocked > 0 { theme.warn } else { theme.text_dim }))
         .press(
             move |_: &ClickEvent, _, cx| {
@@ -2708,7 +2724,7 @@ pub(super) fn subagents_roster(
                 let status_dot: AnyElement = match sub.status {
                     AgentStatus::Pending | AgentStatus::Running => widgets::dot(theme.working(), 6.0).into_any_element(),
                     AgentStatus::Completed => glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.ok).into_any_element(),
-                    AgentStatus::Failed => widgets::dot(theme.danger, 6.0).into_any_element(),
+                    AgentStatus::Failed => widgets::dot(theme.failed_mark(), 6.0).into_any_element(),
                     AgentStatus::Aborted => widgets::dot(theme.text_faint, 6.0).into_any_element(),
                 };
                 let id_for_row = sub.id.clone();

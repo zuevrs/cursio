@@ -327,7 +327,7 @@ impl ChatView {
     }
 
     /// Follow-up messages that wait for their turn while the agent works: the card of the chip `Queue`, the Thread's one card (`thread_card`) on the field's seat: its
-    /// head says how many wait (`2 Queued`) and a row for each message says it in one cut line, with a mark, the number of files it carries, and at its right `Steer` (or
+    /// head says that they wait (`Queued`, the count is the chip's) and a row for each message says it in one cut line, with a mark, the number of files it carries, and at its right `Steer` (or
     /// `Send now` where the agent starts it as a new turn) in the quiet words; while the pointer or the keyboard is on the row, the menu of the row and the quiet `×` that takes it
     /// back show too. The lines that left (`motion::Queue`) are kept for the time of their going.
     pub(super) fn queued_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -398,7 +398,8 @@ impl ChatView {
             let row = motion::gone_row(line, theme);
             entries.insert(line.at.min(entries.len()), row);
         }
-        let head = Head::new(("queued", 0), tr_f!("{n} Queued", n = total.max(1))).mark("chat-queued-head");
+        // The head names what the card holds; the count is the chip's under it (`Queue 2`), said once.
+        let head = Head::new(("queued", 0), tr!("Queued")).mark("chat-queued-head");
         let note = back.map(|words| {
             let (first, rest) = words.split_once('\n').map_or((words.as_str(), ""), |(first, rest)| (first, rest));
             let lines = div().w_full().px(px(thread_card::SIDE)).pb(px(S1)).text_size(px(thread_card::FIGURE)).line_height(px(thread_card::LINE));
@@ -538,7 +539,7 @@ impl ChatView {
             let dot = if term.reconnecting {
                 widgets::spinner(12.0, theme.warn, "chat-reconnect-spin")
             } else {
-                widgets::dot(theme.danger, 6.0).into_any_element()
+                widgets::dot(theme.failed_mark(), 6.0).into_any_element()
             };
             return Some(
                 named(pill.child(dot).child(text), || "chat-reconnecting-line".to_string()).into_any_element(),

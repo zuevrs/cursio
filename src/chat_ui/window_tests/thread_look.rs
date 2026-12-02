@@ -90,8 +90,8 @@ fn failures() -> Vec<Event> {
     ]
 }
 
-// Cursor's way (fix7_thread_look): a failure is not drawn red. Mended to the new fact: the row of a command that ended with a code has
-// the quiet word `exit 101` at its end (window_tests/command_exit.rs), so what is pinned here is that no word of a failure is drawn in a box of its own.
+// Cursor's way (fix7_thread_look): a failure is not drawn red. Mended to the new fact: the row of a command that ended with a code says nothing of it
+// (the code is the last line of what it printed, in its open card), so what is pinned here is that no word of a failure is drawn in a box of its own.
 #[gpui_kit::test]
 fn a_call_that_failed_has_no_red_word_at_the_end_of_its_row_and_no_line_under_it_and_a_read_or_an_edit_says_it_was_attempted(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, failures());

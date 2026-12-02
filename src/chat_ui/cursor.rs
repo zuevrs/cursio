@@ -449,8 +449,9 @@ impl ChatView {
         // those lines and no higher, so that a line that wraps more than once cannot make the card taller either; the fade at the foot is what says it goes on.
         let (shown, _) = crate::graphemes::clamp_lines(&words, STICKY_LINES);
         let shown = SharedString::from(shown.to_string());
-        // The card of what was said keeps the tone and the edge that the box of a message had (a past message has no box since his A909a, and this card is the one
-        // that does); its arrow has nothing round it until it is pointed at.
+        // The card of what was said is the box of a message in the flow (`rows::user_row`): the same corner, the same fill and NO line round it (his A930b took the line off the box in the
+        // flow, and this card had kept it), the same room at its sides and its foot; its words are the compact ones of an echo (12 on 19, at most four lines), which is the one thing that
+        // is smaller. Its arrow has nothing round it until it is pointed at.
         let ground = user_box::ground(&theme);
         let pointed = user_box::card_pointed(&theme);
         let view = cx.entity().downgrade();
@@ -482,12 +483,10 @@ impl ChatView {
             .w_full()
             .min_w_0()
             .overflow_hidden()
-            .shaped(Form::Control)
+            .shaped(Form::Card)
             .bg(ground)
-            .edged(user_box::edge(&theme))
-            .px(px(S3))
-            .pt(px(S2))
-            .pb(px(S3))
+            .px(px(user_box::TEXT_IN))
+            .py(px(STICKY_PAD))
             // A press on the card takes the list to the message it shows (the way the rows of the strip do). It is the card's own: no selection starts in the row that
             // is under the card and no message there opens for editing, and the keyboard stays where it was (in the field it would be the field's own keys that come
             // next, and the person who went on with the keys between messages would find them gone).
@@ -657,6 +656,8 @@ impl gpui_kit::Element for AboveFoot {
 /// How many lines of the message the card shows, and how high a line of it is.
 pub(super) const STICKY_LINES: usize = 4;
 pub(super) const STICKY_LINE: f32 = 19.0;
+/// The room over the words of the card and under them: the box of a message in the flow has the same (`rows::user_row`), so the card is as high as its lines and twice this.
+pub(super) const STICKY_PAD: f32 = S2;
 
 // ---- the bar over a selection of the conversation ------------------------------------------------------------------------------
 

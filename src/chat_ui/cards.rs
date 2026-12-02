@@ -1563,16 +1563,14 @@ fn error_look(primary: bool, theme: &Theme, cx: &App) -> ButtonCustomVariant {
 /// pointed and pressed fills are the variant's, and the kit draws them as they are given (`widgets::on_picked` does the same for a button on a picked card).
 pub(super) fn error_button_as(button: Button, primary: bool, theme: Theme, cx: &App) -> Button {
     let look = error_look(primary, &theme, cx);
-    let button = button
-        .custom(look)
-        .compact()
-        .with_size(Size::XSmall)
-        .h(px(PILL))
-        .px(px(S3))
-        .shaped(Form::Chip)
-        .text_size(px(THREAD_META))
-        .tab_stop(true);
+    let button = pill_shape(button.custom(look)).tab_stop(true);
     if primary { button.bg(crate::design::primary(&theme).fill) } else { button }
+}
+
+/// The shape of every pill of a card of the Thread: `PILL` (24) high, the corner of a chip, `S3` at each side of its words, the Thread's small size of words. `Try again` and `Continue` of a failed
+/// turn and the three answers of a permission (`Allow`, `Reject`, `Always allow`) are this one shape; what tells them apart is rank, and rank is the fill alone (filled, a step lit, bare).
+pub(super) fn pill_shape(button: Button) -> Button {
+    button.compact().with_size(Size::XSmall).h(px(PILL)).px(px(S3)).shaped(Form::Chip).text_size(px(THREAD_META))
 }
 
 /// The mark of a turn that failed and its ink: the danger tone, and the amber of waiting where it is a limit, which ends by itself or another agent goes on with
@@ -2764,7 +2762,7 @@ pub(super) fn queue_menu(
 const SHOW_EVERY_FILE: &str = tr_const!("Show the changes of every file");
 const HIDE_EVERY_FILE: &str = tr_const!("Hide the changes of every file");
 
-/// The card at the end of a turn that changed files, as Cursor draws it: a head that says `12 Files Changed` (nothing counted beside it: the fold line above the answer says how many lines
+/// The card at the end of a turn that changed files, as Cursor draws it: a head that says `12 files changed` (nothing counted beside it: the fold line above the answer says how many lines
 /// were added and taken away), with `Undo all`, `Keep all` and `Review` at its right in the quiet ink; a row for each file (`turn::card_rows`: up to five files are all listed, and more than
 /// that the first four and a row, `Show 8 more`, that lists the rest where they are, the card growing from it (`motion::reveal` over `thread_card::EASE`, and where motion is not wanted the
 /// card is as it ends up); a card opened up to `MOST_EDITED` ends with words that say where the others are). A row is the file's own picture (`files_list::icon_of`, the one family of the

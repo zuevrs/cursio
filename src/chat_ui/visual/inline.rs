@@ -222,7 +222,7 @@ pub(super) fn body(card: &Card, id: usize, theme: Theme, view: &WeakEntity<ChatV
                     .flex()
                     .items_center()
                     .border_t_1()
-                    .border_color(theme.card_border)
+                    .border_color(theme.outline_of(block_ground(theme)))
                     .text_size(px(THREAD_META))
                     .text_color(dim)
                     .when_some(tip, |this, tip| this.tooltip(widgets::tip_rows_of(vec![(SharedString::from(tip), None)], None, theme)))

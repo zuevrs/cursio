@@ -1,4 +1,4 @@
-//! The Run button in the head of a block of shell in the Thread (`chat_ui::run_block`): a block of shell has it before the copy sign, inside the head, at 860 and at 420
+//! The Run button of a block of shell in the Thread (`chat_ui::run_block`): a block of shell has it before the copy sign, in the pill on the block's top edge, at 860 and at 420
 //! points; a block of Rust, a session (`console`), a block with no language and a block with nothing to run have not; a press asks the window to type the block into a new
 //! Terminal tab and says nothing to the agent. The window that opens the tab is `workspace::block_run_tests`. No agent runs.
 
@@ -34,7 +34,7 @@ fn typing(cx: &mut TestAppContext, view: &Entity<ChatView>) -> std::rc::Rc<std::
 }
 
 #[gpui_kit::test]
-fn a_block_of_shell_has_run_in_its_head_before_the_copy_sign_and_inside_the_block(cx: &mut TestAppContext) {
+fn a_block_of_shell_has_run_before_the_copy_sign_in_one_row_and_inside_the_block_s_width(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, thread("sh", "ls\necho all done\n"));
     for width in [860.0f32, 420.0] {
         let boxes = drawn(cx, handle, width);
@@ -44,9 +44,8 @@ fn a_block_of_shell_has_run_in_its_head_before_the_copy_sign_and_inside_the_bloc
         let lines = names_with(&boxes, "chat-block-lines-");
         let block = boxes[&format!("chat-code-{}", lines[0].trim_start_matches("chat-block-lines-"))];
         let (run, copy) = (boxes[&run[0]], boxes[&copy[0]]);
-        assert!(run.1 >= block.1 && run.1 + run.3 <= block.1 + 28.5, "in the head of 28 points at {width}px: {run:?} in the block {block:?}");
         assert!(run.0 + run.2 <= copy.0 + 0.5, "before the copy sign, not over it, at {width}px: {run:?} and {copy:?}");
-        assert!(run.0 >= block.0 && copy.0 + copy.2 <= block.0 + block.2 + 0.5, "both inside the block at {width}px: {run:?} {copy:?} in {block:?}");
+        assert!(run.0 >= block.0 && copy.0 + copy.2 <= block.0 + block.2 + 0.5, "both within the block's width at {width}px: {run:?} {copy:?} in {block:?}");
         let middle = |place: (f32, f32, f32, f32)| place.1 + place.3 / 2.0;
         assert!((middle(run) - middle(copy)).abs() < 1.5, "in one row with Copy at {width}px: {run:?} {copy:?}");
         // The rule of the hit areas of a Thread: a control is 24 points each way at the least, in the box that the pointer finds it in.

@@ -818,7 +818,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         .items_center()
         .gap(px(S2))
         .border_b_1()
-        .border_color(theme.card_border)
+        .border_color(theme.outline_of(block_ground(theme)))
         .text_size(px(THREAD_META))
         .text_color(dim)
         .child(glyph(kind.icon(), 12.0, dim))
@@ -912,25 +912,24 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
             .px(px(S2))
             .truncate()
             .when(table.numeric[c], |this| this.text_right())
-            .when(head, |this| this.font_weight(FontWeight::SEMIBOLD).text_color(theme.text))
+            .when(head, |this| this.text_color(dim))
             .child(SharedString::from(text.to_string()))
     };
+    // A table is one thing in the Thread whether the model wrote it as a table or as a block of CSV: the head row is in the quiet words of the look on the same hair of a band (`table_head_ground`),
+    // and the rows are on the block's ground with no stripe and no line between them, as the cells of the library's table are.
     let head = div()
         .flex()
         .flex_none()
         .h(px(28.0))
         .items_center()
-        .bg(theme.text.opacity(0.07))
-        .border_b_1()
-        .border_color(theme.card_border)
+        .bg(super::code_blocks::table_head_ground(theme))
         .children(table.header.iter().enumerate().map(|(c, text)| cell(c, text, true)));
-    let rows = table.rows.iter().take(shown).enumerate().map(|(r, row)| {
+    let rows = table.rows.iter().take(shown).map(|row| {
         div()
             .flex()
             .flex_none()
             .h(px(26.0))
             .items_center()
-            .when(r % 2 == 1, |this| this.bg(theme.text.opacity(0.035)))
             .children(row.iter().enumerate().map(|(c, text)| cell(c, text, false)))
     });
     let more = (left > 0).then(|| {
@@ -997,7 +996,7 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
             move || format!("chat-visual-table-{id}"),
         ))
         .when(foot, |this| {
-            this.child(div().w_full().flex().items_center().gap(px(S2)).px(px(S2)).py(px(S1)).border_t_1().border_color(theme.card_border).text_size(px(THREAD_META)).children(more).children(fewer))
+            this.child(div().w_full().flex().items_center().gap(px(S2)).px(px(S2)).py(px(S1)).border_t_1().border_color(theme.outline_of(block_ground(theme))).text_size(px(THREAD_META)).children(more).children(fewer))
         })
         .into_any_element()
 }

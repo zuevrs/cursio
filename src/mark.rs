@@ -292,25 +292,26 @@ impl Status {
         }
     }
 
-    /// The colour of its DOT: `waiting` and `done` are made to be seen at 3 to 1 on what they lie on. Words that say the same are read at 4.5 to 1
-    /// and take `word_colour`; `look_rules` refuses this one to `text_color`.
+    /// The colour of its DOT (and of its ring): `waiting` and `done` are made to be seen at 3 to 1 on what they lie on, and so is the red of a failure (`Theme::failed_mark`, vivid where
+    /// `danger`, the red of words, is pale). Words that say the same are read at 4.5 to 1 and take `word_colour`; `look_rules` refuses this one to `text_color`.
     pub fn colour(self, theme: crate::theme::Theme) -> gpui_kit::Hsla {
         match self {
             Status::Needs | Status::Limit => theme.waiting,
-            Status::Failed => theme.danger,
+            Status::Failed => theme.failed_mark(),
             Status::Unseen => theme.done,
             Status::Working => theme.working(),
         }
     }
 
     /// The colour of the WORDS that say how it stands (the second line of a tab): `warn` where the dot is `waiting` and `ok` where it is `done`,
-    /// the two that are made to be read at 4.5 to 1. The red of a failure and the colour of work are made to be read already, so they are the one
+    /// the two that are made to be read at 4.5 to 1, and `danger` where the dot is the red of a failure (a pale red in a dark look). The colour of work is made to be read already, so it is the one
     /// colour for a dot and for words. Every kind is named, so that a new one has to say what its words are in.
     pub fn word_colour(self, theme: crate::theme::Theme) -> gpui_kit::Hsla {
         match self {
             Status::Needs | Status::Limit => theme.warn,
             Status::Unseen => theme.ok,
-            Status::Failed | Status::Working => self.colour(theme),
+            Status::Failed => theme.danger,
+            Status::Working => self.colour(theme),
         }
     }
 

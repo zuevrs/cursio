@@ -3,8 +3,6 @@ use crate::find_kit::{Matcher, Options};
 use gpui_kit::component::text::TextViewMotion;
 use gpui_kit::RenderOnce;
 use crate::design::{Form, Shaped};
-#[cfg(test)]
-use gpui_kit::TestSupportExt as _;
 
 /// How much more light the lighter of two colours has than the darker, as the web counts contrast: 1 for none, 21 for black on
 /// white. What is written in `ink` is laid over `ground` first when it lets some through.
@@ -26,10 +24,30 @@ pub(super) fn pane(theme: Theme) -> gpui_kit::Hsla {
     crate::theme::to_hsla(theme.term.bg)
 }
 
-/// What a block of code is filled with: a little of the text over the pane.
+/// What every block of the Thread is filled with: the body of code, a table, a command, the rows of a file, a diff and the diff of a permission. It is ONE surface, one step above the pane, and
+/// it is the fill of the card that closes an answer (`thread_card::Seat::Turn`: the pane with a hair of the text over it in a dark look, the paper in a light one), so a block and that card are
+/// one family. Before it a block of code was 5 per cent of the text over the pane, a table 4, a command 2 and a diff sunk under the pane, and four greys stood side by side in one answer.
+/// Solid. What stands in a block on it (the head row of a table, a diff's lines) is a tint over this and never another grey.
 pub(super) fn block_ground(theme: Theme) -> gpui_kit::Hsla {
-    mix(pane(theme), theme.text, 0.05)
+    thread_card::Seat::Turn.ground(theme)
 }
+
+/// The hairline round a block that is filled to its sides (a tool's printed lines, a diff, a tree), the one edge of every block (`thread_card::Seat::Turn.edge`): a layer of its own over the
+/// rows, with the card's corner and nothing in it, and it takes no room. A box's own edge (`Surface::edged`) is painted UNDER what the box holds, and a row that has a tint of its own covers
+/// it where it touches the side; this layer is painted last. A block that stands inside a card of its own and touches its edge (the files of a turn) has no rim: one line, never two where a box
+/// stands in a box. One that stands in a card with room round it (the diff of a permission) has it, with the corner that a block inside a padded card has (`rim_in`).
+pub(super) fn rim(theme: Theme) -> Div {
+    rim_in(theme, Form::Card)
+}
+
+/// `rim`, with the corner of `form`: the block that it is laid over has the corner of its holder less the room between them.
+pub(super) fn rim_in(theme: Theme, form: Form) -> Div {
+    div().absolute().top_0().left_0().right_0().bottom_0().shaped(form).edged(thread_card::Seat::Turn.edge(theme))
+}
+
+/// How much of the diff's green or red a line that was added or taken away has over the block's surface, as an alpha tint: 12 per cent, for the diff in a block of code, in a card of a change and in
+/// the card of a permission alike (they were 12, 16 and 18).
+pub(super) const DIFF_TINT: f32 = 0.12;
 
 /// What a card in the pane is filled with (what the user said, the files that a turn changed, the plan above the field): the one card of the
 /// Thread, which is the box of the user's own words (`user_box::ground`: the Card tone of the design in a dark look, the paper in a light one).
@@ -38,10 +56,10 @@ pub(super) fn card_ground(theme: Theme) -> gpui_kit::Hsla {
     user_box::ground(&theme)
 }
 
-/// What a well in the pane is filled with: what a command printed, the lines of a diff, a file that was read. The `Sunken` tone: darker
-/// than the pane on a dark scheme and on a light one. Solid.
+/// What the well of what a command printed, the lines of a diff and a file that was read is filled with: the block's one surface (`block_ground`). It was the `Sunken` tone, darker than the pane,
+/// a grey of its own. Solid.
 pub(super) fn well_ground(theme: Theme) -> gpui_kit::Hsla {
-    design::fill(&theme, Tone::Sunken)
+    block_ground(theme)
 }
 
 /// The colours of the code in a block, fitted to the ground that the block is filled with, in every scheme: that ground is the pane's,
@@ -1038,10 +1056,24 @@ pub(crate) fn prose_style(theme: Theme) -> TextViewStyle {
         // No border, the lines as far apart as those of the prose around it, and the room round them that the blocks that are set here have (`code_inside`): the one place of it
         // that is the library's, so that a block that it sets (one in a list or a quote) is padded as the others are.
         .code_block(StyleRefinement::default().px(px(CODE_PAD_X)).py(px(CODE_PAD_Y)).border_0().line_height(relative(PROSE_LINE)))
+        .table(table_frame(theme))
         .table_cell(table_cell())
         // The head row is in the quiet words of the look: the library's own grey was one grey for every look, 2.25 : 1 on Cursio Dark and 2.10 : 1
-        // on Tokyo Night, and the names that say what the numbers are nearly vanished.
-        .table_head(StyleRefinement::default().text_color(dim(theme)))
+        // on Tokyo Night, and the names that say what the numbers are nearly vanished. Its band is a hair of the text over the body (`table_head_ground`), never darker than the body.
+        .table_head(StyleRefinement::default().text_color(dim(theme)).bg(table_head_ground(theme)))
+}
+
+/// What a table stands on: the block's one surface (`block_ground`), where the library laid a grey of its own under the cells, with the block's one hairline round it (the frame has its 1 point
+/// of border already, in a colour that the library shares with the lines between the cells, which stay as they were: none that can be seen).
+fn table_frame(theme: Theme) -> StyleRefinement {
+    let ground = block_ground(theme);
+    StyleRefinement::default().bg(ground).border_color(theme.outline_of(ground))
+}
+
+/// The band of a table's head row: a hair of the text over the table's surface, one solid colour. It was a grey darker than the body in a dark look. The preview of a block of CSV
+/// (`visual::table_view`) has the same band.
+pub(super) fn table_head_ground(theme: Theme) -> gpui_kit::Hsla {
+    mix(block_ground(theme), theme.text, 0.04)
 }
 
 /// A cell of a table, as it was: 8 px across, 4 up and down, and the size of the prose.
@@ -1064,11 +1096,11 @@ pub(crate) fn prose_style_for(theme: Theme, words: &str, narrow: bool) -> TextVi
         if !narrow {
             return prose_style(theme);
         }
-        let mut table = StyleRefinement::default();
+        let mut table = table_frame(theme);
         table.overflow.x = Some(gpui_kit::Overflow::Scroll);
         return prose_style(theme).table(table);
     }
-    let mut table = StyleRefinement::default();
+    let mut table = table_frame(theme);
     table.overflow.x = Some(gpui_kit::Overflow::Scroll);
     prose_style(theme).table(table).table_cell(table_cell().whitespace_nowrap())
 }
@@ -1511,15 +1543,6 @@ pub(super) fn code_shown(total: usize, steps: usize) -> usize {
     total.min(CODE_FIRST + steps * CODE_STEP)
 }
 
-/// From how many lines a block of code says its length in its head. Under it the eye counts the lines at a glance, and a number is only one
-/// more word in the head.
-pub(super) const LENGTH_FROM: usize = 12;
-
-/// What the head of a block of `lines` lines says of its length, after the language (`41 lines`), or nothing for a short block.
-pub(super) fn length_words(lines: usize) -> Option<String> {
-    (lines >= LENGTH_FROM).then(|| tr_n!(lines, "{n} line", "{n} lines"))
-}
-
 /// What the control for more says: how many lines the next step brings.
 pub(super) fn code_more_words(left: usize) -> String {
     let next = left.min(CODE_STEP);
@@ -1561,7 +1584,7 @@ pub(super) fn code_line(text: &str, spans: &[highlight::Span], palette: &highlig
     let mut tint = None;
     for span in spans {
         if matches!(span.kind, highlight::Kind::Added | highlight::Kind::Removed) {
-            tint = Some(palette.color(span.kind).opacity(0.12));
+            tint = Some(palette.color(span.kind).opacity(DIFF_TINT));
         }
         if !palette.is_text(span.kind) {
             runs.push((place(span.range.start)..place(span.range.end), HighlightStyle { color: Some(palette.color(span.kind)), ..Default::default() }));
@@ -1638,53 +1661,82 @@ pub(super) fn code_plan(lang: &str, code: &str, id: usize, theme: Theme, steps: 
     })
 }
 
-/// The lines of a plan as elements: a row of a fixed height for each, with the colours of its words, and the tint of a line of a diff.
+/// The column of the numbers of a block of code: how wide it is, how big the figures are and what they are written in. Every fenced block has one (a command's output, which is no
+/// block of code, has none): the number of a line is what a person says of it, and the last one says how long the block is, which a word in a head used to.
+#[derive(Clone, Copy)]
+pub(super) struct Gutter {
+    width: f32,
+    size: f32,
+    ink: gpui_kit::Hsla,
+}
+
+/// How far the first figure stands in from the block's left edge: the room that the code had at its left before the numbers came, one step more.
+pub(super) const GUTTER_LEFT: f32 = S3;
+/// The room between the numbers and the code: in Cursor's block the figure ends 26 points from the edge and the code starts at 48.
+pub(super) const GUTTER_GAP: f32 = 22.0;
+/// How much of the text's colour the figures have over the block: 36 per cent (the quaternary step of Cursor's ladder, `#686868` over its block of `#191919`).
+const GUTTER_INK: f32 = 0.36;
+/// The least that the figures read against the block: they are marks that are looked past and not words that are read (3 to 1, the least of a mark).
+const GUTTER_LEAST: f32 = 3.0;
+
+/// The figures of a block of `lines` lines, set in `ground`'s palette: two digits wide at the least, so that a block of nine lines and one of ninety have their code in one place, and
+/// a size under the code's, as Cursor sets them (12 beside 14).
+pub(super) fn gutter_of(lines: usize, palette: &highlight::Palette) -> Gutter {
+    let size = code_text_size() * (THREAD_SMALL / CODE);
+    let digits = lines.max(10).to_string().len() as f32;
+    let (ground, text) = (palette.ground, palette.text);
+    let ink = mix(ground, text, GUTTER_INK);
+    let ink = if contrast(ink, ground) >= GUTTER_LEAST { ink } else { (1..=10).map(|step| mix(ink, text, step as f32 / 10.0)).find(|tried| contrast(*tried, ground) >= GUTTER_LEAST).unwrap_or(text) };
+    Gutter { width: (digits * gutter::DIGIT * size).ceil(), size, ink }
+}
+
+/// One line of a block as a row: its number, then its words with the colours of their kinds, and the tint of a line of a diff, which runs from edge to edge of the block (the row
+/// is the block's width and carries the room at its sides itself). A row that does not wrap is one line of the code high; one that wraps is as high as the rows its line is set over,
+/// at the same pitch, and its number stands by the first.
+fn code_row(line: &CodeLine, at: usize, gutter: Gutter, wraps: bool) -> Div {
+    let pitch = px(code_text_size() * 1.55);
+    let number = div().flex_none().w(px(gutter.width)).text_right().text_size(px(gutter.size)).text_color(gutter.ink).child(SharedString::from((at + 1).to_string()));
+    let words = div().ml(px(GUTTER_GAP)).when(wraps, |this| this.flex_1().min_w_0()).when(!wraps, |this| this.flex_none()).child(StyledText::new(line.text.clone()).with_highlights(line.runs.iter().cloned()));
+    div()
+        .when(wraps, |this| this.w_full().min_h(pitch))
+        .when(!wraps, |this| this.h(pitch))
+        .line_height(pitch)
+        .flex()
+        .items_start()
+        .pl(px(GUTTER_LEFT))
+        .pr(px(CODE_PAD_X))
+        .when_some(line.tint, |this, tint| this.bg(tint))
+        .child(number)
+        .child(words)
+}
+
+/// The lines of a plan as elements: a row of a fixed height for each, with its number and the colours of its words.
 pub(super) fn code_lines(plan: &CodePlan) -> Vec<Div> {
-    plan.lines
-        .iter()
-        .map(|line| {
-            div()
-                .h(px(code_text_size() * 1.55))
-                .when_some(line.tint, |this, tint| this.bg(tint))
-                .child(StyledText::new(line.text.clone()).with_highlights(line.runs.iter().cloned()))
-        })
-        .collect()
+    let gutter = gutter_of(plan.total, &plan.palette);
+    plan.lines.iter().enumerate().map(|(at, line)| code_row(line, at, gutter, false)).collect()
 }
 
 /// The lines of a plan as elements, for lines that wrap (`wrap_code`): a row is one line of the code high where the line is short and as high as its rows when it is set over more,
 /// with the same pitch as a row that does not wrap.
 fn wrapped_code_lines(plan: &CodePlan) -> Vec<Div> {
-    plan.lines
-        .iter()
-        .map(|line| {
-            div()
-                .w_full()
-                .min_h(px(code_text_size() * 1.55))
-                .line_height(px(code_text_size() * 1.55))
-                .when_some(line.tint, |this, tint| this.bg(tint))
-                .child(StyledText::new(line.text.clone()).with_highlights(line.runs.iter().cloned()))
-        })
-        .collect()
+    let gutter = gutter_of(plan.total, &plan.palette);
+    plan.lines.iter().enumerate().map(|(at, line)| code_row(line, at, gutter, true)).collect()
 }
 
-/// What a block of code is under its head: the lines, which do not wrap but scroll along when they are longer than the room (unless the settings say they wrap), and the
-/// strip with the way to more lines (and to fewer again) when there are more than are shown. A card that sets code under a head of its
+/// What a block of code is: the lines, which do not wrap but scroll along when they are longer than the room (unless the settings say they wrap), and the
+/// strip with the way to more lines (and to fewer again) when there are more than are shown. A card that sets code in a head of its
 /// own (a picture or a table in its source: see `visual`) has it too.
 pub(super) struct CodeInside {
     pub(super) lines: AnyElement,
     pub(super) foot: Option<AnyElement>,
     pub(super) ground: gpui_kit::Hsla,
-    /// How many lines the block has in all, those behind the way to more too: what a head says of its length.
-    pub(super) total: usize,
 }
 
-/// The room round the lines of a block of code: 10 points at the sides, 6 above and under. The code that the library sets itself has the same (`prose_style`), so the two are one
-/// number.
+/// The room above and under the lines of a block of code: 9 points, so that a block of one line is 42 points high with its hairline, as the block that he looked at is (40 inside: a line of
+/// 21.7 and 9 over and under it), where it was 36 with 6. The room at the right is `CODE_PAD_X`, 10, and at the left the gutter's (`GUTTER_LEFT`). The code that the library sets itself has the same
+/// two numbers (`prose_style`), so a block in a list or a quotation is the same.
 pub(super) const CODE_PAD_X: f32 = 10.0;
-pub(super) const CODE_PAD_Y: f32 = 6.0;
-
-/// The gap between the head of a block of code (`code_view`) and its lines, in points.
-pub(super) const CODE_HEAD_GAP: f32 = 6.0;
+pub(super) const CODE_PAD_Y: f32 = 9.0;
 
 /// The lines of a block of code and the way to more of them. The words are in the colours of `highlight`, and a block of more than
 /// `CODE_FIRST` lines shows that many, with a control under them for more (and for fewer again).
@@ -1752,7 +1804,7 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
     let lines = if wrap_lines() {
         // Where the settings say that long lines wrap, the lines are one box as wide as the room and a long line is set over more rows: nothing goes on past the edge, so no scroller.
         named(
-            div().w_full().min_w_0().px(px(CODE_PAD_X)).py(px(CODE_PAD_Y)).font_family(mono.clone()).text_size(px(code_text_size())).text_color(text).children(wrapped_code_lines(&plan)),
+            div().w_full().min_w_0().py(px(CODE_PAD_Y)).font_family(mono.clone()).text_size(px(code_text_size())).text_color(text).children(wrapped_code_lines(&plan)),
             move || format!("chat-block-lines-{id}"),
         )
         .into_any_element()
@@ -1763,7 +1815,6 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
                 div()
                     .min_w_full()
                     .flex_none()
-                    .px(px(CODE_PAD_X))
                     .py(px(CODE_PAD_Y))
                     .font_family(mono.clone())
                     .text_size(px(code_text_size()))
@@ -1786,68 +1837,69 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
             .px(px(S2))
             .py(px(S1))
             .border_t_1()
-            .border_color(theme.card_border)
+            .border_color(theme.outline_of(plan.palette.ground))
             .text_size(px(META))
             .children(more)
             .children(fewer)
             .into_any_element()
     });
-    CodeInside { lines, foot, ground: plan.palette.ground, total: plan.total }
+    CodeInside { lines, foot, ground: plan.palette.ground }
 }
 
-/// A block of code: a head with the language on the left (and after it how long the block is), and at the right `Run` and the copy, which come with the pointer on the block or the keyboard on
-/// them (`CodeButtons`); then the lines (see `code_inside`). A block with no language, nothing to run and no length to say has no head: the card is its lines, with the copy in its corner.
+/// How far the pill of a block's buttons stands out over the block's top edge: its top is this far above the edge and the rest of it, 15 points, is over the block, as Cursor's pill stands (17 out
+/// and 14.5 in, measured on his picture). The holder of the block (`code_view`) has this much room above it that it takes back with a margin, so that the pointer on the part of the pill that
+/// is outside the block is still on the block and the buttons stay drawn.
+pub(super) const PILL_OUT: f32 = 17.0;
+/// The room round the two buttons in their pill: 3 points and the hairline, so that the corner of the buttons (`Form::Chip`, 6) and the pill's (`Form::Control`, 10) are concentric.
+const PILL_PAD: f32 = 3.0;
+
+/// How high the row is that names a block: a line of the quiet words with the room that Cursor's head row has over and under it (6 and 6 round a line of 18, `components.tsv:136`) and its hairline.
+const NAME_ROW: f32 = 31.0;
+/// How far the name stops short of the block's right end, so that it never runs under the pill (60 wide, flush at the right) when the pill comes.
+const NAME_CLEAR: f32 = 72.0;
+
+/// What the fence of a block names: the first word after its ticks (a language, `rust`, or a file: an address, `file:///work/notes.md`, which is how the text of a file that came with an answer is
+/// fenced (`acp::transcript`), or a path, `src/main.rs`), and nothing for a bare fence.
+pub(super) fn fence_name(info: &str) -> Option<&str> {
+    info.split([' ', '\t']).find(|word| !word.is_empty())
+}
+
+/// The row that names a block, in the quiet words at the top of its card and over its own hairline: the language as it was written, or the address of the file without its scheme, cut at the
+/// end when it is long. Only a block that names something has one, as in Cursor, where the head row is for a block that names a file or a language and a bare fence (his block) has none.
+fn name_row(name: &str, id: usize, ground: gpui_kit::Hsla, theme: Theme) -> AnyElement {
+    let shown = SharedString::from(name.strip_prefix("file://").unwrap_or(name).to_string());
+    let row = div()
+        .flex_none()
+        .w_full()
+        .h(px(NAME_ROW))
+        .flex()
+        .items_center()
+        .pl(px(GUTTER_LEFT))
+        .pr(px(NAME_CLEAR))
+        .border_b_1()
+        .border_color(theme.outline_of(ground))
+        .text_size(px(THREAD_SMALL))
+        .text_color(dim(theme))
+        .child(div().min_w_0().truncate().child(shown));
+    named(row, move || format!("chat-code-name-{id}")).into_any_element()
+}
+
+/// A block of code: the lines (see `code_inside`) in one card with one edge, and on the card's top edge, half over it, a small pill at the right that holds the buttons: `Run` for a
+/// block of shell that has something to run, and the copy (`CodeButtons`). The pill, its edge and the pictures come with the pointer on the block or the keyboard on one of the buttons, and are not
+/// there at rest; the buttons keep their boxes and their places in the Tab order all the time. What a block says of itself is its numbers: the last one is how long it is. A block that names a
+/// language or a file (`fence_name`) has one row over its lines for the name; a bare fence is its lines.
 pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let dim = dim(theme);
     let row = row_of_part(id);
     let inside = code_inside(lang, code, id, theme, mono, view, cx);
-    let length = length_words(inside.total);
-    if length.is_none() {
-        forget_named(&format!("chat-block-length-{id}"));
-    }
-    // The head's buttons (`CodeButtons`): `Run` for a block of shell that has something to run, and the copy. They come with the pointer on the block and with the keyboard on them.
+    // `Run` is for a block of shell that has something to run.
     let runs = run_block::is_shell(lang) && run_block::typed_lines(code).is_some();
     if !runs {
         forget_named(&format!("chat-block-run-{id}"));
     }
-    // A block that has nothing to say in a head (no language, nothing to run, and not long) has none: the card is its lines, and the copy stands in its corner.
-    let headless = lang.is_empty() && !runs && length.is_none();
     let group = SharedString::from(format!("chat-code-card-{id}"));
-    let buttons = CodeButtons { id, row, code: code.to_string(), run: runs, group: group.clone(), theme, view: view.clone() };
-    let (head, corner) = if headless {
-        (None, Some(div().absolute().top(px(S1)).right(px(S1)).child(buttons)))
-    } else {
-        let head = div()
-            .w_full()
-            .h(px(28.0))
-            .px(px(S3))
-            .mb(px(CODE_HEAD_GAP))
-            .flex()
-            .items_center()
-            .border_b_1()
-            .border_color(theme.card_border)
-            .text_size(px(META))
-            .text_color(dim)
-            // The language, and after it how long the block is: a narrow head cuts the language and keeps the length.
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .when(!lang.is_empty(), |cell| cell.child(div().min_w_0().truncate().child(SharedString::from(lang.to_string()))))
-                    .children(length.map(|words| {
-                        named(div().flex_none().whitespace_nowrap().child(SharedString::from(words)), move || format!("chat-block-length-{id}"))
-                    })),
-            )
-            .child(buttons);
-        (Some(head), None)
-    };
+    let pill = CodeButtons { id, row, code: code.to_string(), run: runs, group: group.clone(), ground: inside.ground, theme, view: view.clone() };
     let card = div()
         .w_full()
-        .relative()
-        .group(group)
         .flex()
         .flex_col()
         .shaped(Form::Card)
@@ -1855,12 +1907,14 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
         .border_1()
         .border_color(theme.outline_of(inside.ground))
         .overflow_hidden()
-        .children(head)
+        .children(fence_name(lang).map(|name| name_row(name, id, inside.ground, theme)))
         .child(inside.lines)
-        .children(inside.foot)
-        .children(corner);
+        .children(inside.foot);
     // A script finds the block, to look at its colours, by this name.
-    named(card, move || format!("chat-code-{id}")).into_any_element()
+    let card = named(card, move || format!("chat-code-{id}"));
+    // The holder is the group that the pointer is on: it reaches `PILL_OUT` over the card, where the pill stands out, and its margin takes that room back, so nothing below it moves. The card
+    // clips its corners; the pill is the holder's, so that nothing clips the half of it that is over the edge.
+    div().w_full().relative().mt(px(-PILL_OUT)).pt(px(PILL_OUT)).group(group).child(card).child(pill).into_any_element()
 }
 
 /// A table as cells (b3391): a line for each row, the header first, and a tab between the cells. That is the form that a sheet or the table of a document takes as cells, and a pipe or a comma in a
@@ -1956,9 +2010,14 @@ impl CopyButton {
     }
 }
 
-/// The buttons of the head of a block of code: `Run`, for a block of shell that has something to run, and the copy; or the copy alone, in the corner of a block that has no head. They are in
-/// the layout and in the Tab order all the time, and their pictures (the word `Run`, the glyph of the copy) are drawn while the pointer is on the block or the keyboard is on one of them, and
-/// while a copy that was done shows its check (`come_with`). A script knows `Run` as `chat-block-run-ID` and the copy as `chat-code-copy-ROW`.
+/// What the pill of a block's buttons is filled with: a hair of the text over the block (Cursor's pill is 6 of 255 over its block of 25), one solid colour, so that nothing under it shines through.
+fn pill_fill(ground: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
+    mix(ground, theme.text, 0.04)
+}
+
+/// The pill of a block of code (`code_view` stands it on the block's top edge, at the right): `Run`, for a block of shell that has something to run, and the copy, two ghost icons of 24 points. The
+/// buttons are in the layout and in the Tab order all the time; the pill's own fill and hairline and the pictures of the buttons are drawn while the pointer is on the block or the keyboard is on one
+/// of the buttons, and while a copy that was done shows its check (`come_with`). A script knows `Run` as `chat-block-run-ID` and the copy as `chat-code-copy-ROW`.
 #[derive(IntoElement)]
 struct CodeButtons {
     id: usize,
@@ -1966,13 +2025,15 @@ struct CodeButtons {
     code: String,
     run: bool,
     group: SharedString,
+    /// What the block is filled with: the pill is a step over it.
+    ground: gpui_kit::Hsla,
     theme: Theme,
     view: WeakEntity<ChatView>,
 }
 
 impl RenderOnce for CodeButtons {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let CodeButtons { id, row, code, run, group, theme, view } = self;
+        let CodeButtons { id, row, code, run, group, ground, theme, view } = self;
         let stop_of = |name: String, cx: &App| view.read_with(cx, |this, cx| this.stop_handle(&name, cx)).unwrap_or_else(|_| cx.focus_handle());
         let run_stop = run.then(|| stop_of(format!("code-run-{id}"), cx));
         let copy_stop = stop_of(format!("code-copy-{id}"), cx);
@@ -1982,36 +2043,47 @@ impl RenderOnce for CodeButtons {
             let stops: Vec<&FocusHandle> = run_stop.iter().chain([&copy_stop]).collect();
             come_with(&group, &stops, done, window)
         };
-        // A block of shell that has something to run has the way to run it, before the way to copy it: the window types it into a new Terminal tab (`run_block`). It is as high as a control
-        // is that a pointer finds (`controls::HIT`); only its word waits for the pointer, so the control stays a stop of the keyboard.
+        // A block of shell that has something to run has the way to run it, before the way to copy it: the window types it into a new Terminal tab (`run_block`). It is an icon button as the copy is, so
+        // the two are one kind of thing; only its picture waits for the pointer, so the control stays a stop of the keyboard.
         let run_button = run_stop.as_ref().map(|stop| {
             let asked = view.clone();
             let code = code.clone();
-            let word = div().when(!shown.is_empty(), |word| word.invisible().group_hover(shown.clone(), |style| style.visible())).child(tr!("Run"));
-            #[cfg(test)]
-            let word = word.id(("code-run-word", id)).test_support();
-            let control = div()
-                .id(("code-run", id))
-                .flex_none()
-                .h(px(crate::controls::HIT))
-                .flex()
-                .items_center()
-                .px(px(S2))
-                .shaped(Form::Chip)
-                .cursor_pointer()
-                .text_color(dim(theme))
-                .hover(|style| style.bg(theme.pill_hover))
-                .tooltip(widgets::tip(tr!("Run in a new Terminal tab"), None, None, theme))
-                .child(word)
+            let control = crate::controls::icon_button(("code-run", id), assets::PLAY, theme)
+                .tip(tr!("Run in a new Terminal tab"), None)
+                .shown_with(shown.clone())
+                .track_focus(stop)
+                .tab_stop(true)
+                .key_context(crate::controls::stop_context(format!("code-run-{id}")))
+                .focus_visible(move |style| style.shadow(crate::design::focus_ring(&theme)))
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                 .on_click(move |_: &ClickEvent, _, cx| {
+                    // The press is the button's own: it does not open or shut the row it stands in.
+                    cx.stop_propagation();
                     let code = code.clone();
                     asked.update(cx, |this, cx| this.run_block(&code, cx)).ok();
                 });
-            let control = crate::controls::key_stop(control, stop, format!("code-run-{id}"), &theme);
-            named(control, move || format!("chat-block-run-{id}"))
+            named(div().flex_none().child(control), move || format!("chat-block-run-{id}"))
         });
-        let copy = CopyButton { id: ("code-copy", id).into(), name: format!("code-copy-{id}"), tip: tr!("Copy the code"), text: code, ink: green(theme) }.element(&copy_stop, shown, &copied, theme, cx);
-        div().flex_none().flex().items_center().gap(px(S1)).children(run_button).child(named(div().flex_none().child(copy), move || format!("chat-code-copy-{row}")))
+        let copy = CopyButton { id: ("code-copy", id).into(), name: format!("code-copy-{id}"), tip: tr!("Copy the code"), text: code, ink: green(theme) }.element(&copy_stop, shown.clone(), &copied, theme, cx);
+        let fill = pill_fill(ground, theme);
+        let edge = design::edge_on(&theme, fill);
+        div()
+            .absolute()
+            .top(px(0.0))
+            .right(px(0.0))
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            .p(px(PILL_PAD))
+            .shaped(Form::Control)
+            .border_1()
+            .bg(fill)
+            .border_color(edge)
+            // The plate waits for the pointer as the pictures do, all of it as one thing (Cursor's holder is `opacity 0` at rest and `1` over its block): it is drawn all the time, so its buttons keep
+            // their places; where nothing is waited for (the keyboard is on a button, a copy was done) it stays.
+            .when(!shown.is_empty(), |this| this.opacity(0.0).group_hover(shown.clone(), |style| style.opacity(1.0)))
+            .children(run_button)
+            .child(named(div().flex_none().child(copy), move || format!("chat-code-copy-{row}")))
     }
 }
 
@@ -2067,7 +2139,7 @@ fn call_view(words: &str, id: usize, theme: Theme, mono: &SharedString, view: &W
         .overflow_hidden()
         .child(named(head, move || format!("chat-call-head-{id}")))
         .when_some(inside, |this, inside| {
-            let body = div().w_full().flex().flex_col().border_t_1().border_color(theme.card_border).child(inside.lines).children(inside.foot);
+            let body = div().w_full().flex().flex_col().border_t_1().border_color(theme.outline_of(ground)).child(inside.lines).children(inside.foot);
             this.child(named(body, move || format!("chat-call-body-{id}")))
         });
     named(card, move || format!("chat-call-{id}")).into_any_element()
@@ -2136,7 +2208,8 @@ fn fold_view(
             .flex_col()
             .p(px(S3))
             .border_t_1()
-            .border_color(theme.card_border)
+            // The line under the head is the card's own ring (the card stands on the pane), not the fainter `card_border`, which in a Light look is `#f0f0f0` beside the ring's `#dfdfe0`.
+            .border_color(theme.outline_of(pane(theme)))
             .children(body.iter().enumerate().map(|(k, block)| {
                 let inside = shared_block_view(block, ix, inner_at(at, k), false, theme, mono, view, cx, motion);
                 spaced(inside, k.checked_sub(1).map(|up| gap_between(&body[up], block)))

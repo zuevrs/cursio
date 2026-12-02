@@ -146,9 +146,9 @@ pub(super) fn last_drawn(slots: &[Slot]) -> Option<usize> {
 /// middle of the line: 6 points under the answer's lowest letters and 8 over what follows (`fix8_copy_overlay`, `scenes/clear_gap.py`).
 pub(super) const STRIP_HANG: f32 = STRIP;
 
-/// The air under the line of an older answer before the row that follows it: the button is lit by a round fill as big as the line is high
-/// when the pointer is on it, and that is not to touch what follows (with none, the fill lay against the first words of the next row).
-pub(super) const STRIP_AIR: f32 = 4.0;
+/// The air under the line of an older answer before the row that follows it: a turn ends with at least the air that a line inside a turn has (`BLOCK_GAP`), where it was 4 and the next message's box
+/// stood a hand's breadth from the copy line. The button is lit by a round fill as big as the line is high when the pointer is on it, and that is not to touch what follows either.
+pub(super) const STRIP_AIR: f32 = BLOCK_GAP;
 
 /// The room above the row that follows an older answer: the line, which stands under the answer's edge, and the air under it. A step (14 points)
 /// is less than that, and a note's 6 a good deal less; the first row after the answer has this much above it instead.

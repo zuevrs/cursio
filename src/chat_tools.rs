@@ -1062,13 +1062,6 @@ pub struct Strip {
     pub doing: Option<String>,
 }
 
-impl Strip {
-    /// `Plan 2/5`.
-    pub fn words(&self) -> String {
-        tr_f!("Plan {}/{}", self.done, self.of)
-    }
-}
-
 /// The strip: the plan of the turn that goes on (it began after the last footer and after what a session told again: `chat::run_start`, so a
 /// message that the agent took into the turn does not hide it), while the agent is at it (`working`) and it has steps to take. When the plan
 /// is done the strip is gone, and does not say so: the card of the plan in the conversation says how it came out, and a strip that stayed to
@@ -1845,9 +1838,9 @@ mod tests {
     fn the_plan_is_pinned_while_it_has_steps_to_take_and_is_gone_the_moment_it_is_done() {
         let begun = vec![user(), plan(&[("Read", StepStatus::Doing), ("Change", StepStatus::Pending)])];
         let got = strip(&begun, 0, true).unwrap();
-        assert_eq!((got.words().as_str(), got.item, got.doing.as_deref()), ("Plan 0/2", 1, Some("Read")));
+        assert_eq!(((got.done, got.of), got.item, got.doing.as_deref()), ((0, 2), 1, Some("Read")));
         let half = vec![user(), plan(&[("Read", StepStatus::Done), ("Change", StepStatus::Doing)])];
-        assert_eq!(strip(&half, 0, true).map(|got| got.words()).as_deref(), Some("Plan 1/2"));
+        assert_eq!(strip(&half, 0, true).map(|got| (got.done, got.of)), Some((1, 2)));
         // All of it done: nothing is said, the card in the conversation has the six of six.
         let all = vec![user(), plan(&[("Read", StepStatus::Done), ("Change", StepStatus::Done)])];
         assert!(strip(&all, 0, true).is_none(), "no `Plan done` over the field under a card that says 2/2");
@@ -1869,7 +1862,7 @@ mod tests {
         assert!(strip(&two, 0, false).is_none(), "the agent is not at it");
         // Another plan of the same turn that is not done is what is said.
         let next = vec![user(), plan(&[("A", StepStatus::Done), ("B", StepStatus::Done)]), plan(&[("C", StepStatus::Doing)])];
-        assert_eq!(strip(&next, 0, true).map(|got| got.words()).as_deref(), Some("Plan 0/1"));
+        assert_eq!(strip(&next, 0, true).map(|got| (got.done, got.of)), Some((0, 1)));
     }
 
     #[cfg(unix)]

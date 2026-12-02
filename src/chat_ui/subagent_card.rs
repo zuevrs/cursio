@@ -478,7 +478,7 @@ fn mark_el(mark: Mark, ix: usize, theme: Theme) -> AnyElement {
         Mark::Waiting => widgets::dot(theme.waiting, DOT).into_any_element(),
         Mark::Done | Mark::Stopped | Mark::Unknown => widgets::dot(theme.text_faint, DOT).into_any_element(),
         Mark::Unread => widgets::dot(theme.done, DOT).into_any_element(),
-        Mark::Failed => widgets::dot(theme.danger, DOT).into_any_element(),
+        Mark::Failed => widgets::dot(theme.failed_mark(), DOT).into_any_element(),
     };
     let slug = mark.slug();
     named(div().flex_none().w(px(SLOT)).h(px(rich::TOOL_LINE)).flex().items_center().justify_center().child(inner), move || format!("chat-subagent-mark-{ix}-{slug}")).into_any_element()

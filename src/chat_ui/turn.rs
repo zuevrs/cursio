@@ -7,9 +7,10 @@ use super::*;
 /// The most characters of the title of a thought: it shares its line with the words that say how long the thought took.
 const TITLE_MOST: usize = 48;
 
-/// What the line at the end of a turn calls what the turn changed, in Cursor's words: `1 File Changed`, `3 Files Changed`.
+/// What the line at the end of a turn calls what the turn changed: `1 file changed`, `3 files changed`, the one spelling of the count of changed files that the cards of the sessions have
+/// too (`chat_checkpoint`), in sentence case like its neighbours `Undo all`, `Keep all` and `Review` (Cursor's own card writes it in title case).
 pub(super) fn changed_words(files: usize) -> String {
-    tr_n!(files, "{count} File Changed", "{count} Files Changed", count = crate::diff::thousands(files))
+    tr_n!(files, "{count} file changed", "{count} files changed", count = crate::diff::thousands(files))
 }
 
 /// What the last line of a card that is opened up to its cap says about the files it does not list, and where they are (`Review` has
@@ -460,9 +461,9 @@ mod tests {
     }
 
     #[test]
-    fn the_end_of_turn_line_says_what_changed_in_cursors_words() {
-        assert_eq!(changed_words(1), "1 File Changed");
-        assert_eq!(changed_words(3), "3 Files Changed");
+    fn the_end_of_turn_line_says_what_changed_as_the_sessions_do() {
+        assert_eq!(changed_words(1), "1 file changed");
+        assert_eq!(changed_words(3), "3 files changed");
     }
 
     #[test]

@@ -278,7 +278,7 @@ No agent is installed yet.	Ни один агент ещё не установл
 This Thread could not be drawn	Этот Тред не удалось отобразить
 and {} more in Review	и ещё {} в Review
 {calls}, {at_work} at work	{calls}, в работе: {at_work}
-{count} File Changed	{count} файл изменён	{count} файла изменено	{count} файлов изменено
+{count} file changed	{count} файл изменён	{count} файла изменено	{count} файлов изменено
 {count}{more} row	{count}{more} строка	{count}{more} строки	{count}{more} строк
 {count} column	{count} столбец	{count} столбца	{count} столбцов
 Integrations	Интеграции
@@ -7328,7 +7328,7 @@ Add the path of {name}	Добавить путь к {name}
 # src/chat_ui/view_strips.rs
 Stopped subagent {agent}#{id}	Остановлен субагент {agent}#{id}
 Waiting for a Thread to stop · {working} of {limit} are working	Ждём, пока остановится Тред · работают {working} из {limit}
-{n} Queued	В очереди: {n}
+Queued	В очереди
 Reconnecting…	Переподключение…
 # src/chat_ui/view_swap.rs
 Back to Terminal	Назад в Терминал

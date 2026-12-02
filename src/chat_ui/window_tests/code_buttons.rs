@@ -1,7 +1,7 @@
-//! The buttons of a block of code come with the pointer on the block or the keyboard on them (the owner's A959, `P6`; Cursor's block): the language and the length stay in the head, and `Run`
-//! and the copy are in the layout and in the Tab order all the time, but their pictures are drawn only while the pointer is on the block, the keyboard is on one of them, or a copy that was
-//! done shows its check (a check in green, for a moment, in place of the copy sign). A block with no language, nothing to run and no length to say has no head at all: it is its lines, and
-//! the copy stands in its corner. A window of GPUI's test platform with a stand-in conversation; no agent runs.
+//! The buttons of a block of code come with the pointer on the block or the keyboard on them (the owner's A959, `P6`; Cursor's block): `Run` and the copy are two icon buttons in a pill on the block's
+//! top edge, in the layout and in the Tab order all the time, but their pictures are drawn only while the pointer is on the block, the keyboard is on one of them, or a copy that was
+//! done shows its check (a check in green, for a moment, in place of the copy sign). A bare fence has no head; one that names a language or a file has one row for the name. A window of GPUI's test
+//! platform with a stand-in conversation; no agent runs.
 
 use super::edit_and_revert::Boxes;
 use super::message_time::{middle, move_to, pass, settle};
@@ -39,9 +39,10 @@ fn copy_picture(cx: &mut TestAppContext, handle: AnyWindowHandle, id: usize) -> 
     cx.update_window(handle, |_, window, _| window.try_find(picture).map(|part| part.visible())).expect("the window is open")
 }
 
-/// What GPUI says of the word `Run` of block `id`: `Some(drawn)`.
+/// What GPUI says of the picture of the Run button of block `id`: `Some(drawn)`.
 fn run_word(cx: &mut TestAppContext, handle: AnyWindowHandle, id: usize) -> Option<bool> {
-    cx.update_window(handle, |_, window, _| window.try_find(("code-run-word", id)).map(|part| part.visible())).expect("the window is open")
+    let picture = ElementId::NamedChild(Arc::new(ElementId::from(("code-run", id))), "picture".into());
+    cx.update_window(handle, |_, window, _| window.try_find(picture).map(|part| part.visible())).expect("the window is open")
 }
 
 fn drawn_now(shown: Option<bool>) -> bool {
@@ -56,7 +57,7 @@ fn the_copy_and_run_of_a_block_wait_for_the_pointer_on_the_block_and_come_with_i
     move_to(cx, handle, 2.0, 2.0);
     settle(cx, handle);
     assert_eq!(copy_picture(cx, handle, id), Some(false), "at rest the copy sign is not drawn");
-    assert_eq!(run_word(cx, handle, id), Some(false), "and neither is the word Run");
+    assert_eq!(run_word(cx, handle, id), Some(false), "and neither is the Run sign");
     assert!(boxes.contains_key(&format!("chat-block-run-{id}")), "but Run keeps its box and its place: it is what the pointer finds and the keyboard reaches");
 
     // The pointer is on the lines of the block, not on the buttons: they come with the block.
@@ -64,7 +65,7 @@ fn the_copy_and_run_of_a_block_wait_for_the_pointer_on_the_block_and_come_with_i
     move_to(cx, handle, x, y);
     settle(cx, handle);
     assert_eq!(copy_picture(cx, handle, id), Some(true), "with the pointer on the block the copy sign is drawn");
-    assert_eq!(run_word(cx, handle, id), Some(true), "and so is Run");
+    assert_eq!(run_word(cx, handle, id), Some(true), "and so is the Run sign");
 
     move_to(cx, handle, 2.0, 2.0);
     settle(cx, handle);
@@ -82,7 +83,7 @@ fn the_keyboard_on_the_copy_or_on_run_shows_both_without_the_pointer(cx: &mut Te
         cx.update_window(handle, |_, window, cx| window.focus(&held, cx)).unwrap();
         settle(cx, handle);
         assert!(drawn_now(copy_picture(cx, handle, id)), "the keyboard is on {stop}: the copy sign is drawn");
-        assert_eq!(run_word(cx, handle, id), Some(true), "and so is the word Run, with the pointer away");
+        assert!(drawn_now(run_word(cx, handle, id)), "and so is the Run sign, with the pointer away");
         assert_eq!(cx.update_window(handle, |_, window, _| crate::controls::stop_here(window)).unwrap().as_deref(), Some(stop.as_str()), "{stop} is the stop that has the keyboard");
         cx.update_window(handle, |_, window, cx| window.blur(cx)).unwrap();
         settle(cx, handle);
@@ -123,18 +124,21 @@ fn a_copy_that_was_done_is_a_green_check_for_a_moment_and_the_text_is_on_the_cli
     assert_eq!(copy_picture(cx, handle, id), Some(false), "and the copy sign waits for the pointer again");
 }
 
-#[gpui_kit::test]
-fn a_block_that_has_nothing_to_say_in_a_head_is_its_lines_with_the_copy_in_its_corner(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, thread("", "ls\n"));
+/// A block of any fence has the copy that waits for the pointer on the block and no length in a head (the numbers say how long it is). A bare fence has no head at all, so the first line of the
+/// code is at the top of the card; one that names a language or a file has the one row for the name (`chat-code-name-ID`) over its lines and no more than that.
+fn has_the_copy_that_waits(cx: &mut TestAppContext, lang: &str, body: &str, named: bool) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, thread(lang, body));
     let boxes = drawn(cx, handle);
-    let (id, copy) = block_of(&boxes);
-    let block = boxes[&format!("chat-code-{id}")];
-    let (copy_box, lines) = (boxes[&copy], boxes[&format!("chat-block-lines-{id}")]);
-    assert!(!boxes.contains_key(&format!("chat-block-length-{id}")) && !boxes.contains_key(&format!("chat-block-run-{id}")), "no length and no Run: {:?}", names_with(&boxes, "chat-block-"));
-    assert!(lines.1 - block.1 < 10.0, "the lines begin at the top of the card, with no head of 28 points over them: {lines:?} in {block:?}");
-    assert!(copy_box.1 >= block.1 && copy_box.1 + copy_box.3 <= block.1 + 32.0, "the copy is in the top corner: {copy_box:?} in {block:?}");
-    assert!(copy_box.0 + copy_box.2 <= block.0 + block.2 + 0.5 && copy_box.0 + copy_box.2 >= block.0 + block.2 - 12.0, "at the right: {copy_box:?} in {block:?}");
-    assert!((copy_box.2 - 24.0).abs() < 0.5 && (copy_box.3 - 24.0).abs() < 0.5, "an icon button of 24 points: {copy_box:?}");
+    let (id, _) = block_of(&boxes);
+    let (block, lines) = (boxes[&format!("chat-code-{id}")], boxes[&format!("chat-block-lines-{id}")]);
+    assert!(!boxes.contains_key(&format!("chat-block-length-{id}")), "no length in a head: {:?}", names_with(&boxes, "chat-block-"));
+    let name = boxes.get(&format!("chat-code-name-{id}")).copied();
+    assert_eq!(name.is_some(), named, "the row for the name is there for a fence that names something, and for no other: {:?}", names_with(&boxes, "chat-code-"));
+    match name {
+        // The lines begin under the row, which is the top of the card to the edge and its own height (no second row, no length).
+        Some(name) => assert!(lines.1 - (name.1 + name.3) < 10.0, "the lines begin under the row of the name and nothing else: {lines:?} under {name:?}"),
+        None => assert!(lines.1 - block.1 < 10.0, "the lines begin at the top of the card, with no head over them: {lines:?} in {block:?}"),
+    }
     move_to(cx, handle, 2.0, 2.0);
     settle(cx, handle);
     assert_eq!(copy_picture(cx, handle, id), Some(false), "at rest its sign is not drawn");
@@ -145,20 +149,24 @@ fn a_block_that_has_nothing_to_say_in_a_head_is_its_lines_with_the_copy_in_its_c
 }
 
 #[gpui_kit::test]
-fn a_block_that_has_a_language_keeps_its_head_with_the_copy_at_its_right(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, thread("rust", "fn main() {}\n"));
-    let boxes = drawn(cx, handle);
-    let (id, copy) = block_of(&boxes);
-    let (block, lines, copy_box) = (boxes[&format!("chat-code-{id}")], boxes[&format!("chat-block-lines-{id}")], boxes[&copy]);
-    assert!(lines.1 - block.1 >= 28.0, "the head of 28 points is over the lines: {lines:?} in {block:?}");
-    assert!(copy_box.1 + copy_box.3 <= block.1 + 29.0, "and the copy is in it, at the right: {copy_box:?} in {block:?}");
+fn a_block_with_no_language_has_no_head_and_its_copy_waits_for_the_pointer(cx: &mut TestAppContext) {
+    has_the_copy_that_waits(cx, "", "ls\n", false);
 }
 
 #[gpui_kit::test]
-fn a_long_block_with_no_language_keeps_a_head_for_its_length(cx: &mut TestAppContext) {
-    let long: String = (0..30).map(|at| format!("let line_{at} = {at};\n")).collect();
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, thread("", &long));
-    let boxes = drawn(cx, handle);
-    let (id, _) = block_of(&boxes);
-    assert!(boxes.contains_key(&format!("chat-block-length-{id}")), "a long block with no language says its length in a head: {:?}", names_with(&boxes, "chat-block-"));
+fn a_block_with_a_language_has_one_row_for_the_name_and_its_copy_waits_for_the_pointer(cx: &mut TestAppContext) {
+    has_the_copy_that_waits(cx, "rust", "fn main() {}\n", true);
+}
+
+#[gpui_kit::test]
+fn a_block_that_names_a_file_has_its_address_for_the_name(cx: &mut TestAppContext) {
+    has_the_copy_that_waits(cx, "file:///work/project/README.md", "# Project\n", true);
+}
+
+/// Twelve lines are long enough for two figures in the gutter and short enough to stand whole in the window, so that the pill on the top edge is in sight (a block that is taller than the window
+/// is scrolled with its top edge out of it, and a picture out of the window is not drawn).
+#[gpui_kit::test]
+fn a_long_block_has_no_head_for_its_length_and_its_copy_waits_for_the_pointer(cx: &mut TestAppContext) {
+    let long: String = (0..12).map(|at| format!("let line_{at} = {at};\n")).collect();
+    has_the_copy_that_waits(cx, "", &long, false);
 }

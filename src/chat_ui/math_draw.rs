@@ -336,7 +336,7 @@ pub(super) fn card(code: &str, id: usize, theme: Theme, mono: &SharedString, vie
             .items_center()
             .gap(px(S2))
             .border_b_1()
-            .border_color(theme.card_border)
+            .border_color(theme.outline_of(inside.ground))
             .text_size(px(META))
             .text_color(dim(theme))
             .child(div().flex_1().min_w_0().truncate().child("math"))

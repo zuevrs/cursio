@@ -79,7 +79,7 @@ fn the_line_of_a_run_does_not_tell_the_calls_that_failed_and_the_count_is_kept_f
 fn a_turn_that_failed_stays_red_in_every_scheme() {
     for scheme in crate::theme::schemes::all() {
         let theme = Theme::from_scheme(scheme);
-        assert_eq!(rows::ended(How::Failed, theme).1, theme.danger, "the end of a turn that failed is in the colour of an error ({})", scheme.id);
+        assert_eq!(rows::ended(How::Failed, theme).1, theme.failed_mark(), "the mark of the end of a turn that failed is the vivid red of a mark ({})", scheme.id);
         assert_ne!(rows::ended(How::Fine, theme).1, theme.danger, "and the end of one that went well is not ({})", scheme.id);
     }
 }

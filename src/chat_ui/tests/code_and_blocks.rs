@@ -812,3 +812,16 @@ use super::*;
         assert_eq!(active_slots, rest_slots, "the rows are set the same way");
         assert_eq!(active_sigs[1], rest_sigs[1], "the thought row is not measured again when it is no longer the active one: it has the height it had");
     }
+
+    #[test]
+    fn only_a_fence_that_names_something_has_a_row_for_the_name() {
+        use super::super::code_blocks::fence_name;
+        // A language, the address of a text that came with an answer, a path and a place in a file are each the one word that the row says; what follows the first word is not said.
+        for (info, said) in [("rust", "rust"), (" sh ", "sh"), ("file:///work/project/README.md", "file:///work/project/README.md"), ("src/main.rs", "src/main.rs"), ("12:20:src/main.rs", "12:20:src/main.rs"), ("  src/lib.rs  extra", "src/lib.rs")] {
+            assert_eq!(fence_name(info), Some(said), "{info:?}");
+        }
+        // A bare fence names nothing and has no row: the block is its lines.
+        for bare in ["", "  ", "\t"] {
+            assert_eq!(fence_name(bare), None, "{bare:?} names nothing");
+        }
+    }

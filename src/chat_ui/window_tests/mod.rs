@@ -471,14 +471,12 @@ mod forced_level_menu;
 mod ran_level_menu;
 mod report_row;
 mod family_head_buttons;
-mod command_exit;
 mod file_drop_quiet;
 mod files_row;
 mod printed_call;
 mod web_search;
 mod plan_outcome;
 mod code_scroll;
-mod code_length;
 mod rule_block;
 mod remote_picture;
 mod table_copy;
@@ -744,6 +742,8 @@ mod edit_box_twin;
 mod edit_box_chip;
 // The card of a command as Cursor's is: the row says the agent's words (`Ran <purpose>`), the card holds the command whole after a `$` and the output under it in one box (his A1038a).
 mod command_card;
+// The code that a command ended with is a line under what its box scrolls and no word of its row; a command that printed nothing but a code opens to that line.
+mod command_exit;
 // The composer's numbers: the one row of 40, the model's chip, the four round buttons as one disc of 24, the 8 over the first line, a field that grows to three quarters of its pane (420 at most) and the line under it at 20 (his A933e, A964e, A1028, A1037g, A959).
 mod zone_s13_numbers;
 // Where a sign-in goes when the page that the agent opens ends in a code: the line under `Sign in` of an agent that signs in at the terminal, the pill that offers the terminal while another agent signs itself in, and the pane that is the sign-in's while the line runs (the owner's words of 2026-11-21).

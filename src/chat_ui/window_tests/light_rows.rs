@@ -63,7 +63,7 @@ fn pressed(window: &mut Window, cx: &mut App, name: &str) -> std::collections::B
 }
 
 // Cursor's way (fix7_thread_look): a failure is not drawn red. A call that failed is one light line like the rest. Mended to the new fact:
-// the row of a command that ended with a code ends in the quiet `exit 101` (window_tests/command_exit.rs), so what is pinned here is that
+// the row of a command that ended with a code says nothing of it (the code is the last line of what it printed, in its open card), so what is pinned here is that
 // no red word and no line under the row says a failure.
 #[gpui_kit::test]
 fn every_tool_row_at_rest_is_one_light_line_and_one_that_failed_has_no_red_word_at_its_end_and_no_line_under_it(cx: &mut TestAppContext) {

@@ -17,6 +17,9 @@ use crate::highlight::{Palette, palette_on};
 
 /// What words are read at (WCAG 1.4.3 AA, the size of the text does not lower it in this window: the small print is the most of it).
 const WORDS: f32 = 4.5;
+/// How much of the colour of a change a diff's line has over the block's surface (`chat_ui::code_blocks::DIFF_TINT`, written again: a test of this folder cannot reach the Thread's private names).
+const DIFF_TINT: f32 = 0.12;
+
 /// What is only seen, and has to be found: a dot, a glyph, a mark, the block of a cursor (WCAG 1.4.11).
 const MARK: f32 = 3.0;
 /// What a hint or a comment that programs write in bright black may recede to (the owner's floor of `what_programs_write_quietly_can_still_be_seen`).
@@ -79,11 +82,13 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
     let solid = |colour: Hsla| Hsla { a: 1.0, ..colour };
     let pane = to_hsla(theme.term.bg);
     let raised = solid(design::fill(&theme, Tone::Raised));
-    let well = design::fill(&theme, Tone::Sunken);
+    // `chat_ui::code_blocks::block_ground` and `well_ground`: ONE surface for every block of the Thread (the body of code, a table, a command, the rows of a file, a diff), which is the fill of the
+    // card of a turn's end (`thread_card::Seat::Turn`): a fiftieth of the text over the pane in a dark scheme, the paper in a light one. It was a twentieth over the pane for a block of code and the
+    // `Sunken` tone for a well, and this pins the NEW fact.
+    let well = if dark { mix(pane, theme.text, 0.02) } else { raised };
     // `chat_ui::user_box::ground`: the paper lit one `HOVER_STEP` towards the text in a dark scheme, the paper itself in a light one.
     let user_box = mix(raised, theme.text, if dark { HOVER_STEP } else { 0.0 });
-    // `chat_ui::code_blocks::block_ground`: a twentieth of the text over the pane.
-    let block = mix(pane, theme.text, 0.05);
+    let block = well;
     // `chat_ui::code_blocks::legible`: the ink where it is read on the pane, and the text where it is not.
     let legible = |ink: Hsla| if contrast(over(ink, pane), pane) >= WORDS { ink } else { theme.text };
     let mut pairs = Vec::new();
@@ -156,7 +161,7 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
         for (what, ink) in [
             ("asking", theme.waiting),
             ("done", theme.done),
-            ("failed", theme.danger),
+            ("failed", theme.failed_mark()),
             ("at work (a ring that turns)", theme.text_dim),
             ("at work (a dot that stands still)", theme.text),
             ("idle", theme.text_faint),
@@ -178,12 +183,12 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
     add("chips", "text on a well that was refused".into(), theme.text, design::refused(&theme), WORDS);
 
     // A diff: the line's own words in the text's colour and its sign in the colour of the change, on the fill of the change.
-    // `chat_ui/rows.rs` (the tool row, 0.16 of the colour over the well), `chat_ui/ask_card.rs` (the ask card, 0.18), `workspace/peek.rs`
-    // (the Changes panel, 13 per cent of the colour over the pane, 24 under the pointer).
+    // `chat_ui/rows.rs` (the tool row), `chat_ui/ask_card.rs` (the ask card) and `chat_ui/code_blocks.rs` (a diff in a block of code), all of them `DIFF_TINT` (12 per cent) of the colour over the
+    // block's one surface (they were 16, 18 and 12), `workspace/peek.rs` (the Changes panel, 13 per cent of the colour over the pane, 24 under the pointer).
     // The fill is made of `diff_tint` (the Light look pack: the mark's own colour in a dark look, and in a light one the same hue at a middle tone), as the places that draw it make it.
     let changes = [
-        ("a tool row", theme.diff_fill(well, true, 0.16), theme.diff_fill(well, false, 0.16)),
-        ("an ask card", theme.diff_fill(well, true, 0.18), theme.diff_fill(well, false, 0.18)),
+        ("a tool row", theme.diff_fill(well, true, DIFF_TINT), theme.diff_fill(well, false, DIFF_TINT)),
+        ("an ask card", theme.diff_fill(well, true, DIFF_TINT), theme.diff_fill(well, false, DIFF_TINT)),
         ("the Changes panel", over(theme.diff_tint(true).opacity(0.13), pane), over(theme.diff_tint(false).opacity(0.13), pane)),
         ("the Changes panel, pointed at", over(theme.diff_tint(true).opacity(0.24), pane), over(theme.diff_tint(false).opacity(0.24), pane)),
     ];
@@ -201,7 +206,7 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
         add("code", format!("{kind:?} in a block of code"), palette.color(kind), block, floor);
     }
     // The command of a card that opens from a row that says the agent's words (`chat_ui/rich.rs` `shell_card`, his A1038a): the same palette fitted to the ground that the card is
-    // filled with, which is the well's (`chat_ui::code_blocks::well_ground`), and not the block's.
+    // filled with, which is the well's (`chat_ui::code_blocks::well_ground`; the one surface of every block since the Thread's surfaces were made one, so the same as the block's).
     let in_card = palette_on(&theme, well);
     for kind in Palette::KINDS {
         let floor = if format!("{kind:?}") == "Comment" { MARK } else { WORDS };

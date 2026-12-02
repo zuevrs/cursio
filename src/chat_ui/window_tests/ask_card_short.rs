@@ -125,7 +125,8 @@ fn the_field_and_the_buttons_are_in_their_places(boxes: &Boxes, height: f32, whe
     assert!(card.1 + card.3 <= field.1 + 0.5, "the card ends over the field {when}: {card:?} over {field:?}");
     for name in buttons {
         let at = *boxes.get(*name).unwrap_or_else(|| panic!("{name} is drawn {when}: {:?}", boxes.keys().collect::<Vec<_>>()));
-        assert!(at.3 >= 27.5, "{name} is whole {when}: {at:?}");
+        // A button is the pill, `PILL` high (it was 28 until the three answers were one kind with the other foots): whole is as high as that.
+        assert!(at.3 >= crate::chat_ui::PILL - 0.5, "{name} is whole {when}: {at:?}");
         assert!(at.1 >= card.1 - 0.5 && at.1 + at.3 <= card.1 + card.3 + 0.5, "{name} is inside the card {when}: {at:?} in {card:?}");
         assert!(at.1 + at.3 <= height + 0.5, "{name} is inside the window {when}: {at:?} in a window {height} high");
     }

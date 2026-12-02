@@ -437,13 +437,13 @@ pub(super) fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, vie
     .into_any_element()
 }
 
-/// What is written of how a conversation ended is a mark and some words.
+/// What is written of how a conversation ended is a mark and some words. The mark of a failure is the vivid red of a mark (`Theme::failed_mark`), as the check of what went well is a vivid green.
 pub(super) fn ended(how: How, theme: Theme) -> (&'static str, gpui_kit::Hsla) {
     match how {
         How::Fine => (assets::CHECK, theme.ok),
         // look-allow: the footer of a turn that was stopped says which mark it is for, and `stop_mark` draws it
         How::Stopped => (assets::SQUARE, theme.warn),
-        How::Failed => (assets::ALERT, theme.danger),
+        How::Failed => (assets::ALERT, theme.failed_mark()),
     }
 }
 
@@ -1118,8 +1118,8 @@ fn corner_words(text: &str, stamp: Option<&str>, window: &Window) -> String {
 }
 
 /// What the user said, across the column from its left edge to its right one, as a card with the box's fill (`user_box::ground`, one solid colour) and NO edge (his A930b:
-/// build306 took the whole box off and he said that the card stays, with its fill and without the line round it; the box that edits, the pinned prompt and the files changed
-/// keep theirs): his words stand `user_box::TEXT_IN` in from that edge, which is the text edge of every row, left-aligned, in the prose's ink, with what went along above
+/// build306 took the whole box off and he said that the card stays, with its fill and without the line round it; the box that edits and the files changed
+/// keep theirs, and the pinned prompt has none now either, `cursor::sticky_card`): his words stand `user_box::TEXT_IN` in from that edge, which is the text edge of every row, left-aligned, in the prose's ink, with what went along above
 /// them. The row keeps the room that the box's padding gave (`msg-box-N` is that row), so that no height moved. The pointer on a message that can be edited fills the card
 /// with `user_box::card_pointed` (the wash over the fill, solid), and a press opens the box that edits it (`edit_row`, which is a card). A message of pictures alone has no
 /// card. A message that waits for its turn is the line over the field until the agent takes it (see `parked`). The buttons of the message are in the corner at the bottom
@@ -1263,7 +1263,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .px(px(user_box::TEXT_IN))
             .pt(px(S2))
             .pb(px(if foot { user_box::FOOT_ROOM } else { S2 }))
-            // The box's shape and fill with no line round it: the box that edits, the pinned prompt and the files changed keep theirs, a past message does not. Its corner is a `Card`'s.
+            // The box's shape and fill with no line round it: the box that edits and the files changed keep theirs, a past message does not and neither does the pinned prompt (the same shape). Its corner is a `Card`'s.
             .shaped(Form::Card)
             .bg(ground)
             .children(words_row.map(|row| row.pb(px(S2))))
@@ -1728,14 +1728,18 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         SharedString::from(lead).into_any_element()
     };
     // What gives way when the line is narrower than its words is the title (at work, where the words that lead are one, `Thinking`) and the title again once it is over (the time
-    // after it stays whole); it gives way with an ellipsis at its end.
-    let verb_part = named(div().min_w_0().truncate().when(thinking, |this| this.flex_none()).child(lead), move || format!("chat-thinking-label-verb-{ix}"));
-    let thing_part = then.map(|then| {
-        #[cfg(test)]
-        crate::agent_row::note_inks(&format!("chat-thinking-label-thing-{ix}"), thing, None);
-        named(div().min_w_0().truncate().when(!thinking, |this| this.flex_none()).text_color(thing).child(SharedString::from(then)), move || format!("chat-thinking-label-thing-{ix}"))
-    });
-    let label: AnyElement = named(div().min_w_0().flex().items_center().gap(px(S1)).overflow_hidden().child(verb_part).children(thing_part), move || format!("chat-thinking-label-{ix}")).into_any_element();
+    // after it stays whole); it gives way with an ellipsis at its end. The label is made once the pointer is known: a row that opens has no fill under the pointer, so what says
+    // that it opens is its words, which go one step up while it is pointed at (`lit`: the verb to the text, what follows it to the verb's ink).
+    let label = move |lit: bool| -> AnyElement {
+        let after = if lit { dim } else { thing };
+        let verb_part = named(div().min_w_0().truncate().when(thinking, |this| this.flex_none()).child(lead), move || format!("chat-thinking-label-verb-{ix}"));
+        let thing_part = then.map(|then| {
+            #[cfg(test)]
+            crate::agent_row::note_inks(&format!("chat-thinking-label-thing-{ix}"), after, None);
+            named(div().min_w_0().truncate().when(!thinking, |this| this.flex_none()).text_color(after).child(SharedString::from(then)), move || format!("chat-thinking-label-thing-{ix}"))
+        });
+        named(div().min_w_0().flex().items_center().gap(px(S1)).overflow_hidden().child(verb_part).children(thing_part), move || format!("chat-thinking-label-{ix}")).into_any_element()
+    };
     let show_body = more && (open || moving.is_some());
     if !more {
         forget_named(&format!("chat-thought-chevron-{ix}"));
@@ -1744,8 +1748,8 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         forget_named(&format!("chat-thought-body-{ix}"));
         forget_named(&format!("chat-thought-line-{ix}"));
     }
-    // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`). No fill at rest:
-    // the tone of the pane taken a step towards the text when it is pointed at.
+    // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`). No fill at rest, and
+    // none under the pointer either: the words go one step up while it is pointed at (`label`).
     // The line is as wide as the rows of the tools, with its chevron right after its words as theirs are (one word space, `S1`, from the last of them; at the end of the line
     // where the words fill it), and the chevron is as theirs: in the line all the time and drawn only while the pointer is on the line or the thought is open (b2487, `rich::line_chevron`).
     let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("thought-open-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
@@ -1771,13 +1775,13 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             .text_size(px(THREAD_ROW))
             // The line is given, as a row of a tool's is: 15 on 24, whatever the line that the words would inherit.
             .line_height(px(rich::TOOL_LINE))
-            .text_color(dim)
-            // The tone for the pointer is said before the words, so that what comes up and goes down with the pointer lies under them (`controls::fade_hover`).
-            .when(more, |this| this.cursor_pointer().eased_hover_tone(&theme, Tone::Raised))
+            // A row that opens takes no fill under the pointer: the hand, the chevron that comes in and the step of the words are what say that it opens (`label`).
+            .text_color(if pointed && more { theme.text } else { dim })
+            .when(more, |this| this.cursor_pointer())
             .child(layer)
             // The words are named `chat-thinking-label-N` and not `chat-thought-label-N` (nor are their parts `chat-thought-…`): the layout lint of the scripts takes every
             // `chat-thought-` box that ends in a number for a row of the list, and these stand inside their row.
-            .child(label)
+            .child(label(pointed && more))
             .when(more, |this| {
                 let line = this
                     .child(rich::line_chevron(open, moving, ("thought-chevron", ix), "thought-chevron-fade", format!("chat-thought-chevron-{ix}"), pointed, theme, window, cx))
@@ -2063,6 +2067,12 @@ pub(super) fn line_inks(theme: Theme) -> LineInks {
     LineInks { action: verb, details: rich::thing_ink(theme), head: verb, plus: diff_plus(theme), minus: diff_minus(theme) }
 }
 
+/// The same inks while the row that opens is pointed at (`fold_row`). The row has no fill under the pointer, so what says that it opens is its words, one step up: the verb and the head
+/// of the line in the text, what follows them in the verb's ink; the counts of the edits keep theirs.
+pub(super) fn line_inks_lit(theme: Theme) -> LineInks {
+    LineInks { action: theme.text, head: theme.text, details: dim(theme), ..line_inks(theme) }
+}
+
 /// The words of a batch line as Cursor sets them (b2488, b2489): the action, then the details, then the stat of the edits, each in its own ink and the stat
 /// never cut (`Edited 4 files, explored 4 files, ran 95 commands +26`); the details are what a narrow pane cuts. A line that begins with what is told of the
 /// turn as it is (`Worked for 1s`, the title of a thought) is one quiet ink, as it always was, with the stat after it.
@@ -2070,8 +2080,8 @@ pub(super) fn line_inks(theme: Theme) -> LineInks {
 /// of its box is `chat-runwords-N`, those of the stat's digits `chat-runplus-N` and `chat-runminus-N`). `sweeps`: the batch is open, and its verb, the
 /// present one, is swept as the verb of a tool that runs is; the box of the verb is `chat-runverb-N`, and for as long as it is swept it has a second name,
 /// `chat-runverb-N-at-work`, as a count that rolls has `-rolling`. When the batch settles the verb is the past one in the same place, and still.
-fn batch_words(phrase: &activity::Phrase, ix: usize, rolls: bool, sweeps: bool, theme: Theme) -> AnyElement {
-    let inks = line_inks(theme);
+fn batch_words(phrase: &activity::Phrase, ix: usize, rolls: bool, sweeps: bool, lit: bool, theme: Theme) -> AnyElement {
+    let inks = if lit { line_inks_lit(theme) } else { line_inks(theme) };
     let count = |text: String, ink: gpui_kit::Hsla, key: &'static str, probe: &'static str| -> AnyElement {
         if rolls {
             motion::Rolling::new((key, ix), text, THREAD_ROW, ink).count().probe(format!("{probe}-{ix}")).into_any_element()
@@ -2165,8 +2175,8 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
             .h(px(rich::TOOL_BOX))
             .my(px(-1.0))
             .shaped(Form::Card)
+            // No fill under the pointer: the hand, the chevron and the step of the words (`batch_words`) say that the line opens.
             .cursor_pointer()
-            .hover(|style| style.bg(theme.pill_hover))
             .text_size(px(THREAD_ROW))
             // 15 on 24, the line of a row of a tool, given and not left to the line that the words would inherit.
             .line_height(px(rich::TOOL_LINE))
@@ -2174,7 +2184,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
             .child(layer)
             // The words of a run that the agent is still adding to count up as it works: they are a count (`motion::Rolling`), which rolls to the next number
             // and never to the same one. The line of a run whose turn is over (or is of an earlier turn) says what it said: there is nothing for it to roll to.
-            .child(batch_words(&phrase, ix, at_work, batch, theme))
+            .child(batch_words(&phrase, ix, at_work, batch, pointed, theme))
             .when(note, |this| {
                 // The note is a press of its own (b2036): on a closed line it opens the run straight on the command that failed, with its output open; on an open
                 // one it shuts the run, as a press on the rest of the line does.
@@ -2374,9 +2384,8 @@ pub(super) fn change_counts(lines: &[Detail]) -> Option<(usize, usize)> {
     })
 }
 
-/// What a card shows of what a tool did: all of it but the code that a command ended with (see `Detail::Exit`), which the row of the command
-/// says at its end as the quiet word `exit 101` (`rich::exit_words`, never red: Cursor's way is that a failure is not drawn red), and what the
-/// call printed is what its card says of why.
+/// What a card shows of what a tool did: all of it but the code that a command ended with (see `Detail::Exit`), which the card of a command puts back as a line of its own at its foot, under what
+/// scrolls (`rich::exit_code`; the row says nothing of it, never red: Cursor's way is that a failure is not drawn red), and what the call printed is what its card says of why.
 pub(super) fn lines_of(details: &[Detail]) -> &[Detail] {
     match details.split_last() {
         Some((Detail::Exit(_), lines)) => lines,
@@ -2473,8 +2482,8 @@ pub(super) fn details_placed(
                 // The mark of a line that was printed is the rule of its run (`ruled`), in the colour that `sign` says: `dim`.
                 Detail::Output(text) => ("", text.clone(), dim, None, dim),
                 Detail::File(path) => ("~", path.clone(), theme.text, None, dim),
-                Detail::Added(text) => ("+", text.clone(), theme.text, Some(theme.diff_fill(well, true, 0.16)), theme.diff_add()),
-                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(theme.diff_fill(well, false, 0.16)), theme.diff_del()),
+                Detail::Added(text) => ("+", text.clone(), theme.text, Some(theme.diff_fill(well, true, DIFF_TINT)), theme.diff_add()),
+                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(theme.diff_fill(well, false, DIFF_TINT)), theme.diff_del()),
                 Detail::Same(text) => (" ", text.clone(), dim, None, dim),
                 Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => ("\u{2026}", gap_words(line).unwrap_or_default(), dim, None, dim),
                 // The code that a command ended with is a line of what it printed, in the colour of the rest of it (Cursor's way: no red).
@@ -2526,10 +2535,11 @@ pub(super) fn details_placed(
     if !printed.is_empty() {
         blocks.push(ruled(printed, row, runs, dim));
     }
-    // A well: the sunken tone, no frame. The lines that were added and taken away are the well with a little of green and of red in
-    // it (solid, not a tint laid over it).
+    // A well: the block's one surface (`well_ground`), with no frame of its own (`rim` is laid over it by the card that stands it on the pane). The lines that were added and taken away are the well
+    // with a little of green and of red in it (solid, not a tint laid over it).
     div()
         .w_full()
+        .relative()
         .flex()
         .flex_col()
         .py(px(S2))
@@ -2645,7 +2655,8 @@ pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words:
             let key = key.clone();
             toggle.update(cx, |this, cx| this.toggle(&key, root, cx)).ok();
         });
-    Some(div().w_full().flex().px(px(S2)).child(named(control, move || format!("chat-tool-{way}-{ix}"))).into_any_element())
+    // The card hangs out to the left by `OUTDENT` and its words stand that far in; the control has `S2` of its own round its words, so the room before it is what is left, and its words are in line with them.
+    Some(div().w_full().flex().px(px(super::user_box::OUTDENT - S2)).child(named(control, move || format!("chat-tool-{way}-{ix}"))).into_any_element())
 }
 
 /// Whether a step of a plan is drawn as the one at work: the agent says it is at it, and the plan is the one of the turn that goes on
@@ -2701,8 +2712,8 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         ))
         .child(div().flex_1())
         .when(more, |this| {
+            // A head that opens takes no wash under the pointer (the hand and the chevron, which is always there, say that it opens).
             this.cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
                 .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     let key = key.clone();
@@ -2740,10 +2751,13 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         })
         .into_any_element();
     // A plan that its turn left has the door to the work under its card (`plan_door`): `Copy plan` and `Implement in a new Thread`.
-    match plan_door::under(ix.to_string(), ix, S1, theme, view, cx) {
+    let held = match plan_door::under(ix.to_string(), ix, S1, theme, view, cx) {
         Some(door) => div().w_full().flex().flex_col().gap(px(S1)).child(card).child(door).into_any_element(),
         None => card,
-    }
+    };
+    // The card and its door hang out to the left by `OUTDENT`, as every plate of the Thread does (the box of his words, a command's card, the card of changed files): the card's edge is
+    // in line with theirs, and the ring, the words of its head and the door's stand in the column of the prose.
+    div().ml(px(-user_box::OUTDENT)).child(held).into_any_element()
 }
 
 #[cfg(test)]

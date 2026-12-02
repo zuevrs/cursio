@@ -1,17 +1,13 @@
-//! How far the boxes of a Light look stand from the ground they lie on, said in numbers: the ring of a card of the settings, the pill of the open tab, the well of what a tool printed, a
-//! block of code, the writing field of a Thread and the card of the Thread. Each is worked out from the recipe of the file that draws it (named in the row; the grounds of `chat_ui` are
-//! private to it, so a test of this folder writes them again from the same lines), and each is held to the least that its kind of box is held to: a line that is drawn is
-//! `OUTLINE_LEAST` from the pane it stands on (the one line of the field and of every card), the pill of the open tab is `design::OPEN_TAB_LEAST` from its bar, and a well that has no
-//! line of its own is `WELL_LEAST` from its pane.
+//! How far the boxes of a Light look stand from the ground they lie on, said in numbers: the ring of a card of the settings, the pill of the open tab, a block of the Thread (the ONE surface of
+//! the body of code, the table, the command, the lines of a tool and a diff, with the one hairline round it), the writing field of a Thread and the card of the Thread. Each is worked out from the
+//! recipe of the file that draws it (named in the row; the grounds of `chat_ui` are private to it, so a test of this folder writes them again from the same lines), and each is held to the least
+//! that its kind of box is held to: a line that is drawn is `OUTLINE_LEAST` from the pane it stands on (the one line of the field and of every card and block), and the pill of the open tab is
+//! `design::OPEN_TAB_LEAST` from its bar. The well of what a tool printed had a floor of its own (`WELL_LEAST`, 1.2, for a well with no line round it) until it took the block's surface and its line.
 //!
 //! The flat window only: the glass moves the tab's pill and the wells of its own accord and has its own tests (`glass_contrast_tests`). Run it with `-- --nocapture` for the table.
 
 use super::*;
 use crate::design::{self, Tone};
-
-/// The least that the well of what a tool printed stands from the pane in a Light look, where it has no line round it (`chat_ui::rows::details_ink`: "the sunken tone, no frame"). Every
-/// Light look reads 1.22 to 1.23 today (`tones`: the pane taken 9 per cent towards black), so 1.2 holds them where they are and fails a look whose well would be fainter.
-const WELL_LEAST: f32 = 1.2;
 
 /// Every Light look, flat.
 fn lights() -> Vec<(String, Theme)> {
@@ -36,16 +32,16 @@ fn rows(theme: &Theme) -> Vec<Row> {
     let sheet = solid(design::fill(theme, Tone::Raised));
     let ground = solid(design::fill(theme, Tone::Ground));
     let pill = design::picked_look(theme);
-    // `chat_ui::code_blocks::block_ground`: a twentieth of the text over the pane.
-    let block = mix(pane, solid(theme.text), 0.05);
     // `chat_ui::user_box::ground`: the paper itself in a Light look.
     let card_of_the_thread = sheet;
+    // `chat_ui::code_blocks::block_ground` and `well_ground`: the ONE surface of every block, which in a Light look is the paper itself (`thread_card::Seat::Turn`), as the card of the Thread is.
+    // A block was a twentieth of the text over the pane and the well of a tool the pane taken 9 per cent towards black, two greys beside each other.
+    let block = card_of_the_thread;
     vec![
         Row { what: "the ring of a card of the settings", from: "controls::settings_card, on the sheet", got: contrast(design::edge(theme, Tone::Card), sheet), floor: OUTLINE_LEAST },
         Row { what: "the pill of the open tab, at its top", from: "design::picked_look, on the bar", got: contrast(over(pill.top, ground), ground), floor: design::OPEN_TAB_LEAST },
         Row { what: "the pill of the open tab, at its foot", from: "design::picked_look, on the bar", got: contrast(over(pill.bottom, ground), ground), floor: design::OPEN_TAB_LEAST },
-        Row { what: "the well of what a tool printed", from: "chat_ui::rows::details_ink, on the pane", got: contrast(design::fill(theme, Tone::Sunken), pane), floor: WELL_LEAST },
-        Row { what: "the ring of a block of code", from: "chat_ui::code_blocks, on the pane", got: contrast(theme.outline_of(block), pane), floor: OUTLINE_LEAST },
+        Row { what: "the ring of a block (code, table, a tool's lines)", from: "chat_ui::code_blocks, on the pane", got: contrast(theme.outline_of(block), pane), floor: OUTLINE_LEAST },
         Row { what: "the ring of the writing field", from: "chat_ui::cards::field_ring, on the pane", got: contrast(theme.outline_of(theme.field_ground()), pane), floor: OUTLINE_LEAST },
         Row { what: "the ring of a card of the Thread", from: "chat_ui::user_box::edge, on the pane", got: contrast(theme.outline_of(card_of_the_thread), pane), floor: OUTLINE_LEAST },
     ]

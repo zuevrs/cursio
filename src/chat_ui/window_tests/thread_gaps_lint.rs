@@ -36,7 +36,7 @@ const KNOWN: &[Known] = &[
         below: "chat-review-card-1",
         pt: 32.0,
         why: "the card stands `S2` under the copy line of the answer it is of (the column's gap, `reviewer::card`), which is 24 tall: 32 from the answer's last line, where the \
-              row after an answer stands 28 (`STRIP_GAP`); to make it 28 is to move a card that was drawn by its own anatomy, which is for him to say",
+              row after an answer stands `STRIP_GAP`; to make it that is to move a card that was drawn by its own anatomy, which is for him to say",
     },
     Known {
         scene: "review_card",

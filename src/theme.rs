@@ -886,6 +886,17 @@ impl Theme {
         if crate::widgets::moves() { self.text_dim } else { self.text }
     }
 
+    /// The red of a failure as a MARK: a dot, a ring, the glyph of a failed turn. A mark is seen at 3 to 1 on what it lies on (WCAG 1.4.11), where `danger`, the red of WORDS, is read at 4.5 to 1 on every
+    /// surface there is, and so is a pale pink in a dark look (#ffd0cd on Cursio Dark: the ring of a failed pane and its dot stood beside the green of what went well like a trace of a red). This is
+    /// the family's own red (Cursor's #FF6161 in a dark look), taken towards `danger` only as far as it takes to read 3 to 1 on the pane, the sidebar, a card and the quiet tile that a mark stands on
+    /// (the dot at the corner of an agent's mark), so it is vivid wherever those let it be.
+    pub fn failed_mark(&self) -> Hsla {
+        let pane = to_hsla(self.term.bg);
+        let own: Hsla = if self.appearance == Appearance::Dark { rgb(0xff6161).into() } else { rgb(0xe5352b).into() };
+        let on = [pane, self.sidebar, over(self.card, pane), crate::widgets::quiet_tile(*self)];
+        (0..=25).map(|step| mix(own, self.danger, step as f32 * 0.04)).find(|mark| on.iter().all(|ground| contrast(over(*mark, *ground), *ground) >= 3.0)).unwrap_or(self.danger)
+    }
+
     /// The colour of the line round the pane that has the keyboard, as the person chose it (`focus_border_color`): the theme's own faint line, as it always
     /// was, its accent or its text colour, or one of the six hues of the scheme's own palette (its red to its cyan, which a scheme makes readable on its own
     /// background).

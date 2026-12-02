@@ -26,7 +26,7 @@ fn the_two_seats_are_two_frames_of_one_family_in_every_scheme() {
     for (name, theme) in themes() {
         for (seat, ground, edge) in [
             (Seat::Thread, code_blocks::card_ground(theme), user_box::edge(&theme)),
-            (Seat::Field, code_blocks::field_ground(theme), design::edge_on(&theme, code_blocks::field_ground(theme))),
+            (Seat::Field, code_blocks::field_ground(theme), theme.outline_of(code_blocks::field_ground(theme))),
         ] {
             let what = format!("{name}, {seat:?}");
             let style = told(&mut seat.frame(theme));
@@ -54,7 +54,7 @@ fn the_card_at_the_end_of_an_answer_is_a_frame_of_the_same_family_in_every_schem
         assert_eq!(style.box_shadow, Some(vec![design::edge_ring(Seat::Turn.edge(theme))]), "{what}: the one ring and no shadow of the card's own");
         let border = &style.border_widths;
         assert!(border.top.is_none() && border.right.is_none() && border.bottom.is_none() && border.left.is_none(), "{what}: no border, which would take a point of the room");
-        assert_eq!(Seat::Turn.edge(theme), design::edge_on(&theme, Seat::Turn.ground(theme)), "{what}: the edge of the table, read on the card's own ground");
+        assert_eq!(Seat::Turn.edge(theme), theme.outline_of(Seat::Turn.ground(theme)), "{what}: the outline of the Thread, read on the card's own ground, in a Light look too");
     }
 }
 
