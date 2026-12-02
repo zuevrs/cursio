@@ -149,10 +149,11 @@ fn chip(words: impl Into<String>, color: gpui_kit::Hsla, mono: Option<&SharedStr
         .into_any_element()
 }
 
-/// `+3 −2` at the end of the row of a tool, of the size of the row. (`counts_chip` is the smaller one, for the heads of cards, where every
+/// `+3 −2` at the end of the row of a tool, of the size of the row, and as far from the words before it as the stat of a batch line is (`rows::STAT_GAP`; Cursor's row of one edit has
+/// 8 points before its stat and its group line 9.5, and the two lines of ours stand one over the other in the Thread). (`counts_chip` is the smaller one, for the heads of cards, where every
 /// word is of that size.)
 fn row_counts(counts: (usize, usize), theme: Theme, mono: &SharedString) -> Div {
-    counts_chip(counts, theme, mono).text_size(px(THREAD_ROW))
+    counts_chip(counts, theme, mono).text_size(px(THREAD_ROW)).ml(px(super::rows::STAT_GAP - S1))
 }
 
 /// What the chip of a search says of how many places it found: `No results`, `1 result`, `1,234 results`.
@@ -236,8 +237,8 @@ pub(super) fn attempted_words(kind: &str, state: ToolState) -> Option<&'static s
     }
 }
 
-/// A name: the server and the tool of a call of a tool of a server, as words in the font of code (the first of them, `strong`, in the
-/// medium weight and the other in the regular one; both in the ink of what follows the verb, which they take from the line they stand in, `frame`). It was a
+/// A name: the tool and the server of a call of a tool of a server, as words in the font of code (the tool, `strong`, in the
+/// medium weight and the server in the regular one; both in the ink of what follows the verb, which they take from the line they stand in, `frame`). It was a
 /// pill with a frame and a tint of the accent; the words say it as well. It is a point under the verb before it (`CODE` is 14 and `THREAD_ROW` 15, the
 /// size of the prose), and the line gives every piece the one height, so that they stand in one box.
 fn name_el(words: &str, strong: bool, mono: &SharedString) -> Div {
@@ -1550,7 +1551,8 @@ pub(super) enum ServerRow {
     /// has one of its own (`screen_click` of Cursio's server; the tool that is the computer itself, `computer`, has none to say after the verb) and what it was given. Where the call carries a
     /// picture its card says what the picture is and where the pointer was (`computer_notes`).
     Computer { verb: &'static str, name: Option<String> },
-    /// A tool of any server, and a tool of the name of the question tool on another server too: the server and the tool as two names.
+    /// A tool of any server, and a tool of the name of the question tool on another server too: the tool and the server as two names, as Cursor's line says it (`Ran search_issues in github`;
+    /// `chat_tools::server_call_verb` is the verb, which the live line has too).
     Tool { verb: &'static str, server: String, name: String },
     /// A title that names no server.
     Title { verb: &'static str },
@@ -1572,7 +1574,7 @@ pub(super) fn server_row(title: &str, args: Option<&str>, state: ToolState) -> S
             verb: if state == ToolState::Running { tr!(tools::USING_COMPUTER) } else { tr!(tools::USED_COMPUTER) },
             name: (!tools::is_the_computer(&name)).then_some(name),
         },
-        Some((server, name)) => ServerRow::Tool { verb: calling, server, name },
+        Some((server, name)) => ServerRow::Tool { verb: tools::server_call_verb(state), server, name },
         None => ServerRow::Title { verb: calling },
     }
 }
@@ -1599,7 +1601,7 @@ fn computer_notes(look: &Look) -> Option<AnyElement> {
     )
 }
 
-/// A call of a tool of a server: the server and the tool as two names, and what it was given in a few words; it opens to what came of it. A call of
+/// A call of a tool of a server: the tool and the server as two names (`Ran search_issues in github`), and what it was given in a few words; it opens to what came of it. A call of
 /// Cursio's own question tool says `Asking you` and `Asked you` instead (`server_row`), with the names and the words it was given as the first line
 /// of what it opens to, and a call of computer use says `Using computer` and `Used computer`, with the picture that it carries and the lines under it.
 fn by_server(look: &Look, cx: &App) -> AnyElement {
@@ -1637,8 +1639,9 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(px(S1))
-                .child(named(name_el(&server, true, look.mono), move || format!("chat-line-server-{ix}")))
-                .child(named(name_el(&name, false, look.mono), move || format!("chat-line-name-{ix}")))
+                .child(named(name_el(&name, true, look.mono), move || format!("chat-line-name-{ix}")))
+                .child(div().flex_none().text_size(px(THREAD_ROW)).child(tools::server_call_joint()))
+                .child(named(name_el(&server, false, look.mono), move || format!("chat-line-server-{ix}")))
                 .when_some(given, |this, words| this.child(args(words)))
                 .into_any_element(),
         ),

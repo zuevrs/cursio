@@ -42,7 +42,8 @@ fn the_names_and_the_count_are_the_first_line_of_the_opened_row_and_a_call_given
 
 #[test]
 fn a_tool_of_that_name_on_another_server_and_another_tool_of_cursios_stay_rows_of_names() {
-    for (state, calling) in [(ToolState::Running, "Calling"), (ToolState::Done, "Called"), (ToolState::Failed, "Called"), (ToolState::Stopped, "Called")] {
+    // The verb of a tool of a server is the one of a command (Cursor's `Ran search_issues in github`, `chat_tools::server_call_verb`); a title that names no server keeps `Calling` and `Called`.
+    for (state, calling) in [(ToolState::Running, "Running"), (ToolState::Done, "Ran"), (ToolState::Failed, "Ran"), (ToolState::Stopped, "Run")] {
         // The same name on another server is that server's tool, in either wording.
         assert_eq!(server_row("Tool: github/ask_user_question", ARGS, state), tool(calling, "github", "ask_user_question"), "{state:?}");
         assert_eq!(server_row("mcp__github__ask_user_question", ARGS, state), tool(calling, "github", "ask_user_question"), "{state:?}");
@@ -57,12 +58,12 @@ fn a_name_that_only_begins_like_cursios_question_or_differs_in_its_case_is_not_i
     let state = ToolState::Done;
     // A server whose name begins with `cursio`, a tool whose name begins with the question's, the same words in other letters, and the server's name
     // run into the tool's: each is a name of its own.
-    assert_eq!(server_row("Tool: cursio2/ask_user_question", ARGS, state), tool("Called", "cursio2", "ask_user_question"));
-    assert_eq!(server_row("Tool: cursio-dev/ask_user_question", ARGS, state), tool("Called", "cursio-dev", "ask_user_question"));
-    assert_eq!(server_row("Tool: cursio/ask_user_question_all", ARGS, state), tool("Called", "cursio", "ask_user_question_all"));
-    assert_eq!(server_row("Tool: cursio/ask_user", ARGS, state), tool("Called", "cursio", "ask_user"));
-    assert_eq!(server_row("Tool: Cursio/ask_user_question", ARGS, state), tool("Called", "Cursio", "ask_user_question"));
-    assert_eq!(server_row("Tool: cursio/Ask_User_Question", ARGS, state), tool("Called", "cursio", "Ask_User_Question"));
+    assert_eq!(server_row("Tool: cursio2/ask_user_question", ARGS, state), tool("Ran", "cursio2", "ask_user_question"));
+    assert_eq!(server_row("Tool: cursio-dev/ask_user_question", ARGS, state), tool("Ran", "cursio-dev", "ask_user_question"));
+    assert_eq!(server_row("Tool: cursio/ask_user_question_all", ARGS, state), tool("Ran", "cursio", "ask_user_question_all"));
+    assert_eq!(server_row("Tool: cursio/ask_user", ARGS, state), tool("Ran", "cursio", "ask_user"));
+    assert_eq!(server_row("Tool: Cursio/ask_user_question", ARGS, state), tool("Ran", "Cursio", "ask_user_question"));
+    assert_eq!(server_row("Tool: cursio/Ask_User_Question", ARGS, state), tool("Ran", "cursio", "Ask_User_Question"));
     assert_eq!(server_row("mcp__cursio_ask_user_question", ARGS, state), ServerRow::Title { verb: "Called" });
 }
 

@@ -22,28 +22,18 @@ fn a_run_of_three() -> Vec<Item> {
 #[test]
 fn the_line_of_a_run_says_what_was_done_and_not_the_time_of_the_turn_shut_or_open() {
     let items = a_run_of_three();
-    let words = |tell_took, worked, took| rows::fold_words_of_run_in(&items, 1, 3, tell_took, worked, took, |_| false).0;
+    let words = |worked, took| rows::fold_words_of_run(&items, 1, 3, worked, took, |_| false).0;
     // The time of the turn is told to the line and is not in it: it is the title of the stamp under the answer (b2499, as Cursor 3.30 words each batch of a finished turn).
-    assert_eq!(words(false, Some(7), None), "Explored 1 file, ran 2 commands");
-    assert_eq!(words(false, None, None), "Explored 1 file, ran 2 commands", "a turn whose time is not told says the same");
-    assert_eq!(words(false, Some(7), Some(14)), "Explored 1 file, ran 2 commands", "and so does a Thread that shows every call, whatever its calls took");
+    assert_eq!(words(Some(7), None), "Explored 1 file, ran 2 commands");
+    assert_eq!(words(None, None), "Explored 1 file, ran 2 commands", "a turn whose time is not told says the same");
+    assert_eq!(words(Some(7), Some(14)), "Explored 1 file, ran 2 commands", "and so does a run whose calls took long: the line ends at its stat");
 }
 
 #[test]
 fn a_line_that_has_no_words_says_the_time_of_the_turn_for_a_line_has_to_say_something() {
     // A slice that holds no call is a run with nothing to count: the time is the one thing there is to say, and none is nothing.
     let items = a_run_of_three();
-    assert_eq!(rows::fold_words_of_run_in(&items, 4, 1, false, Some(7), None, |_| false).0, "Worked for 7s");
-    assert_eq!(rows::fold_words_of_run_in(&items, 4, 1, false, None, None, |_| false).0, "");
+    assert_eq!(rows::fold_words_of_run(&items, 4, 1, Some(7), None, |_| false).0, "Worked for 7s");
+    assert_eq!(rows::fold_words_of_run(&items, 4, 1, None, None, |_| false).0, "");
 }
 
-#[test]
-fn a_grouped_line_says_how_long_its_calls_took_after_the_words_once_they_took_a_second() {
-    let items = a_run_of_three();
-    let words = |took| rows::fold_words_of_run_in(&items, 1, 3, true, None, took, |_| false).0;
-    assert_eq!(words(Some(14)), "Explored 1 file, ran 2 commands \u{b7} 14s");
-    assert_eq!(words(Some(75)), "Explored 1 file, ran 2 commands \u{b7} 1m 15s", "the time is said as the rows say theirs");
-    assert_eq!(words(Some(1)), "Explored 1 file, ran 2 commands \u{b7} 1s");
-    assert_eq!(words(Some(0)), "Explored 1 file, ran 2 commands", "calls that took less than a second say nothing of it");
-    assert_eq!(words(None), "Explored 1 file, ran 2 commands", "nor do calls that were never seen at work");
-}

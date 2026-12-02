@@ -36,17 +36,19 @@
 //! were words about work that the person had just ended.
 //!
 //! Its look is Cursor's (his A987a, b2490 to b2493): it is silent where a row that is drawn says the work already (`Facts::carried`) and under the agent's own text
-//! (`Facts::writes`), and keeps its room all the same; it stands `ROOM` (36 points) under the top of the last row's box, in `THREAD_ROW` (14 points) and the dim ink; the creature
+//! (`Facts::writes`), and keeps its room all the same; it stands `ROOM` (38 points) under the top of the last row's box, in `THREAD_ROW` (15 points) and the quiet inks of a line of work; the creature
 //! of the app's mark is alive in front of its words while it speaks (`work_motion::line_mark`) and on no other row; and each word stays `HOLD` (1200 ms) before the next replaces it, rolling in
 //! over `ROLL` (300 ms). The seconds are no word that rolls: they change where they stand, once a second, in digits of one width.
 
 use super::*;
 
 /// The room that the line takes under the last row: the air over it and its own box. The line stands `ROOM` points under the top of the box of the row over it (b2492, his A987a): the list
-/// keeps 24 for a row of work, and the air is the rest. Cursor's pitch is the same 36, a line of 22 and a gap of 14. It was 28, with 4 of air.
-pub(super) const ROOM: f32 = 36.0;
-/// The air between the bottom of the last row and the line.
-pub(super) const AIR: f32 = 12.0;
+/// keeps 24 for a row of work, and the air is the rest. Cursor's pitch is the same 38 (the line of its Glass is 24 high and its gap 14; the owner's picture of its work lines has them 38
+/// points from the top of one to the top of the next). It was 36 (a line of 22), and 28 before that, with 4 of air.
+pub(super) const ROOM: f32 = 38.0;
+/// The air between the bottom of the last row and the line: the room between rows (`list_slots::STEP`, Cursor's row gap), so that the line stands where the next row of the
+/// Thread would, and cannot drift from it.
+pub(super) const AIR: f32 = super::list_slots::STEP;
 /// The seconds of a turn from which the line says how long it has gone on (the pill says it from the first second).
 const TIME_FROM: u64 = 10;
 /// The seconds that an agent at work may say and do nothing before the line says so (`quiet_words`). A provider that refuses the requests
@@ -1014,7 +1016,7 @@ const MARK_ROOM: f32 = crate::work_motion::LINE_MARK + S1;
 
 /// The words of the line that went when its verb changed, going up and out over the new ones (`Entry`): a ghost that hangs over the line where the words begin (after the
 /// mark) and takes no room, so nothing beside it moves.
-fn ghost(entry: &Entry) -> AnyElement {
+fn ghost(entry: &Entry, details: gpui_kit::Hsla) -> AnyElement {
     let way = widgets::Tempo::ROLL.curve.at(entry.went);
     let old = div()
         .absolute()
@@ -1028,7 +1030,7 @@ fn ghost(entry: &Entry) -> AnyElement {
         .overflow_hidden()
         .opacity(1.0 - way)
         .child(div().flex_none().child(SharedString::from(entry.old_verb.clone())))
-        .when(!entry.old_rest.is_empty(), |this| this.child(div().min_w_0().truncate().child(SharedString::from(entry.old_rest.clone()))));
+        .when(!entry.old_rest.is_empty(), |this| this.child(div().min_w_0().truncate().text_color(details).child(SharedString::from(entry.old_rest.clone()))));
     named(old, || "chat-live-ghost".to_string()).into_any_element()
 }
 
@@ -1054,23 +1056,25 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
     } else {
         verb.into_any_element()
     };
+    // The line is as quiet as the lines of work above it (`rows::line_inks`): its verb in the action's ink and what comes after the verb in the details'.
+    let inks = super::rows::line_inks(theme);
     // What counts in the line is set in digits of one width (`motion::tabular`), so that a second that goes by moves nothing beside it.
-    let counts = |element: Div| element.font_features(motion::tabular());
+    let counts = |element: Div| element.font_features(motion::tabular()).text_color(inks.details);
     let inner = div()
         .relative()
         .h(px(ROOM - AIR))
         .flex()
         .items_center()
         .gap(px(S1))
-        // At the text edge, where the words of the rows over it begin; in the size of the rows over it (14, Cursor's `lg`) and the dim ink (b2492).
+        // At the text edge, where the words of the rows over it begin; in the size of the rows over it (14, Cursor's `lg`) and the quiet inks of a line of work (b2492).
         .pl(px(super::user_box::TEXT_IN))
         .text_size(px(THREAD_ROW))
-        .text_color(dim(theme))
+        .text_color(inks.action)
         // The creature of the app's mark, alive in front of the words while the line speaks, and on no other row (`work_motion::line_mark`, his A991e).
-        .child(crate::work_motion::line_mark(dim(theme)))
+        .child(crate::work_motion::line_mark(inks.action))
         .child(verb)
         .when(!line.rest.is_empty(), |this| {
-            this.child(rest_el(&line.verb, &line.rest).when(entering, |rest| rest.relative().top(px(rise)).opacity(ink)))
+            this.child(rest_el(&line.verb, &line.rest).text_color(inks.details).when(entering, |rest| rest.relative().top(px(rise)).opacity(ink)))
         })
         .when_some(line.count.clone(), |this, count| this.child(named(counts(div().flex_none()).child(SharedString::from(count)), || "chat-live-count".to_string())))
         .when_some(line.tries.clone(), |this, tries| {
@@ -1102,7 +1106,7 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
             this.child(named(named(words, || "chat-live-not-stopped".to_string()), move || format!("chat-live-not-stopped-says-{says}")))
         })
         .when(line.stop, |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))))
-        .when_some(shown.entry.as_ref().filter(|entry| entry.went < 1.0), |this, entry| this.child(ghost(entry)));
+        .when_some(shown.entry.as_ref().filter(|entry| entry.went < 1.0), |this, entry| this.child(ghost(entry, inks.details)));
     let below = crate::design::motion::TRAY_IN.rise * (1.0 - shown.alpha);
     let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha).relative().top(px(below)));
     // To a screen reader the line is the status of the Thread: it is announced when it comes and when what it says changes in kind, never for a second of the clock.

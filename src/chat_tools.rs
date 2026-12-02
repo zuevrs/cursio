@@ -136,6 +136,18 @@ fn command_verb(state: ToolState) -> &'static str {
     }
 }
 
+/// The verb of a call of a tool of a server, the one of a command (Cursor's line has the same verbs for both: `Ran search_issues in github`): `Running` while it goes, `Run` where it was stopped
+/// and `Ran` where it ended. The tool comes first and the server after it, joined by `server_call_joint`; the row draws the three as boxes (`chat_ui::rich::by_server`) and the live line says
+/// them as one text (`step_words`), so both ask here and cannot word the call apart.
+pub fn server_call_verb(state: ToolState) -> &'static str {
+    command_verb(state)
+}
+
+/// The word between the tool and the server of a call of a tool of a server: `search_issues in github`.
+pub fn server_call_joint() -> &'static str {
+    tr!("in")
+}
+
 /// A call that the agent names by a tool of its own, and whose title is no more than that name (omp's write to the device `xd://agent_start`: the title is `agent_start`, and what the
 /// call is for is beside it), is said as what it does, in words of our own: `Starting a helper` while it goes, `Started a helper` when it did (and when it did not: the row marks that in
 /// its own way, as it does for `Ran`), `Start a helper` when it was stopped before it did. The name is read without its case, its underscores and its spaces. Only a call that a stand-in
@@ -266,8 +278,8 @@ pub fn step_words(tool: &Tool) -> Option<String> {
         "other" | "think" | "call" | "" => {}
         _ => return None,
     }
-    // The tool of a server: the row says `Calling` and the two names, and so does the line, in the place of the whole name as a verb; Cursio's own question tool is a
-    // question put to the person, and a tool of computer use is computer use, as the row says them.
+    // The tool of a server: the row says `Ran`, the tool and `in` the server (`server_call_verb`), and so does the line, as `Running search_issues in github` in the place of the whole name as a
+    // verb; Cursio's own question tool is a question put to the person, and a tool of computer use is computer use, as the row says them.
     if let Some((server, name)) = server_of(title) {
         if server == crate::mcp_setup::NAME && name == crate::mcp::ask::NAME {
             return Some(tr!("Asking questions").to_string());
@@ -276,7 +288,7 @@ pub fn step_words(tool: &Tool) -> Option<String> {
         if computer_use(title) {
             return Some(tr!(USING_COMPUTER).to_string());
         }
-        return Some(format!("{} {server} {name}", tr!("Calling")));
+        return Some(format!("{} {name} {} {server}", server_call_verb(tool.state), server_call_joint()));
     }
     // By the name that each agent gives the tool (the table of them is in `chat_ui::tests::live_line_says`): Claude Code's `TodoWrite`, `TaskCreate`, `AskUserQuestion`,
     // `EnterPlanMode`, `ExitPlanMode` and `SendMessage`; Codex's `update_plan`, `request_user_input`, `sendInput` and `wait` (its calls of a child); OpenCode's `todowrite`,
@@ -1545,6 +1557,8 @@ mod command_follow_tests;
 mod purposed_tests;
 #[cfg(test)]
 mod hunk_starts_tests;
+#[cfg(test)]
+mod server_call_words_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

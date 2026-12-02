@@ -18,14 +18,14 @@ use std::hash::{Hash, Hasher};
 /// Thread says of its runs shut and after the press.
 type Found = ((String, u32), Boxes, Boxes, Vec<String>, Vec<String>);
 
-/// The words that `fold_words_of_run_in` gives the run for `worked`, with the time of the calls not told, and the boxes of the window while the run is shut and after
+/// The words that `fold_words_of_run` gives the run for `worked`, and the boxes of the window while the run is shut and after
 /// a press on the left end of its line, where the words are and not the note, has opened it.
 fn shut_then_opened(cx: &mut TestAppContext, grouped: bool, worked: Option<u64>) -> Found {
     let (_guard, handle, terminal, view) = if grouped { grouped_window(cx, true, two_commands_failed()) } else { chat_window(cx, true, two_commands_failed()) };
     super::effort_card_frames::bring_to_front(cx, handle);
     let words = cx.update(|cx| {
         let log = terminal.read(cx).chat().expect("a conversation");
-        rows::fold_words_of_run_in(&log.items, FIRST, COUNT, false, worked, None, |_| false)
+        rows::fold_words_of_run(&log.items, FIRST, COUNT, worked, None, |_| false)
     });
     let shut = settled(cx, handle, &view, 900.0);
     // What the dump of the Thread says of its runs, shut and after the press (b2112): the picture's words, for a test or a script that reads them.
@@ -98,21 +98,21 @@ fn the_calls_took(view: &Entity<ChatView>, cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_line_of_a_grouped_run_says_how_long_its_calls_took_once_the_turn_is_over(cx: &mut TestAppContext) {
+fn the_line_of_a_grouped_run_ends_at_its_words_whatever_its_calls_took(cx: &mut TestAppContext) {
+    // Mended to the new fact: the line said how long its calls took after what was done (b2111, `· 14s`); it ends at its stat now, as Cursor's does.
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = grouped_window(cx, true, two_commands_failed());
     super::effort_card_frames::bring_to_front(cx, handle);
     let bare = settled(cx, handle, &view, 900.0);
     let before = cx.update(|cx| view.read(cx).runs_describe(cx));
-    assert_eq!(before, ["run 1: Explored lib.rs, ran 3 commands \u{b7} last command failed | failed: 2"], "calls that were never seen at work have no time to say");
+    assert_eq!(before, ["run 1: Explored lib.rs, ran 3 commands \u{b7} last command failed | failed: 2"]);
 
     the_calls_took(&view, cx);
     let timed = settled(cx, handle, &view, 900.0);
     let after = cx.update(|cx| view.read(cx).runs_describe(cx));
-    assert_eq!(after, ["run 1: Explored lib.rs, ran 3 commands \u{b7} 14s \u{b7} last command failed | failed: 2"], "the four calls took 2, 3, 4 and 5 seconds, and the line says so after what was done");
+    assert_eq!(after, before, "the four calls took 2, 3, 4 and 5 seconds, and the line says nothing of it");
     let name = format!("chat-fold-{FIRST}");
-    assert!(timed[&name].2 > bare[&name].2 + 12.0, "the line is drawn with the time: it was {:?} wide and is {:?}", bare[&name], timed[&name]);
-    assert_eq!(timed[&name].3, bare[&name].3, "as tall as before");
+    assert_eq!(timed[&name], bare[&name], "the line is drawn as it was");
 }
 
 #[gpui_kit::test]

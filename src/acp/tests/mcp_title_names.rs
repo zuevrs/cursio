@@ -1,7 +1,7 @@
 //! The title that a tool of a server is told with, when the adapter of Claude Code words it as the two names: `github: create_issue` (from its 0.109.1 preview 2), with the
 //! programmatic name, `mcp__github__create_issue`, only in `_meta.claudeCode.toolName`. The window reads the server of a call from the title it is told (`chat_tools::server_of`:
 //! `mcp__server__tool`, or Codex's `Tool: server/tool`) and never from `_meta`, so where the adapter's title is the two names that the name itself says, what is told is the name, as it
-//! was with the title the adapter said before: the row says the server and the tool, the live line says `Calling` them, and Cursio's own question tool is the question it is. A title
+//! was with the title the adapter said before: the row says the tool and the server (`Ran search_issues in github`), the live line says `Running` them, and Cursio's own question tool is the question it is. A title
 //! with a colon in it that is not that (omp's `bash: cargo test`) is a plain title and is not read as a server and a tool.
 
 use super::*;

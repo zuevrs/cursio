@@ -116,6 +116,36 @@ pub(super) fn thought_title(text: &str) -> Option<String> {
     })
 }
 
+/// Whether a line is a header of a thought as Cursor reads one (its `ThinkingLine`): the whole line in `**bold**`, or a heading of one to six `#` and its words. A phrase in bold in
+/// the middle of words is no header, though `thought_title` takes it when it is the last one.
+fn is_header_line(line: &str) -> bool {
+    let line = line.trim();
+    let marks = line.bytes().take_while(|byte| *byte == b'#').count();
+    if (1..=6).contains(&marks) {
+        return line[marks..].starts_with(' ') && !line[marks..].trim().is_empty();
+    }
+    // Both ends are ASCII stars, so the cuts are between characters.
+    line.len() > 4 && line.starts_with("**") && line.ends_with("**") && !line[2..line.len() - 2].trim().is_empty() && !line[2..line.len() - 2].contains("**")
+}
+
+/// What a thought has to say under its line once the line is opened: its words, less the first line when that line is the one header of the thought and the line says it
+/// (`**Mapping the loader**` over the words, `Mapping the loader` in the line), as Cursor's `ThinkingLine` does with a thought of one header, so that the title is not said twice, the
+/// second time louder than the line itself. A thought of more than one header keeps all of its words, and so does one whose title is a phrase in the middle of its words (the line says
+/// that phrase, not the header). A thought of its header alone has nothing under its line, and so nothing to open (Cursor's `isHeaderOnly`).
+pub(super) fn thought_body(text: &str) -> &str {
+    let rest = text.trim_start();
+    let (first, after) = rest.split_once('\n').unwrap_or((rest, ""));
+    let first = first.trim_end();
+    if !is_header_line(first) || rest.lines().filter(|line| is_header_line(line)).count() != 1 {
+        return text;
+    }
+    // The line says this header only when it is the title of the whole thought: a heading that is not ended yet is no title, and a phrase in bold that comes later is another one.
+    if thought_title(&format!("{first}\n")) != thought_title(text) {
+        return text;
+    }
+    after.trim_start()
+}
+
 /// For each item, whether it is something the agent said while it worked, which the fold of the work of a finished turn takes in with
 /// the rest: the turn is over (its footer is there) and what follows it, not counting more of what the agent said, is work. What it
 /// says last, the answer, has no work after it and stays where it is; so does what is said in a turn that goes on, which is being read.
@@ -340,6 +370,8 @@ mod hostile_tests;
 mod windows_tests;
 #[cfg(test)]
 mod hostile_fourth_tests;
+#[cfg(test)]
+mod thought_body_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

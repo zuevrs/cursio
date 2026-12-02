@@ -1,7 +1,7 @@
 //! How a call of Cursio's own tool reaches the window from dsh (build90 q4). dsh's calls carry the name that its model sees, `mcp__cursio__pane_list`
 //! (the door itself is called with the plain `pane_list`), and kind `other`: the shape that Claude Code and omp give a tool of any server. The
 //! engine must hand such a call to the window as it hands any other, with the title as it came, so that the window's one rule for the calls of a
-//! server (`chat_tools::server_of`, the row `Called` + server + tool) is what reads it, and dsh has none of its own. That rule is window-only code: its
+//! server (`chat_tools::server_of`, the row `Ran` + tool + `in` + server) is what reads it, and dsh has none of its own. That rule is window-only code: its
 //! pin is in `chat_ui/tests/server_tool_names.rs`, because the tests of this folder are built for the headless server too. The words of the rows and of the
 //! live line are pinned where they are drawn: `chat_ui/tests/row_look.rs` and `chat_ui/tests/server_tool_names.rs`.
 

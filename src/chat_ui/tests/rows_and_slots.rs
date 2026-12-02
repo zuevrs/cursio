@@ -70,7 +70,10 @@ use crate::testkit::mutate::thread_cpu_time;
         assert!(!thought_has_words("   \n\t\n  "));
         assert!(thought_has_words("Checking the call sites of opens_to_more."));
         assert!(thought_has_words("**Planning**\nChecking the call sites."));
-        assert!(thought_has_words("# Heading\n"));
+        // MENDED to the new fact (Cursor's `isHeaderOnly`): a thought of its title alone has nothing under its line that the line does not say, so it has no chevron and does not open.
+        assert!(!thought_has_words("# Heading\n"));
+        assert!(!thought_has_words("**Checking the tests**"));
+        assert!(thought_has_words("# Heading\nand the words under it"));
     }
 
     // Cursor's way (fix7_thread_look): a failure is not drawn red, and the code is no line of the card: the row says it at its end in the quiet

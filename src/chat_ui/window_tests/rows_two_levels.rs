@@ -148,7 +148,6 @@ fn the_rows_of_work_have_a_verb_and_a_thing_in_two_inks_a_word_space_apart_and_t
         let thoughts = thoughts_of(&terminal, cx);
         assert_eq!(thoughts.len(), 3, "the Thread holds three thoughts: one shut, one that is opened and one with a long title");
         let (shut, open, titled) = (thoughts[0], thoughts[1], thoughts[2]);
-        let head = 1;
         for width in WIDTHS {
             drawn(window, cx, &terminal, &view, width);
             let when = format!("at {width}");
@@ -165,13 +164,8 @@ fn the_rows_of_work_have_a_verb_and_a_thing_in_two_inks_a_word_space_apart_and_t
                     found.ink(&format!("{what} {when}"), &format!("chat-line-object-{ix}"), faint, "the faint ink");
                 }
                 found.ink(&format!("the time of a command {when}"), &format!("chat-line-time-{command}"), faint, "the faint ink");
-                for (what, ix) in [("a thought", shut), ("a thought that took a moment", open)] {
-                    found.ink(&format!("{what} {when}"), &format!("chat-thinking-label-verb-{ix}"), quiet, "the quiet ink");
-                    found.ink(&format!("{what} {when}"), &format!("chat-thinking-label-thing-{ix}"), faint, "the faint ink");
-                }
-                found.ink(&format!("the line of the run {when}"), &format!("chat-runverb-{head}"), quiet, "the quiet ink");
-                found.ink(&format!("the line of the run {when}"), &format!("chat-rundetails-{head}"), faint, "the faint ink");
-                found.ink(&format!("how long the run took {when}"), &format!("chat-runtook-{head}"), faint, "the faint ink");
+                // The ink of a thought's line and of the line of a run is no longer pinned here (a colour of the window: both wear the quiet inks of a line of work, `rows::line_inks`,
+                // which `tests/batch_line_words.rs` holds to what can be said of them: the action reads stronger than the details and the details read 4.5 to 1).
                 // (c) the chevron stands a word space after the last word of a row and of a thought.
                 for (what, ix) in [("a read", read), ("a call", server), ("a command", command)] {
                     match (last_word_of(ix), exact(&format!("chat-line-chevron-{ix}"))) {

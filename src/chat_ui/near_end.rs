@@ -73,9 +73,9 @@ mod tests {
 
     #[test]
     fn what_the_thread_keeps_under_its_last_row_is_what_a_pane_that_is_not_tall_has_at_work() {
-        // MENDED to the new fact (b2492, his A987a): the line keeps 36 under the last row and not 28 (Cursor's pitch under the batch line, a line of 22 and a gap of 14). MENDED again (b2254): the list's own
-        // room is `END`, which stands clear of the strip of facts, and no longer 24; the pin names the two parts and not their sum, which was 60.
+        // MENDED to the new fact (b2492, his A987a): the line keeps its own room under the last row (`live_line::ROOM`, Cursor's pitch under the batch line). MENDED again (b2254): the list's own
+        // room is `END`, which stands clear of the strip of facts, and no longer 24; the pin names the two parts and not their sum, which was 60. The sum of NEAR (61 over the 36 of the line) is no
+        // longer pinned: it is a size of the window, and it moved with the pitch of the line (38).
         assert_eq!(ROOM_UNDER, END + live_line::ROOM, "the list's own and the line's, as a Thread at work at rest has them");
-        assert_eq!(NEAR, 61.0, "25 points over the 36 of the line");
     }
 }

@@ -655,7 +655,7 @@ impl Tally {
             });
         }
         let agents = if lead == Part::Start { self.agents } else { 0 };
-        Phrase { head: None, action: lead.verb(open).to_string(), details: details.join(", "), added: self.added, removed: self.removed, took: None, agents }
+        Phrase { head: None, action: lead.verb(open).to_string(), details: details.join(", "), added: self.added, removed: self.removed, agents }
     }
 
     /// What was done, in a line, in Cursor's words and the way it has settled: `Edited 4 files, explored 4 files, ran 95 commands +26`
@@ -716,8 +716,7 @@ impl Part {
 /// What a batch says of itself, in Cursor's parts so that a place that draws it can set each in its own ink: the ACTION (`Edited`, `Explored`,
 /// `Ran`; the present verb while the batch is open), the DETAILS (`4 files, explored 4 files, ran 95 commands`) and the STAT of the edits
 /// (`+26 -3`: a side that is nothing is left out). A line that begins with what is told of the turn as it is, its time (`Worked for 45s`) or the
-/// title of a thought, has it as the `head`, and what was done follows after a dot. `took` is how long the calls of the run took (`14s`, b2111), told after the
-/// stat once the run is over where the Thread groups its calls. `plain` is the whole as one text.
+/// title of a thought, has it as the `head`, and what was done follows after a dot. The line ends at the stat. `plain` is the whole as one text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Phrase {
     pub head: Option<String>,
@@ -725,7 +724,6 @@ pub struct Phrase {
     pub details: String,
     pub added: u32,
     pub removed: u32,
-    pub took: Option<String>,
     /// How many agents the line counts where it is led by them (`Starting 6 agents`), else 0: a place that knows how they stand can say it in the details instead.
     pub agents: u32,
 }
@@ -773,17 +771,12 @@ impl Phrase {
         }
     }
 
-    /// The whole line as one text: `Edited 4 files, ran 86 commands +68`, and how long the calls took after it where that is told: `Edited 4 files +68 · 14s`.
+    /// The whole line as one text: `Edited 4 files, ran 86 commands +68`.
     pub fn plain(&self) -> String {
-        let line = match (self.words(), self.stat()) {
+        match (self.words(), self.stat()) {
             (words, None) => words,
             (words, Some(stat)) if words.is_empty() => stat,
             (words, Some(stat)) => format!("{words} {stat}"),
-        };
-        match &self.took {
-            Some(took) if line.is_empty() => took.clone(),
-            Some(took) => format!("{line} \u{b7} {took}"),
-            None => line,
         }
     }
 }

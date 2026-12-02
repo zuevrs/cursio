@@ -1,6 +1,6 @@
-//! The pitch under the batch line (b2492, his A987a «они не упираются прямо в чат», Cursor's numbers): the live line stands 36 points under a row of work (a batch line is 22 high with 14 of
-//! room, our rows are 24 high with 12 of air under them, and the line's own box is 24 high: 12 + 24 = 36), in the size of the rows over it (14) and in the dim ink, where it stood 28 or
-//! 29 points under it in 12.5. The room is the same from the first frame of the line to the last, whatever the words do: held, rolling in or taken. The pitch as the gap lint reads it is
+//! The pitch under the batch line (b2492, his A987a «они не упираются прямо в чат», Cursor's numbers; moved to 38 by his A1188, the picture of Cursor's work lines): the live line stands one `ROOM` under the top
+//! of a row of work (the room between rows, `AIR`, under the end of the row, and the line's own box, which is the height of a row of work), in the size of the rows over it and in the dim ink, where it stood
+//! 28 or 29 points under it in 12.5. The room is the same from the first frame of the line to the last, whatever the words do: held, rolling in or taken. The pitch as the gap lint reads it is
 //! `tests/thread_set.rs`; the data of the room is `tests/live_line.rs`.
 
 use super::follow_and_line::began;
@@ -35,14 +35,15 @@ fn placed(boxes: &Drawn, name: &str) -> (f32, f32, f32, f32) {
 
 #[test]
 fn the_pitch_is_the_air_and_the_box_of_the_line_and_the_line_is_in_the_size_of_the_rows_over_it() {
-    assert_eq!((AIR, ROOM), (12.0, 36.0), "his A987a: 36 points under the batch line");
-    assert_eq!(ROOM - AIR, 24.0, "a box of the height of a row of work");
+    // The numbers (`AIR` 12 and `ROOM` 36 before his A1188) were a pin of the look and are not pinned any more: the pitch is read from the drawing in the tests below.
+    assert_eq!(ROOM - AIR, crate::chat_ui::rich::TOOL_LINE, "a box of the height of a row of work");
+    assert_eq!(AIR, crate::chat_ui::list_slots::STEP, "the line stands where the next row would");
     // MENDED to the new fact (the zone of the rows, S13-02): the rows over the line are 15, the size of the prose, and the line follows them.
     assert_eq!(crate::chat_ui::THREAD_ROW, 15.0, "the line is in the size of the rows over it: Cursor's own, the size of its conversation");
 }
 
 #[gpui_kit::test]
-fn the_middle_of_the_live_line_is_thirty_six_points_under_the_middle_of_the_batch_line(cx: &mut TestAppContext) {
+fn the_middle_of_the_live_line_is_one_room_under_the_middle_of_the_batch_line(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, _view) = grouped_window(cx, true, a_run_at_work());
     cx.update_window(handle, |_, window, cx| {

@@ -181,8 +181,8 @@ fn claude_code_calls_have_the_verb_of_the_step() {
     assert_eq!(call_says("other", "SendMessage"), "Messaging agent");
     assert_eq!(says(call("subagent", "Task", Some("Explore"))).as_deref(), Some("Helper: Explore"));
     assert_eq!(says(call("subagent", "Map the loaders", Some("Explore"))).as_deref(), Some("Map the loaders"));
-    // A tool of a server says `Calling` and its two names, as the row does, and not the whole raw name as a verb [wire]; Cursio's own question tool is a question.
-    assert_eq!(call_says("other", "mcp__github__search_issues"), "Calling github search_issues");
+    // A tool of a server says what the row says, `Running`, the tool and `in` the server (`chat_tools::server_call_verb`), and not the whole raw name as a verb [wire]; Cursio's own question tool is a question.
+    assert_eq!(call_says("other", "mcp__github__search_issues"), "Running search_issues in github");
     assert_eq!(call_says("other", &format!("mcp__{}__{}", crate::mcp_setup::NAME, crate::mcp::ask::NAME)), "Asking questions");
     // A fetch that says which page keeps it [wire]; one that says only what tool it is is the fetch of a page.
     assert_eq!(call_says("fetch", "Fetch https://docs.rs/serde/latest/serde/#derive"), "Fetching https://docs.rs/serde/latest/serde/#derive");
@@ -200,7 +200,7 @@ fn codex_calls_have_the_verb_of_the_step() {
     assert_eq!(call_says("other", "sendInput"), "Messaging agent");
     assert_eq!(call_says("other", "wait"), "Waiting");
     assert_eq!(call_says("other", "Update todos"), "Updating todos", "the title that the real wire gives it [wire], which the log keeps out of the Thread before it gets here");
-    assert_eq!(call_says("other", "Tool: github/search_issues"), "Calling github search_issues");
+    assert_eq!(call_says("other", "Tool: github/search_issues"), "Running search_issues in github");
     // The adapter tells a helper's life as calls of the helper's kind [code]: a message to it is a message, the start of one is the helper and the end of one keeps its words.
     assert_eq!(call_says("subagent", "Interact with subagent Ada"), "Messaging agent Ada");
     assert_eq!(call_says("subagent", "Start subagent Ada"), "Helper: Ada");
