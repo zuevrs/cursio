@@ -191,6 +191,57 @@ fn at_start(drawn: &Picture, fade: &Quad) -> bool {
     drawn.within(fade.bounds).0 < WIDTH / 2.0
 }
 
+/// The flat strip fades an end only where a chip is cut by it, as the capsule does (b4535): a chip that stands whole against an end is not cut, and a fade over it dims its rim and its x.
+#[gpui_kit::test]
+fn in_the_flat_strip_the_end_that_a_chip_stands_whole_against_has_no_fade_and_the_end_that_cuts_one_has(cx: &mut TestAppContext) {
+    let scene = open(cx);
+    wear(cx, &scene, Appearance::Dark, InterfaceStyle::Classic);
+    let end = |view: Bounds<Pixels>, left: bool| f32::from(if left { view.origin.x } else { view.origin.x + view.size.width });
+    let middle = |chip: Bounds<Pixels>| f32::from(chip.origin.x) + f32::from(chip.size.width) / 2.0;
+    let ends_faded = |cx: &mut TestAppContext| {
+        let drawn = picture(cx, scene.1);
+        let fades = fades_of(&drawn);
+        (fades.iter().any(|fade| at_start(&drawn, fade)), fades.iter().any(|fade| !at_start(&drawn, fade)))
+    };
+    // A chip stands whole against the left end (what scrolling a tab into view leaves): that end has no fade.
+    scroll_so(cx, &scene, |view, chip| end(view, true) - f32::from(chip(5).origin.x));
+    assert!(!ends_faded(cx).0, "a chip stands whole against the left end, so that end has no fade");
+    // A chip with its middle at the left end is cut by it, and one with its middle at the right end is cut by that one: each end has its fade.
+    scroll_so(cx, &scene, |view, chip| end(view, true) - middle(chip(10)));
+    assert!(ends_faded(cx).0, "a chip is cut by the left end, so that end has its fade");
+    scroll_so(cx, &scene, |view, chip| end(view, false) - middle(chip(25)));
+    assert!(ends_faded(cx).1, "a chip is cut by the right end, so that end has its fade");
+    // A chip that ends where the strip's right end is stands whole against it: that end has no fade.
+    scroll_so(cx, &scene, |view, chip| end(view, false) - (f32::from(chip(25).origin.x) + f32::from(chip(25).size.width)));
+    assert!(!ends_faded(cx).1, "a chip stands whole against the right end, so that end has no fade");
+}
+
+/// A window that shows ONE tab whole, with the rest behind the list of all tabs (700 points, `bar_split_out_700`), has no fade at either end of the strip: the fade lay over that tab's right
+/// rim and its x (b4535). The strip does go on, and the list of all tabs says so.
+#[gpui_kit::test]
+fn the_one_tab_that_a_narrow_window_shows_whole_has_no_fade_over_it_while_the_rest_stand_behind_the_list_of_all_tabs(cx: &mut TestAppContext) {
+    let scene = open(cx);
+    let (_, handle, view, _) = &scene;
+    cx.update_window(*handle, |_, window, cx| {
+        view.update(cx, |ws, cx| ws.set_interface_style(InterfaceStyle::Classic, window, cx));
+        window.resize(gpui_kit::size(gpui_kit::px(700.0), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx, *handle);
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            ws.tab_scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)));
+            cx.notify();
+        })
+    });
+    settle(cx, *handle);
+    assert!(!spots(cx, *handle, "tabs-all").is_empty(), "the strip goes on past the one tab, and the list of all tabs says so");
+    let drawn = picture(cx, *handle);
+    assert!(fades_of(&drawn).is_empty(), "the one tab is not cut by either end, so neither end has a fade over it: {} found", fades_of(&drawn).len());
+}
+
 /// Where the tabs stand in a capsule (`tabs_hide = "auto"`, the strip up) the end that a chip is cut by fades into the capsule's own fill, on every look (the Glass too: that fill is solid, so the
 /// fade is no second layer of a see-through tint), and an end that a chip stands whole against has no fade (his A1176a: a chip that is cut with no fade is a hard edge inside a round end, and a fade
 /// over a chip that was brought into view blurs the tab that was asked for).

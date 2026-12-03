@@ -1295,15 +1295,11 @@ impl Workspace {
         // What the fade ends in is what lies behind that end of the strip: the bar's ground, or, where the tabs stand in a capsule, the capsule's own fill (a band of the ground's tone at each end of it was
         // paler than the capsule on a Light look and darker on a Dark one).
         let fade_into = if capsules { strip_capsules::capsule_fill(&theme) } else { ground };
-        // In a capsule the fade lies on the capsule's own fill, which is solid on every look, so it is no second layer of a see-through tint and the Glass has it too; and it is drawn only
-        // where a chip is really cut by that end (`strip_cut`): a chip brought into view stands whole against the edge and a fade over it would blur the tab that was asked for, while a chip that
-        // is cut with no fade was a hard edge inside a round end (the chip and a speck of its badge stood in the corner). Its outer corners are the capsule's end, so it is not a block that stands
-        // out of it (`edge_fade`).
-        let fade_ends = if capsules {
-            (more_before && self.strip_cut(true), more_after && self.strip_cut(false))
-        } else {
-            (more_before && fades, more_after && fades)
-        };
+        // In a capsule the fade lies on the capsule's own fill, which is solid on every look, so it is no second layer of a see-through tint and the Glass has it too. In the capsule AND in the flat
+        // strip it is drawn only where a chip is really cut by that end (`strip_cut`): a chip brought into view stands whole against the edge and a fade over it would blur the tab that was asked for
+        // (a strip with one chip in view and the rest behind the list of all tabs had its fade over that chip and its x, b4535), while a chip that is cut with no fade was a hard edge inside a round
+        // end (the chip and a speck of its badge stood in the corner). Its outer corners are the capsule's end, so it is not a block that stands out of it (`edge_fade`).
+        let fade_ends = strip_cut::faded_ends((more_before, more_after), (self.strip_cut(true), self.strip_cut(false)), capsules || fades);
 
         let pad_left = if at_foot {
             // The foot has no window buttons to keep clear of: the room that the look keeps before the first piece (`design::TopRow::foot_lead`).
@@ -1936,7 +1932,7 @@ impl Workspace {
         let moved = f32::from(self.tab_scroll.offset().x);
         (0..).map_while(|ix| self.tab_scroll.bounds_for_item(ix)).any(|chip| {
             let (from, to) = (f32::from(chip.origin.x) + moved, f32::from(chip.origin.x + chip.size.width) + moved);
-            if at_start { from < left - 1.0 && to > left + 1.0 } else { to > right + 1.0 && from < right - 1.0 }
+            strip_cut::cut_by((left, right), (from, to), at_start)
         })
     }
 

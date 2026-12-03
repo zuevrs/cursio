@@ -232,8 +232,8 @@ impl ChatView {
 /// computer), `Implement in a new Thread` and, where the window gave the Thread a list of agents, the arrow beside it that lists them (`leaves::with_menu`); and under the row,
 /// while it is open, the card of `Save to file…`. A script knows them as `chat-plan-door-KEY` (the row), `chat-plan-copy-KEY`, `chat-plan-save-KEY`,
 /// `chat-plan-implement-KEY` and `chat-plan-implement-more-KEY`, KEY being `ask-N` for the plan of the ask N and the number of the row for a card of steps.
-/// `inset` is how far the row is from the left of what it stands under, so that the words of the first button begin where the words above them do (a
-/// button has a padding of its own).
+/// `inset` is how far the WORDS of the first button stand from the left of what the row stands under, so that they begin where the words above them do: the row is let out by the padding of a button
+/// (`quiet`: `S2`) and so stands at `inset - S2`, to the left of it where the words are on its edge (0), and what only the pointer lights is outside the words.
 pub(super) fn under(key: String, ix: usize, inset: f32, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
     let (door, copied, saved, folder, agents, card) = view
         .read_with(cx, |this, cx| {
@@ -287,12 +287,12 @@ pub(super) fn under(key: String, ix: usize, inset: f32, theme: Theme, view: &Wea
     let row = named(
         div()
             .id(("plan-door", ix))
-            .w_full()
+            .w_auto()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(px(S1))
-            .pl(px(inset))
+            .ml(px(inset - S2))
             .child(copy_button)
             .children(save_button)
             .child(div().flex_none().flex().items_center().child(implement_button).children(arrow)),

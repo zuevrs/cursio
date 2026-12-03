@@ -251,8 +251,6 @@ pub(super) struct Row {
 /// A Thread drawn at one width.
 pub(super) struct Dump {
     pub width: f32,
-    /// How many messages of the person the strip of the history marks: the room it keeps at the column's left (`history_rail::gutter_for`) depends on it.
-    pub marks: usize,
     /// Every box that was named in the frame, by name, exact.
     pub all: Boxes,
     /// The rows of the list, from the top; a long answer is one row here, as it is one item (its blocks are the rows of the list that the window draws).
@@ -358,8 +356,7 @@ pub(super) fn dump(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
     for row in &mut rows {
         row.children.sort_by(|a, b| a.top.total_cmp(&b.top).then(a.left.total_cmp(&b.left)).then(a.name.cmp(&b.name)));
     }
-    let marks = cx.read(|cx| view.read(cx).rail.read(cx).lists().0.len());
-    Dump { width, marks, all, rows }
+    Dump { width, all, rows }
 }
 
 /// Lists what every state draws, to be read by a person: `CURSIO_LIST_STATES=1 cargo test ... the_states_are_listed -- --nocapture`. It is no `#[ignore]`

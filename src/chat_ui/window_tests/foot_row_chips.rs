@@ -313,8 +313,8 @@ fn nothing_moves_when_the_view_is_told_the_tools_of_a_thread_in_a_wide_pane_or_a
         let (_guard, handle, _terminal, view) = made(cx);
         for width in [900.0, 520.0, 300.0, 220.0] {
             give_tools(&view, cx, None);
-            // The pane was made another width a moment ago, and what the history strip gives up at the left of the words follows the width one update later (`history_rail::gutter`): the Thread is
-            // drawn once more, after that update, before it is taken as it stood.
+            // The pane was made another width a moment ago, and what the Thread plans by its width (the margin, the strip of the history) follows the width one update later: the Thread is drawn
+            // once more, after that update, before it is taken as it stood.
             cx.update_window(handle, |_, window, cx| settled(window, cx, width, 700.0)).unwrap();
             cx.run_until_parked();
             let before = cx

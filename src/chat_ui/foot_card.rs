@@ -18,8 +18,10 @@ use super::*;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::deferred;
 
-/// The room between the card and the field: one number for every card of the place.
-pub(super) const GAP: f32 = S2;
+/// The room between a card and the field it docks over: one number for every card of the place, the card that asks (`ask_dock`), the band of a Thread that ended (`render`) and the
+/// cards of the row of pills (here). Cursor's `--agent-conversation-composer-top-overlay-gap` is 6 (`var(--cursor-spacing-1-5, 6px)`, `tokens_decls.tsv:6`); what that token spaces
+/// exactly is read from its NAME only, and ours was `S2`, 8.
+pub(super) const GAP: f32 = 6.0;
 
 /// How large the dot of a state is: a dot of a state, under eight points.
 pub(super) const DOT: f32 = 6.0;

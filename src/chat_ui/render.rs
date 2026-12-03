@@ -572,9 +572,6 @@ impl ChatView {
         let live = laid.line;
         let marks = self.rest.marks.clone();
         let has_todos = self.todos_at(cx) == strip::TodosAt::Drawer;
-        // In a pane that is narrower than the column and twice the strip's reach, the words stop short of the strip at the left, which stands in
-        // the edge and never over them; the right edge is the scroll bar's and gives up nothing (`history_rail::gutter`).
-        let gutter = self.rail.read(cx).gutter();
         // How far the column stands from the Thread's edge: 16 where there is room, 8 in a Small pane (`narrow::margin`), for the rows, the sticky head and the field alike.
         let margin = self.column_margin();
         // Where the foot of what sticks to the top is drawn in this frame, for the rows to be cut at where the pane is see-through (`cursor::below_stand`).
@@ -667,7 +664,7 @@ impl ChatView {
             .with_foot(super::scroller::Foot { ground: (!see_through).then(|| pane(theme)), rise })
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
-            .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(margin + gutter)).pr(px(margin)))
+            .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(margin)).pr(px(margin)))
             .with_list_padding(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 }), px(END))
             .with_log_room(room)
             .with_reader_name(tr!("Thread messages"))
@@ -699,9 +696,6 @@ impl ChatView {
                     // Clear of the strip that stands on the top edge of the field, which reaches up into the list by its whole height (`foot_chips::STRIP`): S2 over it, and with
                     // no strip as far over the foot as the scroller lifts it (one rem) and S2 more.
                     .mb(px(S2 + pill_reach.get()))
-                    // The scroller centres its button on the pane, and the column is centred on what the strip of the history leaves of it: a margin as wide as the gutter moves the button by half of it,
-                    // onto the column's middle.
-                    .ml(px(gutter))
                     .accessibility_label(tr!("Go to the end of the Thread"));
                 // It says what it is and the key that goes there (the table's own words and its key: `thread-end`), standing beside it as the other round buttons' tips do.
                 anchor.hang(button.interactivity(), widgets::tip(tr!("Go to the end of the Thread"), None, crate::keymap::live::hint("thread-end").map(str::to_string), theme));
@@ -790,11 +784,13 @@ impl ChatView {
                 forget_named("chat-voice-circle");
             }
             forget_named("chat-stop-spinner");
+            // The ring of the keyboard is round the round control while the keyboard is on it and a key put it there (`controls::ring_shown`); one stop is Send, the microphone and Stop.
+            let ring = crate::controls::ring_shown(self.stop_handle("chat-send-stop", cx).is_focused(window), window.last_input_was_keyboard());
             if as_stop {
                 // Stop is the round button that Send is, with the stop square in it and no word, in the same place and of the same size: one
                 // button that changes into the other (the working indicator is the edge of the transcript's: no second spinner here).
                 let from = colours_of(self.morph.from_lit, false);
-                let button = self.stop_button(colours, from, epoch, cx);
+                let button = self.stop_button(colours, from, epoch, ring, cx);
                 named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), || "chat-stop".to_string())
             } else {
                 // Send is the arrow at the size of a button's picture; with nothing written and dictation on it is the microphone, at the same size and in the same place.
@@ -851,7 +847,7 @@ impl ChatView {
                 let button = if mic_here {
                     // A press listens, as the bare microphone's does; the words are typed where the keyboard is. The button is the one stop of the Tab key that Send is.
                     let button = button.role(gpui_kit::Role::Button).aria_label(tr!("Dictate"));
-                    crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme)
+                    disc_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme, ring)
                         .tooltip(widgets::tip(tr!("Dictate"), None, dictation_key_words(), theme))
                         .on_click(|_: &ClickEvent, _, _| crate::summon::send(crate::summon::Command::Dictate))
                 } else {
@@ -864,7 +860,7 @@ impl ChatView {
                     // A screen reader is told what a press does: the button has no word of its own, only the arrow.
                     let button = button.role(gpui_kit::Role::Button).aria_label(ways.plain.word());
                     // One stop for both: it is the same button that changes into the other, and the keyboard stays on it while it does.
-                    crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme)
+                    disc_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme, ring)
                         .tooltip(widgets::tip_rows_of(rows, tip.hint.map(SharedString::from), theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
                 };
@@ -1081,7 +1077,7 @@ impl ChatView {
         let hangs = sticky.is_some() || todos.is_some();
         let (card_under, card_alone) = match self.computer_card_row(window, cx) {
             Some(row) if hangs => (Some(computer_card::under_the_stand(row)), None),
-            Some(row) => (None, Some(computer_card::at_the_top(row, margin, gutter))),
+            Some(row) => (None, Some(computer_card::at_the_top(row, margin))),
             None => (None, None),
         };
         let history_rail = history_rail::draw(self, has_todos, cx);
@@ -1216,7 +1212,7 @@ impl ChatView {
         // Where a message resumes the Thread the field stays, under the band: the keyboard stays in it for a person who was typing when the agent ended, and the list above gives
         // way by the band and the room between the two (`resume_by_message`, b2415). Where it does not (the program is not installed, the folder is gone) the band is in its place.
         let field = match band {
-            Some(band) if resumes => div().w_full().min_w_0().flex().flex_col().gap(px(S2)).child(band).child(field).into_any_element(),
+            Some(band) if resumes => div().w_full().min_w_0().flex().flex_col().gap(px(super::foot_card::GAP)).child(band).child(field).into_any_element(),
             Some(band) => band,
             None => field,
         };
@@ -1301,8 +1297,8 @@ impl ChatView {
         // How tall the composer is, for the window to put a note over it (`field_room`).
         .on_children_prepainted(self.foot_listener(middle, lift))
         .flex_none()
-        // The strip's gutter moves the whole column, the field and what stands under it with the rows: one left edge for the boxes of the Thread.
-        .pl(px(margin + gutter))
+        // The same two edges as the rows have, before the first message and after it (the strip of the history stands in the margin and takes none of it).
+        .pl(px(margin))
         .pr(px(margin))
         .pb(px(S2));
 
@@ -1597,7 +1593,7 @@ impl ChatView {
                                         let stand = div().flex().flex_col().gap(px(S1)).pt(px(S2)).children(sticky).children(todos).children(card_under);
                                         let stand = if theme.pane_is_see_through() { stand.child(cursor::foot_mark(&foot)) } else { stand.bg(pane(theme)) };
                                         this.child(
-                                            in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(margin + gutter)).pr(px(margin)),
+                                            in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(margin)).pr(px(margin)),
                                         )
                                     })
                                     .children(card_alone),
@@ -1615,7 +1611,7 @@ impl ChatView {
                 .children(self.small_menu_layer(cx))
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.picker_sheet.as_ref().map(|open| open.sheet.clone()))
-                .children(self.side_card((margin + gutter, margin), cx))
+                .children(self.side_card((margin, margin), cx))
                 .children(self.btw_card())
                 .children(self.table_layer(cx))
                 .children(self.link_ask_layer(cx)),

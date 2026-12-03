@@ -1,6 +1,7 @@
 //! Where the card of a side stands over its pane, as arithmetic of the pane's size in design points: data, so that each width is a test.
 //!
-//! The card is over the right part of the pane and moves nothing under it: the Thread keeps its rows, its field and its scroll where they were.
+//! The card is over the right part of the pane and moves nothing under it: the Thread keeps its rows, its field and its scroll where they were. Where the pane is
+//! wide enough to leave a free gutter at the right of the Thread's column that holds a card, the card comes in that gutter and covers none of the column (`first_width`).
 //! A pane narrower than `SHEET_BELOW` has no room for a card beside what it shows, so there it is a sheet over the lower half of the pane, on the edges of the
 //! Thread's field (the column's own margin, told by the Thread: `ChatView::side_card`). Neither covers the Thread's own field: a card ends and a sheet stands above the `FIELD_ROOM` that the foot of the
 //! pane keeps (`over_the_field`, `sheet_foot`), so that the field and its send button stay in view and in reach under either. The pane's size is what
@@ -14,6 +15,7 @@
 //! went. All of it is arithmetic of design points, and each rule is a test (`grips_tests`).
 
 use super::fit;
+use crate::chat_ui::column::column_cap;
 use crate::config::SideCardState;
 
 /// A pane narrower than this has a sheet over the lower half of the pane in place of a card at its right.
@@ -73,15 +75,30 @@ pub(in crate::chat_ui) fn sheet_foot(room: (f32, f32), high: f32) -> f32 {
     FIELD_ROOM.min(height - MARGIN - high).max(MARGIN)
 }
 
+/// What the pane leaves free at the right of the Thread's column for a card, less the margin that the card keeps at the pane's edge. The column is centred in the pane and no wider
+/// than the step the settings chose (`column_cap`), so each side of it has half of what the column leaves; a pane that is not wider than the column leaves none.
+fn gutter(width: f32) -> f32 {
+    (width - column_cap().min(width)) / 2.0 - MARGIN
+}
+
+/// How wide the card comes in a pane `width` points wide. Where the free gutter at the right of the Thread's column is a card's least or more, the card stands in it, as wide as the
+/// gutter up to the most a card is, and covers none of the column: it began over the column's last words and the end of the person's box in every pane. It keeps the margin's room
+/// between itself and the column's end, as it keeps it at the pane's edge, wherever the gutter has that much beyond the card's least (in a gutter that has less the card is as narrow as
+/// it may be, and the room that is left is what stands between). A pane that has no such gutter has the card lie over the column's end as it did, at its share of the pane (the pane is
+/// what is short there, and the card cannot be narrower than its least).
+fn first_width(width: f32) -> f32 {
+    let free = gutter(width);
+    if free >= CARD_LEAST { (free - MARGIN).clamp(CARD_LEAST, CARD_MOST) } else { (width * SHARE).clamp(CARD_LEAST, CARD_MOST).min(width - 2.0 * MARGIN) }
+}
+
 /// Where the card stands in a pane of `room` (width, height) points, which is `(0, 0)` until a frame has measured it.
 pub(in crate::chat_ui) fn place(room: (f32, f32), has_rows: bool) -> Place {
     let (width, height) = measured(room);
     if width < SHEET_BELOW {
         return Place::Sheet { height: (height * SHEET_SHARE).max(SHEET_LEAST).min(over_the_field(height)) };
     }
-    let wide = (width * SHARE).clamp(CARD_LEAST, CARD_MOST).min(width - 2.0 * MARGIN);
     let tall = has_rows.then(|| over_the_field(height));
-    Place::Card { width: wide, height: tall }
+    Place::Card { width: first_width(width), height: tall }
 }
 
 /// What the hand has hold of: the head, which carries the card, or the edge or the corner that sizes it. The card stands at the right of its pane and hangs

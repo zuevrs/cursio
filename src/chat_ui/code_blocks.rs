@@ -1194,6 +1194,7 @@ pub(super) fn shared_block_view(
     view: &WeakEntity<ChatView>,
     cx: &App,
     motion: Option<&TextViewMotion>,
+    of_the_column: bool,
 ) -> AnyElement {
     let id = part_id(ix, at);
     // A table in a Small pane (or a narrower one) is set to scroll sideways (`prose_style_in`); the view is read here, where the rows of the list are made.
@@ -1202,8 +1203,13 @@ pub(super) fn shared_block_view(
         // A block is known by the id of its place (`chat-prose-ID`, `chat-heading-ID`, `chat-quote-ID`, `chat-list-ID`, as `chat-code-ID` and `chat-rule-ID` are), on the box that
         // stands in the answer's flow: the room between two blocks is not in either of them (`gap_between`, put on by the column that holds them), so that it is read from the
         // boxes (`thread_gaps_lint`).
+        // The words of the column hold a table that stands out of their edge to the box's, as every framed block of the column does; the words round it keep theirs (`prose_view_with`).
         SharedBlock::Prose(words) => named(
-            div().w_full().flex().flex_col().child(prose_view_moving(("said", id), words.clone(), theme, view, motion, narrow)),
+            div().w_full().flex().flex_col().child(if of_the_column {
+                prose_view_in_column(("said", id), words.clone(), theme, view, motion, narrow)
+            } else {
+                prose_view_moving(("said", id), words.clone(), theme, view, motion, narrow)
+            }),
             move || format!("chat-prose-{id}"),
         )
         .into_any_element(),
@@ -1246,7 +1252,8 @@ pub(super) fn shared_block_view(
 
 /// A block that stands in the column itself, and not inside a fold: a plate (the block of code, a printed call, a fold, a diagram or a formula that is drawn as a
 /// box) stands out of the words' edge as every plate of the Thread does (`user_box::OUTDENT`), so that it has the column's one left edge and what is written in it
-/// begins where all the words do. The words, the headings, the lists and the rule are the words and keep their edge.
+/// begins where all the words do. The words, the headings, the lists and the rule are the words and keep their edge; a table among the words is a plate too, and the views of the
+/// words are cut at it so that it can stand out like the others (`prose_view_with`, `of_the_column`).
 #[allow(clippy::too_many_arguments)]
 fn column_block_view(
     block: &SharedBlock,
@@ -1259,7 +1266,7 @@ fn column_block_view(
     cx: &App,
     motion: Option<&TextViewMotion>,
 ) -> AnyElement {
-    let one = shared_block_view(block, ix, at, open_block, theme, mono, view, cx, motion);
+    let one = shared_block_view(block, ix, at, open_block, theme, mono, view, cx, motion, true);
     match block {
         SharedBlock::Code { .. } | SharedBlock::Call(_) | SharedBlock::Fold { .. } => div().ml(px(-super::user_box::OUTDENT)).child(one).into_any_element(),
         _ => one,
@@ -1451,20 +1458,29 @@ pub(super) fn prose_view_shared(id: (&'static str, usize), words: SharedString, 
 /// The same, in the colour `ink` when there is one (the library sets the words of a view that has a style of its own in the text colour of
 /// the theme, whatever colour the box round it has: a quiet or a red line needs the colour on the view).
 pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, door: &WeakEntity<ChatView>) -> AnyElement {
-    prose_view_with(id, words, theme, ink, None, door, false)
+    prose_view_with(id, words, theme, ink, None, door, false, false)
 }
 
 /// The same, for the words of the answer: when `motion` is one, the library fades in the words that an update adds to them (`reveal::fade`).
 pub(super) fn prose_view_moving(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool) -> AnyElement {
-    prose_view_with(id, words, theme, None, motion, door, narrow)
+    prose_view_with(id, words, theme, None, motion, door, narrow, false)
 }
 
-fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, motion: Option<&TextViewMotion>, door: &WeakEntity<ChatView>, narrow: bool) -> AnyElement {
+/// The same, for the words that stand in the column itself (not in a list item, a quotation or a fold): a table among them is a framed block of the column and takes the box's own edges
+/// (`prose_view_with`).
+fn prose_view_in_column(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool) -> AnyElement {
+    prose_view_with(id, words, theme, None, motion, door, narrow, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, motion: Option<&TextViewMotion>, door: &WeakEntity<ChatView>, narrow: bool, of_the_column: bool) -> AnyElement {
     let ix = id.1;
     let in_the_sheet = id.0 == table_big::LAYER;
     let door = door.clone();
     let motion = motion.cloned();
-    let build = move |view_id: gpui_kit::ElementId, words: SharedString| {
+    // `base` is where the words of the view begin in the words of the block: a table is known by its place in the block (the names of its signs, what `Expand` opens), which is the
+    // same whether the words round it are cut away from it or not.
+    let build = move |view_id: gpui_kit::ElementId, words: SharedString, base: usize| {
         let door = door.clone();
         let tables = door.clone();
         let style = prose_style_for(theme, &words, narrow);
@@ -1486,7 +1502,7 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
             // Three quiet items under each table: `Expand`, which opens it large (the table that is open large has none), `Copy as cells`, and the sign that copies the table as Markdown, as the library
             // reads it back, and not the words of its cells.
             .table_actions(move |table, window, cx| {
-                let at = table.span.as_ref().map_or(0, |span| span.start);
+                let at = base + table.span.as_ref().map_or(0, |span| span.start);
                 let sign = Clipboard::new(SharedString::from(format!("copy-table-{ix}-{at}")))
                     .with_size(Size::Small)
                     .value(SharedString::from(table.markdown.clone()))
@@ -1502,9 +1518,37 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
     };
     if words.len() <= MOST_PIECE {
         // The plain `owner/repo#12` that GitHub has answered for are written as the link a chip is made from (`plain_refs`), last, on the words as the library reads them.
-        return build(id.into(), plain_refs::shared(soft_breaks::shared(angles::shared(math::shared_typeset(words))))).into_any_element();
+        let words = plain_refs::shared(soft_breaks::shared(angles::shared(math::shared_typeset(words))));
+        if let Some(parts) = of_the_column.then(|| table_rows::cut_at_tables(&words)).flatten() {
+            return cut_at_tables_view(id, &words, parts, build);
+        }
+        return build(id.into(), words, 0).into_any_element();
     }
-    in_pieces_with(id, words.as_ref(), true, |id, words| build(id, SharedString::from(words)))
+    in_pieces_with(id, words.as_ref(), true, |id, words| build(id, SharedString::from(words), 0))
+}
+
+/// The words of the column that have a table in them (`table_rows::cut_at_tables`), as a view for each part: the table is a plate that stands out of the edge of the words to the box's,
+/// as the plates of the Thread do (`column_block_view`), and the words before it, between two tables and after it keep their edge. The library lays a table inside the view that holds
+/// the words round it, so the plate of the table, the strip that scrolls it and the corners that the strip keeps clean are all of the one view that stands out; the views are one under
+/// the other with the gap that the library leaves between its paragraphs, and are told apart by the id of the whole and the place of the part, as the pieces of a long text are
+/// (`in_pieces`). A selection of words goes on within a part and stops at its end, as it does at a block of code.
+fn cut_at_tables_view(
+    id: (&'static str, usize),
+    words: &SharedString,
+    parts: Vec<(std::ops::Range<usize>, bool)>,
+    build: impl Fn(gpui_kit::ElementId, SharedString, usize) -> TextView,
+) -> AnyElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(BLOCK_GAP))
+        .children(parts.into_iter().enumerate().map(|(at, (place, is_table))| {
+            let named = if at == 0 { id.into() } else { gpui_kit::ElementId::named_usize(format!("{}-{at}", id.0), id.1) };
+            let view = build(named, SharedString::from(words[place.clone()].to_string()), place.start);
+            if is_table { div().ml(px(-super::user_box::OUTDENT)).child(view).into_any_element() } else { view.into_any_element() }
+        }))
+        .into_any_element()
 }
 
 /// Words for the library, one text view for each of the pieces that `pieces` cuts them into: the piece after the one above it, with
@@ -2247,7 +2291,7 @@ fn fold_view(
             // The line under the head is the card's own ring (the card stands on the pane), not the fainter `card_border`, which in a Light look is `#f0f0f0` beside the ring's `#dfdfe0`.
             .border_color(theme.outline_of(pane(theme)))
             .children(body.iter().enumerate().map(|(k, block)| {
-                let inside = shared_block_view(block, ix, inner_at(at, k), false, theme, mono, view, cx, motion);
+                let inside = shared_block_view(block, ix, inner_at(at, k), false, theme, mono, view, cx, motion, false);
                 spaced(inside, k.checked_sub(1).map(|up| gap_between(&body[up], block)))
             }))
     });

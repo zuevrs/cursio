@@ -370,8 +370,8 @@ fn a_sheet_is_not_carried_and_has_no_edges(cx: &mut TestAppContext) {
     assert!(side.rest.contains_key("chat-side-sheet"), "a pane of 410 points has a sheet");
     assert!(side.rest.contains_key("chat-side-head"), "the head is there");
     assert!(!side.rest.keys().any(|name| name.starts_with("chat-side-grip")), "but none of the strips: {:?}", side.rest.keys().filter(|name| name.starts_with("chat-side")).collect::<Vec<_>>());
-    // MENDED to the new fact (b4647): the sheet stands on the edges of the Thread's field, and the column gives up the room of the strip (`history_rail::gutter`) from the first frame that has measured the
-    // pane, so the first frame of this window is not where the sheet settles: it is read after one more, and the drag is told from there.
+    // MENDED to the new fact (b4647): the sheet stands on the edges of the Thread's field, which the Thread tells it from the first frame that has measured the pane, so the first frame of this window
+    // is not where the sheet settles: it is read after one more, and the drag is told from there.
     let settled = side.now(cx);
     let card = card_of(&settled);
     let grab = grab_of(settled["chat-side-head"]);

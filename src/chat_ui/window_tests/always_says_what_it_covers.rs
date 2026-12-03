@@ -28,7 +28,7 @@ fn the_button_says_what_it_covers_in_a_pane_of_700_and_is_the_plain_button_at_36
             assert!((reject.1 - allow.1).abs() < 0.5, "Reject and Allow are in one line in {when}: {reject:?} {allow:?}");
             assert!(reject.0 < allow.0 && ((allow.0 - ask_card::BUTTON_PAD) - (reject.0 + reject.2 + ask_card::BUTTON_PAD) - crate::design::card::GAP).abs() < 0.5, "and a gap apart in {when}");
             // The room that the words are fitted to is the room that the card has.
-            let across = view.read(cx).ask_across(cx).expect("the Thread was measured");
+            let across = view.read(cx).ask_across().expect("the Thread was measured");
             assert!((across - inside_of.2).abs() < 1.0, "the card is told {across} points of inside and is {} in {when}", inside_of.2);
             if pane < 700.0 {
                 // The plain button: the same words at the same size in every narrow pane.
@@ -54,7 +54,7 @@ fn the_card_is_told_the_width_it_is_drawn_at_in_a_wide_window_too(cx: &mut TestA
         let boxes = drawn_at(window, cx, 1400.0);
         let inside_of = inner(boxes["chat-ask-1"]);
         assert!((inside_of.2 - (COLUMN - 24.0)).abs() < 1.0, "the card is as wide as the column holds: {inside_of:?}");
-        let across = view.read(cx).ask_across(cx).expect("the Thread was measured");
+        let across = view.read(cx).ask_across().expect("the Thread was measured");
         assert!((across - inside_of.2).abs() < 1.0, "told {across}, drawn {}", inside_of.2);
     })
     .unwrap();

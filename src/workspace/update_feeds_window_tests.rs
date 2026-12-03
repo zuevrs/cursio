@@ -2,7 +2,7 @@
 //! release of a GitHub repository (`GithubTag`) and an npm package (`Npm`). The window runs its own pass, as it does at its start, with the stand-ins of `update_check::agents_tests` (a `curl`
 //! that answers from files, and programs that print a version): the answers are the bodies that were seen on 2026-11-21 (the file of Devin is the one a build after the installed one would
 //! make). What the notice shows is the one layout that every agent has (`update_rows_tests.rs` has its sizes and places): one row with its two versions, the card that says it once, the mark,
-//! the list with the row and, where the card has a line to update by, its `Update` (dsh has none: it is told, as Gemini CLI is). Nothing here asks the network or starts a real agent, and no
+//! the list with the row and, where the card has a line to update by, its `Update` (every card has one: dsh's, as Gemini CLI's, is the npm line of its package). Nothing here asks the network or starts a real agent, and no
 //! file of the person who runs the tests is read or written.
 
 #[cfg(unix)]

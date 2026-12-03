@@ -313,8 +313,8 @@ impl ChatView {
         })
     }
 
-    /// The card, over the pane, when a side is open and in sight. `edges` are how far the Thread's column stands from its left and its right edge in this frame (`margin +
-    /// gutter`, `margin`): the sheet of a narrow pane stands on them, so that it is over the edges of the field and not four points past them (b4647).
+    /// The card, over the pane, when a side is open and in sight. `edges` are how far the Thread's column stands from its left and its right edge in this frame (`margin`,
+    /// `margin`): the sheet of a narrow pane stands on them, so that it is over the edges of the field and not four points past them (b4647).
     pub(in crate::chat_ui) fn side_card(&self, edges: (f32, f32), cx: &App) -> Option<AnyElement> {
         self.side.open.as_ref().filter(|open| !open.hidden).map(|open| {
             open.card.read(cx).edges.set(edges);

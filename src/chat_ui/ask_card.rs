@@ -2147,7 +2147,8 @@ pub(crate) fn line_texts(ask: &Ask, answer: &chat::Answer, kind: &str, from: Opt
 }
 
 /// The line that is left of an ask that was answered: the question in the quiet words, the answer in the plain ones. A script finds it by
-/// the number of the ask.
+/// the number of the ask, and its question by `chat-answered-words-N`. Its words begin on the text edge of the Thread, where the words of every other row begin; they stood 8 points in, a step of
+/// their own between the answer above and the row of a tool under, and the buttons of a plan's door under them (`plan_door::under`) have the same edge.
 pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<String>, names: Option<&[String]>, theme: Theme) -> AnyElement {
     let id = ask.id;
     if ask.what == AskKind::Permission && ask.shape.head.is_none() && !answer.ok && !is_plan(ask, kind) {
@@ -2160,7 +2161,6 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
                 .flex()
                 .items_baseline()
                 .gap(px(design::SM))
-                .px(px(design::SM))
                 .py(px(design::XS))
                 .text_size(px(THREAD_ROW))
                 .text_color(dim(theme))
@@ -2182,10 +2182,9 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
             .flex()
             .items_baseline()
             .gap(px(design::SM))
-            .px(px(design::SM))
             .py(px(design::XS))
             .text_size(px(THREAD_ROW))
-            .child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(question)))
+            .child(named(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(question)), move || format!("chat-answered-words-{id}")))
             .child(div().flex_none().text_color(theme.text).child(SharedString::from(said))),
         move || format!("chat-answered-{id}"),
     )

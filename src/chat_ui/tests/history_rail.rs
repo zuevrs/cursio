@@ -208,18 +208,6 @@ fn a_first_row_that_begins_under_the_top_of_the_list_is_no_sign_that_the_thread_
 // ---- when it hides ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_strip_is_not_drawn_in_a_pane_narrower_than_400() {
-    // Mended for the owner's call of the third audit (T3-1): the strip used to go under 876, 780 for the column and 2 x (16 + 28 + 4) for its
-    // room at both sides. It stands in a narrower pane now (the words give way, `strip_narrow`) and goes only where they would be crowded.
-    assert_eq!(NARROWEST, 400.0);
-    assert_eq!(hidden_for(12, Some(399.9), false), Some(Hidden::Narrow));
-    assert_eq!(hidden_for(12, Some(400.0), false), None, "a pane of exactly 400 has it");
-    assert_eq!(hidden_for(12, Some(875.9), false), None, "the pane that used to hide it has it");
-    assert_eq!(hidden_for(12, Some(320.0), false), Some(Hidden::Narrow), "the least a pane can be");
-    assert_eq!(hidden_for(12, Some(1280.0), false), None, "a wide pane shows it at the pane's edge");
-}
-
-#[test]
 fn a_message_alone_has_no_strip_and_two_have_one() {
     // Two, as DSH Desktop draws it (the owner's reference): a message and the one to move to. A Thread of one has nowhere to go.
     assert_eq!(LEAST, 2);
@@ -227,8 +215,9 @@ fn a_message_alone_has_no_strip_and_two_have_one() {
         assert_eq!(hidden_for(messages, Some(1280.0), false), Some(Hidden::Few), "{messages} messages");
     }
     assert_eq!(hidden_for(2, Some(1280.0), false), None, "two is the first that is drawn");
-    assert_eq!(hidden_for(2, Some(NARROWEST), false), None, "and in the narrowest pane that has a strip");
-    assert_eq!(hidden_for(2, Some(NARROWEST - 0.1), false), Some(Hidden::Narrow), "and not in a pane that is narrower than that");
+    let narrowest = COLUMN + 2.0 * MARGIN_LEAST;
+    assert_eq!(hidden_for(2, Some(narrowest), false), None, "and in the narrowest pane whose margin holds a strip");
+    assert_eq!(hidden_for(2, Some(narrowest - 0.1), false), Some(Hidden::Narrow), "and not in a pane that is narrower than that");
     assert_eq!(hidden_for(2, Some(1280.0), true), Some(Hidden::Fits), "two that are all in view have nothing to move through, as any others");
 }
 

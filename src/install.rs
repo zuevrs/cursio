@@ -931,6 +931,7 @@ impl Done {
     }
 }
 
+/// Only the tests of the writers ask for this one (`agent_files_tests/dry_run_tests.rs`, `install/words_tests.rs`): the app's own writers pick `change_with` or `change_keeping_first`.
 #[cfg(test)]
 pub(crate) fn change(
     path: &Path,

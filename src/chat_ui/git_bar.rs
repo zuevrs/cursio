@@ -195,6 +195,9 @@ impl ChatView {
         // The step is in the full ink always, as it is what the pill is for; the words before it come up to it under the pointer, as the words of every pill do. The room between them is the one
         // that stood between the words and the button's own side (4 and 8).
         let verb = named(div().flex_none().whitespace_nowrap().text_color(theme.text).child(step.label()), move || step.probe().to_string());
+        let stop = self.stop_handle("chat-git-pill", cx);
+        // What a reader hears is what the pill says: the words that are waited for and the step.
+        let heard = SharedString::from(format!("{} {}", bar.words, step.label()).trim().to_string());
         let pill = super::foot_chips::lit_chip(super::foot_chips::pill_frame(theme).id("chat-git-pill"), theme, false)
             .cursor_pointer()
             .text_size(px(super::foot_row::LABEL))
@@ -203,7 +206,10 @@ impl ChatView {
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |_, cx| cx.emit(ChatEvent::GitBar(step))).ok();
             })
-            .child(div().flex().items_center().gap(px(S3)).child(words).child(verb));
+            .role(gpui_kit::Role::Button)
+            .aria_label(heard);
+        // A stop of the Tab key as the other pills of the row are (`foot_chips::count_chip`), pressed by Enter and Space as by a click.
+        let pill = crate::controls::key_stop(pill, &stop, "chat-git-pill", &theme).child(div().flex().items_center().gap(px(S3)).child(words).child(verb));
         named(pill, || "chat-git-bar".to_string()).into_any_element()
     }
 }

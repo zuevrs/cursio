@@ -466,6 +466,8 @@ mod hunk_head_narrow;
 mod model_list_edge;
 mod find_all_fold;
 mod table_cells;
+// A table of an answer takes the two edges of the box that the person wrote in, as a block of code does (b4543).
+mod table_edges;
 mod numbered_block;
 mod list_lane;
 mod chip_lists_narrow;
@@ -553,6 +555,8 @@ mod at_git;
 mod command_looks;
 mod earlier_by_itself;
 mod binary_and_slash;
+// The well of an open row of work stands at the two edges of the row's header (b4544).
+mod well_edges;
 mod dsh_rows_window;
 mod model_efforts;
 mod new_room_low;
@@ -892,3 +896,5 @@ mod wheel_pad_at_rest;
 mod tray_tasks;
 // The first rules file of a project: in the empty Thread of Codex or Gemini CLI, where the folder has none, the line under the field offers it, and a press sends one plain message (b4769).
 mod rules_offer;
+// The pills of the row over the field are stops of the Tab key (b4460): reached by Tab, opened by Enter, and a press of the pointer leaves the keyboard in the field.
+mod foot_chip_stops;

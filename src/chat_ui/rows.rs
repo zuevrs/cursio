@@ -2759,7 +2759,7 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         })
         .into_any_element();
     // A plan that its turn left has the door to the work under its card (`plan_door`): `Copy plan` and `Implement in a new Thread`.
-    let held = match plan_door::under(ix.to_string(), ix, S1, theme, view, cx) {
+    let held = match plan_door::under(ix.to_string(), ix, user_box::TEXT_IN, theme, view, cx) {
         Some(door) => div().w_full().flex().flex_col().gap(px(S1)).child(card).child(door).into_any_element(),
         None => card,
     };

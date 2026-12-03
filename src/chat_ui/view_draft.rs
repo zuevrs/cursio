@@ -1548,7 +1548,7 @@ impl ChatView {
     /// under the pointer, no hand and no press (a stop that takes seconds must look as if it had been heard), and its tip and its label
     /// for a screen reader say `Stopping\u{2026}` (`stop_words`). Where the stop has gone unheard for `STOP_WAIT` it is the live square again
     /// (`chat-force-stop`, the tip and the label say `Force stop`): a press is the second stop (`press_stop`).
-    pub(super) fn stop_button(&mut self, colours: widgets::Colours, from: widgets::Colours, epoch: u32, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn stop_button(&mut self, colours: widgets::Colours, from: widgets::Colours, epoch: u32, ring: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let look = self.stop_look(cx);
         let stopping = look == StopLook::Stopping;
@@ -1629,6 +1629,6 @@ impl ChatView {
         // A script knows the Force stop by its own name (the Stop and the Stopping are known by the box round them, `chat-stop`).
         let button = if look == StopLook::Force { named(button, || "chat-force-stop".to_string()) } else { button };
         // The keyboard stays on it while it changes from Send to Stop and back.
-        crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), "chat-stop", &theme).into_any_element()
+        super::cards::disc_stop(button, &self.stop_handle("chat-send-stop", cx), "chat-stop", &theme, ring).into_any_element()
     }
 }

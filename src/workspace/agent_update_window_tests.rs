@@ -432,11 +432,10 @@ fn the_agents_page_opens_the_terminal_by_the_cards_key_and_an_agent_with_no_line
     // `vendors::update_feed_tests`. Mended to the new fact: they are no longer asked here, for pressing `Update` of theirs in this window would run a real `npm`, where a stand-in of the test's own is
     // what `agent_update_in_place_tests.rs` runs.)
     let tabs = scene.2.read_with(cx, |ws, _| ws.tabs.len());
-    for key in ["nobody"] {
-        handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.agent_update_by_key(key, true, window, cx))).unwrap();
-        assert_eq!(scene.2.read_with(cx, |ws, _| ws.tabs.len()), tabs, "{key}: no tab");
-        assert!(scene.2.read_with(cx, |ws, _| ws.update.runs.is_empty()), "{key}: nothing runs");
-    }
+    let key = "nobody";
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.agent_update_by_key(key, true, window, cx))).unwrap();
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.tabs.len()), tabs, "{key}: no tab");
+    assert!(scene.2.read_with(cx, |ws, _| ws.update.runs.is_empty()), "{key}: nothing runs");
     assert_eq!(follows(cx, &scene).len(), 1);
 }
 

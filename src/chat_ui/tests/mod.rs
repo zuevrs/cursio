@@ -15,7 +15,6 @@ mod prompt_walk;
 // The Thread's words in the language of the window: the text that a const holds, a sentence with holes, a counted noun, and the names that never stand behind the language.
 mod language_thread_words;
 mod strip_narrow;
-mod strip_left;
 mod strip_levels;
 mod strip_lists;
 mod going_back;

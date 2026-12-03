@@ -32,7 +32,7 @@ mod details_trigger;
 pub(crate) use details_trigger::{CHEVRON as DETAILS_CHEVRON, details_trigger};
 mod ended;
 pub use ended::{
-    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, no_screen_words, plain_here, ended_from_log, ended_reason, end_thread, install_line_of, install_note_of, install_probe_of, install_words_of,
+    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, plain_here, ended_from_log, ended_reason, end_thread, install_line_of, install_note_of, install_probe_of, install_words_of,
     is_ended_item, is_ended_note, not_brought_back_events, not_installed_reason, program_missing, start_buttons, who_of_command,
     NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };

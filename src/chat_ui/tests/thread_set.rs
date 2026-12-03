@@ -91,7 +91,16 @@ pub(in crate::chat_ui) const BULLET_GAPS: &[Allowed] = &[allowed(LIST_GAP, "LIST
 
 /// The room between what stands over the field and the field: a card of a question, the row that says where the Thread is held. (The starters that
 /// hung under the field, a step of the turn's rhythm from it and a step from one another, are gone for every agent: fix394.)
-pub(in crate::chat_ui) const DOCK_GAPS: &[Allowed] = &[allowed(S2, "S2", "the card that asks, and the row of the empty Thread, stand a step over the field")];
+pub(in crate::chat_ui) const DOCK_GAPS: &[Allowed] = &[
+    Allowed {
+        pt: foot_card::GAP,
+        name: "GAP",
+        why: "a card docked over the field stands `foot_card::GAP` from it, one number for every card of the place (Cursor's `--agent-conversation-composer-top-overlay-gap`)",
+        before: Some("chat-field"),
+        after: Some("chat-ask-"),
+    },
+    allowed(S2, "S2", "the row of the empty Thread stands a step over the field"),
+];
 
 /// Where a box or the words of a row begin, as the distance from the column's left edge (the field's, which is where his box stands).
 pub(in crate::chat_ui) const LEFTS: &[Allowed] = &[
@@ -154,7 +163,7 @@ fn the_sets_hold_the_numbers_of_the_type_table_and_each_has_its_reason() {
     // A new number is a new row, and a person who adds one changes the count here on purpose.
     assert_eq!(
         (ROW_GAPS.len(), BLOCK_GAPS.len(), BULLET_GAPS.len(), DOCK_GAPS.len(), LEFTS.len(), RIGHTS.len()),
-        (6, 5, 1, 1, 3, 1),
+        (6, 5, 1, 2, 3, 1),
         "the sets are small: a number that is new has its reason written in its set"
     );
 }

@@ -1760,17 +1760,28 @@ impl ChatView {
         }
         if let Some((url, host_port)) = localhost {
             let open_browser = view.clone();
-            // The pill of the row (`foot_chips`): its frame, no fill at rest, the one wash and the full ink of the words under the pointer, as the count chips have them.
+            let stop = self.stop_handle("chat-above-localhost", cx);
+            // What a reader hears is what the pill says: the address and the word that opens it.
+            let heard = SharedString::from(tr_f!("{host_port} Open", host_port = host_port));
+            // The pill of the row (`foot_chips`): its frame, no fill at rest, the one wash and the full ink of the words under the pointer, as the count chips have them, and a stop of the Tab key as
+            // they are.
             let preview = named(
-                super::foot_chips::lit_chip(super::foot_chips::pill_frame(theme).id("chat-above-localhost-pill"), theme, false)
-                    .text_size(px(super::foot_row::LABEL))
-                    .text_color(super::foot_chips::chip_ink(theme, false))
-                    .cursor_pointer()
-                    .tooltip(widgets::tip_with(tr!("Open in built-in Browser").to_string(), url.clone(), theme))
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        let url = url.clone();
-                        open_browser.update(cx, |_, cx| cx.emit(ChatEvent::OpenBrowser(url))).ok();
-                    })
+                crate::controls::key_stop(
+                    super::foot_chips::lit_chip(super::foot_chips::pill_frame(theme).id("chat-above-localhost-pill"), theme, false)
+                        .text_size(px(super::foot_row::LABEL))
+                        .text_color(super::foot_chips::chip_ink(theme, false))
+                        .cursor_pointer()
+                        .tooltip(widgets::tip_with(tr!("Open in built-in Browser").to_string(), url.clone(), theme))
+                        .on_click(move |_: &ClickEvent, _, cx| {
+                            let url = url.clone();
+                            open_browser.update(cx, |_, cx| cx.emit(ChatEvent::OpenBrowser(url))).ok();
+                        })
+                        .role(gpui_kit::Role::Button)
+                        .aria_label(heard),
+                    &stop,
+                    "chat-above-localhost",
+                    &theme,
+                )
                     .child(glyph(assets::GLOBE, 12.0, theme.text_dim))
                     .child(SharedString::from(host_port.clone()))
                     // accent: press — the Open word of a browser line, in the size and the weight of the words before it (a pill has one)

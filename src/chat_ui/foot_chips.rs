@@ -423,8 +423,9 @@ impl ChatView {
     }
 
     /// A chip that opens a tray: Cursor's outline pill (`pill_frame`, with no fill at rest) holding, in the order of Cursor's `Agents` pill, a dot where the thing needs the person or has a state to tell
-    /// (`dot_ink`) and then its words as ONE text, `label count`, at `LABEL` in the quiet ink; lit as `lit_chip` says. It is no stop of the Tab key: Tab belongs to the field and the terminal. The chip of a
-    /// side opens no tray of the row: its press brings the side's own card back, where it was (b2677).
+    /// (`dot_ink`) and then its words as ONE text, `label count`, at `LABEL` in the quiet ink; lit as `lit_chip` says. It is a stop of the Tab key like the controls of the field (`controls::key_stop`: the
+    /// window's one ring, drawn for a key and never for the pointer, Enter and Space press it), named as it is drawn. The chip of a side opens no tray of the row: its press brings the side's own card back,
+    /// where it was (b2677).
     fn count_chip(&self, chip: &Chip, open: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let kind = chip.kind;
@@ -434,6 +435,7 @@ impl ChatView {
         #[cfg(test)]
         CHIPS.with(|chips| chips.borrow_mut().insert(kind.probe().to_string(), (rest_ink, chip_ink(theme, true), chip_fill(&theme, open))));
         let at = self.pills.foot.files_at.clone();
+        let stop = self.stop_handle(kind.probe(), cx);
         let chip = pill_frame(theme).id(("chat-foot-chip", kind as usize)).relative();
         let chip = lit_chip(chip, theme, open)
             .cursor_pointer()
@@ -446,26 +448,43 @@ impl ChatView {
                 }
                 _ => this.foot_toggle(Slot::Chip(kind), cx),
             }))
+            // A reader hears the pill as a button named by its words, as the Send and the Stop are heard (`screen_reader`): a stop of the Tab key that nothing announces is half a stop.
+            .role(gpui_kit::Role::Button)
+            .aria_label(words.clone());
+        let chip = crate::controls::key_stop(chip, &stop, kind.probe(), &theme)
             // Where the pill of the offered files is, so that the popover of their rows stands over it (`popover_shell`).
             .when(kind == Kind::Files, move |chip| chip.child(gpui_kit::canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()))
             .children(dot)
             .child(words);
-        named(chip, move || kind.probe().to_string()).into_any_element()
+        let chip = named(chip, move || kind.probe().to_string());
+        // A window test reads the node that a reader is given (inert outside a test).
+        #[cfg(test)]
+        let chip = gpui_kit::TestSupportExt::test_support(chip);
+        chip.into_any_element()
     }
 
     /// The chip that holds what did not fit (`+2`): it opens the tray that lists it.
     fn more_chip(&self, more: foot_row::More, open: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let dot = more.dot.map(|dot| div().flex_none().child(widgets::dot(dot_ink(dot, theme), foot_row::DOT)));
+        let stop = self.stop_handle("chat-foot-chip-more", cx);
+        let words = SharedString::from(more.text());
         let chip = pill_frame(theme).id("chat-foot-chip-more").relative();
         let chip = lit_chip(chip, theme, open)
             .cursor_pointer()
             .text_size(px(foot_row::LABEL))
             .text_color(chip_ink(theme, open))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.foot_toggle(Slot::More, cx)))
+            .role(gpui_kit::Role::Button)
+            .aria_label(words.clone());
+        let chip = crate::controls::key_stop(chip, &stop, "chat-foot-chip-more", &theme)
             .children(dot)
-            .child(SharedString::from(more.text()));
-        named(chip, || "chat-foot-chip-more".to_string()).into_any_element()
+            .child(words);
+        let chip = named(chip, || "chat-foot-chip-more".to_string());
+        // A window test reads the node that a reader is given (inert outside a test).
+        #[cfg(test)]
+        let chip = gpui_kit::TestSupportExt::test_support(chip);
+        chip.into_any_element()
     }
 
     /// The tray of `+N`: one row for each chip that was folded, which is that chip as it would have stood in the row (a press on it does what it does there).

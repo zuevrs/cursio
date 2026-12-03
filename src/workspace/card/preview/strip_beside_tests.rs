@@ -27,8 +27,6 @@ const STRIP_FRAME: f32 = 28.0;
 const STRIP_GAP: f32 = 8.0;
 /// The card's width.
 const STRIP_CARD: f32 = 300.0;
-/// How far from the pane's left edge the words begin in a pane that is under 860 points: the inset, the frame and 4 points of air.
-const STRIP_REACH: f32 = 40.0;
 
 /// What a program that began a conversation of `turns` turns would have told: his message and a long answer in each, so that the Thread is
 /// taller than its pane and has a strip.
@@ -129,13 +127,14 @@ fn words(all: &Boxes) -> (f32, f32) {
 
 #[gpui_kit::test]
 fn the_strip_of_a_split_s_second_pane_stands_at_the_left_of_that_pane_clear_of_the_divider(cx: &mut TestAppContext) {
-    // Two panes side by side in a window of 1320: the first is a shell, the second is a Thread, and it is 640 points or so wide.
-    let opened = open(cx, (1320.0, 900.0), &[1, 2], 2);
+    // Two panes side by side in a window of 2100: the first is a shell, the second is a Thread, and it is 1000 points or so wide, so the margin beside its column holds the strip (b4725: in a pane
+    // whose margin cannot hold it there is none, which is `chat_ui::window_tests::strip_narrow`; it was a window of 1320 with a second pane of 640 and the words gave way).
+    let opened = open(cx, (2100.0, 900.0), &[1, 2], 2);
     let (_, handle, _) = &opened;
     let all = panes(cx, &opened);
     let (first, second) = (pane_of(&all, 1), pane_of(&all, 2));
     assert!(second.x >= first.right(), "pane 2 is at the right of pane 1, with the divider between: {first:?} {second:?}");
-    assert!(second.w < 860.0 && second.w >= 400.0, "a narrow pane, the case where the words give way: {second:?}");
+    assert!(second.w >= 900.0, "a pane whose margin holds the strip: {second:?}");
 
     let seen = drawn(cx, *handle);
     let room = *seen.get("chat-transcript").expect("the Thread's room is drawn");
@@ -145,7 +144,7 @@ fn the_strip_of_a_split_s_second_pane_stands_at_the_left_of_that_pane_clear_of_t
     assert_eq!(frame.2, STRIP_FRAME, "and it is {STRIP_FRAME} points wide");
     assert!(frame.0 - first.right() >= STRIP_INSET, "so it is at least that far from the divider's gap and the first pane: {frame:?} and {first:?}");
     let (left, right) = words(&seen);
-    assert!((left - (room.0 + STRIP_REACH)).abs() <= 0.5, "the words begin at the reach from the Thread's left edge: {left} in {room:?}");
+    assert!(left >= frame.0 + frame.2, "the words begin after the strip's frame, in the margin: {left} and {frame:?}");
     assert!(right <= room.0 + room.2 - 16.0 + 0.5, "and leave the scroll bar's track at the right alone: {right} in {room:?}");
 
     // The card comes at the strip's right and stays in the pane.
@@ -159,8 +158,9 @@ fn the_strip_of_a_split_s_second_pane_stands_at_the_left_of_that_pane_clear_of_t
 
 #[gpui_kit::test]
 fn the_card_of_the_strip_of_a_thread_that_has_the_panel_with_a_file_beside_it_stays_in_the_thread_and_never_goes_over_the_file(cx: &mut TestAppContext) {
-    // One pane the width of the window, a Thread; a file that it asked for is read in the panel, which takes its half of the room and leaves the Thread the left of its pane.
-    let opened = open(cx, (1320.0, 900.0), &[1], 1);
+    // One pane the width of the window, a Thread; a file that it asked for is read in the panel, which takes its half of the room and leaves the Thread the left of its pane: a window of 2400, so
+    // that the Thread keeps a margin that holds the strip (b4725).
+    let opened = open(cx, (2400.0, 900.0), &[1], 1);
     let (_, handle, view) = &opened;
     cx.update_window(*handle, |_, window, cx| {
         view.update(cx, |ws, cx| {

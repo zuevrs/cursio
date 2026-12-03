@@ -30,7 +30,7 @@ fn the_thought_that_is_being_thought_has_no_row_while_the_line_says_it(cx: &mut 
 
 #[gpui_kit::test]
 fn the_sheet_of_a_narrow_pane_is_over_the_left_and_the_right_edge_of_the_threads_field(cx: &mut TestAppContext) {
-    // A Small thread keeps 8 points at each side of its column and a wider one 16, with the strip's gutter at the left once there is room for it: the sheet takes
+    // A Small thread keeps 8 points at each side of its column and a wider one 16 (the strip of the history stands in the margin and takes none of it): the sheet takes
     // what the Thread says (`ChatView::side_card`), so that it is not a margin of its own that agrees with the field's at one width only.
     for width in [400.0, 300.0, 240.0] {
         let (_guard, handle, view, standing, _) = up(cx, width, 600.0);

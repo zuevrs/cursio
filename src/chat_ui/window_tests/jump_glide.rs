@@ -215,7 +215,9 @@ fn a_find_that_hits_a_message_far_up_glides_to_it_and_ends_where_the_cut_ends(cx
 /// A tick of the strip of the history takes the Thread to its message as a move, and the strip's flash of that message is as it was.
 #[gpui_kit::test]
 fn a_tick_of_the_strip_of_the_history_glides_to_its_message(cx: &mut TestAppContext) {
-    let opened = thread(60).open(cx, BIG);
+    // Mended to the new fact (his direction of 2026-12-02, b4725; rule 8): the strip stands in the margin beside the column and is not drawn where that margin cannot hold it
+    // (`history_rail::room_beside`), and `BIG`, 840 across, has none; the window is as wide as a Thread that has the strip (it was `BIG`, where the strip took room from the words).
+    let opened = thread(60).open(cx, (1100.0, BIG.1));
     measured(&opened, cx);
     let ours = messages(cx, &opened.view);
     let from = place(&opened, cx);

@@ -33,16 +33,12 @@ pub(super) use ticks::*;
 pub(super) const INSET: f32 = 8.0;
 /// The one named frame of the strip: a press anywhere on it goes to the nearest tick, so the 24-point rule of controls holds for it.
 pub(super) const FRAME: f32 = 28.0;
-/// A few points of air between the frame and the column of the Thread.
-pub(super) const AIR: f32 = 4.0;
+/// The air between the frame and the words where the margin is just wide enough for the strip (`MARGIN_LEAST`): 16, the margin of the rows, so the strip stands a margin
+/// away from the words as the words stand from the pane's own edge.
+pub(super) const AIR: f32 = 16.0;
 /// How many messages there must be for the strip to be of any use: two, a message and the one to move to (a Thread of one has nowhere to go,
 /// and a pane that holds no Thread has none). DSH Desktop, the program the owner named first, draws its strip from two messages as well.
 pub(super) const LEAST: usize = 2;
-/// How many messages there must be for the words to give up the strip's room at their left: one, a message BEFORE the strip itself comes (`LEAST`). The room was kept from two messages
-/// up, so the whole column (the rows, the answer, the field) stepped right by it at the second message, with nothing else on the move to cover the step (his A1083a, on the pictures
-/// of A979k). The first message is where the Thread begins and the field glides down from the middle of the pane, so the room comes with what else changes then and the second moves
-/// nothing. A new Thread with no message keeps none: its field is one block in the middle of the pane, and there is no strip to make room for.
-pub(super) const ROOM_FROM: usize = 1;
 /// How many ticks the stack has at most: more messages are thinned (`thinned`). Cursor's strip has 31.
 pub(super) const MOST: usize = 31;
 /// The fewest ticks that a thinned stack is cut to: the first, the last and the one that is read. It is a rule of thinning and not of how
@@ -54,41 +50,18 @@ pub(super) const BOTTOM: f32 = 25.0;
 /// landed is a few tenths of a point off its place, and the message after it is a row and an answer further down.
 pub(super) const SLACK: f32 = 4.0;
 
-/// How far from the pane's left edge the words have to stop for the strip to stand clear of them: the inset, the frame and some air
-/// (8 + 28 + 4 = 40).
-pub(super) const REACH: f32 = INSET + FRAME + AIR;
+/// How much room the margin beside the column must hold for the strip to be drawn in it, and under it the strip is not drawn: the inset, the frame and the air before the words
+/// (8 + 28 + 16 = 52, which is Cursor's number: its rail is hidden under 52 points of margin and stands in it as an absolute child, so that it moves nothing,
+/// `m08602_conversation-minimap-room`). Ours took room from the words at the left from the first message on, and the column stepped aside for it; it stands in the room the column
+/// leaves and takes none of it.
+pub(super) const MARGIN_LEAST: f32 = INSET + FRAME + AIR;
 
-/// The narrowest pane that has the strip (the owner's call of the third audit, T3-1: it stands in a narrow pane, and goes only where the words
-/// would be crowded). A pane of 400 points keeps 344 of them (the strip's reach at the left and the column's margin at the right) which is a
-/// line of about 45 characters; a pane of 320, the least that the window leaves a pane (`fit_docks`), would keep 264.
-pub(super) const NARROWEST: f32 = 400.0;
-
-/// The pane's width from which the column of the Thread, in the middle of it, has the strip's reach free at its left with no help (it has the
-/// same at its right): the column and twice the reach (780 + 2 x 40 = 860). A pane that is narrower has not that free edge, and the words
-/// give way (`gutter`).
-pub(super) fn roomy_from() -> f32 {
-    column_cap() + 2.0 * REACH
-}
-
-/// How much room the words give up at the left of a pane `width` points wide, so that the strip stands in the edge and never over them. The
-/// column is centred in what is left, so it slides right by half of what is given up: the gutter is twice what the column's free edge lacks
-/// of the strip's reach (a pane of 850 gives up 10, and the column, 780 wide, begins at the reach). It stops at 24, the reach less the margin
-/// of the rows (`S4`): from 836 points down the column is the whole row, with the margin at the right and the margin and the gutter at the
-/// left. So from 400 to 860 the words begin at the reach, and nothing is given up at the right, which is the scroll bar's edge.
-pub(super) fn gutter(width: f32) -> f32 {
-    (roomy_from() - width).clamp(0.0, REACH - S4)
-}
-
-/// The gutter for a Thread of `messages` messages in a pane `width` points wide (`None`: not measured yet): none where there is no message yet (the
-/// room of a new Thread) and none where the pane is too narrow for the strip. It is kept from the FIRST message (`ROOM_FROM`) and not from the second,
-/// which is when the strip comes (`LEAST`): a column that stepped aside for the strip at the second message moved with nothing else on the move. It does
-/// not depend on whether the whole Thread is in view: that is a thing of how the words are laid out, and the gutter must not move with it (a Thread that
-/// just fits would then come and go between two layouts).
-pub(super) fn gutter_for(messages: usize, width: Option<f32>) -> f32 {
-    match width {
-        Some(width) if messages >= ROOM_FROM && width >= NARROWEST => gutter(width),
-        _ => 0.0,
-    }
+/// How much room lies at the left of the column of a Thread `width` points wide, from the Thread's edge to the words: the margin of its class and, where the column is capped
+/// (`column_cap`), half of what the cap leaves over, since the column stands in the middle. It is the room the strip stands in (`MARGIN_LEAST`), and nothing here depends on the
+/// strip or on how many messages there are, so the column has the same two edges before the first message and after it.
+pub(super) fn room_beside(width: f32) -> f32 {
+    let column = (width - 2.0 * narrow::margin(narrow::class_of_thread(width))).clamp(0.0, column_cap());
+    (width - column) / 2.0
 }
 
 // ---- what counts ------------------------------------------------------------------------------------------------------------------
@@ -259,7 +232,7 @@ pub(super) enum Hidden {
     /// The pane's width is not known yet: the strip is drawn from the second frame on, so that a pane that is too narrow for it never
     /// shows it for one.
     Unmeasured,
-    /// A pane narrower than `NARROWEST`.
+    /// Less than `MARGIN_LEAST` of room beside the column (`room_beside`): a pane too narrow for the column to stand clear of the strip, or a column as wide as the pane.
     Narrow,
     /// The whole Thread is in view: there is nothing to move through.
     Fits,
@@ -273,7 +246,7 @@ pub(super) fn hidden_for(messages: usize, width: Option<f32>, fits: bool) -> Opt
     }
     match width {
         None => Some(Hidden::Unmeasured),
-        Some(width) if width < NARROWEST => Some(Hidden::Narrow),
+        Some(width) if room_beside(width) < MARGIN_LEAST => Some(Hidden::Narrow),
         Some(_) if fits => Some(Hidden::Fits),
         Some(_) => None,
     }
@@ -675,13 +648,9 @@ impl HistoryRail {
         if !Rc::ptr_eq(&self.marks, &marks) {
             if *self.marks != *marks {
                 // A message came, went or was cut: the numbers of the messages are not what they were, and what was pressed is not known by one.
-                let gutter = self.gutter();
                 self.marks = marks;
                 self.picked = None;
                 changed = true;
-                if self.gutter() != gutter {
-                    self.lay_out_again(cx);
-                }
             } else {
                 self.marks = marks;
             }
@@ -701,25 +670,10 @@ impl HistoryRail {
         (self.marks.to_vec(), self.says.to_vec())
     }
 
-    /// How much room the words of the Thread give up at their left for the strip, as of the last frame (`gutter_for`): the Thread sets its
-    /// rows in by it.
-    pub(super) fn gutter(&self) -> f32 {
-        gutter_for(self.marks.len(), self.room.map(|(width, _)| width))
-    }
-
     /// How wide and how high the Thread's list was drawn at the last frame, in points: what the row over the field plans its chips by (`foot_chips`),
     /// and how high its card may stand. None before the first frame.
     pub(super) fn room(&self) -> Option<(f32, f32)> {
         self.measured.get().or(self.room)
-    }
-
-    /// The Thread lays its rows out again, because the room they give the strip is not what it was. Asked for after the frame that is being
-    /// drawn, since it is the Thread that draws it (a view cannot be updated while it is drawing).
-    fn lay_out_again(&self, cx: &mut Context<Self>) {
-        let chat = self.chat.clone();
-        cx.defer(move |cx| {
-            chat.update(cx, |_, cx| cx.notify()).ok();
-        });
     }
 
     /// The pointer came onto the frame or left it.
@@ -862,13 +816,8 @@ impl HistoryRail {
                 if moved || reading != reading_then || this_pressed {
                     cx.defer(move |cx| {
                         rail.update(cx, |this, cx| {
-                            let gutter = this.gutter();
                             this.room = Some(room);
                             this.reading = reading;
-                            if this.gutter() != gutter {
-                                // The pane crossed a width where the words give the strip room (or take it back).
-                                this.lay_out_again(cx);
-                            }
                             if this.pressed {
                                 this.seen = reading.you;
                                 this.pressed = false;
@@ -915,11 +864,11 @@ impl HistoryRail {
         if bottom - top < 1.0 {
             return None;
         }
-        // The column stands in what the rows leave, the margin at each side and the gutter at the left (none where the pane is wide).
-        let (gutter, row) = (self.gutter(), room.0 - 2.0 * S4);
-        let width = (row - gutter).clamp(0.0, column_cap());
+        // The column stands in what the rows leave, the margin at each side, and in the middle of it where it is capped.
+        let row = room.0 - 2.0 * S4;
+        let width = row.clamp(0.0, column_cap());
         let tone = design::fade(self.told.theme.text, FLASH_LEVEL * widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW));
-        let wash = div().absolute().top(px(top)).left(px(S4 + gutter + (row - gutter - width) / 2.0)).w(px(width)).h(px(bottom - top)).shaped(Form::Chip).bg(tone);
+        let wash = div().absolute().top(px(top)).left(px(S4 + (row - width) / 2.0)).w(px(width)).h(px(bottom - top)).shaped(Form::Chip).bg(tone);
         Some(named(wash, || "history-rail-flash".to_string()).into_any_element())
     }
 

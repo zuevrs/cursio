@@ -18,6 +18,7 @@ mod page_pickers;
 mod profile_tab;
 mod attention;
 mod bar;
+mod strip_cut;
 mod bar_menu;
 mod customize_view;
 mod browser_view;

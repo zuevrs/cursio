@@ -1,10 +1,10 @@
-//! The column of a Thread stands at one left edge from the first message on (his A1083a, 2026-11-24, on the pictures of A979k: «будто окно пока не понимает как все расположить»).
-//! The rows, the answer and the field stepped 24 points to the right at the SECOND message: the room that the strip of the history needs at the column's left
-//! (`history_rail::gutter_for`) was kept only from two messages up, which is when the strip comes, so the window laid the column out again for it with nothing else on the move to cover the step.
-//! The room is kept from the first message now (the strip itself still comes at two), so the second message moves nothing; a pane of 860 points or wider keeps no room and its column was never moved.
-//! Two short messages are sent through a window as a person sends them, each with a short answer, and the left edge of the first row in view and of the field is read after the first answer,
-//! 16 ms after the second send and after the second answer: the three are the same. The first message is where the Thread begins and the field glides down from the middle of the pane
-//! (`newroom::slide`, up and down only), so what that send does to the left edge is read too and said in the output, with no claim made about it.
+//! The column of a Thread keeps the same two edges before the first message and after it (his A1083a, 2026-11-24, on the pictures of A979k: «будто окно пока не понимает как все расположить»;
+//! and his direction of 2026-12-02, b4725, on Cursor's rail). The rows, the answer and the field stepped 24 points to the right at the SECOND message, and then at the FIRST: the room that the strip of the
+//! history needed at the column's left (`history_rail::gutter_for`) was taken from the words, so the window laid the column out again for it with nothing else on the move to cover the step. The strip
+//! stands in the margin beside the column now and is not drawn where the margin cannot hold it (`history_rail::room_beside`), so it takes no room and nothing moves: not at the first message, not at the second.
+//! Two short messages are sent through a window as a person sends them, each with a short answer, and the left edge of the first row in view and of the field is read before the first send, after the
+//! first answer, 16 ms after the second send and after the second answer: the four are the same. The first message is where the Thread begins and the field glides down from the middle of the pane
+//! (`newroom::slide`, up and down only), so the left edge of the field is read at every step of the glide as well: it does not move sideways.
 
 use super::menus_and_slash::{slash_window, write_and_send};
 use super::strip_narrow::{boxes, settle, size_to};
@@ -14,7 +14,7 @@ use crate::widgets;
 use std::time::Duration;
 
 /// The panes the two messages are sent in, width and height: 650 is the pane of a window of 900 beside the Sessions panel (where the pictures were taken), 700 x 450 a low window, 850 a pane
-/// that keeps a part of the room, and 900 and 1400 keep none.
+/// whose margin cannot hold the strip, 900 one that can by a little, and 1400 one that can with room to spare.
 const PANES: [(f32, f32); 5] = [(650.0, 640.0), (700.0, 450.0), (850.0, 640.0), (900.0, 640.0), (1400.0, 640.0)];
 
 /// The times, in ms after the frame of the first message, at which the field is looked at while it glides down.
@@ -137,6 +137,11 @@ fn the_column_stands_where_it_will_stand_from_the_first_message_and_the_second_m
             third.field,
         );
         let said = format!("{width} x {height}: after the first answer {first:?}, 16 ms after the second send {second:?}, after the second answer {third:?}");
+        // The first message moves nothing sideways: the empty room's field, the field at every step of its glide down and the field of the Thread are at one left edge.
+        assert!((first.field - room).abs() <= SAME, "the first message moves the column: the empty room's field is at {room}, and {said}");
+        for (time, x) in &glide {
+            assert!((x - room).abs() <= SAME, "the field glides down and not sideways: at {time} ms it is at {x}, the empty room's field at {room}: {said}");
+        }
         for (when, edges) in [("after the first answer", first), ("16 ms after the second send", second), ("after the second answer", third)] {
             assert!((edges.row - edges.field).abs() <= SAME, "{when}: the first row and the field are at one left edge: {said}");
         }

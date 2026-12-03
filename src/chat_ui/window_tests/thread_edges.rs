@@ -3,14 +3,13 @@
 //! A Thread that has every kind of row in it (his message, the line of the work, an answer, the note and the card of a switch to another agent, the
 //! end of a turn) is drawn at 720, 520 and 860 points. Its boxes (his message, the card of the switch, the field, and the message that sticks to the top
 //! while its answer is read) stand at the column's own left and right edge, and the words of every row begin `user_box::TEXT_IN` in from that edge, where
-//! the words of his box and of the field's card begin: two edges of the Thread, the box's and the words', and no third. The strip of the history moves
-//! the whole column (`history_rail::gutter`), the field with it.
+//! the words of his box and of the field's card begin: two edges of the Thread, the box's and the words', and no third. The strip of the history stands in the margin
+//! and moves nothing (b4725).
 
 use super::strip_narrow::{Boxes, boxes, size_to, turns};
 use super::*;
 use crate::acp::Detail;
 use crate::chat::{How, Item};
-use crate::chat_ui::history_rail;
 use crate::handoff::{self, Where};
 use std::path::Path;
 
@@ -60,14 +59,12 @@ fn thread_at(cx: &mut TestAppContext, width: f32) -> (AnyWindowHandle, crate::pr
     (handle, guard)
 }
 
-/// The column's edges in a Thread of two messages or more in a pane `width` points wide, from the rules and not from what was drawn: the margin of each
-/// side, the room the strip of the history takes at the left (`history_rail::gutter`, the same from the first message up), and what is left over when the pane
-/// is wider than the column, in halves.
+/// The column's edges in a Thread in a pane `width` points wide, from the rules and not from what was drawn: the margin of each side, and what is left over
+/// when the pane is wider than the column, in halves. The strip of the history takes none of it, so it is the same for a Thread of one message and of twenty (b4725).
 fn column(width: f32) -> (f32, f32) {
     let margin = 16.0;
-    let gutter = history_rail::gutter_for(history_rail::LEAST, Some(width));
-    let spare = ((width - 2.0 * margin - gutter - COLUMN) / 2.0).max(0.0);
-    (margin + gutter + spare, width - margin - spare)
+    let spare = ((width - 2.0 * margin - COLUMN) / 2.0).max(0.0);
+    (margin + spare, width - margin - spare)
 }
 
 /// The names of the boxes of the list that this looks at, top to bottom, for a message that says what was drawn.
@@ -85,15 +82,6 @@ fn in_the_list(all: &Boxes) -> Vec<(String, (f32, f32, f32, f32))> {
 /// The box with the name `name`, or a failure that lists what was drawn.
 fn drawn(all: &Boxes, name: &str, width: f32) -> (f32, f32, f32, f32) {
     *all.get(name).unwrap_or_else(|| panic!("{name} is drawn at {width}: {:?}", in_the_list(all)))
-}
-
-#[test]
-fn the_column_of_the_rules_is_the_one_the_rows_are_drawn_in() {
-    assert_eq!(column(720.0), (40.0, 704.0), "the strip's gutter of 24 and the margin of 16 at the left, the margin at the right");
-    assert_eq!(column(520.0), (40.0, 504.0));
-    assert_eq!(column(860.0), (40.0, 820.0), "no gutter, and the column of 780 in the middle of what is left");
-    // Mended to the new fact (his A1083a, b4001; rule 8): a Thread of one message has no strip and keeps its gutter all the same, so that the second message moves nothing.
-    assert_eq!(history_rail::gutter_for(1, Some(720.0)), 24.0, "a Thread of one message has no strip, and keeps the gutter that the second one will need");
 }
 
 #[gpui_kit::test]

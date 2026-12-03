@@ -2,7 +2,7 @@
 //! a GitHub repository (`GithubTag`) and an npm package (`Npm`). The page is told what a look of the window's own made over the stand-ins of `update_check::agents_tests` (a `curl` that answers
 //! from files with the bodies that were seen on 2026-11-21, and programs that print a version), through the one function that the page reads the file of the check with
 //! (`AgentNewer::found_in`): the line is the one layout that `agents_update.rs` holds, in the block `Version` (`2.1.9 is out, you have 2.1.2`), with the one `Update` that asks the window to update
-//! the agent where its card has a line, and none where it has none (dsh is told, as Gemini CLI is). Nothing here asks the network or starts a real agent, and a tab that is asked for is only heard.
+//! the agent where its card has a line, and none where it has none (every card has one: dsh's, as Gemini CLI's, is the npm line of its package). Nothing here asks the network or starts a real agent, and a tab that is asked for is only heard.
 
 #[cfg(unix)]
 use super::agents_update::{the_page, tabs_asked};

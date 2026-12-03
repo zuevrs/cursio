@@ -1,11 +1,11 @@
-//! The strip in a narrow pane (T3-1 of the third audit, the owner's call), in a real window of GPUI's test context: at 950, 870, 850, 766, 678 and
-//! 420 points it stands in the edge at the pane's left with a frame that a thumb can find, and the words stop short of it, never under it; under
-//! 400 it goes and the words have the whole row. The rules by themselves are `tests/strip_narrow.rs`; its helpers are shared with
-//! `strip_left.rs`.
+//! The strip in the margin of a Thread (his direction of 2026-12-02, b4725, on Cursor's rail), in a real window of GPUI's test context: where the margin beside the column holds it
+//! (`history_rail::MARGIN_LEAST`) it stands in the margin with a frame that a thumb can find and the words stop short of it, never under it; where it does not it is not drawn, and
+//! the column has the same two edges either way: the strip takes no room from the words. The rules by themselves are `tests/strip_narrow.rs`; the helpers of this file are shared with
+//! `strip_left.rs` and the tests of the Thread's edges.
 
 use super::jump_glide::let_the_jump_end;
 use super::*;
-use crate::chat_ui::history_rail::{AIR, FRAME, INSET, NARROWEST, REACH, roomy_from};
+use crate::chat_ui::history_rail::{AIR, FRAME, INSET, MARGIN_LEAST, room_beside};
 use std::collections::BTreeMap;
 
 /// One drawn box: x, y, width, height.
@@ -65,9 +65,9 @@ pub(super) fn extent(boxes: &Boxes) -> (f32, f32) {
 }
 
 #[gpui_kit::test]
-fn at_950_870_850_766_678_and_420_the_strip_is_in_the_edge_and_the_words_stop_short_of_it(cx: &mut TestAppContext) {
+fn where_the_margin_holds_it_the_strip_stands_in_the_margin_and_the_words_stop_short_of_it_and_stand_where_they_stand_without_it(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(6, 5));
-    for width in [950.0_f32, 870.0, 850.0, 766.0, 678.0, 420.0] {
+    for width in [COLUMN + 2.0 * MARGIN_LEAST, 900.0, 950.0, 1280.0, 1800.0] {
         size_to(cx, handle, width, 700.0);
         let drawn = boxes(cx, handle);
         assert!(drawn.contains_key("history-rail"), "at {width} the strip is there: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
@@ -78,25 +78,31 @@ fn at_950_870_850_766_678_and_420_the_strip_is_in_the_edge_and_the_words_stop_sh
         assert!((frame.0 - INSET).abs() <= 0.5, "at {width} it begins {INSET} points from the pane's left edge: {frame:?}");
         let (left, right) = extent(&drawn);
         assert!(left >= frame.0 + frame.2 + AIR - 0.5, "at {width} the words begin at {left} and the frame ends at {}: never over the words", frame.0 + frame.2);
-        if width <= roomy_from() - (REACH - S4) {
-            // 836 and under: the whole row, which is the margin and the gutter of 24 at the left and the margin alone at the right.
-            assert!((left - (S4 + 24.0)).abs() <= 0.5, "at {width} the words begin after the gutter of 24: {left}");
-            assert!((right - (width - S4)).abs() <= 0.5, "at {width} the words go to the right margin: {right}");
-        } else if width < roomy_from() {
-            // From 836 to 860 the column is whole and not yet in the middle: it begins at the strip's reach and has its 780 from there.
-            assert!((left - REACH).abs() <= 0.5, "at {width} the column begins at the strip's reach: {left}");
-            assert!((right - left - 780.0).abs() <= 0.5, "at {width} the column is whole: {left} to {right}");
-        } else {
-            assert!((right - (width + 780.0) / 2.0).abs() <= 0.5, "at {width} the column is in the middle, as it was: {right}");
-        }
+        // The strip takes none of the room: the column is where the rules put it with no strip at all, in the middle of the pane, the same margin at both edges.
+        assert!((left - room_beside(width)).abs() <= 0.5, "at {width} the words begin where the margin ends, {}: {left}", room_beside(width));
+        assert!((width - right - left).abs() <= 0.5, "at {width} the same room is left at both edges: {left} to {right}");
     }
 }
 
 #[gpui_kit::test]
-fn two_messages_have_a_strip_of_two_ticks_at_400_700_900_and_1400_and_the_words_stop_short_of_it(cx: &mut TestAppContext) {
+fn where_the_margin_is_under_the_least_there_is_no_strip_and_the_column_has_the_same_margin_at_both_edges(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(6, 5));
+    // The last width is two under the least, not one: layout puts a box on a whole point, and a pane that leaves an odd number of points beside the column gives 52 to one edge and 51 to the other.
+    for width in [380.0_f32, 420.0, 678.0, 766.0, 850.0, COLUMN + 2.0 * MARGIN_LEAST - 2.0] {
+        size_to(cx, handle, width, 700.0);
+        let drawn = boxes(cx, handle);
+        assert!(!drawn.contains_key("history-rail") && dashes_in(&drawn) == 0, "at {width} there is no strip: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
+        let (left, right) = extent(&drawn);
+        assert!((left - room_beside(width)).abs() <= 0.5, "at {width} the words begin at the margin of the column: {left}");
+        assert!((width - right - left).abs() <= 0.5, "at {width} the same room is left at both edges: {left} to {right}");
+    }
+}
+
+#[gpui_kit::test]
+fn two_messages_have_a_strip_of_two_ticks_where_the_margin_holds_it(cx: &mut TestAppContext) {
     // Two messages whose answers do not fit one screen (a Thread that fits has no strip at any number of messages: `Hidden::Fits`).
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(2, 12));
-    for width in [400.0_f32, 700.0, 900.0, 1400.0] {
+    for width in [COLUMN + 2.0 * MARGIN_LEAST, 900.0, 1400.0] {
         size_to(cx, handle, width, 700.0);
         let drawn = boxes(cx, handle);
         assert_eq!(dashes_in(&drawn), 2, "at {width}: a tick for each of his two messages: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
@@ -118,33 +124,22 @@ fn two_messages_have_a_strip_of_two_ticks_at_400_700_900_and_1400_and_the_words_
 fn every_tick_has_a_frame_of_at_least_the_hit_size_in_height_in_the_narrowest_pane_that_has_the_strip(cx: &mut TestAppContext) {
     // Two messages: the fewest that have a strip, and so the smallest frame (2 x 10 + 2 x 6 = 32 points: a press anywhere in it goes to the nearest tick).
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(2, 8));
-    size_to(cx, handle, NARROWEST, 700.0);
+    let narrowest = COLUMN + 2.0 * MARGIN_LEAST;
+    size_to(cx, handle, narrowest, 700.0);
     let drawn = boxes(cx, handle);
-    assert_eq!(dashes_in(&drawn), 2, "the strip is there at {NARROWEST}: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
+    assert_eq!(dashes_in(&drawn), 2, "the strip is there at {narrowest}: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
     let frame = drawn["history-rail"];
     assert!(frame.3 >= crate::controls::HIT, "the frame is {} points tall at the narrowest: {frame:?}", crate::controls::HIT);
     assert!((frame.3 - 32.0).abs() <= 0.5, "and it is the 32 points of two ticks: {frame:?}");
-    let (left, right) = extent(&drawn);
-    assert!((right - left - 344.0).abs() <= 0.5, "344 points of words are left: {left} to {right}");
 }
 
+// Mended to the new fact (his A1083a, b4001, and his direction of 2026-12-02, b4725; rule 8): a message alone has no strip, and the second brings it into the margin with the words where
+// they were: the column has the same two edges with or without the strip, so nothing moves at either message. The places that the words had at one message were pins of the look and are not
+// asked: the test says only that they do not move.
 #[gpui_kit::test]
-fn under_400_the_strip_goes_and_the_words_have_the_whole_row(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(6, 5));
-    size_to(cx, handle, 380.0, 700.0);
-    let drawn = boxes(cx, handle);
-    assert!(!drawn.contains_key("history-rail") && dashes_in(&drawn) == 0, "no strip at 380");
-    let (left, right) = extent(&drawn);
-    assert!((left - 16.0).abs() <= 0.5 && (right - (380.0 - 16.0)).abs() <= 0.5, "the words have 16 points of margin at each side and no gutter: {left} to {right}");
-}
-
-// Mended to the new fact (his A1083a, b4001; rule 8): a message alone has no strip but keeps the room that the strip will need at the left, so the second message brings the strip and the
-// words stay where they were (they began at the margin, and stepped to the strip's reach at the second). The two places the words had at one message (the margin and the right edge) were pins of
-// the look and are not asked any more: the test says only that they do not move.
-#[gpui_kit::test]
-fn a_thread_of_one_message_has_no_strip_and_keeps_its_room_and_the_second_brings_the_strip_with_the_words_where_they_were(cx: &mut TestAppContext) {
+fn the_second_message_brings_the_strip_into_the_margin_and_the_words_are_where_they_were(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, turns(1, 12));
-    size_to(cx, handle, 678.0, 700.0);
+    size_to(cx, handle, 1000.0, 700.0);
     let one = boxes(cx, handle);
     assert!(!one.contains_key("history-rail"), "a message alone is no strip");
     let (one_left, one_right) = extent(&one);
@@ -161,25 +156,31 @@ fn a_thread_of_one_message_has_no_strip_and_keeps_its_room_and_the_second_brings
 }
 
 #[gpui_kit::test]
-fn a_pane_that_is_made_narrower_moves_the_words_and_when_it_is_wide_again_they_come_back(cx: &mut TestAppContext) {
+fn a_pane_that_is_made_narrower_takes_the_strip_away_and_when_it_is_wide_again_the_words_come_back(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(6, 5));
     size_to(cx, handle, 1280.0, 700.0);
-    let (_, wide) = extent(&boxes(cx, handle));
-    assert!((wide - (1280.0 + 780.0) / 2.0).abs() <= 0.5, "wide: the column is in the middle: {wide}");
+    let wide = boxes(cx, handle);
+    assert!(wide.contains_key("history-rail"), "wide: the strip is in the margin");
+    let (_, wide_right) = extent(&wide);
+    assert!((wide_right - (1280.0 + 780.0) / 2.0).abs() <= 0.5, "wide: the column is in the middle: {wide_right}");
     size_to(cx, handle, 678.0, 700.0);
-    let (narrow_left, narrow) = extent(&boxes(cx, handle));
-    assert!((narrow_left - REACH).abs() <= 0.5, "narrow: the words begin at the strip's reach: {narrow_left}");
-    assert!((narrow - (678.0 - 16.0)).abs() <= 0.5, "narrow: the words go to the right margin: {narrow}");
+    let narrow = boxes(cx, handle);
+    assert!(!narrow.contains_key("history-rail"), "narrow: the margin cannot hold the strip");
+    let (narrow_left, narrow_right) = extent(&narrow);
+    assert!((narrow_left - room_beside(678.0)).abs() <= 0.5, "narrow: the words begin at the margin of the column: {narrow_left}");
+    assert!((narrow_right - (678.0 - narrow_left)).abs() <= 0.5, "narrow: and end at the same margin at the right: {narrow_right}");
     size_to(cx, handle, 1280.0, 700.0);
-    let (_, again) = extent(&boxes(cx, handle));
-    assert!((again - wide).abs() <= 0.5, "wide again: the words are where they were: {again}");
+    let again = boxes(cx, handle);
+    let (_, again_right) = extent(&again);
+    assert!(again.contains_key("history-rail"), "wide again: the strip is back");
+    assert!((again_right - wide_right).abs() <= 0.5, "wide again: the words are where they were: {again_right}");
 }
 
 #[gpui_kit::test]
-fn the_layout_is_the_same_at_the_next_frame_so_that_the_room_for_the_strip_does_not_come_and_go(cx: &mut TestAppContext) {
-    // The room is kept by the width and the count of messages, and not by whether the Thread fits: drawn again and again, nothing moves.
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(4, 2));
-    for width in [766.0_f32, 678.0, 420.0] {
+fn the_layout_is_the_same_at_the_next_frame_so_that_the_strip_does_not_come_and_go_at_the_least_that_holds_it(cx: &mut TestAppContext) {
+    // Whether the strip is drawn is a thing of the width and of the messages, and not of how the Thread was laid out the frame before: drawn again and again, nothing moves.
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(4, 12));
+    for width in [900.0_f32, COLUMN + 2.0 * MARGIN_LEAST, COLUMN + 2.0 * MARGIN_LEAST - 1.0, 678.0] {
         size_to(cx, handle, width, 700.0);
         let first = boxes(cx, handle);
         settle(cx, handle);
@@ -191,9 +192,9 @@ fn the_layout_is_the_same_at_the_next_frame_so_that_the_room_for_the_strip_does_
 }
 
 #[gpui_kit::test]
-fn a_press_on_a_tick_in_a_narrow_pane_goes_to_its_message(cx: &mut TestAppContext) {
+fn a_press_on_a_tick_goes_to_its_message(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, turns(12, 6));
-    size_to(cx, handle, 678.0, 700.0);
+    size_to(cx, handle, 1000.0, 700.0);
     let drawn = boxes(cx, handle);
     assert_eq!(dashes_in(&drawn), 12);
     let dash = drawn["history-tick-4"];

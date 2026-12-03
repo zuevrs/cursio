@@ -484,12 +484,12 @@ impl ChatView {
         spec
     }
 
-    /// How wide the inside of the card that asks is in the last frame, in points: the Thread's width less the margin of its column at each side and the
-    /// gutter of the strip (the composer's own padding in `render`), no more than the column holds (`column_cap`), less the card's own padding at each side.
-    /// None before a frame has measured the Thread. What the buttons of a permission fit their words to (`ask_card::always_words`).
-    pub(super) fn ask_across(&self, cx: &App) -> Option<f32> {
+    /// How wide the inside of the card that asks is in the last frame, in points: the Thread's width less the margin of its column at each side, no more than the
+    /// column holds (`column_cap`), less the card's own padding at each side. None before a frame has measured the Thread. What the buttons of a permission fit their
+    /// words to (`ask_card::always_words`).
+    pub(super) fn ask_across(&self) -> Option<f32> {
         let thread = self.thread_width()?;
-        let column = (thread - 2.0 * self.column_margin() - self.rail.read(cx).gutter()).min(column_cap());
+        let column = (thread - 2.0 * self.column_margin()).min(column_cap());
         Some((column - 2.0 * crate::design::card::PAD).max(0.0))
     }
 
@@ -651,7 +651,7 @@ impl ChatView {
         let takes_files = attach.is_some();
         let wide = f32::from(crate::scale::viewport(window).width);
         let below = self.field_at_rest();
-        let across = self.ask_across(cx);
+        let across = self.ask_across();
         let look = Look {
             theme,
             mono: &self.mono,
@@ -668,13 +668,13 @@ impl ChatView {
             plan_moving: self.plan_moving(&ask, &spec, &draft),
         };
         if draft.shut {
-            return Some(div().w_full().pb(px(S2)).child(ask_card::pill(&spec, &look)).into_any_element());
+            return Some(div().w_full().pb(px(super::foot_card::GAP)).child(ask_card::pill(&spec, &look)).into_any_element());
         }
         let card = ask_card::card(&spec, &draft, look, &words, cx);
         let dock = div()
             .id(("ask-dock", ask.id as usize))
             .w_full()
-            .pb(px(S2))
+            .pb(px(super::foot_card::GAP))
             .track_focus(&self.ask.focus)
             .key_context("Ask")
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -725,12 +725,12 @@ impl ChatView {
             room: ask_card::room_of(height, below),
             cap: ask_card::cap_of(height, below),
             wide,
-            across: self.ask_across(cx),
+            across: self.ask_across(),
             door: cx.entity().downgrade(),
             plan_moving: None,
         };
         let card = ask_card::card(&spec, &draft, look, "", cx);
-        Some(div().id(("ask-dock", spec.id as usize)).w_full().pb(px(S2)).child(card).into_any_element())
+        Some(div().id(("ask-dock", spec.id as usize)).w_full().pb(px(super::foot_card::GAP)).child(card).into_any_element())
     }
 
     /// The card that is kept lit, while it is: the timer of `ask_lights` says when it is over, and in a run that steps the motion clock by

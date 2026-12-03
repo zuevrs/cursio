@@ -14,6 +14,7 @@
 
 use super::code_blocks::{fence_close, fence_open};
 use std::borrow::Cow;
+use std::ops::Range;
 
 /// `text` with a pipe at the start of each row of every table that has rows without one (the head, the delimiter row and the body rows),
 /// and the very same text when it has none: the way of a paragraph with no pipe in it costs one look for a byte. A table that is
@@ -106,6 +107,88 @@ pub(super) fn has_table(text: &str) -> bool {
         }
     }
     false
+}
+
+/// `text` cut where its tables are, as the places of the parts in order, each with whether it is a table: the words before a table, the table (the lines from its head to its
+/// last row, found as `pipes_added` finds one), the words between it and the next, and the words after the last. A part of words has no blank line at either end and is not
+/// empty; nothing is left out between the parts but those blank lines. `None` when the text has no table, which is the way of nearly every paragraph (one look for a byte).
+///
+/// The words of the column are set one view for each part (`code_blocks::prose_view_with`), because a table has a plate of its own that stands out of the edge of the words, and
+/// the library lays a table inside the view that holds the words round it, where nothing but the table itself can be moved.
+pub(super) fn cut_at_tables(text: &str) -> Option<Vec<(Range<usize>, bool)>> {
+    if !text.as_bytes().contains(&b'|') {
+        return None;
+    }
+    // The places of the tables, from the start of the head to the end of the last row.
+    let mut tables: Vec<Range<usize>> = Vec::new();
+    let (mut from, mut to) = (0, 0);
+    let mut state = State::Plain;
+    let mut lines = lines_of(text).peekable();
+    while let Some((start, line)) = lines.next() {
+        // A line that ends a table is looked at again, as a line that is in none.
+        loop {
+            match state {
+                State::Fenced(ref fence) => {
+                    if fence_close(line, fence) {
+                        state = State::Plain;
+                    }
+                }
+                State::Table { columns, indent } => match row_of(line, columns, indent) {
+                    Row::Piped | Row::Bare(_) => to = start + line.len(),
+                    Row::End => {
+                        tables.push(from..to);
+                        state = State::Plain;
+                        continue;
+                    }
+                },
+                State::Plain => {
+                    if let Some((fence, _)) = fence_open(line) {
+                        state = State::Fenced(fence);
+                    } else if let Some((columns, indent)) = lines.peek().and_then(|(_, next)| head_of(line, next)) {
+                        from = start;
+                        // The delimiter row is a line of the table too.
+                        if let Some((next_start, next)) = lines.next() {
+                            to = next_start + next.len();
+                        }
+                        state = State::Table { columns, indent };
+                    }
+                }
+            }
+            break;
+        }
+    }
+    if matches!(state, State::Table { .. }) {
+        tables.push(from..to);
+    }
+    if tables.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::with_capacity(2 * tables.len() + 1);
+    let mut taken = 0;
+    for table in tables {
+        push_words(&mut parts, text, taken..table.start);
+        taken = table.end;
+        parts.push((table, true));
+    }
+    push_words(&mut parts, text, taken..text.len());
+    Some(parts)
+}
+
+/// The words of `place` in `text` as a part of `cut_at_tables`, without the line ends and the blank lines at either end of them, and none when nothing but those is there.
+fn push_words(parts: &mut Vec<(Range<usize>, bool)>, text: &str, place: Range<usize>) {
+    let words = &text[place.clone()];
+    // The blank lines at the start are skipped whole, so that the first line of the words keeps the spaces that it stands in; the end is cut after the last letter.
+    let mut start = 0;
+    for line in words.split_inclusive('\n') {
+        if !line.trim().is_empty() {
+            break;
+        }
+        start += line.len();
+    }
+    let kept = words[start..].trim_end();
+    if !kept.is_empty() {
+        parts.push((place.start + start..place.start + start + kept.len(), false));
+    }
 }
 
 /// Where the pass is in the text.
@@ -380,3 +463,5 @@ fn cells_are_short(row: &str) -> bool {
 mod tests;
 #[cfg(test)]
 mod grid_tests;
+#[cfg(test)]
+mod cuts_tests;

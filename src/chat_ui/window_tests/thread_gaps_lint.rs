@@ -137,7 +137,7 @@ fn set_of(level: &str) -> &'static [Allowed] {
 
 /// The gaps of a Thread that was drawn by hand, from the boxes of what it names.
 fn drawn_by_hand(boxes: &[(&str, f32, f32, f32, f32)]) -> Dump {
-    Dump { width: 700.0, marks: 1, all: boxes.iter().map(|&(name, x, y, w, h)| (name.to_string(), (x, y, w, h))).collect(), rows: Vec::new() }
+    Dump { width: 700.0, all: boxes.iter().map(|&(name, x, y, w, h)| (name.to_string(), (x, y, w, h))).collect(), rows: Vec::new() }
 }
 
 #[test]

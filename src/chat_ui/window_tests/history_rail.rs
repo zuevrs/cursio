@@ -3,7 +3,7 @@
 
 use super::jump_glide::let_the_jump_end;
 use super::*;
-use crate::chat_ui::history_rail::{CARD_MAX, CARD_W, FRAME, INSET, NARROWEST, PEAK, REST, THICK, frame_height};
+use crate::chat_ui::history_rail::{CARD_MAX, CARD_W, FRAME, INSET, MARGIN_LEAST, PEAK, REST, THICK, frame_height};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -141,20 +141,21 @@ fn a_press_on_the_strip_goes_to_the_nearest_of_his_messages(cx: &mut TestAppCont
     assert!(ninth.is_some_and(|top| (top - S4).abs() <= 2.0), "a press nearer to the ninth tick goes to the ninth message (the item 24): {eighth:?} {ninth:?}");
 }
 
-// Mended for T3-1 (the owner's call of the third audit): the strip was gone under 876 points, and is gone under 400 now; the pane that was
-// the edge of the old rule, 875, has the strip, and 560, which had none, has it too. What it does in a narrow pane is `strip_narrow`.
+// Mended to the new rule (his direction of 2026-12-02, b4725, on Cursor's rail; rule 8): the strip is not drawn where the margin beside the column is under `MARGIN_LEAST`, which is a pane of
+// 884 points with the column at its width of 780 (it was: a pane under 400, T3-1 of the third audit, and the column gave up room at its left from the first message). Where the strip is
+// drawn is `strip_narrow`.
 #[gpui_kit::test]
-fn the_strip_is_not_drawn_in_a_pane_narrower_than_400(cx: &mut TestAppContext) {
+fn the_strip_is_not_drawn_where_the_margin_beside_the_column_is_under_the_least(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(6, 5));
-    assert_eq!(NARROWEST, 400.0, "336 points of words are left at 400, a line of about 45 characters");
-    size_to(cx, handle, 399.0, 700.0);
+    let least = COLUMN + 2.0 * MARGIN_LEAST;
+    size_to(cx, handle, least - 1.0, 700.0);
     let narrow = boxes(cx, handle);
-    assert!(!narrow.contains_key("history-rail") && dashes_in(&narrow) == 0, "at 399 there is no strip: {:?}", narrow.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
-    size_to(cx, handle, 400.0, 700.0);
+    assert!(!narrow.contains_key("history-rail") && dashes_in(&narrow) == 0, "a point under the least there is no strip: {:?}", narrow.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
+    size_to(cx, handle, least, 700.0);
     let exact = boxes(cx, handle);
-    assert!(exact.contains_key("history-rail"), "at 400 there is: {:?}", exact.keys().collect::<Vec<_>>());
-    size_to(cx, handle, 875.0, 700.0);
-    assert!(boxes(cx, handle).contains_key("history-rail"), "at 875, which the old rule hid, there is one");
+    assert!(exact.contains_key("history-rail"), "at the least there is: {:?}", exact.keys().collect::<Vec<_>>());
+    size_to(cx, handle, 400.0, 700.0);
+    assert!(!boxes(cx, handle).contains_key("history-rail"), "at 400, which the old rule gave a strip, there is none");
     size_to(cx, handle, 320.0, 700.0);
     assert!(!boxes(cx, handle).contains_key("history-rail"), "at 320, the least a pane can be, there is none");
 }

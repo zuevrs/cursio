@@ -2096,7 +2096,7 @@ fn esc_hint(words: &'static str, theme: Theme) -> gpui_kit::Div {
 
 /// What the field's send is made of: the colours of its fill, of its arrow, and of its fill under the pointer and pressed. They are the Thread's own two looks of its send
 /// (`chat_ui::cards::send_colours`, which only the Thread's files can ask: the four colours are read from the same `Theme` fields here and `tests/send_disc.rs` holds them to
-/// the numbers it has). At rest, with nothing written, it is a step of the text's ink over the card's chip with the quiet ink for the arrow; lit, with words to send, it is the
+/// the numbers it has). At rest, with nothing written, it is the plate of the Thread's (6 per cent of the text's ink over the field) with the ink at 36 per cent for the arrow; lit, with words to send, it is the
 /// text's ink with the ground of the pane for the arrow, and pointed at or pressed it goes away from the arrow, not towards it (`controls::deep_states`), so that the arrow reads
 /// on every fill it has. The Thread's colours at rest are see-through tints that lie on its field; no ground of the rail lets what is behind the window through
 /// (`tests/solid_rail.rs`), so here each of them is laid on the field's own ground (`theme::over`), which is what it looks like on in the Thread.
@@ -2118,9 +2118,11 @@ fn send_look(theme: &Theme, lit: bool) -> SendLook {
         let solid = |tint: Hsla| crate::theme::over(tint, field);
         // The hover and the press are the theme's own steps (`pill_hover`, `design::press`) laid on the field, not a colour made here for a hover: the one line that said
         // so and also mixed the fill was read by `hover_rules` as a hover made by hand.
+        let plate = crate::theme::mix(field, theme.text, 0.06);
+        let arrow = crate::theme::mix(plate, theme.text, 0.36);
         SendLook {
-            fill: solid(crate::theme::mix(theme.chip, theme.text, 0.07)),
-            arrow: theme.text_dim,
+            fill: plate,
+            arrow,
             hover: solid(theme.pill_hover),
             press: solid(design::press(theme)),
         }

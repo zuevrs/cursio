@@ -308,8 +308,8 @@ fn pointer_on_card(view: &WeakEntity<ChatView>) -> AnyElement {
 }
 
 /// Where the row stands over the list when nothing sticks to the top of it: at the top of the column, over the rows.
-pub(super) fn at_the_top(row: Div, margin: f32, gutter: f32) -> AnyElement {
-    in_column(row).absolute().top_0().left_0().right_0().pl(px(margin + gutter)).pr(px(margin)).into_any_element()
+pub(super) fn at_the_top(row: Div, margin: f32) -> AnyElement {
+    in_column(row).absolute().top_0().left_0().right_0().pl(px(margin)).pr(px(margin)).into_any_element()
 }
 
 /// Where the row stands when the message that is being answered, or the drawer of to-dos, sticks to the top: hung from the foot of that stand (an inset of the whole of its height), so that the

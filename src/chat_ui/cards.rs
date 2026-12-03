@@ -1942,26 +1942,51 @@ pub(super) const SEND: f32 = field::CONTROLS;
 /// How much of that size it is at the moment that it becomes the other.
 pub(super) const SEND_FROM: f32 = 0.92;
 
+/// `controls::key_stop` for the field's round control (the Send arrow, the microphone in its place and Stop). The disc fills the whole of the box that holds the keyboard, and the ring of
+/// `key_stop`, just inside the edge of that box, was painted under the disc, so nobody saw where Tab stood. Where a key put the keyboard on the control (`ring`), the ring is a layer of its
+/// own laid just OUTSIDE the disc, as on the primary button of a permission card (`ask_card::permit_ring`); the layer takes no room, so the box of the control is the same with the ring and without it.
+pub(super) fn disc_stop(element: gpui::Stateful<Div>, handle: &gpui_kit::FocusHandle, name: impl Into<SharedString>, theme: &Theme, ring: bool) -> gpui::Stateful<Div> {
+    let theme = *theme;
+    let stop = crate::controls::key_stop(element, handle, name, &theme).focus_visible(|style| style);
+    if !ring {
+        forget_named("chat-disc-ring");
+        return stop;
+    }
+    let width = crate::controls::focus_ring(&theme).first().map_or(px(0.0), |edge| edge.spread_radius);
+    let layer = div().absolute().top(-width).left(-width).right(-width).bottom(-width).shaped(Form::Round).shadow(crate::controls::focus_ring(&theme));
+    stop.child(named(layer, || "chat-disc-ring".to_string()))
+}
+
+/// How much of the ink the plate under the disc is, over the field's own ground: Cursor's submit button (`PromptInputSubmitButton`) has two plates and no other fill, 6 per
+/// cent where there is nothing to send (its `disabled` and `busy`) and 8 where the agent works (its `stop`). The picture on a muted plate is the ink at 36 per cent.
+const REST_PLATE: f32 = 0.06;
+const RUN_PLATE: f32 = 0.08;
+const REST_GLYPH: f32 = 0.36;
+
 /// What the round Send and Stop button is made of in `theme`: the colours of its fill and of the arrow or the square, at rest, under the pointer and pressed.
-/// `lit` is a Send with words to send (the colour of the text, with the ground of the pane for its arrow), not lit is the muted one that a field with nothing
-/// written has; `as_stop` is the Stop while the agent works: a light circle with a dark square in it, as the follow-up input of Cursor has it (his A964d), the circle in
-/// the ink of the theme and the square in the fill of the field. The Thread's field and the field of a side's card both ask this, so that the one button is one look.
+/// The disc is loud only where pressing it does the main thing: `lit` is a Send with words to send (the ink, with the ground of the pane for its arrow) or the
+/// microphone that stands in its place (his A959); not lit is the plate that a field with nothing to send has, `REST_PLATE` of the ink over the field with the arrow at `REST_GLYPH`
+/// of it. `as_stop` is the Stop while the agent works: a light circle in the ink with the square cut out of it, as the follow-up input of Cursor has it (his A964d, and its code:
+/// a filled `stop-circle` on the 8 per cent plate), so the square is the plate seen through the circle and nothing else is drawn under it. The Thread's field and the field of a
+/// side's card both ask this, so that the one button is one look.
 pub(super) fn send_colours(theme: Theme, lit: bool, as_stop: bool) -> widgets::Colours {
-    // The surface that the button has at rest: a step from the card towards the ink, which is seen in Dark and in Light.
-    let at_rest = mix(theme.chip, theme.text, 0.07);
+    let ground = field_ground(theme);
     if as_stop {
-        // Nothing in the window is heavier than the answer it stops: the circle is the ink, as a lit Send is, and the square is the tone that the field is filled
-        // with, which reads on the ink in every look. Pointed at and pressed the circle goes away from the square, not towards it, so that the square is read on every fill.
-        let square = field_ground(theme);
-        let (hover, press) = crate::controls::deep_states(theme.text, square);
+        // Nothing in the window is heavier than the answer it stops: the circle is the ink, as a lit Send is, and the square is the plate, which reads on the ink in every look.
+        // The states of the circle are worked out against the ground of the field, as they were when the square was the ground itself (`pressable` goes towards the ink that has a good deal to spare
+        // and away from the one that has not): against the plate, which is a little lighter than the ground, Nord's circle, which is already as light as an ink goes, had no way to go and rest,
+        // pointed at and pressed were one tone. The square is read on every one of them all the same (`stop_look`).
+        let square = mix(ground, theme.text, RUN_PLATE);
+        let (hover, press) = crate::controls::deep_states(theme.text, ground);
         return widgets::Colours { fill: theme.text, text: square, hover, press };
     }
     // A lit button is the colour of the words with the ground of the pane for its arrow; pointed at and pressed it goes away from the
     // arrow, not towards it, so that the arrow is read on every fill it has.
     let (lit_hover, lit_press) = crate::controls::deep_states(theme.text, pane(theme));
+    let plate = mix(ground, theme.text, REST_PLATE);
     widgets::Colours {
-        fill: if lit { theme.text } else { at_rest },
-        text: if lit { pane(theme) } else { dim(theme) },
+        fill: if lit { theme.text } else { plate },
+        text: if lit { pane(theme) } else { mix(plate, theme.text, REST_GLYPH) },
         hover: if lit { lit_hover } else { theme.pill_hover },
         press: if lit { lit_press } else { crate::design::press(&theme) },
     }

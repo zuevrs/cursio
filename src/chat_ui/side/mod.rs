@@ -84,6 +84,9 @@ mod copy_key_tests;
 mod held_tests;
 #[cfg(test)]
 mod grips_tests;
+// Where the card comes beside the Thread's column in a wide pane, and over its end in a pane without a gutter (b4541).
+#[cfg(test)]
+mod beside_tests;
 // How a side is answered: by a fork, or by the agent itself over its own protocol (b2428).
 #[cfg(test)]
 mod way_tests;

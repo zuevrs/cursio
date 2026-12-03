@@ -702,9 +702,14 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
     card.children(all_control(ix, root, open && can, all_open, words, theme, look.view)).into_any_element()
 }
 
-/// The lines of a card, as the code view sets them, bounded. A line that is a picture the tool sent (`pictures::picture_line`) is not
-/// a line of text: the picture is drawn under the others, in the same well, and the address is not read out.
+/// The lines of a card, as the code view sets them, bounded, in the well that stands at the two edges of the row's header (`hung`).
 fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>) -> AnyElement {
+    hung(look.ix, well_of_lines(lines, most, look, lang))
+}
+
+/// A well of lines, as it stands where another box holds it (`scrolled` clips it to its own, and `slash` hangs that one). A line that is a picture the tool sent
+/// (`pictures::picture_line`) is not a line of text: the picture is drawn under the others, in the same well, and the address is not read out.
+fn well_of_lines(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>) -> AnyElement {
     // A call of any card that printed bytes and no text is the one line that says so (`binary_el`).
     if let Some(words) = tools::binary_words(lines) {
         return binary_el(words, look);
@@ -720,6 +725,13 @@ fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>
         .child(pictures::tool_pictures(&addresses, look.ix, look.theme, !words.is_empty(), look.view))
         .child(rim(look.theme))
         .into_any_element()
+}
+
+/// A framed block in the body of an open row stands at the two edges of the row's header, as the diff of a change and the card of a command do: the body that holds it leaves `OUTDENT`
+/// at each side of what it holds, which is right for the words of the row (they begin where the header's words do), and a block with a frame gives both back. The header that the
+/// pointer lights and the well under it are then one width, and not a bar that overhangs a smaller box at each end (b4544). Named `chat-well-ROW` so that a test reads its two edges.
+fn hung(ix: usize, block: AnyElement) -> AnyElement {
+    named(div().w_auto().mx(px(-user_box::OUTDENT)).child(block), move || format!("chat-well-{ix}")).into_any_element()
 }
 
 /// What a card holds of a call that printed bytes and no text (`tools::binary_words`): ONE quiet line, in the well of the lines that it stands for, named
@@ -1063,8 +1075,8 @@ fn slash(look: &Look, cx: &App) -> AnyElement {
     let lines = lines_of(&look.tool.details);
     let parts = Parts { verb: String::new(), object: shell_el(look.tool.title.trim(), look.mono), chips: Vec::new(), usual: Some(true), line: None };
     let ix = look.ix;
-    // A reply is `SHELL_MOST` tall at most, as it was (b1813).
-    frame(look, parts, |all_open| Some(scrolled(lit(lines, MOST_CARD, look, None), ix, all_open, look.view, cx)), None, cx)
+    // A reply is `SHELL_MOST` tall at most, as it was (b1813); the box that scrolls it is what stands at the header's edges.
+    frame(look, parts, |all_open| Some(hung(ix, scrolled(well_of_lines(lines, MOST_CARD, look, None), ix, all_open, look.view, cx))), None, cx)
 }
 
 // ---- a file read --------------------------------------------------------------------------------------------------------------
@@ -1432,11 +1444,13 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
             let link = url.map(|url| {
                 let door = look.view.clone();
                 let words = tr_f!("Open {}", url.trim_start_matches("https://").trim_start_matches("http://"));
+                // The chip hangs out by its own padding: its words stand on the line of the words above it (a page's title, the header's), and only the pill that the pointer lights is outside it.
                 let control = div()
                     .id(("tool-link", ix))
                     .flex_none()
                     .max_w_full()
                     .truncate()
+                    .ml(px(-S2))
                     .px(px(S2))
                     .py(px(S1))
                     .shaped(Form::Chip)
@@ -1455,7 +1469,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
                     .flex()
                     .flex_col()
                     .gap(px(S1))
-                    .when_some(heading, |this, heading| this.child(div().px(px(S2)).text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(heading))))
+                    .when_some(heading, |this, heading| this.child(div().text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(heading))))
                     .child(lit(&source, if all_open { usize::MAX } else { HEAD }, look, None))
                     .children(link)
                     .into_any_element(),

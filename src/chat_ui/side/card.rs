@@ -87,7 +87,7 @@ pub(in crate::chat_ui) struct SideCard {
     pub(super) placeholder: &'static str,
     /// The pane's size as the last frame measured it, shared with the Thread that holds the card.
     pub(super) room: Rc<Cell<(f32, f32)>>,
-    /// How far the Thread's column stands from the left and from the right edge of the Thread (its margin, and the strip's gutter at the left): the edges of the
+    /// How far the Thread's column stands from the left and from the right edge of the Thread (its margin, which the strip of the history takes none of): the edges of the
     /// field that a sheet stands over, told by the Thread each frame (`ChatView::side_card`). Before the first frame, the margin that a card keeps.
     pub(super) edges: Cell<(f32, f32)>,
     /// What the paint saw of the list's height, which the card's own height follows once there are rows (`fit`).
