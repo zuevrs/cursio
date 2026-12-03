@@ -77,7 +77,7 @@ fn the_tree_that_is_zipped_is_the_install_that_win_install_reads() {
     assert_eq!(crate::win_install::pointer_text("0.1.0-alpha.2").as_deref(), Some("0.1.0-alpha.2\r\n"));
     // The program is in the folder of the version, beside the licences it goes with.
     assert!(text.contains("$Folder = Join-Path $Stage $Version") && text.contains("(Join-Path $Folder 'cursio.exe')"));
-    for name in ["LICENSE-APACHE", "LICENSE-MIT", "NOTICES.md"] {
+    for name in ["LICENSE", "NOTICES.md"] {
         assert!(text.contains(&format!("'{name}'")), "{SCRIPT} does not copy {name}");
         assert!(crate::testkit::tree::root().join(name).is_file(), "{name} is not in the repository");
     }

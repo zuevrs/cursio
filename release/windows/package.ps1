@@ -253,7 +253,7 @@ Write-Crlf (Join-Path $PSScriptRoot 'Read me first.txt') (Join-Path $Stage 'Read
 [IO.File]::WriteAllText((Join-Path $Stage 'current'), "$Version`r`n", $ascii)
 Copy-Item -LiteralPath $Stub -Destination (Join-Path $Stage 'cursio-launch.exe')
 Copy-Item -LiteralPath $Exe -Destination (Join-Path $Folder 'cursio.exe')
-foreach ($name in 'LICENSE-APACHE', 'LICENSE-MIT', 'NOTICES.md') {
+foreach ($name in 'LICENSE', 'NOTICES.md') {
     Copy-Item -LiteralPath (Join-Path $Root $name) -Destination (Join-Path $Folder $name)
 }
 # The programs for Linux computers, in the folder remote next to the program: the app looks there (helper_dirs in src/remote.rs). They were read above.

@@ -115,8 +115,9 @@ fn the_by_hand_steps_for_windows_are_the_ones_the_zip_and_the_app_have() {
         assert!(steps[2].contains(&format!("`{name}`")), "step 3 does not name `{name}`, which the zip holds");
     }
     assert!(steps[2].contains(&format!("`{EXE}`")), "step 3 does not say that the folder of the version holds `{EXE}`");
-    for name in ["LICENSE-APACHE", "LICENSE-MIT", "NOTICES.md"] {
-        assert!(script.contains(name), "package.ps1 does not write {name} into the folder of the version");
+    // Quoted, as the script names them: `LICENSE` alone is also a part of `THIRD-PARTY-LICENSES.txt`.
+    for name in ["LICENSE", "NOTICES.md"] {
+        assert!(script.contains(&format!("'{name}'")), "package.ps1 does not write {name} into the folder of the version");
     }
     // The keys of Windows, and the folders that are not in the program's folder (`os_paths`'s own test holds both spellings).
     let keys = read("src/keymap/windows.rs");

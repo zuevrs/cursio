@@ -5,7 +5,7 @@ edition = "2024"
 # The compiler it is built and tested with (edition 2024 alone would say 1.85).
 rust-version = "1.99.1"
 description = "Cursio, a Mac terminal for coding agents."
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 publish = false
 # `cargo run` runs the app: the package has a second program below.
 default-run = "cursio"

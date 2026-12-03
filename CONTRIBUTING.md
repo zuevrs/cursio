@@ -23,7 +23,7 @@ Start as an issue. Say what you want to change and why, and wait for an answer b
 
 This repository is exported from a working tree. A merged pull request is replayed there with you as co-author, and the next export shows it here.
 
-There is no contributor licence agreement to sign. What you send is licensed as the project is, under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), as the licence files say.
+There is no contributor licence agreement to sign. What you send is licensed as the project is, under [Apache-2.0](LICENSE).
 
 Write it yourself, or say which agent did. A pull request that cannot be reviewed in a few minutes is closed with a kind note: split it, or open an issue first.
 

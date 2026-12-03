@@ -191,4 +191,4 @@ Cursio keeps your settings and plugins in `~/.config/cursio`, and its state and 
 
 ## Licences
 
-Cursio is under the MIT or the Apache-2.0 licence, at your option. The licences of the software inside it are in `THIRD-PARTY-LICENSES.txt`, which is on the release page and inside the app, in `Cursio.app/Contents/Resources`. See also `NOTICES.md`.
+Cursio is under the Apache-2.0 licence. The licences of the software inside it are in `THIRD-PARTY-LICENSES.txt`, which is on the release page and inside the app, in `Cursio.app/Contents/Resources`. See also `NOTICES.md`.

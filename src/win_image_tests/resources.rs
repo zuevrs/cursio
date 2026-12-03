@@ -140,8 +140,8 @@ fn the_program_says_what_it_is_in_its_version_block_as_the_details_of_its_file_s
     assert_eq!(said("CompanyName"), "Cursio");
     assert_eq!(said("InternalName"), "cursio");
     assert_eq!(said("OriginalFilename"), "cursio.exe");
-    let licence = unix(&read("LICENSE-MIT"));
-    let copyright = licence.lines().find(|line| line.starts_with("Copyright")).expect("LICENSE-MIT names who holds the copyright");
+    let notices = unix(&read("NOTICES.md"));
+    let copyright = notices.lines().find(|line| line.starts_with("Copyright")).expect("NOTICES.md names who holds the copyright");
     assert_eq!(said("LegalCopyright"), copyright);
     // English (United States) in Unicode: the language that Explorer shows when it has none that is the person's own.
     assert_eq!(version.strings.iter().map(|(language, _)| language.as_str()).collect::<Vec<_>>(), ["040904b0"]);

@@ -128,7 +128,7 @@ It wants a tree with no change that was not committed (`-AllowDirty` stamps the 
 
 | File | What it is |
 | --- | --- |
-| `cursio-VERSION-windows-x64.zip` | `cursio.cmd`, `cursio-launch.exe`, `current`, `Read me first.txt` and the folder `VERSION\` with `cursio.exe`, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICES.md`, `THIRD-PARTY-LICENSES.txt` and the folder `remote\` with `cursio-linux-x86_64` and `cursio-linux-aarch64`: the layout that `src/win_install.rs` keeps in `%LOCALAPPDATA%\Programs\Cursio` |
+| `cursio-VERSION-windows-x64.zip` | `cursio.cmd`, `cursio-launch.exe`, `current`, `Read me first.txt` and the folder `VERSION\` with `cursio.exe`, `LICENSE`, `NOTICES.md`, `THIRD-PARTY-LICENSES.txt` and the folder `remote\` with `cursio-linux-x86_64` and `cursio-linux-aarch64`: the layout that `src/win_install.rs` keeps in `%LOCALAPPDATA%\Programs\Cursio` |
 | `cursio-VERSION-windows-x64.zip.sha256` | `HEX  NAME`, the line that `sha256sum -c` reads and that `read_sum` of the updater takes |
 | `stage\` | The tree that was zipped, which `cursio.iss` makes the installer from |
 

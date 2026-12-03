@@ -9,6 +9,7 @@ mod title_phrase_tests;
 mod product_hunt_kit_tests;
 mod claims_tests;
 mod licence_tests;
+mod own_licence_tests;
 mod update_mark_tests;
 mod update_by_hand_tests;
 mod update_in_window_tests;

@@ -9,7 +9,7 @@ class Cursio < Formula
   # The address and the sum are those of a release that is not public yet. When one is, take both from the release's own files (README.md, "The sum is zeros on purpose").
   url "https://github.com/zuevrs/cursio/releases/download/v0.1.0-alpha.4/Cursio-0.1.0-alpha.4-arm64.dmg"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
-  license any_of: ["MIT", "Apache-2.0"]
+  license "Apache-2.0"
 
   livecheck do
     url :stable

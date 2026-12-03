@@ -73,7 +73,7 @@ fn names(dir: &Path) -> Vec<String> {
 pub(super) fn release(version: &str, program: &[u8]) -> Vec<(String, Vec<u8>)> {
     let mut entries: Vec<(String, Vec<u8>)> = ["cursio.cmd", "cursio-launch.exe", "current", "Read me first.txt"].iter().map(|name| (name.to_string(), format!("root {name}").into_bytes())).collect();
     entries.push((format!("{version}/{EXE}"), program.to_vec()));
-    for name in ["LICENSE-APACHE", "LICENSE-MIT", "NOTICES.md", "THIRD-PARTY-LICENSES.txt"] {
+    for name in ["LICENSE", "NOTICES.md", "THIRD-PARTY-LICENSES.txt"] {
         entries.push((format!("{version}/{name}"), format!("licence {name}").into_bytes()));
     }
     entries
@@ -94,13 +94,13 @@ fn a_release_zip_opens_into_the_folder_of_its_build_and_a_hostile_or_broken_one_
     let install = Install::at(&root);
     let program: Vec<u8> = (0..70_000u32).map(|at| (at.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
 
-    // The zip of a release: the folder of the build holds the program and the four licence files, and what is at the root of the zip (the launcher, the small program,
+    // The zip of a release: the folder of the build holds the program and the three licence files, and what is at the root of the zip (the launcher, the small program,
     // the pointer, the words) is written nowhere: an update from a window replaces none of them.
     let zip = write_zip(&world, "cursio-9.9.9-windows-x64.zip", &release("9.9.9", &program));
     let exe = install.stage_zip("9.9.9", &zip).expect("a release zip opens");
     assert_eq!(exe, root.join("9.9.9").join(EXE));
     assert_eq!(std::fs::read(&exe).unwrap(), program, "the program is the bytes of the zip");
-    assert_eq!(names(&root.join("9.9.9")), [".kept", "LICENSE-APACHE", "LICENSE-MIT", "NOTICES.md", "THIRD-PARTY-LICENSES.txt", "cursio.exe"]);
+    assert_eq!(names(&root.join("9.9.9")), [".kept", "LICENSE", "NOTICES.md", "THIRD-PARTY-LICENSES.txt", "cursio.exe"]);
     assert_eq!(names(&root), ["9.9.9"], "no launcher, no pointer, no words at the root, and the folder of the try is gone");
     assert_eq!(install.versions(), ["9.9.9"]);
 

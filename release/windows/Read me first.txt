@@ -25,7 +25,7 @@ its default choices. It does not need anything else installed (no Visual C++ red
 you open yourself in the Browser use the WebView2 that Windows has, when the PC has it, and Cursio installs nothing for it; when the PC
 has none, the Browser shows pictures of the page).
 
-Its logs are in %LOCALAPPDATA%\cursio\logs. The licences are in the folder of the version: LICENSE-APACHE and LICENSE-MIT, NOTICES.md,
+Its logs are in %LOCALAPPDATA%\cursio\logs. The licences are in the folder of the version: LICENSE, NOTICES.md,
 and THIRD-PARTY-LICENSES.txt for the software of other people.
 
 To update a Cursio that is already here:

@@ -102,7 +102,7 @@ def reachable(meta):
 # licence of the set (Hugeicons), and the one kind of file that is not the set's is the one drawn by hand for Cursio (NOTICES.md says the same).
 ICON_ORIGINS = ("SOURCES.tsv says for each file where it comes from: `free` is a picture of the set itself (`free+fill`: with a fill added), "
                 "`monocode` is the copy of the set that MonoCode ships (MIT licence), and `hand` is a picture drawn for Cursio on the same grid, "
-                "which is Cursio's own and is under the licence of its code (MIT or Apache-2.0). The licence above is the set's.")
+                "which is Cursio's own and is under the licence of its code (Apache-2.0). The licence above is the set's.")
 
 
 def icons(root):
@@ -210,7 +210,7 @@ def main():
     crates = sorted((pk[i] for i in keep if pk[i]["name"] != "cursio"), key=lambda p: (p["name"], p["version"]))
 
     head = [f"Software of other people in Cursio: {len(crates)} Rust crates (for {a.target}), and the icons, the logos and the font at the end, each under the",
-            "licence named here. Cursio itself is under MIT or Apache-2.0, at your option (NOTICES.md).", "", "The crates:"]
+            "licence named here. Cursio itself is under Apache-2.0 (NOTICES.md).", "", "The crates:"]
     head += [f"  {p['name']} {p['version']}  --  {p.get('license') or 'see its file'}" for p in crates]
     out, without, given = [], [], []
     for p in crates:

@@ -39,7 +39,7 @@ At most 260 characters. The first row is the one to use.
 
 | Text | Characters |
 | --- | --- |
-| `Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer. Free and open source (MIT or Apache-2.0); macOS 15 or newer, Apple silicon.` | 252 |
+| `Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer. Free and open source (Apache-2.0); macOS 15 or newer, Apple silicon.` | 245 |
 | `Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer.` | 176 |
 
 The first sentence is the README's own. "Open source" is true once the repository is public, which the plan has happen before this launch.
@@ -67,7 +67,7 @@ One: `docs/img/gif/rail-reply.gif`. Two agents ask side by side. The rail at the
 Product Hunt calls it the maker comment, "the first comment on a launch, written by the maker". It is a story and not an advertisement, it is his, and it is in his own voice. These are the points, in the order a reader needs them.
 
 1. What it is: the sentence of the description.
-2. Where it stands: an alpha (say the version the releases page shows that day), free, MIT or Apache-2.0, for Macs with Apple silicon and macOS 15 or newer, and a first build for Windows 11.
+2. Where it stands: an alpha (say the version the releases page shows that day), free, Apache-2.0, for Macs with Apple silicon and macOS 15 or newer, and a first build for Windows 11.
 3. Why he made it: one honest reason in his own words. This is the one point nobody can write for him.
 4. What to try first: start two agents, go to another app, and wait for the dot on the thin rail at the edge of the screen; the card it opens answers the agent from there. It is what the GIF shows.
 5. What he asks: that people try it and say what is missing or broken, with the link to the releases page and to the issues.
@@ -81,7 +81,7 @@ A draft of the facts, to be rewritten:
 ```text
 Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer.
 
-It is an alpha, free and open source (MIT or Apache-2.0), for Macs with Apple silicon and macOS 15 or newer; there is a first build for Windows 11.
+It is an alpha, free and open source (Apache-2.0), for Macs with Apple silicon and macOS 15 or newer; there is a first build for Windows 11.
 
 Try it and tell me what is missing: https://github.com/zuevrs/cursio/releases
 ```
