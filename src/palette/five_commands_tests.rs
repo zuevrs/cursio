@@ -46,7 +46,7 @@ fn only_the_two_that_pick_a_value_have_the_chevron_and_a_page() {
     }
 }
 
-/// The row that Rex Beta calls `Collapse Other Projects` stands already: `Fold all projects` folds every project but the one of the tab in front, and the words of the other name find it.
+/// The row that Rex Beta calls `Collapse Other Projects` stands already: `Fold other projects` (it was `Fold all projects`, a name that said the opposite of what it does) folds every project but the one of the tab in front, and the words of the other name find it.
 #[test]
 fn collapse_other_projects_is_the_fold_that_stands_already_and_its_words_find_it() {
     assert_eq!(Command::ALL.iter().filter(|each| **each == Command::FoldAllProjects).count(), 1);

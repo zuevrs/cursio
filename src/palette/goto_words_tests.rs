@@ -70,3 +70,53 @@ fn a_query_is_a_word_when_it_is_one_word_of_three_letters_or_more() {
     assert!(!Wanted::new("n t").is_a_word());
     assert!(!Wanted::new("").is_a_word());
 }
+
+#[test]
+fn a_title_that_has_every_word_of_the_query_in_any_order_is_above_a_strewn_title_and_the_rows_that_have_the_words_elsewhere() {
+    // `tab new` is `New tab`: the words are the title's, in the other order. A row whose letters are only strewn through the title stood above it, and so did none that has the words in
+    // its keywords, before the title's own words counted.
+    let cands = [
+        cand("Mute all bells on every wire", ""),
+        Cand { title: "Open window", detail: "", keywords: "tab new" },
+        cand("New tab in a window", ""),
+        cand("New tab", ""),
+    ];
+    assert_eq!(order("tab new", &cands, Reach::Any), [3, 2, 0, 1]);
+    // A list of what is meant keeps the two that have the words in the title and lets go of the strewn one and of the one that has them in its keywords.
+    assert_eq!(order("tab new", &cands, Reach::Meant), [3, 2]);
+}
+
+#[test]
+fn a_query_that_is_in_the_title_as_typed_still_stands_above_the_same_words_in_another_order() {
+    let cands = [cand("Tab to new window", ""), cand("New tab", "")];
+    assert_eq!(order("new tab", &cands, Reach::Any), [1, 0]);
+}
+
+#[test]
+fn each_word_of_the_query_is_a_whole_word_of_the_title_of_its_own() {
+    assert_eq!(Wanted::new("tab new").title_words("New tab"), Some(0));
+    assert_eq!(Wanted::new("fold projects").title_words("Fold other projects"), Some(1));
+    // One word of a title serves one word of the query: `tab tab` is not the title that has `tab` once.
+    assert_eq!(Wanted::new("tab tab").title_words("New tab"), None);
+    // The beginning of a word is not the word, and a word that is inside a word, or longer than it, is not either: those are found word by word, after the rest.
+    assert_eq!(Wanted::new("ta ne").title_words("New tab"), None);
+    assert_eq!(Wanted::new("ab new").title_words("New tab"), None);
+    assert_eq!(Wanted::new("tabs new").title_words("New tab"), None);
+    assert_eq!(Wanted::new("tab new").title_words("Recently used tabs, newest first"), None);
+    // One word is never looked for word by word.
+    assert_eq!(Wanted::new("tab").title_words("New tab"), None);
+}
+
+#[test]
+fn a_title_that_has_the_words_only_as_the_beginnings_of_its_words_stands_below_one_that_has_them_whole() {
+    // `tab` begins `tabs` and `new` begins `newest`, in the order typed, so the letters are in the title as an intended match; the title that has both words whole is the one that is meant.
+    let cands = [cand("Recently used tabs, newest first", ""), cand("New tab", "")];
+    assert_eq!(order("tab new", &cands, Reach::Any), [1, 0]);
+    // The one that has them as the beginnings stays a match that is meant, above a row that has the words only elsewhere.
+    let elsewhere = [Cand { title: "Open window", detail: "", keywords: "tab new" }, cand("Recently used tabs, newest first", ""), cand("New tab", "")];
+    assert_eq!(order("tab new", &elsewhere, Reach::Any), [2, 1, 0]);
+    assert_eq!(order("tab new", &elsewhere, Reach::Meant), [2, 1]);
+    // Where no title has the words whole nothing moves: the beginnings of the words are found as they were, above letters that are only strewn.
+    let beginnings = [cand("Mute all bells on every wire", ""), cand("Recently used tabs, newest first", "")];
+    assert_eq!(order("tab new", &beginnings, Reach::Any), [1, 0]);
+}

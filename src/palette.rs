@@ -8,14 +8,13 @@ use crate::design::{self, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::probe;
 use crate::theme::{Scheme, Theme, schemes};
-use gpui_kit::component::IndexPath;
-use gpui_kit::component::list::{List, ListDelegate, ListItem, ListState};
+use crate::design::palette as measure;
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, HighlightStyle, Hsla,
+    AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, HighlightStyle, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
-    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled, StyledText, Subscription, WeakEntity, Window,
+    SharedString, StatefulInteractiveElement as _, Styled, StyledText, Subscription, WeakEntity, Window,
     div, svg,
 };
 use std::collections::HashMap;
@@ -39,6 +38,12 @@ pub use plugin_pick::Pick;
 use crate::design::Shaped;
 // A key set on a command where it stands in the list: the `Set shortcut` chip and `⌘↵` (b2510).
 mod key_recorder;
+// The rows as the list draws them: a virtual list of its own, with a row of one height and a row with a subtitle of another, and a heading between the groups.
+mod rows;
+use rows::Rows;
+// The list changing height as the results change: it glides, on the curve of Rex's panel, where it used to jump at every key.
+mod glide;
+use glide::Glide;
 
 // The palette in the language of the window: the English key of a row, the second match, and the words that stay English (`build302`).
 #[cfg(test)]
@@ -95,17 +100,16 @@ mod keywords_tests;
 #[cfg(test)]
 mod lens_commands_tests;
 
+// The words of a query typed in another order than a title's (`tab new` for `New tab`): the title is found first, and its words are the letters drawn in the accent.
+#[cfg(test)]
+mod title_words_tests;
+
 use goto::{Kind, Narrow};
 
 /// Rows that a page of the list moves over (`walk_page`) and that `describe` tells of a list that is not the one search.
 const ROWS: usize = 8;
 /// Rows in sight at the top of a long list, whole ones: Rex's palette ends on its ninth row, and a list of more rows than this is scrolled.
 const IN_SIGHT: usize = 9;
-fn row_height() -> f32 {
-    crate::scale::row_height(crate::scale::Row::Palette)
-}
-/// The line a group of rows is named on.
-const HEAD_HEIGHT: f32 = 28.0;
 /// The narrowest the card is, and the widest it grows to for long titles.
 const MIN_WIDTH: f32 = 480.0;
 const MAX_WIDTH: f32 = 620.0;
@@ -1326,7 +1330,7 @@ impl Command {
             Command::CleanUpBranches => tr_const!("Clean up branches"),
             Command::SessionNote => tr_const!("Session note"),
             Command::ShowMoreLines => tr_const!("Show more lines"),
-            Command::FoldAllProjects => tr_const!("Fold all projects"),
+            Command::FoldAllProjects => tr_const!("Fold other projects"),
             Command::MoveTabUp => tr_const!("Move tab up"),
             Command::MoveTabDown => tr_const!("Move tab down"),
             Command::CopyPaneNumber => tr_const!("Copy pane number"),
@@ -2899,8 +2903,8 @@ impl Entry {
     }
 
     /// A switch of the Terminal or Notifications page as a command (`settings_ui::switches`): `title` says what a press goes to (`Enable
-    /// bell` while it is off), the words find it besides, and under the title stands the page it is on, or, where another switch that it
-    /// hangs under is off, `blocked`: why a press changes nothing now.
+    /// bell` while it is off), the words find it besides, and its second line is the page it is on, which the row says at the end of the title's line, or, where another switch that it
+    /// hangs under is off, `blocked`: why a press changes nothing now, which is a sentence and stands under the title (`rows::is_label`).
     pub fn setting(id: &str, title: &str, to: bool, words: &str, page: &str, blocked: Option<&str>) -> Entry {
         Entry {
             choice: Choice::Setting { id: id.to_string(), to },
@@ -2918,7 +2922,7 @@ impl Entry {
         }
     }
 
-    /// A row of a page of the settings as a command (`settings_ui::rows`, b3180): its title, and under it the page it is on, as a switch's line says it. `group` is the fold of advanced settings that
+    /// A row of a page of the settings as a command (`settings_ui::rows`, b3180): its title, and the page it is on at the end of the line, as a switch's row says it. `group` is the fold of advanced settings that
     /// the row sits behind, which opens with it. The title is said as the page says it on this system (`Keep this PC awake` where a Mac's row says `Keep the Mac awake`).
     pub fn setting_row(page: crate::settings_ui::Page, page_title: &str, title: &'static str, group: Option<&'static str>) -> Entry {
         Entry {
@@ -3579,8 +3583,8 @@ pub struct Palette {
     entries: Vec<Entry>,
     rows: Vec<Row>,
     selected: usize,
-    /// The list of the component library that draws the rows that are in sight, and scrolls them.
-    list: Entity<ListState<Rows>>,
+    /// The list that draws the rows that are in sight, and scrolls them.
+    list: Entity<Rows>,
     /// The rows are to be made again from `rows`, and the list is to be taken to the row that is chosen,
     /// the next time it is drawn.
     remake: bool,
@@ -3611,6 +3615,8 @@ pub struct Palette {
     way: Option<EmptyWay>,
     /// Where each row of the list ends, counted from the top of its rows with the headings that stand among them (`row_stops`): the list is cut at one of these, so that it ends on a whole row.
     stops: Vec<f32>,
+    /// How tall the list is now, and the glide it is on to the height the rows ask for (`glide`).
+    glide: Glide,
     /// The character that the search was narrowed by (`>`, `@`, `#`, `/`, `!`, `"` or `%`, and `?` while nothing follows it), taken out of the field as soon as it was typed: the chip
     /// at the left of the field says the mode, and the field holds only the words, so that the mode is said once. It is still the first character of what is searched for
     /// (`query`) and of what a script reads back (`describe`, `typed`); Backspace in an empty field takes it off (`mode_left`).
@@ -3701,7 +3707,7 @@ impl Palette {
         let mut palette =
             Self::build(entries, tr!("Go to a tab, session, file or command"), None, None, theme, window, cx);
         palette.one = Some(One { sources, recent });
-        palette.list.update(cx, |list, _| list.delegate_mut().mono = Some(mono));
+        palette.list.update(cx, |rows, _| rows.mono = Some(mono));
         if !query.is_empty() {
             let (mark, words) = palette.mode_split(&query);
             palette.show_mode(mark, window, cx);
@@ -3943,18 +3949,8 @@ impl Palette {
         let subscription = cx.subscribe_in(&field, window, |this, _, _: &FieldEvent, window, cx| {
             this.field_changed(window, cx);
         });
-        let rows = Rows {
-            lines: Vec::new(),
-            starts: vec![0],
-            heads: vec![""],
-            selected: 0,
-            theme,
-            width: MIN_WIDTH,
-            mono: past.as_ref().map(|past| past.mono.clone()),
-            recording: None,
-            palette: cx.weak_entity(),
-        };
-        let list = cx.new(|cx| ListState::new(rows, window, cx));
+        let rows = Rows::new(theme, past.as_ref().map(|past| past.mono.clone()), cx.weak_entity());
+        let list = cx.new(|_| rows);
         // Tab takes the row that is lit (`build96`, t9). It is asked for before the key bindings are: the library binds Tab, to indent a line and to
         // walk the keyboard on, and its binding would use the key up before a listener of the palette could. Only the palette of this window hears it.
         let (mine, this) = (window.window_handle(), cx.weak_entity());
@@ -4020,6 +4016,7 @@ impl Palette {
             narrow: Narrow::All,
             way: None,
             stops: Vec::new(),
+            glide: Glide::new(),
             prefix: None,
             placeholder: SharedString::from(placeholder),
             tips: Vec::new(),
@@ -4460,6 +4457,7 @@ impl Palette {
                     _ => Trailing::None,
                 };
                 let (detail, detail_ranges) = drawn_detail(entry, &row.matched_detail);
+                let label = rows::is_label(&entry.choice, detail.as_ref());
                 Line {
                     group,
                     title: SharedString::from(entry.title.clone()),
@@ -4470,6 +4468,7 @@ impl Palette {
                     urgent: entry.urgent,
                     tint: entry.tint.map(|rgb| gpui_kit::rgb(rgb).into()),
                     standing: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Tab(_) | Choice::Pane(_) | Choice::Words(_)),
+                    label,
                     words: matches!(entry.choice, Choice::Words(_)),
                     mono: matches!(entry.choice, Choice::History(_)),
                     text: matches!(entry.choice, Choice::Text { head: false, .. }),
@@ -4714,7 +4713,40 @@ fn title_marks(query: &str, title: &str) -> Vec<usize> {
     if query.trim().is_empty() {
         return Vec::new();
     }
-    fuzzy(query, title).map(|(_, at)| at).unwrap_or_default()
+    fuzzy(query, title).map(|(_, at)| at).unwrap_or_else(|| word_marks(query, title))
+}
+
+/// The letters of a title that a query of several words has when its words are not in the title as they were typed but each begins a word of it, in any
+/// order (`tab new` in `New tab`, `goto::Wanted::title_words`): the first letters of each of those words, as many as the word of the query has.
+fn word_marks(query: &str, title: &str) -> Vec<usize> {
+    let folded = crate::fold::fold(title);
+    let chars: Vec<char> = folded.text.chars().map(lower).collect();
+    let mut words: Vec<(usize, usize)> = Vec::new();
+    let mut begun = None;
+    for (at, ch) in chars.iter().enumerate() {
+        match (boundary(*ch), begun) {
+            (false, None) => begun = Some(at),
+            (true, Some(from)) => {
+                words.push((from, at));
+                begun = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(from) = begun {
+        words.push((from, chars.len()));
+    }
+    let mut places = Vec::new();
+    for word in query.split_whitespace() {
+        let wanted: Vec<char> = crate::fold::fold(word).text.chars().map(lower).collect();
+        let Some(ix) = words.iter().position(|&(from, to)| to - from >= wanted.len() && chars[from..from + wanted.len()] == wanted[..]) else {
+            return Vec::new();
+        };
+        let (from, _) = words.remove(ix);
+        places.extend(from..from + wanted.len());
+    }
+    places.sort_unstable();
+    folded.original_chars(title, &places)
 }
 
 /// Which characters of the name of a file, and of the folders it is in, are what was typed: those of the name when it was the name
@@ -5234,34 +5266,19 @@ fn switch_trailing() -> Trailing {
     }
 }
 
-/// Where each group of rows begins and what it is called: a group begins at a row that has a heading. There is always a first
-/// group, which has no heading when nothing is grouped.
-fn sections(lines: &[Line]) -> (Vec<usize>, Vec<&'static str>) {
-    let mut starts = vec![0];
-    let mut heads = vec![lines.first().and_then(|line| line.group).unwrap_or("")];
-    for (at, line) in lines.iter().enumerate().skip(1) {
-        if let Some(head) = line.group {
-            starts.push(at);
-            heads.push(head);
-        }
-    }
-    (starts, heads)
-}
-
-/// Where each row of the list ends, counted from the top of its rows: a heading is `HEAD_HEIGHT` tall and a row is `row_height()`. The list is cut at one of these (`list_height`), so that
-/// what is in sight at the top ends on a whole row and never in the middle of one.
+/// Where each row of the list ends, counted from the top of its rows: a heading and a row are as tall as `rows::layout` says (a row with a subtitle is taller than one without). The list is cut at one of
+/// these (`list_height`), so that what is in sight at the top ends on a whole row and never in the middle of one.
 fn row_stops(lines: &[Line]) -> Vec<f32> {
+    let rows::Layout { heights, row_place, .. } = rows::layout(lines);
     let mut at = 0.0;
-    lines
+    let ends: Vec<f32> = heights
         .iter()
-        .map(|line| {
-            if line.group.is_some_and(|head| !head.is_empty()) {
-                at += HEAD_HEIGHT;
-            }
-            at += row_height();
+        .map(|height| {
+            at += height;
             at
         })
-        .collect()
+        .collect();
+    row_place.into_iter().map(|place| ends[place]).collect()
 }
 
 /// A query cut into the character that names its mode and the words after it, for the modes that a chip says (`Palette::prefix`): the seven prefixes, and `?` while nothing follows it. Spaces
@@ -5291,10 +5308,8 @@ fn card_top(window_height: f32) -> f32 {
 
 /// What the card holds besides its list: the field's row, the chips of the prefixes under it while they are shown, the two dividers and the foot.
 fn card_apart(prefixes: bool) -> f32 {
-    const FIELD: f32 = 40.0;
     const PREFIXES: f32 = 24.0 + controls::SM;
-    const FOOT: f32 = 32.0;
-    FIELD + if prefixes { PREFIXES } else { 0.0 } + 2.0 + FOOT
+    measure::FIELD + if prefixes { PREFIXES } else { 0.0 } + 2.0 + measure::FOOT
 }
 
 /// How tall the list is in a window `window_height` high: as `list_height` says, but never so tall that the card's foot stands under the window's edge, with a gap of one `LG`
@@ -5400,6 +5415,9 @@ struct Line {
     /// The second line says how it stands (`Needs you`, `working 5m`): a row of an agent, a session or a live tab. A long title gives way
     /// to it, and it is never cut.
     standing: bool,
+    /// The second line is a short label of where the row lives (the page of a setting, the key that narrows to the rest of a group): it stands at the end of the title's line, as how a row
+    /// stands does, and does not make the row taller (`rows::is_label`).
+    label: bool,
     /// A message that the words were found in: its quiet line has less room than the others', so that the sentence is read.
     words: bool,
     /// The title is a command line: written in the font of the terminal.
@@ -5427,13 +5445,8 @@ pub(crate) struct Swatch {
 }
 
 impl Swatch {
-    /// The tile that stands where an icon would: the ground of the scheme, and its colours as four dots. No line goes round it: a
-    /// ground that is the sheet's own tone is a tile of dots, which says as much.
-    fn tile(self) -> gpui_kit::Div {
-        self.sized(24.0)
-    }
-
-    /// The same tile `side` points to a side, its parts in the proportion they have at 24 (the room round the dots, the gap, the dots).
+    /// The tile that stands where an icon would, `side` points to a side: the ground of the scheme, and its colours as four dots. No line goes round it: a
+    /// ground that is the sheet's own tone is a tile of dots, which says as much. Its parts are in the proportion they have at 24 (the room round the dots, the gap, the dots).
     pub(crate) fn sized(self, side: f32) -> gpui_kit::Div {
         let scale = side / 24.0;
         div()
@@ -5538,330 +5551,6 @@ enum Trailing {
     Tab(usize),
     /// A scheme: its family, in words, and a tick when it is the one in use; and, for a look of the folder of looks, the bin that deletes it.
     Scheme { family: &'static str, current: bool, custom: Option<&'static str> },
-}
-
-/// The rows, for the list of the component library to draw. The list keeps the rows that are in sight and no
-/// others, scrolls, and has the scrollbar; which row is chosen, and what the rows are, the palette says.
-struct Rows {
-    lines: Vec<Line>,
-    /// Where each group begins in `lines`, and its heading; one group, with none, when nothing is grouped.
-    starts: Vec<usize>,
-    heads: Vec<&'static str>,
-    selected: usize,
-    theme: Theme,
-    /// How wide the card is, to tell how much of it a title may have.
-    width: f32,
-    /// The font the commands are written in, when the commands that were run before are listed.
-    mono: Option<SharedString>,
-    /// The command a key is being recorded for, and why the last press was refused.
-    recording: Option<(Command, Option<String>)>,
-    palette: WeakEntity<Palette>,
-}
-
-/// Which group and place in it the row at `flat` of the whole list has, when the groups begin at `starts`.
-fn locate(starts: &[usize], flat: usize) -> (usize, usize) {
-    let section = starts.partition_point(|start| *start <= flat).saturating_sub(1);
-    (section, flat - starts.get(section).copied().unwrap_or(0))
-}
-
-/// The place in the whole list of the `row`th row of a group.
-fn flat_of(starts: &[usize], section: usize, row: usize) -> usize {
-    starts.get(section).copied().unwrap_or(0) + row
-}
-
-impl Rows {
-    fn at(&self, flat: usize) -> IndexPath {
-        let (section, row) = locate(&self.starts, flat);
-        IndexPath::new(row).section(section)
-    }
-}
-
-impl ListDelegate for Rows {
-    type Item = ListItem;
-
-    fn sections_count(&self, _: &App) -> usize {
-        self.starts.len()
-    }
-
-    fn items_count(&self, section: usize, _: &App) -> usize {
-        let start = self.starts.get(section).copied().unwrap_or(0);
-        let end = self.starts.get(section + 1).copied().unwrap_or(self.lines.len());
-        end.saturating_sub(start)
-    }
-
-    fn render_section_header(&mut self, section: usize, _: &mut Window, _: &mut Context<ListState<Self>>) -> Option<impl IntoElement> {
-        let head = self.heads.get(section).copied().filter(|head| !head.is_empty())?;
-        Some(
-            div()
-                .h(px(HEAD_HEIGHT))
-                .px(px(controls::SM + controls::MD))
-                .pb(px(controls::XS))
-                .flex()
-                .items_end()
-                .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(self.theme.text_faint)
-                .child(head),
-        )
-    }
-
-    fn render_item(&mut self, ix: IndexPath, _: &mut Window, _: &mut Context<ListState<Self>>) -> Option<ListItem> {
-        let row = flat_of(&self.starts, ix.section, ix.row);
-        let line = self.lines.get(row)?;
-        let theme = self.theme;
-        let chosen = row == self.selected;
-        // The chosen row is filled with the theme's pick and written in its light words (`on_pick`), as Rex's palette picks its row in the accent: the grey one tone up from the sheet that it had was
-        // read at 1.33 to 1. Every word on it is the one colour, which is held to 4.5 to 1 on the pick (`theme` tests), and what stands on it (its key caps, the tile of its icon) is a wash of it.
-        let (ink, quiet, cap_ink, cap_fill) = if chosen {
-            (theme.on_pick, theme.on_pick, theme.on_pick, theme.on_pick.opacity(0.2))
-        } else {
-            (theme.text, theme.text_faint, theme.text_dim, design::hover(&theme, Tone::Floating))
-        };
-        let highlights = line
-            .ranges
-            .iter()
-            .cloned()
-            .map(|range| {
-                (
-                    range,
-                    HighlightStyle {
-                        font_weight: Some(gpui_kit::FontWeight::BOLD),
-                        ..Default::default()
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
-        let detail_highlights = line
-            .detail_ranges
-            .iter()
-            .cloned()
-            .map(|range| {
-                (
-                    range,
-                    HighlightStyle {
-                        font_weight: Some(gpui_kit::FontWeight::BOLD),
-                        ..Default::default()
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
-        // Only a command line, and a line of a file's text, are written in the font of the terminal.
-        let mono = if line.mono || line.text { self.mono.clone() } else { None };
-        // The row of an agent, a session or a tab says a name and, after it, how it stands (`Needs you`): a long name is what gives way,
-        // with an ellipsis, and the standing is never cut and keeps the right edge of the row. A row of anything else keeps the title
-        // whole, up to most of the row, and gives way in its second line. A line of a file has no second line: it has the room.
-        let standing = line.standing || line.text;
-        let trailing = match &line.trailing {
-            Trailing::Command { show, keys, chevron } => Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .when(*show == Show::On, |cell| {
-                        cell.child(svg().path(assets::CHECK).size(px(controls::ICON)).flex_none().text_color(ink))
-                    })
-                    .when_some(
-                        match show {
-                            Show::Value(value) => Some(SharedString::from(value.clone())),
-                            _ => None,
-                        },
-                        |cell, value| cell.child(div().text_size(px(12.0)).text_color(quiet).child(value)),
-                    )
-                    .when_some(keys.clone(), |cell, keys| cell.child(controls::aside_over(controls::menu_keys(&keys), quiet)))
-                    .when(*chevron, |cell| {
-                        cell.child(svg().path(assets::CHEVRON_RIGHT).size(px(12.0)).flex_none().text_color(quiet))
-                    })
-                    .into_any_element(),
-            ),
-            Trailing::Prefix(prefix) => Some(controls::key_cap_over(prefix.to_string(), cap_ink, cap_fill).into_any_element()),
-            Trailing::Tab(index) => {
-                // The key of Go to tab N: Command and the number on a Mac, and what the window binds there on a PC (which may be none).
-                let keys = crate::keymap::live::tab_keys(index + 1);
-                keys.map(|keys| controls::aside_over(controls::menu_keys(&keys), quiet).into_any_element())
-            }
-            Trailing::Scheme { family, current, custom } => Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::MD))
-                    .text_size(px(12.0))
-                    .text_color(quiet)
-                    // A look of the folder of looks (made in the scheme editor, written by hand or imported) is the person's own, and says so (build185, e3).
-                    .when_some(*custom, |cell, id| {
-                        cell.child(probe::named(
-                            div()
-                                .h(px(18.0))
-                                .px(px(6.0))
-                                .flex()
-                                .items_center()
-                                .shaped(crate::design::Form::Chip)
-                                .bg(cap_fill)
-                                .text_size(px(11.0))
-                                .child(tr!("Yours")),
-                            move || format!("theme-yours-{id}"),
-                        ))
-                    })
-                    .child(*family)
-                    // The tick has its place whether it is shown or not, so that the family words line up.
-                    .child(div().size(px(controls::ICON)).flex().items_center().justify_center().when(*current, |tick| {
-                        tick.child(svg().path(assets::CHECK).size(px(controls::ICON)).text_color(ink))
-                    }))
-                    // A look of the folder of looks has a bin at the end of its row (build118 t1); a look of Cursio's own has none.
-                    .when_some(*custom, |cell, id| {
-                        let palette = self.palette.clone();
-                        cell.child(probe::named(
-                            div()
-                                .id(SharedString::from(format!("theme-delete-{id}")))
-                                .size(px(controls::ICON + 8.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .shaped(crate::design::Form::Chip)
-                                .cursor_pointer()
-                                .hover_tone(&theme, Tone::Floating)
-                                .pressed_tone(&theme, Tone::Floating)
-                                .tooltip(crate::widgets::tip_of(tr!("Delete this look").to_string(), None, theme))
-                                // The colour is the svg's own: an svg takes no colour from its parent, and one with none draws nothing (the bin was not seen in r146's picture).
-                                .child(svg().path(assets::TRASH).size(px(controls::ICON)).flex_none().text_color(if chosen { quiet } else { theme.text_faint }))
-                                // The press is the bin's and not the row's: the row would keep the look.
-                                .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(move |_, _, cx| {
-                                    cx.stop_propagation();
-                                    palette.update(cx, |palette, cx| palette.delete_look(id, cx)).ok();
-                                }),
-                            move || format!("theme-delete-{id}"),
-                        ))
-                    })
-                    .into_any_element(),
-            ),
-            _ => None,
-        };
-        // A key that is being recorded for this row's command is a well that asks for the press, where the keys are; the lit row of a command that can be given a key has a quiet chip that begins it (b2510).
-        let recording = self.recording.as_ref().filter(|(command, _)| line.command == Some(*command));
-        let settable = chosen && self.recording.is_none() && line.command.is_some_and(|command| command.has_rebindable_key());
-        let trailing = match (recording, line.command) {
-            (Some((_, refused)), _) => Some(key_recorder::well(refused.as_deref(), &theme)),
-            (None, Some(command)) if settable => {
-                let chip = key_recorder::chip(row, command, cap_fill, quiet, self.palette.clone());
-                Some(match trailing {
-                    Some(shown) => div().flex().items_center().gap(px(controls::MD)).child(shown).child(chip).into_any_element(),
-                    None => chip,
-                })
-            }
-            _ => trailing,
-        };
-        // What it asks of the user, or the colour of its project, tints its icon; on the picked row it does not, as a tint would be a colour on the pick.
-        let hue: Option<Hsla> = if chosen {
-            None
-        } else if line.urgent {
-            Some(theme.waiting)
-        } else {
-            line.tint
-        };
-        let palette = self.palette.clone();
-        // A title keeps its room before the second line gets any.
-        let title_most = (self.width * 0.62).max(160.0);
-        let content = div()
-            .w_full()
-            .h(px(row_height()))
-            .px(px(controls::MD))
-            .flex()
-            .items_center()
-            .gap(px(controls::MD))
-            .shaped(crate::design::Form::Chip)
-            .when(chosen, |content| content.bg(theme.pick))
-            .child(match line.swatch {
-                Some(swatch) => swatch.tile(),
-                // A line of a file stands under the name of its file: the place of the tile is kept and nothing is drawn in it.
-                None if line.text => div().size(px(24.0)).flex_none(),
-                None => div()
-                    .size(px(24.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .shaped(crate::design::Form::Chip)
-                    .bg(cap_fill)
-                    .child(
-                        svg()
-                            .path(line.icon)
-                            .size(px(controls::ICON))
-                            .flex_none()
-                            .text_color(hue.unwrap_or(if chosen { ink } else { theme.text_dim })),
-                    ),
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .when(standing, |title| title.flex_1().min_w_0())
-                            .when(!standing, |title| title.flex_none().max_w(px(title_most)))
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .when_some(mono.clone(), |title, mono| title.font_family(mono).text_size(px(13.0)))
-                            .when(mono.is_none(), |title| title.text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM))
-                            .text_color(ink)
-                            .child(StyledText::new(line.title.clone()).with_highlights(highlights)),
-                    )
-                    .when_some(line.detail.clone(), |words, detail| {
-                        words.child(
-                            div()
-                                .when(standing && !line.words, |detail| detail.flex_none().max_w(px((self.width * 0.45).max(120.0))))
-                                // A message's line is a share of the ROW, as the pane is narrow and `self.width` is the card's nominal width.
-                                .when(standing && line.words, |detail| detail.flex_none().max_w(gpui_kit::relative(WORDS_DETAIL_SHARE)))
-                                .when(!standing, |detail| detail.flex_1().min_w_0())
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .text_size(px(12.0))
-                                .text_color(quiet)
-                                .child(StyledText::new(detail).with_highlights(detail_highlights)),
-                        )
-                    }),
-            )
-            .when_some(trailing, |row, trailing| row.child(div().flex_none().child(trailing)));
-        let content = probe::named(content, || line.probe.clone());
-        // An agent that has told how much of its plan is left says so, in the tip, when the pointer rests on its row.
-        let content = match line.tip.clone() {
-            Some((label, body)) => {
-                content.id(("palette-row-tip", row)).tooltip(crate::widgets::tip_with(label.to_string(), body.to_string(), theme)).into_any_element()
-            }
-            None => content.into_any_element(),
-        };
-        Some(
-            ListItem::new(("palette-row", row))
-                .h(px(row_height()))
-                .mx(px(controls::SM))
-                .px(px(0.0))
-                .py(px(0.0))
-                .shaped(crate::design::Form::Chip)
-                .cursor_pointer()
-                // Pointing at a row chooses it, as the keys do.
-                .on_mouse_enter(move |_, _, cx| {
-                    palette.update(cx, |palette, cx| palette.point_at(row, cx)).ok();
-                })
-                .child(content),
-        )
-    }
-
-    fn set_selected_index(&mut self, ix: Option<IndexPath>, _: &mut Window, _: &mut Context<ListState<Self>>) {
-        if let Some(ix) = ix {
-            self.selected = flat_of(&self.starts, ix.section, ix.row);
-        }
-    }
-
-    /// A row was clicked: it is run, the second way when the second key was down.
-    fn confirm(&mut self, secondary: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
-        let row = self.selected;
-        self.palette.update(cx, |palette, cx| palette.run(row, secondary, false, window, cx)).ok();
-    }
 }
 
 impl Palette {
@@ -5971,36 +5660,28 @@ impl Render for Palette {
         let theme = self.theme;
         let viewport = crate::scale::viewport(window);
         let width = self.width();
-        // The list of the library is given the rows when they are not the ones it has, and told which is chosen.
-        if std::mem::take(&mut self.remake) {
-            let lines = self.lines();
-            self.stops = row_stops(&lines);
-            self.list.update(cx, |list, cx| {
-                let rows = list.delegate_mut();
-                (rows.starts, rows.heads) = sections(&lines);
-                rows.lines = lines;
-                cx.notify();
-            });
+        // The list is given the rows when they are not the ones it has, and told which is chosen.
+        let remade = std::mem::take(&mut self.remake);
+        let lines = remade.then(|| self.lines());
+        if let Some(lines) = &lines {
+            self.stops = row_stops(lines);
         }
         let (selected, any) = (self.selected, !self.rows.is_empty());
         let recording = self.key_recording.as_ref().map(|now| (now.command, now.refused.clone()));
-        self.list.update(cx, |list, cx| {
-            let rows = list.delegate_mut();
-            rows.theme = theme;
-            rows.selected = selected;
-            rows.width = width;
-            rows.recording = recording;
-            let at = rows.at(selected);
-            if any && list.selected_index().is_none_or(|ix| !ix.eq_row(at)) {
-                list.set_selected_index(Some(at), window, cx);
+        let reveal = std::mem::take(&mut self.reveal) && any;
+        self.list.update(cx, |rows, cx| {
+            if let Some(lines) = lines {
+                rows.set_lines(lines);
+                cx.notify();
+            }
+            if rows.set_look(theme, selected, width, recording) {
+                cx.notify();
+            }
+            if reveal {
+                rows.reveal(selected);
+                cx.notify();
             }
         });
-        if std::mem::take(&mut self.reveal) && any {
-            self.list.update(cx, |list, cx| {
-                let at = list.delegate_mut().at(selected);
-                list.scroll_to_item(at, ScrollStrategy::Nearest, window, cx)
-            });
-        }
         let empty = self.rows.is_empty();
         // Why there is nothing: no commands at all, or none like the query; and what to try.
         let (nothing, try_this) = self.empty_words(cx);
@@ -6083,13 +5764,13 @@ impl Render for Palette {
                 }),
             )
         });
-        let list = probe::named(
-            div()
-                .id("palette-list")
-                .h(px(list_shown(&self.stops, f32::from(viewport.height), prefixes.is_some())))
-                .child(List::new(&self.list).scroll_bounce(false).py(px(controls::SM))),
+        // The list is as tall as its rows ask; when that is not what it was, it glides there (`glide`), and the foot with it.
+        let list_asked = list_shown(&self.stops, f32::from(viewport.height), prefixes.is_some());
+        self.glide.ask(list_asked, !empty, (f32::from(viewport.width), f32::from(viewport.height)));
+        let list = self.glide.of(probe::named(
+            div().id("palette-list").h(px(list_asked)).child(self.list.clone()),
             || "palette-list".to_string(),
-        );
+        ));
 
         div()
             .id("palette")
@@ -6103,29 +5784,29 @@ impl Render for Palette {
             .justify_center()
             .items_start()
             .pt(px(card_top(f32::from(viewport.height))))
-            .bg(theme.scrim)
+            // The card floats over the window with nothing laid over it: a press anywhere outside the card is still the palette's, and leaves it.
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(PaletteEvent::Dismiss)),
             )
-            .child(controls::arrive(
+            .child(arrive(
                 div()
                     .w(px(width))
                     .max_w(gpui_kit::relative(0.94))
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .elevated(&theme, design::SHEET)
+                    .elevated(&theme, measure::PANEL)
                     .p_0()
                     .children(probe::mark(|| "palette-card".to_string()))
-                    // A click inside is not a click on the scrim.
+                    // A click inside is not a click outside.
                     .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
                         cx.stop_propagation()
                     })
                     .child(
                         div()
-                            .h(px(40.0))
+                            .h(px(measure::FIELD))
                             .px(px(controls::LG))
                             .flex()
                             .items_center()
@@ -6187,7 +5868,7 @@ impl Render for Palette {
                     .child(design::divider(&theme, Tone::Floating))
                     .child(
                         div()
-                            .h(px(32.0))
+                            .h(px(measure::FOOT))
                             .px(px(controls::LG))
                             .flex()
                             .items_center()
@@ -6199,9 +5880,15 @@ impl Render for Palette {
                             .children(foot_hints.iter().zip(&foot_kept.hints).filter(|(_, stays)| **stays).map(|(hint, _)| foot_hint(hint.keys, hint.what, theme)))
                             .when(foot_kept.count, |foot| foot.child(div().flex_1()).child(SharedString::from(foot_count.clone().unwrap_or_default()))),
                     ),
-                "palette-card",
             ))
     }
+}
+
+/// The card comes as the panel of Rex's palette does: it fades in over 200 ms on the curve of that panel and stays where it is (`design::motion::PANEL_IN`). Where motion is not wanted, and in a scripted
+/// run, it is there at once.
+fn arrive(card: gpui_kit::Div) -> gpui_kit::AnyElement {
+    let arrival = design::motion::PANEL_IN;
+    crate::widgets::eased(crate::widgets::fades(), card, "palette-card", arrival.motion.time, move |card, done| card.opacity(arrival.at(done).0))
 }
 
 /// The word on the quiet chip of a prefix under the field, a short one: the chip of the field says it whole once the prefix is typed.
@@ -6717,6 +6404,7 @@ mod tests {
             urgent: false,
             tint: None,
             standing: false,
+            label: false,
             words: false,
             mono: false,
             text: false,
@@ -7260,22 +6948,69 @@ mod tests {
     }
 
     #[test]
-    fn the_groups_of_rows_are_found_and_their_rows_located() {
+    fn a_heading_stands_before_the_first_row_of_its_group_and_each_row_has_its_place() {
+        use rows::Place;
         let lines: Vec<Line> = [Some("Agents"), None, None, Some("Commands"), None, Some("Tabs")].into_iter().map(heading).collect();
-        let (starts, heads) = sections(&lines);
-        assert_eq!(starts, [0, 3, 5]);
-        assert_eq!(heads, ["Agents", "Commands", "Tabs"]);
-        // Every place in the list is a group and a row in it, and back.
-        for flat in 0..lines.len() {
-            let (section, row) = locate(&starts, flat);
-            assert_eq!(flat_of(&starts, section, row), flat);
+        let made = rows::layout(&lines);
+        assert_eq!(
+            made.places,
+            [Place::Head("Agents"), Place::Row(0), Place::Row(1), Place::Row(2), Place::Head("Commands"), Place::Row(3), Place::Row(4), Place::Head("Tabs"), Place::Row(5)]
+        );
+        assert_eq!(made.row_place, [1, 2, 3, 5, 6, 8]);
+        assert_eq!(made.heights.len(), made.places.len());
+        // Nothing grouped, or a group with no name, has no heading at all.
+        let plain: Vec<Line> = [None, None, Some("")].into_iter().map(heading).collect();
+        assert_eq!(rows::layout(&plain).places, [Place::Row(0), Place::Row(1), Place::Row(2)]);
+        assert!(rows::layout(&[]).places.is_empty());
+    }
+
+    #[test]
+    fn the_list_is_cut_where_a_row_ends_whatever_the_rows_before_it_are() {
+        // A second line that is a subtitle makes a row taller, and the stops are where the rows of the list end, headings and tall rows counted.
+        let mut lines: Vec<Line> = [Some("Files"), None, None, Some("More")].into_iter().map(heading).collect();
+        lines[1].detail = Some(SharedString::from("src/ui"));
+        let stops = row_stops(&lines);
+        let made = rows::layout(&lines);
+        assert_eq!(stops.len(), lines.len());
+        let mut at = 0.0;
+        let ends: Vec<f32> = made.heights.iter().map(|height| { at += height; at }).collect();
+        for (row, stop) in stops.iter().enumerate() {
+            assert_eq!(*stop, ends[made.row_place[row]], "row {row} ends where the layout says");
         }
-        assert_eq!(locate(&starts, 4), (1, 1));
-        assert_eq!(locate(&starts, 5), (2, 0));
-        // Nothing grouped is one group without a name.
-        let plain: Vec<Line> = [None, None].into_iter().map(heading).collect();
-        assert_eq!(sections(&plain), (vec![0], vec![""]));
-        assert_eq!(sections(&[]), (vec![0], vec![""]));
+        assert!(stops.windows(2).all(|pair| pair[0] < pair[1]), "{stops:?}");
+    }
+
+    #[test]
+    fn only_a_second_line_that_describes_the_row_is_a_subtitle() {
+        let mut line = heading(None);
+        assert!(!line.subtitled(), "no second line, no subtitle");
+        line.detail = Some(SharedString::from("src/ui"));
+        assert!(line.subtitled(), "the folder of a file stands under its name");
+        // How a row of an agent, a session or a tab stands is said at the end of its title's line, and so is a line of a file's text, and a label of where a row lives.
+        line.standing = true;
+        assert!(!line.subtitled());
+        line.standing = false;
+        line.text = true;
+        assert!(!line.subtitled());
+        line.text = false;
+        line.label = true;
+        assert!(!line.subtitled());
+    }
+
+    #[test]
+    fn a_short_label_of_where_a_row_lives_stays_on_its_line_and_a_sentence_goes_under_it() {
+        let page = SharedString::from("Projects settings");
+        let hint = SharedString::from("> for commands only");
+        let sentence = SharedString::from("Bell is off, so a press changes nothing");
+        let setting = Choice::Setting { id: "bell".to_string(), to: true };
+        let more = Choice::More { narrow: Narrow::Commands, count: 3 };
+        assert!(rows::is_label(&setting, Some(&page)), "the page that a switch is on");
+        assert!(rows::is_label(&more, Some(&hint)), "the key that narrows to the rest of a group");
+        assert!(!rows::is_label(&setting, Some(&sentence)), "why a switch does nothing is a sentence");
+        assert!(!rows::is_label(&setting, None), "no second line, no label");
+        // A command's second line says what it is for, and the folder of a file where it is: both go under the title however short they are.
+        assert!(!rows::is_label(&Choice::Command(Command::NewTab), Some(&SharedString::from("in the folder"))));
+        assert!(!rows::is_label(&Choice::File(PathBuf::from("a.rs")), Some(&SharedString::from("src"))));
     }
 
     #[test]

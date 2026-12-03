@@ -806,7 +806,7 @@ const INK_TAKERS: &[(&str, usize)] = &[(".text_color(", 0), ("::sub(", 0), ("met
 /// last two). A file that is not here has none, and a row that says more than its file has fails: the table only gets shorter.
 const DOT_INK_AS_TEXT: &[(&str, usize, &str)] = &[
     (
-        "src/palette.rs",
+        "src/palette/rows.rs",
         1,
         "the picture of an urgent row is a mark in the colour of what waits, and an `svg()` is given its colour through `text_color`; the words of the row are in the text's own ink",
     ),

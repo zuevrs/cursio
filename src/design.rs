@@ -934,8 +934,8 @@ pub const POP: Elevation = Elevation { form: Form::Popup, edge_mix: EDGE_POP, sh
 pub const CARD: Elevation =
     Elevation { form: Form::Panel, edge_mix: EDGE_POP, shadow: SHADOW_POP, pad: Pad::all(card::PAD), gap: card::GAP };
 
-/// Step 3, what comes down over a scrim: the palette, the agent sheet, the questions of a task, the sheets of omp. A card with the room of a sheet and the shadow that keeps it apart from
-/// the window.
+/// Step 3, what comes down over a scrim: the agent sheet, the questions of a task, the sheets of omp. A card with the room of a sheet and the shadow that keeps it apart from
+/// the window. The palette has the shadow of this step but no scrim and a corner of its own (`palette::PANEL`).
 pub const SHEET: Elevation =
     Elevation { form: Form::Panel, edge_mix: EDGE_POP, shadow: SHADOW_SHEET, pad: Pad::all(card::SHEET_PAD), gap: card::GAP };
 
@@ -1121,6 +1121,8 @@ pub mod motion {
         pub const SPRING_STANDARD: Self = Self(0.2, 0.0, 0.0, 1.0);
         #[cfg(test)]
         pub const MATERIAL_EMPHASIZED: Self = Self(0.4, 0.0, 0.2, 1.0);
+        /// The curve of the panel of Rex Beta's palette: a quick start and a long, soft settle, `cubic-bezier(0.2, 0.9, 0.3, 1)`.
+        pub const PANEL: Self = Self(0.2, 0.9, 0.3, 1.0);
 
         /// How far along its way something is when `time` of its time is gone: 0 at the start and exactly 1 at the end (a thing must come to
         /// rest in its place to the last bit), and what is asked from before or after is the start or the end.
@@ -1209,9 +1211,13 @@ pub mod motion {
     pub const POP_IN: Arrival = Arrival { motion: MENU_IN, rise: 2.0 };
     /// A card docked above the field (a question, the offers list, the side card): 150 ms outStrong from eight points below, as the approval tray comes (`Move::ARRIVE`).
     pub const TRAY_IN: Arrival = Arrival { motion: Move::ARRIVE, rise: 8.0 };
-    /// What comes down over a scrim (step 3, the palette): 100 ms outStrong from four points below, as `controls::arrive` has it.
+    /// What comes down over a scrim (step 3, a sheet): 100 ms outStrong from four points below, as `controls::arrive` has it.
     #[cfg(test)]
     pub const SHEET_IN: Arrival = Arrival { motion: Move { time: FAST, curve: Curve::OUT_STRONG }, rise: 4.0 };
+    /// The one search's panel changing size, as it does when what is typed leaves it fewer or more rows: 200 ms on `Curve::PANEL`, which is the curve that Rex's panel resizes on.
+    pub const PANEL_RESIZE: Move = Move { time: SLOW, curve: Curve::PANEL };
+    /// The one search, which is a panel of its own with no scrim under it: it comes clear over 200 ms on `Curve::PANEL` and stays where it is, with no rise. Where motion is not wanted it is there at once.
+    pub const PANEL_IN: Arrival = Arrival { motion: PANEL_RESIZE, rise: 0.0 };
 
     impl Move {
         /// What opens and shuts (a tool's card, a thought, a line of work): its height and its clearness, 200 ms outStrong. The chevron that turns
@@ -1256,6 +1262,9 @@ pub mod continuous;
 
 /// What a surface lays over its box to be drawn with continuous corners: its fill and its ring as paths, since a box of GPUI has circular corners only.
 pub mod skin;
+
+/// The measures of the palette, the one search's floating panel: its rows, heading, field and foot, the sizes of its words, and the frame it floats in.
+pub mod palette;
 
 /// The sheet look of the panes (b3440): one surface cut by thin lines, with no ground between the panes. Which pane has which corner, where a line lies and how far it goes,
 /// the strip that takes hold of it and its colour; the look itself is one flag, as the style of a pane's head is.

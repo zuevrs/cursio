@@ -113,11 +113,12 @@ fn what_floats_casts_the_tight_shadow_and_a_sheet_frame_still_carries_the_old_fa
 
 /// The four sheets name the shadow that they keep: what they draw is not read from a window here (each has its own window tests for its looks), so the sources are read for
 /// the one call. A sheet that takes `tone(.., Floating)` again would lose the far layer and move. MENDED to the new fact (r205: build168's s9 moved the sheets onto their step,
-/// `elevated(&theme, design::SHEET)`, whose shadow is `SHADOW_SHEET` by name): the call is `sheet_tone`, `card::sheet_frame` or the step `design::SHEET`.
+/// `elevated(&theme, design::SHEET)`, whose shadow is `SHADOW_SHEET` by name): the call is `sheet_tone`, `card::sheet_frame` or the step `design::SHEET`. MENDED again to the new fact
+/// (the palette's pack of 2026-12-03): the palette is a floating panel with no scrim and is not a sheet any more, but it keeps the far shadow of one, which its own step says by value.
 #[test]
 fn the_four_sheets_ask_for_the_far_shadow_by_name() {
+    assert_eq!(crate::design::palette::PANEL.shadow, SHADOW_SHEET, "the palette's step keeps the far shadow of a sheet");
     for (what, source) in [
-        ("the palette", include_str!("../palette.rs")),
         ("Archive Task", include_str!("../workspace/tasks/sheet.rs")),
         ("the settings sheet of omp", include_str!("../chat_ui/omp_settings/sheet.rs")),
         ("the picker sheet of omp", include_str!("../chat_ui/omp_sheets/view.rs")),

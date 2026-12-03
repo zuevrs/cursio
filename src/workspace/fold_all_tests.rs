@@ -1,4 +1,4 @@
-//! Fold all projects (`build96`, t4): one palette command folds the tabs of every project but the one in front into their chips, the old
+//! Fold other projects (`build96`, t4, called Fold all projects until the palette's pack of 2026-12-03): one palette command folds the tabs of every project but the one in front into their chips, the old
 //! `Unfold the projects' tabs` opens them all again, and a window that is opened again has the folds it was closed with (`State::folded`).
 //! The command is run the way a person runs it, by typing its name in the palette; the windows are of GPUI's test platform with stand-in
 //! panes, a tab for each name given, kept with the project of that name (a tab is of a project when it is kept with it).
@@ -72,7 +72,7 @@ fn said(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<String> {
 #[gpui_kit::test]
 fn the_palette_folds_every_project_but_the_one_in_front(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &["a", "b", "a", "c", ""]);
-    run(cx, handle, "fold all projects");
+    run(cx, handle, "fold other projects");
     let (b, c) = (root_of(cx, &view, 1), root_of(cx, &view, 3));
     let mut wanted = vec![b, c];
     wanted.sort();
@@ -84,7 +84,7 @@ fn the_palette_folds_every_project_but_the_one_in_front(cx: &mut TestAppContext)
 fn the_project_of_the_tab_in_front_is_left_open_wherever_that_tab_stands(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &["a", "b", "a", "c"]);
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.select_tab_at(3, window, cx))).expect("the window is open");
-    run(cx, handle, "fold all projects");
+    run(cx, handle, "fold other projects");
     let (a, b) = (root_of(cx, &view, 0), root_of(cx, &view, 1));
     let mut wanted = vec![a, b];
     wanted.sort();
@@ -94,7 +94,7 @@ fn the_project_of_the_tab_in_front_is_left_open_wherever_that_tab_stands(cx: &mu
 #[gpui_kit::test]
 fn with_no_other_project_it_says_so_and_folds_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &["a", "a", ""]);
-    run(cx, handle, "fold all projects");
+    run(cx, handle, "fold other projects");
     assert_eq!(folded(cx, &view), Vec::<PathBuf>::new());
     assert_eq!(said(cx, &view).as_deref(), Some("There is no other project to fold"));
 }
@@ -102,7 +102,7 @@ fn with_no_other_project_it_says_so_and_folds_nothing(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_palette_unfolds_all_of_them_again(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &["a", "b", "c"]);
-    run(cx, handle, "fold all projects");
+    run(cx, handle, "fold other projects");
     assert_eq!(folded(cx, &view).len(), 2);
     run(cx, handle, "unfold the projects");
     assert_eq!(folded(cx, &view), Vec::<PathBuf>::new(), "the old command opens every project's tabs");

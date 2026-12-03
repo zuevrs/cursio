@@ -256,6 +256,7 @@ mod tests {
             include_str!("../chat_ui/model_search.rs"),
             include_str!("../chat_ui/effort_card/card.rs"),
             include_str!("../palette.rs"),
+            include_str!("../palette/rows.rs"),
         ]
         .join("\n");
         // A name that ends in `-` is a beginning: the code makes the rest of it (`forget-agent-{ix}`, a row's `-auto` and `-manual`).

@@ -22,7 +22,8 @@ const SITES: &[Site] = &[
     Site { file: "workspace/peek.rs", text: include_str!("../workspace/peek.rs"), says: &[("widgets::card_of(theme, crate::design::CARD)", 1)], no_more: &[] },
     Site { file: "welcome_ui.rs", text: include_str!("../welcome_ui.rs"), says: &[("widgets::card_of(theme, crate::design::CARD)", 1)], no_more: &[] },
     Site { file: "import_ui.rs", text: include_str!("../import_ui.rs"), says: &[("widgets::card_of(theme, crate::design::CARD)", 1)], no_more: &[] },
-    Site { file: "palette.rs", text: include_str!("../palette.rs"), says: &[(".elevated(&theme, design::SHEET)", 1)], no_more: &[] },
+    // MENDED to the new fact: the palette no longer comes down over a scrim on the sheet's step, it floats on a step of its own (`design::palette::PANEL`: the sheet's shadow, the corner of a popup).
+    Site { file: "palette.rs", text: include_str!("../palette.rs"), says: &[(".elevated(&theme, measure::PANEL)", 1)], no_more: &[] },
     Site { file: "chat_ui/omp_settings/sheet.rs", text: include_str!("../chat_ui/omp_settings/sheet.rs"), says: &[(".elevated(&theme, crate::design::SHEET)", 1)], no_more: &[] },
     // The cards docked over the Thread's field come up as `TRAY_IN` says (the pure steps are `tray_step`'s tests) and the list of offers, a popover, as `POP_IN` says (`pop_step`): the call that
     // wraps each of them is read here, since a window test never sees them move (the clock of a test stands still, so `tray_moves` is false there).

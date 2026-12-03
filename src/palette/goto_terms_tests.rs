@@ -56,7 +56,11 @@ fn a_row_found_word_by_word_stands_after_a_title_that_has_the_query_even_when_on
 
 #[test]
 fn a_list_of_what_is_meant_does_not_take_a_row_that_is_only_found_word_by_word() {
-    let rows = [(Cand { title: "New tab", detail: "", keywords: "" }, "")];
+    // The words are in two fields of the row and none of them has the query: found word by word, and no more.
+    let rows = [(Cand { title: "Tab", detail: "", keywords: "new" }, "")];
     assert_eq!(rank_keyed("tab new", rows.iter().copied(), 20, Reach::Any).best.len(), 1);
     assert!(rank_keyed("tab new", rows.iter().copied(), 20, Reach::Meant).best.is_empty());
+    // MENDED to the new fact (b5158): a title that has every word of the query whole, in any order, is what is meant (`tab new` is `New tab`), as it stands above the strewn ones.
+    let title = [(Cand { title: "New tab", detail: "", keywords: "" }, "")];
+    assert_eq!(rank_keyed("tab new", title.iter().copied(), 20, Reach::Meant).best.len(), 1);
 }

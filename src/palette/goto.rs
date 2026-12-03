@@ -324,7 +324,8 @@ impl Wanted {
 
     /// A query of several words that no field holds whole is looked for word by word, as Rex Beta's search takes its terms: every word is the title's (a name, a
     /// word or a run of its letters; the English name too, `key`, as `Look::of` reads it) or a word of the keywords or of the second line, in any order
-    /// (`tab new` is `New tab`). Such a row is listed last, after every row that a field holds the query whole (`Look::words`).
+    /// (`tab new` is `New tab`). Such a row is listed after every row that a field holds the query whole (`Look::words`), unless the words are all whole
+    /// words of the TITLE (`title_words`), which stands above a title that only has the letters strewn through its words.
     fn holds_each_word(&self, cand: &Cand, key: &str) -> bool {
         !self.words.is_empty()
             && self.words.iter().all(|word| {
@@ -334,6 +335,23 @@ impl Wanted {
                     || loose(&word.query, cand.keywords).is_some()
                     || loose(&word.query, cand.detail).is_some()
             })
+    }
+
+    /// How many words of the title are left over when every word of a query of several words is a whole word of the title of its own, in any order
+    /// (`tab new` against `New tab` leaves none, `fold projects` against `Fold other projects` leaves one); none when a word of the query is no word
+    /// that is left (`tab` is not `tabs`). The words of a title are cut at everything that is no letter or digit, as `loose` cuts the quiet fields.
+    fn title_words(&self, title: &str) -> Option<usize> {
+        if self.words.is_empty() {
+            return None;
+        }
+        let title = crate::fold::lower(title);
+        let mut left: Vec<&str> = title.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
+        for word in &self.words {
+            let wanted = crate::fold::lower(&word.query);
+            let at = left.iter().position(|each| **each == *wanted)?;
+            left.remove(at);
+        }
+        Some(left.len())
     }
 
     /// The query is one word of three letters or more (`changes`): not words typed with a space between them, and not the one or two letters
@@ -467,6 +485,18 @@ const FIRM: i32 = 200;
 const EXACT: i32 = 50;
 const BEGUN: i32 = 25;
 
+/// What a title is worth when every word of a query of several words is a whole word of it, in any order (`Wanted::title_words`): under a title that the
+/// query follows as it was typed (`FIRM` and over), above the keywords (110 at most) and above any title that only has the letters strewn through it
+/// (80 at most). Each word of the title that the query does not have is a point less, so that `New tab` stands above `New tab in a window` for `tab new`.
+const WORDS_TITLE: i32 = FIRM - 1;
+const WORDS_TITLE_SPAN: usize = 60;
+
+/// Where a title stands that has the letters of a query of several words in the order typed but only as the beginnings of its words (`tab` in `tabs`,
+/// `new` in `newest`), when some other title has every word whole (`rank_with`): under all of those (`WORDS_TITLE` less its span), the best of them first and
+/// each next one a point lower, and above the keywords.
+const STREWN_WORDS_TOP: i32 = WORDS_TITLE - WORDS_TITLE_SPAN as i32 - 1;
+const STREWN_WORDS_SPAN: usize = 20;
+
 /// How a title scores: as intended (a name, a word, a run of letters), well above any other; letters strewn through it, never above
 /// a better kind of match (the words of the second line, the keywords). And whether it was read as intended, which `rank_reaching`
 /// asks of it for a query that is one word.
@@ -597,6 +627,11 @@ struct Look {
     /// No field holds the query whole, but every word of it is somewhere in the row (`Wanted::holds_each_word`): the weakest match there is, listed
     /// after every row that has the query as typed, even one whose title only has its letters strewn.
     words: bool,
+    /// Every word of the query is a whole word of the title, in any order (`Wanted::title_words`): what such a title is worth (`WORDS_TITLE`).
+    title_words: Option<i32>,
+    /// The title was read as intended for a query of several words, and not because it is the query or begins with it, nor because it has every word whole:
+    /// the letters are in it in the order typed as the beginnings of its words, which is no more than strewn (`STREWN_WORDS_TOP`).
+    strewn_words: bool,
 }
 
 impl Look {
@@ -614,12 +649,26 @@ impl Look {
             Some((_, true)) if wanted.is_a_word() => Some(wanted.run_in(text)),
             _ => None,
         };
+        // The shown title and the English one, as for the letters: the one that has the words with fewer left over.
+        let title_words = [Some(cand.title), (!key.is_empty()).then_some(key)]
+            .into_iter()
+            .flatten()
+            .filter_map(|text| wanted.title_words(text))
+            .min()
+            .map(|left| WORDS_TITLE - left.min(WORDS_TITLE_SPAN) as i32);
+        let strewn_words = !wanted.words.is_empty()
+            && title_words.is_none()
+            && title.is_some_and(|(_, intended)| intended)
+            && !wanted.is_exactly(text)
+            && !wanted.is_begun_by(text);
         let mut look = Look {
             title: title.map(|(score, _)| score),
             run,
             keywords: if cand.keywords.is_empty() { None } else { loose(query, cand.keywords) },
             detail: if cand.detail.is_empty() { None } else { loose(query, cand.detail) },
             words: false,
+            title_words,
+            strewn_words,
         };
         look.words = look.title.is_none() && look.keywords.is_none() && look.detail.is_none() && wanted.holds_each_word(cand, key);
         look
@@ -669,10 +718,25 @@ fn rank_with<'a, 'k>(query: &str, cands: impl Iterator<Item = (Cand<'a>, &'k str
             lowered[at] = Some(SPREAD_TOP - place.min(SPREAD_SPAN) as i32);
         }
     }
+    // A query of several words, when some title has every one of them whole, in any order (`tab new` is `New tab`): a title that has them only as the beginnings
+    // of its words (`Recently used tabs, newest first`) is letters strewn through its words, and stands below those titles, as it stood among its own.
+    if looks.iter().any(|look| look.title_words.is_some()) {
+        let mut strewn: Vec<usize> = (0..looks.len()).filter(|&at| looks[at].strewn_words).collect();
+        strewn.sort_by(|&a, &b| looks[b].title.cmp(&looks[a].title).then(a.cmp(&b)));
+        for (place, at) in strewn.into_iter().enumerate() {
+            lowered[at] = Some(STREWN_WORDS_TOP - place.min(STREWN_WORDS_SPAN) as i32);
+        }
+    }
     let mut scored = Vec::new();
     for (at, look) in looks.iter().enumerate() {
         let by_its_word = |score: i32| if lead == Lead::Free { look.by_its_word(score) } else { score };
         let mut best = look.title.map(|score| (lowered[at].unwrap_or_else(|| by_its_word(score)), true));
+        // The words typed in another order than the title's stand above a title that has only the letters, and under one that the query follows.
+        if let Some(score) = look.title_words
+            && best.is_none_or(|(top, _)| score > top)
+        {
+            best = Some((score, true));
+        }
         let mut consider = |score: i32| {
             if best.is_none_or(|(top, _)| score > top) {
                 best = Some((score, false));
