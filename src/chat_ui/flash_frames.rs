@@ -352,7 +352,10 @@ fn blinks(name: &str, frames: &[Frame], series: &[Option<Place>], out: &mut Vec<
         if start == 0 || end >= series.len() || frames[end].ms.saturating_sub(frames[start].ms) >= BLINK_BELOW_MS {
             continue;
         }
-        let (first, last) = (series[start].expect("a frame of the run"), series[end - 1].expect("a frame of the run"));
+        // Every place from `start` to `end` is a found one, so the two ends are there; the run is passed over if they were not.
+        let (Some(first), Some(last)) = (series[start], series[end - 1]) else {
+            continue;
+        };
         if series[start..end].iter().flatten().all(Place::unseen) || hands_between(frames, start - 1, end) {
             continue;
         }
