@@ -1949,7 +1949,8 @@ impl Workspace {
             .into_any_element(),
             Lead::Own => glyph(self.heading_picture(chip.name.as_ref(), chip.is_remote()), controls::ICON, theme.text_dim).into_any_element(),
         };
-        let chevron = if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN };
+        // Asked for in every frame, with the pointer on the heading or not, so that a fold is seen when it is made (`fold_turn`).
+        let chevron = super::fold_turn::chevron(("side-machine-turn", ix), folded, theme.text_faint, window, cx);
         probe::named(
             div()
                 .id(("side-machine", ix))
@@ -2007,7 +2008,7 @@ impl Workspace {
                         div()
                             .id(("side-machine-fold", ix))
                             .flex_none()
-                            .child(glyph(chevron, controls::ICON_SMALL, theme.text_faint))
+                            .child(chevron)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 this.toggle_computer_fold(ix, cx);
@@ -2037,6 +2038,8 @@ impl Workspace {
         let foldable = root.is_some() && !group.pinned;
         let pointed = window.use_keyed_state(("side-heading-pointed", at), cx, |_, _| false);
         let under_pointer = *pointed.read(cx);
+        // Asked for in every frame, with the pointer on the heading or not, so that a fold is seen when it is made (`fold_turn`).
+        let chevron = foldable.then(|| super::fold_turn::chevron(("side-fold-turn", at), group.folded, theme.text_faint, window, cx));
         let locked = root.as_deref().is_some_and(|root| self.is_project_locked(root));
         // A project's heading is taken and let go on the heading of another project, which it then takes the place of (`project_move.rs`); the
         // heading of the pinned tabs and of the tabs in no project is neither taken nor a place.
@@ -2073,16 +2076,11 @@ impl Workspace {
                 })
                 // What a fold says, at the end of the line: under the pointer, the chevron that a press turns. A heading carries no count (the one rule of the list's headings).
                 .when(foldable, |heading| {
-                    let folded = group.folded;
                     heading
                         .cursor_pointer()
                         .child(div().flex_1().min_w_0())
                         .when(under_pointer, |heading| {
-                            let chevron = if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN };
-                            heading.child(probe::named(
-                                div().flex_none().child(glyph(chevron, controls::ICON_SMALL, theme.text_faint)),
-                                move || format!("side-fold-chevron-{at}"),
-                            ))
+                            heading.children(chevron.map(|chevron| probe::named(div().flex_none().child(chevron), move || format!("side-fold-chevron-{at}"))))
                         })
                         // The way to a new tab in this project, under the pointer as the chevron is (his A858, the study `research95`, R7). Only for the project of the computer
                         // this window runs on: the folder of another computer's project is not one that this window can open a tab in.

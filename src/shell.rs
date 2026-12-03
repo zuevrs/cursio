@@ -2807,6 +2807,14 @@ impl Shell {
             // The user is back: what was said while they were away is out of
             // date.
             self.notifier.retract(cx);
+            // A computer whose link was lost while the window was away is called back now, not after the rest of its pause.
+            if !self.scripted {
+                for machine in &self.list {
+                    if let Slot::Ready { workspace, .. } = &machine.slot {
+                        workspace.update(cx, |workspace, cx| workspace.pick_up_lost_link(cx));
+                    }
+                }
+            }
         }
         self.refresh_attention(window, cx);
         self.refresh_rail(window, cx);

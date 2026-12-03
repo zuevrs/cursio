@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 use crate::design::{Form, Shaped};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,9 +161,25 @@ pub struct Machines {
     /// key that was never trusted). Their status is `Failed`, which says nothing of why, and the menu of the heading offers the one thing that mends
     /// those: the ssh line, typed into a Terminal tab (`b3339`). In memory, by name.
     by_hand: Vec<SharedString>,
+    /// The computers whose button of a new try was pressed a moment ago and whose row still says so (`RETRY_SHOWN`). In memory, by name.
+    retrying: Vec<Retry>,
     /// The computers that ssh is asking something of while they are reached (`ssh_ask`): the window has a card for the question, its heading says that
     /// it waits and its menu has a row that brings the card back. In memory, by name.
     asking: Vec<SharedString>,
+}
+
+/// How long the row of a computer says that a new try is being made after the button was pressed, whatever the try comes to and however soon: a try that is
+/// over before it could be read is a button that seems to have done nothing, and the answer of a refusal comes in a few hundred milliseconds.
+pub const RETRY_SHOWN: Duration = Duration::from_millis(1500);
+
+/// A press of the button of a new try whose time of being shown is not over.
+struct Retry {
+    name: SharedString,
+    /// What the computer stood in when the button was pressed: the row goes back to it if the shell says nothing in the time.
+    before: Status,
+    /// What the shell said of the computer since, the last of it: it is what the row says when the time is over, and what the row says in the time too when it is that the
+    /// computer is being reached (the number of the try is the shell's).
+    said: Option<Status>,
 }
 
 /// What the chip of a computer that does not answer says, and what its button is called.
@@ -184,6 +201,7 @@ impl Machines {
             tabs: HashMap::new(),
             folded: Vec::new(),
             by_hand: Vec::new(),
+            retrying: Vec::new(),
             asking: Vec::new(),
         }
     }
@@ -359,10 +377,65 @@ impl Machines {
     pub fn reconnect(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix < self.chips.len() && self.chips[ix].is_remote() {
             cx.emit(MachinesEvent::Reconnect(ix));
+            self.show_a_retry(ix, cx);
         }
     }
 
+    /// The button of a new try was pressed somewhere else than on the chip (the banner over the computer's panes): the row says so as it does when its own button is pressed.
+    pub fn show_a_retry_of(&mut self, name: &str, cx: &mut Context<Self>) {
+        if let Some(ix) = self.chips.iter().position(|chip| chip.is_remote() && chip.name.as_ref() == name) {
+            self.show_a_retry(ix, cx);
+        }
+    }
+
+    /// The number of the try that the row of `name` says it is making because a button of a new try was pressed a moment ago, for as long as it says so (`RETRY_SHOWN`); nothing
+    /// otherwise. The banner over the computer's panes says the same for that time, so that the two do not tell a person two things.
+    pub fn retry_shown(&self, name: &str) -> Option<u32> {
+        self.retrying.iter().find(|retry| retry.name.as_ref() == name)?;
+        match self.chips.iter().find(|chip| chip.name.as_ref() == name)?.status {
+            Status::Reconnecting(tries) => Some(tries),
+            _ => None,
+        }
+    }
+
+    /// The button of a new try of the computer at `ix` was pressed: its row says that it is being reached for `RETRY_SHOWN`, and what the shell says of it in that time is kept
+    /// for the end of it (`set_status`), so that a try that fails at once is seen to have been made. A computer that the shell already says is being reached is left to say it.
+    fn show_a_retry(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let name = self.chips[ix].name.clone();
+        if self.retrying.iter().any(|retry| retry.name == name) {
+            return;
+        }
+        let before = self.chips[ix].status;
+        if !matches!(before, Status::Connecting | Status::Reconnecting(_)) {
+            self.chips[ix].status = Status::Reconnecting(1);
+        }
+        self.retrying.push(Retry { name: name.clone(), before, said: None });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(RETRY_SHOWN).await;
+            let _ = this.update(cx, |machines, cx| machines.end_a_retry(&name, cx));
+        })
+        .detach();
+    }
+
+    /// The time of a press is over: the row says what the shell said last, or what it said before the press when it said nothing.
+    fn end_a_retry(&mut self, name: &SharedString, cx: &mut Context<Self>) {
+        let Some(at) = self.retrying.iter().position(|retry| retry.name == *name) else { return };
+        let retry = self.retrying.remove(at);
+        if let Some(chip) = self.chips.iter_mut().find(|chip| chip.name == retry.name) {
+            chip.status = retry.said.unwrap_or(retry.before);
+        }
+        cx.notify();
+    }
+
     pub fn set_status(&mut self, name: &str, status: Status, cx: &mut Context<Self>) {
+        if let Some(retry) = self.retrying.iter_mut().find(|retry| retry.name.as_ref() == name) {
+            retry.said = Some(status);
+            // That it is being reached is what the row is saying already, and the number of the try is the shell's.
+            if !matches!(status, Status::Connecting | Status::Reconnecting(_)) {
+                return;
+            }
+        }
         if let Some(chip) = self.chips.iter_mut().find(|chip| chip.name.as_ref() == name)
             && chip.status != status {
                 chip.status = status;
@@ -398,6 +471,7 @@ impl Machines {
         self.tabs.remove(removed.name.as_ref());
         self.folded.retain(|folded| *folded != removed.name);
         self.by_hand.retain(|held| *held != removed.name);
+        self.retrying.retain(|retry| retry.name != removed.name);
         self.asking.retain(|held| *held != removed.name);
         if self.active > ix {
             self.active -= 1;
@@ -1629,3 +1703,8 @@ mini.local ssh-ed25519 AAAA
         assert_eq!((NO_ANSWER_CHIP, RETRY_NOW), ("No answer", "Retry now"));
     }
 }
+
+/// What the row of a computer says in the moments after the button of a new try was pressed (`RETRY_SHOWN`).
+#[cfg(test)]
+#[path = "machines_retry_tests.rs"]
+mod retry_tests;

@@ -1269,6 +1269,18 @@ impl Session {
         self.shared.nudge.ring();
     }
 
+    /// The window came to the front: what was lost while it was away is picked up at once, and not after the rest of the pause (it grows to 30 s, `pause_before`). A link that is
+    /// being mended, or that is up and does not answer (`is_quiet`), is tried now, as `reconnect_now` does it. A link that is up is not touched, and one that no waiting mends
+    /// (`Condition::Stuck`: a login, a key that changed) is left to be asked for by the person, so that coming back to the window does not make ssh ask again for what only the person
+    /// can give. Says whether the link was lost.
+    pub fn pick_up_if_lost(&self) -> bool {
+        let lost = matches!(self.condition(), Condition::Mending { .. }) || self.is_quiet();
+        if lost {
+            self.reconnect_now();
+        }
+        lost
+    }
+
     /// Whether the computer has not answered a question for a few seconds while the link is still up: a key that was typed asked it
     /// something and nothing has come back, or the heartbeat's question is late. It ends with the first word from the computer, and is
     /// never true of a server on this Mac. It changes nothing by itself: the link is cut (and looked for again) only where it always
@@ -5135,6 +5147,9 @@ sleep 30
 
     /// What a window says of itself to its server, and what it makes of the count that comes back (b3716).
     mod away;
+
+    /// What a window does with a link that was lost while it was away, when it comes to the front (`Session::pick_up_if_lost`).
+    mod front;
 }
 
 /// What a window is asked while a program prints a great deal (r3 of `build82_terminal_feel`): one wake for a burst, and nothing lost.

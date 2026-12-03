@@ -970,7 +970,7 @@ impl Workspace {
             .and_then(|status| status.message.as_deref())
             .and_then(head_sentence)
             .filter(|_| !asking && keeps_line);
-        let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
+        let waits_for_a_person = matches!(self.link_as_shown(cx), crate::session::Condition::Stuck { .. });
         let quiet = quiet_words(ended_words(exited, lost, reconnecting, waits_for_a_person).or_else(|| self.replay_words(id, cx)), dir, branch, sentence);
         let helpers = if exited.is_none() && !lost {
             status.as_ref().map_or(0, |status| status.subagents.iter().filter(|sub| !sub.done).count())
@@ -1562,7 +1562,7 @@ impl Workspace {
         let zoom = self.zoom_state(id);
         // Picture in picture: the button stands where zoom's does (a pane with company), and is greyed with its reason where the pane cannot pop out.
         let float_why = self.float_hand(id).why_not();
-        let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
+        let waits_for_a_person = matches!(self.link_as_shown(cx), crate::session::Condition::Stuck { .. });
         // What became of a pane that ended or lost its server is what its head says, and not a wait.
         let ended = ended_words(exited, lost, reconnecting, waits_for_a_person);
         let ended_is_said = ended.is_some();
@@ -2588,12 +2588,18 @@ impl Workspace {
         parts
     }
 
+    /// The state of the link to this window's computer as a person is told it, by the banner and by the head of every pane alike: what the session says, held as `link_shown` says.
+    fn link_as_shown(&self, cx: &gpui_kit::App) -> crate::session::Condition {
+        let held = self.machine.as_deref().and_then(|machine| self.machines.read(cx).retry_shown(machine));
+        link_shown(self.session.condition(), held)
+    }
+
     /// The veil and the banner over a pane of a computer that the window lost the connection to: never a screen that
     /// is simply frozen. The veil lets the pointer through (what is on the screen can still be read, and copied).
     fn link_banner(&self, id: PaneId, cx: &mut Context<Self>) -> Option<(gpui_kit::Div, gpui_kit::Div)> {
         let theme = self.theme;
         let machine = self.machine.as_deref()?;
-        let Some((headline, rest, button)) = link_words(machine, &self.session.condition()) else {
+        let Some((headline, rest, button)) = link_words(machine, &self.link_as_shown(cx)) else {
             // The button of a computer that is back is not where it was.
             probe::forget_named(&format!("pane-reconnect-{id}"));
             probe::forget_exact("machine-wake");
@@ -2694,11 +2700,11 @@ impl Workspace {
                             .text_color(theme.text)
                             .child(SharedString::from(headline)),
                     )
-                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(rest)))
+                    // Why it cannot be reached comes right under what happened, in the text colour; what that means for the panes (`rest`) comes after it.
                     .when_some(ts_note, |col, ts| {
                         let slug = probe::slug(&ts, || "tailscale".into());
                         col.child(probe::named(
-                            div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(ts)),
+                            div().text_size(px(12.0)).text_color(theme.text).child(SharedString::from(ts)),
                             move || format!("machine-tailscale-{slug}"),
                         ))
                     })
@@ -2710,7 +2716,8 @@ impl Workspace {
                                 .child(crate::wake::WAKE_SENT_MESSAGE),
                             || "machine-wake-sent".into(),
                         ))
-                    }),
+                    })
+                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(rest))),
             )
             .when_some(wake_info, |banner, info| {
                 let machine_name = machine.to_string();
@@ -2751,6 +2758,17 @@ impl Workspace {
     }
 }
 
+/// What the banner takes the link to be: what the session says, except that a link that only a person can mend, for the moment that the chip of the computer says a new try is being made
+/// (`Machines::retry_shown`, `held` is the number of the try it says), is said to be mended by that try, so that the chip and the banner do not tell a person two things. A link that is up
+/// is never held: typing is sent from the moment it is, and the banner says it is not.
+fn link_shown(link: crate::session::Condition, held: Option<u32>) -> crate::session::Condition {
+    use crate::session::Condition;
+    match (link, held) {
+        (Condition::Stuck { .. }, Some(tries)) => Condition::Mending { tries },
+        (link, _) => link,
+    }
+}
+
 /// What the banner over the panes of a computer says when the connection to it dropped: the headline, the rest, and the
 /// word on the button. Nothing when it is up. Typing is not sent meanwhile (a key said minutes late, to a screen that has
 /// moved on, does harm), and this is where that is said.
@@ -2785,6 +2803,17 @@ mod tests {
         assert_eq!(headline, "Lost the connection to devbox. Reconnecting (try 3).");
         assert!(rest.contains("nothing you type now is sent"), "{rest}");
         assert_eq!(button, "Reconnect now");
+    }
+
+    #[test]
+    fn a_link_that_needs_a_person_is_shown_as_being_mended_while_the_chip_says_a_try_is_made_and_a_link_that_is_up_never_is_held() {
+        let stuck = Condition::Stuck { short: "needs a login", said: "No key.".into() };
+        assert_eq!(link_shown(stuck.clone(), None), stuck, "no try was pressed: the banner says what the session says");
+        assert_eq!(link_shown(stuck, Some(1)), Condition::Mending { tries: 1 }, "a try was pressed a moment ago: the banner says what the chip says");
+        assert_eq!(link_shown(Condition::Up, Some(1)), Condition::Up, "typing is sent from the moment the link is up, whatever the chip is still saying");
+        assert_eq!(link_shown(Condition::Mending { tries: 4 }, Some(1)), Condition::Mending { tries: 4 }, "a link that is being mended says its own number");
+        let (headline, _, button) = link_words("devbox", &link_shown(Condition::Stuck { short: "needs a login", said: String::new() }, Some(1))).unwrap();
+        assert_eq!((headline.as_str(), button), ("Lost the connection to devbox. Reconnecting (try 1).", "Reconnect now"));
     }
 
     #[test]

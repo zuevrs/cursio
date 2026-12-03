@@ -583,7 +583,18 @@ impl Workspace {
     /// Tries to reach this computer again now, without waiting for the pause to be over.
     pub fn reconnect_now(&mut self, cx: &mut Context<Self>) {
         self.session.reconnect_now();
+        // The banner's button is a press of a new try as much as the chip's is: the chip says it is being made, as it does for its own (`Machines::reconnect`).
+        if let Some(name) = &self.machine {
+            self.machines.update(cx, |machines, cx| machines.show_a_retry_of(name, cx));
+        }
         cx.notify();
+    }
+
+    /// The window came to the front: a link that was lost while it was away is picked up at once (`Session::pick_up_if_lost`).
+    pub fn pick_up_lost_link(&mut self, cx: &mut Context<Self>) {
+        if self.session.pick_up_if_lost() {
+            cx.notify();
+        }
     }
 
     /// A pane that was started from outside gets a tab of its own, behind

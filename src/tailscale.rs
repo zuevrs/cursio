@@ -282,6 +282,19 @@ fn peer_ipv4(peer: &PeerNode) -> Option<&str> {
         .or_else(|| peer.tailscale_ips.first().map(|s| s.trim()).filter(|s| !s.is_empty()))
 }
 
+/// What this Mac's own Tailscale says of itself when it is not `Running`, in the words of what is true: a Tailscale that is signed out is not off, and nor is one that
+/// waits for an admin to approve this Mac or one that is still coming up, and each has a different thing to do (sign in, ask, wait). A state that is none of these (`Stopped`,
+/// `NoState`, and a word of a newer Tailscale) is told as off, as it always was.
+fn backend_words(state: &str) -> String {
+    let here = crate::os_words::system_words("this Mac");
+    match state {
+        "NeedsLogin" => format!("Tailscale is signed out on {here}"),
+        "NeedsMachineAuth" => format!("Tailscale on {here} waits for an admin of your tailnet to approve it"),
+        "Starting" => format!("Tailscale is starting on {here}"),
+        _ => format!("Tailscale is off on {here}"),
+    }
+}
+
 /// Pure parser of `tailscale status --json` output for a machine named `name` with ssh `host`.
 pub fn classify_status(json: &str, name: &str, host: &str) -> Option<String> {
     let trimmed = json.trim();
@@ -291,7 +304,7 @@ pub fn classify_status(json: &str, name: &str, host: &str) -> Option<String> {
     let doc: StatusDoc = serde_json::from_str(trimmed).ok()?;
     let backend = doc.backend_state.as_deref().map(str::trim).unwrap_or("");
     if !backend.is_empty() && backend != "Running" {
-        return Some(format!("Tailscale is off on {}", crate::os_words::system_words("this Mac")));
+        return Some(backend_words(backend));
     }
     let peers = doc.peer?;
     let target = extract_ssh_target(host);
@@ -321,6 +334,50 @@ mod tests {
         }"#;
         assert_eq!(
             classify_status(json, "box", "me@box"),
+            Some("Tailscale is off on this Mac".to_string())
+        );
+    }
+
+    #[test]
+    fn a_signed_out_tailscale_says_it_is_signed_out_and_not_that_it_is_off() {
+        let json = r#"{
+            "BackendState": "NeedsLogin",
+            "Peer": {}
+        }"#;
+        assert_eq!(
+            classify_status(json, "box", "me@box"),
+            Some("Tailscale is signed out on this Mac".to_string())
+        );
+    }
+
+    #[test]
+    fn a_tailscale_that_waits_for_an_admin_says_it_waits_for_approval() {
+        let json = r#"{
+            "BackendState": "NeedsMachineAuth",
+            "Peer": {}
+        }"#;
+        assert_eq!(
+            classify_status(json, "box", "me@box"),
+            Some("Tailscale on this Mac waits for an admin of your tailnet to approve it".to_string())
+        );
+    }
+
+    #[test]
+    fn a_tailscale_that_is_coming_up_says_it_is_starting_and_a_state_nobody_named_stays_off() {
+        let starting = r#"{
+            "BackendState": "Starting",
+            "Peer": {}
+        }"#;
+        assert_eq!(
+            classify_status(starting, "box", "me@box"),
+            Some("Tailscale is starting on this Mac".to_string())
+        );
+        let unknown = r#"{
+            "BackendState": "SomethingNewer",
+            "Peer": {}
+        }"#;
+        assert_eq!(
+            classify_status(unknown, "box", "me@box"),
             Some("Tailscale is off on this Mac".to_string())
         );
     }

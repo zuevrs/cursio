@@ -16,7 +16,7 @@
 //! line's time (`Ebb`), so that a person who wants the Undo sees it. It stands where it is while the pointer is on the line, as the line does, goes
 //! on from there when the pointer leaves, and has run out when the line goes. A run that wants no motion has none.
 
-use super::pill::{AFTER_POINTER, Timer};
+use super::pill::{AFTER_POINTER, Timer, WORDS};
 use super::*;
 use crate::design::{self, Surface as _, Tone};
 use crate::design::{Form, Shaped};
@@ -573,7 +573,7 @@ fn frame(theme: &Theme, button: bool) -> gpui_kit::Div {
         .flex()
         .items_center()
         .gap(px(design::SM))
-        .text_size(px(12.0))
+        .text_size(px(WORDS))
         .text_color(theme.text)
 }
 

@@ -23,6 +23,9 @@ pub(super) const AFTER_POINTER: Duration = Duration::from_secs(2);
 /// How high the note is, and how far above the foot of the panes it stands.
 const HEIGHT: f32 = 28.0;
 const ABOVE_PANES: f32 = 16.0;
+/// The size of the words of a line that floats over the panes: the note and the line at the foot (`notice`) say it in one size, 13 points, which is the size of the title of a
+/// notice of Rex Beta (its line under a title is 11). It was 12 (b5264). The height of both stays 28: a line of 13 points takes less than that with the room above and below it.
+pub(super) const WORDS: f32 = 13.0;
 /// How far a message of a plugin (they stand at the same place) takes the note up.
 const TOAST_LIFT: f32 = 44.0;
 /// The most letters of a name that the words keep (the note is one line), and the most the note is wide.
@@ -337,7 +340,7 @@ fn frame(theme: &Theme) -> gpui_kit::Div {
         .flex()
         .items_center()
         .gap(px(design::SM))
-        .text_size(px(12.0))
+        .text_size(px(WORDS))
         .text_color(theme.text)
 }
 
