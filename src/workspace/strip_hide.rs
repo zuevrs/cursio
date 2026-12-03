@@ -57,11 +57,18 @@ pub(super) struct StripHiding {
     /// The timer of a peek (`Reveal the tabs`, b3171): the strip waits for nothing when the pointer leaves it, so no clock runs for that, but a peek goes by itself, and this is what asks the rule again when
     /// its time is over. None while no peek runs.
     timer: Option<Task<()>>,
+    /// A hand put the bar away while the setting is `Always` (his A1212c: the list can be put away by its button and the bar could not): the bar is out of the layout and comes and goes as the one that hides
+    /// does, and the same button, the key and the palette's `Show the tab list` lay it back. It is the window's own memory, as the list's `away` is: nothing is written, and the setting or the place of the
+    /// tabs changing lets go of it (`forget`).
+    pub(super) away: bool,
+    /// A hand has just put the bar away and the pointer has not been heard since: the bar's own button stands inside the band that brings it, so a pointer that is still in the band when it is first heard is
+    /// latched (`Drawer::latch`) and the bar waits for the pointer to leave once, as the list's drawer does for a hand that put it away.
+    latch_next: bool,
 }
 
 impl StripHiding {
     pub(super) fn new() -> Self {
-        StripHiding { drawer: Drawer::default(), view: StripView::default(), pressed: false, free: true, was_up: false, fade: None, out: 0.0, timer: None }
+        StripHiding { drawer: Drawer::default(), view: StripView::default(), pressed: false, free: true, was_up: false, fade: None, out: 0.0, timer: None, away: false, latch_next: false }
     }
 
     /// How much of the window's top the menu bar covers when it comes down over it, as the last frame or pointer event found it: the screen's own number in full screen, and nothing for a window that is not (its
@@ -70,13 +77,15 @@ impl StripHiding {
         if self.view.fullscreen { self.view.menu_bar } else { 0.0 }
     }
 
-    /// Everything the setting being off, or the strip going to the other edge, leaves behind.
+    /// Everything the setting being off, or the strip going to the other edge, leaves behind: a bar that a hand put away is laid back too.
     pub(super) fn forget(&mut self) {
         self.drawer = Drawer::default();
         self.was_up = false;
         self.fade = None;
         self.out = 0.0;
         self.timer = None;
+        self.away = false;
+        self.latch_next = false;
     }
 }
 
@@ -226,11 +235,16 @@ impl Workspace {
             Some(at) if self.config.tabs_hide != TabsHide::Hidden && hide::within(place, self.strip_bring_depth(), 0.0) => !self.program_has_the_mouse(at, cx),
             _ => true,
         };
+        let in_the_band = hide::within(place, self.strip_bring_depth(), 0.0);
         let hiding = &mut self.sidebar.hiding.strip;
         hiding.view = view;
         hiding.pressed = pressed;
         hiding.free = free;
         hiding.drawer.point(place);
+        // The first sound of the pointer after a hand put the bar away: if it is still in the band that brings the bar, the bar stays down until the pointer has left it once.
+        if std::mem::take(&mut hiding.latch_next) && in_the_band {
+            hiding.drawer.latch();
+        }
         self.settle_the_strip(cx);
     }
 
@@ -292,7 +306,8 @@ impl Workspace {
         if event.keystroke.key != "escape" || m.control || m.alt || m.platform || m.shift || m.function {
             return;
         }
-        if !self.strip_is_up() || self.sidebar.menu.is_some() || self.mark_menu.is_some() || self.renaming.is_some() {
+        // A pinned strip is not Escape's: the key goes on to the pane, as it does when the strip is not up (his A1212c).
+        if !self.strip_is_up() || self.sidebar.hiding.strip.drawer.is_pinned() || self.sidebar.menu.is_some() || self.mark_menu.is_some() || self.renaming.is_some() {
             return;
         }
         let moment = self.strip_moment(cx);
@@ -375,11 +390,174 @@ impl Workspace {
     /// What a scripted run reads of the strip (`describe`): whether it is up and what brought it. Each word ends with a newline, as a line of the dump for the scripts does, and the caller takes
     /// the newline off to put it in the middle of its own line.
     pub(super) fn describe_strip_hiding(&self) -> &'static str {
-        match self.sidebar.hiding.strip.drawer.cause() {
-            Some(hide::Cause::Pointer) => "strip up (pointer)\n",
-            Some(hide::Cause::Hand) => "strip up (hand)\n",
-            Some(hide::Cause::Peek) => "strip up (peek)\n",
-            None => "strip down\n",
+        match (self.sidebar.hiding.strip.drawer.cause(), self.sidebar.hiding.strip.away) {
+            (Some(hide::Cause::Pointer), false) => "strip up (pointer)\n",
+            (Some(hide::Cause::Hand), false) => "strip up (hand)\n",
+            (Some(hide::Cause::Peek), false) => "strip up (peek)\n",
+            (Some(hide::Cause::Pin), false) => "strip up (pin)\n",
+            (None, false) => "strip down\n",
+            // A bar that a hand put away says so after the word that says what brought it, so a script that waits for `strip up` or `strip down` finds it as it was.
+            (Some(hide::Cause::Pointer), true) => "strip up (pointer), put away\n",
+            (Some(hide::Cause::Hand), true) => "strip up (hand), put away\n",
+            (Some(hide::Cause::Peek), true) => "strip up (peek), put away\n",
+            (Some(hide::Cause::Pin), true) => "strip up (pin), put away\n",
+            (None, true) => "strip down, put away\n",
+        }
+    }
+}
+
+// ---- the one control of the tabs ----------------------------------------------------------------------------------------------------------
+
+/// What the first button of the tabs does in the state they are in (his A1212c, 2026-12-02, «и вот эту настройку не понимаю ... вертикальный скрывается по кнопке ... горизонтальный только при наведении, вертикальный
+/// тоже, но кнопка при этом там ничего не регулирует»): the tabs are put away and brought back the same way wherever they stand, at the top, at the foot or in a list at either side, so the button, the key and the
+/// two commands of the palette are one for all four places.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TabsControl {
+    /// The tabs stand in the window (`Always`): the button puts them away.
+    Hide,
+    /// A hand put the bar away (`Always`) and the pointer or a key has brought it for a moment: the button lays it back where it stood.
+    Show,
+    /// The tabs come and go by themselves (`On hover`, `Hidden`) and are out now: the pin holds them out.
+    Pin,
+    /// The pin holds them out: a press lets them go.
+    Unpin,
+}
+
+impl Workspace {
+    /// The rule's state for the tabs where they stand now: the list's drawer, or the bar's.
+    fn tabs_drawer(&self) -> &Drawer {
+        if self.vertical() { &self.sidebar.hiding.drawer } else { &self.sidebar.hiding.strip.drawer }
+    }
+
+    fn tabs_drawer_mut(&mut self) -> &mut Drawer {
+        if self.vertical() { &mut self.sidebar.hiding.drawer } else { &mut self.sidebar.hiding.strip.drawer }
+    }
+
+    /// Whether the pin holds the tabs out.
+    pub(super) fn tabs_are_pinned(&self) -> bool {
+        self.tabs_drawer().is_pinned()
+    }
+
+    /// Whether a hand put the tabs away at the place they stand (`Always` only: with `On hover` or `Hidden` they are away by the setting): the list's `away`, or the bar's.
+    pub(super) fn tabs_are_away(&self) -> bool {
+        if self.vertical() { self.sidebar.away } else { self.sidebar.hiding.strip.away }
+    }
+
+    /// What the setting says of hiding, as the bar sees it: a bar that a hand put away comes and goes as one that hides by `On hover` does, so `is_host` and the rest are told that word for it.
+    pub(super) fn bar_hide_word(&self) -> TabsHide {
+        if self.sidebar.hiding.strip.away { TabsHide::Auto } else { self.config.tabs_hide }
+    }
+
+    /// The bar is put away (`Always` with the tabs along the top or the foot): it leaves the layout, the panes take its room, and it comes and goes as the bar that hides does until a hand lays it back. The
+    /// list has this since its first button (`put_the_list_away`); nothing is done where the bar hides by the setting already, or where the tabs are in the list.
+    pub(super) fn put_the_bar_away(&mut self, cx: &mut Context<Self>) {
+        if self.vertical() || self.config.tabs_hide.hides() || self.sidebar.hiding.strip.away || self.zen_on() {
+            return;
+        }
+        self.sidebar.hiding.strip.forget();
+        self.sidebar.hiding.strip.away = true;
+        self.sidebar.hiding.strip.latch_next = true;
+        // The bar was whole a moment ago, and it goes the way the bar that hides goes when the pointer leaves it: the next frame finds it up in the memory and down in the rule, and takes it out over
+        // 120 ms (`strip_frame`), fading and sliding toward its edge. `forget` had cleared that memory, and the bar went in the frame of the press with nothing to show where it went. Where motion is not
+        // wanted the frame has no glide to give and the bar is gone at once, as the one that hides is.
+        self.sidebar.hiding.strip.was_up = true;
+        self.sidebar.hiding.strip.out = 1.0;
+        // The menu of a tab belongs to the bar that goes.
+        self.sidebar.menu = None;
+        cx.notify();
+    }
+
+    /// The bar that was put away is laid back; whether there was one to lay back.
+    pub(super) fn bring_back_the_bar(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.sidebar.hiding.strip.away {
+            return false;
+        }
+        self.sidebar.hiding.strip.forget();
+        cx.notify();
+        true
+    }
+
+    /// The tabs are put away wherever they stand: the button, the key of the View menu and the palette's `Hide the tab list` all come here.
+    pub(super) fn put_the_tabs_away(&mut self, cx: &mut Context<Self>) {
+        if self.vertical() { self.put_the_list_away(cx) } else { self.put_the_bar_away(cx) }
+    }
+
+    /// The tabs that were put away are brought back wherever they stand; whether there were any.
+    pub(super) fn bring_back_the_tabs(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.vertical() { self.bring_back_the_list(cx) } else { self.bring_back_the_bar(cx) }
+    }
+
+    /// The panel at the edge the tabs stand at: the left or the right edge's for a list, the panel with its bar along the top or along the foot for the bar.
+    fn tabs_sign(&self) -> &'static str {
+        match crate::config::TabsPlace::of(&self.config) {
+            crate::config::TabsPlace::Left | crate::config::TabsPlace::Right => self.panel_sign(),
+            crate::config::TabsPlace::Top => assets::PANEL_TOP,
+            crate::config::TabsPlace::Bottom => assets::PANEL_BOTTOM,
+        }
+    }
+
+    /// What the first button is for the tabs as they are, or none where they have no button now. `in_drawer` says the tabs are out of the layout and come over the panes (a list with its drawer, a bar that hides).
+    /// A tab list that a hand put away has no sign in its drawer (his A1085h: «зачем там показывать иконку сайдбара») and the corner's door lays it back (`show_toggle`); the bar has no corner, so its first button
+    /// in the bar that has come is the way back.
+    pub(super) fn tabs_control_kind(&self, in_drawer: bool) -> Option<TabsControl> {
+        if !in_drawer {
+            return Some(TabsControl::Hide);
+        }
+        if self.config.tabs_hide.hides() {
+            return Some(if self.tabs_are_pinned() { TabsControl::Unpin } else { TabsControl::Pin });
+        }
+        (!self.vertical()).then_some(TabsControl::Show)
+    }
+
+    /// The first button of the tabs, in the head of the list or at the left end of the bar: its sign is the panel of the place they stand at while a press puts them away (or lays them back), and the pin
+    /// while they come and go by themselves; a pin that holds them is lit and says so in its tip. Its names are `side-hide`, `side-show` and `side-keep` for the list, and `bar-hide`, `bar-show` and `bar-keep`
+    /// for the bar.
+    pub(super) fn tabs_control(&self, in_drawer: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let kind = self.tabs_control_kind(in_drawer)?;
+        let (theme, list) = (self.theme, self.vertical());
+        let name: &'static str = match (kind, list) {
+            (TabsControl::Hide, true) => "side-hide",
+            (TabsControl::Hide, false) => "bar-hide",
+            (TabsControl::Show, true) => "side-show",
+            (TabsControl::Show, false) => "bar-show",
+            (TabsControl::Pin | TabsControl::Unpin, true) => "side-keep",
+            (TabsControl::Pin | TabsControl::Unpin, false) => "bar-keep",
+        };
+        let (sign, title, command) = match kind {
+            TabsControl::Hide => (self.tabs_sign(), tr!("Hide the tab list"), Some(crate::palette::Command::HideTabList)),
+            TabsControl::Show => (self.tabs_sign(), tr!("Show the tab list"), Some(crate::palette::Command::ShowTabList)),
+            TabsControl::Pin => (assets::PIN, tr!("Keep the tab list open"), None),
+            TabsControl::Unpin => (assets::PINNED, tr!("Let the tab list close"), None),
+        };
+        let keys = command.and_then(|command| command.shortcut()).map(str::to_string);
+        Some(
+            probe::named(
+                controls::bar_button(name, sign, theme)
+                    .when(!list, |button| button.disc(design::rhythm::CONTROL))
+                    .selected(kind == TabsControl::Unpin)
+                    .tooltip(widgets::tip(title, None, keys, theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.press_the_tabs_control(kind, cx))),
+                || name.to_string(),
+            )
+            .into_any_element(),
+        )
+    }
+
+    /// A press on the first button of the tabs: it does what its sign says. The pin never writes the setting: it holds the drawer for as long as the window is open (`Drawer::pin`).
+    pub(super) fn press_the_tabs_control(&mut self, kind: TabsControl, cx: &mut Context<Self>) {
+        match kind {
+            TabsControl::Hide => self.put_the_tabs_away(cx),
+            TabsControl::Show => {
+                self.bring_back_the_tabs(cx);
+            }
+            TabsControl::Pin => {
+                self.tabs_drawer_mut().pin();
+                cx.notify();
+            }
+            TabsControl::Unpin => {
+                self.tabs_drawer_mut().unpin();
+                cx.notify();
+            }
         }
     }
 }

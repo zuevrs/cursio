@@ -763,6 +763,9 @@ mod hide_tests;
 // The reach of a drawer: the strip of the horizontal tabs has its own band, margin and no wait (`strip_hide.rs`), the list keeps its edge, none and 400 ms.
 #[cfg(test)]
 mod hide_reach_tests;
+// The pin that holds a drawer out (his A1212c): what the pointer, Escape and a press in a pane cannot end.
+#[cfg(test)]
+mod hide_pin_tests;
 // The list of what goes on with what needs the person first (`eye_group`, `build129` t4).
 #[cfg(test)]
 mod need_tests;

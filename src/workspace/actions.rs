@@ -341,10 +341,11 @@ impl Workspace {
             Command::TabsStripAt => cx.emit(WorkspaceEvent::Setting(Pick::StripAt(self.config.strip_at.other()))),
             // The other way than the one the window has now: the same word of the file that the choice `Bar when the list is away` of Settings writes (`chrome_when_list_away`).
             Command::ChromeOnHover => cx.emit(WorkspaceEvent::Setting(Pick::ChromeWhenListAway(self.config.chrome_when_list_away().other()))),
-            // The whole list put away or brought back is the window's own memory, as a swipe's (`sidebar_swipe.rs`): nothing is written.
-            Command::HideTabList => self.put_the_list_away(cx),
+            // The whole tabs put away or brought back, the list at either side and the bar along the top or the foot alike (his A1212c), is the window's own memory, as a swipe's (`sidebar_swipe.rs`):
+            // nothing is written.
+            Command::HideTabList => self.put_the_tabs_away(cx),
             Command::ShowTabList => {
-                self.bring_back_the_list(cx);
+                self.bring_back_the_tabs(cx);
             }
             // The two doors that the calm top bar leaves to the palette and the menus (`chrome_buttons`): the menu of Customize View, and the Board.
             Command::CustomizeView => self.open_customize_default(window, cx),
@@ -1000,16 +1001,16 @@ impl Workspace {
         self.run_command(command, window, cx);
     }
 
-    /// The View menu's `Show or Hide Tab List`: the list put away or brought back by the commands of the palette, or, where the list hides itself
-    /// (`tabs_hide`), its drawer in or out; with the tabs along the top there is no list to show, and it asks for the vertical tabs, the one door to it.
+    /// The View menu's `Show or Hide Tab List`, the one key of the tabs wherever they stand (his A1212c): the tabs that hide by the setting (`tabs_hide`) have their drawer or their strip in or out, and the tabs
+    /// that stand (`Always`) are put away by the commands of the palette and brought back by them, the list at either side and the bar along the top or the foot alike.
     pub(super) fn on_toggle_tab_list(&mut self, _: &ToggleTabList, window: &mut Window, cx: &mut Context<Self>) {
         // Zen mode keeps the list away: what asks for it ends Zen and leaves the list as the person had it (`zen.rs`).
         if self.zen_on() {
             self.leave_zen(window, cx);
             return;
         }
-        // The strip that hides (`tabs_hide`, with the tabs along the top) is brought or put away by the same key.
-        if self.strip_hides() {
+        // The strip that hides (`tabs_hide`, with the tabs along the top) is brought or put away by the same key; a bar that a hand put away is not that: the key lays it back.
+        if self.strip_hides() && !self.sidebar.hiding.strip.away {
             self.toggle_the_strip(cx);
             return;
         }
@@ -1017,13 +1018,7 @@ impl Workspace {
             self.toggle_the_drawer(cx);
             return;
         }
-        let command = if !self.vertical() {
-            Command::VerticalTabs
-        } else if self.sidebar.away {
-            Command::ShowTabList
-        } else {
-            Command::HideTabList
-        };
+        let command = if self.tabs_are_away() { Command::ShowTabList } else { Command::HideTabList };
         self.run_command(command, window, cx);
     }
 

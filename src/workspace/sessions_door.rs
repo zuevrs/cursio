@@ -1,6 +1,6 @@
 //! Where the sessions of the project are shown (his A1089a, the form `sessions_way`: «не нативно реализован. как третья нога», and the way he took, «b_cursor»). The past sessions are plain rows
 //! of the list of tabs, in the group of their project and after its live rows, in every layout that has a list (`past_rows.rs`), and no panel stands beside the panes for them. The doors to
-//! the sessions (the clock of the strip, ⌥⌘S, the palette, the View menu, a line of the `...` menu, the chip's menu) show them wherever the window keeps its list:
+//! the sessions (the clock of the strip's bar and the same clock in the head of the list and of its drawer, his A1212c; ⌥⌘S, the palette, the View menu, a line of the `...` menu, the chip's menu) show them wherever the window keeps its list:
 //!
 //! - the list stands in the layout: the rows are there already; the door turns the switch `Past sessions` on if it was off, scrolls the list to them and takes the keyboard to the foot's
 //!   filter (`Door::List`);

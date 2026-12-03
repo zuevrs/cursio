@@ -15,9 +15,10 @@
 //! the bar draws none of those at the same time and has them again when the drawer is gone. The past rows are in it too (his A1089a: the sessions have no panel beside the panes in
 //! any layout, so ⌥⌘S, the palette and the lines of the menus bring this drawer by hand with the rows on and the keyboard in its filter: `sessions_door.rs`; a drawer that the pointer
 //! brought is held while the filter has the keyboard, `drawer_is_held`). Its head has no panel sign (his A1085h) and holds the search and, where the list hides itself, the PIN at the place of the list's own
-//! hide button (`keep_toggle`, his A1179a: a list that came over the panes by its corner door went again at the next press, and nothing in it could keep it): a press on the pin writes `never`, the word that the
-//! row `Tab list` of Settings and the palette's `Always show the tab list` write, so the list is in the layout and the drawer is gone. The `tabs-list` door (the corner's, `list_door`; the bar's where the bar stays)
-//! is what brings the drawer, and lies under it. A list that a hand put away has no pin: its setting is `never` already, and its way back into the layout is the `side-show` door.
+//! hide button (`tabs_control`, `strip_hide.rs`, his A1179a and A1212c: a list that came over the panes by its corner door went again at the next press, and nothing in it could keep it): a press on the pin HOLDS the
+//! drawer (`Drawer::pin`): the pointer leaving, Escape and a press in a pane leave it where it is, the pin is lit while it holds, and the pin again, the key or the palette's `Hide the tab list` lets it go. The
+//! setting is not written, so the person's `On hover` is still what the file says. The `tabs-list` door (the corner's, `list_door`; the bar's where the bar stays) is what brings the drawer, and lies under
+//! it. A list that a hand put away has no pin: its setting is `never`, and its way back into the layout is the `side-show` door.
 //!
 //! A list that a hand put away (`sidebar.away`: its own button, the palette, the View menu or the swipe) has this drawer at the left edge too (his A964b: the list
 //! comes out by itself when the pointer goes to the edge, for as long as it stays there). That is a SECOND REASON FOR THE DRAWER (`drawer_on`) and not a second
@@ -436,7 +437,8 @@ impl Workspace {
         if event.keystroke.key != "escape" || m.control || m.alt || m.platform || m.shift || m.function {
             return;
         }
-        if !self.sidebar.hiding.drawer.is_up() || self.sidebar.menu.is_some() || self.mark_menu.is_some() || self.renaming.is_some() {
+        // A pinned drawer is not Escape's (his A1212c): the key goes on to the pane, as it does when no drawer is up.
+        if !self.sidebar.hiding.drawer.is_up() || self.sidebar.hiding.drawer.is_pinned() || self.sidebar.menu.is_some() || self.mark_menu.is_some() || self.renaming.is_some() {
             return;
         }
         let moment = self.hide_moment(cx);
@@ -669,6 +671,7 @@ impl Workspace {
         match hiding.drawer.cause() {
             Some(hide::Cause::Pointer) => "hides: drawer up (pointer)".to_string(),
             Some(hide::Cause::Hand) => "hides: drawer up (hand)".to_string(),
+            Some(hide::Cause::Pin) => "hides: drawer up (pin)\n".trim_end().to_string(),
             // A line of the dump for the scripts ends with a newline, as the strip's do (`describe_strip_hiding`); here it is put in the middle of the list's own line.
             Some(hide::Cause::Peek) => "hides: drawer up (peek)\n".trim_end().to_string(),
             None => "hides: drawer down".to_string(),
@@ -736,35 +739,6 @@ impl Workspace {
     /// (`tabs_side`: the left edge's, or the right edge's).
     pub(super) fn panel_sign(&self) -> &'static str {
         if self.list_at_right() { assets::PANEL_RIGHT } else { assets::PANEL_LEFT }
-    }
-
-    /// The first button of the list's head: it puts the whole list away (`put_the_list_away`, `sidebar_swipe.rs`). Its sign is the panel at the left edge,
-    /// the one a window draws for its sidebar; the Sessions button after it wears the clock and the layout button the list or the window's top band, so no
-    /// two buttons of the head are alike (`build130_tab_list_one_list`).
-    pub(super) fn hide_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        probe::named(
-            controls::bar_button("side-hide", self.panel_sign(), self.theme)
-                .tooltip(widgets::tip(tr!("Hide the tab list"), None, None, self.theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.put_the_list_away(cx))),
-            || "side-hide".to_string(),
-        )
-    }
-
-    /// The pin in the head of the drawer of a list that hides itself (`tabs_hide_on`), at the place where the list's own hide button stands: it keeps the list open (`keep_the_list_open`). It is no
-    /// panel sign, which the head of a drawer does not have (his A1085h), and a list in the layout has no pin at all: there is nothing there to keep.
-    pub(super) fn keep_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        probe::named(
-            controls::bar_button("side-keep", assets::PIN, self.theme)
-                .tooltip(widgets::tip(tr!("Keep the tab list open"), None, None, self.theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keep_the_list_open(cx))),
-            || "side-keep".to_string(),
-        )
-    }
-
-    /// The list stays open: the shell is asked to write `never` for `tabs_hide`, the one word that the row `Tab list` of Settings and `Always show the tab list` write, with no key or setting of its own. When the
-    /// shell has handed the window the config that file makes, `tabs_hide_changed` lets the drawer go and the panes glide to the room they have beside the list.
-    pub(super) fn keep_the_list_open(&mut self, cx: &mut Context<Self>) {
-        cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(TabsHide::Never)));
     }
 
     /// The same button in the bar while the list is away, first, in the place where the head's was: it brings the list back, as wide as it was. It is a disc where it stands in

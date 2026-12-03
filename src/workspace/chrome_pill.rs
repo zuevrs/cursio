@@ -21,6 +21,10 @@
 //! The window's own buttons are the system's views (GPUI moves them and does not hide them): `macos::set_lights_alpha` makes them as clear as the pill is, and hides them when it is
 //! away, so that they take no press either. A window that is not a Mac's has none, and what it shows is the caption's three buttons, with no capsule.
 //!
+//! The drawer of a list at the LEFT edge lies over the same corner with a head of its own: the pin that holds it, the Sessions clock and the search stand where the second capsule would be, and
+//! a pill over them took the press of the pin for the door of the list (`pack_tab_list_one_rule_1202`, his A1212c: «кнопка при этом там ничего не регулирует»). So while the drawer is drawn the
+//! pill is the window's own buttons alone (`drawer_has_the_corner`); the door and the plus come back with the pill when the drawer is gone, and the drawer's own foot has a plus.
+//!
 //! A window of Windows does the same at the other corner, with the same rule (his A979b of 2026-11-17: «светофор с другой стороны и его бы тоже как-то прятать»): the three buttons of its
 //! caption (minimize, maximize, close) are drawn by the app (`caption.rs`), so there are none to hide at rest and they come at the top RIGHT corner, flush as the bar draws them (`caption::pill`), while the
 //! pointer is there; they fade as they come and go and do not slide, the system's buttons do not float. The key means those three buttons there, whatever the tabs are (a list at the side or the strip along the top: the head's own buttons stand at the right edge in
@@ -638,6 +642,12 @@ impl Workspace {
         let _ = window;
     }
 
+    /// Whether the head of a drawer stands where the pill's second capsule would: the drawer of a list at the left edge is drawn now (up, or gliding in or out). The capsule is left out of
+    /// the picture while it is (the shape, which the first head keeps its room by, is not changed), so the pin, the clock and the search of the drawer's head can be pressed.
+    fn drawer_has_the_corner(&self) -> bool {
+        self.drawer_is_drawn() && !self.list_at_right()
+    }
+
     /// The pill over the panes: the window's own buttons stand in the first capsule (the system draws them; the capsule is the ground they stand on) and the way back for the list
     /// and Sessions in the second, on the floating tone with the edge and the shadow of what floats. It fades with `reveal`. Its capsules hold what is under them (`occlude`) only while
     /// the rule has it up: one that is going has no hold on the pane, though a button that can still be seen can still be pressed. Nothing is drawn while it is away, so that a click on
@@ -656,6 +666,7 @@ impl Workspace {
         }
         let shape = self.chrome_shape();
         let up = frame.up;
+        let buttons = shape.buttons.filter(|_| !self.drawer_has_the_corner());
         let capsule = |name: &'static str, (left, width): (f32, f32)| {
             div()
                 .id(name)
@@ -680,7 +691,7 @@ impl Workspace {
                     .when_some(shape.lights, |this, at| {
                         this.child(probe::named(crate::caption::drags_the_window(capsule("chrome-pill-lights", at)), || "chrome-pill-lights".to_string()))
                     })
-                    .when_some(shape.buttons, |this, at| {
+                    .when_some(buttons, |this, at| {
                         this.child(probe::named(
                             capsule("chrome-pill-buttons", at)
                                 .flex()

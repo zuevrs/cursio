@@ -55,12 +55,17 @@ fn a_lone_tab_that_is_drawn_is_drawn_whole_and_the_search_and_the_menu_are_never
 
 #[gpui_kit::test]
 fn the_plus_is_a_line_of_the_menu_when_the_strip_is_folded_and_the_right_side_would_not_fit(cx: &mut TestAppContext) {
-    let (_held, handle, workspace) = strip_scene(cx, 300.0, 1, TabsLayout::Horizontal, StripAt::Top, TabsHide::Never);
+    // MENDED to the new fact (`pack_tab_list_one_rule_1202`, his A1212c, rule 8): the bar has the one control of the tabs first, 36 points of the row, so the left group of the bar (the control, the clock and the
+    // scope's chip) now ends 204 points from the window's edge and the strip has no room at all in a window of 300, which the app never opens (under 560): the right side wraps to a second row there and the
+    // tab is drawn over it, whole (`a_lone_tab_that_is_drawn_is_drawn_whole...` reads that this is still so at 300). The window that is narrow in the way this test means, a strip with room for the chip and
+    // none for the plus, is 36 points wider than the 300 it was: 360.
+    let (_held, handle, workspace) = strip_scene(cx, 360.0, 1, TabsLayout::Horizontal, StripAt::Top, TabsHide::Never);
+    frames(cx, handle);
     let boxes = all_boxes(cx, handle);
-    assert!(boxes.contains_key("tabs-all"), "at 300 points the strip is the chip of the tabs: {:?}", boxes.keys().collect::<Vec<_>>());
+    assert!(boxes.contains_key("tabs-all"), "at 360 points the strip is the chip of the tabs: {boxes:?}");
     assert!(!boxes.contains_key("new-tab"), "the plus gave way: a capsule is not cut for it");
     assert!(read(cx, &workspace, |ws| ws.bar_away.borrow().contains(&"new-tab")), "and the one menu says it, so it is not lost");
-    assert!(cut(cx, handle, 300.0).is_empty(), "nothing the person needs is cut by the window's edge");
+    assert!(cut(cx, handle, 360.0).is_empty(), "nothing the person needs is cut by the window's edge");
     // With room for the plus it stands again, and the menu no longer says it.
     resize_to(cx, handle, 640.0);
     frames(cx, handle);

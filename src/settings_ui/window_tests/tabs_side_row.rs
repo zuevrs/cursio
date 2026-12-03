@@ -90,7 +90,7 @@ fn the_row_stands_under_the_theme_where_the_tabs_row_stood_and_moves_no_row_that
 
 #[gpui_kit::test]
 fn the_sentences_are_short_lines_in_the_words_of_the_page_and_name_the_place_the_tabs_stand_at(cx: &mut TestAppContext) {
-    use super::super::terminal_page::{tab_list_words, tabs_side_words};
+    use super::super::terminal_page::{on_hover_words, tabs_side_words};
     let _ = cx;
     for place in TabsPlace::ALL {
         let sentence = tabs_side_words(place);
@@ -106,17 +106,19 @@ fn the_sentences_are_short_lines_in_the_words_of_the_page_and_name_the_place_the
     assert_ne!(top, bottom);
     assert_ne!(top, left);
     // The row that says how the tabs hide names the place: at the left it is the edge and the fingers, at the right the mirror, at the top and the bottom the pointer alone (the strip has no swipe).
+    // MENDED (his A1212c, rule 8): this is the sentence under `On hover`, `on_hover_words` (it was the one sentence of the row, `tab_list_words`; each choice has its own now, and all twelve are one pattern: what the
+    // tabs do, and what their button or pin does), and it keeps the edge and the swipe that comes from it.
     // MENDED to the new fact (his A980b): the swipe's sentence went with its row, and the one sentence of `Tab list` names the pointer's edge AND the fingers' way (swipe right at the left edge, so swipe LEFT at the
     // right one): at the left it says `left edge` and `swipe right` and never `right edge`, at the right the mirror. It is two lines in the page (his A1039f cut it from `...when the pointer touches the left edge or two
     // fingers swipe right`, three lines in the column that the short words `Always` and `On hover` leave it at 480 points); no full stop at the end is.
-    let (left, right) = (tab_list_words(TabsPlace::Left), tab_list_words(TabsPlace::Right));
+    let (left, right) = (on_hover_words(TabsPlace::Left), on_hover_words(TabsPlace::Right));
     assert!(left.contains("left edge") && left.contains("swipe right") && !left.contains("right edge"), "{left:?}");
     assert!(right.contains("right edge") && right.contains("swipe left") && !right.contains("left edge"), "{right:?}");
-    let (top, bottom) = (tab_list_words(TabsPlace::Top), tab_list_words(TabsPlace::Bottom));
+    let (top, bottom) = (on_hover_words(TabsPlace::Top), on_hover_words(TabsPlace::Bottom));
     assert!(top.contains("top edge") && !top.contains("bottom") && !top.contains("swipe"), "{top:?}");
     assert!(bottom.contains("bottom edge") && !bottom.contains("top") && !bottom.contains("swipe"), "{bottom:?}");
     for place in TabsPlace::ALL {
-        assert!(!tab_list_words(place).ends_with('.'), "{place:?}");
+        assert!(!on_hover_words(place).ends_with('.'), "{place:?}");
     }
 }
 

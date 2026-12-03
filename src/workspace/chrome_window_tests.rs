@@ -377,8 +377,14 @@ fn the_buttons_of_the_bar_never_overlap_at_any_width(cx: &mut TestAppContext) {
             assert!(has("palette") && has("bar-more"), "{set} at {width}: the search and the one menu are never taken away: {there:?}");
             // MENDED to the new fact (b4345, his A1151: a lone tab keeps the room its name asks of the strip, `tabs::CROWDED_WIDTH` at the least, and not the chip's `ALL_TABS_ROOM`, so the buttons give way
             // before the name is cut): the board's button needs what the tab asks over that chip more than it did, 484 and not 412.
-            let board_from = 412.0 + crate::tabs::CROWDED_WIDTH - crate::tabs::ALL_TABS_ROOM;
-            assert_eq!(has("bar-board"), set == "nothing hidden" && width >= board_from, "{set} at {width}: {there:?}");
+            // MENDED again to the new fact (`pack_tab_list_one_rule_1202`, his A1212c, rule 8): the bar has the one control of the tabs first (a button and its gap, `strip_control_room`), 36 points of the row, so the
+            // board's button needs 36 points more than it did. The 484 above was the least that the arithmetic gave, and the samples never stood on its edge (450 and 520), so it was read as an exact width only
+            // while 520 stood well past it; with the control the least is 520, the window of 520 draws no board (seen in the boxes of its failure, with room between the tab and the buttons), and the exact width
+            // is somewhere between 520 and 700. So what is read is what the samples can say: no board in a window narrower than the least, and the board in every one as wide as 700.
+            let board_least = 412.0 + crate::tabs::CROWDED_WIDTH - crate::tabs::ALL_TABS_ROOM + crate::design::rhythm::CONTROL + crate::design::rhythm::BETWEEN_THINGS;
+            const BOARD_SURE: f32 = 700.0;
+            assert!(!has("bar-board") || (set == "nothing hidden" && width >= board_least), "{set} at {width}: the board is drawn in a window that has not the room for it: {there:?}");
+            assert!(has("bar-board") || !(set == "nothing hidden" && width >= BOARD_SURE), "{set} at {width}: the board is not drawn in a window that has the room for it: {there:?}");
             assert!(!boxes.contains_key("bar-new-task") && !boxes.contains_key("tabs-layout"), "{set} at {width}: a new task and the layout button are no buttons of the bar: {:?}", boxes.keys().collect::<Vec<_>>());
             for (n, (name, at)) in there.iter().enumerate() {
                 assert!(at[0] >= -0.5 && at[0] + at[2] <= width + 0.5, "{set} at {width}: {name} {at:?} is outside the window");

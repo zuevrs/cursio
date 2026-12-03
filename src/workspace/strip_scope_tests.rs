@@ -552,8 +552,8 @@ fn there_is_one_plus_on_the_screen_whatever_the_layout(cx: &mut TestAppContext) 
         assert!(seen.contains_key("new-tab"), "{name}: a plus is drawn: {:?}", seen.keys().collect::<Vec<_>>());
         let twice = crate::probe::names_at_two_places();
         assert!(twice.iter().all(|line| !line.starts_with("new-tab ")), "{name}: and it is the only one: {twice:?}");
-        // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock is the strip's button again (it is no plus, so the count above is as it was), and the list and the
-        // capsule of a list put away draw none.
-        assert_eq!(seen.contains_key("sessions"), name == "the strip", "{name}: the clock is the strip's alone: {:?}", seen.keys().collect::<Vec<_>>());
+        // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock is the strip's button again (it is no plus, so the count above is as it was), and the capsule of a list put away
+        // draws none. MENDED again (`pack_tab_list_one_rule_1202`, his A1212a, rule 8): the head of a list that stands has the clock too.
+        assert_eq!(seen.contains_key("sessions"), name != "the list put away", "{name}: the clock is the strip's and the standing list's, and a list put away has none: {:?}", seen.keys().collect::<Vec<_>>());
     }
 }

@@ -569,6 +569,9 @@ mod family_look_tests;
 // menu's line (`build130_tab_list_one_list`, group 6).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_list_hide_tests;
+// The tabs have one way to be put away and one to bring back wherever they stand: the bar's button, the pin, the key and the two commands (his A1212c).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_control_tests;
 // The project's chip of the bar is drawn only where there is a project to name (`build130_tab_list_one_list`, group 7).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_list_chip_tests;

@@ -311,6 +311,12 @@ impl Workspace {
         if doors.sessions == chrome_buttons::Home::Bar { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
     }
 
+    /// What the one control of the tabs takes at the left of the strip's bar (`tabs_control`): the button and the gap after it where the tabs stand along the top or the foot, nothing where they are in a
+    /// list (the window's strip for want of room has no control: there is no list to put away). The chip of the scope stands that far from the lights, and the menu that hangs from it begins there.
+    pub(super) fn strip_control_room(&self) -> f32 {
+        if self.vertical() { 0.0 } else { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS }
+    }
+
     /// The picture of a tab that was closed a moment ago, narrowing to nothing where its chip was; the tabs after it come to
     /// the gap as it goes. It is a picture and nothing else: it takes no click.
     pub(super) fn chip_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
@@ -455,6 +461,26 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx)))
                 .on_mouse_down(MouseButton::Right, self.hide_on_right_press("sessions", cx))
                 .child(self.clock_marker()),
+            || "sessions".to_string(),
+        )
+    }
+
+    /// The same door in the head of the list of the vertical tabs, beside its first button (his A1212a, 2026-12-02, «часы слева ... в вертикальном виде её нет там, где я ожидаю»): the clock, the
+    /// same sign, the same words and keys in its tip, the same `toggle_sessions`, and the same name for a script, so one script clicks the clock in either layout. Where the strip's clock opens a
+    /// card, this one shows the rows of the list or of its drawer (`sessions_door.rs`), and it is lit while they are shown. It has no right press to hide it: the vertical list has no row in Customize
+    /// View to bring a hidden one back (`chrome_buttons::MOVED_INTO_THE_LIST`), and a head has no button that a person could lose.
+    pub(super) fn sessions_head_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let open = self.sessions_shown();
+        probe::named(
+            controls::bar_button("sessions", assets::HISTORY, self.theme)
+                .selected(open)
+                .tooltip(widgets::tip(
+                    if open { tr!("Hide Sessions") } else { tr!("Show Sessions") },
+                    None,
+                    tip_keys("focus-sessions", "\u{2325}\u{2318}S"),
+                    self.theme,
+                ))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
             || "sessions".to_string(),
         )
     }
@@ -1247,6 +1273,10 @@ impl Workspace {
         // (his A914c), and the list's own group `Earlier` is the door while the list stands in the layout, so the plan gives the bar none there.
         let sessions_drawn = doors.sessions == chrome_buttons::Home::Bar;
         let sessions_button = sessions_drawn.then(|| self.sessions_toggle(cx));
+        // The one control of the tabs (`tabs_control`, `strip_hide.rs`, his A1212c) is the first button of the bar of the tabs along the top or the foot, before the clock, as the list's head has its first
+        // button before the clock: it puts the bar away, lays it back, or holds it out, by the same sign and the same words as the list's.
+        // A window under 480 points whose setting says "list" has the strip too, and no list to put away (the setting that put the tabs in a list says nothing of a strip that stands for want of room): it has no control.
+        let strip_control = (draw_strip && !self.vertical()).then(|| self.tabs_control(self.strip_hides(), cx)).flatten();
         // The capsule of Back and Forward (`nav_buttons.rs`, b4145; off until the file or Settings turns it on) stands after the clock, in the row of the strip: where the list does not stand beside it at the
         // left (the tabs along the top, a list that is put away or hides itself, a list at the right edge, where the lights are still at the left). Where the list stands at the left its head holds
         // the capsule (`side_column`), and in the row of the heads (`merged`) the bar is not drawn from the left and the capsule has no place.
@@ -1299,6 +1329,7 @@ impl Workspace {
             + if capsule_plus { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if hides { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if files_at_left.is_some() { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+            + if strip_control.is_some() { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if sessions_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if nav.is_some() { super::nav_buttons::room() + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if draw_strip { self.scope_room(window_width) } else { 0.0 }
@@ -1587,6 +1618,8 @@ impl Workspace {
             .when(left == 0.0 && !window.is_fullscreen() && !at_foot, |this| {
                 this.child(crate::caption::drags_the_window(div().absolute().top_0().left_0().w(px(pad_left - 8.0)).h_full()))
             })
+            // The one control of the tabs stands first in the bar of the tabs along the top or the foot, where the head of the list has its own (`tabs_control`).
+            .children(strip_control)
             // The way back for a list that was put away stands first, where the head of the list had the button that put it away.
             .children(show_toggle)
             .children(capsule_plus_button)

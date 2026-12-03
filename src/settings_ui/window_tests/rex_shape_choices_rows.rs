@@ -36,20 +36,25 @@ fn a_press_on_hidden_writes_its_word_and_the_line_for_a_script_reads_it_back(cx:
 }
 
 /// The sentence under the row for `Hidden`: the pointer brings nothing then, so it says how the tabs come back (the command of the palette, and at the list the key that walks the areas), in the page's own words;
-/// the other two choices have the sentence they had.
+/// the other two choices have a sentence of their own (his A1212c): the three are one pattern at every place, what the tabs do and what their button or pin does.
 #[gpui_kit::test]
-fn the_sentence_for_hidden_says_how_the_tabs_come_back_and_the_other_two_keep_theirs(cx: &mut TestAppContext) {
-    use super::super::terminal_page::{hidden_words, tab_list_sentence, tab_list_words};
+fn the_sentence_for_hidden_says_how_the_tabs_come_back_and_the_other_two_have_their_own(cx: &mut TestAppContext) {
+    use super::super::terminal_page::{always_words, hidden_words, on_hover_words, tab_list_sentence};
     let _ = cx;
     for place in [TabsPlace::Left, TabsPlace::Right, TabsPlace::Top, TabsPlace::Bottom] {
         let sentence = hidden_words(place);
         assert!(sentence.contains("Reveal the tabs"), "the line names the command of the palette that brings the tabs back, at every place: {sentence:?}");
-        assert!(!sentence.ends_with('.'), "the page's sentences have no full stop: {sentence:?}");
-        assert!(sentence.chars().count() <= 72, "a sentence that does not wrap in the page: {sentence:?}");
         assert_eq!(tab_list_sentence(place, TabsHide::Hidden), sentence, "the row says it while the choice is `Hidden`");
-        assert_eq!(tab_list_sentence(place, TabsHide::Never), tab_list_words(place), "`Always` has the sentence it had");
-        assert_eq!(tab_list_sentence(place, TabsHide::Auto), tab_list_words(place), "`On hover` has the sentence it had");
-        assert_ne!(sentence, tab_list_words(place), "and `Hidden` says another thing: what the pointer does at the edge is nothing");
+        // MENDED to the new fact (his A1212c, rule 8): `Always` and `On hover` had the one sentence of the row (`tab_list_words`); each choice says what it does at the place the tabs stand now, and the twelve are
+        // short lines with no full stop that are all different.
+        assert_eq!(tab_list_sentence(place, TabsHide::Never), always_words(place), "`Always` has its own sentence");
+        assert_eq!(tab_list_sentence(place, TabsHide::Auto), on_hover_words(place), "`On hover` has its own");
+        let three = [always_words(place).to_string(), on_hover_words(place).to_string(), sentence];
+        for line in &three {
+            assert!(!line.ends_with('.'), "the page's sentences have no full stop: {line:?}");
+            assert!(line.chars().count() <= 72, "a sentence that does not wrap in the page: {line:?}");
+        }
+        assert!(three[0] != three[1] && three[1] != three[2] && three[0] != three[2], "and each choice says another thing at {place:?}: {three:?}");
     }
 }
 

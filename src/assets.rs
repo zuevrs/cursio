@@ -137,6 +137,10 @@ pub const STEER: &str = "cursio/steer.svg";
 /// A window with a column down its left side, and with one down its right: the sessions' panel and the files' and changes'.
 pub const PANEL_LEFT: &str = "cursio/panel-left.svg";
 pub const PANEL_RIGHT: &str = "cursio/panel-right.svg";
+/// The same window with a bar along its top, and with one along its foot: the sign of the one control of the tabs where they stand along the top or the foot (`strip_hide.rs`, his A1212c), as the
+/// two above are the sign of the list at either side.
+pub const PANEL_TOP: &str = "cursio/panel-top.svg";
+pub const PANEL_BOTTOM: &str = "cursio/panel-bottom.svg";
 /// A list, one line under the other: the button of the list of the tabs, and the sign of a list of processes or of plan mode. It has no frame, so it is not taken for the Sessions
 /// sign (`PANEL_LEFT`).
 pub const LIST: &str = "cursio/list.svg";
@@ -280,6 +284,8 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("steer"),
     icon_file!("panel-left"),
     icon_file!("panel-right"),
+    icon_file!("panel-top"),
+    icon_file!("panel-bottom"),
     icon_file!("list"),
     icon_file!("arrow-left"),
     icon_file!("arrow-right"),

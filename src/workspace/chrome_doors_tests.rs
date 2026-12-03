@@ -5,6 +5,9 @@
 //! a line of the one menu for the Sessions and no clock; since `build_horizontal_sessions_door` (his A983c) the strip has the clock again, first after the lights, and a button that a
 //! person hid is still a line of the one menu there and none where the list holds the door. The keys, the commands and the palette's lines are the
 //! same everywhere. The plan itself is data (`chrome_buttons::plan`, its own tests); these are the windows that draw it. GPUI's test platform; nothing is saved anywhere.
+//!
+//! Changed by `pack_tab_list_one_rule_1202` (his A1212a, «часы ... в вертикальном виде её нет там, где я ожидаю»): the HEAD of a list that stands in the layout has the Sessions clock the bar has, after its first
+//! button, and the bar has none beside it; the plan still says `Rows` for the Sessions, which is no word about the head's own clock (it is the list's door, as its hide button is, and Customize View has no row for it).
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
@@ -86,14 +89,16 @@ fn names(seen: &BTreeMap<String, [f32; 4]>) -> Vec<&str> {
     seen.keys().map(String::as_str).collect()
 }
 
+// MENDED to the new fact (`pack_tab_list_one_rule_1202`, his A1212a, rule 8): the Sessions clock was no button while the list stood in the layout (`build297_sessions_in_the_list`, his A857); the head of the list
+// has the clock the bar has now, after its first button, and the bar has none beside it. The projects chip is still no button of either.
 #[gpui_kit::test]
-fn a_wide_list_has_neither_the_sessions_button_nor_the_projects_chip_in_its_head_or_the_bar(cx: &mut TestAppContext) {
+fn a_wide_list_has_the_sessions_clock_in_its_head_and_no_projects_chip_in_its_head_or_the_bar(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, |_| {});
     let seen = boxes(cx, handle, &workspace);
     assert_eq!(column(cx, &workspace, 1000.0), Column::Shown);
-    for door in ["sessions", "projects-chip"] {
-        assert!(!seen.contains_key(door), "{door} is no button while the list stands in the layout: {:?}", names(&seen));
-    }
+    assert!(!seen.contains_key("projects-chip"), "projects-chip is no button while the list stands in the layout: {:?}", names(&seen));
+    let (clock, list) = (*seen.get("sessions").unwrap_or_else(|| panic!("the head of the list has the clock: {:?}", names(&seen))), seen["sidebar"]);
+    assert!(clock[0] >= list[0] && clock[0] + clock[2] <= list[0] + list[2], "and it stands in the list's column, not in the bar: {clock:?} {list:?}");
     assert!(away(cx, &workspace).iter().all(|id| !["sessions", "projects-chip"].contains(id)), "and neither is a line of the one menu: {:?}", away(cx, &workspace));
     // What stays where it was: the list's head and foot hold the search, the one menu and the buttons that put the list away and add a tab; the bar keeps the files.
     for door in ["side-hide", "side-search", "side-more", "new-tab", "files"] {
@@ -153,14 +158,15 @@ fn a_list_that_hides_itself_has_no_clock_in_the_bar_either(cx: &mut TestAppConte
     assert!(away(cx, &workspace).contains(&"sessions"), "the Sessions are a line of the one menu: {:?}", away(cx, &workspace));
 }
 
+// MENDED to the new fact (`pack_tab_list_one_rule_1202`, his A1212a, rule 8): the clock is a button of the head of a list at the right edge too, in the column and not in the bar; the chip is none.
 #[gpui_kit::test]
-fn a_list_at_the_right_has_neither_door_either(cx: &mut TestAppContext) {
+fn a_list_at_the_right_has_the_clock_in_its_head_and_no_projects_chip_either(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, |ws| ws.config.tabs_side = TabsSide::Right);
     let seen = boxes(cx, handle, &workspace);
     assert_eq!(column(cx, &workspace, 1000.0), Column::Shown, "the list at the right is the column of the layout as the one at the left is");
-    for door in ["sessions", "projects-chip"] {
-        assert!(!seen.contains_key(door), "{door}: {:?}", names(&seen));
-    }
+    assert!(!seen.contains_key("projects-chip"), "projects-chip: {:?}", names(&seen));
+    let (clock, list) = (*seen.get("sessions").unwrap_or_else(|| panic!("the head of the list at the right has the clock: {:?}", names(&seen))), seen["sidebar"]);
+    assert!(clock[0] >= list[0] && clock[0] + clock[2] <= list[0] + list[2], "in the column at the right, not in the bar: {clock:?} {list:?}");
     // Mended by `build297_sessions_in_the_list` (his A857, rule 8): the Sessions button of a list at the right stayed in the bar after the lights, because the panel opened at the left of
     // the window; the sessions are the list's own group now, at either edge, and the panel is not drawn beside a list.
     assert!(!cx.update(|cx| workspace.read(cx).files.sessions.open), "nothing is open");
@@ -210,7 +216,8 @@ fn a_button_that_was_hidden_is_a_line_of_the_menu_in_the_strip_and_none_where_th
         })
     });
     let seen = boxes(cx, handle, &workspace);
-    assert!(!seen.contains_key("sessions") && !seen.contains_key("projects-chip"), "{:?}", names(&seen));
+    // MENDED to the new fact (`pack_tab_list_one_rule_1202`, his A1212a, rule 8): the head of the list has its own clock whatever the strip's was told, so the word `sessions` does nothing to it.
+    assert!(seen.contains_key("sessions") && !seen.contains_key("projects-chip"), "{:?}", names(&seen));
     let lines = away(cx, &workspace);
     assert!(!lines.contains(&"sessions") && !lines.contains(&"projects-chip"), "no line where there is no button to bring back: {lines:?}");
     assert_eq!(

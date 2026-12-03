@@ -7,7 +7,7 @@
 //! The list put away is the window's own memory (`SidebarState::away`): the file's `tabs` key is not changed, a restart has the list back, and
 //! while it is away the window's top is one row (`one_row`) and the corner of its first head has the door that brings the list back, as it has with a list that hides itself
 //! (its door brings the drawer: `list_door`; a window under 480 points has the strip, as it always had, and so has a window of Windows its bar). A swipe is one door to it; the first button of the
-//! list's head (`hide_toggle`), the palette's `Hide the tab list` and the View menu's line are the others, and `put_the_list_away` is their one
+//! list's head (`tabs_control`), the palette's `Hide the tab list` and the View menu's line are the others, and `put_the_list_away` is their one
 //! rule. Every other door to the layout of the tabs (the button of the bar, the item of the View menu, the palette's two commands) brings the list
 //! back before it flips anything, so a person who put it away has a way back that says what it does. The width that was dragged is kept:
 //! `SidebarState::width` is written only by the drag of the list's own edge, never by a window that is made another size, so the list comes back as

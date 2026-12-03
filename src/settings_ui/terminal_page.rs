@@ -260,12 +260,12 @@ pub(super) const INTERFACE_STYLE_WORDS: &str = "interface style glass classic tr
 /// The words of the row `Bar when the list is away` are here too (his A1163d: the list put away is one event and has the one row; what the window's top buttons do with it is the key `chrome_when_list_away`, which the
 /// palette's two lines write), so a search for that title, `top buttons` or `traffic lights` lands on this row.
 /// These are a Mac's words: they name the View menu, whose line `Show or Hide Tab List` brings the tabs back (`app.rs`). A PC has no such menu, so it is given `TAB_LIST_WORDS_PC`.
-pub(super) const TAB_LIST_WORDS: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot hidden reveal the tabs palette view menu f6 never locked out key brings bar when the list is away top buttons chrome lights traffic pill corner quiet appear";
+pub(super) const TAB_LIST_WORDS: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot hidden reveal the tabs palette view menu f6 never locked out key brings bar when the list is away top buttons chrome lights traffic pill corner quiet appear pin pinned hold holds keep stays button one control sign panel bring away";
 /// The same words for a PC, without the View menu. A search is matched word by word, so with `menu` here and `bar` among the old words a search for the `menu bar` found this row, which a PC has no menu bar
 /// for (`window_tests/hidden_rows.rs`: nothing on a PC is found by it).
-const TAB_LIST_WORDS_PC: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot hidden reveal the tabs palette f6 never locked out key brings bar when the list is away top buttons chrome lights traffic pill corner quiet appear";
+const TAB_LIST_WORDS_PC: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot hidden reveal the tabs palette f6 never locked out key brings bar when the list is away top buttons chrome lights traffic pill corner quiet appear pin pinned hold holds keep stays button one control sign panel bring away";
 
-/// The column that the sentences of the row `Tab list` were cut for: two lines of them in 202 points (`tab_list_words`). The row's track has three choices and is 222 points wide, so beside it a window 480 points
+/// The column that the sentences of the row `Tab list` were cut for: two lines of them in 202 points (`tab_list_sentence`). The row's track has three choices and is 222 points wide, so beside it a window 480 points
 /// wide left the sentence 133 and it was three lines; the track goes under the sentence there (`Row::words_least`), as the control of any row does when it would leave the words less.
 const TAB_LIST_WORDS_LEAST: f32 = 202.0;
 
@@ -274,39 +274,46 @@ pub(super) fn tab_list_keywords() -> &'static str {
     if mac_only::windows_here() { TAB_LIST_WORDS_PC } else { TAB_LIST_WORDS }
 }
 
-/// What the row says under its title (his A980b): what `On hover` does at the place the tabs stand at (`TabsPlace`, his A1039f): the list slides out when the pointer touches its edge or when the
-/// fingers swipe in from it (the swipe is on whenever the list hides, `workspace::sidebar_swipe`), and the strip along the top comes back into the bar's row, the one along the bottom comes up over the panes, when the
-/// pointer touches their edge (`workspace::strip_hide`). The strip has no swipe. It is two lines at most in the column the two choices leave it, and does not begin with the words of the choice that stands
-/// beside it (his A1013d). The two choices have the short words `Always` and `On hover` since his A1039f, so the track sits beside the sentence in a window 480 points wide (the old words put it under the
-/// sentence there) and the column is 202 points: the sentences of the list are cut to hold in two lines of it, as the kit measured them. The page and the index of its search both read this one function.
-/// The two sentences of the list end with what keeps the drawer open (his A1179a): the list that hides comes over the panes when it is asked for and goes again, and the pin in its head (`keep_toggle`)
-/// is the one way to make it stay, which a person who read only the choice's name had no way to learn. The strip along the top or the bottom has no pin, so its two sentences say nothing of one.
-pub(super) fn tab_list_words(place: config::TabsPlace) -> &'static str {
+/// What the row `Tab list` says under its title, for the choice that stands and the place the tabs stand at, in ONE pattern (his A1212c, 2026-12-02: «и вот эту настройку не понимаю»): where the tabs are at rest,
+/// then a semicolon, then what the one button of the tabs does there (`workspace::strip_hide::tabs_control`, the same in the list's head and in the bar along the top or the foot). With `Always` the tabs stand and
+/// that button puts them away and brings them back; with `On hover` they come when the pointer touches their edge (or, for the list, when two fingers swipe in from it: the swipe is on whenever the list hides,
+/// `workspace::sidebar_swipe`) and the button is a PIN that holds them out; with `Hidden` (`hidden_words`) they come by hand and the pin is the same. None begins with the word of the choice beside it
+/// (his A1013d), none ends with a full stop, and each is two lines at most in the column that the three choices leave it (`TAB_LIST_WORDS_LEAST`), which the kit measured. The page and the index of its search read
+/// `tab_list_sentence`, the one function that has all twelve (`always_words`, `on_hover_words` and `hidden_words` are its three columns).
+pub(super) fn always_words(place: config::TabsPlace) -> &'static str {
     match place {
-        config::TabsPlace::Left => tr!("Slides out at the left edge or on a swipe right; its pin keeps it open"),
-        config::TabsPlace::Right => tr!("Slides out at the right edge or on a swipe left; its pin keeps it open"),
-        config::TabsPlace::Top => tr!("The whole bar comes back when the pointer touches the top edge"),
-        config::TabsPlace::Bottom => tr!("The whole bar comes up when the pointer touches the bottom edge"),
+        config::TabsPlace::Left | config::TabsPlace::Right => tr!("Stays beside the panes; its button hides and shows it"),
+        config::TabsPlace::Top => tr!("The whole bar stays along the top; its button hides and shows it"),
+        config::TabsPlace::Bottom => tr!("The whole bar stays along the foot; its button hides and shows it"),
+    }
+}
+/// What the row says while the choice is `On hover`: how the tabs come at the place they stand, and that the pin holds them out (see `always_words`).
+pub(super) fn on_hover_words(place: config::TabsPlace) -> &'static str {
+    match place {
+        config::TabsPlace::Left => tr!("Slides out at the left edge or on a swipe right; its pin holds it out"),
+        config::TabsPlace::Right => tr!("Slides out at the right edge or on a swipe left; its pin holds it out"),
+        config::TabsPlace::Top => tr!("The whole bar comes down at the top edge; its pin holds it out"),
+        config::TabsPlace::Bottom => tr!("The whole bar comes up at the bottom edge; its pin holds it out"),
     }
 }
 /// What the row says while the choice is `Hidden` (his A1046b): the pointer brings nothing then, so the line says how the tabs come back, which is `Reveal the tabs` in the palette and, where the tabs stand in the list, the key
-/// that walks the areas of the window (F6, `workspace/focus_areas.rs`: the list is an area of its own while it hides, and the key brings its drawer), as the person's own keymap has it. A person who chose it is never locked
-/// out, and the line is one of the page's sentences: no full stop, two lines at most in the column the three choices leave it.
+/// that walks the areas of the window (F6, `workspace/focus_areas.rs`: the list is an area of its own while it hides, and the key brings its drawer), as the person's own keymap has it, then what the pin does, as the
+/// two other choices' sentences end. A person who chose it is never locked out, and the line is one of the page's sentences: no full stop, two lines at most in the column the three choices leave it.
 pub(super) fn hidden_words(place: config::TabsPlace) -> String {
     let command = tr!("Reveal the tabs");
     let in_the_list = matches!(place, config::TabsPlace::Left | config::TabsPlace::Right);
     match crate::keymap::live::hint("focus-next-area").filter(|_| in_the_list) {
-        Some(key) => tr_f!("Comes back with {key} or {command} in the palette", key = key, command = command),
-        // With the tabs along the top the whole bar hides (his A1144d), and since his A1163a so does the bar at the foot with its tabs: the line says so for both.
-        None if matches!(place, config::TabsPlace::Top | config::TabsPlace::Bottom) => tr_f!("The whole bar comes back with {command} in the palette", command = command),
-        None => tr_f!("Comes back with {command} in the palette", command = command),
+        Some(key) => tr_f!("Away until {key} or {command} in the palette; its pin holds it out", key = key, command = command),
+        // The tabs along the top and the foot have no key but the palette's command and the View menu's line.
+        None => tr_f!("Away until {command} in the palette; its pin holds it out", command = command),
     }
 }
-/// The sentence of the row `Tab list` for the choice that stands: what `On hover` does while the choice is `Always` or `On hover`, how the tabs come back while it is `Hidden`. The page and the index of its search both read it.
+/// The sentence of the row `Tab list` for the choice that stands at the place the tabs stand at: all twelve of them are here. The page and the index of its search both read it.
 pub(super) fn tab_list_sentence(place: config::TabsPlace, hide: config::TabsHide) -> String {
     match hide {
         config::TabsHide::Hidden => hidden_words(place),
-        config::TabsHide::Never | config::TabsHide::Auto => tab_list_words(place).to_string(),
+        config::TabsHide::Never => always_words(place).to_string(),
+        config::TabsHide::Auto => on_hover_words(place).to_string(),
     }
 }
 /// What the row `Resize the window with the tab list` says under its title (his A1046a), and what the search matches it against: the page's row and the search's table share them. The line says what the switch
@@ -922,7 +929,7 @@ impl SettingsView {
     }
 
     /// The row `Tab list` (his A980b): the sentence that says what `Hidden at the edge` does, in the fingers' own way, and under it, once a swipe was heard with the list hidden at the edge, the line that says what the last
-    /// gesture the window heard came to, so that a person who swipes can see whether it worked (fix434). The sentence is the one the search reads too (`tab_list_words`).
+    /// gesture the window heard came to, so that a person who swipes can see whether it worked (fix434). The sentence is the one the search reads too (`tab_list_sentence`).
     fn tab_list_row(&self, control: impl IntoElement + 'static) -> Item {
         let config = &self.config;
         let says = tab_list_sentence(config::TabsPlace::of(config), config.tabs_hide);

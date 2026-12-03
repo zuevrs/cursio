@@ -1,7 +1,8 @@
 //! The clock is back in the strip (`build_horizontal_sessions_door`, his A983b and A983c: «the door is the clock»). With the tabs along the top the older sessions are a card that hangs from
-//! the button that opens it (`sessions_door.rs`; they had a panel at the left of the panes until his A1089a), first after the window's lights and before the chip of the scope: a press opens
-//! the card and a second press puts it away. The vertical layout, whose list has the group `Earlier`, draws no such button, a window too narrow for the list is a strip and draws it, a list
-//! that is put away keeps the plus in its capsule (his A914c), and a person who hid the button has its line in the bar's `...` menu. GPUI's test platform; nothing is saved anywhere.
+//! the button that opens it (`sessions_door.rs`; they had a panel at the left of the panes until his A1089a), after the one control of the tabs (`bar-hide`, his A1212c) and before the chip of the scope:
+//! a press opens the card and a second press puts it away. The vertical layout draws the same button in the head of its list, after the list's hide button (his A1212a: it drew none, the list having the group
+//! `Earlier`), a window too narrow for the list is a strip and draws it in the bar, a list that is put away keeps the plus in its capsule (his A914c), and a person who hid the button has its line in the bar's
+//! `...` menu. GPUI's test platform; nothing is saved anywhere.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, spots};
@@ -81,17 +82,19 @@ fn panels(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
 }
 
 #[gpui_kit::test]
-fn with_the_tabs_along_the_top_the_clock_is_the_first_button_after_the_lights_and_a_press_opens_the_card_and_a_second_puts_it_away(cx: &mut TestAppContext) {
+fn with_the_tabs_along_the_top_the_clock_follows_the_one_control_of_the_tabs_and_a_press_opens_the_card_and_a_second_puts_it_away(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, |_| {});
     assert_eq!(column(cx, &workspace, 1000.0), Column::Strip);
     let seen = boxes(cx, handle);
     assert!(seen.contains_key("sessions"), "the strip's bar has the clock: {:?}", names(&seen));
     assert!(!sessions_open(cx, &workspace) && !seen.contains_key("sessions-card"), "the sessions are shut and the card is not drawn: {:?}", names(&seen));
-    // First after the lights, and the chip of the scope after it, one gap away: nothing of the bar's row stands to the left of the clock.
-    let (clock, chip) = (seen["sessions"], seen["strip-scope-chip"]);
+    // MENDED to the new fact (`pack_tab_list_one_rule_1202`, his A1212c, rule 8): the clock was the first button after the lights; the first is the one control of the tabs now (`bar-hide`, the button that the
+    // head of the list has first), the clock follows it one gap away, and the chip of the scope after the clock, one gap away: nothing else of the bar's row stands to the left of the clock.
+    let (control, clock, chip) = (*seen.get("bar-hide").unwrap_or_else(|| panic!("the bar has the one control of the tabs first: {:?}", names(&seen))), seen["sessions"], seen["strip-scope-chip"]);
+    assert!((clock[0] - (control[0] + control[2] + crate::design::rhythm::BETWEEN_THINGS)).abs() < 0.5, "the clock is after the control, one gap away: {control:?} {clock:?}");
     assert!(chip[0] >= clock[0] + clock[2], "the chip is after the clock: {clock:?} {chip:?}");
     assert!((chip[0] - (clock[0] + clock[2] + crate::design::rhythm::BETWEEN_THINGS)).abs() < 0.5, "one gap between them: {clock:?} {chip:?}");
-    for (name, at) in seen.iter().filter(|(name, at)| name.as_str() != "sessions" && (at[1] - clock[1]).abs() < 1.0) {
+    for (name, at) in seen.iter().filter(|(name, at)| !["sessions", "bar-hide"].contains(&name.as_str()) && (at[1] - clock[1]).abs() < 1.0) {
         assert!(at[0] >= clock[0] + clock[2] - 0.5, "{name} is in the bar's row and stands before the clock: {at:?} {clock:?}");
     }
 
@@ -113,19 +116,19 @@ fn with_the_tabs_along_the_top_the_clock_is_the_first_button_after_the_lights_an
 }
 
 #[gpui_kit::test]
-fn a_list_in_the_layout_and_a_list_put_away_draw_no_clock_and_a_window_too_narrow_for_the_list_draws_it(cx: &mut TestAppContext) {
-    // The vertical layout: the list's own group `Earlier` is the door while the list stands, so there is no button and no line of the menu. A list that is put away is the window in one row,
-    // where the capsule keeps its plus and the way back (his A914c) and the Sessions are a line of the menu. A window under 480 points has no room for the list: its tabs are along the top,
-    // whatever the setting says, and the bar draws the clock.
+fn a_list_in_the_layout_draws_the_clock_in_its_head_and_a_list_put_away_none_and_a_window_too_narrow_for_the_list_draws_it_in_the_bar(cx: &mut TestAppContext) {
+    // The vertical layout: the head of the list has the clock, and there is no line of the menu for a button that is drawn (MENDED to the new fact, `pack_tab_list_one_rule_1202`, his A1212a, rule 8: the list's own
+    // group `Earlier` was the only door while the list stood, so there was no button). A list that is put away is the window in one row, where the capsule keeps its plus and the way back (his A914c) and the
+    // Sessions are a line of the menu. A window under 480 points has no room for the list: its tabs are along the top, whatever the setting says, and the bar draws the clock.
     for (what, width, put_away, column_is, clock) in [
-        ("a list in the layout", 1000.0, false, Column::Shown, false),
+        ("a list in the layout", 1000.0, false, Column::Shown, true),
         ("a list put away", 1000.0, true, Column::Away, false),
         ("a window under 480 points", 410.0, false, Column::Strip, true),
     ] {
         let (_guard, handle, workspace) = open(cx, width, TabsLayout::Vertical, move |ws| ws.sidebar.away = put_away);
         assert_eq!(column(cx, &workspace, width), column_is, "{what}");
         let seen = boxes(cx, handle);
-        assert_eq!(seen.contains_key("sessions"), clock, "{what}: the clock is drawn only in a strip: {:?}", names(&seen));
+        assert_eq!(seen.contains_key("sessions"), clock, "{what}: the clock is drawn in a strip and in the head of a list that stands: {:?}", names(&seen));
         if put_away {
             assert!(seen.contains_key("new-tab"), "{what}: the capsule keeps its plus where the clock never stood again: {:?}", names(&seen));
         }
@@ -157,7 +160,7 @@ fn a_person_who_hid_the_clock_has_none_and_its_line_in_the_one_menu_opens_the_ca
 }
 
 /// The chip of the scope stands one clock further to the right than it did, so the menu that it opens hangs where the chip is and not under the clock (the anchor of the menu is the chip's
-/// left edge, which the bar knows from the room that its first button takes).
+/// left edge, which the bar knows from the room that its first buttons take: the one control of the tabs, `strip_control_room`, and the clock).
 #[gpui_kit::test]
 fn the_menu_of_the_scopes_chip_hangs_at_the_chip_and_not_under_the_clock(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, 1000.0, TabsLayout::Horizontal, |_| {});

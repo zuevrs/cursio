@@ -75,10 +75,10 @@ fn the_row_stands_after_the_details_in_the_group_of_the_tabs_and_moves_no_row_th
 
 #[gpui_kit::test]
 fn the_sentence_says_what_the_choice_does_and_changes_with_the_place(cx: &mut TestAppContext) {
-    use super::super::terminal_page::tab_list_words;
+    use super::super::terminal_page::on_hover_words;
     use crate::config::TabsPlace::{Bottom, Left, Right, Top};
     let _ = cx;
-    let (left, right, top, bottom) = (tab_list_words(Left), tab_list_words(Right), tab_list_words(Top), tab_list_words(Bottom));
+    let (left, right, top, bottom) = (on_hover_words(Left), on_hover_words(Right), on_hover_words(Top), on_hover_words(Bottom));
     // MENDED (his A980b): the row said `Hidden until the pointer touches the left edge, like the Dock. The bar then names only the tab in front` under a switch; it is one sentence now, under the two choices, that says
     // what `Hidden at the edge` does by the pointer and by the fingers (the swipe is on by itself there), at the edge the list stands at. A Mac and a PC read the same: there is no Dock in it.
     // MENDED again to the new fact (his A1013d, `pack_cards_text_walls_1119`): the sentence began with the words of the choice that stands beside it ("Hidden at the edge: the list stays out of the way") and was four lines;

@@ -719,10 +719,10 @@ impl Workspace {
                     Command::RevealTabs => self.reveal_is_offered(),
                     // A glance at the bar is offered while the window hides something at the top that is not on show (`glance.rs`).
                     Command::GlanceAtBar => self.bar_has_something_away(),
-                    // The whole list put away and brought back (`sidebar_swipe.rs`): said where the list stands in the layout, and the way back where it is
-                    // away. A list that hides itself has its drawer, and tabs along the top have no list.
-                    Command::HideTabList => self.vertical() && !self.sidebar.away && !self.tabs_hide_on(),
-                    Command::ShowTabList => self.vertical() && self.sidebar.away,
+                    // The whole tabs put away and brought back, the list or the bar (`sidebar_swipe.rs`, his A1212c): said where they stand in the layout, and the way back where they are away. Tabs that hide
+                    // by the setting have their drawer or strip and the key, and the bar of a window in Zen is not there to put away.
+                    Command::HideTabList => !self.config.tabs_hide.hides() && !self.tabs_are_away() && (self.vertical() || !self.zen_on()),
+                    Command::ShowTabList => self.tabs_are_away(),
                     // The eye of the list, for the person whose list has none (the calm set hides it, `build149`): where the tabs are vertical, away or not.
                     Command::ToggleActivity => self.vertical(),
                     // The side of the list is said where the list is: with the tabs along the top the key stays in the file and nothing is offered.

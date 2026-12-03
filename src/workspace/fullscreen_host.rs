@@ -67,7 +67,7 @@ pub(super) fn veil_row(menu_bar: f32, out: f32, row: f32) -> f32 {
 impl Workspace {
     /// Whether this frame's bar is the host of its row (`is_host`): it is not in the layout and comes over the panes.
     pub(super) fn bar_is_a_host(&self) -> bool {
-        is_host(crate::caption::windows_window(), self.config.tabs, self.config.strip_at, self.config.tabs_hide) && !self.zen_on()
+        is_host(crate::caption::windows_window(), self.config.tabs, self.config.strip_at, self.bar_hide_word()) && !self.zen_on()
     }
 
     /// How far below the window's top edge the bar's row begins in this frame: nothing for a bar that is not the host.

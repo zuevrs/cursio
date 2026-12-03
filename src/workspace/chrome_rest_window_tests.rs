@@ -36,6 +36,12 @@ const OF_THE_FRAME: &[&str] = &[
     // The one list (build130_tab_list_one_list): the head's first button puts the list away and the bar's first button brings it back; both are of the frame.
     "side-hide",
     "side-show",
+    // Mended to the new fact (his A1212c, rule 8): the bar has the first button that the list's head has (`bar-hide`; `bar-show` and `bar-keep` where the bar comes and goes by itself), and the pin of the
+    // list's drawer (`side-keep`) is the same control: buttons of the frame, in its ink.
+    "bar-hide",
+    "bar-show",
+    "bar-keep",
+    "side-keep",
     // Mended to the new fact (his A1027i, rule 8): the first head of a window in one row has the door to Files and Changes, which has no bar to stand in; it rests in the frame's ink as the head's
     // other signs do (`files_door_one_row_tests` reads it in such a window).
     "pane-files-",

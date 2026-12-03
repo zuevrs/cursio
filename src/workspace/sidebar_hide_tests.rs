@@ -613,8 +613,8 @@ fn the_list_button_of_the_bar_brings_the_drawer_and_a_hand_drawer_stays_until_es
     let seen = spots(cx, handle, "");
     // Mended to the new fact by his A1018 (rule 8): the drawer used to have the same button in the same place, and a second press there put it away. Now the drawer is the list's own
     // column and has no such button, so the bar's lies under it, where it was, and what puts away a drawer that a hand asked for is Escape. What the head of that column has in its first
-    // place is the pin (`side-keep`, his A1179a): a press on it asks the shell for `tabs_hide = never`, which keeps the list open and so takes the drawer away, and it is no second press of
-    // the bar's button. This window has no shell to write that word, so the drawer is still up after the press below.
+    // place is the pin (`side-keep`, his A1179a): it is no second press of the bar's button. MENDED to the new fact (his A1212c, rule 8): a press on it asked the shell for `tabs_hide = never`;
+    // it HOLDS the drawer now and Escape is not its to put away, so the test lets go of the pin before it sends Escape.
     assert!(!seen.contains_key("tabs-layout"), "no layout button (fix417): {:?}", names(&seen));
     assert_eq!(seen["tabs-list"], first, "the bar's button did not move, and the drawer has no button of its own there");
     point_at(cx, handle, OVER_THE_PANES, MIDDLE);
@@ -624,6 +624,13 @@ fn the_list_button_of_the_bar_brings_the_drawer_and_a_hand_drawer_stays_until_es
     settle(cx);
     draw(cx, handle);
     assert!(up(cx, &workspace), "the press fell on the first row of the drawer, whose first place is the pin and no second press of the bar's button: {:?}", cause(cx, &workspace));
+    assert_eq!(cause(cx, &workspace), Some(Cause::Pin), "and the pin holds the drawer");
+    type_key(cx, handle, "escape");
+    assert!(up(cx, &workspace), "Escape does not put away a drawer that the pin holds");
+    press_at(cx, handle, first[0] + first[2] / 2.0, first[1] + first[3] / 2.0, 2);
+    settle(cx);
+    draw(cx, handle);
+    assert_ne!(cause(cx, &workspace), Some(Cause::Pin), "a second press on the pin lets go");
     type_key(cx, handle, "escape");
     assert!(!up(cx, &workspace), "Escape puts away a drawer that a hand asked for");
 }
@@ -641,7 +648,7 @@ fn in_the_drawer(at: [f32; 4]) -> bool {
 
 /// The drawer of a list that hides itself is the list's own column floated over the panes (his A1018, «она же должна быть в футтере. т.е. при наведении открывается совсем другой сайдбар»):
 /// its head has the search and, under it, the chip of the projects, and its foot the funnel, the one menu and the plus, in the places the list has them. Its first place is where the list has
-/// its hide button, and what stands there is the pin (`side-keep`, his A1179a, «Keep the tab list open»: a press writes `tabs_hide = never`, the list stays and the drawer goes away), not a
+/// its hide button, and what stands there is the pin (`side-keep`, his A1179a, «Keep the tab list open»: since his A1212c a press holds the drawer out and writes nothing), not a
 /// button that puts the drawer away or brings a layout back, which a list that hides itself has none to come back to: the three-line sign `tabs-list` is the bar's, for a drawer that is
 /// down, and the bar keeps it, under the drawer.
 #[gpui_kit::test]
@@ -672,13 +679,13 @@ fn the_drawer_of_a_list_that_hides_is_the_lists_own_column_and_has_no_first_butt
     // MENDED to the new fact (his A1089a, rule 8): this line said that the drawer leaves the Sessions in their panel. There is no panel: the first assertion above says that the Sessions are
     // the last group of the drawer, which is the list's own column, and the drawer moves nothing of them.
 
-    // What lies at the place of the bar's button is the drawer's own first row, and what that row has in its first place is the pin: a press there asks the shell for `tabs_hide = never` (the
-    // pin's own test is in `tab_list_hide_tests`) and is no second press of the bar's button, which this window, with no shell to write the word, leaves as the drawer is.
+    // What lies at the place of the bar's button is the drawer's own first row, and what that row has in its first place is the pin: a press there holds the drawer (the pin's own test is in
+    // `tab_list_hide_tests`; it asked the shell for `tabs_hide = never` until his A1212c) and is no second press of the bar's button, which leaves the drawer as it is.
     edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
     press_at(cx, handle, first[0] + first[2] / 2.0, first[1] + first[3] / 2.0, 2);
     settle(cx);
     draw(cx, handle);
-    assert!(up(cx, &workspace), "a press at the place of the bar's button does not put the drawer away by itself: what the first row has there is the pin, which asks the shell to keep the list");
+    assert!(up(cx, &workspace), "a press at the place of the bar's button does not put the drawer away by itself: what the first row has there is the pin, which holds the drawer");
 }
 
 /// The list in the layout is what it was: the drawer changed and nothing else. Its head has the hide button and the search, the chip row under it, its foot the funnel, the one menu and the
@@ -1224,7 +1231,8 @@ fn in_full_screen_the_drawers_first_row_covers_the_bars_buttons_and_leaves_them_
     pass(cx, handle, 300);
     assert!(up(cx, &workspace), "the edge brings the drawer in full screen as it does in a window");
     let seen = spots(cx, handle, "");
-    assert!(!seen.contains_key("sessions"), "and the drawer has none: {:?}", names(&seen));
+    // MENDED to the new fact (his A1212a and A1212c, rule 8): the drawer's head is the list's head, so it has the clock the strip's bar has; the vertical bar under it has none (the check above).
+    assert!(seen.contains_key("sessions"), "and the drawer has the clock in its head: {:?}", names(&seen));
     // Mended to the new fact by his A1018 (rule 8): the drawer's first row used to carry the same button, and `seen["tabs-list"]` was the drawer's own, put where the bar's stood. The drawer is
     // the list's own column now and has no such button, so the one that is read is still the bar's, under the drawer, and it stands where it stood; what the first row holds is the head's
     // search, the same box that the list in the layout has there.

@@ -29,10 +29,10 @@ impl Workspace {
         bar_at_foot_for(self.config.tabs, self.config.strip_at, self.zen_on(), crate::caption::windows_window())
     }
 
-    /// Whether the strip hides until it is asked for (`tabs_hide = "auto"` or `"hidden"` with the tabs along the top): the list's key read for the strip. With `auto` the pointer at its edge asks;
-    /// with `hidden` only a hand does (`tabs_hidden.rs`).
+    /// Whether the strip hides until it is asked for (`tabs_hide = "auto"` or `"hidden"` with the tabs along the top, or `Always` with a bar that a hand put away: `StripHiding::away`): the list's key read for
+    /// the strip. With `auto` or a bar put away the pointer at its edge asks; with `hidden` only a hand does (`tabs_hidden.rs`).
     pub(super) fn strip_hides(&self) -> bool {
-        self.config.tabs == TabsLayout::Horizontal && self.config.tabs_hide.hides() && !self.zen_on()
+        self.config.tabs == TabsLayout::Horizontal && (self.config.tabs_hide.hides() || self.sidebar.hiding.strip.away) && !self.zen_on()
     }
 
     /// How much of the window's height the bar's row takes in the LAYOUT: the whole row where the bar stands at the foot and does not hide, nothing everywhere else (a bar along the top is the row that the cards

@@ -30,8 +30,10 @@ const WITH_THE_PILL: [&str; 5] = ["chrome-pill", "chrome-pill-caption", "caption
 
 /// The controls that stand in the top row, by the start of their probe names (the head's parts, the bar's buttons, the clock that opens the Sessions panel, the list's head, the scope chip and the first
 /// tab of the strip). Boxes that hold others (a card, a head, the strip) are not here. The clock is the first control at the left of the strip since the strip got it back (his A983b, A983c): a row
-/// that leaves it out reads the scope chip, which stands after it, as the first.
-const LEAVES: [&str; 17] = [
+/// that leaves it out reads the scope chip, which stands after it, as the first. MENDED to the new fact (`pack_tab_list_one_rule_1202`, his A1212c, rule 8): the first control at the left of the strip is
+/// the one control of the tabs (`bar-hide`), the clock stands after it, and a row that leaves it out reads the clock, which is 36 points to the right of the first, as the first.
+const LEAVES: [&str; 18] = [
+    "bar-hide",
     "sessions",
     "strip-scope-chip",
     "tab-0",
