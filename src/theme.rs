@@ -226,6 +226,9 @@ pub struct Theme {
     /// `standard` is the theme as it always was. Read through `diff_add`, `diff_del` and `diff_wash`, never directly. They are held by a reference (`diff_colours::kept`): a theme is copied
     /// into every row that a list draws, and the colours themselves are five times what a reference is.
     pub diff: Option<&'static diff_colours::DiffInks>,
+    /// That the setting `text_contrast` is `higher` and moved the words of this look (`text_contrast.rs`): false in every look as it is made. The greys of the Thread's lines of work are
+    /// Cursor's (62 and 36 per cent of the text over the pane) and read less than 4.5 to 1; where this is true they keep the floors that the quiet words of the look have instead.
+    pub strict_words: bool,
 }
 
 /// The fills of the Glass style that are not a pane's: each is the scheme's own tone with an alpha (`glass_style::Alphas`), and the lines are the
@@ -369,6 +372,7 @@ impl Theme {
             project: [transparent_black(); PROJECT_COLOURS],
             glass_fills: GlassFills::none(),
             diff: None,
+            strict_words: false,
         }
         .inked(black())
     }
@@ -458,6 +462,7 @@ impl Theme {
             project: [transparent_black(); PROJECT_COLOURS],
             glass_fills: GlassFills::none(),
             diff: None,
+            strict_words: false,
         }
         .inked(white())
     }
@@ -577,6 +582,7 @@ impl Theme {
             project: [transparent_black(); PROJECT_COLOURS],
             glass_fills: GlassFills::none(),
             diff: None,
+            strict_words: false,
         }
         .inked(text)
     }

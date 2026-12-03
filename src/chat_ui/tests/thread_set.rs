@@ -96,8 +96,10 @@ pub(in crate::chat_ui) const DOCK_GAPS: &[Allowed] = &[allowed(S2, "S2", "the ca
 /// Where a box or the words of a row begin, as the distance from the column's left edge (the field's, which is where his box stands).
 pub(in crate::chat_ui) const LEFTS: &[Allowed] = &[
     allowed(0.0, "box", "his box, every card and plate of the column (a row of work, the block of code, the changes) and the field stand at the column's own left edge"),
+    // Mended to the new fact (b4872; rule 8): the rows inside an opened run stood a step in (`S4`, 16) and have stood at the edge itself since f84e9b08b; they stand `rows::RUN_INSET` in now, which is what
+    // Cursor's panel has (its `Collapsible` sets the panel's `margin-inline-start` to 3), and so the place moved from 16 to 3 and is in order before the words'.
+    allowed(rows::RUN_INSET, "in a run", "the rows inside an opened run of work stand `rows::RUN_INSET` in from the edge of the run's own plates, so that they read as under the line and not as a part of it"),
     allowed(user_box::TEXT_IN, "words", "the words of every row begin `user_box::TEXT_IN` in: where the words of his box and of the field begin"),
-    allowed(S4, "in a run", "the rows inside a run of work stand a step in (`S4`, the open group's indent) from the edge of the run's own plates"),
 ];
 
 /// Where a box that fills the column ends, as the distance from the column's right edge.

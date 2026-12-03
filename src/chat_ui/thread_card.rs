@@ -256,10 +256,10 @@ pub(super) fn figures(counts: (usize, usize), seat: Seat, theme: Theme, mono: &S
     counted.children(rows::count_pieces(counts, theme).into_iter().map(move |(words, _)| div().text_color(figure_ink(&words, seat, theme)).child(SharedString::from(words))))
 }
 
-/// The ink of one piece of the figures: `ok` for what was added (`+3`) and `danger` for what was taken away (`−2`), moved towards the text by as little as makes
-/// it read 4.5 to 1 on the card's own ground (`legible_on`). They are words, so they are never the tokens of the dots (`waiting`, `done`).
+/// The ink of one piece of the figures: the green of what was added (`+3`) and the red of what was taken away (`-2`, `code_blocks::figure_mark`: Cursor's, as the line of work has them), moved
+/// towards the text by as little as makes it read 4.5 to 1 on the card's own ground (`legible_on`). They are words, so they are never the tokens of the dots (`waiting`, `done`).
 pub(super) fn figure_ink(words: &str, seat: Seat, theme: Theme) -> gpui_kit::Hsla {
-    legible_on(if words.starts_with('+') { theme.diff_add() } else { theme.diff_del() }, seat.ground(theme), theme)
+    legible_on(code_blocks::figure_mark(theme, words.starts_with('+')), seat.ground(theme), theme)
 }
 
 /// A row of a card.

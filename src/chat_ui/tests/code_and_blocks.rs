@@ -774,7 +774,8 @@ use super::*;
         assert_eq!(thought_words(true, None, None), "Thinking");
         assert_eq!(thought_words(true, Some(Duration::ZERO), None), "Thinking");
         assert_eq!(thought_words(true, Some(secs(3)), None), "Thinking", "the seconds that run are not said");
-        assert_eq!(thought_words(true, Some(secs(3)), Some("Mapping the loader")), "Thinking \u{b7} Mapping the loader");
+        // MENDED to the new fact (b4864, Cursor's live row is the action alone): the title that a thought gives itself is not said while it thinks, the line that it leaves says it.
+        assert_eq!(thought_words(true, Some(secs(3)), Some("Mapping the loader")), "Thinking");
         // After it: briefly under half a second, then the time as every time of the chat is said, with no "for".
         assert_eq!(thought_words(false, Some(ms(120)), None), "Thought briefly");
         assert_eq!(thought_words(false, Some(ms(499)), None), "Thought briefly");

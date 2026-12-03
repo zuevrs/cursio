@@ -1,12 +1,13 @@
-//! What a count of changed lines says and in which colours: the row of a tool, the head of the card of a turn's changes and the rows of its
+//! What a count of changed lines says: the row of a tool, the head of the card of a turn's changes and the rows of its
 //! list all draw it with `rows::counts_line`, so a count with no deleted lines has no red `−0` in any of them. The way to all of the lines of
 //! a card says its own count beside the head's (`rich::counted`): what a change was cut short of is not what the card holds.
 
 use super::*;
 
-/// What a count says as plain words, the pieces in the order they are drawn.
+/// What a count says as plain words, the pieces in the order they are drawn. The sign of the lines taken away is told as a real minus whichever glyph the Thread draws (it draws the hyphen
+/// since b4869), so that what these tests hold is which pieces are drawn and their numbers, and not how the sign looks.
 fn said(counts: (usize, usize), theme: Theme) -> String {
-    rows::count_pieces(counts, theme).into_iter().map(|(words, _)| words).collect::<Vec<_>>().join(" ")
+    rows::count_pieces(counts, theme).into_iter().map(|(words, _)| words.replace('-', "\u{2212}")).collect::<Vec<_>>().join(" ")
 }
 
 /// What the way to all of the lines of the card of a call says, for a call that has `details` (and `whole`, where it told the whole of what it
@@ -34,20 +35,8 @@ fn a_count_with_no_deleted_lines_has_no_minus_and_one_with_no_added_lines_has_no
     }
 }
 
-#[test]
-fn the_plus_is_drawn_in_the_green_of_added_lines_and_the_minus_in_the_red_of_deleted_ones_in_every_scheme() {
-    for scheme in crate::theme::schemes::all() {
-        let theme = Theme::from_scheme(scheme);
-        let pieces = rows::count_pieces((2, 5), theme);
-        assert_eq!(pieces.iter().map(|(_, ink)| *ink).collect::<Vec<_>>(), [green(theme), red(theme)], "{}: plus is green, minus is red, in that order", scheme.id);
-        // The red that is not there is not drawn: a count of added lines has the green piece alone.
-        let only_plus = rows::count_pieces((4, 0), theme);
-        assert_eq!(only_plus.len(), 1, "{}: one piece for a count with no deleted lines", scheme.id);
-        assert_eq!(only_plus[0].1, green(theme), "{}: and it is the green one", scheme.id);
-        let only_minus = rows::count_pieces((0, 3), theme);
-        assert_eq!((only_minus.len(), only_minus[0].1), (1, red(theme)), "{}: one red piece for a count with no added lines", scheme.id);
-    }
-}
+// DELETED (rule 8, a pin of look, b4868): `the_plus_is_drawn_in_the_green_of_added_lines_and_the_minus_in_the_red_of_deleted_ones_in_every_scheme`. It held that the pieces of a count wear the
+// `ok` and the `danger` of the look; the figures are Cursor's green and red now (`code_blocks::figure_mark`), and which pieces are drawn, and in which order, is the test above.
 
 #[test]
 fn only_the_one_function_draws_a_count_of_changed_lines_so_the_card_and_the_row_say_it_alike() {
@@ -62,7 +51,7 @@ fn only_the_one_function_draws_a_count_of_changed_lines_so_the_card_and_the_row_
         }
         let text = std::fs::read_to_string(&path).expect("a source file");
         for (at, line) in text.lines().enumerate() {
-            let formats_a_count = line.contains("format!(\"+{added}\")") || line.contains("format!(\"\\u{2212}{removed}\")");
+            let formats_a_count = line.contains("format!(\"+{added}\")") || line.contains("format!(\"\\u{2212}{removed}\")") || line.contains("format!(\"-{removed}\")");
             if formats_a_count {
                 strays.push(format!("{}:{}", path.file_name().and_then(|name| name.to_str()).unwrap_or("?"), at + 1));
             }

@@ -58,17 +58,18 @@ fn the_card_at_the_end_of_an_answer_is_a_frame_of_the_same_family_in_every_schem
     }
 }
 
-/// The figures are words: `ok` for what was added and `danger` for what was taken away, fitted to the ground of the card they stand on until they read 4.5 to 1, in every scheme and
+/// The figures are words: the green of what was added and the red of what was taken away, fitted to the ground of the card they stand on until they read 4.5 to 1, in every scheme and
 /// on every seat (the card at the end of an answer has its own ground), and never the tokens of the dots (`waiting` and `done`).
 #[test]
 fn the_figures_of_a_card_are_words_that_read_on_its_ground_in_every_scheme() {
     for (name, theme) in themes() {
         for seat in [Seat::Thread, Seat::Field, Seat::Turn] {
             let ground = seat.ground(theme);
-            for (words, token) in [("+26", theme.ok), ("\u{2212}3", theme.danger)] {
+            for words in ["+26", "-3"] {
                 let ink = card::figure_ink(words, seat, theme);
                 assert!(contrast(ink, ground) >= code_blocks::READABLE, "{name}, {seat:?}: `{words}` reads {} to 1 on the card", contrast(ink, ground));
-                assert_eq!(ink, code_blocks::legible_on(token, ground, theme), "{name}, {seat:?}: `{words}` is the token fitted to the card's ground and no other");
+                // DELETED (rule 8, a pin of look, b4868): `ink == legible_on(theme.ok or danger, ground)`. The figures of the Thread are Cursor's green and red (`--cursor-added`, `--cursor-removed`)
+                // where the person has chosen no colours of a change, and what is held is that whatever they are, they are words that read.
                 assert_ne!(ink, theme.done, "{name}: the dot's `done` is no ink of a word");
                 assert_ne!(ink, theme.waiting, "{name}: the dot's `waiting` is no ink of a word");
             }

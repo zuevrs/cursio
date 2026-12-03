@@ -3,9 +3,8 @@
 //! not in front keeps its creature alive, and the rail shows the tab's own. That stays true only if a new thing that moves is looked at when it is made, so every
 //! place of the program that puts something in motion for as long as it is drawn is a row below:
 //!
-//! - what MOVES: a `spinner(` (the arc), a `Shimmer::new(` (a word with a band that sweeps), a `breathing(` (a dot that pulses), a `line_mark(` (the creature that is
-//!   alive in front of the words of the live line) or a `.repeat()` (an animation that begins again for as long as it is on the screen), counted in the program of
-//!   each file;
+//! - what MOVES: a `spinner(` (the arc), a `Shimmer::new(` (a word with a band that sweeps), a `breathing(` (a dot that pulses) or a `.repeat()` (an animation that
+//!   begins again for as long as it is on the screen), counted in the program of each file;
 //! - what ASKS: a call of `work_motion::dots`, `work_motion::moves_for` or `work_motion::rail_dots`, which says which place of the window it is (`Place::Tab`,
 //!   `Head`, `Pill`, `Line`, `Rail`, `Elsewhere`, `Review`): those are the places that tell an agent's work and that take the one rule, `moves_for`;
 //! - and the REASON that the thing may move: it asks the rule, or it is no agent's work (a load, a connection, a save), or it is inside the rows of a Thread and is
@@ -26,7 +25,6 @@ const MOVERS: &[(&str, &[&str])] = &[
     ("spinner", &["spinner("]),
     ("shimmer", &["Shimmer::new("]),
     ("breathing", &["breathing("]),
-    ("mark", &["line_mark("]),
 ];
 
 /// An animation that begins again when it ends: counted as the text, in a line that is not a comment.
@@ -41,8 +39,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     // MENDED to the new fact: the eye under a turn that is being reviewed carries the creature that tells work (it asks the rule as the card of that review does), so the file asks for the place of a review.
     ("src/chat_ui/cards.rs", "spinner 1", "review 1", "the card of an agent that is on its way up: a start, with no live line yet, and the pill's own start is the other; the eye under a turn that a review is reading carries the creature of that review"),
     ("src/chat_ui/isolation.rs", "spinner 1", "-", "a worktree that is being made for the Thread: a job of the machine and not the agent's work"),
-    // MENDED to the new fact: the creature of the app's mark is in front of the live line's words, a second thing that moves in the line's own place and in no other row of a Thread.
-    ("src/chat_ui/live_line.rs", "mark 1, shimmer 1", "line 1", "the live line: the one thing that moves for the Thread in front, its verb swept and the creature of the mark before the words"),
+    // MENDED to the new fact: the creature that stood before the live line's words is gone (Cursor's live row is the swept word alone), so the line is its verb's shimmer again.
+    ("src/chat_ui/live_line.rs", "shimmer 1", "line 1", "the live line: the one thing that moves for the Thread in front, its verb swept"),
     // MENDED to the new fact (build322): the first menu's tab of an agent whose models are being read draws the arc once, in the line `Reading the models`.
     ("src/chat_ui/model_menu/tabs_view.rs", "spinner 1", "-", "the wait of a read of another agent's models for its tab of the first menu: a job of the machine that ends by itself, and no agent is at work in a Thread"),
     // The status line of the card of a subagent (his A1061a, Cursor's `shimmer` of an active status) is a `Rolling` that sweeps its words while it rests: one more mover for each subagent at work.
@@ -75,9 +73,9 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     // MENDED to the new fact: the dotted loader is gone (the creature of `work_motion` is the one mark of work), so the file has the beat of the arc and of the dot alone.
     ("src/widgets.rs", "repeat 1", "-", "the beat of the arc and of the breathing dot: what every mover above is made of"),
     ("src/widgets/shimmer.rs", "repeat 1", "-", "the sweep of a shimmer: what every shimmer above is made of"),
-    // MENDED to the new fact: the creature that is the mark of work (the live line's, and what the tabs, the heads, the pill, the rail and the card of a review ask for) has one loop of under two seconds, so the file has a repeat.
+    // MENDED to the new fact: the creature that is the mark of work (what the heads, the pill, the rail and the card of a review ask for; the live line has none now) has one loop of under two seconds, so the file has a repeat.
     // MENDED to the new fact (b3316): `sign` draws the three dots that light one after the other for a tab at work, a turn in 1.2 s, a second repeat.
-    ("src/work_motion.rs", "repeat 2", "-", "the one place that draws the creature that the tabs, the heads, the pill, the rail, the card of a review and the live line ask for, and the sign of a tab at work"),
+    ("src/work_motion.rs", "repeat 2", "-", "the one place that draws the creature that the heads, the pill, the rail and the card of a review ask for, and the sign of a tab at work"),
     ("src/workspace/browser_view.rs", "breathing 2", "-", "the dot of a page that the agent drives: the browser pane has no live line"),
     // b3420 (his A1065a, a new row, the table is mended to the new fact): the line along the foot of the address has a lit part that crosses it again and again for as long as a page loads.
     ("src/workspace/browser_view/loading_bar.rs", "repeat 1", "-", "the lit part of the line under the address while a page loads: a load, not an agent's work; where motion is not wanted the line is one steady bar"),

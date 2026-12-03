@@ -118,7 +118,7 @@ pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, m
     let edits = lines.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
     let object = object_el(&Object::Words(said), &look);
-    let chips = change_counts(lines).map(|counts| row_counts(counts, theme, mono).into_any_element()).into_iter().collect();
+    let chips = change_counts(lines).map(|counts| row_counts(counts, theme).into_any_element()).into_iter().collect();
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left), cut));
     let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
@@ -149,11 +149,12 @@ fn chip(words: impl Into<String>, color: gpui_kit::Hsla, mono: Option<&SharedStr
         .into_any_element()
 }
 
-/// `+3 −2` at the end of the row of a tool, of the size of the row, and as far from the words before it as the stat of a batch line is (`rows::STAT_GAP`; Cursor's row of one edit has
-/// 8 points before its stat and its group line 9.5, and the two lines of ours stand one over the other in the Thread). (`counts_chip` is the smaller one, for the heads of cards, where every
-/// word is of that size.)
-fn row_counts(counts: (usize, usize), theme: Theme, mono: &SharedString) -> Div {
-    counts_chip(counts, theme, mono).text_size(px(THREAD_ROW)).ml(px(super::rows::STAT_GAP - S1))
+/// `+3 −2` at the end of the row of a tool, of the size of the row, in the font of the words before it, and as far from them as the stat of a batch line is (`rows::STAT_GAP`; Cursor's row of one edit
+/// has 8 points before its stat and its group line 9.5, and the two lines of ours stand one over the other in the Thread). It is not set in the code font: the hyphen of that is as wide as a digit, so
+/// that the one figure was a short hyphen in the line and a long dash in the row under it, and a row's figure is the line's figure. (`counts_chip` is the smaller one, in the code font, for the heads of
+/// cards, where every word is of that size.)
+fn row_counts(counts: (usize, usize), theme: Theme) -> Div {
+    counts_line(counts, S1, theme, None).text_size(px(THREAD_ROW)).ml(px(super::rows::STAT_GAP - S1))
 }
 
 /// What the chip of a search says of how many places it found: `No results`, `1 result`, `1,234 results`.
@@ -1146,7 +1147,7 @@ fn change(look: &Look, cx: &App) -> AnyElement {
     let object = object_el(&shown, look);
     let mut chips = Vec::new();
     if let Some(counts) = change_counts(lines) {
-        chips.push(row_counts(counts, look.theme, look.mono).into_any_element());
+        chips.push(row_counts(counts, look.theme).into_any_element());
     }
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
     let (kept, left) = counted(tool, lines);

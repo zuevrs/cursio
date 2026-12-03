@@ -210,16 +210,24 @@ fn row_after_end(items: &[Item], slots: &[Slot], at: usize) -> bool {
     (at + 1..items.len()).any(|next| !matches!(slots[next].shown, Shown::Hidden) && !(kind_of(&items[next]) == Kind::End && end_is_bare(items, slots, next)))
 }
 
+/// Whether the agent went on to work right after the answer at `at`: the row that follows it (`row_after_answer`) is a row of work. Such an answer is mid-turn and has no copy line at
+/// all (`cards::message_strip`): the line is under the answer that ends its turn, where a person looks for it, and the row of work stands a step from the answer as it stands from
+/// every row, which is the beat of Cursor's Thread (a sentence and the line after it are as far apart as the line and the sentence after that). The row that comes is new, so nothing
+/// that was in sight moves when the line of the last answer so far goes.
+pub(super) fn work_follows(items: &[Item], slots: &[Slot], at: usize) -> bool {
+    row_after_answer(items, slots, at).is_some_and(|next| kind_of(&items[next]) == Kind::Work)
+}
+
 /// Says in each slot from the last answer before `from` on whether its answer's copy line has no room of its own (`row_after_answer`), and gives the
-/// row that comes after such an answer the room that the line needs above it (`STRIP_GAP`), so that the line lies over no row. What is before
-/// that answer looks no further than it, and has what it had.
+/// row that comes after such an answer the room that the line needs above it (`STRIP_GAP`), so that the line lies over no row. A row of work after the answer needs none, for
+/// there is no line then (`work_follows`). What is before that answer looks no further than it, and has what it had.
 pub(super) fn mark_strips_over(items: &[Item], slots: &mut [Slot], from: usize) {
     // A blank has no row and is no answer: the answer that its copy line is about is the one before it.
     let first = items[..from.min(items.len())].iter().rposition(|item| matches!(item, Item::Said(text) if !is_blank(text))).unwrap_or(0);
     for at in first..items.len() {
         let after = row_after_answer(items, slots, at);
         slots[at].over = after.is_some();
-        if let Some(next) = after {
+        if let Some(next) = after.filter(|&next| kind_of(&items[next]) != Kind::Work) {
             slots[next].gap = slots[next].gap.max(STRIP_GAP);
         }
         // The line that ends the last turn is the last thing of the Thread, and the strip over the field reaches 4 points over the 24 that the list keeps under its
@@ -691,9 +699,8 @@ impl ChatView {
     /// What the line of each run says, one entry for a run, for a test or a script to read (the `chat` dump), as the picture has it (b2112, b2499): a run's line says what was done,
     /// shut or open (`run 3: Explored 1 file, ran 3 commands | failed: 4`), and where the Thread groups its calls and the run is over, how long its calls took after the words
     /// (`run 3: Explored 1 file, ran 3 commands · 14s | failed: 4`, b2111). The line itself does not tell the calls that failed (Cursor's way, `fix7_thread_look`:
-    /// nothing about a failure is drawn red or counted in the words of a run), so the number is here, and only for a run in which a call failed;
-    /// where the last command of a turn that is over failed, the line says it and so does the entry: `run 3: Ran 3 commands · last command failed | failed: 1`. The verb is the past one
-    /// while the batch is open too (`ChatView::run_line`, `settled`): the present verb that the picture shows is not in the dump, which is read for what was done.
+    /// nothing about a failure is drawn red, counted in the words of a run or said after them, b4866), so the number is here, and only for a run in which a call failed.
+    /// The verb is the past one while the batch is open too (`ChatView::run_line`, `settled`): the present verb that the picture shows is not in the dump, which is read for what was done.
     pub fn runs_describe(&self, cx: &App) -> Vec<String> {
         let Some(log) = self.terminal.read(cx).chat() else {
             return Vec::new();
@@ -707,13 +714,7 @@ impl ChatView {
                 };
                 let (phrase, failed, _, _) = self.run_line(log, at, count, slot.worked, true);
                 let words = phrase.plain();
-                // The words that the closed line draws after its own when the last command of the turn failed (`fix186` t2), before the number.
-                let note = if turn::last_command_failed(&log.items, at, at + count, |ix| self.tree.parent(ix).is_some()) {
-                    format!(" \u{b7} {}", crate::activity::LAST_COMMAND_FAILED)
-                } else {
-                    String::new()
-                };
-                Some(format!("run {at}: {words}{note}{}", if failed > 0 { format!(" | failed: {failed}") } else { String::new() }))
+                Some(format!("run {at}: {words}{}", if failed > 0 { format!(" | failed: {failed}") } else { String::new() }))
             })
             .collect()
     }

@@ -20,8 +20,8 @@
 //! `moves_for` is the one rule, a plain function that a test reads; `dots` and `rail_dots` draw what it says. A thing that moves while an agent
 //! works is a `Place` here and a row in the table of `look_rules/motion_tests.rs` with its reason.
 //!
-//! The live line has a mark of its own besides its swept verb: `line_mark`, the creature at `LINE_MARK` in front of the words while the line speaks and on no other row. It is part of the
-//! line's own place, so the Thread in front is still told by ONE thing that moves, and it asks `widgets::moves` and `moves_for(Place::Line, ..)` as the verb does.
+//! The live line has no mark: it is the swept word alone, as Cursor's live row is (the creature that stood in front of its words was taken away when the Thread was set beside Cursor's).
+//! It is its own place, so the Thread in front is still told by ONE thing that moves, and the verb asks `widgets::moves` and `moves_for(Place::Line, ..)`.
 
 use crate::pebble;
 use crate::scale::px;
@@ -32,9 +32,6 @@ use std::time::Duration;
 
 /// How wide the box of the mark that tells work is, in points: the creature, the sign of a tab and the creature that stands still in their place.
 pub const MARK: f32 = 12.0;
-
-/// How wide and tall the mark in front of the words of the live line is, in points: the creature stands in it, as tall as it, and a little wider than it is across.
-pub const LINE_MARK: f32 = 14.0;
 
 /// How long one loop of the creature takes, the most that a loop may take: the eyes look to the left, then to the right, and shut for a blink, and the loop begins again.
 pub const CREATURE_LOOP: Duration = Duration::from_millis(1900);
@@ -72,7 +69,8 @@ impl Eyes {
     /// Looking ahead and open: how the creature stands where it does not move, and where its loop begins.
     pub const AHEAD: Eyes = Eyes { look: 0.0, open: 1.0 };
 
-    /// The word that a probe says of the eyes, so that a script and a window test read how they stand: `shut` while they blink, `left` and `right` while they look to a side, `ahead` else.
+    /// The word that a test reads of how the eyes stand: `shut` while they blink, `left` and `right` while they look to a side, `ahead` else.
+    #[cfg(test)]
     pub fn word(self) -> &'static str {
         if self.open < 0.5 {
             "shut"
@@ -120,7 +118,7 @@ pub enum Place {
     Head,
     /// The dot of the pill on the top edge of the field.
     Pill,
-    /// The word of the live line at the end of the Thread, and the creature in front of it (`line_mark`): the one thing that moves for the Thread in front.
+    /// The word of the live line at the end of the Thread: the one thing that moves for the Thread in front.
     Line,
     /// The tile of an agent in the rail beside the window. The sliver the rail rests as has no mark of an agent and draws nothing that moves.
     Rail,
@@ -327,18 +325,6 @@ pub fn rail_dots(theme: Theme, clock: Duration) -> AnyElement {
         creature(MARK, theme.working(), Eyes::AHEAD).into_any_element()
     };
     crate::probe::named(div().flex_none().child(mark), move || format!("work-{}-rail", look_of(turns))).into_any_element()
-}
-
-/// The mark in front of the words of the live line, drawn by the line while it speaks and on no other row: the creature at `LINE_MARK`, in `colour` (the line's own ink), alive in its
-/// loop where `moves_for(Place::Line, ..)` says so and motion is wanted (`widgets::moves`); everywhere else, in reduced motion and in a scripted run, it stands still, looking ahead,
-/// in the same box, so that nothing beside it moves when it stops. A run that steps motion by hand draws the pose of its own clock in each frame it draws. Its probe names are
-/// `chat-live-mark-turning` or `chat-live-mark-still`, and `chat-live-mark-eyes-WORD` for how its eyes stand (`Eyes::word`), which a script and a window test read.
-pub fn line_mark(colour: Hsla) -> AnyElement {
-    let turns = widgets::moves() && moves_for(Place::Line, true);
-    let eyes = if turns { eyes_at(widgets::clock_elapsed()) } else { Eyes::AHEAD };
-    let mark = if turns { alive(LINE_MARK, colour, eyes, ElementId::from("chat-live-mark-turn")) } else { creature(LINE_MARK, colour, eyes).into_any_element() };
-    let named = crate::probe::named(div().flex_none().child(mark), move || format!("chat-live-mark-{}", look_of(turns)));
-    crate::probe::named(named, move || format!("chat-live-mark-eyes-{}", eyes.word())).into_any_element()
 }
 
 #[cfg(test)]

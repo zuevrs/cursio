@@ -140,6 +140,12 @@ impl ChatView {
         if to >= old {
             return;
         }
+        // Where the reader stands before any row comes over it: what the list is on, and how far under the top of the list the first built item was drawn.
+        let (stands_on, follows) = {
+            let list = self.list.read(cx);
+            (list.logical_scroll_top(), list.is_following_tail())
+        };
+        let first_at = self.spans.borrow().place_of(old);
         let Some(log) = self.terminal.read(cx).chat() else { return };
         let fresh_at = self
             .read_mark
@@ -188,11 +194,20 @@ impl ChatView {
         self.widened = true;
         self.arrived.clear();
         let anchor = chat_msgs::row_after(1, to + added_count, to);
+        // A reader who is in the rows is left where he is: the list moves its place by the rows that came over it (`ListState::splice`), and the row at its top stands as it stood, as high
+        // as it was. One who stands on the way to the earlier rows is put on the row that was the first, and the first frame that draws it takes the list back over the rows that came
+        // (`Spans::take_hold`), so that the row stands where it was read and not at the top. A list that follows its end goes on following it.
+        let on_the_way = !follows && stands_on.item_ix == 0;
         self.list.update(cx, |list, cx| {
             // The way to the rows goes with the last of them.
             list.splice(if to == 0 { 0..1 } else { 1..1 }, added_count, cx);
-            list.scroll_to_item(anchor, cx);
+            if on_the_way {
+                list.scroll_to_item(anchor, cx);
+            }
         });
+        if let Some(y) = first_at.filter(|_| on_the_way) {
+            self.spans.borrow_mut().hold_at(old, y);
+        }
         cx.notify();
     }
 
@@ -212,9 +227,10 @@ impl ChatView {
     }
 
     /// Whether this Thread draws the list that the find looks in. While a session is asked for, when it could not be had and when its
-    /// program is not installed (`hides_the_list`) neither the list nor the bar is drawn, and in a pane under 200 points the Thread is given up
-    /// for the card `Needs more room` (`give_up`), which draws neither either, so the head of the pane has no sign of Find then and its menu no
-    /// line for it. The key is not asked (`find_by_key`): it does what it did.
+    /// program is not installed (`hides_the_list`) the list is not drawn (the bar is, where it is open: the keyboard that is in its field must not
+    /// go with the list, as it did when the agent woke), and in a pane under 200 points the Thread is given up for the card `Needs more room`
+    /// (`give_up`), which draws neither, so the head of the pane has no sign of Find then and its menu no line for it. The key is not asked
+    /// (`find_by_key`): it does what it did.
     pub(crate) fn can_find(&self, cx: &App) -> bool {
         !self.states.read(cx).hides_the_list(cx) && self.narrow_class() != narrow::Class::Tiny
     }
@@ -223,6 +239,20 @@ impl ChatView {
     /// fields that the window counts as the pane's own (`keyboard_in_a_field`).
     pub(crate) fn find_has_keyboard(&self, window: &Window, cx: &App) -> bool {
         self.find.is_open() && self.find_field.read(cx).focus.is_focused(window)
+    }
+
+    /// What a test says when the keyboard is not where it should be: whether the bar is open, which of the Thread's two fields has the keyboard (or whether some other place has it) and
+    /// whether the list is hidden.
+    #[cfg(test)]
+    pub(crate) fn find_report(&self, window: &Window, cx: &App) -> String {
+        format!(
+            "bar open {} | keyboard in the bar {}, in the field {}, somewhere {} | list hidden {}",
+            self.find.is_open(),
+            self.find_field.read(cx).focus.is_focused(window),
+            self.focus.is_focused(window),
+            window.focused(cx).is_some(),
+            self.states.read(cx).hides_the_list(cx)
+        )
     }
 
     /// Whether Escape is the bar's to take: it is open and no sheet is over the Thread (the sheet of omp's settings and the picker have a search of their own, which Escape leaves

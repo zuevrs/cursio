@@ -329,10 +329,15 @@ impl Workspace {
             // The agent's own sign-in goes on at the terminal of the pane, or is over: the screen is what is shown for it,
             // and the conversation is back after. It is not a choice of the user, so it is not what the next pane shows.
             let signing_in = self.panes[&id].terminal.read(cx).signing_in();
+            // What the agent says of itself (it woke, it is up, it ended) is no reason to take the keyboard from a field that the Thread draws beside its line to write in (the bar of the find,
+            // the card that asks, the box that edits a message) while the conversation is what stays shown: the person is writing there (b4990).
+            let in_a_field = self.panes.get(&id).is_some_and(|pane| {
+                pane.chat_shown == !signing_in && pane.chat.as_ref().is_some_and(|chat| chat.read(cx).keyboard_in_a_field(window, cx))
+            });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat_shown = !signing_in;
             }
-            if here && !self.a_menu_holds_the_keyboard(window, cx) {
+            if here && !in_a_field && !self.a_menu_holds_the_keyboard(window, cx) {
                 self.focus_current(window, cx);
             }
         }

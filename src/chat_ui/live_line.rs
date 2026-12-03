@@ -4,7 +4,7 @@
 //! It is no row. It hangs under the last row of the list, in the room that the list keeps there (`rest`), so that `Spans`, the find and the
 //! selection do not know of it, and it is drawn from the same log as the fold line, so that it goes in the very frame in which the turn ends
 //! and the fold line comes. It says a verb that shimmers as the pill's does and what the verb is done to (`Reading src/main.rs`); where no call goes
-//! on it says what the turn knows (`Thinking` after a thought, with the title that the thought gave itself beside it: `Thinking · Mapping the loader`;
+//! on it says what the turn knows (`Thinking` after a thought, the one word and no title beside it;
 //! `Planning next moves` before the agent's first word and after the result of a call, nothing at all under the agent's own text (b2493: the text is the sign that the agent works, as in Cursor, and the line keeps its room), `Helper: reviewer` where
 //! helpers of the chat are at work and the agent itself says nothing) and `Working` only where none of these is so; from ten seconds on it says how long the turn has gone on, and where
 //! the agent has said nothing at all for a
@@ -36,8 +36,9 @@
 //! were words about work that the person had just ended.
 //!
 //! Its look is Cursor's (his A987a, b2490 to b2493): it is silent where a row that is drawn says the work already (`Facts::carried`) and under the agent's own text
-//! (`Facts::writes`), and keeps its room all the same; it stands `ROOM` (38 points) under the top of the last row's box, in `THREAD_ROW` (15 points) and the quiet inks of a line of work; the creature
-//! of the app's mark is alive in front of its words while it speaks (`work_motion::line_mark`) and on no other row; and each word stays `HOLD` (1200 ms) before the next replaces it, rolling in
+//! (`Facts::writes`), and keeps its room all the same; it stands `ROOM` (38 points) under the top of the last row's box, in `THREAD_ROW` (15 points) and the quietest ink of a line of work
+//! (`rows::LineInks::details`), its words at the text edge where the words of the rows over it begin, with no mark before them (Cursor's live row is the one dim word, and the creature that
+//! stood in front of ours until the Thread was set beside it moved its words 17 points in); and each word stays `HOLD` (1200 ms) before the next replaces it, rolling in
 //! over `ROLL` (300 ms). The seconds are no word that rolls: they change where they stand, once a second, in digits of one width.
 
 use super::*;
@@ -332,13 +333,13 @@ pub(super) fn doing_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Op
         .or_else(|| between_steps(items).map(str::to_string))
 }
 
-/// What the line says while the agent's last word is a thought: `Thinking`, and after a dot the title that the thought has given itself once it has one
-/// (`Thinking · Mapping the loader`, the latest bold phrase or heading of what it wrote: `turn::thought_title`). They are the very words of the thought's
-/// own row while it grows (`rows::thought_words`), so a Thread whose row says it and a Thread that has no row to (thoughts that are not shown) read
-/// one line, and the title is the object after the verb as `Reading src/main.rs` is. A thought that names nothing is `Thinking` alone, as it was.
+/// What the line says while the agent's last word is a thought: `Thinking` alone, the one word that Cursor's live row says. The title that the thought gives itself is not
+/// said while it grows (it was, after a dot, until Cursor's live row was read: its live branch is the action with no details): the row of the thought says it once the thought is over
+/// (`rows::thought_words`). They are the very words of the thought's own row while it grows, so a Thread whose row says it and a Thread that has no row to (thoughts that are not shown)
+/// read one line.
 fn thinking_words(items: &[Item]) -> Option<String> {
-    let Some(Item::Thought(thought)) = items.last() else { return None };
-    Some(super::rows::thought_words(true, None, super::turn::thought_title(thought).as_deref()))
+    let Some(Item::Thought(_)) = items.last() else { return None };
+    Some(super::rows::thought_words(true, None, None))
 }
 
 /// The first word of what the line says while the agent thinks, as the row of a thought says it too (`rows::thought_words`).
@@ -1011,16 +1012,13 @@ fn stop_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElemen
     .into_any_element()
 }
 
-/// What the mark in front of the words takes of the line's width, before the words: its box (`work_motion::LINE_MARK`) and the gap after it.
-const MARK_ROOM: f32 = crate::work_motion::LINE_MARK + S1;
-
-/// The words of the line that went when its verb changed, going up and out over the new ones (`Entry`): a ghost that hangs over the line where the words begin (after the
-/// mark) and takes no room, so nothing beside it moves.
+/// The words of the line that went when its verb changed, going up and out over the new ones (`Entry`): a ghost that hangs over the line where the words begin (at the text
+/// edge) and takes no room, so nothing beside it moves.
 fn ghost(entry: &Entry, details: gpui_kit::Hsla) -> AnyElement {
     let way = widgets::Tempo::ROLL.curve.at(entry.went);
     let old = div()
         .absolute()
-        .left(px(super::user_box::TEXT_IN + MARK_ROOM))
+        .left(px(super::user_box::TEXT_IN))
         .right_0()
         .top(px(-ENTRY_RISE * way))
         .h_full()
@@ -1056,7 +1054,8 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
     } else {
         verb.into_any_element()
     };
-    // The line is as quiet as the lines of work above it (`rows::line_inks`): its verb in the action's ink and what comes after the verb in the details'.
+    // The line is quieter than the lines of work above it (`rows::line_inks`): its words are all in the quietest ink, the details', as Cursor's live row is one dim word (the sweep of the
+    // verb lights it where it passes), and it has no mark before it.
     let inks = super::rows::line_inks(theme);
     // What counts in the line is set in digits of one width (`motion::tabular`), so that a second that goes by moves nothing beside it.
     let counts = |element: Div| element.font_features(motion::tabular()).text_color(inks.details);
@@ -1069,9 +1068,7 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         // At the text edge, where the words of the rows over it begin; in the size of the rows over it (14, Cursor's `lg`) and the quiet inks of a line of work (b2492).
         .pl(px(super::user_box::TEXT_IN))
         .text_size(px(THREAD_ROW))
-        .text_color(inks.action)
-        // The creature of the app's mark, alive in front of the words while the line speaks, and on no other row (`work_motion::line_mark`, his A991e).
-        .child(crate::work_motion::line_mark(inks.action))
+        .text_color(inks.details)
         .child(verb)
         .when(!line.rest.is_empty(), |this| {
             this.child(rest_el(&line.verb, &line.rest).text_color(inks.details).when(entering, |rest| rest.relative().top(px(rise)).opacity(ink)))

@@ -2045,6 +2045,8 @@ pub(super) struct StripFacts {
     pub(super) copied: bool,
     /// The buttons have no room of their own under the answer: they stand in the room that the next row has above it (`Slot::over`).
     pub(super) over: bool,
+    /// The answer has no buttons at all: the agent went on to work right after it (`list_slots::work_follows`), and the line of copy is under the answer that ends the turn.
+    pub(super) lineless: bool,
     pub(super) focus: FocusHandle,
     pub(super) confirm: Option<Vec<String>>,
     pub(super) stamp: Option<String>,
@@ -2116,9 +2118,10 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         };
         let can_edit = by_user && edit_box::editable(actual, &chat_msgs::Now::of(log));
         let over = !by_user && this.slots.get(ix).is_some_and(|slot| slot.over);
+        let lineless = over && super::list_slots::work_follows(&log.items, &this.slots, ix);
         let running = by_user && chat_msgs::turn_runs(log, ix);
         let reviewing = if actions.contains(&Action::Review) { this.review_going_at(ix, cx) } else { None };
-        Some(StripFacts { actions, copied, over, focus, confirm, stamp, stamped_at, worked, asking, then, can_edit, running, reviewing })
+        Some(StripFacts { actions, copied, over, lineless, focus, confirm, stamp, stamped_at, worked, asking, then, can_edit, running, reviewing })
     })
     .ok()
     .flatten()
@@ -2286,8 +2289,9 @@ pub(super) fn pointer_here(ix: usize, view: &WeakEntity<ChatView>) -> AnyElement
 /// the time that its turn ended is quiet, right after the last button (one cluster at the left, not a column away at the other edge). What the user
 /// said has its buttons in the corner of its box instead (`user_row`).
 pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
-    let StripFacts { actions, copied, over, focus, confirm, stamped_at, worked, asking, then, reviewing, .. } = strip_facts(ix, item, view, cx)?;
-    if actions.is_empty() {
+    let StripFacts { actions, copied, over, lineless, focus, confirm, stamped_at, worked, asking, then, reviewing, .. } = strip_facts(ix, item, view, cx)?;
+    // The sentence that the agent went on from to work has no line of buttons under it (`list_slots::work_follows`).
+    if actions.is_empty() || lineless {
         return None;
     }
     let buttons: Vec<AnyElement> = actions

@@ -34,14 +34,12 @@ fn counted(boxes: &Boxes) -> Option<&str> {
     boxes.keys().find_map(|name| name.strip_prefix("chat-live-time-"))
 }
 
-/// What the line draws that is not its time: the boxes of the line, its words and its mark, as they stand. The mark says its pose in a second name of its own, the one thing that is
-/// allowed to change with the clock, so the names that say a step or a pose are left out.
+/// What the line draws that is not its time: the boxes of the line and its words, as they stand. The names that say the time are left out, the one thing that is
+/// allowed to change with the clock.
 fn beside_the_time(boxes: &Boxes) -> Vec<(String, Placed)> {
     boxes
         .iter()
-        .filter(|(name, _)| {
-            name.starts_with("chat-live") && !name.starts_with("chat-live-time") && !name.starts_with("chat-live-mark-eyes-")
-        })
+        .filter(|(name, _)| name.starts_with("chat-live") && !name.starts_with("chat-live-time"))
         .map(|(name, at)| (name.clone(), *at))
         .collect()
 }

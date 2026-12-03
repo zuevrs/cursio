@@ -208,52 +208,6 @@ pub(super) fn ended_the_turn(items: &[Item], at: usize) -> bool {
     matches!(items.get(at), Some(Item::Tool(tool)) if activity::went_badly(tool)) && matches!(items.get(at + 1), Some(Item::Footer { how: How::Failed, .. }))
 }
 
-/// Whether the LAST command of the turn that the run `first..end` is in did not go well, and the turn is over (`fix186` t2, b768; the grill's F7 and his answer A544a
-/// to its Q4): its closed line says `last command failed` then (`activity::LAST_COMMAND_FAILED`), so that a person who reads `ran 11 commands` and an answer that
-/// says it is done sees, without opening anything, that what the agent ran last did not end well. Only the LAST command of the turn is told, since an agent runs a
-/// command that fails all day (`rg` ends with 1 when it finds nothing) and a count would be noise, and only when the turn is over, since a turn that goes on may
-/// try again. A command is a call that the line counts as one (`activity::count_tool`: a step of a child agent and a call that never ran are not), it failed as
-/// that count says (`went_badly`: the agent said so, or the command ended with a code that is not 0), and the one that ended the turn badly is not told here, as the
-/// footer says that (`ended_the_turn`). The run is the one that holds that command: a run that comes before it in the turn says nothing, and neither does the
-/// turn before or after it.
-pub(super) fn last_command_failed(items: &[Item], first: usize, end: usize, child: impl Fn(usize) -> bool) -> bool {
-    let end = end.min(items.len());
-    // How a call counts: None where it is no command of the line's count, and whether it failed where it is one.
-    let command = |at: usize| -> Option<bool> {
-        let Some(Item::Tool(tool)) = items.get(at) else {
-            return None;
-        };
-        if child(at) {
-            return None;
-        }
-        let mut one = activity::Tally::default();
-        activity::count_tool(&mut one, tool);
-        (one.ran == 1).then_some(one.failed == 1)
-    };
-    // What comes after the run in its turn: a later command makes that one the last, and the footer says that the turn is over.
-    let mut over = false;
-    for (at, item) in items.iter().enumerate().skip(end) {
-        match item {
-            Item::User { queued: false, .. } => break,
-            Item::Footer { .. } => {
-                over = true;
-                break;
-            }
-            _ => {}
-        }
-        if command(at).is_some() {
-            return false;
-        }
-    }
-    if !over {
-        return false;
-    }
-    match (first..end).rev().find_map(|at| command(at).map(|failed| (at, failed))) {
-        Some((at, failed)) => failed && !ended_the_turn(items, at),
-        None => false,
-    }
-}
-
 /// Whether the turn that the footer at `footer` ends said nothing at all (`fix193`, b820): a message of the person's began it, and from that message to
 /// the footer there is no words of the agent, no thought, no call, no plan, no question and no note. A real omp on a model that answered a picture with
 /// empty text ended the turn `done`, and the Thread drew the message and nothing under it, so that a person could not tell a lost answer from none. Words

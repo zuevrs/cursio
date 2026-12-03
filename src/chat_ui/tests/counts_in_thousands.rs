@@ -11,7 +11,8 @@ const BIG: [(usize, &str); 2] = [(1_234, "1,234"), (12_345, "12,345")];
 fn the_count_of_changed_lines_of_a_row_a_card_and_its_list_has_its_commas() {
     let theme = Theme::new(Appearance::Dark);
     for (count, said) in BIG {
-        let words: Vec<String> = rows::count_pieces((count, count), theme).into_iter().map(|(words, _)| words).collect();
+        // The sign of the lines taken away is told as a real minus whichever glyph the Thread draws (b4869): what is held is the comma.
+        let words: Vec<String> = rows::count_pieces((count, count), theme).into_iter().map(|(words, _)| words.replace('-', "\u{2212}")).collect();
         assert_eq!(words, [format!("+{said}"), format!("\u{2212}{said}")], "the count {count}");
     }
 }

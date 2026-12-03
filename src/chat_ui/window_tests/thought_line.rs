@@ -199,11 +199,11 @@ fn the_find_reads_the_words_of_a_shut_thought_and_shows_them_while_it_is_the_mat
 }
 
 /// Cursor's thinking line has no picture before its words (the brain that stood there was a third mark on a line that already has its chevron), so the words begin where the words of
-/// a tool's line begin, and the words of the thought under it stand where those begin. MENDED to the new fact (b2486): the line of a tool has no picture now either (b1809 had mended
-/// this pin to the place of the picture and the gap after it, 16 and a step of the ladder, over the padding), so the words of both begin at the padding of the line alone, which is
-/// where the words of the prose begin.
+/// a tool's line begin. MENDED to the new fact (b2486): the line of a tool has no picture now either (b1809 had mended this pin to the place of the picture and the gap after it, 16 and a
+/// step of the ladder, over the padding), so the words of both begin at the padding of the line alone, which is where the words of the prose begin. The second half of the pin, that the words
+/// of the opened body stand at the x of the label, is DELETED (b4872, rule 8): they stand `RUN_INSET` in from it, as the rows under the line of a run do, a number of the look.
 #[gpui_kit::test]
-fn a_thought_has_no_picture_before_its_words_and_the_words_of_its_body_stand_under_them(cx: &mut TestAppContext) {
+fn a_thought_has_no_picture_before_its_words(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![message("think about it"), Event::Started, Event::Thought { text: THIRTY_WORDS.into() }]);
     cx.update_window(handle, |_, window, cx| {
@@ -211,11 +211,6 @@ fn a_thought_has_no_picture_before_its_words_and_the_words_of_its_body_stand_und
         let line = shut["chat-thought-1"];
         let label = *shut.get("chat-thinking-label-1").unwrap_or_else(|| panic!("the words of the line are drawn: {:?}", shut.keys().collect::<Vec<_>>()));
         assert!((label.0 - (line.0 + crate::chat_ui::user_box::OUTDENT)).abs() <= 0.5, "no picture stands before the words, and they begin where a tool's do: the line is at {}, its words at {}", line.0, label.0);
-        super::edit_and_revert::click_named(window, cx, "chat-thought-1");
-        a_second(window, cx);
-        let open = frames_of(window, cx);
-        let (label, last) = (open["chat-thinking-label-1"], open["chat-thought-line-1"]);
-        assert!((last.0 - label.0).abs() <= 0.5, "the words of the thought stand where the words of its line do: {} and {}", last.0, label.0);
     })
     .unwrap();
 }

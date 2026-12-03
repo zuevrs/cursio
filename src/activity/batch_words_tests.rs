@@ -40,6 +40,26 @@ fn what_leads_the_line_is_the_first_part_of_it_and_the_parts_keep_one_order() {
     assert_eq!(did(0, 0, 0, 0, 0, 0).words(), "", "nothing was done: nothing is said");
 }
 
+/// b4867: Cursor's part of kind `mcpTools` has the icon of the tools before its text, so the line says where in its details that icon stands.
+#[test]
+fn the_chip_of_the_tools_stands_before_the_words_that_count_them_and_nowhere_else() {
+    for (tally, before, after) in [
+        (did(0, 0, 0, 1, 3, 0), "", "1 tool, ran 3 commands"),
+        (did(4, 2, 0, 2, 0, 0), "4 files, 2 searches, ", "2 tools"),
+        (edited(did(0, 0, 0, 1, 0, 0), &["a.rs"], None), "1 file, ", "explored 1 tool"),
+        (edited(did(2, 0, 0, 3, 1, 0), &["a.rs"], Some((1, 0))), "1 file, explored 2 files, ", "3 tools, ran 1 command"),
+    ] {
+        let phrase = tally.phrase(false);
+        let at = phrase.chip.expect("a line that counts tools has the chip");
+        assert_eq!(phrase.details.split_at(at), (before, after), "{}", phrase.plain());
+    }
+    for tally in [did(4, 2, 1, 0, 3, 1), edited(did(0, 0, 0, 0, 0, 0), &["a.rs"], None), Tally::default(), Tally { thoughts: 2, ..Tally::default() }] {
+        assert_eq!(tally.phrase(false).chip, None, "no tools, no chip");
+    }
+    // The words are the words with it: a place that draws no chip says them as before.
+    assert_eq!(did(0, 0, 0, 1, 3, 0).words(), "Explored 1 tool, ran 3 commands");
+}
+
 #[test]
 fn the_stat_is_plus_and_minus_with_the_side_that_is_nothing_left_out_and_no_count_of_files() {
     let with = |added, removed| edited(did(0, 0, 0, 0, 86, 0), &FOUR, Some((added, removed))).words();

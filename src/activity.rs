@@ -624,8 +624,13 @@ impl Tally {
             let name = self.lone_read().filter(|_| named && parts.is_empty());
             parts.push((Part::Look, name.unwrap_or_else(|| plural(self.read, "file", "files"))));
         }
+        // The part that counts tools has the chip of a tool before it where the line is drawn (`Phrase::chip`, as Cursor's part of kind `mcpTools` does).
+        let mut chip_part = None;
         for (n, one, many) in [(self.searched, "search", "searches"), (self.fetched, "fetch", "fetches"), (self.other, "tool", "tools")] {
             if n > 0 {
+                if one == "tool" {
+                    chip_part = Some(parts.len());
+                }
                 parts.push((Part::Look, plural(n, one, many)));
             }
         }
@@ -644,18 +649,24 @@ impl Tally {
             return if self.thoughts > 0 { Phrase { action: "Thought".to_string(), details, ..Phrase::default() } } else { Phrase::default() };
         };
         let mut details: Vec<String> = Vec::new();
+        let (mut chip, mut offset) = (None, 0);
         for (at, (part, words)) in parts.iter().enumerate() {
             let before = at.checked_sub(1).map(|before| parts[before].0);
-            details.push(match part {
+            let said = match part {
                 _ if at == 0 => words.clone(),
                 // After an edit the first of the things that were looked at takes the word that says what they are.
                 Part::Look if before != Some(Part::Look) => format!("explored {words}"),
                 Part::Run => format!("ran {words}"),
                 _ => words.clone(),
-            });
+            };
+            if chip_part == Some(at) {
+                chip = Some(offset);
+            }
+            offset += said.len() + ", ".len();
+            details.push(said);
         }
         let agents = if lead == Part::Start { self.agents } else { 0 };
-        Phrase { head: None, action: lead.verb(open).to_string(), details: details.join(", "), added: self.added, removed: self.removed, agents }
+        Phrase { head: None, action: lead.verb(open).to_string(), details: details.join(", "), added: self.added, removed: self.removed, agents, chip }
     }
 
     /// What was done, in a line, in Cursor's words and the way it has settled: `Edited 4 files, explored 4 files, ran 95 commands +26`
@@ -726,6 +737,10 @@ pub struct Phrase {
     pub removed: u32,
     /// How many agents the line counts where it is led by them (`Starting 6 agents`), else 0: a place that knows how they stand can say it in the details instead.
     pub agents: u32,
+    /// Where in `details` the chip of the tools stands, as a byte offset: before the words that count them (`Explored 2 searches, ` and then the chip and `1 tool`), as Cursor
+    /// draws the icon of a server's tools before their count. None where the line counts no tools. Only the line that is drawn in parts has it (`rows::batch_words`);
+    /// the words of `plain` do not change, and a place that sets the details anew has no chip to keep.
+    pub chip: Option<usize>,
 }
 
 impl Phrase {
@@ -814,21 +829,18 @@ pub fn fold_phrase_as(worked: Option<String>, tally: &Tally, open: bool, files: 
     }
 }
 
-/// What the closed line of a run says besides its words when the LAST command of the turn did not go well and the turn is over (`fix186` t2, b768; the grill's
-/// F7, his answer A544a to its Q4). It is a signal and not a count (the line still does not say how many calls failed); `fold_row` draws it after the words,
-/// in the same quiet tone, and `turn::last_command_failed` says when.
-pub const LAST_COMMAND_FAILED: &str = "last command failed";
-
 /// What the fold header of a run of thoughts only says, as a single thought row words its header: the last title first and the seconds after it, `Mapping the loader 4s` (the
-/// title alone where there are no seconds), or `Thought 4s` when no thought had a title. The bare `Thought` is only for neither, and the caller (`fold_words_of_run`)
-/// says the count of the thoughts then.
+/// title alone where there are no seconds: Cursor's titled thought says no time under half a second either), or `Thought 4s` when no thought had a title, and `Thought briefly`
+/// where the window saw the thoughts end in under a second (`secs` is `Some(0)`, b4871: Cursor's thinking line always says how long, `3s` or `briefly`). The bare `Thought` is only for a
+/// time that is not known (`None`), and the caller (`fold_words_of_run`) says the count of the thoughts then.
 pub fn thought_fold_line(secs: Option<u64>, title: Option<&str>) -> String {
     let time = secs.filter(|&s| s > 0).map(crate::elapsed::took_secs);
-    match (title.map(str::trim).filter(|t| !t.is_empty()), time) {
-        (Some(title), Some(time)) => format!("{title} {time}"),
-        (Some(title), None) => title.to_string(),
-        (None, Some(time)) => format!("Thought {time}"),
-        (None, None) => "Thought".to_string(),
+    match (title.map(str::trim).filter(|t| !t.is_empty()), time, secs) {
+        (Some(title), Some(time), _) => format!("{title} {time}"),
+        (Some(title), None, _) => title.to_string(),
+        (None, Some(time), _) => format!("Thought {time}"),
+        (None, None, Some(_)) => "Thought briefly".to_string(),
+        (None, None, None) => "Thought".to_string(),
     }
 }
 
@@ -2341,7 +2353,9 @@ mod fold_failures {
         assert_eq!(thought_fold_line(Some(0), Some("Mapping the loader")), "Mapping the loader");
         assert_eq!(thought_fold_line(Some(394), Some("  Mapping the loader ")), "Mapping the loader 6m 34s", "a heading is trimmed");
         assert_eq!(thought_fold_line(None, Some("   ")), "Thought", "a heading of blanks is none");
-        assert_eq!(thought_fold_line(None, None), "Thought");
+        assert_eq!(thought_fold_line(None, None), "Thought", "a time that is not known is not said to be short");
+        assert_eq!(thought_fold_line(Some(0), None), "Thought briefly", "b4871: thoughts seen to end in under a second say so, as Cursor's thinking line does");
+        assert_eq!(thought_fold_line(Some(0), Some("   ")), "Thought briefly");
     }
 
     fn user() -> Item {

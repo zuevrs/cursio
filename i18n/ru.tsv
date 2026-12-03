@@ -6636,7 +6636,8 @@ Continue where you stopped. Your last turn was cut short, so a command or other 
 Continue where you stopped.	Продолжи с того места, где остановился.
 Continue all {n}	Продолжить все ({n})
 # src/chat_ui/cursor.rs
-Finished {n} background task	Завершена {n} фоновая задача	Завершены {n} фоновые задачи	Завершено {n} фоновых задач
+Monitored	Отслежено
+background task, {n} complete	фоновая задача, {n} завершена	фоновые задачи, {n} завершены	фоновых задач, {n} завершено
 {n} attached file	{n} приложенный файл	{n} приложенных файла	{n} приложенных файлов
 Create branch and commit	Создать ветку и закоммитить
 Create a new git branch for the changes you made in this Thread, and commit them there with a clear message.	Создай новую ветку git для изменений, которые ты сделал в этом Треде, и закоммить их туда с понятным сообщением.
@@ -7216,7 +7217,6 @@ Copy output	Копировать вывод
 Hide input	Скрыть ввод
 Show input	Показать ввод
 # src/chat_ui/rows.rs
-Thinking · {title}	Размышляет · {title}
 Thought {time}	Размышлял {time}
 Thought briefly	Недолго размышлял
 Thought	Размышлял

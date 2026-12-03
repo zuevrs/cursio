@@ -51,3 +51,44 @@ fn a_reader_who_goes_to_the_top_in_one_move_has_the_next_step_built_too(cx: &mut
     opened.settle(cx, 900);
     assert_eq!(first_built(&opened, cx), held - crate::chat_msgs::STEP, "the top of what is built was reached, and the step above it is built");
 }
+
+#[gpui_kit::test]
+fn the_row_at_the_top_stays_where_it_was_read_when_the_next_step_is_built_over_it(cx: &mut TestAppContext) {
+    let opened = long(500).open(cx, BIG);
+    let held = first_built(&opened, cx);
+    let mut after = opened.read(cx);
+    let mut turn = 0;
+    // The reader goes up a small turn at a time until the step is built over what he reads: the row that was first in sight in the frame that asked for it is the one to follow.
+    while first_built(&opened, cx) >= held {
+        assert!(turn < 3000, "the reader went up through the whole of what was built and nothing was added above it");
+        opened.wheel(cx, Wheel::Pixels(20.0));
+        after = opened.frame(cx);
+        turn += 1;
+    }
+    let (item, was) = after.seen().next().map(|(item, top, _)| (*item, *top)).expect("rows are in sight");
+    // The wheel's own move is over, so that what moves the row after this is what the rows that came did to it.
+    cx.update(|cx| opened.view.update(cx, |view, cx| view.list.update(cx, |list, _| list.let_go())));
+    let mut last = after;
+    for _ in 0..6 {
+        last = opened.frame(cx);
+    }
+    let now = last.top_of(item).expect("the row that was being read is drawn");
+    assert!((now - was).abs() < 2.0, "the row that was being read stood {was} and stands {now} once the earlier ones came over it");
+}
+
+#[gpui_kit::test]
+fn the_first_row_that_was_built_stands_where_it_stood_when_the_reader_at_the_way_to_the_earlier_ones_has_them_built(cx: &mut TestAppContext) {
+    let opened = long(500).open(cx, BIG);
+    let held = first_built(&opened, cx);
+    cx.update(|cx| opened.view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(0, cx))));
+    // The first frame at the top: the way to the earlier ones is in sight and the first row that was built stands under it.
+    let first = opened.draw(cx);
+    let was = first.top_of(held).expect("the first row that was built is drawn under the way to the earlier ones");
+    let mut last = first;
+    for _ in 0..8 {
+        last = opened.frame(cx);
+    }
+    assert_eq!(first_built(&opened, cx), held - crate::chat_msgs::STEP, "the step above the rows was built");
+    let now = last.top_of(held).expect("the row is drawn");
+    assert!((now - was).abs() < 2.0, "the first row that was built stood {was} under the top of the window and stands {now}: it was to stay where it was read");
+}

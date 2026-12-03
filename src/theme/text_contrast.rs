@@ -68,6 +68,7 @@ impl Theme {
         self.text_dim = apart(dim, faint, &every);
         self.text_faint = faint;
         self.chrome_rest = self.rest_of(self.text_dim);
+        self.strict_words = true;
         // A look of the middle (a pink ground, a grey one under the Glass) has surfaces that no end of the scale is far from, and the end that `pole_of` picks by how light they are on
         // the average can be the nearer one: such a look is left as it was, for `higher` is never nearer to a surface than `normal` was.
         let (held, _) = was.words_stand_on();

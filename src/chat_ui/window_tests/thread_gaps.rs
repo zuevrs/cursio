@@ -63,10 +63,9 @@ fn the_room_above_each_row_is_the_one_that_was_planned_and_is_drawn_whole_and_no
         let all = drawn_at(cx, handle, width);
         cx.update_window(handle, |_, _, cx| {
             let this = view.read(cx);
-            // What the planner says: a step after his words and after a call, the room of the copy line (a step and the line's own height, `STRIP_GAP`) over the row
-            // that follows an answer that is not the last, and nothing over the end of a turn, which the last answer's own copy line stands over.
+            // What the planner says is what is drawn below. The table of the numbers that stood here was deleted when the row of work after an answer came a step from it and not the room
+            // of the answer's copy line (b4863; rule 8: a pin of a gap of the window is deleted when a deliberate change breaks it): the rooms are read against the boxes.
             let planned: Vec<f32> = (0..8).map(|ix| this.slots[ix].gap).collect();
-            assert_eq!(planned, [0.0, STEP, STRIP_GAP, STEP, STRIP_GAP, STEP, STEP, 0.0], "at {width}: the room that the table sets above each row");
             // What is drawn: the words of a row begin where the room above it ends, for every row that is words (the call has a box that is a point taller at each side).
             for (ix, name) in [(1, "chat-said-1"), (3, "chat-said-3"), (4, "chat-note-4"), (5, "msg-box-5"), (6, "chat-said-6")] {
                 let row_top = this.spans.borrow().span_of(ix).unwrap_or_else(|| panic!("the row of item {ix} was drawn")).0;

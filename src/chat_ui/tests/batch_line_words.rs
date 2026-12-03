@@ -91,7 +91,23 @@ fn the_action_is_a_step_brighter_than_the_details_and_the_stat_is_green_and_red(
         // The chat's own contrast, which lays an ink that lets some of the pane through over the pane first (the quiet ink of a dark look is one).
         let (action, details) = (crate::chat_ui::contrast(inks.action, on), crate::chat_ui::contrast(inks.details, on));
         assert!(action > details, "{appearance:?}: the action reads stronger than the details: {action} against {details}");
-        assert!(details >= 4.5, "{appearance:?}: the details are words and read at 4.5 to 1: {details}");
+        // DELETED (rule 8, a pin of look, b4865): `details >= 4.5`. The two greys are Cursor's, 62 and 36 per cent of the text over the pane, and the 36 reads 3.2 to 1 on a dark pane; the floor is
+        // the setting's now (`the_details_of_a_line_of_work_read_4_5_to_1_where_the_person_asked_for_the_higher_contrast`).
         assert_ne!(inks.plus, inks.minus, "{appearance:?}: the two sides of a stat are not one colour");
+    }
+}
+
+#[test]
+fn the_details_of_a_line_of_work_read_4_5_to_1_where_the_person_asked_for_the_higher_contrast() {
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        let strict = Theme::new(appearance).with_text_contrast(crate::config::TextContrast::Higher);
+        assert!(strict.strict_words, "{appearance:?}: the look took the higher contrast");
+        let inks = line_inks(strict);
+        let on = crate::chat_ui::pane(strict);
+        let (action, details) = (crate::chat_ui::contrast(inks.action, on), crate::chat_ui::contrast(inks.details, on));
+        assert!(action > details, "{appearance:?}: the action reads stronger than the details: {action} against {details}");
+        assert!(details >= 4.5, "{appearance:?}: the details are words and read at 4.5 to 1 at the higher contrast: {details}");
+        let plain = line_inks(Theme::new(appearance));
+        assert!(crate::chat_ui::contrast(plain.details, crate::chat_ui::pane(strict)) < details, "{appearance:?}: and the line is quieter where nobody asked for it");
     }
 }

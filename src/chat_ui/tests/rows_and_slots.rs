@@ -1087,6 +1087,11 @@ use crate::testkit::mutate::thread_cpu_time;
             fold_words_of_run(&untitled, 0, 2, None, None, |_| false),
             ("Thought 2 times".into(), 0)
         );
+        // b4871: thoughts that the window saw end in under a second say that they were brief, as Cursor's thinking line does; a time that is not known is not said to be short.
+        assert_eq!(
+            fold_words_of_run(&untitled, 0, 2, None, Some(0), |_| false),
+            ("Thought briefly".into(), 0)
+        );
 
         let with_tools = vec![
             Item::Thought("**Mapping the loader**\nTracing imports.".into()),

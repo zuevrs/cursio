@@ -113,16 +113,13 @@ pub(super) fn note_times_at(took: &mut HashMap<usize, Took>, items: &[Item], fro
 /// A thought that took less than this is said to have been brief, and not given a time: Cursor's thinking line says `Thought briefly` for under half a second.
 pub(super) const BRIEFLY: Duration = Duration::from_millis(500);
 
-/// What the header of a thought row says, as Cursor's thinking line says it: `Thinking` while the agent thinks (no seconds that run, no dots; the title that the thought gave itself
-/// follows once it has one, `Thinking · Mapping the loader`), and once the thought is over the title FIRST and how long it took after it, `Mapping the loader 4s` (see
-/// `turn::thought_title`). A thought with no title says `Thought 10s`, or `Thought briefly` when it took less than `BRIEFLY`. Under that time a titled thought is its title
-/// alone, for the title says what it was, and one whose time is not known is the title, or `Thought`. Nothing else says these words.
+/// What the header of a thought row says, as Cursor's thinking line says it: `Thinking` alone while the agent thinks (no seconds that run, no dots, and no title after it: the title
+/// that the thought gives itself is what the row says once the thought is over, where Cursor's live branch is the one word), and once the thought is over the title FIRST and how long it took
+/// after it, `Mapping the loader 4s` (see `turn::thought_title`). A thought with no title says `Thought 10s`, or `Thought briefly` when it took less than `BRIEFLY`. Under that time a titled
+/// thought is its title alone, for the title says what it was, and one whose time is not known is the title, or `Thought`. Nothing else says these words.
 pub(super) fn thought_words(thinking: bool, took: Option<Duration>, title: Option<&str>) -> String {
     if thinking {
-        return match title {
-            Some(title) => tr_f!("Thinking \u{b7} {title}", title = title),
-            None => tr!("Thinking").to_string(),
-        };
+        return tr!("Thinking").to_string();
     }
     let time = thought_time(took);
     match (title, time, took) {
@@ -140,14 +137,14 @@ fn thought_time(took: Option<Duration>) -> Option<String> {
 }
 
 /// The words of `thought_words` in the two levels that the row sets them in, as a row of a tool sets its verb and what the verb was done to: what the thought is doing or is
-/// called (`Thinking`, `Thought`, or its title) and, after it, what it took (`4s`, `briefly`) or, while it is at work, the title that it gave itself (`· Mapping the loader`).
+/// called (`Thinking`, `Thought`, or its title) and, after it, what it took (`4s`, `briefly`); a thought at work is the one word and has no second level.
 /// They are cut from the words that `thought_words` says, so that the row and the live line can never say two things.
 pub(super) fn thought_parts(thinking: bool, took: Option<Duration>, title: Option<&str>) -> (String, Option<String>) {
     let words = thought_words(thinking, took, title);
-    // Where the second level begins: after the first word of a thought at work that has a title and of one with no title that is over, and where the time begins
-    // in the words of a thought that has both a title and a time, which is their last.
+    // Where the second level begins: after the first word of a thought with no title that is over, and where the time begins in the words of a thought that has both a
+    // title and a time, which is their last.
     let from = match (thinking, title, thought_time(took), took) {
-        (true, Some(_), _, _) | (false, None, Some(_), _) | (false, None, None, Some(_)) => words.find(' ').map(|space| space + 1),
+        (false, None, Some(_), _) | (false, None, None, Some(_)) => words.find(' ').map(|space| space + 1),
         (false, Some(_), Some(time), _) => words.len().checked_sub(time.len()),
         _ => None,
     };
@@ -653,8 +650,9 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         Shown::Run(count) => {
             let line = fold_row(ix, count, open_run, moving, slot.worked, theme, view, cx);
             let inner = if open_run || moving.is_some() {
-                // The room over the first row is the top of what opens, so that it grows with the row as the run opens and goes with it as it shuts.
-                Some(reveal_whole(div().relative().w_full().pt(px(super::list_slots::STEP)).child(own(cx)), ("chat-open", ix), moving, widgets::Tempo::OPEN))
+                // The room over the first row is the top of what opens, so that it grows with the row as the run opens and goes with it as it shuts; and the room at its left is the
+                // inset that every row under the line has (`RUN_INSET`).
+                Some(reveal_whole(div().relative().w_full().pt(px(super::list_slots::STEP)).pl(px(RUN_INSET)).child(own(cx)), ("chat-open", ix), moving, widgets::Tempo::OPEN))
             } else {
                 if matches!(item, Item::Said(_)) {
                     forget_named(&format!("chat-said-{ix}"));
@@ -687,6 +685,8 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     // The words of every row begin at the text edge, `TEXT_IN` in from the column's edge, where the words of his box and of the field begin; his own box
     // (and the card of a Thread that went on with another agent) is the one thing that stands at the column's edge, and is no row of words.
     let text_in = if matches!(item, Item::User { .. }) { 0.0 } else { user_box::TEXT_IN };
+    // The rows under the line of an opened run stand `RUN_INSET` in from its words (the first of them is set in where it is drawn, under the line).
+    let inset = if matches!(slot.shown, Shown::Inside(_)) { RUN_INSET } else { 0.0 };
     let outer = in_column(
         div()
             .relative()
@@ -694,7 +694,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             .flex()
             .flex_col()
             .gap(px(S2))
-            .pl(px(text_in))
+            .pl(px(text_in + inset))
             .children(pointer)
             .children(head)
             .child(body)
@@ -717,6 +717,10 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     // No row of a run is set in (b2486), so neither of the lines over a row is: they stand across the column.
     when::with_day_line(with_new_line(row, slot.fresh, slot.gap, theme), ix, day, slot.gap, theme)
 }
+
+/// How far the rows of an opened line of work stand in from the words of the line: 3 points, which is what Cursor's panel has (its `Collapsible` sets the panel `margin-inline-start` 3),
+/// so that the rows read as under the line and not as a part of it.
+pub(super) const RUN_INSET: f32 = 3.0;
 
 /// How high the `"New"` divider line is above the first unread item.
 pub(super) const NEW_LINE_ROW: f32 = 28.0;
@@ -1721,8 +1725,11 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
     let (at_rest, lit_inks) = (line_inks(theme), line_inks_lit(theme));
     // The words of the thought once it is opened are in the third grey, as the rows of work have what they were done to.
     let thing = rich::thing_ink(theme);
+    // `Thinking` while the agent thinks is the quietest word of the Thread, as Cursor's live row is (the live line says its words in the same ink); the line that a thought leaves is in the
+    // ink of a line of work.
+    let lead_ink = if thinking { at_rest.details } else { at_rest.action };
     #[cfg(test)]
-    crate::agent_row::note_inks(&format!("chat-thinking-label-verb-{ix}"), at_rest.action, None);
+    crate::agent_row::note_inks(&format!("chat-thinking-label-verb-{ix}"), lead_ink, None);
     let lead: AnyElement = if thinking && widgets::moves() {
         widgets::Shimmer::new(lead).id(("thought-shimmer", ix)).into_any_element()
     } else {
@@ -1777,7 +1784,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             // The line is given, as a row of a tool's is: 15 on 24, whatever the line that the words would inherit.
             .line_height(px(rich::TOOL_LINE))
             // A row that opens takes no fill under the pointer: the hand, the chevron that comes in and the step of the words are what say that it opens (`label`).
-            .text_color(if pointed && more { lit_inks.action } else { at_rest.action })
+            .text_color(if pointed && more { lit_inks.action } else { lead_ink })
             .when(more, |this| this.cursor_pointer())
             .child(layer)
             // The words are named `chat-thinking-label-N` and not `chat-thought-label-N` (nor are their parts `chat-thought-…`): the layout lint of the scripts takes every
@@ -1843,7 +1850,9 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             crate::agent_row::note_inks(&format!("chat-thinking-label-text-{ix}"), thing, None);
             let content = div()
                 .pt(px(S1))
-                // The words of the body stand where the words of the line above them do: at the edge of the prose, as the second line of a tool does (`rich::frame`).
+                // The words of the body stand `RUN_INSET` in from the words of the line above them, as the rows under the line of a run do: one panel that a line opens (Cursor's `Collapsible`
+                // is the one panel of a run and of a thought) keeps the same few points from its start.
+                .pl(px(RUN_INSET))
                 .text_size(px(CODE))
                 .text_color(thing)
                 .line_height(relative(PROSE_LINE))
@@ -1911,8 +1920,8 @@ pub(super) fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: 
 
 /// What the line of a folded run says, and how many of its calls did not go well. The line does not say that (Cursor's way,
 /// `fix7_thread_look`: a failure is not drawn red and is not counted in the words of a run); the number is for the dump of the Thread
-/// (`ChatView::runs_describe`), where a window test and a script read it. The one thing that the closed line says of a failure is NOT in these words:
-/// that the last command of the turn failed (`turn::last_command_failed`), which `fold_row` draws after them (`fix186` t2). The Thread itself asks for the line through
+/// (`ChatView::runs_describe`), where a window test and a script read it. The closed line says nothing of a failure at all (b4866: it said that the last command of the
+/// turn failed, and a lone command that failed said nothing; Cursor's line says neither). The Thread itself asks for the line through
 /// `ChatView::run_line`; this is the same words for the tests of the words.
 ///
 /// A run's line says what was done, shut or open (`Explored 1 file, ran 3 commands +2 -1`), as Cursor 3.30 words each batch of a finished turn (b2499): the time of the
@@ -1974,7 +1983,8 @@ pub(super) fn fold_phrase_of_run_as(
             Item::Thought(text) => turn::thought_title(text),
             _ => None,
         });
-        let secs = worked.filter(|&s| s > 0).or_else(|| took_secs.filter(|&s| s > 0));
+        // A time of 0 is a time that is known: the thoughts ended in under a second, and the line says so (`Thought briefly`, b4871).
+        let secs = worked.filter(|&s| s > 0).or(took_secs);
         // A title or a time is what the line says; where neither is known it is the count of the thoughts that any run is worded by, never the bare word `Thought`.
         if title.is_some() || secs.is_some() {
             return (activity::Phrase::said(activity::thought_fold_line(secs, title.as_deref())), tally.failed);
@@ -2013,15 +2023,18 @@ impl ChatView {
         let working = log.working.is_some();
         let at_work = run_at_work(&log.items, ix + count, working);
         let batch = batch_open(&log.items, ix + count, working, counted_out);
+        // Whether the window saw a row of the run at work and the run is over: only then is a time of 0 a short one and not a time that is not known (`Thought briefly`, b4871).
+        let timed = !at_work && (ix..ix + count).any(|at| self.took.contains_key(&at));
         // A Thread that has room names the one file that a batch is about (`Edited foo.rs`, as Cursor's line does); a narrow one counts it (`Edited 1 file`), as every place without room for a name does (b3958).
         let files = if self.narrow_class() == narrow::Class::Wide { activity::Files::Named } else { activity::Files::Counted };
-        let (mut phrase, failed) = fold_phrase_of_run_as(&log.items, ix, count, batch && !settled, worked, Some(took.as_secs()), files, counted_out);
+        let (mut phrase, failed) = fold_phrase_of_run_as(&log.items, ix, count, batch && !settled, worked, timed.then_some(took.as_secs()), files, counted_out);
         // The line of helpers says how they stand where `Starting 6 agents` would not be true of them (`Standing::words`).
         if let Some(words) = self.helpers_standing(log, ix, count, &phrase, counted_out) {
             // What follows the count of the agents in the line (`, 4 steps`) stays after the words.
             let rest = phrase.details.split_once(", ").map(|(_, rest)| format!(", {rest}")).unwrap_or_default();
             phrase.action = String::new();
             phrase.details = format!("{words}{rest}");
+            phrase.chip = None;
         }
         (phrase, failed, at_work, batch)
     }
@@ -2039,11 +2052,20 @@ pub(super) struct LineInks {
     pub(super) minus: gpui_kit::Hsla,
 }
 
-/// The two greys of a quiet line. Cursor's are its tertiary and its quaternary ink, 62 and 36 per cent of its text over its pane (`Collapsible`, tone `muted`). The action stands half way
-/// between the Thread's second grey (`dim`) and its third (`rich::thing_ink`), and the details at the third and as far under it as still reads 4.5 to 1 on the pane (`READABLE`: Cursor's 36 per cent
-/// read 3.2 to 1 on its dark pane, and the Thread keeps the floor for every word); a look whose third grey is at the floor already has none to go.
+/// How much of the text's ink over the pane the verb of a quiet line keeps, and how much what it was done to keeps: Cursor's tertiary and quaternary inks, 62 and 36 per cent of its text over its
+/// pane (`Collapsible`, tone `muted`), the same two shares in a dark look and in a light one (his A1024: the greys are Cursor's, and the strict reading is the setting `text_contrast`).
+const ACTION_SHARE: f32 = 0.62;
+const DETAILS_SHARE: f32 = 0.36;
+
+/// The two greys of a quiet line: the shares of Cursor's (`ACTION_SHARE`, `DETAILS_SHARE`) of the look's text over the pane. They read less than 4.5 to 1 (Cursor's 36 per cent read 3.2 to 1 on its dark
+/// pane), so where the person has asked for the higher contrast (`Theme::strict_words`) the line keeps the floor that every word had before: the action stands half way between the Thread's second
+/// grey (`dim`) and its third (`rich::thing_ink`), and the details at the third and as far under it as still reads 4.5 to 1 on the pane (`READABLE`); a look whose third grey is at the floor already has none to go.
 fn muted_inks(theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
-    let (second, third, on) = (dim(theme), rich::thing_ink(theme), pane(theme));
+    let on = pane(theme);
+    if !theme.strict_words {
+        return (mix(on, theme.text, ACTION_SHARE), mix(on, theme.text, DETAILS_SHARE));
+    }
+    let (second, third) = (dim(theme), rich::thing_ink(theme));
     let details = (0..=10).map(|step| mix(third, on, step as f32 / 20.0)).take_while(|ink| contrast(*ink, on) >= READABLE).last().unwrap_or(third);
     (mix(second, third, 0.5), details)
 }
@@ -2096,7 +2118,25 @@ fn batch_words(phrase: &activity::Phrase, ix: usize, rolls: bool, sweeps: bool, 
         if !phrase.details.is_empty() {
             #[cfg(test)]
             crate::agent_row::note_inks(&format!("chat-rundetails-{ix}"), inks.details, None);
-            line = line.child(count(phrase.details.clone(), inks.details, "chat-run-words", "chat-runwords"));
+            // The chip of the tools stands inside the details, before the words that count them, and takes the place of nothing: the words are the same with it and without. A narrow pane cuts the
+            // line once, at its end, as it did before the chip: the words after the chip give way first, the words before it keep their length for as long as the room is as long as they are (and
+            // are cut, with their own ellipsis, only where it is not), and the chip goes with whatever is cut off. Two ellipses on one line read as two things that were left out.
+            let chip_at = phrase.chip.filter(|&at| at < phrase.details.len() && phrase.details.is_char_boundary(at));
+            line = line.child(match chip_at {
+                Some(at) => {
+                    let (before, after) = phrase.details.split_at(at);
+                    let mut details = div().flex().items_center().min_w_0().overflow_hidden().gap(px(S1));
+                    if !before.trim().is_empty() {
+                        details = details
+                            .child(div().flex().flex_shrink_0().min_w_0().max_w_full().child(count(before.trim_end().to_string(), inks.details, "chat-run-words", "chat-runwords")));
+                    }
+                    details
+                        .child(named(tool_chip(theme), move || format!("chat-runtools-{ix}")))
+                        .child(div().flex().min_w_0().child(count(after.to_string(), inks.details, "chat-run-words-after", "chat-runwords-after")))
+                        .into_any_element()
+                }
+                None => count(phrase.details.clone(), inks.details, "chat-run-words", "chat-runwords"),
+            });
         }
     }
     // The stat of the edits ends the line: the two sides as a pair that is never cut, `STAT_GAP` after the words.
@@ -2113,6 +2153,20 @@ fn batch_words(phrase: &activity::Phrase, ix: usize, rolls: bool, sweeps: bool, 
     line.into_any_element()
 }
 
+/// The chip that stands before the count of the tools in a line of work (`Explored 2 searches, [chip] 1 tool`): a rounded square 16 points on a side with the glyph of a tool 12 points in it, in the
+/// full ink of the text. It is what Cursor draws before the count of the tools of a server (`McpToolCallIcon`: size 16, glyph 12), and the one mark on a line of work that is not grey.
+fn tool_chip(theme: Theme) -> Div {
+    div()
+        .flex_none()
+        .size(px(crate::controls::ICON))
+        .flex()
+        .items_center()
+        .justify_center()
+        .shaped(Form::Chip)
+        .bg(theme.chip)
+        .child(glyph(assets::WRENCH, crate::controls::ICON_SMALL, theme.text))
+}
+
 /// How far the stat of a line stands from the words before it: 9.5 points, which is what Cursor's line has (19 pixels at two to the point in the owner's picture of its
 /// work lines), where the words of the line stand `S1` apart. The line of a batch and the row of one edit (`rich::row_counts`) end at their stat alike.
 pub(super) const STAT_GAP: f32 = 9.5;
@@ -2124,30 +2178,23 @@ pub(super) const STAT_GAP: f32 = 9.5;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motion::Moving>, worked: Option<u64>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
-    // `note`: the last command of the turn failed and the turn is over. It is not part of the words, so that a narrow pane cuts the words and keeps it.
-    // Its probe is `chat-last-failed-N` and not `chat-fold-note-N`: the layout lint of the scripts takes every `chat-fold-` box that ends in a number for a
-    // row of the list, and this one stands inside its row (it said `overlap` in `chat_layout_gui.sh`, fix186 t2).
     // `batch`: the batch that the run is of is still open, so its verb is the present one and is swept (b2489).
-    let (phrase, note, at_work, batch) = view
+    let (phrase, at_work, batch) = view
         .read_with(cx, |this, cx| {
             this.terminal
                 .read(cx)
                 .chat()
                 .map(|log| {
-                    let child = |at: usize| this.tree.parent(at).is_some();
                     let (phrase, _, at_work, batch) = this.run_line(log, ix, count, worked, false);
-                    (phrase, turn::last_command_failed(&log.items, ix, ix + count, child), at_work, batch)
+                    (phrase, at_work, batch)
                 })
                 .unwrap_or_default()
         })
         .unwrap_or_default();
     let toggle = view.clone();
     let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("chat-fold-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
-    let go = view.clone();
     rich::OnLine::new(("fold-hover", ix), move |pointed, layer, window, cx| {
         let pointed = pointed || rich::keyboard_on(&stop, window);
-        // The note after the words (`last command failed`) is in the ink of the verb, as it was before the line had two greys: it is no louder than the line it stands in.
-        let note_ink = (if pointed { line_inks_lit(theme) } else { line_inks(theme) }).action;
         // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
         // its words start where the words of the answer and the face over them start.
         // It may be narrower than its words (they are cut short with an ellipsis): a flex item is never narrower than what it holds unless it says so (`min_w_0`).
@@ -2178,24 +2225,6 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
             // The words of a run that the agent is still adding to count up as it works: they are a count (`motion::Rolling`), which rolls to the next number
             // and never to the same one. The line of a run whose turn is over (or is of an earlier turn) says what it said: there is nothing for it to roll to.
             .child(batch_words(&phrase, ix, at_work, batch, pointed, theme))
-            .when(note, |this| {
-                // The note is a press of its own (b2036): on a closed line it opens the run straight on the command that failed, with its output open; on an open
-                // one it shuts the run, as a press on the rest of the line does.
-                this.child(named(
-                    div()
-                        .id(("fold-note", ix))
-                        .flex_none()
-                        .cursor_pointer()
-                        .text_color(note_ink)
-                        .hover(move |style| style.text_color(theme.text))
-                        .child(SharedString::from(format!("\u{b7} {}", activity::LAST_COMMAND_FAILED)))
-                        .on_click(move |_: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            go.update(cx, |this, cx| if open { this.toggle_fold(ix, count, cx) } else { this.open_failed_command(ix, count, cx) }).ok();
-                        }),
-                    move || format!("chat-last-failed-{ix}"),
-                ))
-            })
             // The chevron is in the line all the time, and is drawn only while the pointer is on the line or the run is open (b2487, `rich::line_chevron`).
             .child(rich::line_chevron(open, moving, ("fold-chevron", ix), "fold-chevron-fade", format!("chat-runchevron-{ix}"), pointed, theme, window, cx))
             .on_click(move |_: &ClickEvent, _, cx| {
@@ -2210,23 +2239,6 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
         div().w_full().min_w_0().flex().child(line).into_any_element()
     })
     .into_any_element()
-}
-
-/// The first command of the run `first..end` that went badly (b2036): the one that a press on `last command failed` opens the run on. A command is a call
-/// that the line counts as one and it failed as that count says (`turn::last_command_failed` reads them the same way); the one that ended the turn badly
-/// is the footer's to say and not this note's. Where two failed it is the first, since what went wrong first is what the rest is read against.
-pub(super) fn first_failed_command(items: &[Item], first: usize, end: usize, child: impl Fn(usize) -> bool) -> Option<usize> {
-    (first..end.min(items.len())).find(|&at| {
-        let Some(Item::Tool(tool)) = items.get(at) else {
-            return false;
-        };
-        if child(at) {
-            return false;
-        }
-        let mut one = activity::Tally::default();
-        activity::count_tool(&mut one, tool);
-        one.ran == 1 && one.failed == 1 && !turn::ended_the_turn(items, at)
-    })
 }
 
 /// What opens or shuts, as `motion::reveal` draws it, but whole in the frame in which a move begins: the kit's `MotionReveal` has no height
@@ -2387,12 +2399,14 @@ pub(super) fn lines_of(details: &[Detail]) -> &[Detail] {
     }
 }
 
-/// What a count of changed lines is drawn as, piece by piece: `+4` in the green of the lines added and `−3` in the red of the lines taken
-/// away, each only when it counts any. A file that only gained lines has no red `−0` after it, one that only lost lines has no green `+0`
-/// before it, and a count of nothing (a file that was only renamed or had its mode changed) is no piece at all.
+/// What a count of changed lines is drawn as, piece by piece: `+4` in the green of the lines added and `-3` in the red of the lines taken
+/// away, each only when it counts any. A file that only gained lines has no red `-0` after it, one that only lost lines has no green `+0`
+/// before it, and a count of nothing (a file that was only renamed or had its mode changed) is no piece at all. The sign of the lines taken away is the plain hyphen that the closed
+/// line of a batch has always had (`activity::Phrase::minus`), as Cursor writes it: it was a real minus here, seven points wide where the hyphen of the line over it is five, so one
+/// figure was written two ways between the closed line and the opened row.
 pub(super) fn count_pieces((added, removed): (usize, usize), theme: Theme) -> Vec<(String, gpui_kit::Hsla)> {
     let plus = (added > 0).then(|| (format!("+{}", crate::diff::thousands(added)), diff_plus(theme)));
-    let minus = (removed > 0).then(|| (format!("\u{2212}{}", crate::diff::thousands(removed)), diff_minus(theme)));
+    let minus = (removed > 0).then(|| (format!("-{}", crate::diff::thousands(removed)), diff_minus(theme)));
     plus.into_iter().chain(minus).collect()
 }
 

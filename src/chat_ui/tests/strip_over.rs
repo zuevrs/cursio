@@ -133,12 +133,30 @@ fn the_row_after_an_older_answer_has_the_room_of_the_line_above_it_and_no_other_
     // A note was 6 from the answer; the line stands there now, so it is the line's room away.
     let noted = slots(&[vec![user(), said("one"), footer(How::Fine), note()], a_turn("two")].concat(), &[]);
     assert_eq!(noted[3].gap, STRIP_GAP, "a note after an older answer is not 6 from it but the line's room");
-    // What the agent does next is a step from its answer, and the line's room when the answer is an older one.
-    let working = slots(&[user(), said("let me look"), tool(ToolState::Running, Vec::new())], &[]);
-    assert_eq!(working[2].gap, STRIP_GAP);
+    // DELETED (rule 8, a pin of look, b4863): `working[2].gap == STRIP_GAP`, the room of the row of work after a sentence; it is a step from it now, and which answers keep the room of
+    // the line is what `an_answer_that_work_follows_has_no_copy_line_under_it` holds.
     let two_answers = slots(&[user(), said("one"), said("two"), footer(How::Fine)], &[]);
     assert_eq!(two_answers[2].gap, STRIP_GAP, "an answer that another answer follows in the same turn is an older one");
     assert_eq!(two_answers[3].gap, 0.0);
+}
+
+#[test]
+fn an_answer_that_work_follows_has_no_copy_line_under_it() {
+    // A sentence and the line of work after it stand as far apart as the line and the sentence after that (Cursor's Thread), which they could not while the answer hung its copy line over the
+    // room between them. What is held is which answers have the room for that line: those that no row of work follows.
+    let one = [user(), said("let me look"), tool(ToolState::Running, Vec::new())];
+    let set = slots(&one, &[]);
+    assert!(work_follows(&one, &set, 1), "a row of work follows the sentence");
+    let ended = a_turn("one");
+    let set = slots(&ended, &[]);
+    assert!(!work_follows(&ended, &set, 1), "the end of the turn follows the last sentence of a turn that is over");
+    // A row that is not work (the user's next message, another answer, the card of a failed turn) keeps the room of the line over it.
+    let two = [a_turn("one"), a_turn("two")].concat();
+    let set = slots(&two, &[]);
+    assert!(!work_follows(&two, &set, 1), "a message after an older answer follows no work");
+    let answers = [user(), said("one"), said("two"), footer(How::Fine)];
+    let set = slots(&answers, &[]);
+    assert!(!work_follows(&answers, &set, 1), "nor does an answer after an answer");
 }
 
 #[test]

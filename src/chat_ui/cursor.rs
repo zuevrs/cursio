@@ -44,27 +44,30 @@ pub(super) fn finished_children(items: &[Item], footer: usize) -> usize {
     items[start..end].iter().filter(|item| matches!(item, Item::Tool(tool) if chat_tools::starts_child(tool) && tool.state == chat::ToolState::Done)).count()
 }
 
-/// What the line under the answer says of them: nothing when there were none.
-pub(super) fn finished_words(count: usize) -> Option<String> {
+/// What the line under the answer says of them, in the two parts that a line of work has (b4870): the verb and what it was done to, `Monitored` and `background task, 1 complete`, which is how
+/// Cursor words the same fact (its `step-group-display`: the completed action `Monitored`, the details `background task` and `, 1 complete`). Nothing when there were none.
+pub(super) fn finished_words(count: usize) -> Option<(String, String)> {
     match count {
         0 => None,
-        many => Some(tr_n!(many, "Finished {n} background task", "Finished {n} background tasks")),
+        many => Some((tr!("Monitored").to_string(), tr_n!(many, "background task, {n} complete", "background tasks, {n} complete"))),
     }
 }
 
-/// The line under the answer of a turn that had background tasks and saw them through.
-pub(super) fn finished_line(ix: usize, words: String, theme: Theme) -> AnyElement {
+/// The line under the answer of a turn that had background tasks and saw them through: the size, the height and the two greys of a line of work (`rows::line_inks`, the verb and what it was done to),
+/// with no mark of its own.
+pub(super) fn finished_line(ix: usize, (action, details): (String, String), theme: Theme) -> AnyElement {
+    let inks = rows::line_inks(theme);
     named(
         div()
             .w_full()
-            .min_h(px(22.0))
             .flex()
             .items_center()
-            .gap(px(S2))
-            .text_size(px(THREAD_META))
-            .text_color(dim(theme))
-            .child(glyph(assets::CHECK, 12.0, legible_on(theme.ok, pane(theme), theme)))
-            .child(div().min_w_0().child(SharedString::from(words))),
+            .gap(px(S1))
+            .h(px(rich::TOOL_LINE))
+            .text_size(px(THREAD_ROW))
+            .line_height(px(rich::TOOL_LINE))
+            .child(div().flex_none().text_color(inks.action).child(SharedString::from(action)))
+            .child(div().min_w_0().truncate().text_color(inks.details).child(SharedString::from(details))),
         move || format!("chat-finished-tasks-{ix}"),
     )
     .into_any_element()
@@ -152,6 +155,9 @@ pub(super) struct Spans {
     line: Option<(usize, bool)>,
     /// The item that a search took the list to, which stands at the top edge until the frame that draws it takes it down (`aim_at`).
     aim: Option<usize>,
+    /// The item that the reader was reading when rows were built over it (`widen_to`), and how far under the top of the list it stood: the frame that draws it takes the list
+    /// back over the rows that came, so that it stands there again (`hold_at`, `take_hold`).
+    held: Option<(usize, f32)>,
     /// How many times the list was begun to be drawn: a key between messages that comes before the next frame knows that no frame has shown it where it went.
     frames: u64,
 }
@@ -359,6 +365,7 @@ pub(super) fn end_of_list(seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElemen
         move |_, _, cx| {
             // A row that was not drawn in the frame has no say any more: the list was not where the search took it.
             seen.borrow_mut().aim = None;
+            seen.borrow_mut().held = None;
             if seen.borrow_mut().card_moved() {
                 let view = view.clone();
                 cx.defer(move |cx| {
@@ -393,6 +400,14 @@ pub(super) fn recorded_part(row: AnyElement, ix: usize, is_end: bool, seen: &See
                     if let Some(up) = up {
                         window.request_autoscroll(gpui_kit::Bounds::from_corners(point(bounds.left(), bounds.top() - gpui_kit::px(up)), bounds.bottom_right()));
                         return;
+                    }
+                    // Rows were built over the row that was read (`ChatView::widen_to`) and the list stands on it: the rows over it were measured in this pass (the list measures what is over
+                    // its top, as far as its overdraw), so the list is taken back over them by the room that the row stood under the top, and the row stands where it stood.
+                    if let Some(back) = seen.borrow_mut().take_hold(ix, f32::from(bounds.top())) {
+                        let view = view.clone();
+                        cx.defer(move |cx| {
+                            view.update(cx, |this, cx| this.list.update(cx, |list, cx| list.nudge(-back, cx))).ok();
+                        });
                     }
                     if seen.borrow_mut().note_part(ix, f32::from(bounds.top()), f32::from(bounds.bottom()), is_end) {
                         let view = view.clone();
@@ -687,9 +702,34 @@ impl Picked {
 }
 
 impl Spans {
-    /// A search took the list to the item `ix`: the first of its rows that is drawn is put where a found message stands (`take_aim`).
+    /// A search took the list to the item `ix`: the first of its rows that is drawn is put where a found message stands (`take_aim`). Where the list was put back over
+    /// the rows that came over a row that was read (`hold_at`), the search has the say.
     pub(super) fn aim_at(&mut self, ix: usize) {
         self.aim = Some(ix);
+        self.held = None;
+    }
+
+    /// How far under the top of the list the item `ix` was drawn the last time (negative where it began over it): none where it was not drawn.
+    pub(super) fn place_of(&self, ix: usize) -> Option<f32> {
+        self.rows.iter().find(|(at, ..)| *at == ix).map(|(_, top, _)| top - self.top)
+    }
+
+    /// Rows were built over the item `ix`, which stood `y` under the top of the list: the first row of it that is drawn is told how far it stands from there (`take_hold`).
+    pub(super) fn hold_at(&mut self, ix: usize, y: f32) {
+        self.held = Some((ix, y));
+    }
+
+    /// The row of the item `ix` is being drawn, its top `top` from the top of the window: how far the list is to be taken back over the rows that came, so that the item
+    /// stands where it stood, and none if it is not the item that is held, or if it stands there already. It is spent by the first row of its item that is drawn, whatever
+    /// is answered, and by the end of the frame.
+    pub(super) fn take_hold(&mut self, ix: usize, top: f32) -> Option<f32> {
+        let (item, y) = self.held?;
+        if item != ix {
+            return None;
+        }
+        self.held = None;
+        let back = y - (top - self.top);
+        (back > 0.5).then_some(back)
     }
 
     /// The row of the item `ix` is being drawn, its top `top` from the top of the window: how far the list is to be taken back over the row
@@ -2001,8 +2041,9 @@ mod tests {
         assert_eq!(finished_children(&items, 9), 1, "the tasks of an earlier turn are not this turn's");
         assert_eq!(finished_children(&[user(), tool("a.rs", 1, 0), footer()], 2), 0);
         assert_eq!(finished_words(0), None);
-        assert_eq!(finished_words(1).as_deref(), Some("Finished 1 background task"));
-        assert_eq!(finished_words(3).as_deref(), Some("Finished 3 background tasks"));
+        // Mended to the new fact (b4870): the line is worded as Cursor words it, a verb and what it was done to, `Monitored` and `background task, 1 complete`.
+        assert_eq!(finished_words(1), Some(("Monitored".to_string(), "background task, 1 complete".to_string())));
+        assert_eq!(finished_words(3), Some(("Monitored".to_string(), "background tasks, 3 complete".to_string())));
     }
 
     #[test]

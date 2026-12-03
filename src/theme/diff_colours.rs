@@ -92,6 +92,11 @@ impl Theme {
         }
     }
 
+    /// That the setting has chosen the colours of a change (`colour_blind`, `high_contrast`): false at `standard`, where a place that has colours of its own for a change draws them.
+    pub fn diff_chosen(&self) -> bool {
+        self.diff.is_some()
+    }
+
     /// The colour of a line that was added: the mark of a state that is fine (`ok`) until the setting has chosen another.
     pub fn diff_add(&self) -> Hsla {
         self.diff.map_or(self.ok, |inks| inks.add)

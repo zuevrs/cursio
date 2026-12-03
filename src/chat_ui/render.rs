@@ -722,7 +722,8 @@ impl ChatView {
                 .read(cx)
                 .chat()
                 .is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. })));
-        let sending = (!self.empty || !self.files.is_empty() || has_waiting_queue) && usable;
+        let written = !self.empty || !self.files.is_empty() || has_waiting_queue;
+        let sending = written && usable;
         // While the agent works or waits to be answered and there is nothing to send, the button is the way to stop it, as Escape is.
         // The question to sign in is no turn of the agent's to stop: nothing runs while it waits, and a stop square there asked what it would stop
         // (build240, his A712); the arrow is the muted one, as in a Thread that has nothing written.
@@ -742,6 +743,12 @@ impl ChatView {
             named(div().group(group).relative().flex_none().size(px(slots::HEIGHT)).child(attach_circle(theme, group)).child(button), || "chat-attach".to_string())
         });
         let clip = clip.map(|clip| named(clip, || "chat-attach-menu".to_string()));
+        // While the agent is on its way and the field takes no words the `+` and the bare microphone are not offered, but each has its place kept: a box as wide as the button, empty, so that the
+        // text of the field is as wide as it is once the agent is up and no line of what was written breaks in another place when it comes (b4991). The microphone has a place only where it
+        // stands once the agent is up: beside the words written (or the files), and where dictation is off; with nothing written and dictation on the round button in Send's place is the microphone.
+        let coming = !usable && terminal.read(cx).chat().is_some_and(|log| !log.over);
+        let room = || div().flex_none().size(px(slots::HEIGHT)).into_any_element();
+        let clip = clip.map(IntoElement::into_any_element).or_else(|| (self.local && coming).then(room));
         // Nothing is written, nothing waits to be stopped and dictation is on (the owner's A959, P2; Cursor's field does it): the round button in Send's place is the microphone, the fill of a lit Send
         // with the microphone in the colour of the ground and no arrow, and the bare microphone beside it is not drawn (the model's chip, and what is before it, move right by its room). With words
         // written the arrow Send comes back and the bare microphone stands beside it, as it always did; where dictation is off, or the Thread cannot take words, the muted arrow stays.
@@ -759,6 +766,7 @@ impl ChatView {
                 || "chat-voice".to_string(),
             )
         });
+        let voice = voice.map(IntoElement::into_any_element).or_else(|| (coming && (written || !dictation_is_on())).then(room));
         let files = self.files_row(cx);
         // What the card is in this frame: one row, or the stacked card that it was before the row (`field::shape`, from what is written,
         // what is attached and what the bar measured last).
@@ -1061,7 +1069,7 @@ impl ChatView {
         let one_row = shape == field::Shape::OneRow;
         let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };
         let frame = self.footer_frame(cx);
-        let bar = self.bar(clip.map(IntoElement::into_any_element), voice.map(IntoElement::into_any_element), action.into_any_element(), inside, &frame, cx);
+        let bar = self.bar(clip, voice, action.into_any_element(), inside, &frame, cx);
         let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).when(!one_row, |this| this.pb(px(field::BOTTOM))).child(bar);
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
@@ -1555,9 +1563,12 @@ impl ChatView {
                         .relative()
                         .flex()
                         .flex_col()
+                        // The bar of the find is drawn whether the list is or not: while the session is asked for the list is not, and a bar that went with it took the keyboard that was in
+                        // its field (the element that has the keyboard is gone from the frame), so what was typed there when the agent woke went nowhere.
+                        .children(finding)
                         // The pinned chip has a line above the list (see `pins_chip`), so that it covers none of it.
                         .when(!hides, |this| {
-                            this.children(finding).child(
+                            this.child(
                                 // The whole of it, the rows with the rail and the sticky stand, is faded as ONE thing while a loaded Thread comes in (`list_in`; never a row at a time).
                                 named(div().flex_1().min_h_0().relative().when(list_in < 1.0, |this| this.opacity(list_in)), || "chat-transcript".to_string())
                                     // A selection, in what the agent said or in his words, is finished where the pointer is let go.

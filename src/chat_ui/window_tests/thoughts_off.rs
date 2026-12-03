@@ -101,9 +101,13 @@ fn the_rows_of_the_thoughts_go_with_no_gap_where_they_were_and_come_back_as_they
                 .filter(|name| !name.starts_with("chat-thought") && !name.starts_with("chat-thinking-label-") && !name.starts_with("chat-fold-") && !name.starts_with("chat-head-"))
                 // MENDED to the new facts (b2487 and b2488): the line of the run names its action and its chevron by the run's first item too, as it names its words.
                 .filter(|name| !name.starts_with("chat-live-") && !name.starts_with("chat-runwords-") && !name.starts_with("chat-runverb-") && !name.starts_with("chat-runchevron-"))
+                // MENDED to the new fact (b4863): the copy line of an answer is under it only where no row of work follows it, and the thought that is still being written after the answer is
+                // that row while the thoughts have rows; with them gone nothing follows the answer and its line is there (asserted below).
+                .filter(|name| !name.starts_with("chat-copy-") && !name.starts_with("msg-copy-") && !name.starts_with("msg-strip-"))
                 .cloned()
                 .collect::<Vec<String>>()
         };
+        assert!(!before.contains_key("chat-copy-7") && off.contains_key("chat-copy-7"), "the answer has its copy line where nothing follows it, and has none while a thought that is being written follows it");
         assert_eq!(rest(&off), rest(&before), "everything else is still drawn: the words of the work, the answer and what is at the end of the list");
         let heads = |boxes: &Boxes| boxes.keys().filter(|name| name.starts_with("chat-head-")).cloned().collect::<Vec<String>>();
         // One agent said all of this turn, so no head stands over it (fix176, t3: a head tells the agents of a Thread apart). Where the head of a second

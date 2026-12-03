@@ -17,6 +17,9 @@ const PANE: PaneId = 91;
 /// The names of what may stand over the field and must not while a Thread loads.
 const COVERS: [&str; 4] = ["chat-state-card", "chat-starting", "chat-edge", "chat-foot-card"];
 
+/// The names of the controls of the card's row: written down with their places, so that a width of the text that is not as it should be says which control came or went.
+const CONTROLS: [&str; 7] = ["chat-attach", "chat-voice", "chat-model", "chat-send", "chat-stop", "chat-setting", "chat-more"];
+
 /// What a person sees of the field after a frame, and what the Thread is in.
 #[derive(Clone, Debug)]
 struct Stand {
@@ -38,13 +41,15 @@ struct Stand {
     wakes: usize,
     /// The cards that cross the field's box.
     over: Vec<String>,
+    /// The controls of the card's row that are drawn, with the left and right edge of each.
+    controls: Vec<String>,
 }
 
 impl Stand {
     fn line(&self) -> String {
         format!(
-            "{:>5} ms | field {:?} input {:?} | keyboard {} shown {} | draft {:?} | asleep {} waking {} ready {} wakes {} | over {:?}",
-            self.at, self.field, self.input, self.keyboard, self.shown, self.draft, self.asleep, self.waking, self.ready, self.wakes, self.over
+            "{:>5} ms | field {:?} input {:?} | keyboard {} shown {} | draft {:?} | asleep {} waking {} ready {} wakes {} | over {:?} | controls {:?}",
+            self.at, self.field, self.input, self.keyboard, self.shown, self.draft, self.asleep, self.waking, self.ready, self.wakes, self.over, self.controls
         )
     }
 }
@@ -160,6 +165,13 @@ fn stand(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Wo
             ready: log.is_some_and(|log| log.ready),
             wakes: count,
             over,
+            controls: field.map_or_else(Vec::new, |field| {
+                boxes
+                    .iter()
+                    .filter(|(name, at)| CONTROLS.iter().any(|control| name.starts_with(control)) && crosses(**at, field))
+                    .map(|(name, at)| format!("{name} {:.0}..{:.0}", at[0], at[0] + at[2]))
+                    .collect()
+            }),
         }
     })
     .expect("the window is open")
@@ -379,5 +391,69 @@ fn the_note_of_a_tab_that_opens_behind_does_not_stand_over_the_field_of_the_thre
     assert!(same_box(after.field, Some(field)) && after.keyboard, "the field stays where it was and keeps the keyboard: {}", after.line());
     let note = note.expect("a tab that opened behind is told of, in a note");
     assert!(!crosses(note, field), "the note of the new tab {note:?} stands over the field {field:?}");
+    crate::notify::pretend_active(None);
+}
+
+// ---- (e) the bar of the find, and the width of the words ---------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_keyboard_in_the_find_bar_of_a_thread_stays_there_while_its_agent_is_brought_back_and_comes_up(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _) = sleeping_thread(cx, "");
+    let chat = cx.update(|cx| workspace.read(cx).panes[&PANE].chat.clone().expect("the Thread has its view"));
+    cx.update_window(handle, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.open_find(window, cx));
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    let in_the_bar = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| chat.read(cx).find_has_keyboard(window, cx)).expect("the window is open");
+    let report = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| chat.read(cx).find_report(window, cx)).expect("the window is open");
+    assert!(in_the_bar(cx), "the bar of the find has the keyboard after Command-F: {}", report(cx));
+    let session = Some("field-91".to_string());
+    hear(
+        cx,
+        &workspace,
+        PANE,
+        &[
+            Event::Asleep { on: false },
+            Event::Hello { who: "Claude".into(), cwd: format!("/w/{PANE}"), ready: false, session: session.clone() },
+            Event::Note { text: "waking Claude".into(), bad: false },
+        ],
+    );
+    assert!(in_the_bar(cx), "the keyboard stays in the bar of the find when the Thread says that its agent is waking: {}", report(cx));
+    let _ = stand(cx, handle, &workspace, PANE, 100, 100);
+    assert!(in_the_bar(cx), "the keyboard stays in the bar of the find in the frame that draws a Thread whose agent is waking: {}", report(cx));
+    hear(cx, &workspace, PANE, &[Event::Hello { who: "Claude".into(), cwd: format!("/w/{PANE}"), ready: true, session }, Event::Note { text: "Claude is back".into(), bad: false }]);
+    assert!(in_the_bar(cx), "the keyboard stays in the bar of the find when the agent is up: {}", report(cx));
+    let _ = stand(cx, handle, &workspace, PANE, 200, 100);
+    assert!(in_the_bar(cx), "the keyboard stays in the bar of the find in the frame that draws a Thread whose agent is up: {}", report(cx));
+    crate::notify::pretend_active(None);
+}
+
+#[gpui_kit::test]
+fn the_words_of_the_field_have_the_width_that_they_have_when_the_agent_is_up_while_it_is_brought_back(cx: &mut TestAppContext) {
+    // Words are in the field (the bare microphone and the other round buttons stand beside them as they do for words), the Thread was let go of and comes back: the text is as wide in each
+    // frame as it is once the agent is up, so that the lines of what is written do not break in other places as the agent comes (A1115, «это плохой ux»).
+    let (_guard, handle, workspace, first) = sleeping_thread(cx, "alpha beta gamma delta epsilon");
+    let mut stands = vec![first];
+    let session = Some("field-91".to_string());
+    hear(
+        cx,
+        &workspace,
+        PANE,
+        &[
+            Event::Asleep { on: false },
+            Event::Hello { who: "Claude".into(), cwd: format!("/w/{PANE}"), ready: false, session: session.clone() },
+            Event::Note { text: "waking Claude".into(), bad: false },
+        ],
+    );
+    stands.push(stand(cx, handle, &workspace, PANE, 100, 100));
+    stands.push(stand(cx, handle, &workspace, PANE, 400, 300));
+    hear(cx, &workspace, PANE, &[Event::Hello { who: "Claude".into(), cwd: format!("/w/{PANE}"), ready: true, session }, Event::Note { text: "Claude is back".into(), bad: false }]);
+    stands.push(stand(cx, handle, &workspace, PANE, 500, 100));
+    stands.push(stand(cx, handle, &workspace, PANE, 1500, 1000));
+    let widths: Vec<f32> = stands.iter().filter_map(|stand| stand.input.map(|input| input[2])).collect();
+    assert_eq!(widths.len(), stands.len(), "the words of the field are drawn in every frame:\n{}", timeline(&stands));
+    let up = *widths.last().unwrap();
+    assert!(widths.iter().all(|width| (width - up).abs() <= 0.5), "the text of the field is {widths:?} wide as the agent comes back, and {up} wide once it is up:\n{}", timeline(&stands));
     crate::notify::pretend_active(None);
 }

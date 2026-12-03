@@ -174,6 +174,11 @@ const BAR_REST: f32 = 0.24;
 const BAR_HOVER: f32 = 0.34;
 const BAR_DRAG: f32 = 0.44;
 
+/// How wide the thumb is in every state: 6 points. Cursor's own bar (`OverlayScrollbar`, `--scrollbar-size` 6px in its `ScrollArea`) keeps that width with the pointer on it and while it is
+/// dragged and only changes its ink, where the library's grows to 8 under the pointer and moves the thumb's edge. (How soon the bar goes after the list stops is the library's one setting for every
+/// list: the system's bar in Cursor's Thread has its own fade, which is in no code of theirs.)
+const BAR_WIDTH: f32 = 6.0;
+
 /// How the foot of the list lets go of its rows while the way back to the latest is up (`MessageScroller::with_foot`).
 #[derive(Clone)]
 pub struct Foot {
@@ -455,6 +460,14 @@ impl MessageScrollerState {
         self.touch.moved(distance);
         super::slow_frames::moved();
         self.list_state.scroll_by(px(distance));
+    }
+
+    /// The list is taken `distance` points on (earlier in the conversation where it is less than nothing) with no hand in it: the correction that the Thread makes so that the row that was
+    /// being read stands where it stood when rows were built over it (`Spans::take_hold`). The frame is no jump, and a frame is asked for.
+    pub(in crate::chat_ui) fn nudge(&mut self, distance: f32, cx: &mut Context<Self>) {
+        self.jumps.excuse();
+        self.list_state.scroll_by(px(distance));
+        cx.notify();
     }
 
     /// The list follows its end again, and is at the latest row.
@@ -1286,7 +1299,7 @@ fn thread_bar(thumb: &Thumb, id: impl Into<ElementId>, ink: Hsla) -> impl IntoEl
     div().absolute().inset_0().child(
         Scrollbar::new(thumb).id(id).axis(ScrollbarAxis::Vertical).viewport_from_layout().styles(|styles| {
             styles
-                .thumb(|style| style.bg(crate::theme::wash_of(ink, BAR_REST)))
+                .thumb(|style| style.bg(crate::theme::wash_of(ink, BAR_REST)).width(px(BAR_WIDTH)))
                 .thumb_hover(|style| style.bg(crate::theme::wash_of(ink, BAR_HOVER)))
                 .thumb_active(|style| style.bg(crate::theme::wash_of(ink, BAR_DRAG)))
         }),

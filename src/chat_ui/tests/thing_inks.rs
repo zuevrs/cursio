@@ -79,5 +79,6 @@ fn the_two_levels_of_a_thought_are_the_words_of_its_row_cut_in_two_and_never_oth
     assert_eq!(rows::thought_parts(false, secs(4), Some("Mapping the loader")), ("Mapping the loader".to_string(), Some(crate::elapsed::took_secs(4))));
     assert_eq!(rows::thought_parts(false, None, Some("Mapping the loader")), ("Mapping the loader".to_string(), None));
     assert_eq!(rows::thought_parts(true, None, None), ("Thinking".to_string(), None));
-    assert_eq!(rows::thought_parts(true, None, Some("Mapping the loader")), ("Thinking".to_string(), Some("\u{b7} Mapping the loader".to_string())));
+    // MENDED to the new fact (b4864): a thought at work is the one word and has no second level, whatever title it has given itself; the line that it leaves says the title.
+    assert_eq!(rows::thought_parts(true, None, Some("Mapping the loader")), rows::thought_parts(true, None, None));
 }

@@ -141,14 +141,30 @@ pub(super) fn green(theme: Theme) -> gpui_kit::Hsla {
     legible_on(theme.ok, pane(theme), theme)
 }
 
-/// The colour of the `+` of a count of lines, as words on the pane: the green of the look, or what the setting `diff_colours` chose for a line that was added.
-pub(super) fn diff_plus(theme: Theme) -> gpui_kit::Hsla {
-    legible_on(theme.diff_add(), pane(theme), theme)
+/// Cursor's green of a line that was added (`--cursor-added`) and its red of one that was taken away (`--cursor-removed`), the two colours that the figures of a change are set in (`figure_mark`).
+const CURSOR_ADDED: u32 = 0x41cb7e;
+const CURSOR_REMOVED: u32 = 0xff6161;
+
+/// The colour that the figure of a change is set in, before it is fitted to the ground it stands on: Cursor's own green and red (`CURSOR_ADDED`, `CURSOR_REMOVED`) where the person has chosen no colours
+/// of a change, and what the setting `diff_colours` chose where they have (`Theme::diff_add`, `diff_del`). The figures are the green and the red of the work that a line says it did; the `ok` and the
+/// `danger` of a look are the marks of a state (a dot, a badge) and were never those.
+pub(super) fn figure_mark(theme: Theme, added: bool) -> gpui_kit::Hsla {
+    match (theme.diff_chosen(), added) {
+        (true, true) => theme.diff_add(),
+        (true, false) => theme.diff_del(),
+        (false, true) => gpui_kit::rgb(CURSOR_ADDED).into(),
+        (false, false) => gpui_kit::rgb(CURSOR_REMOVED).into(),
+    }
 }
 
-/// The colour of the minus of a count of lines, as words on the pane: the red of the look, or what `diff_colours` chose for a line that was taken away.
+/// The colour of the `+` of a count of lines, as words on the pane: the green of a line that was added (`figure_mark`), moved towards the text only as far as it takes to read.
+pub(super) fn diff_plus(theme: Theme) -> gpui_kit::Hsla {
+    legible_on(figure_mark(theme, true), pane(theme), theme)
+}
+
+/// The colour of the minus of a count of lines, as words on the pane: the red of a line that was taken away (`figure_mark`), moved towards the text only as far as it takes to read.
 pub(super) fn diff_minus(theme: Theme) -> gpui_kit::Hsla {
-    legible_on(theme.diff_del(), pane(theme), theme)
+    legible_on(figure_mark(theme, false), pane(theme), theme)
 }
 
 /// What the field is, as one colour: its fill over the pane (`Theme::field_ground`, which the ring of the keyboard is held to 3 : 1 on

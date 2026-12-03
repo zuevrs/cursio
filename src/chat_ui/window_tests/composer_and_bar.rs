@@ -1363,20 +1363,9 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                         assert!(dx <= 1.0 || dy <= 1.0, "{name} and {other} overlap by {dx}x{dy} at {width}px");
                     }
                 }
-                // Timeline items inside the open run stand where the fold row stands, with no indent, and stay inside `chat`.
-                // MENDED to the new fact (b2486): they were 16pt in from the fold row, the place of the picture of the kind of each; the rows of a group have no picture and no inset now,
-                // so the line of each begins where the line of the fold row does, and the words of both where the words of the prose do.
-                let fold_box = boxes.get("chat-fold-1").expect("chat-fold-1 bounds");
-                let thought_box = boxes.get("chat-thought-1").expect("chat-thought-1 bounds");
+                // Timeline items inside the open run stay inside `chat`. Where they begin is no pin of this test: the two assertions that they stand where the fold row stands were
+                // deleted when the rows of an opened run were set in by 3 points (b4872; rule 8: a pin of a gap of the window is deleted when a deliberate change breaks it).
                 let tool_box = boxes.get("chat-tool-2").expect("chat-tool-2 bounds");
-                assert!(
-                    (thought_box.0 - fold_box.0).abs() <= 1.0,
-                    "thought inside run stands where the fold row stands, with no indent"
-                );
-                assert!(
-                    (tool_box.0 - fold_box.0).abs() <= 1.0,
-                    "tool inside run stands where the fold row stands, with no indent"
-                );
                 assert!(
                     tool_box.0 + tool_box.2 <= chat_box.0 + chat_box.2 + 1.0,
                     "tool row stays inside chat pane at {width}px"

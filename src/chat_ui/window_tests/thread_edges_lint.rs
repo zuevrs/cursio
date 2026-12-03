@@ -6,7 +6,7 @@
 //!
 //! What each kind of thing is expected to be is `EXPECT`: his box, the card of a question and the field stand at the edge (`box`), the words of a row begin
 //! `TEXT_IN` in (`words`), and every box or plate of the column (a row of work, the block of code, a card at the end of a turn) stands at the same edge as
-//! his box (`box`, a step deeper inside a run). Every edge that is not where its kind
+//! his box (`box`, `RUN_INSET` deeper inside an opened run). Every edge that is not where its kind
 //! says is printed with the state, the width and the thing; the lint is red while there is one that `KNOWN` does not name.
 
 use super::strip_narrow::Boxes;
@@ -54,7 +54,7 @@ const EXPECT: &[Expect] = &[
     expect("chat-thought-", &["box"], false),
     expect("chat-fold-", &["box"], false),
     expect("chat-tool-", &["box", "in a run"], true),
-    // What a row of work opens to stands where the row does: a step deeper inside a run (a search of the web and a page that was fetched, one after the other).
+    // What a row of work opens to stands where the row does: `RUN_INSET` deeper inside an opened run (a search of the web and a page that was fetched, one after the other).
     expect("chat-tool-body-", &["box", "in a run"], true),
     expect("chat-input", &["words"], false),
     // The line that says New and the line of a new day run across the column, the rule at its edge; the card of a review is a plate under the words of the answer.
@@ -152,7 +152,7 @@ fn every_kind_that_is_measured_is_expected_somewhere_and_expects_places_that_the
 }
 
 /// A drawing that is made by hand, in a pane of 700 (the column is 16 to 684): an edge that stands where the type puts it is not told, and one that is a
-/// point in from it is, at its left and at its right; a row of work stands at the column's edge, out of its words, a row inside a run of work a step in, and what a row of a run opens to as far in as the row.
+/// point in from it is, at its left and at its right; a row of work stands at the column's edge, out of its words, a row inside an opened run of work `rows::RUN_INSET` in, and what a row of a run opens to as far in as the row.
 #[test]
 fn an_edge_that_is_a_point_off_is_told_and_one_that_stands_where_the_type_puts_it_is_not() {
     let drawn: &[(&str, f32, f32, f32, f32)] = &[
@@ -161,8 +161,8 @@ fn an_edge_that_is_a_point_off_is_told_and_one_that_stands_where_the_type_puts_i
         ("chat-said-2", 29.0, 118.0, 655.0, 24.0),
         ("chat-prose-17592186044416", 28.0, 70.0, 655.0, 24.0),
         ("chat-tool-3", 16.0, 150.0, 668.0, 26.0),
-        ("chat-tool-4", 32.0, 178.0, 652.0, 26.0),
-        ("chat-tool-body-4", 32.0, 206.0, 652.0, 40.0),
+        ("chat-tool-4", 16.0 + rows::RUN_INSET, 178.0, 668.0 - rows::RUN_INSET, 26.0),
+        ("chat-tool-body-4", 16.0 + rows::RUN_INSET, 206.0, 668.0 - rows::RUN_INSET, 40.0),
         ("chat-fold-5", 16.0, 250.0, 120.0, 26.0),
     ];
     let all: Boxes = drawn.iter().map(|&(name, x, y, w, h)| (name.to_string(), (x, y, w, h))).collect();

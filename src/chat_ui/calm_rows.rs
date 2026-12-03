@@ -42,7 +42,9 @@ impl ChatView {
     }
 
     /// What the rule of the bar is given for this Thread now. An agent that is not ready, or is over, has no settings to show: its footer
-    /// is empty (and what is left of the bar is as it always was), but it may already have said how full its context is.
+    /// is empty (and what is left of the bar is as it always was), but it may already have said how full its context is. The one that is being
+    /// brought back from sleep is not that: its bar is the bar of the sleeping Thread until the agent says something else, so that the chip of the model
+    /// does not go and come back, and the words of the field are as wide while it wakes as they are once it is up (b4991).
     pub(super) fn setup(&self, cx: &App) -> Setup {
         self.setup_with(cx, |log| {
             if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
@@ -62,7 +64,7 @@ impl ChatView {
     fn setup_with(&self, cx: &App, breakdown_of: impl FnOnce(&chat::ChatLog) -> (u64, u64, u64)) -> Setup {
         let term = self.terminal.read(cx);
         let log = term.chat();
-        let ready = log.is_some_and(|log| log.ready && !log.over);
+        let ready = log.is_some_and(|log| (log.ready || log.waking) && !log.over);
         // A Thread that came back from the agent's own screen is a new connection, and an agent that is asked to load a session does not always say again what can be changed in it:
         // until it does, the bar holds the options that the Thread had before, as they were (`Terminal::picks`), and what the agent says from then on is what the bar shows. They are not
         // put in the log, so what the window asks of the agent for the person's picks (`fork_carry::to_repeat`) still goes by what the agent has told; an agent that had told none has

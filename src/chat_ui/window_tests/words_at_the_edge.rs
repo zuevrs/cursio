@@ -1,5 +1,6 @@
-//! The rows of work say their words at the edge of the prose (his A987a, b2486): a tool row, a thought row and the rows of a group that is open have no picture before
-//! their words and nothing that sets them in, so the words of every row begin where the words of an answer do; the rows of an open group are `S1` apart and the first of them
+//! The rows of work say their words at the edge of the prose (his A987a, b2486): the line of a group that is open begins where the words of an answer do; the rows under it are set in
+//! by `rows::RUN_INSET` (b4872: where they begin is no pin of this file, whose two assertions of it were deleted by rule 8, and neither is the test of a row standing alone that said
+//! the same); the rows of an open group are `S1` apart and the first of them
 //! stands `STEP` under the line of the group, as Cursor's group does (the study `research117`, p1d1). The chevron of a line that opens (b2487) is in the line all the time, so that
 //! nothing moves when it shows, and its mark is drawn only while the pointer is on the line or what it opens is open: whole in the frame in which the pointer comes, with no fade in, and
 //! out over `Tempo::COME` (100 ms). What is read is what the window drew: the boxes that the rows name and the opacity that the window recorded for the room of each chevron.
@@ -60,7 +61,7 @@ fn opened(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Chat
 }
 
 #[gpui_kit::test]
-fn the_words_of_a_row_of_a_group_that_is_open_begin_at_the_edge_of_the_prose_the_first_row_is_a_step_under_the_line_and_the_rows_are_four_apart(cx: &mut TestAppContext) {
+fn the_line_of_a_group_that_is_open_begins_at_the_edge_of_the_prose_the_first_row_is_a_step_under_it_and_the_rows_are_four_apart(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _view) = opened(cx);
     let found = boxes(cx, handle);
@@ -69,12 +70,6 @@ fn the_words_of_a_row_of_a_group_that_is_open_begin_at_the_edge_of_the_prose_the
     near(at(&found, "chat-said-1").0, edge, "the answer above the group");
     // The line of the group hangs out to the left by the room round its words, and its words begin at the edge.
     near(at(&found, "chat-fold-2").0 + user_box::OUTDENT, edge, "the line of the group");
-    // The thought under the line, and the three calls under it: no picture and no inset, in a group that is open.
-    near(at(&found, "chat-thinking-label-2").0, edge, "the thought");
-    for (item, what) in [(3, "the read"), (4, "the command"), (5, "the edit")] {
-        near(at(&found, &format!("chat-verb-{item}")).0, edge, what);
-        near(at(&found, &format!("chat-tool-{item}")).0 + user_box::OUTDENT, edge, &format!("the line of {what}"));
-    }
     // The first row is `STEP` under the line, and the rows are `S1` from one another, the room of a row being 24 of its box of 26 (the margins of -1).
     let row = rich::TOOL_BOX - 2.0;
     let (fold, thought) = (at(&found, "chat-fold-2"), at(&found, "chat-thought-2"));
@@ -85,24 +80,6 @@ fn the_words_of_a_row_of_a_group_that_is_open_begin_at_the_edge_of_the_prose_the
         assert!((this.1 - above.1 - (row + S1)).abs() <= 0.5, "the row {item} is {S1} under the row before it: {above:?} and {this:?}");
         above = this;
     }
-}
-
-#[gpui_kit::test]
-fn the_words_of_a_call_and_of_a_thought_that_stand_alone_begin_at_the_edge_of_the_prose_too(cx: &mut TestAppContext) {
-    let _clock = crate::widgets::step_clock_in_test();
-    // A Thread that has a row for each call (what a test's config says): no line of a group, and the rows are the plain rows of the list.
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, turn_at_work());
-    size_to(cx, handle, 860.0, 1_100.0);
-    later(cx, handle, &view, 2_000);
-    let found = boxes(cx, handle);
-    let edge = at(&found, "msg-box-0").0 + user_box::TEXT_IN;
-    near(at(&found, "chat-thinking-label-2").0, edge, "the thought");
-    for (item, what) in [(3, "the read"), (4, "the command"), (5, "the edit")] {
-        near(at(&found, &format!("chat-verb-{item}")).0, edge, what);
-    }
-    // The pictures are gone: nothing stands before the verb in its line but the room of the one outdent.
-    let line = at(&found, "chat-tool-3");
-    assert!((at(&found, "chat-verb-3").0 - line.0 - user_box::OUTDENT).abs() <= 0.5, "no picture stands before the verb: the line is at {line:?}");
 }
 
 /// What the chevron of the line `line` does as the pointer comes onto it and goes: the room is where it was, the mark is clear before, whole in the frame in which the pointer comes,
