@@ -1,7 +1,8 @@
 #!/bin/sh
-# The face of the repository is calm, like the website: a headline, one sentence, one picture, the install line,
-# a few short sections, and what stays on the Mac. This pins that, so that a later edit does not bring a GIF, a
-# table or a long page back. It reads README.md and docs/WINDOWS.md and needs only sh, grep, awk, sed and perl.
+# The face of the repository, as it was drawn on 2026-12-02 (his ask: «актуальным красивым» like the READMEs of other agent apps, after
+# his A882, «в ридми мусор из гифок»): the mark, the headline, one sentence, the badges of the release, the links, one picture of the window,
+# the install part, four short parts each with one picture of the window, and what stays on the Mac. This pins that, so that a later edit does
+# not bring a GIF, a table or a long page back. It reads README.md and docs/WINDOWS.md and needs only sh, grep, awk, sed and perl.
 #
 #   sh launch/check_readme.sh
 #
@@ -12,15 +13,16 @@ readme=README.md
 fail=0
 say() { echo "check_readme: $*"; fail=1; }
 
-# The first screen: the title, then the headline of the website.
-[ "$(sed -n 1p "$readme")" = "# Cursio" ] || say "line 1 is not '# Cursio'"
-sed -n 2,5p "$readme" | grep -qF 'Run every coding agent side by side.' || say "the headline 'Run every coding agent side by side.' is not under the title"
+# The first screen: the mark, the title, then the headline of the website. The title is the first heading; it is no longer line 1, the mark stands above it.
+title=$(grep -n '^# ' "$readme" | head -n 1)
+[ "${title#*:}" = "# Cursio" ] || say "the first heading is not '# Cursio'"
+sed -n "$(( ${title%%:*} + 1 )),$(( ${title%%:*} + 4 ))p" "$readme" | grep -qF 'Run every coding agent side by side.' || say "the headline 'Run every coding agent side by side.' is not under the title"
 
-# No GIF, no table, no badge.
+# No GIF and no table. Badges are allowed now (the release, the Mac, Windows, the licence), and they name this repository only.
 grep -qiE '\.gif' "$readme" && say "README.md names a GIF: the first page shows stills, and the GIFs stay in docs/img/gif"
 grep -qiE '<table' "$readme" && say "README.md has a table"
 grep -qE '^\|' "$readme" && say "README.md has a table row"
-grep -qiE 'shields\.io|badge\.svg|badgen' "$readme" && say "README.md has a badge"
+grep -oE 'https://img\.shields\.io/github/[^")]*' "$readme" | grep -qvF '/zuevrs/cursio' && say "a badge names a repository that is not zuevrs/cursio"
 
 # At most four sections, and 'What stays on your Mac' besides them, last.
 others=$(grep '^## ' "$readme" | grep -vc '^## What stays on your Mac$')
@@ -47,25 +49,25 @@ for door in 'docs/GUIDE.md' 'docs/REFERENCE.md' 'https://cursio.dev)'; do
   grep -qF "$door" "$readme" || say "README.md does not link $door"
 done
 
-# One still picture on the first screen (before the first section), at most one in each section.
+# The first screen (before the first section) has the mark and one picture of the window, and nothing else; a section has at most four, one for each of its parts.
 awk '
   /^## / { part = $0 }
-  /<img / { count[part]++ }
+  { n = gsub(/<img /, "&"); if (n) count[part] += n }
   END {
-    if (count[""] != 1) { print "check_readme: the first screen has " count[""] + 0 " pictures (one wanted)"; bad = 1 }
-    for (p in count) if (p != "" && count[p] > 1) { print "check_readme: " p " has " count[p] " pictures (at most one)"; bad = 1 }
+    if (count[""] != 2) { print "check_readme: the first screen has " count[""] + 0 " pictures (two wanted: the mark and the window)"; bad = 1 }
+    for (p in count) if (p != "" && count[p] > 4) { print "check_readme: " p " has " count[p] " pictures (at most four)"; bad = 1 }
     exit bad
   }' "$readme" || fail=1
 
 # The video goes where the marker is.
 [ "$(grep -c '<!-- launch-video -->' "$readme")" = 1 ] || say "the marker <!-- launch-video --> must stand once, where the video goes"
 
-# The address is the repository's own, and the page is plain: no emoji, no centred HTML. The old owner's name is
-# joined here from two pieces, so that a search of a new text for it finds nothing.
+# The address is the repository's own, and the page is plain: no emoji. The centred block of the first screen is allowed (the one block of HTML), and nothing else is centred.
+# The old owner's name is joined here from two pieces, so that a search of a new text for it finds nothing.
 old="cursio""-dev"
 grep -qF "$old" "$readme" && say "README.md names $old: the repository is zuevrs/cursio"
 perl -CSD -ne 'if (/[\x{1F000}-\x{1FFFF}\x{2600}-\x{27BF}]/) { $bad = 1 } END { exit $bad }' "$readme" || say "README.md has an emoji"
-grep -qiE '<center|align="center"|<p align|<div align' "$readme" && say "README.md centres something with HTML"
+[ "$(grep -ciE '<center|align="center"|<p align|<div align' "$readme")" -le 1 ] || say "README.md centres more than the one block of its first screen"
 
 # No other product is named: what is said of cmux, Orca and T3 Code is the evidence for a comparison elsewhere, never this page.
 grep -qiwE 'cmux|orca|t3 code' "$readme" && say "README.md names another product: a comparison is not on this page"
