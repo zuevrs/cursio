@@ -368,6 +368,9 @@ mod power_acp_cut_tests;
 // What Gemini CLI's card says of how it tells a saved session again, and that no other card says it (b4736).
 #[cfg(test)]
 mod gemini_replay_tests;
+// A box of bars with no mark is read by its shape (OpenCode, `Edge::Bar`): its hostile cases and its real screens (b4734).
+#[cfg(test)]
+mod draft_frame_bar_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

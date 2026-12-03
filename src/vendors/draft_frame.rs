@@ -20,6 +20,11 @@
 //! (U+00A0) after its `❯`, and Codex 0.166.0 begins its live box with `»` (a message that was already sent, higher up, still begins with `›`) and
 //! has a status row under it that none of the old foot words is in. The older looks (Codex's `›` box with `100% context left` under it, Claude Code's
 //! bars) are read as well: they are what a Computer over ssh may still run.
+//!
+//! OpenCode 1.19.0 has no mark and no rule (b4734, read on its six real screens at 110 columns, `real_screens/opencode-1.19.0_110x34_*`): its box is a column of bars (`\u{2503}`) that
+//! begins after a margin (two columns in a Thread, eighteen on the start screen), the words after two spaces, a blank bar row above and below them, the row that names the mode and the model
+//! inside the bars (`Build \u{b7} glm-5.3-flash router`), and an edge of `\u{2580}` that begins with `\u{2579}` under all that (`Edge::Bar`, `bar_box`). A message that was sent is drawn on the same
+//! bars, with a blank bar row above and below its words, so a box is taken only where the row of the mode stands under the words and the first two blank rows after a row of words end it.
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -31,6 +36,10 @@ pub enum Edge {
     /// No rule: the box is the row that has the mark and the rows indented under it, up to the blank row after them (Codex), and the agent's
     /// own rows (its status row and its hint line, `plain` says how they are known) stand under that.
     Plain,
+    /// A column of bars (`\u{2503}`) after a margin, the words after two spaces, a blank bar row above them and one below, the row that names the agent's mode and its model inside the
+    /// bars under that, and an edge of `\u{2580}` that begins with `\u{2579}` and shuts the box (OpenCode, `bar_box`). The agent has no mark and no rule, so `marks` is empty and `indent`
+    /// is 0, and the box is known by this shape alone.
+    Bar,
 }
 
 /// What an empty box shows in place of words, which are never the person's.
@@ -100,6 +109,13 @@ const BARS: [char; 3] = ['\u{2502}', '\u{2503}', '\u{2551}'];
 /// columns stopped its third row at 63 where its second row reached 68 and the next word, `lima`, would have made 68 too
 /// (`real_screens/claude-code-2.1.295_70x30_wrapped.txt`): with two the line was cut in two at that row, with three it is whole.
 const WRAP_SLACK: usize = 3;
+/// The glyphs of a box of bars (`Edge::Bar`): the bar at the left of each row, the foot that begins the edge under the box, and what the edge goes on in.
+const BAR_SIDE: char = '\u{2503}';
+const BAR_FOOT: char = '\u{2579}';
+const BAR_EDGE: char = '\u{2580}';
+/// The most rows of words that a box of bars is taken for. OpenCode's field stops growing near six rows and scrolls inside itself, and a screen of a text that scrolled does not show the
+/// words whole (no capture of a text that long was kept): a box of more rows than this is refused, and a person who typed so much is not given the end of it for the whole.
+const MOST_BAR_ROWS: usize = 5;
 
 /// The box that was found: its rows as the screen has them (the bars at the sides taken off) and how wide the agent wraps its words.
 struct Found<'a> {
@@ -108,6 +124,9 @@ struct Found<'a> {
     first_row: usize,
     /// Whether the rows had a bar at each side that was taken off, which moves the columns of the screen from the columns of the rows.
     barred: bool,
+    /// The column of the screen where the first character of each of `rows` stood, where the margin, the bar and the two spaces of a box of bars were taken off (`Edge::Bar`);
+    /// 0 where the rows are the screen's own.
+    left: usize,
     /// The columns that a row may take, the mark counted; 0 where it is not known, and no row is then taken for the end of a wrapped line.
     width: usize,
 }
@@ -229,6 +248,10 @@ pub fn prompt_row(screen: &str, columns: usize) -> Option<String> {
     }
     let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
     crate::vendors::all().iter().filter_map(|id| id.spec().draft_frame).find_map(|frame| {
+        // A box of bars has no mark, so it has no row that a diagnostic could call a prompt.
+        if frame.edge == Edge::Bar {
+            return None;
+        }
         let found = framed(frame, &rows, columns)?;
         let first = found.rows.first().copied()?;
         if is_numbered(after_mark(frame, first)?) {
@@ -250,6 +273,7 @@ fn framed<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Fo
     match frame.edge {
         Edge::Rules => ruled(frame, rows),
         Edge::Plain => plain(frame, rows, columns),
+        Edge::Bar => bar_box(frame, rows),
     }
 }
 
@@ -271,7 +295,7 @@ fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
     // corners and a space is kept on each side of the words.
     let barred = inside.iter().filter(|row| row.starts_with(BARS)).count();
     if barred == 0 {
-        return Some(Found { rows: inside.to_vec(), first_row: top + 1, barred: false, width });
+        return Some(Found { rows: inside.to_vec(), first_row: top + 1, barred: false, left: 0, width });
     }
     if barred != inside.len() {
         return None;
@@ -282,7 +306,7 @@ fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
         let after = after.strip_prefix(' ').unwrap_or(after);
         kept.push(after.trim_end().strip_suffix(BARS)?.trim_end());
     }
-    Some(Found { rows: kept, first_row: top + 1, barred: true, width: width.saturating_sub(4) })
+    Some(Found { rows: kept, first_row: top + 1, barred: true, left: 0, width: width.saturating_sub(4) })
 }
 
 /// A box that no rule shuts: the agent's own rows under it (its status row and its hint line), ONE blank row, and above that the row with the mark and
@@ -325,7 +349,77 @@ fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Fou
             return None;
         }
     }
-    Some(Found { rows: rows[at..gap].to_vec(), first_row: at, barred: false, width: columns })
+    Some(Found { rows: rows[at..gap].to_vec(), first_row: at, barred: false, left: 0, width: columns })
+}
+
+/// A box of bars (`Edge::Bar`), found from the edge that shuts it: that edge is one of the last rows that are not blank (the agent's own hint rows stand under it, at most `foot_rows`
+/// of them, and none of them has a bar), and the rows over it that stand on the same bars are the row of the mode, a blank bar row, the words and a blank bar row. A message that was
+/// SENT stands on the same bars with a blank row above and below its words, so the first two blank rows after a row of words end the box: nothing is taken where they would be the
+/// words of a person. Nothing is taken either where the row of the mode is not the last bar row (a dialog drawn with bars has none), where a row is wider than the edge (something
+/// stands beside the box), or where the words are more than `MOST_BAR_ROWS` rows.
+fn bar_box<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
+    let (edge_at, margin, glyphs) = rows
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, row)| !row.is_empty())
+        .take(frame.foot_rows + 1)
+        .find_map(|(at, row)| closing_edge(row).map(|(margin, glyphs)| (at, margin, glyphs)))?;
+    if rows[edge_at + 1..].iter().any(|row| row.trim_start().starts_with(BAR_SIDE)) {
+        return None;
+    }
+    let reach = margin + 1 + glyphs;
+    let mut above: Vec<&'a str> = Vec::new();
+    let mut top = edge_at;
+    while let Some(at) = top.checked_sub(1) {
+        let Some(text) = bar_text(rows[at], margin) else { break };
+        if rows[at].width() > reach || above.len() > MOST_BAR_ROWS + 3 {
+            return None;
+        }
+        above.push(text);
+        top = at;
+    }
+    above.reverse();
+    let [blank_above, words @ .., blank_below, mode] = above.as_slice() else { return None };
+    if !blank_above.is_empty() || !blank_below.is_empty() || !is_mode_row(mode) || words.is_empty() || words.len() > MOST_BAR_ROWS {
+        return None;
+    }
+    let (mut spoken, mut run) = (false, 0);
+    for text in words {
+        if text.is_empty() {
+            run += usize::from(spoken);
+        } else {
+            (spoken, run) = (true, 0);
+        }
+        if run >= 2 {
+            return None;
+        }
+    }
+    Some(Found { rows: words.to_vec(), first_row: top + 1, barred: false, left: margin + 3, width: glyphs.saturating_sub(2) })
+}
+
+/// The edge that shuts a box of bars: a margin of spaces, `\u{2579}`, and then nothing but `\u{2580}`, at least `MIN_RULE` of them. It says how many columns the margin is and how many
+/// glyphs the edge has, which is how far the rows of the box may reach.
+fn closing_edge(row: &str) -> Option<(usize, usize)> {
+    let margin = row.bytes().take_while(|&byte| byte == b' ').count();
+    let glyphs = row[margin..].strip_prefix(BAR_FOOT)?;
+    let count = glyphs.chars().count();
+    (count >= MIN_RULE && glyphs.chars().all(|ch| ch == BAR_EDGE)).then_some((margin, count))
+}
+
+/// What a row of a box of bars says: after `margin` spaces, the bar, and then nothing (a blank row) or two spaces and the text. Nothing for any other row.
+fn bar_text(row: &str, margin: usize) -> Option<&str> {
+    let (before, rest) = (row.get(..margin)?, row.get(margin..)?);
+    if !before.bytes().all(|byte| byte == b' ') {
+        return None;
+    }
+    let after = rest.strip_prefix(BAR_SIDE)?;
+    if after.is_empty() { Some("") } else { after.strip_prefix("  ") }
+}
+
+/// Whether the text of a bar row is the row of the mode and the model (`Build \u{b7} glm-5.3-flash router`): a letter or a digit first, and ` \u{b7} ` in it.
+fn is_mode_row(text: &str) -> bool {
+    text.chars().next().is_some_and(char::is_alphanumeric) && text.contains(" \u{b7} ")
 }
 
 /// Whether `row`, one of the last rows of the screen, is one of the agent's own under its box: one of its words (`DraftFrame::foot`, in any case) or
@@ -384,11 +478,12 @@ fn at_cursor(frame: &DraftFrame, found: &mut Found, cursor: Cursor) -> bool {
     let Some(at) = cursor.row.checked_sub(found.first_row).filter(|&at| at < found.rows.len()) else {
         return false;
     };
-    if found.barred || cursor.column < frame.indent {
+    // The words of a box of bars begin at `left` (the margin, the bar and two spaces are not in its rows); the rows of the other boxes are the screen's own.
+    if found.barred || cursor.column < frame.indent.max(found.left) {
         return false;
     }
     found.rows.truncate(at + 1);
-    found.rows[at] = cut_at(found.rows[at], cursor.column);
+    found.rows[at] = cut_at(found.rows[at], cursor.column - found.left);
     true
 }
 
@@ -410,9 +505,10 @@ fn cut_at(row: &str, column: usize) -> &str {
 /// before it (the agent wrapped it) joined to that one by a space.
 fn words_of(frame: &DraftFrame, found: &Found) -> Option<String> {
     let (first, rest) = found.rows.split_first()?;
-    let first = after_mark(frame, first)?;
+    // A box of bars has no mark: its rows are the words as they stand, and what a person types there is no choice of a menu.
+    let first = if frame.edge == Edge::Bar { *first } else { after_mark(frame, first)? };
     // A choice of a menu is a numbered row after a mark (`1. Yes`), never a person's words.
-    if is_numbered(first) {
+    if frame.edge != Edge::Bar && is_numbered(first) {
         return None;
     }
     let mut lines = vec![first];

@@ -130,21 +130,15 @@ macro_rules! stream {
     };
 }
 
-/// Why OpenCode 1.19.0's box is not read (`fix203` t8d). None of the three kinds of frame fits it: its box has a bar at the LEFT only, after a margin
-/// (two columns on a Thread, eighteen on the start screen, where the box stands in the middle of the screen with its hint row under it and, nine blank
-/// rows lower, its status row, which the reader refuses as a box in the middle), it is shut by `\u{2579}\u{2580}...` and no rule, and the mode row
-/// (`Build \u{b7} model`) sits INSIDE the bars under the words, separated by a blank bar row. A kind for that is more than the 70 lines the pack allows,
-/// and its hostile cases (a bar row of a menu, the mode row taken for words) are to be written with it.
-pub(crate) const OPENCODE_WHY: &str = "no kind of frame fits: a bar at the left only after a margin, a closing row that is no rule, the mode row inside the bars, the box in the middle of the start screen";
 /// Why Cursor Agent 2026.11.05's box is not read (`fix203` t8d). Its mark `\u{2192}` stands at column 2, after a margin that no kind has; under the box
 /// stand TWO blank rows and two rows of its own (`Auto`, the folder) that have no word to know them by, so a `\u{2192}` that is a list item in a reply
 /// could not be told from the box by what stands under it; and its cursor is hidden and parked at column 0 of a row under the box, so it says
 /// nothing (no ghost text was seen).
 pub(crate) const CURSOR_WHY: &str = "no kind of frame fits: the mark after a margin of two columns, two blank rows and two rows of its own with no word to know them by under the box, the cursor parked at column 0 below";
 
-/// All the 44 screens. `words` is what a reader must find today: OpenCode and Cursor Agent have no frame on their cards, so each row of them that has
-/// words in its box says `None` and the reason; `fix203` t8 gave omp a frame (it is read with the cursor of the index, `Screen::cursor`), and the reasons
-/// for the other two are `OPENCODE_WHY` and `CURSOR_WHY` above.
+/// All the 44 screens. `words` is what a reader must find today: Cursor Agent has no frame on its card, so each row of it that has words in its box says `None` and
+/// the reason (`CURSOR_WHY` above); `fix203` t8 gave omp a frame (it is read with the cursor of the index, `Screen::cursor`), and b4734 gave OpenCode one
+/// (`Edge::Bar`: its three rows with words in the box are now read, which each said `None` and `OPENCODE_WHY` before).
 pub(crate) const SCREENS: &[Screen] = &[
     screen!("claude", "claude-code", "2.1.295", 110, 34, "empty", None, None, ""),
     screen!("claude", "claude-code", "2.1.295", 110, 34, "typed", Some(HALF), Some(HALF), ""),
@@ -181,11 +175,11 @@ pub(crate) const SCREENS: &[Screen] = &[
     screen!("omp", "omp", "18.16.0", 110, 34, "answered", None, None, ""),
     screen!("omp", "omp", "18.16.0", 110, 34, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
     screen!("opencode", "opencode", "1.19.0", 110, 34, "empty", None, None, ""),
-    screen!("opencode", "opencode", "1.19.0", 110, 34, "typed", Some(HALF), None, OPENCODE_WHY),
-    screen!("opencode", "opencode", "1.19.0", 110, 34, "wrapped", Some(FORTY), None, OPENCODE_WHY),
+    screen!("opencode", "opencode", "1.19.0", 110, 34, "typed", Some(HALF), Some(HALF), ""),
+    screen!("opencode", "opencode", "1.19.0", 110, 34, "wrapped", Some(FORTY), Some(FORTY), ""),
     screen!("opencode", "opencode", "1.19.0", 110, 34, "working", None, None, ""),
     screen!("opencode", "opencode", "1.19.0", 110, 34, "answered", None, None, ""),
-    screen!("opencode", "opencode", "1.19.0", 110, 34, "typed_after_answer", Some(AGAIN), None, OPENCODE_WHY),
+    screen!("opencode", "opencode", "1.19.0", 110, 34, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
     screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "empty", None, None, ""),
     screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "typed", Some(HALF), None, CURSOR_WHY),
     screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "wrapped", Some(FORTY), None, CURSOR_WHY),

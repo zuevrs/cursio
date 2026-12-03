@@ -160,14 +160,15 @@ fn cursios_tools_are_put_on_the_list_and_taken_off_again_through_the_installer_a
     let file = config_in(&home);
     std::fs::write(&file, FRESH).unwrap();
     let agent = hermes();
-    let exe = Path::new("/Applications/Cursio.app/Contents/MacOS/cursio");
+    // A path that exists nowhere: `Standing::Elsewhere { gone }` asks the disk whether the listed program is still there, so under `/Applications/Cursio.app` this test failed on a Mac that has the app installed.
+    let exe = Path::new("/nonexistent-volume/Cursio.app/Contents/MacOS/cursio");
     let serve: Vec<String> = vec!["--tools".into(), "read".into()];
     assert_eq!(mcp_setup::listed_in(agent, &file), Listed::Not);
     assert_eq!(agent.commands(exe, &serve), None, "it has no command of its own for this: the file is written");
     let wrote = mcp_setup::write_entry(agent, &file, agent.entry(exe, &serve)).unwrap();
     assert!(matches!(wrote, crate::install::Wrote::Changed { .. }), "{wrote:?}");
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.starts_with(FRESH) && text.contains("    command: \"/Applications/Cursio.app/Contents/MacOS/cursio\"\n"), "{text}");
+    assert!(text.starts_with(FRESH) && text.contains(&format!("    command: \"{}\"\n", exe.display())), "{text}");
     assert_eq!(mcp_setup::listed_in(agent, &file), Listed::Yes { command: exe.display().to_string(), args: vec!["mcp".into(), "--tools".into(), "read".into()] });
     assert_eq!(mcp_setup::standing(mcp_setup::listed_in(agent, &file), exe), Standing::Current(serve.clone()), "this Cursio's own program is current");
     assert!(

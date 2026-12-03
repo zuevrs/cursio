@@ -8,10 +8,10 @@ use super::real_screens_tests::{Screen, SCREENS};
 use crate::agent_sense::{self, Seen};
 use crate::menu::{self, Kind};
 
-/// The screens that have words typed in the box of an agent whose card has a frame: where a reader of the box and a reader of the whole screen must
-/// agree on what the words are.
+/// The screens that have words typed in the box of an agent whose card has a frame with a mark: where a reader of the box and a reader of the whole screen
+/// must agree on what the words are. A box of bars (OpenCode, b4734) has no mark; its own table is `draft_frame_bar_tests`.
 fn typed_in_a_frame() -> impl Iterator<Item = &'static Screen> {
-    SCREENS.iter().filter(|screen| matches!(screen.state, "typed" | "typed_after_answer") && screen.frame().is_some())
+    SCREENS.iter().filter(|screen| matches!(screen.state, "typed" | "typed_after_answer") && screen.frame().is_some_and(|frame| !frame.marks.is_empty()))
 }
 
 /// `screen` with the words that were typed in its box put as `words`.

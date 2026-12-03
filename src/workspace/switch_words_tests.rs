@@ -213,11 +213,12 @@ fn a_screen_that_is_not_at_its_box_fills_nothing(cx: &mut TestAppContext) {
 }
 
 /// Mended in `fix203` t8c and t8d to the new fact: omp has a frame since t8c (the next test), so the agents with none that are tried here are Pi and
-/// OpenCode (which was looked at on its real screens and refused with a reason, `real_screens_tests::OPENCODE_WHY`, as Cursor Agent was, `CURSOR_WHY`: the
-/// reader of the real screens, `draft_frame_real_tests`, says `None` for each of them on every capture). A scene takes about 20 seconds, so two stay.
+/// Cursor Agent (which was looked at on its real screens and refused with a reason, `real_screens_tests::CURSOR_WHY`: the reader of the real screens,
+/// `draft_frame_real_tests`, says `None` for it on every capture). Mended again to the new fact of b4734: OpenCode has a frame now (a box of bars), so it is
+/// no longer one of the two. A scene takes about 20 seconds, so two stay.
 #[gpui_kit::test]
 fn an_agent_whose_card_has_no_frame_is_never_read_though_its_screen_looks_like_a_box(cx: &mut TestAppContext) {
-    for (n, product) in [Product::Pi, Product::OpenCode].into_iter().enumerate() {
+    for (n, product) in [Product::Pi, Product::Cursor].into_iter().enumerate() {
         assert!(product.spec().draft_frame.is_none(), "{product:?} has no frame");
         let field = field_after_press(cx, &format!("no-frame-{n}"), 570 + n as PaneId, product, CLAUDE_WORDS);
         assert_eq!(field, (String::new(), Vec::new()), "{product:?}: nothing is filled");

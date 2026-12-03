@@ -92,7 +92,8 @@ fn the_start_screen_of_codex_is_a_prompt_and_its_logo_of_braille_is_no_spinner()
 
 #[test]
 fn agents_that_have_no_frame_are_not_read_as_a_prompt_by_their_box() {
-    // OpenCode's and Cursor Agent's boxes are not read (`real_screens_tests::OPENCODE_WHY`, `CURSOR_WHY`), so nothing of theirs says `prompt`.
+    // Cursor Agent's box is not read (`real_screens_tests::CURSOR_WHY`) and OpenCode's is a box of bars with no mark (`Edge::Bar`, b4734), which is never a prompt row
+    // (`draft_frame::prompt_row`), so nothing of theirs says `prompt`.
     let mut seen = 0;
     for screen in SCREENS.iter().filter(|screen| matches!(screen.key, "opencode" | "cursor")) {
         assert_eq!(said_of(screen, AT_REST), None, "{}", screen.label());

@@ -888,14 +888,22 @@ fn socket_at(socket: PathBuf) -> Option<PathBuf> {
     (if cfg!(windows) { meta.is_file() } else { meta.file_type().is_socket() }).then_some(socket)
 }
 
-/// Whose report this is, which is not always the one whose command ran: Cursor runs the commands in `~/.claude/settings.json` as well as its own,
-/// and hands the first its own report (every one says `cursor_version`). That is Cursor Agent speaking, so it is told as Cursor Agent and under
-/// the key of Cursor's own hook, and a chat is one row on the rail, not a second one called Claude Code. The reply on standard output stays the command's.
+/// Whose report this is, which is not always the one whose command ran: Cursor and Grok run the commands in `~/.claude/settings.json` as well as their own,
+/// and hand the first their own report. Cursor's says `cursor_version` in every one. Grok's is the only one in camelCase, `hookEventName` and `sessionId` beside
+/// the keys of Claude Code's shape that it adds for these commands (the real reports are `vendors/fixtures/grok_hooks_1_0_89.json`; Claude Code writes
+/// `hook_event_name` and `session_id` and no other agent's report says these two). That is Cursor Agent or Grok speaking, so it is told as that agent and under the
+/// key of its own hook, and a chat is one row on the rail, not a second one called Claude Code. The reply on standard output stays the command's.
 fn told_by<'a>(agent: &'a str, report: Option<&Value>) -> &'a str {
     match report {
         Some(report) if agent == "claude" && report.get("cursor_version").is_some() => "cursor",
+        Some(report) if agent == "claude" && is_groks(report) => "grok",
         _ => agent,
     }
+}
+
+/// Whether a report has both of the keys that Grok writes in camelCase, each as text that is not empty: one of them alone, or a key of another kind, is not the mark.
+fn is_groks(report: &Value) -> bool {
+    ["hookEventName", "sessionId"].iter().all(|key| report.get(*key).and_then(Value::as_str).is_some_and(|text| !text.is_empty()))
 }
 
 /// The folder an agent outside Cursio works in: what its report says, else for Cursor Agent the first folder its window has open and none for a chat
@@ -1533,6 +1541,9 @@ mod agent_name_tests;
 /// A chat of Cursor that runs the hooks of Claude Code's settings is one row, named for Cursor Agent, in the folder of the chat.
 #[cfg(test)]
 mod cursor_by_claude_tests;
+/// A chat of Grok that runs the hooks of Claude Code's settings is one row, named for Grok, under the key of Grok's own hook.
+#[cfg(test)]
+mod grok_by_claude_tests;
 /// What a hook line does once the app is dragged to the Trash: nothing, outside a pane, whether the server's socket is still there or not.
 #[cfg(all(test, unix))]
 mod app_gone_tests;

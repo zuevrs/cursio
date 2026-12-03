@@ -1041,6 +1041,8 @@ pub struct Engine {
     helper_words: super::omp_helper::Words,
     /// What the agent asked of itself to be woken for, and has not had yet (`wakeups.rs`): a Thread that has something to come is not let go of.
     wakeups: wakeups::Wakeups,
+    /// omp said that something could still wake its session (a background job, a queued message) and has not said since that it is quiet (`omp_settle`, b4798): the end of a turn is done for now.
+    omp_unsettled: bool,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -1202,6 +1204,7 @@ impl Engine {
             tray: tray::Tray::default(),
             helper_words: super::omp_helper::Words::default(),
             wakeups: wakeups::Wakeups::default(),
+            omp_unsettled: false,
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());

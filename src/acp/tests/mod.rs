@@ -1135,3 +1135,5 @@ mod kept_answers_expire;
 mod title_repeated_notes;
 // OpenCode asks with Cursio's own question tool at the address its card gives it (its own tool is switched off for `opencode acp`): what it is given, the card a call makes, and what an OpenCode that takes no address is given (b4733).
 mod opencode_asks;
+// omp's word on whether its session is settled: the bridge holds the answer of a yielded end for `prompt_result` and tells the engine the flag ahead of it, the engine tells a Done with something that could wake the session as done for now and tells the Done again when omp says it is quiet (b4798).
+mod omp_settle;

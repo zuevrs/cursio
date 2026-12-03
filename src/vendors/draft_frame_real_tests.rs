@@ -3,8 +3,8 @@
 //! is still read, and a new fact is a new test beside them.
 
 use super::draft_frame::{Cursor, DraftFrame, read, read_at};
-use super::real_screens_tests::{SCREENS, Screen, screens_of};
-use super::{claude as claude_card, codex as codex_card, omp as omp_card};
+use super::real_screens_tests::{AGAIN, HALF, SCREENS, Screen, screens_of};
+use super::{claude as claude_card, codex as codex_card, omp as omp_card, opencode as opencode_card};
 
 /// What the reader finds on a screen of the table: the whole screen as the capture kept it, the width of the terminal it was drawn on, and where the
 /// cursor of the agent stood (the index of the capture), which only an agent whose card says `ghost` cannot be read without.
@@ -76,6 +76,13 @@ fn every_real_screen_of_codex_claude_code_and_omp_reads_as_its_state_says_with_t
 #[test]
 fn every_real_screen_of_omp_reads_as_its_state_says() {
     every_row_of("omp", found);
+}
+
+#[test]
+fn every_real_screen_of_opencode_reads_as_its_state_says_with_the_cursor_and_from_the_text_alone() {
+    // b4734: its card is not `ghost` (the cursor stands where the words end), so the text alone says what the text with the cursor says.
+    every_row_of("opencode", found);
+    every_row_of("opencode", found_by_text);
 }
 
 #[test]
@@ -436,4 +443,27 @@ fn the_frame_of_omp_is_what_the_screens_show() {
     assert_eq!(frame.marks, ["\u{276f}"]);
     assert_eq!((frame.indent, frame.foot_rows, frame.ghost, frame.status_row), (2, 1, true, false));
     assert!(matches!(frame.edge, super::draft_frame::Edge::Rules));
+}
+
+// ---- OpenCode 1.19.0: a box of bars (b4734) ----------------------------------------------------------------------------------------------
+
+#[test]
+fn the_box_of_opencode_is_read_where_the_start_screen_puts_it_and_where_a_thread_does() {
+    // The start screen has the box in the middle with a margin of 18 columns, a Thread has it at the foot with a margin of 2: one box, two places.
+    let start = screens_of("opencode").find(|screen| screen.state == "typed").expect("the typed start screen");
+    let thread = screens_of("opencode").find(|screen| screen.state == "typed_after_answer").expect("the typed screen of a Thread");
+    assert!(start.text.contains(&format!("\n{}\u{2503}  {HALF}", " ".repeat(18))), "the start screen's box stands at column 18");
+    assert!(thread.text.contains(&format!("\n  \u{2503}  {AGAIN}")), "a Thread's stands at column 2");
+    assert_eq!((found(start).as_deref(), found(thread).as_deref()), (Some(HALF), Some(AGAIN)));
+}
+
+#[test]
+fn the_card_of_opencode_has_no_mark_and_no_ghost_and_is_a_box_of_bars() {
+    let frame = &opencode_card::DRAFT_FRAME;
+    assert!(frame.marks.is_empty() && !frame.ghost && !frame.status_row, "no mark to find the box by, and no words of the agent's own after the person's");
+    assert_eq!((frame.indent, frame.foot_rows), (0, 4));
+    assert!(matches!(frame.edge, super::draft_frame::Edge::Bar));
+    // The card carries this frame (a `const` is copied to each place that names it, so the two are compared by what they say and not by where they stand).
+    let carried = super::by_key("opencode").expect("the card").spec().draft_frame.expect("a frame");
+    assert!(carried.marks.is_empty() && carried.foot_rows == 4 && matches!(carried.edge, super::draft_frame::Edge::Bar), "the card of OpenCode carries the frame of bars");
 }

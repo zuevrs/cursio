@@ -143,6 +143,8 @@ impl Engine {
         self.cancelling = None;
         self.stop_left_command = false;
         self.cancel_said = false;
+        // What omp said before of what could wake its session is spent by the turn that begins: it says it again at the end of this one (`omp_settle`).
+        self.omp_unsettled = false;
         self.hurry = Hurry::default();
         self.thought_of = false;
         self.doing = None;
@@ -919,7 +921,25 @@ impl Engine {
     /// the engine's own account of them (`async_task_spawned` and the updates after it), and what `at_work` says of the agent does not look at it.
     pub(super) fn background_tasks(&self) -> u32 {
         let live = self.chat.roster.agents().iter().filter(|agent| agent.detached && !agent.status.is_over()).count();
-        u32::try_from(live).unwrap_or(u32::MAX)
+        // omp keeps no row for what keeps its session awake: it says that something could wake it (`omp_settle`), and that is one thing at least.
+        u32::try_from(live).unwrap_or(u32::MAX).max(u32::from(self.omp_unsettled))
+    }
+
+    /// omp says whether anything could still wake its session (`omp_rpc.rs`: `sessionSettled` on the frame that ends a prompt, then the frame `session_settled` when it goes quiet).
+    /// False is a background job or a queued message that will wake it, so the end of the turn that comes is done for now (`background_tasks`); true after false is the end of what
+    /// was left, and the Done that said it was waiting is told again as the Done it is (b4798). A Thread that has begun a turn since, or whose turn failed, is not told a Done.
+    pub(super) fn omp_settle(&mut self, settled: bool, out: &mut Vec<Out>) {
+        if !settled {
+            self.omp_unsettled = true;
+            return;
+        }
+        if !std::mem::take(&mut self.omp_unsettled) || self.phase != Phase::Idle {
+            return;
+        }
+        let Some(told) = self.told.clone().filter(|told| told.state == Some(AgentState::Done) && told.background.is_some()) else {
+            return;
+        };
+        self.tell(Told { background: None, ..told }, out);
     }
 
     fn upgrade_wake_for_child(&mut self, child_pane: u32, report: String) {

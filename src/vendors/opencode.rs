@@ -1,5 +1,6 @@
 //! Vendor specification for OpenCode.
 
+use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::{FailureCause, McpConfigShape, SaidFailure, TerminalStop, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
 use super::own_log::{OwnLog, Shape};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file};
@@ -64,6 +65,26 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     rules: super::own_screen::Way::Unknown,
     hooks: super::own_screen::Way::Unknown,
     allowed: super::own_screen::Way::Unknown,
+};
+
+/// How OpenCode's own screen draws what is typed and not sent (`draft_frame`, `Edge::Bar`, b4734; read on the six real screens of OpenCode 1.19.0 captured on 2026-11-05,
+/// `real_screens/opencode-1.19.0_110x34_*`): no mark and no rule, but a column of bars at the left after a margin (two columns in a Thread, eighteen on the start screen, where the box
+/// stands in the middle of the screen with its hint row under it and its status row nine rows lower), the words after two spaces, a blank bar row over and under them, the row of
+/// the mode and the model inside the bars (`Build \u{b7} glm-5.3-flash router`), and under that an edge of `\u{2580}` that begins with `\u{2579}`. The cursor is not hidden and stands where the
+/// words end, so the card is not `ghost`: the text alone is read as well as the text with the cursor. The empty box of a start screen shows `Ask anything\u{2026} "Fix a TODO in the codebase"`
+/// (the example is another at each start); the shell mode's `Run a command\u{2026} "..."` is named from OpenCode's own words, not seen. A paste or a picture stands in the field as
+/// `[Pasted ~N lines]` and `[Image N]` (from OpenCode's own words, not seen on a screen); no word of the foot says the screen is at something else that `agent_sense` does not already know.
+pub const DRAFT_FRAME: DraftFrame = DraftFrame {
+    edge: Edge::Bar,
+    marks: &[],
+    indent: 0,
+    foot: &[],
+    status_row: false,
+    foot_rows: 4,
+    ghost: false,
+    placeholders: &[Placeholder::Wraps("Ask anything\u{2026} \"", "\""), Placeholder::Wraps("Run a command\u{2026} \"", "\"")],
+    stands_for: &["[Pasted ~", "[Image"],
+    elsewhere: &[],
 };
 
 pub const SPEC: VendorSpec = VendorSpec {
@@ -185,10 +206,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
-    // No frame, on purpose: OpenCode 1.19.0's box (a bar at the left, the mode row inside the bars, an edge of `▀` and no rule, the whole box in the middle
-    // of the start screen) fits no kind of `draft_frame::Edge`, and a wrong word in a Thread's field is worse than none (`real_screens_tests::OPENCODE_WHY`,
-    // looked at on the captures of 2026-11-05).
-    draft_frame: None,
+    // A box of bars, read by its shape alone (`Edge::Bar`, `DRAFT_FRAME`, b4734); it was refused until the kind was written, for a wrong word in a Thread's field is worse than none.
+    draft_frame: Some(&DRAFT_FRAME),
     // Named by OpenCode's own `--help` (`-v, --version`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,

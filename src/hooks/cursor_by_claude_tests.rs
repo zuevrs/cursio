@@ -38,7 +38,7 @@ fn the_folder_of_a_chat_of_cursor_is_the_first_folder_its_window_has_open_and_no
 }
 
 /// A server that only listens: it keeps what it is told and says it is done with it.
-fn listening(name: &str) -> Option<(PathBuf, std::sync::mpsc::Receiver<Request>)> {
+pub(super) fn listening(name: &str) -> Option<(PathBuf, std::sync::mpsc::Receiver<Request>)> {
     use std::io::Write as _;
     let dir = crate::testkit::scratch::socket_folder(&format!("hook-{name}"), "cursio.sock");
     let path = dir.join("cursio.sock");
@@ -68,7 +68,7 @@ fn listening(name: &str) -> Option<(PathBuf, std::sync::mpsc::Receiver<Request>)
 
 /// What the server hears of the outside agent that `agent`'s command makes of `report`. A call that ran out of its own short time (a machine that gave the server's
 /// thread none) is made again: the word of such a call was written before it waited, so the server hears it as well, and every call's word is read, the last one kept.
-fn heard_of(agent: &str, report: &Value, path: &std::path::Path, heard: &std::sync::mpsc::Receiver<Request>) -> Request {
+pub(super) fn heard_of(agent: &str, report: &Value, path: &std::path::Path, heard: &std::sync::mpsc::Receiver<Request>) -> Request {
     let verdict = || match agent {
         "cursor" => with_session(cursor(report), report),
         _ => with_session(claude(report), report),

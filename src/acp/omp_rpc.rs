@@ -941,6 +941,15 @@ pub enum RpcEvent {
     AgentEnd {
         #[serde(default)]
         messages: Vec<Value>,
+        /// What omp says of the end, read as words of any type (a newer omp or a stranger may write a key of another kind, and the end of a turn is still the end): whether the run
+        /// YIELDED, which omp's own `prompt_result` follows (`yielded`, and for a session that omits it `isTerminal`, false where a continuation or an async delivery remains), and
+        /// whether the only thing that could resume the agent is the result of a background job (`awaitingAsyncWork`).
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        yielded: Value,
+        #[serde(rename = "isTerminal", default, skip_serializing_if = "Value::is_null")]
+        is_terminal: Value,
+        #[serde(rename = "awaitingAsyncWork", default, skip_serializing_if = "Value::is_null")]
+        awaiting_async_work: Value,
     },
     #[serde(rename = "turn_start")]
     TurnStart,
@@ -4080,6 +4089,17 @@ struct Paging {
     because: String,
 }
 
+/// The answer to a prompt that omp's `agent_end` ended, held for the frames that come right after it (b4798). omp says in `agent_end` that the run yielded, and a moment later in
+/// `prompt_result` whether the session is SETTLED (`sessionSettled`: nothing live, queued or running in the background that could wake it again); the engine is told that first, so
+/// that the end of the turn is a done-for-now where something could wake the session (`omp_settle`). An omp that does not say the end yielded is answered at the end, as it was.
+#[derive(Debug)]
+struct HeldEnd {
+    id: Value,
+    result: Result<Value, Failure>,
+    /// How many answers to the bridge's own requests have come since the end: the second lets the answer go whatever else was said, for an omp whose `prompt_result` does not come.
+    responses: u8,
+}
+
 #[derive(Debug)]
 pub struct OmpRpcBridge {
     pub session_id: String,
@@ -4112,6 +4132,10 @@ pub struct OmpRpcBridge {
     /// The `get_state` that came while pages of the replay were still to come: the open that it ends waits for the rows, and ends when they are told (`end_paging`).
     state_held: Option<RpcResponseFrame>,
     pending_prompt_acp_id: Option<Value>,
+    /// The answer to the prompt that `agent_end` ended, while omp's word on the session is waited for (`HeldEnd`, `release_end`).
+    held_end: Option<HeldEnd>,
+    /// The engine was told that something could still wake the session and has not been told since that it is quiet: the frame `session_settled` is told it (`settle_notice`).
+    unsettled_told: bool,
     pending_bash_call: Option<(Value, String, String)>,
     pending_compact_acp_id: Option<Value>,
     /// A switch into a session whose file names an id waits for omp's answer to who holds that session (`get_session_lease`): nothing is switched until it
@@ -4322,6 +4346,8 @@ impl OmpRpcBridge {
             paging: None,
             state_held: None,
             pending_prompt_acp_id: None,
+            held_end: None,
+            unsettled_told: false,
             pending_bash_call: None,
             pending_compact_acp_id: None,
             lease_wait: None,
@@ -4592,6 +4618,24 @@ impl OmpRpcBridge {
         if !self.options_may_lag() {
             to_engine.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()})));
         }
+    }
+
+    /// The update that tells the engine whether anything could still wake omp's session (`omp_settle`), kept so that the end of it is told once (`unsettled_told`).
+    fn settle_notice(&mut self, settled: bool) -> Message {
+        self.unsettled_told = !settled;
+        session_update_notice(&self.session_id, json!({"sessionUpdate": "omp_settle", "settled": settled}))
+    }
+
+    /// Lets go of the answer that waited for omp's word on the session (`HeldEnd`). `settled` is what `prompt_result` said, none where nothing did: a session that is not settled is
+    /// told to the engine ahead of the answer.
+    fn release_end(&mut self, settled: Option<bool>, to_engine: &mut Vec<Message>) {
+        let Some(held) = self.held_end.take() else {
+            return;
+        };
+        if settled == Some(false) {
+            to_engine.push(self.settle_notice(false));
+        }
+        to_engine.push(Message::Response { id: held.id, result: held.result });
     }
 
     /// Processes a JSON-RPC 2.0 line emitted by `Engine` (`Out::Agent`), returning `(rpc_lines_to_send, acp_messages_for_engine)`.
@@ -5155,8 +5199,21 @@ impl OmpRpcBridge {
                     }
                 }
             }
-            RpcStdoutFrame::Response(resp) => self.handle_rpc_response(resp, &mut to_rpc, &mut to_engine),
+            RpcStdoutFrame::Response(resp) => {
+                // The second answer of omp to what the bridge has asked since `agent_end` lets go of a held end whatever else has been said: an omp whose `prompt_result` does not come is not waited for.
+                if let Some(held) = self.held_end.as_mut() {
+                    held.responses = held.responses.saturating_add(1);
+                    if held.responses >= 2 {
+                        self.release_end(None, &mut to_engine);
+                    }
+                }
+                self.handle_rpc_response(resp, &mut to_rpc, &mut to_engine)
+            }
             RpcStdoutFrame::Event(event) => {
+                // Any frame but the two that carry omp's word on the session lets go of an answer that waited for it: omp has gone on, and the word is not coming (b4798).
+                if !matches!(event, RpcEvent::PromptResult { .. } | RpcEvent::SessionSettled { .. }) {
+                    self.release_end(None, &mut to_engine);
+                }
                 match &event {
                     RpcEvent::Ready { supported_protocol_versions, max_frame_bytes, max_reassembled_frame_bytes, .. } => {
                         // A program that has just begun: what was agreed with the one before it, and the frame that it was cutting, are not this one's.
@@ -5174,7 +5231,7 @@ impl OmpRpcBridge {
                         self.streaming = true;
                         self.stopped = false;
                     }
-                    RpcEvent::AgentEnd { messages } => {
+                    RpcEvent::AgentEnd { messages, yielded, is_terminal, awaiting_async_work } => {
                         self.streaming = false;
                         self.picking = None;
                         self.stopped = false;
@@ -5191,20 +5248,25 @@ impl OmpRpcBridge {
                                 .and_then(|m| m.get("errorMessage").or_else(|| m.get("error")))
                                 .and_then(Value::as_str)
                                 .filter(|s| !s.is_empty());
-                            if stop_reason == "error"
+                            let result = if stop_reason == "error"
                                 && let Some(err) = err_msg
                             {
                                 let status = msg_obj.and_then(|m| m.get("errorStatus")).and_then(Value::as_u64);
-                                to_engine.push(Message::Response {
-                                    id: acp_id,
-                                    result: Err(Failure { code: -32603, message: err.to_string(), data: prompt_error_data(status) }),
-                                });
+                                Err(Failure { code: -32603, message: err.to_string(), data: prompt_error_data(status) })
                             } else {
                                 let acp_stop = if stop_reason == "aborted" { "cancelled" } else { "end_turn" };
-                                to_engine.push(Message::Response {
-                                    id: acp_id,
-                                    result: Ok(json!({"stopReason": acp_stop})),
-                                });
+                                Ok(json!({"stopReason": acp_stop}))
+                            };
+                            // An omp that says this end is the run's yield (`yielded`, or `isTerminal` where it omits that) follows it with `prompt_result`, which says whether the session
+                            // is settled: the answer waits for that word, a frame or two (`HeldEnd`, b4798). An end that omp does not call a yield, or says nothing of, is answered now as
+                            // it always was, and one that says that only a background job could resume the agent is the first word that something could still wake it.
+                            if yielded.as_bool().or(is_terminal.as_bool()) == Some(true) {
+                                self.held_end = Some(HeldEnd { id: acp_id, result, responses: 0 });
+                            } else {
+                                if awaiting_async_work.as_bool() == Some(true) {
+                                    to_engine.push(self.settle_notice(false));
+                                }
+                                to_engine.push(Message::Response { id: acp_id, result });
                             }
                         }
                     }
@@ -5308,11 +5370,17 @@ impl OmpRpcBridge {
                             );
                         }
                     }
-                    RpcEvent::PromptResult { status, error, .. } => {
+                    RpcEvent::PromptResult { status, error, session_settled, .. } => {
                         self.streaming = false;
                         self.picking = None;
                         self.cancel_all_host_tools();
                         self.send_cmd(RpcCommand::GetSessionStats, &mut to_rpc);
+                        // What omp says of the session goes to the engine ahead of the answer, for the end of the turn is a done-for-now where something could wake the session (`omp_settle`, b4798).
+                        if self.held_end.is_some() {
+                            self.release_end(*session_settled, &mut to_engine);
+                        } else if *session_settled == Some(false) && self.pending_prompt_acp_id.is_some() {
+                            to_engine.push(self.settle_notice(false));
+                        }
                         if let Some(acp_id) = self.pending_prompt_acp_id.take() {
                             let stop_reason = match status.as_str() {
                                 "aborted" => "cancelled",
@@ -5341,6 +5409,8 @@ impl OmpRpcBridge {
                     RpcEvent::SessionSettled { status, .. } => {
                         self.streaming = false;
                         self.picking = None;
+                        // An answer that waited for omp's word on the session has it now: the session is quiet.
+                        self.release_end(None, &mut to_engine);
                         if let Some(acp_id) = self.pending_prompt_acp_id.take() {
                             let stop_reason = if status.as_deref() == Some("aborted") {
                                 "cancelled"
@@ -5351,6 +5421,10 @@ impl OmpRpcBridge {
                                 id: acp_id,
                                 result: Ok(json!({"stopReason": stop_reason})),
                             });
+                        }
+                        // What was said to be left that could wake the session is over: the Thread that was told it was done for now is told it is done (`Engine::omp_settle`).
+                        if self.unsettled_told {
+                            to_engine.push(self.settle_notice(true));
                         }
                         return (to_rpc, to_engine, None);
                     }

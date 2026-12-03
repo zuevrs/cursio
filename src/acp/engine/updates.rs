@@ -585,6 +585,11 @@ impl Engine {
                 }
                 return;
             }
+            Some("omp_settle") => {
+                // Whether anything could still wake omp's session (`omp_rpc.rs`, b4798): the end of the turn is done for now where something could (`background_tasks`), and the end of what was left is told once.
+                self.omp_settle(update.get("settled").and_then(Value::as_bool).unwrap_or(true), out);
+                return;
+            }
             Some("omp_replay_failed") => {
                 // omp could not send the messages of the session it went back to (`omp_rpc::replay_failed_words`): it is told once the agent is up
                 // (`session_ready`), where the preview's rows stay and a note says why. A note told now would be taken back with the others of the start.
