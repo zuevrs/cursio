@@ -93,7 +93,8 @@ impl Why {
             Why::AfterTheMerge(None) => "its commits could not be compared with the merged pull request".to_string(),
             Why::Open => "a tab is open in it".to_string(),
             Why::Git(words) => format!("git would not take it away: {words}"),
-            Why::Unread => tr!(super::UNREAD).to_string(),
+            // English as the words beside it are: this is the line of the history file and of the window's line of this pass, which are English whole.
+            Why::Unread => super::UNREAD.to_string(),
         }
     }
 }

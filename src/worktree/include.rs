@@ -54,19 +54,19 @@ pub(super) fn find(top: &Path) -> Included {
     let (rules, left_out) = parse(&text);
     let mut notes: Vec<String> = Vec::new();
     if left_out > 0 {
-        notes.push(format!("{FILE} has more than {MOST_RULES} patterns: the rest are not used"));
+        notes.push(tr_f!("{FILE} has more than {most} patterns: the rest are not used", FILE = FILE, most = MOST_RULES));
     }
     let mut found = Included::default();
     if rules.iter().any(|rule| !rule.leaves_out) {
         match untracked(top) {
             Ok((listing, cut)) => {
                 if cut {
-                    notes.push(format!("git lists more than {MOST_ENTRIES} files that are not its own: {FILE} looked at the first"));
+                    notes.push(tr_f!("git lists more than {most} files that are not its own: {FILE} looked at the first", FILE = FILE, most = MOST_ENTRIES));
                 }
                 found = select(&rules, listing, |folder| inside(top, folder));
                 notes.extend(found.trouble.take());
             }
-            Err(why) => notes.push(format!("{FILE} is not used: {why}")),
+            Err(why) => notes.push(tr_f!("{FILE} is not used: {why}", FILE = FILE, why = why)),
         }
     }
     found.trouble = (!notes.is_empty()).then(|| notes.join("; "));
@@ -80,19 +80,19 @@ fn read(top: &Path) -> Result<Option<String>, String> {
     let meta = match fs::symlink_metadata(&path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("{FILE} cannot be read: {}", crate::io_words::why(&error))),
+        Err(error) => return Err(tr_f!("{FILE} cannot be read: {words}", FILE = FILE, words = crate::io_words::why(&error))),
     };
     // A link, a folder or a pipe is not opened: a pipe would be waited for for ever, and a link may lead out of the project.
     if !meta.is_file() {
-        return Err(format!("{FILE} is not a plain file"));
+        return Err(tr_f!("{FILE} is not a plain file", FILE = FILE));
     }
     if meta.len() > MOST_READ {
-        return Err(format!("{FILE} is too big to be a list of patterns"));
+        return Err(tr_f!("{FILE} is too big to be a list of patterns", FILE = FILE));
     }
     let mut text = String::new();
     fs::File::open(&path)
         .and_then(|file| file.take(MOST_READ).read_to_string(&mut text))
-        .map_err(|error| format!("{FILE} cannot be read: {}", crate::io_words::why(&error)))?;
+        .map_err(|error| tr_f!("{FILE} cannot be read: {words}", FILE = FILE, words = crate::io_words::why(&error)))?;
     Ok(Some(text))
 }
 
@@ -473,13 +473,13 @@ fn select(rules: &[Rule], listing: Vec<String>, mut inside: impl FnMut(&str) -> 
     }
     let mut notes: Vec<String> = Vec::new();
     if files_over {
-        notes.push(format!("{FILE} names more than {MOST_FILES} files: the first are taken"));
+        notes.push(tr_f!("{FILE} names more than {most} files: the first are taken", FILE = FILE, most = MOST_FILES));
     }
     if folders_over {
-        notes.push(format!("{FILE} names more than {MOST_FOLDERS} folders: the first are taken"));
+        notes.push(tr_f!("{FILE} names more than {most} folders: the first are taken", FILE = FILE, most = MOST_FOLDERS));
     }
     if looked_over {
-        notes.push(format!("{FILE} names files in folders that hold too many entries to be looked through: name the folder"));
+        notes.push(tr_f!("{FILE} names files in folders that hold too many entries to be looked through: name the folder", FILE = FILE));
     }
     found.trouble = (!notes.is_empty()).then(|| notes.join("; "));
     found
@@ -785,3 +785,5 @@ mod tests {
 mod git_tests;
 #[cfg(test)]
 mod leftover_tests;
+#[cfg(test)]
+mod words_tests;

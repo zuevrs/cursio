@@ -137,13 +137,16 @@ pub fn file_text(look: &Scheme) -> String {
 
 /// Writes the file of a plan, whole or not at all. A file that was there is kept beside it as `ID.toml.old` first (the reader takes no file
 /// that does not end in `.toml`), because a look that the person wrote by hand has words that this file does not (`extends`, a comment).
+/// What is there is read as the reader of looks reads a file (`import::read_limited`: a plain file of no more than `by_hand::MOST_BYTES`): a bigger one, or one that is no plain
+/// file (a link to a device never ends), is not read whole into memory to be kept, and it is not written over unread either: the sheet says why, and the person's file is as it was.
 pub fn write(dir: &Path, plan: &Plan) -> Result<PathBuf, String> {
     let file = dir.join(format!("{}.toml", plan.id));
-    if let Ok(old) = std::fs::read(&file)
-        && old != plan.text.as_bytes()
-    {
-        let copy = dir.join(format!("{}.toml.old", plan.id));
-        atomic_file::keep_copy(&file, &copy, &old).map_err(|error| io_words::cannot("keep", copy.display(), &error))?;
+    if file.exists() {
+        let old = import::read_limited(&file, by_hand::MOST_BYTES)?;
+        if old != plan.text.as_bytes() {
+            let copy = dir.join(format!("{}.toml.old", plan.id));
+            atomic_file::keep_copy(&file, &copy, &old).map_err(|error| io_words::cannot("keep", copy.display(), &error))?;
+        }
     }
     atomic_file::write(&file, plan.text.as_bytes(), Mode::Usual).map_err(|error| io_words::cannot("save", file.display(), &error))?;
     Ok(file)
@@ -351,3 +354,6 @@ mod tests {
         assert!(said.starts_with("cannot save ") && !said.contains("os error"), "{said}");
     }
 }
+
+#[cfg(test)]
+mod big_file_tests;

@@ -71,6 +71,16 @@ fn the_section_names_the_computers_of_the_file_that_are_on_the_list_in_the_order
 }
 
 #[test]
+fn a_computer_that_the_window_holds_under_other_blanks_or_capitals_is_still_the_windows_own_and_no_line_of_the_section() {
+    // The order and the presence of the file's names are found by the blanks round a name and its capitals (`machine_order::place`); what the window holds is found the same way.
+    let config = Config { machines: ["studio", "vault", "attic"].map(entry).to_vec(), computers_disconnected: vec!["studio".into(), "attic".into()], ..Config::default() };
+    for held in [" studio", "Studio", "STUDIO  ", "\tstudio"] {
+        assert_eq!(Disconnected::of(&config, &[held.to_string()], false).names, ["attic"], "{held:?} is the computer studio: the window holds it, and the section does not name it");
+    }
+    assert_eq!(Disconnected::of(&config, &["studio2".to_string()], false).names, ["studio", "attic"], "a computer that is only called nearly the same is another one");
+}
+
+#[test]
 fn the_section_adds_nothing_when_empty_its_heading_when_shut_and_a_row_for_each_computer_when_open() {
     let section = |names: &[&str], open| Disconnected { names: names.iter().map(|name| name.to_string()).collect(), open };
     assert_eq!(section(&[], false).height(), 0.0);

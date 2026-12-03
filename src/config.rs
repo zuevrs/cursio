@@ -1698,7 +1698,7 @@ pub fn scroll_speed_of(asked: f32) -> f32 {
 
 /// The five steps that Settings offers for `scroll_speed`, with their names: a quarter, a half, as it always was, twice and four times.
 /// The file may say any number in `SCROLL_SPEED_RANGE`; the page lights the step nearest to it (`scroll_speed_step`).
-pub const SCROLL_SPEED_STEPS: [(&str, f32); 5] = [("Slowest", 0.25), ("Slow", 0.5), ("Normal", 1.0), ("Fast", 2.0), ("Fastest", 4.0)];
+pub const SCROLL_SPEED_STEPS: [(&str, f32); 5] = [(tr_const!("Slowest"), 0.25), (tr_const!("Slow"), 0.5), (tr_const!("Normal"), 1.0), (tr_const!("Fast"), 2.0), (tr_const!("Fastest"), 4.0)];
 
 /// The step of `SCROLL_SPEED_STEPS` that a `scroll_speed` is nearest to, by its ratio: 1.4 is nearer to 1 than to 2 (1.4 over 1 is less
 /// than 2 over 1.4), 3 is nearer to 4 than to 2.

@@ -267,6 +267,8 @@ pub fn run() {
         // The glass that a window kept under its panes goes with the window, which is no longer there to be asked for it (`macos::place_pane_glass`).
         #[cfg(target_os = "macos")]
         cx.on_window_closed(|_, window| macos::forget_pane_glass(window)).detach();
+        // What the registries of the caption's pill and of the bar's rows kept of a window goes with it (`caption::pill::forget_closed_windows`).
+        crate::caption::pill::forget_closed_windows(cx);
 
         // What the window opens in: a test's word (`CURSIO_THEME`), else what was picked last time (a scheme's id,
         // `dark` or `light`), else what the file says; the system's light or dark when none of them says.

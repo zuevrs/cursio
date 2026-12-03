@@ -121,7 +121,7 @@ impl SettingsView {
         let amount = if self.fade_matters_for_panes() { amount } else { amount.opacity(controls::DISABLED) };
         let window = self.switch("fade-window-inactive", self.config.fade_window_inactive, Pick::FadeWindowInactive, cx);
         // One key holds the colour and ONE row chooses it: the whole table of `FocusBorderColor` (nine words, so a list under a chip), the theme's own colours first and the hues of the palette after them.
-        let colour = self.segments("focus-border-colour", &FocusBorderColor::ALL.map(|colour| (colour.label(), colour)), self.config.focus_border_color, Pick::FocusBorderColor, cx);
+        let colour = self.segments_said("focus-border-colour", &FocusBorderColor::ALL.map(|colour| (colour.label(), colour)), self.config.focus_border_color, Pick::FocusBorderColor, cx);
         let line_on = self.config.focus_border;
         let line_switch = self.switch("focus-border", line_on, Pick::FocusBorder, cx);
         // The opacity goes by a tenth, from the tenth that is nearest to what the file says (it may say any number of the range); an arrow that has nowhere to go is dimmed.
@@ -135,14 +135,14 @@ impl SettingsView {
             Some(number_drag::Walk::new((line_opacity_of(said) * 10.0).round() as f64, number_drag::Step::whole(1.0), (1.0, 10.0), |tenths| Pick::FocusBorderOpacity(tenths as f32 / 10.0))),
             cx,
         );
-        let strength = self.segments(
+        let strength = self.segments_said(
             "focus-border-strength",
             &FocusBorderStrength::ALL.map(|strength| (strength.label(), strength)),
             self.config.focus_border_strength,
             Pick::FocusBorderStrength,
             cx,
         );
-        let animation = self.segments(
+        let animation = self.segments_said(
             "focus-border-animation",
             &FocusBorderAnimation::ALL.map(|animation| (animation.label(), animation)),
             self.config.focus_border_animation,

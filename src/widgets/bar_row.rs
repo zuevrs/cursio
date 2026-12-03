@@ -43,7 +43,10 @@ thread_local! {
 
 /// The rows of `window` as this frame laid them out: none where it has no bar and its heads are not the top row (a window with nothing of the kind, a settings window).
 pub fn note_bar_rows(window: &Window, rows: Vec<BarRow>) {
-    let id = window.window_handle().window_id();
+    note(window.window_handle().window_id(), rows);
+}
+
+fn note(id: WindowId, rows: Vec<BarRow>) {
     ROWS.with(|all| {
         let mut all = all.borrow_mut();
         if rows.is_empty() {
@@ -52,6 +55,18 @@ pub fn note_bar_rows(window: &Window, rows: Vec<BarRow>) {
             all.insert(id, rows);
         }
     });
+}
+
+/// A window that is closed has no rows, and nothing would say so: a window that is gone never notes its rows again, and the registry would keep those of every window that the program opened
+/// (`caption::pill::forget_closed_windows` calls this for each window that closes).
+pub fn forget_bar_rows(window: WindowId) {
+    ROWS.with(|all| all.borrow_mut().remove(&window));
+}
+
+/// Whether the registry holds rows of this window.
+#[cfg(test)]
+pub fn has_bar_rows(window: WindowId) -> bool {
+    ROWS.with(|all| all.borrow().contains_key(&window))
 }
 
 /// The place of the card of an element drawn at `on` (left, top, width, height, in real points) in `window` of `size`, when the element stands in one of the window's rows.
@@ -86,6 +101,19 @@ mod tests {
             let spot = above.spot(x, x + 24.0, 1280.0, 240.0);
             assert_eq!((spot.side, spot.line), (TipSide::Above, 662.0), "a button at {x} at the foot");
         }
+    }
+
+    #[test]
+    fn the_rows_of_a_window_that_closes_are_forgotten_and_the_rows_of_another_window_are_not() {
+        let (one, two) = (WindowId::from(1), WindowId::from(2));
+        let row = BarRow { top: 0.0, bottom: 46.0, from: 0.0, to: 1280.0, below: true, line: 44.0 };
+        note(one, vec![row]);
+        note(two, vec![row]);
+        forget_bar_rows(one);
+        assert!(!has_bar_rows(one), "the window that closed has no rows");
+        assert!(has_bar_rows(two), "the other window keeps its own");
+        forget_bar_rows(one);
+        assert!(has_bar_rows(two), "a window that is forgotten twice is no trouble");
     }
 
     #[test]

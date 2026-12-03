@@ -251,6 +251,16 @@ fn why_said(one: &Taken, caps: Caps) -> String {
     }
 }
 
+/// `why_said` in English whatever the window speaks, for the history file (it is a record for a person who reads the file and for the tools that search it, and the language of the window
+/// that ran the pass is not its language).
+fn why_said_in_english(one: &Taken, caps: Caps) -> String {
+    match (one.cap, one.bytes) {
+        (Cap::Count, _) => format!("{} keeps at most {} Worktrees of Tasks", project_name(&one.project), caps.count),
+        (Cap::Size, Some(bytes)) => format!("the Worktrees of Tasks may take {} GB together, and it took {}", caps.gb, size::bytes_said(bytes)),
+        (Cap::Size, None) => format!("the Worktrees of Tasks may take {} GB together", caps.gb),
+    }
+}
+
 /// What is said of the branches of what was taken: kept, except where git found one merged and took it with its Worktree.
 fn branches_said(taken: &[Taken]) -> String {
     match taken {
@@ -285,7 +295,7 @@ pub fn words_of(one: &Taken, caps: Caps) -> String {
     } else {
         format!("The branch {} was merged, and is gone with it.", one.branch)
     };
-    format!("The Worktree of {} was cleaned away: {}. {branch}", one.name, why_said(one, caps))
+    format!("The Worktree of {} was cleaned away: {}. {branch}", one.name, why_said_in_english(one, caps))
 }
 
 #[cfg(test)]

@@ -106,7 +106,8 @@ fn frame(payload: &[u8]) -> Vec<u8> {
 /// Says `bytes` to the server on a connection of its own, and what comes back until the server ends the connection or says no more for a while.
 fn said_on_a_connection(key_file: &Path, bytes: &[u8]) -> Vec<u8> {
     let mut stream = UnixStream::connect(key_file).expect("the server to be reached");
-    stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    // "No more for a while" is a time that a loaded machine stretches (the server is one more process that waits its turn), as every other bound of a test does.
+    stream.set_read_timeout(Some(crate::testkit::slack_for(Duration::from_secs(3)))).unwrap();
     let _ = stream.write_all(bytes);
     let mut heard = Vec::new();
     let _ = std::io::Read::read_to_end(&mut stream, &mut heard);

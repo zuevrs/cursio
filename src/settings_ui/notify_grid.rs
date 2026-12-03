@@ -146,7 +146,7 @@ impl SettingsView {
                         .text_size(px(11.0))
                         .text_color(theme.text_dim)
                         .opacity(fade(way))
-                        .child(way.title()),
+                        .child(tr!(way.title())),
                     move || format!("notify-grid-way-{}", way.word()),
                 )
             }));
@@ -214,7 +214,7 @@ impl SettingsView {
                                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                                 .text_color(ink.0)
                                 .opacity(ink.1)
-                                .child(state.title()),
+                                .child(tr!(state.title())),
                         ),
                 )
                 .children(cells),
@@ -241,6 +241,21 @@ mod tests {
             for way in WAYS {
                 assert_eq!(format!("{}_{}", state.word(), way.word()), grid::key(state, way));
             }
+        }
+    }
+
+    #[test]
+    fn every_row_and_every_column_of_the_card_has_a_title_in_the_language_of_the_window() {
+        // The titles are English keys that the card looks up as it draws (`tr!`): a title with no row in the Russian table would stand in English in the middle of a Russian card (b4919).
+        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let is_russian = |text: &str| text.chars().any(|letter| ('\u{400}'..='\u{4ff}').contains(&letter));
+        for state in STATES {
+            let said = tr!(state.title());
+            assert!(is_russian(said), "the row {} is said as {said:?}", state.word());
+        }
+        for way in WAYS {
+            let said = tr!(way.title());
+            assert!(is_russian(said), "the column {} is said as {said:?}", way.word());
         }
     }
 

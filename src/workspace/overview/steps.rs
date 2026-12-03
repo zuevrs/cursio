@@ -99,7 +99,7 @@ pub(in crate::workspace) fn foot_with_plan(words: String, plan: Option<(usize, u
 /// What a card or a row says in place of the state's word for a helper at work that has shown nothing for `minutes` whole minutes (the server
 /// says it from 15, `server_quiet`): `Quiet 15 min`. It says only what is known. A script that shortened the limit sees `Quiet` for none.
 pub(in crate::workspace) fn quiet_words(minutes: u64) -> String {
-    if minutes == 0 { tr!("Quiet").to_string() } else { tr_f!("Quiet {minutes} min", minutes = minutes) } // words-allow: the owner's own words, `Quiet 15 min`: whole minutes of silence the server measured, not an `elapsed` span // words-allow: the owner's own words, `Quiet 15 min`: whole minutes of silence the server measured, not an `elapsed` span
+    if minutes == 0 { tr!("Quiet").to_string() } else { tr_f!("Quiet {minutes} min", minutes = minutes) } // words-allow: the owner's own words, `Quiet 15 min`: whole minutes of silence the server measured, not an `elapsed` span
 }
 
 /// What a card or a row says in place of the state's word for a helper whose Worktree changed a file that another helper's did too (the server

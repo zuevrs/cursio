@@ -41,6 +41,8 @@ mod baseline_tests;
 mod motion_tests;
 #[path = "look_rules/frame_tests.rs"]
 mod frame_tests;
+#[path = "look_rules/counted_tests.rs"]
+mod counted_tests;
 // It reads `design`, which is the window's.
 #[cfg(feature = "gui")]
 #[path = "look_rules/one_rounding_tests.rs"]
@@ -71,7 +73,16 @@ const ROW_ASKS: &[&str] = &[
 
 /// A file of the program that is read: not this one, not the tests (`tests.rs`, `window_tests.rs`, `testkit/`, `words_test.rs`).
 fn counted(path: &str) -> bool {
-    !(path == "src/look_rules.rs" || path == "src/accent_rules.rs" || path == "src/dead_rules.rs" || path.contains("test"))
+    !(path == "src/look_rules.rs" || path == "src/accent_rules.rs" || path == "src/dead_rules.rs" || is_a_test_path(path))
+}
+
+/// Whether a file or a folder on the way to it is named for tests, by its whole name: `tests`, `testkit`, `window_tests`, `words_test`, `test_home`. A name that has the letters in the middle
+/// of a word (`latest.rs`, `contest`) is the program's, and its looks are read like any other's.
+fn is_a_test_path(path: &str) -> bool {
+    path.split('/').any(|part| {
+        let name = part.strip_suffix(".rs").unwrap_or(part);
+        matches!(name, "test" | "tests" | "testkit") || name.ends_with("_test") || name.ends_with("_tests") || name.starts_with("test_")
+    })
 }
 
 /// The part of a file that is the program: what is left when each item that begins with `#[cfg(test)]` at the left edge is taken out,

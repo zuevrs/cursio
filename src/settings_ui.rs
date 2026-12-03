@@ -3178,6 +3178,22 @@ impl SettingsView {
         self.choices(id, options, current, pick, cx)
     }
 
+    /// `segments` for words that are told in the language of the window: `options` has the English of each (a text that `tr_const!` keeps), and the word is shown as the table tells it and named by that
+    /// English, as every name is (`probe::slug`). `source` finds the English of a word that is told, and none for a word that two English words are told by (`None` and `No` are one Russian word), which
+    /// would be named by its place in the row in a Russian window and by its English in an English one: and a script presses by the name.
+    fn segments_said<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        options: &[(&'static str, T)],
+        current: T,
+        pick: fn(T) -> Pick,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let english: Vec<&'static str> = options.iter().map(|(label, _)| *label).collect();
+        let options = options.iter().map(|(label, value)| (SharedString::from(tr!(*label)), *value)).collect();
+        self.choices_tipped(id, options, current, pick, None, &[], &english, cx)
+    }
+
     /// `segments`, and `tips` say what a word of the track tells when it is rested on: the place of the word and the one line (`widgets::tip`).
     fn segments_tipped<T: Copy + PartialEq + 'static>(
         &self,
@@ -3189,7 +3205,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let options = options.iter().map(|(label, value)| (SharedString::from(*label), *value)).collect();
-        self.choices_tipped(id, options, current, pick, None, tips, cx)
+        self.choices_tipped(id, options, current, pick, None, tips, &[], cx)
     }
 
     /// The same, for choices that are not known beforehand.
@@ -3215,10 +3231,11 @@ impl SettingsView {
         lead: Option<Rc<dyn Fn(usize) -> AnyElement>>,
         cx: &mut Context<Self>,
     ) -> Div {
-        self.choices_tipped(id, options, current, pick, lead, &[], cx)
+        self.choices_tipped(id, options, current, pick, lead, &[], &[], cx)
     }
 
-    /// `choices_led`, and `tips` say what a word of a track tells when it is rested on (the place of the word and the one line). A list has no tips: its words are rows.
+    /// `choices_led`, and `tips` say what a word of a track tells when it is rested on (the place of the word and the one line). A list has no tips: its words are rows. `english` has the English that
+    /// each word of a track is named by, where the caller knows it (`segments_said`): none, and the name is made of the word as it stands (`i18n::source`).
     #[allow(clippy::too_many_arguments)]
     fn choices_tipped<T: Clone + PartialEq + 'static>(
         &self,
@@ -3228,6 +3245,7 @@ impl SettingsView {
         pick: fn(T) -> Pick,
         lead: Option<Rc<dyn Fn(usize) -> AnyElement>>,
         tips: &[(usize, &'static str)],
+        english: &[&'static str],
         cx: &mut Context<Self>,
     ) -> Div {
         // The library's row of choices: the chosen one is raised, and the raising glides
@@ -3281,7 +3299,11 @@ impl SettingsView {
             .enumerate()
             .map(|(ix, (label, _))| {
                 // The name is made of the English of the label: in a Russian window the word is another, and a word with no Latin letters has none for a name (`i18n::source`).
-                let slug = probe::slug(crate::i18n::source(&label), || ix.to_string());
+                let named: &str = match english.get(ix) {
+                    Some(english) => english,
+                    None => crate::i18n::source(&label),
+                };
+                let slug = probe::slug(named, || ix.to_string());
                 // A word that has a tip tells it when it is rested on.
                 controls::Word { label, probe: format!("{id}-{slug}"), tip: tips.iter().find(|(at, _)| *at == ix).map(|(_, words)| *words) }
             })

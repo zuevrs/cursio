@@ -16,7 +16,7 @@
 
 use super::rules::BUTTONS_WIDTH;
 use crate::theme::Theme;
-use gpui_kit::{AnyElement, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::{AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _, Window, WindowId, div};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -61,7 +61,21 @@ thread_local! {
 }
 
 fn with<R>(window: &Window, then: impl FnOnce(&mut Entry) -> R) -> R {
-    WINDOWS.with_borrow_mut(|windows| then(windows.entry(window.window_handle().window_id().as_u64()).or_default()))
+    with_id(window.window_handle().window_id(), then)
+}
+
+fn with_id<R>(window: WindowId, then: impl FnOnce(&mut Entry) -> R) -> R {
+    WINDOWS.with_borrow_mut(|windows| then(windows.entry(window.as_u64()).or_default()))
+}
+
+/// A window that is closed leaves its entry (and the rows of its bar, `widgets::forget_bar_rows`, which are kept the same way) where it was: nothing asks for them again, for a window that is
+/// opened has an id of its own, so what stayed was one entry for each window that the program had ever opened. Called once, when the app starts, and it holds for every window after.
+pub(crate) fn forget_closed_windows(cx: &mut App) {
+    cx.on_window_closed(|_, window| {
+        WINDOWS.with_borrow_mut(|windows| windows.remove(&window.as_u64()));
+        crate::widgets::forget_bar_rows(window);
+    })
+    .detach();
 }
 
 /// The shell draws the window: one more frame of it. What the workspace says is for the frame it says it in.
@@ -97,6 +111,8 @@ pub(crate) fn pill(theme: Theme, active: bool, maximized: bool, reveal: f32, up:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::widgets::BarRow;
+    use gpui_kit::{AppContext as _, Context, IntoElement, Render, TestAppContext, WindowOptions};
 
     #[test]
     fn what_the_workspace_says_in_a_frame_is_the_answer_of_that_frame_and_of_no_later_one() {
@@ -110,5 +126,54 @@ mod tests {
         assert_eq!(entry.taken(), Some(ROOM), "said with the pill shown");
         entry.tell(None);
         assert_eq!(entry.taken(), None, "said that the buttons are not hidden");
+    }
+
+    /// The content of a window that has nothing to draw.
+    struct Nothing;
+
+    impl Render for Nothing {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_window_that_closes_takes_its_entry_and_the_rows_of_its_bar_with_it_and_leaves_the_other_windows_theirs(cx: &mut TestAppContext) {
+        let _guard = crate::probe::lock_window();
+        let open = |cx: &mut App| crate::theme::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Nothing)).expect("a window").0;
+        let (first, second) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            forget_closed_windows(cx);
+            (open(cx), open(cx))
+        });
+        let row = BarRow { top: 0.0, bottom: 46.0, from: 0.0, to: 1280.0, below: true, line: 44.0 };
+        let mut ids = Vec::new();
+        for handle in [first, second] {
+            cx.update_window(handle, |_, window, _| {
+                tell(window, Some(0.0));
+                crate::widgets::note_bar_rows(window, vec![row]);
+                ids.push(window.window_handle().window_id());
+            })
+            .expect("the window is open");
+        }
+        let known = |id: WindowId| (WINDOWS.with_borrow(|windows| windows.contains_key(&id.as_u64())), crate::widgets::has_bar_rows(id));
+        assert_eq!((known(ids[0]), known(ids[1])), ((true, true), (true, true)), "both windows are in both registries while they are open");
+        cx.update_window(first, |_, window, _| window.remove_window()).expect("the window is open");
+        cx.run_until_parked();
+        assert_eq!(known(ids[0]), (false, false), "the window that closed is in neither registry");
+        assert_eq!(known(ids[1]), (true, true), "the window that stays open keeps its entry and its rows");
+        cx.update_window(second, |_, window, _| window.remove_window()).expect("the window is open");
+        cx.run_until_parked();
+        assert_eq!(known(ids[1]), (false, false), "and so does it when it closes");
+    }
+
+    #[test]
+    fn an_entry_is_dropped_by_the_window_it_is_of_and_no_other() {
+        let (one, two) = (WindowId::from(1), WindowId::from(2));
+        with_id(one, |entry| entry.tell(Some(0.0)));
+        with_id(two, |entry| entry.tell(Some(ROOM)));
+        WINDOWS.with_borrow_mut(|windows| windows.remove(&one.as_u64()));
+        assert_eq!(WINDOWS.with_borrow(|windows| windows.keys().copied().collect::<Vec<_>>()), vec![two.as_u64()]);
+        assert_eq!(with_id(two, |entry| entry.taken()), Some(ROOM), "the other window's answer is as it was");
     }
 }

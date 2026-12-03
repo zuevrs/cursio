@@ -109,15 +109,15 @@ impl FocusBorderColor {
     /// The word that Settings shows for it.
     pub fn label(self) -> &'static str {
         match self {
-            FocusBorderColor::Default => "Default",
-            FocusBorderColor::Accent => "Accent",
-            FocusBorderColor::Text => "Text",
-            FocusBorderColor::Red => "Red",
-            FocusBorderColor::Green => "Green",
-            FocusBorderColor::Yellow => "Yellow",
-            FocusBorderColor::Blue => "Blue",
-            FocusBorderColor::Magenta => "Magenta",
-            FocusBorderColor::Cyan => "Cyan",
+            FocusBorderColor::Default => tr_const!("Default"),
+            FocusBorderColor::Accent => tr_const!("Accent"),
+            FocusBorderColor::Text => tr_const!("Text"),
+            FocusBorderColor::Red => tr_const!("Red"),
+            FocusBorderColor::Green => tr_const!("Green"),
+            FocusBorderColor::Yellow => tr_const!("Yellow"),
+            FocusBorderColor::Blue => tr_const!("Blue"),
+            FocusBorderColor::Magenta => tr_const!("Magenta"),
+            FocusBorderColor::Cyan => tr_const!("Cyan"),
         }
     }
 
@@ -159,9 +159,9 @@ impl FocusBorderStrength {
 
     pub fn label(self) -> &'static str {
         match self {
-            FocusBorderStrength::Thin => "Thin",
-            FocusBorderStrength::Normal => "Normal",
-            FocusBorderStrength::Strong => "Strong",
+            FocusBorderStrength::Thin => tr_const!("Thin"),
+            FocusBorderStrength::Normal => tr_const!("Normal"),
+            FocusBorderStrength::Strong => tr_const!("Strong"),
         }
     }
 
@@ -199,9 +199,9 @@ impl FocusBorderAnimation {
 
     pub fn label(self) -> &'static str {
         match self {
-            FocusBorderAnimation::None => "None",
-            FocusBorderAnimation::Fade => "Fade",
-            FocusBorderAnimation::Glide => "Glide",
+            FocusBorderAnimation::None => tr_const!("None"),
+            FocusBorderAnimation::Fade => tr_const!("Fade"),
+            FocusBorderAnimation::Glide => tr_const!("Glide"),
         }
     }
 }

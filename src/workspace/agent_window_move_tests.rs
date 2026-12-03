@@ -12,7 +12,7 @@ use gpui_kit::AnyWindowHandle;
 use gpui_kit::TestAppContext;
 
 /// The words of a Thread that was answered, with the session it is of.
-fn a_session(session: &str) -> Vec<Event> {
+pub(super) fn a_session(session: &str) -> Vec<Event> {
     let mut told = a_conversation();
     if let Some(Event::Hello { session: slot, .. }) = told.get_mut(1) {
         *slot = Some(session.to_string());
@@ -21,7 +21,7 @@ fn a_session(session: &str) -> Vec<Event> {
 }
 
 /// A tab of one pane in the first window that is a Thread, told `words`.
-fn give_a_thread(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId, words: Vec<Event>) {
+pub(super) fn give_a_thread(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId, words: Vec<Event>) {
     let _ = handle.update(cx, |_, window, cx| {
         workspace.update(cx, |ws, cx| {
             let attached = ws.attach_pane(&pane_info(id), window, cx);
@@ -76,7 +76,7 @@ pub(super) fn tab_panes(cx: &mut TestAppContext, workspace: &Entity<Workspace>) 
 }
 
 /// Closes the window of an agent as the red button does, and as the system then removes it.
-fn press_the_red_button(cx: &mut TestAppContext, window: AnyWindowHandle) {
+pub(super) fn press_the_red_button(cx: &mut TestAppContext, window: AnyWindowHandle) {
     assert!(gpui_kit::VisualTestContext::from_window(window, cx).simulate_close(), "the window is let close");
     let _ = cx.update_window(window, |_, window, _| window.remove_window());
     cx.run_until_parked();
@@ -307,7 +307,7 @@ fn the_news_of_a_pane_that_is_out_goes_to_its_window_and_the_end_of_its_program_
 }
 
 /// The first window with five tabs: a screen, a Thread (pane 2), a screen, a Thread (pane 4) and a screen, the tab of pane 2 in front.
-fn five_tabs(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn five_tabs(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, first) = three_tabs(cx);
     give_a_thread(cx, handle, &first, 4, a_session("session-four"));
     give_a_tab(cx, handle, &first, 5);

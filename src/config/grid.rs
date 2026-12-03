@@ -77,10 +77,10 @@ impl State {
     /// What the row is called on the page.
     pub fn title(self) -> &'static str {
         match self {
-            State::Working => "Working",
-            State::Needs => "Needs you",
-            State::Error => "Error",
-            State::Done => "Done",
+            State::Working => tr_const!("Working"),
+            State::Needs => tr_const!("Needs you"),
+            State::Error => tr_const!("Error"),
+            State::Done => tr_const!("Done"),
         }
     }
 }
@@ -99,10 +99,10 @@ impl Way {
     /// What the column is called on the page.
     pub fn title(self) -> &'static str {
         match self {
-            Way::Mark => "Mark",
-            Way::Banner => "Banner",
-            Way::Badge => "Badge",
-            Way::Sound => "Sound",
+            Way::Mark => tr_const!("Mark"),
+            Way::Banner => tr_const!("Banner"),
+            Way::Badge => tr_const!("Badge"),
+            Way::Sound => tr_const!("Sound"),
         }
     }
 }

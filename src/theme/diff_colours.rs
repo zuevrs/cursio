@@ -8,7 +8,8 @@
 //!
 //! `colour_blind` is the pair that stays two colours where green and red do not: a blue and an orange (the pair that Okabe and Ito picked for it), each moved only as far as it takes to
 //! read on every surface a change is drawn on. `high_contrast` keeps the hues of the look, takes them part of the way to the end of the scale that is far from what is behind them and then
-//! as far as 7 to 1 asks, and lays a heavier fill under a changed line as long as the words of the line still read on it.
+//! as far as 7 to 1 asks, and lays a heavier fill under a changed line as long as the words of the line still read on it. Where that would make the added and the removed one colour (a look of the
+//! middle has no ink that reads 7 to 1 on every surface but the end of the scale itself), it asks a little less, down to the 4.5 of words, and where even that leaves them one colour the look keeps the marks it has.
 //!
 //! The surfaces are the ones the words of the window are read on, and on two kinds of them an ink is asked less than the rest, for there it cannot be asked more and stay a colour: the ones that are
 //! pointed at, picked or pressed (`LIT_MOST`), and, on the Glass, the ones over the worst desktop that could be behind the window (white behind a dark look, black behind a light one), where a mark is
@@ -31,6 +32,10 @@ pub const HIGH_WASH: f32 = 2.0;
 /// How far the colours of the look go towards the end of the scale that is far from what is behind them at `high_contrast`, before anything is asked of them.
 const HIGH_MIX: f32 = 0.35;
 
+/// How far apart the added and the removed must stand at `high_contrast`, as the distance between them in CIELAB (`lab_apart`; about 2 is the least that an eye sees as a difference): two colours
+/// that are 20 apart are never taken for one.
+pub(super) const APART: f32 = 20.0;
+
 /// What the words of a changed line must still read, on the fill that is laid behind it at `high_contrast` (the fill is heavier, and the words are on it).
 const WORDS_ON_FILL_LEAST: f32 = 7.0;
 
@@ -51,18 +56,41 @@ pub struct DiffInks {
     pub wash: f32,
 }
 
-/// The pair of colours `inks`, kept for as long as the program runs, and the one kept before where there is one that is the same. A theme holds its pair by this reference (8 bytes) and not by the
-/// colours (40), for a theme is copied into every row that a list draws and a menu of two thousand models is two thousand of them. A pair is made when a window is dressed, which is a person's choice
-/// of a look or of a setting, so there are few of them.
-fn kept(inks: DiffInks) -> &'static DiffInks {
-    static KEPT: std::sync::Mutex<Vec<&'static DiffInks>> = std::sync::Mutex::new(Vec::new());
-    let mut all = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(same) = all.iter().copied().find(|same| **same == inks) {
-        return same;
+/// How many different pairs of colours are kept for the run. A pair is made when a window is dressed, which is a person's choice of a look or of a setting, and a pair is 40 bytes that are never given back; but
+/// a swatch that is dragged in the editor of a look of one's own, with a setting of the diff colours on, dresses the window at every step, and each step is a pair. Past this many a look is left with the
+/// marks of a state (`ok` and `danger`, which read 4.5 to 1 on every surface), as `extended` leaves a palette with xterm's colours: the setting still stands for the pairs that are kept.
+pub(super) const MOST_KEPT: usize = 512;
+
+/// The pairs that were made, each once, up to `most` of them. The program has one (`kept`); a test that wants to see the bound makes a small one of its own, so that it never fills the program's.
+pub(super) struct Kept {
+    most: usize,
+    pub(super) pairs: Vec<&'static DiffInks>,
+}
+
+impl Kept {
+    pub(super) const fn new(most: usize) -> Kept {
+        Kept { most, pairs: Vec::new() }
     }
-    let made: &'static DiffInks = Box::leak(Box::new(inks));
-    all.push(made);
-    made
+
+    pub(super) fn pair(&mut self, inks: DiffInks) -> Option<&'static DiffInks> {
+        if let Some(same) = self.pairs.iter().copied().find(|same| **same == inks) {
+            return Some(same);
+        }
+        if self.pairs.len() >= self.most {
+            return None;
+        }
+        let made: &'static DiffInks = Box::leak(Box::new(inks));
+        self.pairs.push(made);
+        Some(made)
+    }
+}
+
+/// The pair of colours `inks`, kept for as long as the program runs, and the one kept before where there is one that is the same. A theme holds its pair by this reference (8 bytes) and not by the colours (40), for
+/// a theme is copied into every row that a list draws and a menu of two thousand models is two thousand of them. None when `MOST_KEPT` pairs are kept and this is none of them: the theme then has no pair, which is
+/// the marks of a state.
+fn kept(inks: DiffInks) -> Option<&'static DiffInks> {
+    static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(Kept::new(MOST_KEPT));
+    KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pair(inks)
 }
 
 /// The most that an ink is asked to read on a surface that is pointed at, picked or pressed (4.5 to 1, what is asked of words): such a fill is the surface at rest taken a tenth or so of the way to
@@ -171,15 +199,16 @@ impl Theme {
         let (add, del): (Hsla, Hsla) = if dark { (rgb(0x56b4e9).into(), rgb(0xe69f00).into()) } else { (rgb(0x0072b2).into(), rgb(0xd55e00).into()) };
         let surfaces = self.changes_stand_on();
         let (add, del) = (Self::held_on(add, &surfaces, BLIND_LEAST), Self::held_on(del, &surfaces, BLIND_LEAST));
-        Theme { diff: Some(kept(DiffInks { add, del, wash: 1.0 })), ..self }
+        Theme { diff: kept(DiffInks { add, del, wash: 1.0 }), ..self }
     }
 
-    /// The marks of the look taken part of the way to the end of the scale that is far from what is behind them and then as far as `HIGH_LEAST` asks, and the fill behind a changed line made
-    /// as heavy as the words of the line allow (at most `HIGH_WASH` times).
+    /// The marks of the look taken part of the way to the end of the scale that is far from what is behind them and then as far as `HIGH_LEAST` asks (as little less as keeps them two colours, see `high_pair`),
+    /// and the fill behind a changed line made as heavy as the words of the line allow (at most `HIGH_WASH` times).
     fn high(self) -> Theme {
         let surfaces = self.changes_stand_on();
-        let towards = pole_of(&grounds(&surfaces));
-        let (add, del) = (Self::held_on(mix(self.ok, towards, HIGH_MIX), &surfaces, HIGH_LEAST), Self::held_on(mix(self.danger, towards, HIGH_MIX), &surfaces, HIGH_LEAST));
+        let Some((add, del)) = self.high_pair(&surfaces) else {
+            return Theme { diff: None, ..self };
+        };
         // The heaviest fill, of the tenths from `HIGH_WASH` down to 1, that the words of the line still read on: the line's own share of either colour over every surface.
         let words = Hsla { a: 1.0, ..self.text };
         let wash = (10..=(HIGH_WASH * 10.0) as u32)
@@ -189,8 +218,42 @@ impl Theme {
                 surfaces.iter().all(|stand| [add, del].into_iter().all(|ink| contrast(words, mix(stand.0, ink, (LINE_SHARE * wash).min(MOST_SHARE))) >= asked(WORDS_ON_FILL_LEAST, *stand)))
             })
             .unwrap_or(1.0);
-        Theme { diff: Some(kept(DiffInks { add, del, wash })), ..self }
+        Theme { diff: kept(DiffInks { add, del, wash }), ..self }
     }
+
+    /// The marks of the look at `high_contrast` when `least` is what each must read on every surface: the look's `ok` and `danger`, taken part of the way to the end of the scale that is far from the
+    /// surfaces and then as far as `least` asks.
+    pub(super) fn high_marks(&self, surfaces: &[Stand], least: f32) -> (Hsla, Hsla) {
+        let towards = pole_of(&grounds(surfaces));
+        (Self::held_on(mix(self.ok, towards, HIGH_MIX), surfaces, least), Self::held_on(mix(self.danger, towards, HIGH_MIX), surfaces, least))
+    }
+
+    /// The pair that `high_contrast` draws with: the marks at `HIGH_LEAST`, and, where they are not `APART` (a look of the middle, a pink ground or a grey one, has no ink that reads so on every
+    /// surface but the end of the scale itself, and both marks are taken there, to one colour), at half a point less each time down to `BLIND_LEAST`, the most that words are asked. None where they
+    /// are one colour at that too: such a look keeps the marks it has, as `higher` leaves a look of the middle as it was.
+    pub(super) fn high_pair(&self, surfaces: &[Stand]) -> Option<(Hsla, Hsla)> {
+        let mut least = HIGH_LEAST;
+        loop {
+            let (add, del) = self.high_marks(surfaces, least);
+            if lab_apart(add, del) >= APART {
+                return Some((add, del));
+            }
+            if least <= BLIND_LEAST {
+                return None;
+            }
+            least = (least - 0.5).max(BLIND_LEAST);
+        }
+    }
+}
+
+/// How far apart two colours look: the distance between them in CIELAB, the unit that `lch_of` measures in (the alpha is not read).
+pub(super) fn lab_apart(one: Hsla, other: Hsla) -> f32 {
+    let lab = |colour: Hsla| {
+        let (lightness, chroma, hue) = lch_of(colour);
+        (lightness, chroma * hue.to_radians().cos(), chroma * hue.to_radians().sin())
+    };
+    let (one, other) = (lab(one), lab(other));
+    ((one.0 - other.0).powi(2) + (one.1 - other.1).powi(2) + (one.2 - other.2).powi(2)).sqrt()
 }
 
 /// How light the colour of a fill behind a changed line is in a light look (CIELAB L*): a middle tone, so that a share of it laid on a pale ground keeps the ground's lightness and takes the hue. At 62 a red can

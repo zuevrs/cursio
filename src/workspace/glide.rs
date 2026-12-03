@@ -6,6 +6,7 @@
 
 use crate::design::motion::{Curve, Move, ms};
 use crate::layout::Rect;
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 /// Tern's `--out`.
@@ -82,8 +83,8 @@ pub(super) fn going(age: Duration) -> Option<Going> {
 /// no arrival, and a row that is scrolled away and back after its fade is over is drawn as any other.
 #[derive(Debug, Default)]
 pub(super) struct Arrivals {
-    /// The tabs as the pass before this one saw them: none before the first pass.
-    known: Option<Vec<u64>>,
+    /// The tabs as the pass before this one saw them: none before the first pass. A set, for a pass asks it about every tab of the list in every frame.
+    known: Option<HashSet<u64>>,
     /// The changes whose fade is not over, each with its one start and the tabs it brought.
     changes: Vec<(Instant, Vec<u64>)>,
 }
@@ -92,7 +93,7 @@ impl Arrivals {
     /// The window is drawn once more with `tabs` in it. With `moves` false nothing fades in, and the tabs are only taken note of.
     pub(super) fn pass(&mut self, tabs: &[u64], now: Instant, moves: bool) {
         self.changes.retain(|(since, _)| now.saturating_duration_since(*since) < ROW_IN.time);
-        let before = self.known.replace(tabs.to_vec());
+        let before = self.known.replace(tabs.iter().copied().collect());
         let Some(before) = before.filter(|_| moves) else {
             return;
         };

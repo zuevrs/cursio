@@ -86,6 +86,11 @@ mod prefix_tests;
 mod existing_tests;
 #[cfg(test)]
 mod setup_shim_tests;
+#[cfg(test)]
+mod says_yes_tests;
+
+#[cfg(all(test, feature = "gui"))]
+mod history_words_tests;
 
 use crate::config::Config;
 use crate::disk;
@@ -333,6 +338,16 @@ pub(crate) fn ask_within(dir: &Path, args: &[&str], patience: Duration) -> Resul
 /// Whether git ends well with these arguments (a yes or no that it answers with its status).
 pub(crate) fn yes(dir: &Path, args: &[&str]) -> bool {
     run(dir, args, GIT_QUICK).is_ok_and(|said| said.ok)
+}
+
+/// What `yes` is for a question whose answer is told to a person: whether git ends well with these arguments, and where it could not be asked at all (it is not there, it did not start, it did not
+/// answer in `patience`) the line that says so, for that is no answer: a no made of it tells a person that git refused what it never read (a branch name, on a project that git was slow to open).
+fn says_yes_within(dir: &Path, args: &[&str], patience: Duration) -> Result<bool, String> {
+    Ok(run(dir, args, patience)?.ok)
+}
+
+fn says_yes(dir: &Path, args: &[&str]) -> Result<bool, String> {
+    says_yes_within(dir, args, GIT_QUICK)
 }
 
 // ---- names and places ----------------------------------------------------------------------------------------------
@@ -753,10 +768,10 @@ pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options
         Some(branch) => branch.to_string(),
         None => branch_for(options.prefix.as_deref(), &name),
     };
-    if !plain(&branch) || !yes(&project.top, &["check-ref-format", &format!("refs/heads/{branch}")]) {
+    if !plain(&branch) || !says_yes(&project.top, &["check-ref-format", &format!("refs/heads/{branch}")])? {
         return Err(tr_f!("git does not take {branch} as the name of a branch", branch = format!("{branch:?}")));
     }
-    if yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]) {
+    if says_yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")])? {
         return Err(branch_taken_words(&branch));
     }
     plan_in(project, name, branch, Start::New, base, base_commit, options)
@@ -769,12 +784,12 @@ pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options
 pub fn plan_on(project: &Project, name: &str, on: &str, base: Option<&str>, options: &Options) -> Result<Plan, String> {
     let name = tidy_name(name)?;
     let on = on.trim();
-    if !plain(on) || !yes(&project.top, &["check-ref-format", &format!("refs/heads/{on}")]) {
+    if !plain(on) || !says_yes(&project.top, &["check-ref-format", &format!("refs/heads/{on}")])? {
         return Err(tr_f!("git does not take {name} as the name of a branch", name = format!("{on:?}")));
     }
-    let start = if yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{on}")]) {
+    let start = if says_yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{on}")])? {
         Start::Existing
-    } else if yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/remotes/origin/{on}")]) {
+    } else if says_yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/remotes/origin/{on}")])? {
         Start::Remote
     } else {
         return Err(tr_f!("there is no branch called {on}, here or at origin", on = on));

@@ -47,7 +47,7 @@ impl Disconnected {
         let names = crate::machine_order::sorted(listed, &config.machine_order, |machine| machine.name.trim())
             .into_iter()
             .map(|machine| machine.name.trim().to_string())
-            .filter(|name| !held.iter().any(|held| held == name))
+            .filter(|name| crate::machine_order::place(held, name).is_none())
             .collect();
         Disconnected { names, open }
     }

@@ -262,6 +262,26 @@ fn a_worktree_on_a_computer_is_refused_with_a_plain_line_that_says_where_to_do_i
 }
 
 #[gpui_kit::test]
+fn the_russian_line_for_a_worktree_on_a_computer_names_the_same_command_and_puts_no_marks_round_it(cx: &mut TestAppContext) {
+    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let base = Scratch::new("clear-computer-ru");
+    let (project, task) = project_with_built_task(base.create());
+    let window = opened(cx, &project, &task);
+    window.handle.update(cx, |_, window_, cx| window.workspace.update(cx, |ws, cx| {
+        ws.machine = Some("devbox".to_string());
+        ws.run_command(Command::ClearBuildOutput, window_, cx);
+    })).unwrap();
+    cx.run_until_parked();
+    let told = window.told.borrow().clone();
+    let words = told.last().expect("the line is told");
+    // The command is what a person types, the same in both languages, and a line of the window has no marks round it for the terminal to take as a part of it.
+    assert!(words.contains("cursio worktree clear-build NAME --machine devbox"), "{words}");
+    assert!(!words.contains('`'), "{words}");
+    assert!(words.chars().any(|letter| matches!(letter, '\u{430}'..='\u{44f}')), "the line is in Russian: {words}");
+    assert!(task.join("target").exists(), "nothing was touched");
+}
+
+#[gpui_kit::test]
 fn the_card_of_a_task_has_its_sizes_after_one_look_and_a_folder_that_is_no_task_has_none(cx: &mut TestAppContext) {
     let base = Scratch::new("clear-card");
     let (project, task) = project_with_built_task(base.create());

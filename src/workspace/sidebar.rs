@@ -2413,7 +2413,8 @@ impl Workspace {
             let in_list = self.sidebar.scroll.bounds().contains(&window.mouse_position());
             let holes = self.list_holes(&rows, &sections, hook.as_ref(), in_list, cx);
             if let Some(holes) = &holes {
-                if holes.sliding {
+                // A clock that a script steps by hand moves only when the script ticks it, so no frame is asked for it (as in `Spring::wants_frame`).
+                if holes.sliding && !widgets::step_mode() {
                     window.request_animation_frame();
                 }
                 if holes.covers {
@@ -2600,15 +2601,15 @@ impl Workspace {
             if plate.is_some_and(|plate| plate.wants_frame(now)) {
                 window.request_animation_frame();
             }
-            // The rows that are on their way in need the frames of their fade (`glide::Arrivals`).
-            if widgets::moves() && self.sidebar.arrivals.running(now) {
+            // The rows that are on their way in need the frames of their fade (`glide::Arrivals`), but not on a clock that a script steps by hand.
+            if widgets::moves() && !widgets::step_mode() && self.sidebar.arrivals.running(now) {
                 window.request_animation_frame();
             }
             // The rows that this frame did not draw are forgotten by the glides, and the list asks for the frame after this one for as long as something in it is on its way: the rows that a fold
             // puts away or brings back are drawn at the share they have now (`shares`, `list_motion.rs`), and a row that goes from one form to another at the height its glide has now (`row_morph.rs`).
             // One ask for both, since the two are one move of the list: a row's height in a frame is what its glide says, cut to the share of its fold.
             self.sidebar.morph.sweep();
-            if !shares.is_empty() || self.sidebar.morph.wants_frame() {
+            if !widgets::step_mode() && (!shares.is_empty() || self.sidebar.morph.wants_frame()) {
                 window.request_animation_frame();
             }
             let plate_at = plate.map(|plate| model::plate::within(plate.drawn(now), want - LIST_END));

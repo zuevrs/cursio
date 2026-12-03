@@ -8,7 +8,7 @@ use crate::theme::Theme;
 use crate::scale::px;
 use gpui_kit::{
     Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use crate::design::{Form, Shaped};
 
@@ -458,30 +458,36 @@ pub fn slot_of(items: &[Item], ix: usize) -> Option<usize> {
 /// (a helper that was started after another tab of the project would stand beside that tab, a peer of the Manager that began it). A Manager that is no tab of the row (its project is
 /// folded into a chip, or the scope leaves it out) has no chip, and its helpers stand where they stood.
 pub fn with_helper_chips(items: Vec<Item>, nests: &[HelperChip]) -> Vec<Item> {
-    let shown = |ix: usize| items.iter().any(|item| matches!(item, Item::Tab(at) if *at == ix));
-    let live: Vec<&HelperChip> = nests.iter().filter(|nest| shown(nest.head)).collect();
+    // The places that stand as a tab of their own, asked about for every helper of every nest and for every item: a strip has hundreds of tabs, so it is a set, not a scan of the items.
+    let shown: HashSet<usize> = items.iter().filter_map(|item| if let Item::Tab(at) = item { Some(*at) } else { None }).collect();
+    let live: Vec<&HelperChip> = nests.iter().filter(|nest| shown.contains(&nest.head)).collect();
     if live.is_empty() {
         return items;
     }
-    // The helpers of a Manager that stay in the row: not behind its chip, and tabs of this row (a pinned one or one in a folded project is no part of the line).
-    let stands = |nest: &HelperChip| -> Vec<usize> { nest.kids.iter().copied().filter(|at| *at != nest.head && !nest.behind.contains(at) && shown(*at)).collect() };
+    // The helpers of each Manager that stay in the row, worked out once for each nest: not behind its chip, and tabs of this row (a pinned one or one in a folded project is no part of the line).
+    let stands: Vec<Vec<usize>> =
+        live.iter().map(|nest| nest.kids.iter().copied().filter(|at| *at != nest.head && !nest.behind.contains(at) && shown.contains(at)).collect()).collect();
+    // The tabs that leave the row: those behind a chip, and those that stand after the chip of their Manager (below).
+    let leaves: HashSet<usize> = live.iter().flat_map(|nest| nest.behind.iter().copied()).chain(stands.iter().flatten().copied()).collect();
+    // The first of the nests that are live for each Manager's tab: the one that has the chip.
+    let mut chip_of: HashMap<usize, usize> = HashMap::new();
+    for (at, nest) in live.iter().enumerate() {
+        chip_of.entry(nest.head).or_insert(at);
+    }
     let mut out = Vec::with_capacity(items.len() + live.len());
     for item in &items {
         let Item::Tab(ix) = item else {
             out.push(item.clone());
             continue;
         };
-        if live.iter().any(|nest| nest.behind.contains(ix)) {
-            continue;
-        }
-        // It stands after the chip of its Manager, below.
-        if live.iter().any(|nest| stands(nest).contains(ix)) {
+        if leaves.contains(ix) {
             continue;
         }
         out.push(item.clone());
-        if let Some(nest) = live.iter().find(|nest| nest.head == *ix) {
-            let behind: Vec<usize> = nest.behind.iter().copied().filter(|at| *at != nest.head && shown(*at)).collect();
-            let stand = stands(nest);
+        if let Some(&at) = chip_of.get(ix) {
+            let nest = live[at];
+            let behind: Vec<usize> = nest.behind.iter().copied().filter(|at| *at != nest.head && shown.contains(at)).collect();
+            let stand = stands[at].clone();
             out.push(Item::Helpers { head: nest.head, tabs: behind, stand: stand.clone() });
             out.extend(stand.into_iter().map(Item::Tab));
         }

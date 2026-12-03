@@ -42,8 +42,10 @@ pub enum Why {
     OnlyHere(usize),
     /// Git could not say what is not committed in it: nothing is taken away on a guess.
     Unread,
-    /// Archive would not take it away, in its own words.
+    /// Git could not be asked about it, in the words of what went wrong: they are git's and Archive's own and are told as they are.
     Git(String),
+    /// The look was clean and the removal went on, but git would not take it away: git's words, after the sentence that says it was git.
+    Refused(String),
 }
 
 impl Why {
@@ -55,7 +57,8 @@ impl Why {
             Why::Changed(_) => "changed",
             Why::OnlyHere(_) => "only-here",
             Why::Unread => "unread",
-            Why::Git(_) => "git",
+            // One word for both: a person who was told that git did not take a folder away is not told again because the words were another's.
+            Why::Git(_) | Why::Refused(_) => "git",
         }
     }
 
@@ -68,6 +71,23 @@ impl Why {
             Why::OnlyHere(count) => tr_n!(*count, "{n} commit of it is on no remote", "{n} commits of it are on no remote"),
             Why::Unread => tr!(super::UNREAD).to_string(),
             Why::Git(words) => words.clone(),
+            Why::Refused(words) => tr_f!("git would not take it away: {words}", words = words),
+        }
+    }
+
+    /// The same words in English whatever the window speaks: what the history file holds is written for a person who reads the file and for the tools that search it, and it
+    /// does not change with the language of the window that happened to run the pass (as `clean::days_said` is for the days).
+    pub fn says_in_english(&self) -> String {
+        // The words that the merged Tasks' pass (`clean.rs`) says in English already are not written twice.
+        match self {
+            Why::Locked => clean::Why::Locked.says(),
+            Why::Open => clean::Why::Open.says(),
+            Why::Changed(count) => clean::Why::Changed(*count).says(),
+            Why::OnlyHere(1) => "1 commit of it is on no remote".to_string(),
+            Why::OnlyHere(count) => format!("{count} commits of it are on no remote"),
+            Why::Unread => clean::Why::Unread.says(),
+            Why::Git(words) => words.clone(),
+            Why::Refused(words) => clean::Why::Git(words.clone()).says(),
         }
     }
 }
@@ -185,14 +205,27 @@ fn idle_in(project: &Path, days: u32, ask: &Ask) -> Result<Vec<Outcome>, String>
                 found.extend(taken.map(|what| {
                     outcome(match what {
                         clean::What::Cleaned { branch_kept } => What::Cleaned { branch_kept },
-                        clean::What::Stays(clean::Why::Unread) => What::Stays(Why::Unread),
-                        clean::What::Stays(other) => What::Stays(Why::Git(other.says())),
+                        clean::What::Stays(why) => What::Stays(from_clean(why)),
                     })
                 }));
             }
         }
     }
     Ok(found)
+}
+
+/// What the removal of `clean` found, as this pass tells it: the reasons that both passes have are the same reasons, so that each is said in the window's words (a reason put
+/// into `Why::Git` as English words would stand, English, in the middle of a Russian line). Only git's refusal keeps git's own words, after a sentence of ours.
+pub(super) fn from_clean(why: clean::Why) -> Why {
+    match why {
+        clean::Why::Unread => Why::Unread,
+        clean::Why::Locked => Why::Locked,
+        clean::Why::Open => Why::Open,
+        clean::Why::Changed(count) => Why::Changed(count),
+        clean::Why::Git(words) => Why::Refused(words),
+        // The look of a merged Task's pull request: `remove` says it only for a Task whose pull request was merged (`Mode::Merged`), and this pass removes with `Mode::Remove`.
+        after_the_merge @ clean::Why::AfterTheMerge(_) => Why::Git(after_the_merge.says()),
+    }
 }
 
 /// What the Worktrees that are told for the first time are told as: the outcomes that the person has not been told of (a Worktree that stays and was told already, for the same
@@ -266,7 +299,7 @@ pub fn words_of(outcome: &Outcome) -> String {
         What::Cleaned { branch_kept: false } => {
             format!("The Worktree of {} was cleaned away: nobody had used it for {days}, and its branch {} was merged, so it is gone with it.", outcome.name, outcome.branch)
         }
-        What::Stays(why) => format!("The idle Worktree of {} stays: {}. Nobody has used it for {days}.", outcome.name, why.says()),
+        What::Stays(why) => format!("The idle Worktree of {} stays: {}. Nobody has used it for {days}.", outcome.name, why.says_in_english()),
     }
 }
 

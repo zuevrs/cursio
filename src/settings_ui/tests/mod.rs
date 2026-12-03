@@ -21,6 +21,8 @@ mod plugin_scene_row;
 // The words of the row that holds the scene behind the Threads, and of the plugin that gives scenes (A1145).
 mod thread_background_words;
 mod scroll_rows;
+// The words of the choices made from tables of English have a row in the Russian table (b4921).
+mod choice_words;
 mod dimmed_rows;
 mod lit_row_aim;
 mod bring_reach;

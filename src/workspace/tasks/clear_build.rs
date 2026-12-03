@@ -194,8 +194,11 @@ impl Workspace {
     /// The palette's `Clear build output of this Worktree`: for the Task that the tab in front is in.
     pub(in crate::workspace) fn clear_build_here(&mut self, cx: &mut Context<Self>) {
         if let Some(machine) = self.machine.as_deref() {
+            // The command is a hole of the sentence: it is no part of a language, so the English text and the Russian one are one text, and a command that a person types has no marks round it in either.
             cx.emit(WorkspaceEvent::Tell(tr_f!(
-                "A Worktree on the Computer {machine} is cleared from there: run cursio worktree clear-build NAME --machine {machine} in a terminal.", machine = machine
+                "A Worktree on the Computer {machine} is cleared from there: run {command} in a terminal.",
+                machine = machine,
+                command = format!("cursio worktree clear-build NAME --machine {machine}")
             )));
             return;
         }

@@ -155,3 +155,20 @@ fn a_closed_row_is_kept_until_its_fade_ends_and_goes_with_the_last_of_its_moves(
     }
     assert!(room >= 0.0 && clear >= 0.0, "and what is left of it never goes below nothing: {room} {clear}");
 }
+
+#[test]
+fn a_pass_over_a_list_of_tens_of_thousands_of_tabs_is_made_in_a_moment_and_still_names_the_ones_that_came() {
+    // The tabs of the pass before were a list that each tab of this one was looked up in: 60 000 tabs were some two billion comparisons in a frame (each of the tabs scans half of the list), and a
+    // frame is every one of them. A set is looked in once for each tab: a few milliseconds, where the list took seconds.
+    let t0 = Instant::now();
+    let mut arrivals = Arrivals::default();
+    let had: Vec<u64> = (0..60_000).collect();
+    arrivals.pass(&had, t0, true);
+    let now: Vec<u64> = (0..60_100).collect();
+    let began = Instant::now();
+    arrivals.pass(&now, t0, true);
+    let took = began.elapsed();
+    assert!(took < crate::testkit::slack_for(Duration::from_millis(250)), "a pass over 60 000 tabs took {took:?}");
+    assert_eq!(arrivals.clear_of(60_050, t0), Some(0.0), "a tab that came is on its way in");
+    assert_eq!(arrivals.clear_of(59_999, t0), None, "and one that was there is whole");
+}

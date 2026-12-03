@@ -491,7 +491,7 @@ Ask before archiving a session	Спрашивать перед архивиро�
 Archive on a row of the Sessions panel asks once; press it again to confirm	Архивирование в строке панели сессий спросит один раз; нажмите ещё раз, чтобы подтвердить
 Warn when a limit is near	Предупреждать о близком лимите
 Says so once in the Thread, for each window of the plan, when 80% of it is used	Скажет об этом один раз в Треде для каждого окна тарифа, когда использовано 80% лимита
-The tone of Sound stays silent while a Focus of the Mac is on	Сигнал в колонке Sound молчит, пока на Mac включён режим «Фокусирование»
+The tone of Sound stays silent while a Focus of the Mac is on	Сигнал в столбце «Звук» молчит, пока на Mac включён режим «Фокусирование»
 Stay quiet in a Focus	Молчать в режиме «Фокусирование»
 # Settings: the Appearance page (src/settings_ui.rs, src/settings_ui/terminal_page.rs, sheet_rows.rs, pane_rows.rs, scene_rows.rs, theme_*.rs, own_themes.rs)
 Theme	Тема
@@ -657,7 +657,7 @@ Keep panes even	Выравнивать размеры панелей
 Banners	Баннеры
 All banners at once, while you are elsewhere	Все баннеры сразу, пока вы в другом приложении
 Dock badge	Значок в Dock
-The number on the Dock icon, for the states ticked under Badge	Число на значке Dock для состояний, отмеченных в колонке Badge
+The number on the Dock icon, for the states ticked under Badge	Число на значке Dock для состояний, отмеченных в столбце «Значок»
 Notice position	Положение уведомлений
 Top left	Вверху слева
 Top center	Вверху по центру
@@ -685,7 +685,7 @@ Banners are off, so only the tone plays	Баннеры выключены, по�
 How loud the tones are; the system’s volume still applies	Насколько громкие сигналы; громкость системы тоже действует
 Where the line that says what the window did stands over the panes	Где над панелями стоит строка о том, что сделало окно
 What each state sounds like	Как звучит каждое состояние
-Heard when the Sound switch of a state is on above. Play lets you hear one now	Звучит, когда выше включён переключатель Sound у состояния. Кнопка воспроизведения даёт послушать сразу
+Heard when the Sound switch of a state is on above. Play lets you hear one now	Звучит, когда выше включён переключатель «Звук» у состояния. Кнопка воспроизведения даёт послушать сразу
 Tick	Тик
 Rise	Подъём
 Fall	Спад
@@ -1032,6 +1032,9 @@ Overscroll	Прокрутка за край
 Gives a little at the ends of the history and springs back	Чуть уступает на концах истории и возвращается обратно
 Does nothing while Smooth scrolling is off	Ничего не меняет, пока плавная прокрутка выключена
 Scroll speed	Скорость прокрутки
+Slowest	Очень медленно
+Fast	Быстро
+Fastest	Очень быстро
 Scrollbar	Полоса прокрутки
 Automatic shows it while the history moves	«Автоматически» показывает её, пока история движется
 Scrollback lines	Строк в истории прокрутки
@@ -2698,6 +2701,17 @@ Cleaned the Worktree of {name}: nobody had used it for {days}. {branches}	Очи
 Cleaned {count} idle Worktrees of Tasks: {names}. {branches}	Очищено неиспользуемых рабочих деревьев задач: {count} ({names}). {branches}
 The idle Worktree of {name} stays: {why}.	Неиспользуемое рабочее дерево {name} остаётся: {why}.
 {count} idle Worktrees stay, as something in them would be lost: {names}.	Неиспользуемые рабочие деревья остаются, потому что в них можно что-то потерять: {count} ({names}).
+git would not take it away: {words}	git отказался его убрать: {words}
+# src/worktree/include.rs
+{FILE} has more than {most} patterns: the rest are not used	В {FILE} больше {most} шаблонов: остальные не используются
+git lists more than {most} files that are not its own: {FILE} looked at the first	git перечисляет больше {most} неотслеживаемых файлов: {FILE} просмотрел только первые
+{FILE} is not used: {why}	{FILE} не используется: {why}
+{FILE} cannot be read: {words}	{FILE} не удаётся прочитать: {words}
+{FILE} is not a plain file	{FILE} — не обычный файл
+{FILE} is too big to be a list of patterns	{FILE} слишком велик для списка шаблонов
+{FILE} names more than {most} files: the first are taken	В {FILE} названо больше {most} файлов: берутся первые
+{FILE} names more than {most} folders: the first are taken	В {FILE} названо больше {most} папок: берутся первые
+{FILE} names files in folders that hold too many entries to be looked through: name the folder	В {FILE} названы файлы в папках, где слишком много записей для просмотра: назовите папку
 # src/worktree.rs
 a program holds a file in it: close that program and archive the task again	какая-то программа держит в нём файл: закройте её и архивируйте задачу снова
 git does not take {name} as the name of a branch	git не принимает {name} как имя ветки
@@ -4251,10 +4265,14 @@ A {kind} has no key here	{kind}: здесь клавиши нет
 # Settings: src/settings_ui/notify_grid.rs
 Banners and badge	Баннеры и значок
 How each state is told	Как сообщается о каждом состоянии
-Mark is the dot on a tab. Banner, Badge and Sound reach you elsewhere	Mark — точка на вкладке. Banner, Badge и Sound доходят до вас в других местах
-Turn on Banners above to use the Banner column	Включите «Баннеры» выше, чтобы пользоваться столбцом Banner
-Turn on Dock badge above to use the Badge column	Включите «Значок в Dock» выше, чтобы пользоваться столбцом Badge
-Turn on Banners and Dock badge above to use the Banner and Badge columns	Включите «Баннеры» и «Значок в Dock» выше, чтобы пользоваться столбцами Banner и Badge
+Mark	Метка
+Banner	Баннер
+Badge	Значок
+Sound	Звук
+Mark is the dot on a tab. Banner, Badge and Sound reach you elsewhere	Метка — точка на вкладке. Баннер, Значок и Звук доходят до вас в других местах
+Turn on Banners above to use the Banner column	Включите «Баннеры» выше, чтобы пользоваться столбцом «Баннер»
+Turn on Dock badge above to use the Badge column	Включите «Значок в Dock» выше, чтобы пользоваться столбцом «Значок»
+Turn on Banners and Dock badge above to use the Banner and Badge columns	Включите «Баннеры» и «Значок в Dock» выше, чтобы пользоваться столбцами «Баннер» и «Значок»
 
 # Settings: src/settings_ui/page_leads.rs
 Updates, what a new tab opens, what Cursio does at start, and whether the computer sleeps while agents work.	Обновления, что открывает новая вкладка, что делает Cursio при запуске и засыпает ли компьютер, пока работают агенты.
@@ -4295,6 +4313,7 @@ How that line goes from one pane to the next: Fade crosses over, Glide slides, N
 A pane gets the keyboard when the pointer moves over it, without a click	Панель получает клавиатуру, когда над ней проходит указатель, без щелчка
 Content	Содержимое
 Surface	Поверхность
+Glide	Скольжение
 Pane in front	Панель впереди
 
 # Settings: src/settings_ui/plugins_get.rs
@@ -6032,7 +6051,7 @@ Worktree kept: {}	Рабочее дерево оставлено: {}
 An agent is at work in this Worktree: clear its build output when it is done.	В этом Рабочем дереве работает агент: очистите результаты сборки, когда он закончит.
 Clear build output	Очистить результаты сборки
 Clearing…	Очищаем…
-A Worktree on the Computer {machine} is cleared from there: run cursio worktree clear-build NAME --machine {machine} in a terminal.	Рабочее дерево на Компьютере {machine} очищается оттуда: выполните в терминале `cursio worktree clear-build NAME --machine {machine}`.
+A Worktree on the Computer {machine} is cleared from there: run {command} in a terminal.	Рабочее дерево на Компьютере {machine} очищается оттуда: выполните в терминале {command}.
 Build output is being cleared already.	Результаты сборки уже очищаются.
 # src/workspace/tasks/sheet.rs
 {n} uncommitted file will be lost	Будет потерян {n} незакоммиченный файл	Будут потеряны {n} незакоммиченных файла	Будут потеряны {n} незакоммиченных файлов

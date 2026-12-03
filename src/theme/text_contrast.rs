@@ -25,6 +25,16 @@ pub const HIGHER_DIM_LEAST: f32 = 9.0;
 /// `FAINT_PRESSED_LEAST` while a surface is being pressed, as they always were.
 pub const HIGHER_FAINT_LEAST: f32 = 7.0;
 
+/// How many times the main words are moved and read again at `higher`, at the most: the fills that they are read on hold a tenth of them, so a round moves the surfaces a tenth as far as it moved the
+/// words, and a look settles in three or four.
+const HIGHER_ROUNDS: usize = 12;
+
+/// Whether two inks are the same one: the three channels are no more than 0.0001 apart in all (what a move of no steps comes to after the trip through the channels that `mix` makes).
+fn same_ink(one: Hsla, other: Hsla) -> bool {
+    let (one, other) = (one.to_rgb(), other.to_rgb());
+    (one.r - other.r).abs() + (one.g - other.g).abs() + (one.b - other.b).abs() < 1e-4
+}
+
 impl Theme {
     /// This theme with the words of the window at the contrast the setting asks: `normal` is the theme itself, `higher` is `higher`.
     pub fn with_text_contrast(self, contrast: TextContrast) -> Theme {
@@ -53,11 +63,18 @@ impl Theme {
         let (held, pressed) = self.words_stand_on();
         let every: Vec<Hsla> = held.iter().chain(&pressed).copied().collect();
         let mut text = Hsla { a: 1.0, ..mix(self.text, pole_of(&every), HIGHER_MIX) };
-        for _ in 0..2 {
+        // Each move of the text moves the surfaces that it is read on (the fills hold a share of it), so it is read again until a round moves it no more: two rounds, as it was, ended a hair under
+        // the floor on a pure black ground (11.83 to 1, b4905). A text that cannot settle is on its way to the end of the family, and the rounds run out a few steps before it.
+        for _ in 0..HIGHER_ROUNDS {
             self.text = text;
             let (held, pressed) = self.words_stand_on();
             let every: Vec<Hsla> = held.iter().chain(&pressed).copied().collect();
-            text = readable_on(text, &every, HIGHER_TEXT_LEAST);
+            let moved = readable_on(text, &every, HIGHER_TEXT_LEAST);
+            let settled = same_ink(moved, text);
+            text = moved;
+            if settled {
+                break;
+            }
         }
         self.text = text;
         let (held, pressed) = self.words_stand_on();

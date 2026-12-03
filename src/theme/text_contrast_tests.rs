@@ -183,3 +183,31 @@ fn higher_never_reads_less_than_normal_did_on_a_look_of_the_middle() {
     }
     assert!(wrong.is_empty(), "{} readings of looks of the middle are less at the higher contrast:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// A look with this ground and this text, in the family that its ground is (a person's own look can have any).
+fn look_of(bg: [u8; 3], fg: [u8; 3]) -> Theme {
+    let rgb = |at: [u8; 3]| Rgb { r: at[0], g: at[1], b: at[2] };
+    let mut scheme = *schemes::default_for(Appearance::Light);
+    scheme.term.bg = rgb(bg);
+    scheme.term.fg = rgb(fg);
+    scheme.family = if (u32::from(bg[0]) * 299 + u32::from(bg[1]) * 587 + u32::from(bg[2]) * 114) / 1000 < 128 { Appearance::Dark } else { Appearance::Light };
+    scheme.chrome = Chrome::Derived { accent: rgb([128, 128, 128]) };
+    Theme::from_scheme(&scheme)
+}
+
+#[test]
+fn higher_reads_its_floor_on_a_ground_of_pure_black_or_pure_white_and_near_them_or_is_at_the_end_of_the_family() {
+    let mut wrong = Vec::new();
+    for bg in [[0, 0, 0], [255, 255, 255], [6, 6, 6], [250, 250, 250], [0, 0, 40], [20, 0, 0], [30, 30, 30], [225, 225, 225]] {
+        for fg in [bg, [128, 128, 128], [255, 0, 0], [0, 255, 0], [201, 209, 217]] {
+            let higher = look_of(bg, fg).with_text_contrast(crate::config::TextContrast::Higher);
+            let (held, pressed) = higher.words_stand_on();
+            let every: Vec<Hsla> = held.iter().chain(&pressed).copied().collect();
+            let (text, end) = (reads_least(higher.text, &every), pole_of(&every));
+            if text < HIGHER_TEXT_LEAST - 0.01 && contrast(higher.text, end) > 1.001 {
+                wrong.push(format!("ground {bg:?}, text {fg:?}: the main words read {text:.2} to 1 on their worst surface, under {HIGHER_TEXT_LEAST}, and are not at the end of the family"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

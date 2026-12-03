@@ -55,7 +55,13 @@ pub(in crate::workspace) struct Seat {
     pub(in crate::workspace) pane: PaneId,
     /// Where its tab stood among all the tabs of the window with the tabs of the agents that are out counted as well (`place_among_all`), for the way back (`place_among_those_here`) and
     /// for the layout file. Counted among the tabs that were there when it went, it would be a place too early for an agent that went out after another one that stood before it.
+    /// Tabs are opened, closed and moved while it is out, and a number that they do not touch drifts from the place it stood at: `sync_seats` works it out again from `behind` before it is used.
     pub(in crate::workspace) at: usize,
+    /// The tabs of the window that stood before its place, in their order (the one right before it is the last), and those that stood after it (the one right after it is the first), the way
+    /// `sync_seats` last found them: it stands after the nearest of the first that is still here, or before the nearest of the second where none of those is, so that a tab that is closed,
+    /// opened or dragged elsewhere while it is out moves its place with the tabs and not away from them.
+    behind: Vec<u64>,
+    ahead: Vec<u64>,
     /// The window it is in, and the workspace of that window.
     pub(in crate::workspace) window: AnyWindowHandle,
     pub(in crate::workspace) workspace: WeakEntity<Workspace>,
@@ -319,14 +325,19 @@ impl Workspace {
         if let Some(corner) = at {
             setup.bounds.origin = corner;
         }
+        // The places of the agents that are out are worked out from the tabs as they stand before this one leaves, which is when the place of the one that goes is told in the same count.
+        self.sync_seats();
         let Some((carried, at)) = self.release_pane(id, window, cx) else {
             return false;
         };
         let browser = carried.browser;
         match open_agent_window(setup, carried, cx) {
             Ok((handle, workspace)) => {
+                // The tabs that stand before its place now are the ones it stands after, whether its tab went with it or stays with the panes that are left in it.
+                let behind = self.tabs.iter().take(at).map(|tab| tab.id).collect();
+                let ahead = self.tabs.iter().skip(at).map(|tab| tab.id).collect();
                 let at = self.place_among_all(at);
-                self.moved.push(Seat { pane: id, at, window: handle, workspace: workspace.downgrade(), browser });
+                self.moved.push(Seat { pane: id, at, behind, ahead, window: handle, workspace: workspace.downgrade(), browser });
                 // The last tab that leaves is the last tab that closes, to the shell: it decides what a window with none shows.
                 if self.tabs.is_empty() {
                     cx.emit(WorkspaceEvent::Emptied);
@@ -426,6 +437,7 @@ impl Workspace {
 
     /// The agent that was out in a window of its own comes back as a tab, at the place its tab stood.
     pub(in crate::workspace) fn take_back(&mut self, carried: Carried, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_seats();
         let seat = self.moved.iter().position(|seat| seat.pane == carried.id).map(|ix| self.moved.remove(ix));
         let at = seat.map(|seat| self.place_among_those_here(seat.at));
         self.receive_pane(carried, at, window, cx);
@@ -444,9 +456,46 @@ impl Workspace {
         place.saturating_sub(self.moved.iter().filter(|seat| seat.at < place).count())
     }
 
+    /// The place of each seat now, as `(among the tabs that are here, among all)`, in the order of `moved`. A seat stands after the nearest tab of those that stood before it that is still
+    /// here; where none is, before the nearest of those that stood after it; where none of those is either, at the number of tabs that stood before it (as far as the tabs go). The tabs that
+    /// were closed are not counted, the ones that were opened before it push it along, and a tab that was dragged elsewhere takes the seat with it only when it was the nearest. Seats with
+    /// the same place here keep the order they had (their old `at`, which only ever says which of two stood before the other).
+    fn rebased(&self) -> Vec<(usize, usize)> {
+        let here: HashMap<u64, usize> = self.tabs.iter().enumerate().map(|(place, tab)| (tab.id, place)).collect();
+        let among_here: Vec<usize> = self
+            .moved
+            .iter()
+            .map(|seat| {
+                let after = seat.behind.iter().rev().find_map(|id| here.get(id)).map(|place| place + 1);
+                let before = seat.ahead.iter().find_map(|id| here.get(id)).copied();
+                after.or(before).unwrap_or_else(|| seat.behind.len().min(self.tabs.len()))
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..self.moved.len()).collect();
+        order.sort_by_key(|&seat| (among_here[seat], self.moved[seat].at));
+        let mut places = vec![(0, 0); self.moved.len()];
+        for (rank, seat) in order.into_iter().enumerate() {
+            places[seat] = (among_here[seat], among_here[seat] + rank);
+        }
+        places
+    }
+
+    /// Puts the places of the seats (`rebased`) into them, with the tabs that stand before and after each of them now as the ones it stands between: called before a place is used to bring an agent back,
+    /// to take another out or to give up a seat, so that the number is the place that the tabs say.
+    fn sync_seats(&mut self) {
+        let places = self.rebased();
+        let tabs: Vec<u64> = self.tabs.iter().map(|tab| tab.id).collect();
+        for (seat, (here, at)) in self.moved.iter_mut().zip(places) {
+            let here = here.min(tabs.len());
+            seat.at = at;
+            (seat.behind, seat.ahead) = (tabs[..here].to_vec(), tabs[here..].to_vec());
+        }
+    }
+
     /// The agent in pane `id` is not in a window of its own any more, and is nowhere (its program ended): its place in the layout is let go of, and the agents that stood after it stand
     /// one place nearer to the front among all the tabs.
     fn forget_seat(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        self.sync_seats();
         if let Some(ix) = self.moved.iter().position(|seat| seat.pane == id) {
             let gone = self.moved.remove(ix).at;
             for seat in self.moved.iter_mut().filter(|seat| seat.at > gone) {
@@ -464,14 +513,14 @@ impl Workspace {
     /// The tabs of the layout as they are saved, with each agent that is out in a window of its own put back as the tab it was, at the place its tab stood: the layout file of the
     /// window is where a restart finds them, and the agent that was out comes back with the others. `active` follows its tab where a tab is put in before it.
     pub(in crate::workspace) fn tabs_with_moved(&self, mut tabs: Vec<TabState>, mut active: usize, cx: &gpui_kit::App) -> (Vec<TabState>, usize) {
-        let mut seats: Vec<&Seat> = self.moved.iter().collect();
-        seats.sort_by_key(|seat| seat.at);
-        for seat in seats {
+        let mut seats: Vec<(&Seat, usize)> = self.moved.iter().zip(self.rebased().into_iter().map(|(_, at)| at)).collect();
+        seats.sort_by_key(|(_, at)| *at);
+        for (seat, at) in seats {
             let Some(tab) = seat.workspace.upgrade().and_then(|workspace| workspace.read(cx).state(cx).tabs.into_iter().next()) else {
                 continue;
             };
             let had = tabs.len();
-            let place = seat.at.min(had);
+            let place = at.min(had);
             tabs.insert(place, tab);
             if had > 0 && place <= active {
                 active += 1;
@@ -675,3 +724,6 @@ impl Render for AgentWindow {
         crate::caption::wrap(content, theme, false, window)
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod drift_tests;

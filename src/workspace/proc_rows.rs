@@ -175,9 +175,10 @@ fn what_is(proc: &ProcStat) -> Is {
     }
 }
 
-/// The words of a shell: what an agent ran through one is a program of its own, never a part of the agent.
+/// The words of a shell: what an agent ran through one is a program of its own, never a part of the agent. The names are `procinfo`'s, the program's one list of them: this had a list of its own that
+/// lacked `xonsh` and `elvish`, so what an agent ran through those was taken for a part of the agent.
 fn is_a_shell(word: &str) -> bool {
-    matches!(word.trim_start_matches('-'), "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "tcsh" | "csh" | "nu" | "pwsh")
+    crate::procinfo::is_shell(word)
 }
 
 /// A program that runs a script: an adapter is such a script, and the agent's own program is one below it. Python is `Python` on a Mac (the
@@ -466,5 +467,20 @@ impl Roster {
         let after = soonest + Duration::from_millis(50);
         self.woken = Some(now + after);
         Some(after)
+    }
+}
+
+#[cfg(test)]
+mod shells_tests {
+    use super::*;
+
+    #[test]
+    fn the_shells_of_the_rows_are_the_shells_that_the_program_knows_and_no_other_program() {
+        for shell in ["zsh", "-zsh", "bash", "-bash", "fish", "sh", "dash", "ksh", "tcsh", "csh", "nu", "pwsh", "xonsh", "elvish", "login"] {
+            assert!(is_a_shell(shell), "{shell} is a shell");
+        }
+        for program in ["node", "python3", "claude", "git", "cursio", "npx", "bun", "codex-acp"] {
+            assert!(!is_a_shell(program), "{program} is no shell");
+        }
     }
 }

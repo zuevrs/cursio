@@ -1151,7 +1151,7 @@ impl SettingsView {
             Pick::ResizeRewrap,
             cx,
         );
-        let speed = self.segments(
+        let speed = self.segments_said(
             "scroll-speed",
             &SCROLL_SPEED_CHOICES,
             config::scroll_speed_step(config.terminal.scroll_speed),

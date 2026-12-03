@@ -2029,7 +2029,9 @@ mod tip_travel;
 
 // The row of the bar (or of the first head) and where the tip of what stands in it begins: on the panes' side of the row, never at the button's side (`src/widgets/bar_row.rs`).
 mod bar_row;
-pub use bar_row::{BarRow, note_bar_rows};
+pub use bar_row::{BarRow, forget_bar_rows, note_bar_rows};
+#[cfg(test)]
+pub use bar_row::has_bar_rows;
 
 // What a card of a stack is made of (`build147`; m1 of A681: the look's plate, a hairline rim and a shade deeper for each card behind).
 pub mod stack_card;

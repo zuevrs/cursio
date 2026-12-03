@@ -30,7 +30,7 @@ use toml::de::{DeTable, DeValue};
 /// The most files of looks that are read: a folder with a thousand files is not a list of looks.
 pub(super) const MOST_FILES: usize = 64;
 /// The most a file may be: a look is a few lines.
-const MOST_BYTES: u64 = 16 * 1024;
+pub(super) const MOST_BYTES: u64 = 16 * 1024;
 /// How much of the selection's place a derived one takes from the text: as `cursio import` makes one.
 const SELECTION_MIX: f32 = 0.28;
 

@@ -10,6 +10,12 @@ const ASK_LINE: f32 = 18.0;
 const ASK_LINES: usize = 3;
 const ASK_PAD: f32 = 6.0;
 
+/// The id of the button for the offer `at` of the card at `ix`: the card in the high half and the offer in the low, so that every offer of every card has one of its own (it was `ix * 16 + at.min(15)`,
+/// which gave every offer from the sixteenth on one id, and a button's press and hover are kept by its id).
+fn choose_id(ix: usize, at: usize) -> (&'static str, u64) {
+    ("board-choose", ((ix as u64) << 32) | at as u64)
+}
+
 /// The most letters an offer has on its button: a dialog's own offer can be a sentence (`Yes, and don't ask again for psql commands in ...`).
 pub(super) const OPTION_MOST: usize = 26;
 
@@ -120,7 +126,7 @@ impl Workspace {
                 let kind = if Some(at) == primary { widgets::Kind::Primary } else { widgets::Kind::Secondary };
                 let pressed = Pressed { option: at, risk: choice.risk, label: choice.label.clone(), thread: asked.thread };
                 let label = SharedString::from(widgets::tip_words(&choice.label, OPTION_MOST));
-                let button = widgets::button(("board-choose", ix * 16 + at.min(15)), label, kind, theme);
+                let button = widgets::button(choose_id(ix, at), label, kind, theme);
                 // A card with the keys on it is lit as a picked thing is, which is the colour of a Secondary button: that one goes a step further.
                 let button = if keyed && kind == widgets::Kind::Secondary { widgets::on_picked(button, theme, cx) } else { button };
                 let button = button.max_w(px(inner_w)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -130,5 +136,22 @@ impl Workspace {
                 probe::named(button, move || format!("board-choose-{ix}-{at}")).into_any_element()
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_offer_of_every_card_has_an_id_of_its_own_however_many_offers_a_card_has() {
+        let mut seen = HashSet::new();
+        for ix in 0..40 {
+            for at in 0..40 {
+                assert!(seen.insert(choose_id(ix, at)), "card {ix}, offer {at}: its button has the id of another one");
+            }
+        }
+        assert_ne!(choose_id(0, 15), choose_id(0, 16), "the sixteenth offer of a card is no longer the seventeenth's button");
     }
 }
