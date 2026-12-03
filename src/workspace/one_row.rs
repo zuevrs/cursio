@@ -429,10 +429,6 @@ impl Workspace {
     /// button was the second one until `build311_horizontal_project_chip` (his A914c) and is not any more: the clock is the button of the strip along the top (`build_horizontal_sessions_door`,
     /// his A983c) and a list that is put away keeps its plus and its door as they are, with the older sessions at ⇧⌘S, the palette and a line of the `...` menu.
     pub(super) fn pill_buttons(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        // The way out is the only button of the corner in Zen, and a Zen that nothing ends has none (`Zen::locked`).
-        if self.zen_locked() {
-            return Vec::new();
-        }
         let mut buttons = Vec::new();
         if !self.corner_files_door() {
             buttons.push(self.list_door(true, cx));

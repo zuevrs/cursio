@@ -224,6 +224,12 @@ mod scrollback_folder_tests;
 mod menus_dead_ends_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_menu_low_window_tests;
+// The menus and the palette stand over the cards that a Thread docks over its field (`controls::MENU_PRIORITY`).
+#[cfg(all(test, feature = "offscreen"))]
+mod menu_over_cards_window_tests;
+// What the window says when the tab that it had is out in a window of its own.
+#[cfg(all(test, feature = "offscreen"))]
+mod empty_window_moved_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod move_list_low_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1740,6 +1746,12 @@ mod agent_window_move_tests;
 // The ways in to that window: the palette's command and the line of an agent's row, of its pane's head and of its tab.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_window_door_tests;
+// That window is a window like the first: its strip, its list of tabs, its panel, its size, its way back.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_window_chrome_tests;
+// A card of a pane's head opens at the size it keeps: its first frame is as big as its last.
+#[cfg(all(test, feature = "offscreen"))]
+mod card_first_frame_tests;
 // A tab that is closed and brought back stands in the section it stood in (`ClosedTab::section`, b3798).
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_tab_section_tests;
@@ -2429,6 +2441,9 @@ pub enum WorkspaceEvent {
     Scene,
     /// The quick terminal is to be shown over every app, or put away (the palette's `Show Quick Terminal`, which works with no key and turns the feature on).
     QuickTerminal,
+    /// The window of an agent that was taken out of another window is to end and give back what it holds (`agent_window.rs`, `Move back to window`): the window that holds the
+    /// workspace answers it, and the shell does not hear it.
+    BackHome,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -2689,6 +2704,8 @@ enum PaneDo {
     Reset,
     /// The agent of the pane is taken out of the window into a window of its own (`agent_window.rs`): a line of the head's menu of an agent.
     MoveToWindow,
+    /// The agent of the pane goes back to the window it was taken out of, with what the window of its own holds (`agent_window.rs`): the line of the head's menu of an agent in a window of its own.
+    MoveBackToWindow,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.
@@ -4125,8 +4142,9 @@ impl Render for Workspace {
         if let Some(viewer) = &self.viewer {
             root = root.child(viewer.clone());
         }
+        // The palette is over the cards that a Thread docks over its field as the menus are (`controls::MENU_PRIORITY`), or the card of what runs would stand over its last lines in a low window.
         if let Some(palette) = &self.palette {
-            root = root.child(palette.clone());
+            root = root.child(gpui_kit::deferred(palette.clone()).with_priority(controls::MENU_PRIORITY));
         }
         // The first window of a run plays the launch reveal over all of it, the palette too (`launch_reveal`; a test, a script and a second window have none).
         if let Some(film) = crate::launch_reveal::frame(&self.theme, window) {

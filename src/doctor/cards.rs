@@ -50,9 +50,11 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "idle_compaction_is_work",
             "warm_initialize",
             "hidden_commands",
+            // Mended to the new fact (`pack_adapter_first_start_offline_1203`): the card says whether the person's own program stands in the place of the adapter's copy and how the adapter is told.
+            "own_program",
         ],
     ),
-    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "question_tool_in_one_mode", "failure_cause", "wants_plan_document", "stop_leaves_commands", "stop_ends_commands", "failure_in_answer"]),
+    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "question_tool_in_one_mode", "failure_cause", "wants_plan_document", "stop_leaves_commands", "stop_ends_commands", "failure_in_answer", "own_program"]),
     (
         VendorId::Omp,
         &[

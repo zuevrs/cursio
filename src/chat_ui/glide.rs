@@ -272,7 +272,14 @@ pub(super) fn tail(row: AnyElement, entry: RowEntry, at: usize, view: &WeakEntit
     let (end, came, room) = view
         .read_with(cx, |this, cx| {
             let came = this.came_to_end(entry, at);
-            let room = if came && entry.part == 0 { this.room_gone_before(entry.ix, cx) } else { 0.0 };
+            // The room that the row above gave up when this one came: the answer above it keeps room for its copy line until a row follows it (`room_gone_before`), and the part of an answer
+            // above a part that came is the same: the last part carries the copy line and the part that comes makes it the part before the last, so its line goes in the frame the new part
+            // is laid out in. The box of the part starts at that room, and the rows above stay where they were instead of going down by it and up again as the box eases.
+            let room = match (came, entry.part) {
+                (false, _) => 0.0,
+                (true, 0) => this.room_gone_before(entry.ix, cx),
+                (true, _) => STRIP,
+            };
             (this.glide.end.is_some_and(|(_, row)| row == at), came, room)
         })
         .unwrap_or((false, false, 0.0));

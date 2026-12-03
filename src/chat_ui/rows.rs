@@ -561,6 +561,22 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         }
         _ => (false, None),
     };
+    // The line over a run is not there while the row that it would be over stands alone (a call, a thought that is open of itself, the words that the turn is still saying): it comes when a second
+    // thing joins the run, and over the words that the fold takes in when the turn ends. It comes by growing from nothing as the rows under it shut or stand, and not at its whole height in the
+    // frame in which it comes, which put the first row down by the height of the line and the rows under it after it (a jump of 25 to 38 points that the ease of the shut then took back). A line
+    // that was there before, and a window that does not move, have it whole (`looked` says no move then).
+    let line_arrives = match slot.shown {
+        Shown::Run(count) if !turn::is_bare(count, run_is_open, slot.shut, slot.worked) => {
+            view.read_with(cx, |this, _| this.looked(&format!("line-{ix}"), true, widgets::Tempo::OPEN)).ok().flatten()
+        }
+        Shown::Run(_) | Shown::Plain => {
+            if matches!(item, Item::Said(_) | Item::Thought(_) | Item::Tool(_)) {
+                view.read_with(cx, |this, _| this.looked(&format!("line-{ix}"), false, widgets::Tempo::OPEN)).ok();
+            }
+            None
+        }
+        _ => None,
+    };
     // Among the rows of a run that is shut, and where a question stands for the tool, there is no row (but for the time that the run takes
     // to shut).
     let hidden = match slot.shown {
@@ -649,6 +665,10 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         Shown::Run(count) if turn::is_bare(count, open_run, slot.shut, slot.worked) => own(cx),
         Shown::Run(count) => {
             let line = fold_row(ix, count, open_run, moving, slot.worked, theme, view, cx);
+            let line = match line_arrives {
+                Some(arriving) => reveal_whole(line, ("chat-fold-line", ix), Some(arriving), widgets::Tempo::OPEN),
+                None => line,
+            };
             let inner = if open_run || moving.is_some() {
                 // The room over the first row is the top of what opens, so that it grows with the row as the run opens and goes with it as it shuts; and the room at its left is the
                 // inset that every row under the line has (`RUN_INSET`).

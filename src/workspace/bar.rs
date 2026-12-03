@@ -1605,14 +1605,20 @@ impl Workspace {
             .when(merged, |this| this.justify_end())
             // Over the heads the gutter above the cards is a place to take the window by, as the list's first row is: the buttons are below it.
             .when(over && row_top > 0.0, |this| {
-                this.child(crate::caption::drags_the_window(div().absolute().top(px(-row_top)).left_0().right_0().h(px(row_top))))
+                this.child(probe::named(
+                    crate::caption::drags_the_window(div().absolute().top(px(-row_top)).left_0().right_0().h(px(row_top))),
+                    || "bar-drag-gutter".to_string(),
+                ))
             })
             // The buttons that lie over a head come with that head while the panel of files is closed (his A949f): this box over the head's strip says whether the pointer is on it.
             .when_some(if over { self.head_sensor(left + seen.margins.left, row_top, cx) } else { None }, |this, sensor| this.child(sensor))
             // The window has no title bar of its own to drag it by, so the
             // empty parts of this one do the job. (With a sidebar, the traffic lights are on that.)
             .when(left == 0.0 && !window.is_fullscreen() && !at_foot, |this| {
-                this.child(crate::caption::drags_the_window(div().absolute().top_0().left_0().w(px(pad_left - 8.0)).h_full()))
+                this.child(probe::named(
+                    crate::caption::drags_the_window(div().absolute().top_0().left_0().w(px(pad_left - 8.0)).h_full()),
+                    || "bar-drag-lights".to_string(),
+                ))
             })
             // The one control of the tabs stands first in the bar of the tabs along the top or the foot, where the head of the list has its own (`tabs_control`).
             .children(strip_control)
@@ -1649,10 +1655,11 @@ impl Workspace {
             .children(front)
             // With nothing named here the free part of the bar is a place to take the window by, as the strip's free end is.
             .when(vertical && !front_in_bar && !merged, |this| {
-                this.child(
+                this.child(probe::named(
                     crate::caption::drags_the_window(div().flex_1().h_full())
                         .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx)),
-                )
+                    || "bar-drag-free".to_string(),
+                ))
             })
             // In the row with the heads: a mark that takes no room and says where the buttons begin, so that the last head stops short of them (`head_row.rs`).
             .when(merged, |this| this.child(self.group_marker()))

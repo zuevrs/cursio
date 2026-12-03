@@ -289,16 +289,22 @@ impl MessageScrollerState {
 
     /// How tall the box of the list was laid out, and how tall the content is that its scrollbar measures (`Thumb`: the rows without the blank under their end, and the
     /// heights that were drawn for the rows that the list has not measured, `hints`): the library draws a thumb where the second is the taller.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "offscreen"))]
     pub(in crate::chat_ui) fn thumb(&self) -> (f32, f32) {
         let (viewport, content, _) = hints::numbers(&self.list_state, &self.hints.borrow());
         (viewport, thumb_content(viewport, content, self.blank))
     }
 
     /// How far the scrollbar says the list stands in the content that `thumb` gives, in points.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "offscreen"))]
     pub(in crate::chat_ui) fn thumb_offset(&self) -> f32 {
         hints::numbers(&self.list_state, &self.hints.borrow()).2
+    }
+
+    /// Where the box of the list begins in the window, in points from the top: what the detector of a flash (`flash_frames`) sets the rows' places against.
+    #[cfg(feature = "offscreen")]
+    pub(in crate::chat_ui) fn viewport_top(&self) -> f32 {
+        f32::from(self.list_state.viewport_bounds().origin.y)
     }
 
     /// The scrollbar's own handle for the list as of its last frame, which a test drags the way a hand does (the library's scrollbar calls these).

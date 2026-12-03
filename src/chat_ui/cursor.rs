@@ -160,6 +160,8 @@ pub(super) struct Spans {
     held: Option<(usize, f32)>,
     /// How many times the list was begun to be drawn: a key between messages that comes before the next frame knows that no frame has shown it where it went.
     frames: u64,
+    /// How many items the Thread had when the list was last drawn (`end_of_list`): a card that is a later item was made after that frame, and no frame has drawn it, so where it stands is not known.
+    drawn: Option<usize>,
 }
 
 /// How much of a card must be over the list for the card to be in sight: this many points, or all of it where it is lower.
@@ -241,9 +243,12 @@ impl Spans {
     }
 
     /// Whether the item `ix` is in sight, and where nothing was drawn yet that it is: what is not known is taken as seen, so that
-    /// something that is said instead of it is not said for a frame that has no rows yet.
+    /// something that is said instead of it is not said for a frame that has no rows yet. The card of an item that came after the last frame
+    /// is not known either (`drawn`): the commit pill over the field was drawn for one frame at the end of every turn that changed files, in
+    /// the frame that made the card and before any frame had drawn it, and went with the next. The frame that draws the card says where it is,
+    /// and `card_moved` asks for one more where it is not in sight.
     pub(super) fn sighted(&self, ix: usize) -> bool {
-        self.rows.is_empty() || self.in_sight(ix)
+        self.rows.is_empty() || self.in_sight(ix) || self.drawn.is_some_and(|items| ix >= items)
     }
 
     /// The window is deciding what a line over the field says, and it stands in for the card of the item `ix`: whether that card is in
@@ -366,6 +371,9 @@ pub(super) fn end_of_list(seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElemen
             // A row that was not drawn in the frame has no say any more: the list was not where the search took it.
             seen.borrow_mut().aim = None;
             seen.borrow_mut().held = None;
+            // Every item that the Thread has now was there for this frame to draw: a card that is made after it is new to the next (`Spans::sighted`).
+            let items = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.items.len())).ok().flatten();
+            seen.borrow_mut().drawn = items;
             if seen.borrow_mut().card_moved() {
                 let view = view.clone();
                 cx.defer(move |cx| {
@@ -2257,6 +2265,41 @@ mod tests {
         spans.unwatch();
         frame(&mut spans, &[(3, 101.0, 200.0)]);
         assert!(!spans.card_moved());
+    }
+
+    #[test]
+    fn a_card_that_is_made_after_the_last_frame_is_taken_to_be_in_sight_for_the_frame_that_decides_and_a_frame_is_asked_for_where_it_is_not() {
+        let frame = |spans: &mut Spans, items: usize, rows: &[(usize, f32, f32)]| {
+            spans.begin(100.0, 500.0);
+            // The first row that reaches into the list is the one that the sticky card on show was made for, as in the frame before, so that this frame does not ask for one more on that account
+            // (`note`): only the card that is watched may ask.
+            spans.shown = rows.iter().find(|(_, _, bottom)| *bottom > 101.0).map(|(ix, ..)| *ix);
+            for (ix, top, bottom) in rows {
+                spans.note(*ix, *top, *bottom);
+            }
+            spans.drawn = Some(items);
+        };
+        let mut spans = Spans::default();
+        // The last frame drew six items (0 to 5). The turn ends and its card is the item 6, which no frame has drawn: the pill over the field must not be said for it.
+        frame(&mut spans, 6, &[(4, 101.0, 200.0), (5, 200.0, 300.0)]);
+        assert!(spans.watch(6), "a card that is later than every item of the last frame is not known to be out of sight");
+        assert!(spans.watch(7), "and neither is one that is later still");
+        assert!(!spans.in_sight(6), "what the rows say of it is that nothing was drawn");
+        // The frame that has it draws it at the end of the list: the window took it to be in sight, and it is.
+        spans.watch(6);
+        frame(&mut spans, 7, &[(4, 101.0, 200.0), (5, 200.0, 300.0), (6, 300.0, 420.0)]);
+        assert!(!spans.card_moved(), "no frame is asked for: the card is where the window took it to be");
+        // The same card for a reader who is far up the Thread: the item 6 is made, the list is not drawn down to it, and the pill is to be said after all, in a frame of its own.
+        let mut spans = Spans::default();
+        frame(&mut spans, 6, &[(1, 101.0, 200.0), (2, 200.0, 300.0)]);
+        assert!(spans.watch(6));
+        frame(&mut spans, 7, &[(1, 101.0, 200.0), (2, 200.0, 300.0)]);
+        assert!(spans.card_moved(), "the card is not in sight, so one more frame is asked for, and it says the pill");
+        assert!(!spans.watch(6), "that frame takes it as it is");
+        // A card that was there when the last frame was drawn and was not drawn is out of sight, as it always was.
+        let mut spans = Spans::default();
+        frame(&mut spans, 7, &[(1, 101.0, 200.0), (2, 200.0, 300.0)]);
+        assert!(!spans.watch(6));
     }
 
     #[test]

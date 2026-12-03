@@ -776,11 +776,9 @@ impl ChatView {
         }
         let told = log.told;
         let away = self.reader_is_away(cx);
-        // The answer that is being written, whether it is paced or not, is not whole: the beginning of a printed call at its end is held back (`code_blocks::blocks_held`).
-        self.said_blocks.set_writing(match log.items.last() {
-            Some(Item::Said(_)) if log.working.is_some() && !log.over => Some(log.items.len() - 1),
-            _ => None,
-        });
+        // The answer that is being written, whether it is paced or not, is not whole: the beginning of a printed call at its end is held back (`code_blocks::blocks_held`). A message
+        // that waits behind it is not its end (`ChatLog::writing_item`).
+        self.said_blocks.set_writing(log.writing_item());
         self.reveal.advance(log, &self.said_blocks, away, reveal::allowed(), reveal::clock(cx));
         // Whom it is with, and where the head of an agent is wanted: ONE rule, read off the log each time (`heads::of`), so that a Thread has the same
         // heads however it came to be. A list that only grew (another agent began to speak) has the new place drawn from here on; one that changed any

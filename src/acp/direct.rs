@@ -22,11 +22,19 @@ pub(super) struct Prepared {
 /// each second), so that its line says `Getting Codex ready (first time only)` with a number that moves. What is not an adapter from a
 /// package costs nothing. The way the adapter starts is told to the clock of the switch.
 pub(super) fn prepare(command: &[String], mut tell: impl FnMut(chat::Event)) -> Prepared {
+    // What is about to be fetched is known before the fetch begins (afterwards the folder is there) and said when the wait is long enough to be seen, so that the card of the Thread can say
+    // how big it is and offer Stop (`chat_ui::start_card`) and a start that takes two seconds shows no card.
+    let mut plan = adapters::fetch_plan(&Where::here(), command);
     let mut last = None::<u32>;
     let ready = adapters::make_ready(command, &mut |adapter, waited| {
         let secs = waited.as_secs().min(u32::MAX as u64) as u32;
         if last != Some(secs) {
             last = Some(secs);
+            if secs >= adapters::COUNT_FROM
+                && let Some(plan) = plan.take()
+            {
+                tell(chat::Event::Fetching { mb: plan.mb, whole: plan.whole });
+            }
             tell(chat::Event::Preparing { who: adapter.display.to_string(), secs });
         }
     });

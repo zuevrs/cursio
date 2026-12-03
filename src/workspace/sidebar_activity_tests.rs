@@ -351,3 +351,25 @@ fn the_eye_is_lit_as_the_same_disc_as_the_search_beside_it_in_either_capsule_of_
         assert_eq!(lit(cx, handle, "bar-activity"), lit(cx, handle, "palette"), "{capsule}: the eye is lit as the search beside it is");
     }
 }
+
+/// The card of the eye opens at the size it keeps: every frame that draws it, for three seconds, has the size of the first (the rule of the head's cards, `card_first_frame_tests`).
+#[gpui_kit::test]
+fn the_card_of_the_eye_opens_at_the_size_it_keeps(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, true, |_| {});
+    crate::probe::forget_exact("activity-card");
+    click(cx, handle, "bar-activity", "bar-activity");
+    assert!(card_up(cx, &workspace), "a press on the eye opens the card");
+    let mut drawn_in = 0;
+    for _ in 0..30 {
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+        if let Some((_, _, w, h, ..)) = crate::probe::drawn_of("activity-card") {
+            let first = crate::probe::first_size("activity-card").expect("a card that is drawn has a first frame");
+            assert!(near(first.0, w, 0.5) && near(first.1, h, 0.5), "the card opened at {first:?} and is {:?} now", (w, h));
+            drawn_in += 1;
+        }
+        cx.executor().advance_clock(std::time::Duration::from_millis(100));
+        crate::widgets::advance_clock(std::time::Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    assert!(drawn_in >= 3, "the card was drawn in {drawn_in} frames: too few to say that it keeps its size");
+}

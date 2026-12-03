@@ -81,8 +81,7 @@ pub fn folder_gone_line(folder: &std::path::Path) -> String {
 /// adapter (`npx`: Claude Code, Codex and pi go through one), the sentence of the first screen about Node.js (`plan::node_words`), for it is Node.js that is missing and the
 /// agent may well be installed. `command` is what the pane was started with.
 pub fn not_installed_reason(agent: &str, code: Option<i32>, command: Option<&str>) -> String {
-    let launcher = command.and_then(crate::agents::acp_command_of).and_then(crate::os_exec::program_of);
-    if launcher.is_some_and(is_npx) {
+    if node_is_missing(command) {
         let agent = match agent.trim() {
             "" => tr!("the agent"),
             named => named,
@@ -90,6 +89,12 @@ pub fn not_installed_reason(agent: &str, code: Option<i32>, command: Option<&str
         return crate::welcome::plan::node_words(&[agent]);
     }
     ended_line(agent, code, Why::NotInstalled)
+}
+
+/// Whether what a Thread did not find is the launcher of an npm adapter (`npx`) and so Node.js, and not the agent: the card then says that Node.js is missing (`not_installed_reason`), and neither
+/// the agent's own install line nor the page of Agents is a way on, for neither of them gives a person Node.js. `command` is what the pane was started with.
+pub fn node_is_missing(command: Option<&str>) -> bool {
+    command.and_then(crate::agents::acp_command_of).and_then(crate::os_exec::program_of).is_some_and(is_npx)
 }
 
 /// What a Thread says of how its program ended, in one line, wherever it is said in words: the state of the Thread (`States::line`) and the card of a side. It is `ended_line`, and
@@ -208,13 +213,37 @@ pub fn who_of_command(command: &str) -> Option<String> {
 /// too, and one that names the file with no ending (`C:\tools\agent`) is the program that one of the endings of a program makes it (`agent.exe`,
 /// `agent.cmd`); a path in double quotes may have spaces in it (`"C:\Program Files\nodejs\agent.cmd" --flag`).
 pub fn program_missing(command: &str) -> bool {
+    program_missing_in(command, &crate::agents::search_dirs())
+}
+
+/// `program_missing` looking in the folders it is given, so that a test is one computer's and not the one it runs on.
+pub(super) fn program_missing_in(command: &str, dirs: &[std::path::PathBuf]) -> bool {
     let Some(program) = crate::agents::acp_command_of(command).and_then(crate::os_exec::program_of) else {
         return false;
     };
     if crate::os_exec::has_separator(program) {
         return crate::os_exec::way_is_no_program(program);
     }
-    !crate::agents::installed(&[program], &crate::agents::search_dirs()).contains(program)
+    !crate::agents::installed(&[program], dirs).contains(program)
+}
+
+/// Whether the agent's own screen cannot be opened from a Thread that did not start, because the program it would run is not on this computer. A Thread of Claude Code, Codex or pi is
+/// started through `npx` (Node runs its adapter), and a computer that has the agent and no Node has the agent's own program all the same: the card offers its screen then, where it
+/// used to offer nothing but a retry that Node's absence made certain to fail again (the owner's A1223d: «не переключиться никак»). Every other Thread has the program of the Thread
+/// for its screen, which is what `program_missing` says.
+pub fn screen_program_missing(who: &str, command: &str) -> bool {
+    screen_program_missing_in(who, command, &crate::agents::search_dirs())
+}
+
+pub(super) fn screen_program_missing_in(who: &str, command: &str, dirs: &[std::path::PathBuf]) -> bool {
+    if !program_missing_in(command, dirs) {
+        return false;
+    }
+    let argv: Vec<String> = crate::agents::acp_command_of(command).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+    if !argv.first().is_some_and(|program| crate::adapters::runs_on_node(program)) {
+        return true;
+    }
+    crate::vendors::acp_vendor(&argv, who, false).is_none_or(|vendor| crate::agents::installed(vendor.binaries, dirs).is_empty())
 }
 
 /// Whether `log` holds the technical note that `cursio acp` writes when the agent's program could not be found (`exit code 127`).
@@ -344,6 +373,8 @@ pub enum DeadEndButton {
     /// The Agents page of Settings, which says what the agent's program must be (the floor of the protocol) and how to get it: for a program that is too old for
     /// Cursio and for one that is not there and has no way to be installed from here (b2232).
     OpenAgents,
+    /// `Close tab`: the way out of a Thread that cannot go on, so that a start that failed is never a tab that only its x can end. Always the LAST button.
+    CloseTab,
 }
 
 /// Which buttons a dead-end state offers: the one place that decides for a Thread that did not open, one whose program stopped,
@@ -411,6 +442,22 @@ pub fn start_buttons(kind: DeadEnd, who: &str, words: &str, has_install: bool, p
     };
     let after = buttons.iter().position(|button| matches!(button, DeadEndButton::TryAgain | DeadEndButton::ResumeThread)).map_or(buttons.len(), |at| at + 1);
     buttons.splice(after..after, added);
+    buttons
+}
+
+/// The agent's own line that updates its program, for the Thread of a program of the person's that is too old (`OwnProgram::update`: `claude update`): from the card of the agent that
+/// `who` and the pane's command name. None for an agent whose card has no such line.
+pub(super) fn update_line_for(who: &str, command: Option<&str>) -> Option<&'static str> {
+    let program: Vec<String> = command.and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+    crate::vendors::acp_vendor(&program, who, false)?.acp_quirks.own_program()?.update
+}
+
+/// `start_buttons` and the way out that a Thread that cannot go on always has, in the place where a person looks for one: `Close tab`, last. A start that failed was a tab that
+/// only its x could end (the owner's A1223d: «не переключиться никак, только как то удалять»); the card asks this one, and `start_buttons` stays what the cause calls for.
+/// The band over the field of a Thread whose start failed adds the same button itself (`States::band`); one that ran and ended has `Resume Thread` and is left as it was.
+pub fn dead_end_buttons(kind: DeadEnd, who: &str, words: &str, has_install: bool, program_missing: bool, held: bool, local: bool) -> Vec<DeadEndButton> {
+    let mut buttons = start_buttons(kind, who, words, has_install, program_missing, held, local);
+    buttons.push(DeadEndButton::CloseTab);
     buttons
 }
 
@@ -496,6 +543,18 @@ pub fn install_probe_of(who: &str, command: Option<&str>) -> Option<String> {
     Some(format!("agent-install-terminal-{}", crate::probe::slug(name, String::new)))
 }
 
+/// How wide, in points, a sentence of the band runs before it breaks to a second line.
+const LINE_MEASURE: f32 = 560.0;
+
+/// A sentence with the space before its last word made one that does not break: a sentence that goes over two lines then never leaves its last word alone on the second
+/// (`... Check the connection, then try` and `again` under it), which is how a printed line is kept. A text of one word, or with no space in front of its last word, is as it was.
+pub fn keep_last_two(text: &str) -> String {
+    match text.rsplit_once(' ') {
+        Some((head, last)) if !head.is_empty() && !last.is_empty() => format!("{head}\u{a0}{last}"),
+        _ => text.to_string(),
+    }
+}
+
 /// What the card of the field drew, which is not drawn while the band stands in its place: a script must not find it where it was.
 const FIELD_PROBES: [&str; 4] = ["chat-field", "chat-input", "chat-ring", "chat-edge"];
 
@@ -552,11 +611,16 @@ impl States {
             Some(folder) => folder_gone_line(&folder),
             None => ended_line(&who, ended.code, ended.why),
         };
-        let alarming = ended.code.is_some_and(|code| code != 0) || ended.why.is_a_start();
-        let missing = command.as_deref().is_some_and(program_missing);
+        // The person's own Stop of a fetch is no alarm: the dot is the quiet one.
+        let alarming = ended.why != Why::NotReady(crate::adapters::Reason::Stopped) && (ended.code.is_some_and(|code| code != 0) || ended.why.is_a_start());
+        let missing = command.as_deref().is_some_and(|command| screen_program_missing(&who, command));
         let said = terminal.chat().map(|log| super::failure_of(log).0).unwrap_or_default();
         let mut buttons: Vec<AnyElement> = Vec::new();
-        for button in start_buttons(DeadEnd::Stopped, &who, &said, false, missing, false, self.local) {
+        let mut ways = start_buttons(DeadEnd::Stopped, &who, &said, false, missing, false, self.local);
+        if ended.why.is_a_start() {
+            ways.push(DeadEndButton::CloseTab);
+        }
+        for button in ways {
             match button {
                 DeadEndButton::ResumeThread => {
                     // A start that was given up on, or whose adapter could not be put on the computer, has nothing to resume: it is tried again (the same press, the same probe).
@@ -569,8 +633,23 @@ impl States {
                 DeadEndButton::OpenAgents => {
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-open-agents", tr!(words::OPEN_AGENTS), Way::OpenAgents, cx));
                 }
-                DeadEndButton::TryAgain | DeadEndButton::ShowInstall | DeadEndButton::ContinueInCopy | DeadEndButton::InstallInTerminal | DeadEndButton::NewThread => {}
+                DeadEndButton::CloseTab => {
+                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-close", tr!("Close tab"), Way::CloseTab, cx));
+                }
+                DeadEndButton::TryAgain
+                | DeadEndButton::ShowInstall
+                | DeadEndButton::ContinueInCopy
+                | DeadEndButton::InstallInTerminal
+                | DeadEndButton::NewThread => {}
             }
+        }
+        // A program of the person's own that is too old for the Thread (`Reason::OldProgram`) has the agent's own line to update it, typed into a new tab and not run, and it is the first
+        // way, for it is what a person is to do before `Try again` can succeed: Cursio never updates a program of theirs.
+        if ended.why == Why::NotReady(crate::adapters::Reason::OldProgram)
+            && self.local
+            && let Some(line) = update_line_for(&who, command.as_deref())
+        {
+            buttons.insert(0, self.button_of(Tone::Sunken, "chat-ended-update", tr!("Update in Terminal"), Way::TypeInstall(line.to_string()), cx));
         }
         let toggle = (!details.is_empty()).then(|| {
             named(
@@ -628,16 +707,20 @@ impl States {
             .child(
                 named(
                     div()
-                        .flex_1()
+                        // The line takes the width that its words ask for (`flex: 1 1 auto`), so that the buttons stay beside it only where the whole sentence fits in one row with them and go under it
+                        // where it would be squeezed into four short lines (a start that failed has three buttons and `Details`, and a sentence of a hundred letters).
+                        .flex_auto()
                         .min_w(px(160.0))
                         .flex()
-                        .items_center()
+                        .items_start()
                         .gap(px(S2))
                         .text_size(px(ROW))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.text)
-                        .child(widgets::dot(if alarming { red } else { theme.text_faint }, 6.0))
-                        .child(div().min_w_0().child(SharedString::from(line))),
+                        .child(super::reason_dot(if alarming { red } else { theme.text_faint }))
+                        // A sentence runs about 75 letters before it breaks, and its last two words stay together, so that a sentence of two lines does not leave one word alone on the second
+                        // (`Codex could not be downloaded: ... then try` and `again` under it, in a band as wide as the field).
+                        .child(div().min_w_0().max_w(px(LINE_MEASURE)).child(SharedString::from(keep_last_two(&line)))),
                     || "chat-ended-line".to_string(),
                 ),
             )

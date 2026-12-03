@@ -31,17 +31,9 @@ pub(super) struct Zen {
     before: Vec<(u64, Option<PaneId>)>,
     /// When the last Escape was heard that no other key has come after: the first of the two that leave.
     escape: Option<Instant>,
-    /// Zen that nothing leaves: the window of an agent that was taken out of another one has no list, no panel and no bar to go back to (`agent_window.rs`), so it has no key, no
-    /// command and no corner button that ends it.
-    locked: bool,
 }
 
 impl Zen {
-    /// The Zen of a window that never leaves it.
-    pub(super) fn locked() -> Zen {
-        Zen { locked: true, ..Zen::default() }
-    }
-
     /// The zoom that tab `tab` had before Zen held it, kept the first time Zen holds the tab and never again, so that what Zen holds is not taken for what the tab had.
     pub(super) fn keep(&mut self, tab: u64, zoomed: Option<PaneId>) {
         if !self.before.iter().any(|(held, _)| *held == tab) {
@@ -89,11 +81,6 @@ impl Workspace {
         self.zen.is_some()
     }
 
-    /// Whether the window is in a Zen that nothing ends (`Zen::locked`).
-    pub(super) fn zen_locked(&self) -> bool {
-        self.zen.as_ref().is_some_and(|zen| zen.locked)
-    }
-
     /// The zoom that a tab is saved with: what it had before Zen held it, where Zen does, and else its own.
     pub(super) fn zoom_to_save(&self, tab: &Tab) -> Option<PaneId> {
         match self.zen.as_ref().and_then(|zen| zen.zoom_before(tab.id)) {
@@ -132,9 +119,6 @@ impl Workspace {
 
     /// What each tab had zoomed is put back and the chrome comes back with the next frame. The keyboard stays where it is.
     pub(super) fn leave_zen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.zen_locked() {
-            return;
-        }
         let Some(zen) = self.zen.take() else { return };
         let back: Vec<(u64, Option<PaneId>)> = zen
             .before
@@ -164,7 +148,7 @@ impl Workspace {
 
     /// A key went down in the window, before anything under it has seen it: the second of two Escapes leaves Zen. The first goes on to the pane, as it always did.
     pub(super) fn zen_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.zen.is_none() || self.zen_locked() || event.is_held {
+        if self.zen.is_none() || event.is_held {
             return;
         }
         let keys = &event.keystroke;

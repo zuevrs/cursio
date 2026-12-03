@@ -1362,7 +1362,20 @@ impl Engine {
     /// (`VendorSpec::initialize_within_secs`, b3472: one that syncs a new data root first). The engine names no agent: a card that says nothing keeps `START_WITHIN`.
     fn start_within(&self) -> Duration {
         let own = self.vendor().and_then(|card| card.initialize_within_secs).map_or(START_WITHIN, |secs| Duration::from_secs(secs).max(START_WITHIN));
-        if self.launcher().is_some() { FETCHING_START_WITHIN.max(own) } else { own }
+        if self.launcher().is_none() {
+            return own;
+        }
+        // A download that the card of the Thread has been saying, with its Stop (`fetching_tick`), is not given up on at two minutes: the person sees it and decides, and a slow link
+        // that cannot bring a big package in two minutes would otherwise end every start the same way (`FETCHING_ADAPTER_START_WITHIN`). A launcher that told the card nothing keeps its two.
+        let told = self.fetching_told.is_some_and(|(since, _)| since == self.since);
+        let fetching = if told { FETCHING_ADAPTER_START_WITHIN } else { FETCHING_START_WITHIN };
+        fetching.max(own)
+    }
+
+    /// The person pressed Stop on the card of a start that `npx` is fetching the adapter for (`by_npx`, before the agent answered `initialize`): the wait ends here, the launcher is let go of with
+    /// all it started, and the Thread says it was stopped as a start that Cursio fetched for says it (`adapters::Reason::Stopped`: the window reads the note and says it in its own words).
+    pub(super) fn stop_the_fetch(&mut self, out: &mut Vec<Out>) {
+        self.fatal(crate::adapters::not_put_in_place_note(crate::adapters::Reason::Stopped), out);
     }
 
     /// How long the agent may say nothing after it is asked for a session: `SESSION_WITHIN`, and for the first session of a run that is made from nothing (the Thread has no session and
@@ -1403,7 +1416,13 @@ impl Engine {
         if secs < crate::adapters::COUNT_FROM || self.fetching_told == Some((self.since, secs)) {
             return;
         }
+        // What is fetched is said once, with the first count: how big, for an adapter that a card knows; the card of the Thread says no size for another launcher's agent.
+        let first = self.fetching_told.is_none_or(|(since, _)| since != self.since);
         self.fetching_told = Some((self.since, secs));
+        if first {
+            let plan = crate::adapters::npx_fetch_plan(&crate::adapters::Where::here(), &self.opts.command);
+            self.window(out, chat::Event::Fetching { mb: plan.map_or(0, |plan| plan.mb), whole: plan.is_none_or(|plan| plan.whole) });
+        }
         // The card's own name for the agent, as the Thread's line of an install says it, where there is a card.
         let who = card.map_or_else(|| self.who.clone(), |(adapter, _)| adapter.display.to_string());
         self.window(out, chat::Event::Preparing { who, secs });
@@ -1430,7 +1449,7 @@ impl Engine {
             (true, true, _) | (true, false, false) => " Try again starts it once more.",
             _ => "",
         };
-        launcher_silent_words(program, press)
+        launcher_silent_words_within(program, press, self.start_within())
     }
 
     pub(super) fn gone(&mut self, code: Option<i32>, out: &mut Vec<Out>) {

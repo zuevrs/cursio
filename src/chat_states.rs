@@ -32,8 +32,8 @@ mod details_trigger;
 pub(crate) use details_trigger::{CHEVRON as DETAILS_CHEVRON, details_trigger};
 mod ended;
 pub use ended::{
-    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, plain_here, ended_from_log, ended_reason, end_thread, install_line_of, install_note_of, install_probe_of, install_words_of,
-    is_ended_item, is_ended_note, not_brought_back_events, not_installed_reason, program_missing, start_buttons, who_of_command,
+    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, no_screen_words, plain_here, ended_from_log, ended_reason, end_thread, install_line_of, install_note_of, install_probe_of, install_words_of,
+    dead_end_buttons, is_ended_item, is_ended_note, keep_last_two, node_is_missing, not_brought_back_events, not_installed_reason, screen_program_missing, who_of_command,
     NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
 use crate::design::{Form, Shaped};
@@ -57,6 +57,15 @@ const S5: f32 = 24.0;
 const META: f32 = crate::chat_ui::THREAD_META;
 const ROW: f32 = crate::chat_ui::THREAD_ROW;
 const PROSE: f32 = crate::chat_ui::PROSE;
+
+/// How high one line of a row's words stands (the window's line is 1.6 of the size).
+const ROW_LINE: f32 = ROW * 1.6;
+
+/// The dot that marks a reason (the danger one of a failure, the quiet one of a Thread that was stopped), as high as the first line of the words beside it and centred on it: a reason of two
+/// lines has its dot by the first line and not between the two.
+pub(super) fn reason_dot(colour: gpui_kit::Hsla) -> gpui_kit::Div {
+    div().h(px(ROW_LINE)).flex().flex_none().items_center().child(widgets::dot(colour, 6.0))
+}
 /// How high the buttons of a card of these states are (`look_button_as`): the band of an ended Thread keeps its padding to the row that the field is at rest by it.
 const BUTTON: f32 = 28.0;
 /// How many lines of what the program printed the fold of a failure holds.
@@ -717,6 +726,9 @@ pub enum Way {
     NewThread,
     /// The Agents page of Settings is wanted (b2232).
     OpenAgents,
+    /// `Close tab` on the card or the band of a Thread that cannot go on: the pane is closed as its own x closes it (`ChatEvent::CloseThread`), so that a Thread that could not start is never
+    /// a tab with no way out but its x.
+    CloseTab,
 }
 
 impl EventEmitter<Way> for States {}
@@ -1368,14 +1380,18 @@ impl States {
                 terminal.chat_command().map(str::to_string),
             )
         };
-        let install = (kind == DeadEnd::NotInstalled).then(|| install_line_of(who, command.as_deref())).flatten();
+        // Where it is Node.js that is not there (the launcher `npx`) and the card says so, the agent's own install line is no way on and is not offered, nor is the page of Agents: the agent
+        // may well be installed, and neither of them gives a person Node.js.
+        let node_missing = kind == DeadEnd::NotInstalled && node_is_missing(command.as_deref());
+        let install = (kind == DeadEnd::NotInstalled && !node_missing).then(|| install_line_of(who, command.as_deref())).flatten();
         // An agent whose card has no line for this system and says where to look (Cursor Agent on Windows) has those words where the line would be, and nothing to type.
-        let look_at = (kind == DeadEnd::NotInstalled).then(|| install_words_of(who, command.as_deref())).flatten();
+        let look_at = (kind == DeadEnd::NotInstalled && !node_missing).then(|| install_words_of(who, command.as_deref())).flatten();
         // What the line needs of the computer and does not say (dsh's npm line asks for a newer Node): one plain sentence under the line, where the line is shown.
-        let install_note = (kind == DeadEnd::NotInstalled && self.how).then(|| install_note_of(who, command.as_deref())).flatten();
+        let install_note = (kind == DeadEnd::NotInstalled && !node_missing && self.how).then(|| install_note_of(who, command.as_deref())).flatten();
+        // Whether the agent's own screen is out of reach: the one thing that `missing` is asked for is the button that goes to it (`Open in Terminal`).
         let missing = match kind {
-            DeadEnd::NotInstalled => command.as_deref().is_none_or(program_missing),
-            _ => command.as_deref().is_some_and(program_missing),
+            DeadEnd::NotInstalled => command.as_deref().is_none_or(|command| screen_program_missing(who, command)),
+            _ => command.as_deref().is_some_and(|command| screen_program_missing(who, command)),
         };
         let toggle = named(
             div()
@@ -1419,13 +1435,16 @@ impl States {
         let reason_body: AnyElement = if held {
             self.held_sentence(who, holder.as_ref(), Tone::Sunken, false, cx)
         } else {
-            div().min_w_0().child(SharedString::from(reason)).into_any_element()
+            div().min_w_0().child(SharedString::from(keep_last_two(&reason))).into_any_element()
         };
         let mut buttons: Vec<AnyElement> = Vec::new();
         // The first way is the one thing to do and is the bright pill (`design::primary`), as the one button of Cursor's card is; the others are the raised pills they were.
         let raised = tone_fills(&theme, Tone::Raised);
         let fills_of = |drawn: usize| if drawn == 0 { design::primary(&theme) } else { raised };
-        for button in start_buttons(kind, who, words, install.is_some() || look_at.is_some(), missing, held, self.local) {
+        for button in dead_end_buttons(kind, who, words, install.is_some() || look_at.is_some(), missing, held, self.local) {
+            if node_missing && button == DeadEndButton::OpenAgents {
+                continue;
+            }
             match button {
                 DeadEndButton::TryAgain => {
                     buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session.clone()), cx));
@@ -1464,6 +1483,9 @@ impl States {
                     if let (Some(line), Some(name)) = (install, install_probe_of(who, command.as_deref())) {
                         buttons.push(self.button_as(fills_of(buttons.len()), name, tr!(crate::firstrun::INSTALL_IN_A_TERMINAL), Way::TypeInstall(line.to_string()), cx));
                     }
+                }
+                DeadEndButton::CloseTab => {
+                    buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-close", tr!("Close tab"), Way::CloseTab, cx));
                 }
             }
         }
@@ -1504,11 +1526,11 @@ impl States {
                 card.child(named(
                     div()
                         .flex()
-                        .items_center()
+                        .items_start()
                         .gap(px(S2))
                         .text_size(px(ROW))
                         .text_color(theme.text)
-                        .child(widgets::dot(red, 6.0))
+                        .child(reason_dot(red))
                         .child(reason_body),
                     || "chat-state-reason".to_string(),
                 ))
@@ -2785,6 +2807,8 @@ mod dsh_dead_end_tests;
 mod carry_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod install_terminal_tests;
+#[cfg(test)]
+mod last_two_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod start_matrix_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2819,3 +2843,9 @@ mod anew_why_tests;
 mod adapter_words_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod adapter_words_window_tests;
+// The way to the agent's own screen from a Thread that did not start, on a computer that has the agent and no Node.js (his A1223d).
+#[cfg(test)]
+mod screen_way_tests;
+// The Thread of Codex on a computer with no Node.js says that Node.js was not found, and the tab has its way out (row 5 of the same).
+#[cfg(all(test, feature = "offscreen"))]
+mod codex_node_window_tests;

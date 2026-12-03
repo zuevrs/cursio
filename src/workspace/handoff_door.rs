@@ -502,4 +502,29 @@ mod tests {
             assert!(looked_at >= 6, "the head, the rows, the switch and its segments were looked at at {width}: {looked_at}");
         }
     }
+
+    /// The door opens at the size it keeps: every frame that draws it, for three seconds, has the size of the first (the rule of the head's cards, `card_first_frame_tests`).
+    #[gpui_kit::test]
+    fn the_door_opens_at_the_size_it_keeps(cx: &mut TestAppContext) {
+        let (_guard, handle, _view) = window(cx, |window, cx| {
+            let chat = a_chat(window, cx);
+            let targets = vec![target("Codex", Product::Codex), target("Claude Code", Product::Claude)];
+            let spec = Spec { targets, chat: Some(chat.clone()), local: true, default: HandoffMode::Full, theme: theme() };
+            Hung::new(door_menu(spec, |_, _, _| {}, |_| {}, window, cx), Some(chat), cx)
+        });
+        crate::probe::forget_exact("pane-menu");
+        let mut drawn_in = 0;
+        for _ in 0..30 {
+            cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+            if let Some((_, _, w, h, ..)) = crate::probe::drawn_of("pane-menu") {
+                let first = crate::probe::first_size("pane-menu").expect("a door that is drawn has a first frame");
+                assert!((first.0 - w).abs() <= 0.5 && (first.1 - h).abs() <= 0.5, "the door opened at {first:?} and is {:?} now", (w, h));
+                drawn_in += 1;
+            }
+            cx.executor().advance_clock(std::time::Duration::from_millis(100));
+            crate::widgets::advance_clock(std::time::Duration::from_millis(100));
+            cx.run_until_parked();
+        }
+        assert!(drawn_in >= 3, "the door was drawn in {drawn_in} frames: too few to say that it keeps its size");
+    }
 }

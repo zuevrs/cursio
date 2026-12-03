@@ -2,18 +2,24 @@
 //!
 //! The window that has the agent in a tab can give it up: the agent leaves the tab (the tab goes with it when it was the tab's only pane) and shows in a second window
 //! of this process, a Thread or a terminal as it was. It MOVES: the agent's program, its session and its connection are the same, one place holds it at a time, and there
-//! is never a second view of one session. Closing the second window puts the agent back as a tab of the window it came from, at the place its tab stood.
+//! is never a second view of one session. Closing the second window, or `Move back to window` in it, puts the agent back as a tab of the window it came from, at the place its
+//! tab stood, with the tabs that the person made in the second window after the others.
+//!
+//! The second window is a window like the first: the strip along its top drags it (the one that the first window has), its list of tabs, its project chip, its Sessions panel and the
+//! panel of files and changes stand where the window is wide enough, and it opens as wide as the window it came from, wider where that one had the panel of files open and the new one
+//! would have no room for it (`width_to_hold_the_panels`). Zen is a key there as it is in the first window, never a lock.
 //!
 //! The second window is a `Workspace` of its own on the SAME connection to the session server (`Session` is a handle that clones), so it starts no server and
 //! reads no layout. It differs from the first window in what it does not do, each of which is a way the first one touches what a second must leave alone:
 //!
 //! - it does not write the layout file: `persist` is false for it (`Workspace::build`), which is what both writers of `state.json` ask (`touch` through `save_soon`, and
 //!   `save_now` at a quit or a close, each through `layout_to_save`) and what makes it keep no closed tabs. The layout file is the first window's, and it saves the agent that
-//!   is out in a window of its own as the tab it was (`tabs_with_moved`), so that a quit takes it home with the others;
+//!   is out in a window of its own as the tab it was, and the tabs of that window after the others (`tabs_with_moved`), so that a quit takes them home with the rest;
 //! - it does not restore the panes the server kept (`Workspace::restore` would put every pane of the server in it as a tab), and it does not listen to the server's news
 //!   (`Session::news` has one listener, and it is the first window's: the news of the agent's pane is told on to this window, `tell_agent_window`); it looks for quiet
 //!   agents itself (`start_looking_for_quiet`);
-//! - it has no list of tabs, no project chip, no Sessions panel and no panel beside the pane: it is in Zen mode for good (`Zen::locked`), so the window is the pane and its head;
+//! - what it takes from the first window to look as that does is the width of the list, the panel of files and its width, the projects and the names of the sessions
+//!   (`Setup::chrome`), which `persist` would leave at their defaults;
 //! - it has a list of the computers of its own, so that what it says of how many panes ask for a look (`report_attention`) is not written over what the first window said; the
 //!   first window counts the agent that is out when it says its own;
 //! - it opens no `window.sock` (the door of the command line is opened once, in `app::run`) and starts no rail, hotkey or voice, which are the shell's, once for the process;
@@ -47,6 +53,12 @@ pub(crate) fn install(cx: &mut App) {
 /// Whether the window is one that holds an agent taken out of another.
 pub(crate) fn is_agent(window: WindowId, cx: &App) -> bool {
     cx.try_global::<AgentWindows>().is_some_and(|open| open.0.contains(&window))
+}
+
+/// The window of an agent that was opened last and is still open: the other window that a script's steps may be for (`harness::step_window`), as the settings window is.
+pub(crate) fn newest_handle(cx: &App) -> Option<AnyWindowHandle> {
+    let open = &cx.try_global::<AgentWindows>()?.0;
+    cx.windows().into_iter().filter(|window| open.contains(&window.window_id())).max_by_key(|window| open.iter().position(|id| *id == window.window_id()))
 }
 
 /// Where an agent that was taken out of a window is now, and where its tab stood: what the layout file saves it by, and what brings it back.
@@ -95,6 +107,9 @@ pub(in crate::workspace) struct Carried {
     tab_name: Option<String>,
     kept_with: Option<PathBuf>,
     pinned: bool,
+    /// What the window it leaves had for the card of the pane (`FactsState::kept_of`): what its agent said last and when that window saw it, its steps, the look at git of its
+    /// project. None for a pane that no window has had.
+    facts: Option<tab_facts::Kept>,
 }
 
 impl Carried {
@@ -114,6 +129,7 @@ impl Carried {
             tab_name: None,
             kept_with: None,
             pinned: false,
+            facts: None,
         }
     }
 
@@ -133,6 +149,7 @@ impl Carried {
             tab_name,
             kept_with,
             pinned,
+            facts: None,
         }
     }
 }
@@ -151,10 +168,38 @@ pub(in crate::workspace) struct Setup {
     /// new window against the main screen only, unless it is told which screen the place is on, and puts a window that does not fit there at a default place of the main one.
     pub(in crate::workspace) display: Option<gpui_kit::DisplayId>,
     pub(in crate::workspace) home: Home,
+    /// What the first window keeps of how its chrome stands, that the new window begins with (`Workspace::chrome_for_a_window`): it is built as the first window is, with
+    /// the width of its list, the panel of files, the projects and the sessions' names.
+    pub(in crate::workspace) chrome: State,
 }
 
 /// How far the window of an agent stands from the one it came from, down and to the right, so that it is seen to be a second window.
 const CASCADE: f32 = 28.0;
+
+/// Where a window of an agent opens, from the window it comes from: as big as that one, a `CASCADE` down and to the right, and one more for each window of an agent that is
+/// open already (`others`, not counting the one it comes from), so that a second window never stands exactly over the first, where it would look as if the first were gone.
+/// `saved` is what the window would be restored to (`Window::window_bounds`) and `now` what it is (`Window::bounds`). For a window that fills the screen or its display `saved` is the
+/// place it goes back to, a small one from the time it was windowed, and not the size it has: a new window of that size would stand small beside a full one, and so would be as
+/// narrow as a phone. Such a window is measured as it is now, and the new one is a step less in both directions so that it stays on the screen.
+pub(in crate::workspace) fn opening_bounds(saved: WindowBounds, now: Bounds<Pixels>, others: usize) -> Bounds<Pixels> {
+    let step = gpui_kit::px(CASCADE * (others + 1) as f32);
+    let (here, shrink) = match saved {
+        WindowBounds::Windowed(bounds) => (bounds, gpui_kit::px(0.0)),
+        WindowBounds::Maximized(_) | WindowBounds::Fullscreen(_) => (now, step),
+    };
+    Bounds::new(gpui_kit::point(here.origin.x + step, here.origin.y + step), gpui_kit::size(here.size.width - shrink, here.size.height - shrink))
+}
+
+/// `bounds` brought onto the display it opens on: moved left and up until it is inside `room` (what the display has but for its menu bar and its Dock), and made smaller only where
+/// it is larger than that room. A window that opens wider than the one it came from (for the panel of files that was open there) or a step down and to the right of one that stood
+/// at the edge would otherwise open partly off the screen, with the panel at the right of it where nobody can reach it.
+pub(in crate::workspace) fn fit_on_display(bounds: Bounds<Pixels>, room: Bounds<Pixels>) -> Bounds<Pixels> {
+    let width = bounds.size.width.min(room.size.width);
+    let height = bounds.size.height.min(room.size.height);
+    let left = bounds.origin.x.min(room.origin.x + room.size.width - width).max(room.origin.x);
+    let top = bounds.origin.y.min(room.origin.y + room.size.height - height).max(room.origin.y);
+    Bounds::new(gpui_kit::point(left, top), gpui_kit::size(width, height))
+}
 
 /// The view at the root of the window of an agent: the agent's workspace, and what a window does for itself (the system's buttons, the keys of the window), with what only the
 /// first window can do asked of it.
@@ -173,7 +218,7 @@ pub(in crate::workspace) struct AgentWindow {
 /// Opens the window of an agent: a second window of this process, dressed as the first is (`app::window_options`), with a workspace of its own that holds `carried` and
 /// nothing else. Where the system will not make a window nothing is changed: the agent is given back, to stay where it was.
 pub(in crate::workspace) fn open_agent_window(setup: Setup, carried: Carried, cx: &mut App) -> Result<(AnyWindowHandle, Entity<Workspace>), Box<Carried>> {
-    let Setup { scheme, config, session, machine, this_mac, font_size, bounds, display, home } = setup;
+    let Setup { scheme, config, session, machine, this_mac, font_size, bounds, display, home, chrome } = setup;
     let options = crate::app::window_options(&config, WindowBounds::Windowed(bounds), display, true, true);
     let look = crate::theme::Theme::from_scheme(scheme);
     let behind = crate::backdrop::chosen(config.interface_style);
@@ -187,7 +232,7 @@ pub(in crate::workspace) fn open_agent_window(setup: Setup, carried: Carried, cx
         crate::backdrop::wear(window, behind, scheme.family == Appearance::Dark, look.tint);
         let _ = (&look, &behind);
         let carried = waiting.take().expect("the window is built once");
-        let workspace = cx.new(|cx| Workspace::for_agent_window(scheme, config, session, machine, machines, font_size, home, window, cx));
+        let workspace = cx.new(|cx| Workspace::for_agent_window(scheme, config, session, machine, machines, font_size, home, &chrome, window, cx));
         workspace.update(cx, |workspace, cx| {
             workspace.receive_pane(carried, None, window, cx);
         });
@@ -203,7 +248,8 @@ pub(in crate::workspace) fn open_agent_window(setup: Setup, carried: Carried, cx
 }
 
 impl Workspace {
-    /// The window of an agent: a window's model with nothing in it, that writes no layout, restores nothing and is in Zen for good, ready to be given the agent (`receive_pane`).
+    /// The window of an agent: a window's model with no tab in it, that writes no layout and restores nothing, ready to be given the agent (`receive_pane`). Its chrome is
+    /// the first window's: it begins with the widths and the lists of the layout that `chrome` is.
     #[allow(clippy::too_many_arguments)]
     fn for_agent_window(
         scheme: &'static Scheme,
@@ -213,23 +259,77 @@ impl Workspace {
         machines: Entity<Machines>,
         font_size: f32,
         home: Home,
+        chrome: &State,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut workspace = Self::build(scheme, config, session, &State::default(), false, machine, machines, window, cx);
+        let mut workspace = Self::build(scheme, config, session, chrome, false, machine, machines, window, cx);
         // The size of the letters is the first window's now, not the default that `build` starts from.
         workspace.font_size = font_size;
-        workspace.zen = Some(zen::Zen::locked());
+        // `build` takes these from a layout only where the window writes one (`persist`), and this window writes none: they are put in as the first window has them.
+        workspace.sidebar = sidebar::SidebarState::new(chrome.sidebar_width, chrome.sidebar_activity)
+            .with_right_width(chrome.sidebar_width_right)
+            .with_past(!chrome.list_past_off);
+        workspace.screen_first = chrome.screen_first;
         workspace.agent = Some(home);
         workspace.start_looking_for_quiet(window, cx);
         workspace
     }
 
+    /// What the first window keeps of how its chrome stands, as a layout that a new window is built from: the width of the list, the panel of files and changes (open or not, how
+    /// wide, the tree's width, the view the card shows), the projects with the agent each was last given, the names of the sessions and how the list of them is grouped, and the
+    /// colours of the projects. The tabs, the closed tabs and the panes' own marks are not: the new window has the one agent it is given.
+    fn chrome_for_a_window(&self) -> State {
+        State {
+            files: self.files.open,
+            files_width: files_panel::Made::saved(self.files.width).1,
+            files_ratio: files_panel::Made::saved(self.files.width).0,
+            files_tree_width: self.files.tree_width.filter(|width| (width - TREE_WIDTH).abs() > 0.5),
+            viewer_width: self.files.viewer_width,
+            files_view: self.files.card.right_saved(),
+            projects: self.projects.recents.list().to_vec(),
+            project_agents: self.projects.agents.saved(),
+            session_names: self.files.card.names.clone(),
+            usage_month: self.files.card.usage_saved(),
+            session_all: self.files.card.list_saved().0,
+            session_chips: self.files.card.list_saved().1,
+            session_groups: self.files.card.groups_saved(),
+            screen_first: self.screen_first,
+            sidebar_width: self.sidebar.width.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
+            sidebar_width_right: self.sidebar.width_right.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
+            sidebar_activity: self.sidebar.activity,
+            list_past_off: !self.sidebar.past,
+            project_colours: self.colours.saved(),
+            side_card: self.files.side_card.get(),
+            ..State::default()
+        }
+    }
+
+    /// How wide a window for an agent is at the least, when this window is `here` wide: as wide as this one, and where the panel of files and changes is open here, wide enough for
+    /// the list, the ground at the sides, the panes' least and the panel's least (`fit_docks_for`). A window made narrower than that has the panel open and no room for it, which says
+    /// `No room for the files in a window this narrow` over a panel the person had. The list's column may differ at the wider width (it is put away below one), so it is asked twice.
+    fn width_to_hold_the_panels(&self, here: f32) -> f32 {
+        if !self.files.open {
+            return here;
+        }
+        (0..2).fold(here, |width, _| {
+            let list = self.list_edges(width).list();
+            let margins = self.margins(width);
+            let least = self.panes_least(width, width - list, margins);
+            width.max(list + margins.across() + margins.between + PANEL_LEAST + least)
+        })
+    }
+
     /// What a window for an agent of this window is made of, given the window that this workspace is in: the new one stands where that one is, a little down and to the right.
     pub(in crate::workspace) fn agent_setup(&self, window: &Window, cx: &Context<Self>) -> Setup {
         let scheme = crate::theme::schemes::find(self.theme.scheme).unwrap_or_else(|| crate::theme::schemes::default_for(self.theme.appearance));
-        let here = window.window_bounds().get_bounds();
-        let bounds = Bounds::new(gpui_kit::point(here.origin.x + gpui_kit::px(CASCADE), here.origin.y + gpui_kit::px(CASCADE)), here.size);
+        let out = cx.try_global::<AgentWindows>().map_or(0, |open| open.0.iter().filter(|id| **id != window.window_handle().window_id()).count());
+        let here = opening_bounds(window.window_bounds(), window.bounds(), out);
+        // As wide as this window is, and wider where the panel of files is open here and the new window would have no room for it.
+        let width = here.size.width.max(gpui_kit::px(self.width_to_hold_the_panels(f32::from(here.size.width))));
+        let bounds = Bounds::new(here.origin, gpui_kit::size(width, here.size.height));
+        // And all of it on the display it opens on, which that width or the step may have taken it off.
+        let bounds = window.display(cx).map_or(bounds, |display| fit_on_display(bounds, display.visible_bounds()));
         Setup {
             scheme,
             config: self.config.clone(),
@@ -241,6 +341,7 @@ impl Workspace {
             // The screen is named where the system has to be told it, which is Windows (`app::saved_place_on_windows`); a Mac's first window names none (`app::saved_place`), and so does this one.
             display: if cfg!(windows) { window.display(cx).map(|display| display.id()) } else { None },
             home: Home { workspace: cx.entity().downgrade(), window: window.window_handle() },
+            chrome: self.chrome_for_a_window(),
         }
     }
 
@@ -248,8 +349,11 @@ impl Workspace {
     /// program is the one the pane had: its views are made here, over the same terminal, and the Thread is made as it is for a pane that came from the server (`chat_changed`),
     /// which is where it takes its draft and its place back.
     pub(in crate::workspace) fn receive_pane(&mut self, carried: Carried, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> PaneId {
-        let Carried { id, terminal, chat_shown, own_name, given_name, mark, project, page, picture_told, browser, tab_name, kept_with, pinned } = carried;
+        let Carried { id, terminal, chat_shown, own_name, given_name, mark, project, page, picture_told, browser, tab_name, kept_with, pinned, facts } = carried;
         self.add_pane(id, terminal, window, cx);
+        if let Some(kept) = facts {
+            self.facts.take_kept(id, kept);
+        }
         if let Some(pane) = self.panes.get_mut(&id) {
             pane.chat_shown = chat_shown;
             pane.own_name = own_name;
@@ -285,18 +389,34 @@ impl Workspace {
         self.agent.is_none() && self.panes.get(&id).is_some_and(|pane| !pane.page && pane.browser.is_none()) && self.has_agent(id, cx)
     }
 
+    /// Whether the pane `id` is an agent that this window, a window of an agent taken out of another, can give back to the window it came from, which is still there: the same
+    /// panes that `can_move_to_window` lists in the window it began in. This is what the line `Move back to window` and the palette's ask before they are listed.
+    pub(in crate::workspace) fn can_move_back_to_window(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.agent.as_ref().is_some_and(|home| home.workspace.upgrade().is_some())
+            && self.panes.get(&id).is_some_and(|pane| !pane.page && pane.browser.is_none())
+            && self.has_agent(id, cx)
+    }
+
     /// The palette's `Move to window`: the agent in the pane that has the keyboard goes out into a window of its own. Over what is not an agent the window says so, as it does for any
-    /// command that has nothing to work on; in the window of an agent, which already is one, it brings the window to the front.
+    /// command that has nothing to work on; in the window of an agent, which already is one, the same command is the way back (`move_back_to_window`).
     pub(in crate::workspace) fn move_front_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
             return;
         };
-        if self.agent.is_some() {
-            window.activate_window();
-        } else if self.can_move_to_window(id, cx) {
+        if self.can_move_back_to_window(id, cx) {
+            self.move_back_to_window(cx);
+        } else if self.agent.is_none() && self.can_move_to_window(id, cx) {
             self.move_pane_to_window(id, window, cx);
         } else {
             self.say_here(tr!("Only an agent can be taken out into a window of its own").to_string(), false, cx);
+        }
+    }
+
+    /// The way back: the window of an agent ends and gives the agent, with what else the window holds, to the window it came from (`AgentWindow::give_back`), where the agent's tab
+    /// stands at the place it had. The window that holds this workspace is the one that does it, so the workspace says so and goes on.
+    pub(in crate::workspace) fn move_back_to_window(&mut self, cx: &mut Context<Self>) {
+        if self.agent.is_some() {
+            cx.emit(WorkspaceEvent::BackHome);
         }
     }
 
@@ -414,7 +534,10 @@ impl Workspace {
             }
         }
         let pane = self.panes.remove(&id)?;
-        let carried = Carried::from_pane(id, pane, tab_name, kept_with, pinned);
+        let root = pane.project.as_ref().map(|found| found.worktree().to_path_buf());
+        let mut carried = Carried::from_pane(id, pane, tab_name, kept_with, pinned);
+        // The card of the pane in the window that takes it is made of what this window knows of it: it opens as this window's did.
+        carried.facts = Some(self.facts.kept_of(id, root.as_deref()));
         if !self.tabs.is_empty() {
             self.focus_current(window, cx);
         }
@@ -510,28 +633,67 @@ impl Workspace {
         !self.moved.is_empty()
     }
 
+    /// Every pane of this window as the tabs stand, a float after the tiles of its tab: the order that the window of an agent hands its panes over in (`AgentWindow::give_back`).
+    fn panes_in_order(&self) -> Vec<PaneId> {
+        self.tabs.iter().flat_map(|tab| self.float.panes(tab)).collect()
+    }
+
+    /// A pane of the window that this one was made from is brought to the front there, and that window with it: what `reveal` does for a pane that is not here, in the window of an
+    /// agent (`holder_of_session` says where a session is open, and a link of a Thread goes to it). Whether the pane is there. The window it came from is asked after this update, not in
+    /// it: the two windows are never both in an update of one of them.
+    pub(in crate::workspace) fn reveal_at_home(&self, id: PaneId, cx: &mut Context<Self>) -> bool {
+        let Some((home, window)) = self.agent.as_ref().map(|home| (home.workspace.clone(), home.window)) else {
+            return false;
+        };
+        if !home.upgrade().is_some_and(|home| home.read(cx).pane_can_be_shown(id)) {
+            return false;
+        }
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                let _ = home.update(cx, |home, cx| home.reveal(id, window, cx));
+                window.activate_window();
+            });
+        });
+        true
+    }
+
     /// The tabs of the layout as they are saved, with each agent that is out in a window of its own put back as the tab it was, at the place its tab stood: the layout file of the
-    /// window is where a restart finds them, and the agent that was out comes back with the others. `active` follows its tab where a tab is put in before it.
+    /// window is where a restart finds them, and the agent that was out comes back with the others. The tabs that the person made in that window are not the agent's: they come after
+    /// the others, in the order of the windows. `active` follows its tab where a tab is put in before it.
     pub(in crate::workspace) fn tabs_with_moved(&self, mut tabs: Vec<TabState>, mut active: usize, cx: &gpui_kit::App) -> (Vec<TabState>, usize) {
         let mut seats: Vec<(&Seat, usize)> = self.moved.iter().zip(self.rebased().into_iter().map(|(_, at)| at)).collect();
         seats.sort_by_key(|(_, at)| *at);
+        let mut after = Vec::new();
         for (seat, at) in seats {
-            let Some(tab) = seat.workspace.upgrade().and_then(|workspace| workspace.read(cx).state(cx).tabs.into_iter().next()) else {
+            let Some(workspace) = seat.workspace.upgrade() else {
                 continue;
             };
-            let had = tabs.len();
-            let place = at.min(had);
-            tabs.insert(place, tab);
-            if had > 0 && place <= active {
-                active += 1;
+            let mut there = workspace.read(cx).state(cx).tabs;
+            if let Some(ix) = there.iter().position(|tab| node_holds(&tab.root, seat.pane)) {
+                let tab = there.remove(ix);
+                let had = tabs.len();
+                let place = at.min(had);
+                tabs.insert(place, tab);
+                if had > 0 && place <= active {
+                    active += 1;
+                }
             }
+            after.extend(there);
         }
+        tabs.extend(after);
         (tabs, active)
     }
 
-    /// Brings the window that holds the agent in pane `id` to the front, and says whether there is one.
+    /// The seat of the window of an agent that holds the pane `id`: the agent's own pane, or one that the person made in that window.
+    fn seat_holding(&self, id: PaneId, cx: &gpui_kit::App) -> Option<&Seat> {
+        self.moved.iter().find(|seat| seat.pane == id).or_else(|| {
+            self.moved.iter().find(|seat| seat.workspace.upgrade().is_some_and(|workspace| workspace.read(cx).panes.contains_key(&id)))
+        })
+    }
+
+    /// Brings the window that holds the pane `id` to the front, and says whether there is one.
     pub(in crate::workspace) fn raise_agent_window(&self, id: PaneId, cx: &mut Context<Self>) -> bool {
-        let Some(seat) = self.moved.iter().find(|seat| seat.pane == id) else {
+        let Some(seat) = self.seat_holding(id, cx) else {
             return false;
         };
         let _ = seat.window.update(cx, |_, window, _| window.activate_window());
@@ -545,17 +707,18 @@ impl Workspace {
         }
     }
 
-    /// The news of a pane that is in a window of its own is for that window, which has the pane: told there, and no longer this window's. Whether it was.
+    /// The news of a pane that is in a window of its own is for that window, which has the pane: told there, and no longer this window's. A pane that appears because an agent of
+    /// that window started it (a helper) is for that window too. Whether it was.
     pub(in crate::workspace) fn tell_agent_window(&mut self, news: &News, cx: &mut Context<Self>) -> bool {
-        let pane = match news {
-            News::Appeared(info) => info.id,
-            News::Named { pane, .. } | News::Manager { pane, .. } | News::TurnHold { pane, .. } | News::PluginCompose { pane, .. } | News::Tape { pane, .. } => *pane,
-            News::Gone(pane) | News::Refused(pane) | News::Feed(pane) | News::Parent(pane) | News::Closed(pane) | News::WakeMode(pane) => *pane,
-            News::BackFailed { manager, .. } => *manager,
-            News::Banner { pane: Some(pane), .. } => *pane,
+        let (pane, parent) = match news {
+            News::Appeared(info) => (info.id, info.parent),
+            News::Named { pane, .. } | News::Manager { pane, .. } | News::TurnHold { pane, .. } | News::PluginCompose { pane, .. } | News::Tape { pane, .. } => (*pane, None),
+            News::Gone(pane) | News::Refused(pane) | News::Feed(pane) | News::Parent(pane) | News::Closed(pane) | News::WakeMode(pane) => (*pane, None),
+            News::BackFailed { manager, .. } => (*manager, None),
+            News::Banner { pane: Some(pane), .. } => (*pane, None),
             _ => return false,
         };
-        let Some(seat) = self.moved.iter().find(|seat| seat.pane == pane) else {
+        let Some(seat) = self.seat_holding(pane, cx).or_else(|| parent.and_then(|parent| self.seat_holding(parent, cx))) else {
             return false;
         };
         let (window, workspace, news) = (seat.window, seat.workspace.clone(), news.clone());
@@ -565,15 +728,28 @@ impl Workspace {
         true
     }
 
-    /// The pane of an agent that is out in a window of its own that is in `session` and has not ended, with the name of its tab: a session that a pane holds is not gone back to a
-    /// second time, wherever the pane is (`holder_of_session`).
+    /// The pane of a window of an agent that is in `session` and has not ended, with the name of its tab: a session that a pane holds is not gone back to a second time, wherever the pane
+    /// is (`holder_of_session`). Of the panes that one window holds, the first one by its number is told.
     pub(in crate::workspace) fn moved_holder_of_session(&self, session: &str, cx: &gpui_kit::App) -> Option<crate::chat_states::Holder> {
         self.moved.iter().find_map(|seat| {
             let workspace = seat.workspace.upgrade()?;
             let workspace = workspace.read(cx);
-            let held = workspace.panes.get(&seat.pane).is_some_and(|pane| Self::session_at_work(pane.terminal.read(cx)) == Some(session));
-            held.then(|| crate::chat_states::Holder { pane: seat.pane, tab: workspace.tab_label(0, cx).0 })
+            let (id, ix) = workspace
+                .panes
+                .iter()
+                .filter(|(_, pane)| Self::session_at_work(pane.terminal.read(cx)) == Some(session))
+                .filter_map(|(id, _)| Some((*id, workspace.tab_of_pane(*id)?)))
+                .min()?;
+            Some(crate::chat_states::Holder { pane: id, tab: workspace.tab_label(ix, cx).0 })
         })
+    }
+
+    /// The same for the panes of the window this one came from, asked in a window of an agent: the session of a pane of the first window is not gone back to a second time either, and
+    /// the window says where it is (`reveal` brings that window to the front).
+    pub(in crate::workspace) fn home_holder_of_session(&self, session: &str, cx: &gpui_kit::App) -> Option<crate::chat_states::Holder> {
+        let home = self.agent.as_ref()?.workspace.upgrade()?;
+        let home = home.read(cx);
+        home.own_holder_of_session(PaneId::MAX, session, cx)
     }
 
     /// How many panes of the windows of agents ask for a look: the first window counts them with its own, for the chip of the computer and the Dock.
@@ -617,12 +793,17 @@ impl AgentWindow {
                 }
                 window.remove_window();
             }
+            // `Move back to window`: the window ends as its red button ends it, and the agent is in the tab it came from.
+            WorkspaceEvent::BackHome => {
+                self.give_back(window, cx);
+                window.remove_window();
+            }
             other => self.ask_home(other.clone(), cx),
         }
     }
 
-    /// The window is closing: the agent goes back to the window it came from as a tab, at the place its tab stood, with the words in its field and the place it is read at. Asked
-    /// by the red button and by the key of the window; said once.
+    /// The window is closing: the agent goes back to the window it came from as a tab, at the place its tab stood, with the words in its field and the place it is read at; the
+    /// tabs that the person made in this window go with it, after the others. Asked by the red button, by the key of the window and by `Move back to window`; said once.
     fn give_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::replace(&mut self.settled, true) {
             return;
@@ -631,14 +812,41 @@ impl AgentWindow {
         let Some((home, home_window)) = self.workspace.read(cx).agent.as_ref().map(|home| (home.workspace.clone(), home.window)) else {
             return;
         };
-        let released = self.workspace.update(cx, |workspace, cx| workspace.release_pane(id, window, cx));
-        let Some((carried, _)) = released else {
+        // What was put away in this window comes out into its tabs first, so that nothing is left behind. A new tab's page that nobody answered is no agent of the person's: it ends
+        // here with the Thread that is warm under it, as it does when its tab is closed. The others go as the tabs stand, and the agent last, so that it is the tab that is in front
+        // when they are home.
+        let panes = self.workspace.update(cx, |workspace, cx| {
+            for parked in workspace.parked_panes.clone() {
+                workspace.deal_back(parked, window, cx);
+            }
+            let pages: Vec<PaneId> = workspace.panes.iter().filter(|(_, pane)| pane.page).map(|(pane, _)| *pane).collect();
+            for page in pages {
+                workspace.drop_pane(page, cx);
+            }
+            let mut panes = workspace.panes_in_order();
+            if let Some(at) = panes.iter().position(|pane| *pane == id) {
+                let agent = panes.remove(at);
+                panes.push(agent);
+            }
+            panes
+        });
+        let carried: Vec<Carried> = panes
+            .into_iter()
+            .filter_map(|pane| self.workspace.update(cx, |workspace, cx| workspace.release_pane(pane, window, cx)).map(|(carried, _)| carried))
+            .collect();
+        if carried.is_empty() {
             let _ = home.update(cx, |home, cx| home.forget_seat(id, cx));
             return;
-        };
+        }
         // Where the window it came from is gone too, the agent is not given to anybody: the server still has the pane, and the layout file has its tab.
         let _ = home_window.update(cx, |_, home_window, cx| {
-            let _ = home.update(cx, |home, cx| home.take_back(carried, home_window, cx));
+            let _ = home.update(cx, |home, cx| {
+                for one in carried {
+                    home.take_back(one, home_window, cx);
+                }
+                // The window that held no agent (it had ended) has no tab to put back: its place is let go of.
+                home.forget_seat(id, cx);
+            });
         });
     }
 
@@ -668,6 +876,14 @@ impl AgentWindow {
         if raise {
             let _ = window.update(cx, |_, window, _| window.activate_window());
         }
+    }
+}
+
+/// Whether the pane `pane` is a leaf of the saved layout of a tab: the tab that the agent is in, among the tabs of its window as they are saved (`tabs_with_moved`).
+fn node_holds(node: &crate::config::NodeState, pane: PaneId) -> bool {
+    match node {
+        crate::config::NodeState::Leaf { pane: leaf, .. } => *leaf == pane,
+        crate::config::NodeState::Split { first, second, .. } => node_holds(first, pane) || node_holds(second, pane),
     }
 }
 

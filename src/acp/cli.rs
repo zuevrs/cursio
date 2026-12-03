@@ -180,12 +180,25 @@ fn keys_in(tx: mpsc::Sender<Ev>) {
             break;
         }
         for key in decoder.feed(&buffer[..got as usize]) {
+            stop_the_fetch_on(&key);
             if tx.send(Ev::Key(key)).is_err() {
                 return;
             }
         }
     }
     let _ = tx.send(Ev::InputEnd);
+}
+
+/// The person's Stop on the card that says the adapter is being fetched (`adapters::is_fetching`): the engine has not begun and cannot hear it, for the start waits for npm in the thread that
+/// will run it, so the wait is ended from the reader of the keys, which is already running (`adapters::stop_fetch`). The frame goes on to the engine as it came, and is a Cancel of a turn that is
+/// not there. Every other key, and a Cancel while nothing is fetched, is not looked at twice.
+fn stop_the_fetch_on(key: &Key) {
+    if let Key::Chat(json) = key
+        && crate::adapters::is_fetching()
+        && matches!(serde_json::from_str::<chat::Input>(json), Ok(chat::Input::Cancel))
+    {
+        crate::adapters::stop_fetch();
+    }
 }
 
 /// The keys of a Windows console are read as the console gives them (`ttyio::Keys`): its keys were asked for as VT input (`ttyio::Raw`), so what it gives is
@@ -216,6 +229,7 @@ fn keys_in(tx: mpsc::Sender<Ev>) {
             }
             ttyio::Heard::Typed(bytes) => {
                 for key in decoder.feed(&bytes) {
+                    stop_the_fetch_on(&key);
                     if tx.send(Ev::Key(key)).is_err() {
                         return;
                     }
@@ -469,6 +483,7 @@ fn lines_in(tx: mpsc::Sender<Ev>) {
         if line.contains("\x1b]7701;") {
             let mut decoder = Decoder::default();
             for key in decoder.feed(line.as_bytes()) {
+                stop_the_fetch_on(&key);
                 if tx.send(Ev::Key(key)).is_err() {
                     return false;
                 }
@@ -1618,6 +1633,15 @@ fn run(mut options: Options) -> i32 {
     let (mut configured, cwd) = (options.command.clone(), options.cwd.clone());
     let (tx, rx) = mpsc::channel::<Ev>();
     let backlog = Arc::new(Backlog::new(MOST_QUEUED));
+    // What the person does is read from here on, and not from the moment the agent is up: the adapter below may be fetched for minutes, and the Stop of the card that says so
+    // (`stop_the_fetch_on`) has to be heard while it is. The engine gets what was read once it begins, as the terminal would have kept it for it.
+    if interactive {
+        let tx = tx.clone();
+        std::thread::spawn(move || keys_in(tx));
+    } else {
+        let tx = tx.clone();
+        std::thread::spawn(move || lines_in(tx));
+    }
     // The adapter of an agent that goes through a package is made ready before the agent starts: put on this computer the first time (the
     // Thread says so while it waits) and started from its folder after (`adapters`, fix105).
     // A pane that has no key is no Thread: no window reads the frames, so a person who typed this at a shell is told on the error output
@@ -1685,13 +1709,6 @@ fn run(mut options: Options) -> i32 {
         }
     }
 
-    if interactive {
-        let tx = tx.clone();
-        std::thread::spawn(move || keys_in(tx));
-    } else {
-        let tx = tx.clone();
-        std::thread::spawn(move || lines_in(tx));
-    }
     // The clock: quick while the engine counts something, once for each beat while it waits for the person (`engine::ticks`), told by `pacer` below.
     let (rate_tx, rate_rx) = mpsc::channel::<engine::ticks::Rate>();
     #[cfg(unix)]

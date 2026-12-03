@@ -53,6 +53,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// The person's own program in the place of the copy that the adapter fetches, the words of a fetch that is about to begin, and the person's Stop of it.
+#[path = "adapters_own.rs"]
+mod own;
+pub use own::{fetch_plan, is_fetching, npx_fetch_plan, stop_fetch};
+
 /// A newer adapter is looked for at most this often.
 pub const LOOK_EVERY: Duration = Duration::from_secs(24 * 3600);
 
@@ -257,12 +262,31 @@ pub enum Reason {
     TooSlow,
     /// Another start was installing it, and did not end in the time that was waited for it.
     Busy,
+    /// The person pressed Stop on the card that said the adapter was being fetched (`own::stop_fetch`): npm was ended with all it had started, and what it had written was taken away.
+    Stopped,
+    /// npm finished and the agent's own program, which the package brings as an optional part of itself, did not come with it (npm leaves out an optional package that failed to
+    /// arrive and says nothing: a line that dropped in the big part ends an install whole to look at that cannot run the agent). Not the person's program that stands in its place.
+    NoProgram,
+    /// The person's own program is older than the least that the adapter is read to work with (`vendors::npm_spec::OwnProgram::oldest`): nothing is fetched for it, and the agent's own
+    /// way to update it is offered (`OwnProgram::update`).
+    OldProgram,
 }
 
 impl Reason {
     /// Every reason, in the order that `reason_of` prefers them where one text says more than one.
-    pub const ALL: [Reason; 8] =
-        [Reason::Certificate, Reason::ProxyLogin, Reason::DiskFull, Reason::NoRight, Reason::Registry, Reason::Offline, Reason::TooSlow, Reason::Busy];
+    pub const ALL: [Reason; 11] = [
+        Reason::Certificate,
+        Reason::ProxyLogin,
+        Reason::DiskFull,
+        Reason::NoRight,
+        Reason::Registry,
+        Reason::Offline,
+        Reason::TooSlow,
+        Reason::Busy,
+        Reason::Stopped,
+        Reason::NoProgram,
+        Reason::OldProgram,
+    ];
 
     /// The word that stands for it in `NAME.failed` and in the note that tells a Thread (`not_put_in_place_note`). Cursio's own words, the same in every language: a file that
     /// a Cursio of another language wrote is read the same.
@@ -276,6 +300,9 @@ impl Reason {
             Reason::NoRight => "no-right",
             Reason::TooSlow => "too-slow",
             Reason::Busy => "busy",
+            Reason::Stopped => "stopped",
+            Reason::NoProgram => "no-program",
+            Reason::OldProgram => "old-program",
         }
     }
 
@@ -289,7 +316,12 @@ impl Reason {
     /// start's (a folder that may not be written to, an install that was slow, another start that did not end) are not of the network or of the disk: `npx` keeps its files elsewhere
     /// and goes on as it always did.
     pub fn npx_meets_it(self) -> bool {
-        matches!(self, Reason::Certificate | Reason::Offline | Reason::ProxyLogin | Reason::Registry | Reason::DiskFull)
+        // The three that came with the first Thread of an agent that has to be fetched (`Stopped`, `NoProgram`, `OldProgram`) end the start at once too: `npx` would fetch the same
+        // package over the same line, after the person's own Stop, and run the same program that is too old.
+        matches!(
+            self,
+            Reason::Certificate | Reason::Offline | Reason::ProxyLogin | Reason::Registry | Reason::DiskFull | Reason::Stopped | Reason::NoProgram | Reason::OldProgram
+        )
     }
 }
 
@@ -666,6 +698,10 @@ pub fn start_in(w: &Where, command: &[String]) -> Start {
         return as_given;
     }
     let Some((folder, trial)) = chosen(&w.home, &adapter) else { return as_given };
+    // A folder that cannot start the agent (its program did not come, and none of the person's stands in its place) is no folder: the start makes one that can (`ensure`).
+    if !own::usable(w, &adapter, &folder) {
+        return as_given;
+    }
     let Some(node) = tools_in(&w.path).map(|tools| tools.node).ok().or_else(|| find_in(&w.path, "node")) else {
         return Start::AsGiven { why: Some(format!("{} starts through npx: node was not found", adapter.display)) };
     };
@@ -845,6 +881,12 @@ fn fetched_for(who: &str) -> Option<u64> {
     last.as_ref().filter(|sized| sized.who == who).and_then(|sized| sized.bytes)
 }
 
+/// How much of the package of the agent that `who` names has come so far, for the card of a first Thread that fetches it (`fetched_for`: asked a second at most, never stops the
+/// window that asks). None below nothing: no install goes on here, or none that was seen yet.
+pub fn fetched_so_far(who: &str) -> Option<u64> {
+    fetched_for(who)
+}
+
 /// The PATH that npm runs with: the folder of the node that belongs to it first, then the process's own (`path_with`). npm is a script that asks for `node` by its
 /// name (`#!/usr/bin/env node`), and a window that was opened from the Dock has a bare PATH with none in it: the npm that was found by the places of `Where` could
 /// not start the node that stands beside it.
@@ -892,13 +934,14 @@ fn run_tool(tools: &Tools, args: &[&OsStr], home: &Path, patience: Patience, gro
                     (size, changed) = (now, Instant::now());
                 }
             }
-            if patience.is_over(begun.elapsed(), changed.elapsed()) {
+            let stopped = own::stop_wanted();
+            if stopped || patience.is_over(begun.elapsed(), changed.elapsed()) {
                 // The group is the one this made for the program.
                 let _ = crate::os_process::kill_hard_group(child.id() as crate::os_process::Pid);
                 #[cfg(windows)]
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(Failed::because(Reason::TooSlow, "it took too long"));
+                return Err(if stopped { Failed::because(Reason::Stopped, "you stopped it") } else { Failed::because(Reason::TooSlow, "it took too long") });
             }
             if told.elapsed() >= TELL_EVERY {
                 told = Instant::now();
@@ -1005,6 +1048,9 @@ impl Lock {
                             (written, changed) = (now, Instant::now());
                         }
                     }
+                    if own::stop_wanted() {
+                        return Err(Failed::because(Reason::Stopped, "you stopped it"));
+                    }
                     if patience.is_over(begun.elapsed(), changed.elapsed()) {
                         return Err(Failed::because(Reason::Busy, "another start is still installing it"));
                     }
@@ -1052,24 +1098,28 @@ fn install_package(w: &Where, tools: &Tools, adapter: &Adapter, spec: &str, prog
     let temp = w.home.join(format!(".{}-installing-{}-{}", adapter.name, std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
     let _ = fs::remove_dir_all(&temp);
     fs::create_dir_all(&temp)?;
+    let lean = own::lean_wanted(w, adapter);
+    let flags = own::install_flags(adapter, lean);
     let result = (|| {
         // npm tries a request again twice, after 10 s and after a minute, for a refused connection, a reset, a timeout and a 5xx of the registry: a person who is told nothing
         // for 70 s of that has waited as long as the `npx` that follows would make them. One try again, after two seconds at the least and ten at the most, ends such a start in
         // seconds and says why (the options are npm's own, `fetch-retries` and `fetch-retry-*timeout`; they are one word each, `=` and all, as the stand-ins of the tests skip them).
+        // `flags`: no optional package where the person's own program is used (`--omit=optional`), and the cache of npm first where the card pins the version (`--prefer-offline`);
+        // they stand after the folder, so that the line still ends as it always did (`--no-audit --no-fund --ignore-scripts SPEC`, which the script of the e2e suite reads).
+        let mut args: Vec<&OsStr> = vec![OsStr::new("install"), OsStr::new("--prefix"), temp.as_os_str()];
+        args.extend(flags.iter().map(|flag| OsStr::new(*flag)));
+        args.extend([
+            OsStr::new("--fetch-retries=1"),
+            OsStr::new("--fetch-retry-mintimeout=2000"),
+            OsStr::new("--fetch-retry-maxtimeout=10000"),
+            OsStr::new("--no-audit"),
+            OsStr::new("--no-fund"),
+            OsStr::new("--ignore-scripts"),
+            OsStr::new(spec),
+        ]);
         let ran = run_tool(
             tools,
-            &[
-                OsStr::new("install"),
-                OsStr::new("--prefix"),
-                temp.as_os_str(),
-                OsStr::new("--fetch-retries=1"),
-                OsStr::new("--fetch-retry-mintimeout=2000"),
-                OsStr::new("--fetch-retry-maxtimeout=10000"),
-                OsStr::new("--no-audit"),
-                OsStr::new("--no-fund"),
-                OsStr::new("--ignore-scripts"),
-                OsStr::new(spec),
-            ],
+            &args,
             &w.home,
             install_patience(),
             Some(&temp),
@@ -1084,9 +1134,18 @@ fn install_package(w: &Where, tools: &Tools, adapter: &Adapter, spec: &str, prog
         }
         let version = version_of(&temp, &adapter.package).ok_or_else(|| Failed::said(format!("npm finished and {} is not whole", adapter.package)))?;
         bin_of(&temp, &adapter.package).ok_or_else(|| Failed::said(format!("npm finished and {} has no program to start", adapter.package)))?;
+        // npm leaves out an optional package that did not arrive and says nothing: the agent's own program is looked for where the person's does not stand in its place.
+        let temp_name = temp.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        if !lean && own::program_is_missing(&w.home, &temp_name, adapter, std::env::consts::OS, std::env::consts::ARCH) {
+            return Err(Failed {
+                printed: vec![format!("npm finished and the program of {} is not in what it fetched", adapter.display)],
+                ..Failed::because(Reason::NoProgram, format!("npm finished and the program of {} did not come with {}", adapter.display, adapter.package))
+            });
+        }
         let folder = format!("{}-{}", adapter.name, version);
         let target = w.home.join(&folder);
-        if bin_of(&target, &adapter.package).is_none() {
+        // A folder that is there and cannot start the agent (a lean one, from when the person's own program was found, and it is not any more) is taken out of the way by a whole one.
+        if bin_of(&target, &adapter.package).is_none() || (!lean && own::program_is_missing(&w.home, &folder, adapter, std::env::consts::OS, std::env::consts::ARCH)) {
             let _ = fs::remove_dir_all(&target);
             crate::os_fs::rename_over(&temp, &target)?;
             // A folder that was just put in place holds a program that no one has run: the system looks at it the first time, which costs seconds.
@@ -1199,7 +1258,7 @@ fn finish_warming() {
 /// An adapter that is ready to start: the folder, installing it first when there is none. It waits for another start that is doing the
 /// same, and `progress` is told how long it has waited.
 pub fn ensure(w: &Where, adapter: &Adapter, progress: &mut dyn FnMut(Duration)) -> Result<String, Failed> {
-    if let Some((folder, _)) = chosen(&w.home, adapter) {
+    if let Some((folder, _)) = chosen(&w.home, adapter).filter(|(folder, _)| own::usable(w, adapter, folder)) {
         return Ok(folder);
     }
     // What was installed and did not start is not installed again by a start: only the look for a newer one does it.
@@ -1211,7 +1270,7 @@ pub fn ensure(w: &Where, adapter: &Adapter, progress: &mut dyn FnMut(Duration)) 
     // From here a person waits: the Thread says so at once, and then at every quarter of a second that goes by.
     progress(Duration::ZERO);
     let _lock = Lock::take(&w.home, adapter.name, progress)?;
-    if let Some((folder, _)) = chosen(&w.home, adapter) {
+    if let Some((folder, _)) = chosen(&w.home, adapter).filter(|(folder, _)| own::usable(w, adapter, folder)) {
         return Ok(folder);
     }
     tidy(&w.home, adapter);
@@ -1601,6 +1660,12 @@ pub fn make_ready(command: &[String], progress: &mut dyn FnMut(&Adapter, Duratio
 
 pub fn make_ready_in(w: &Where, command: &[String], progress: &mut dyn FnMut(&Adapter, Duration)) -> Ready {
     let Some((adapter, _)) = adapter_for(command) else { return Ready::Own };
+    let _starting = own::starting();
+    // The person's own program that is too old for the adapter is told before anything is fetched: a copy of the adapter does not make it newer. It is no failure of an install, so
+    // nothing is stamped and nothing waits for `RETRY_AFTER`: the person updates it and presses Try again.
+    if let Some(failed) = own::too_old(w, &adapter) {
+        return Ready::Stopped(Stopped { reason: Reason::OldProgram, failed });
+    }
     match start_in(w, command) {
         Start::Direct { in_use, .. } => return Ready::Direct(in_use),
         Start::AsGiven { why: Some(why) } => return Ready::Npx { why: Some(why) },
@@ -1844,3 +1909,7 @@ mod lock_tests;
 #[cfg(test)]
 #[path = "adapters_reason_tests.rs"]
 mod reason_tests;
+
+#[cfg(test)]
+#[path = "adapters_own_tests.rs"]
+mod own_tests;

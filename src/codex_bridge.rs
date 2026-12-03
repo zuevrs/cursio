@@ -465,6 +465,13 @@ pub(crate) fn codex_program() -> String {
         .unwrap_or_else(|| "codex".to_string())
 }
 
+/// Whether the Codex adapter of a Thread runs a `codex` other than the one that its own package brings: the person named one (`CODEX_PATH`), or this program is Cursio's own file and
+/// `acp::cli::agent_command` puts its relay (`cursio app-server`, which runs the person's `codex`) in the adapter's place. Where it is so the 400 MB `codex` that `@openai/codex` carries as
+/// an optional package is never run, and the first Thread does not fetch it (`adapters::own`). A build that is not named `cursio` (a test binary) is none: the adapter runs its own.
+pub(crate) fn adapter_runs_another_codex() -> bool {
+    std::env::var_os("CODEX_PATH").is_some() || std::env::current_exe().is_ok_and(|exe| crate::remote_update::is_cursio_path(&exe))
+}
+
 /// The environment variable naming the side-channel Unix socket through which `cursio acp` sends `turn/steer` to the
 /// `cursio app-server` relay of this Codex Thread.
 pub const STEER_SOCK_ENV: &str = "CURSIO_CODEX_STEER_SOCK";

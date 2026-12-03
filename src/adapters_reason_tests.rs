@@ -206,10 +206,14 @@ fn a_reason_has_a_key_that_is_read_back_and_a_note_that_a_window_reads() {
     for text in ["", "the agent ended (exit code 1)", "the adapter could not be put in place: nonsense", "the adapter could not be put in place: "] {
         assert_eq!(reason_in_note(text), None, "{text:?}");
     }
-    // The ones that npx would meet are the four of the network and the disk, which it writes to as well; no other ends a start.
+    // The ones that npx would meet are the five of the network and the disk, which it writes to as well, and the three of the first Thread of an agent that has to be fetched (the
+    // person's own Stop, a program that did not come, a program of theirs that is too old: `npx` would fetch the same package again or run the same old program); no other ends a start.
     let ends: Vec<Reason> = Reason::ALL.into_iter().filter(|reason| reason.npx_meets_it()).collect();
-    assert_eq!(ends.len(), 5, "{ends:?}");
+    assert_eq!(ends.len(), 8, "{ends:?}");
     assert!(ends.iter().all(|reason| !matches!(reason, Reason::NoRight | Reason::TooSlow | Reason::Busy)));
+    for reason in [Reason::Stopped, Reason::NoProgram, Reason::OldProgram] {
+        assert!(ends.contains(&reason), "{reason:?}");
+    }
 }
 
 #[test]

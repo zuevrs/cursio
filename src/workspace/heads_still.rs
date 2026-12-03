@@ -64,6 +64,8 @@ pub(super) struct HeadsStill {
     /// The heads that the pointer was moved onto (GPUI's `on_hover`), so that the one under the pointer stays when something else changes. GPUI also says it, at every frame, of a head that a
     /// pane's move has put under a pointer that rests, so it is taken only while no head is held (`onto`).
     onto: BTreeSet<PaneId>,
+    /// The heads whose buttons the pointer is on (GPUI's `on_hover` of the box that holds them). A button says its own tip, and the card of its head does not come over it.
+    tools: BTreeSet<PaneId>,
 }
 
 impl HeadsStill {
@@ -114,6 +116,20 @@ impl HeadsStill {
     /// Whether the head of `id` may be lit by what lies under the pointer.
     pub(super) fn lights(&self, id: PaneId) -> bool {
         !self.held || self.onto.contains(&id)
+    }
+
+    /// GPUI said that the pointer is now on the buttons of the head of `id` or has left them. Whether that changed anything, so that the head is drawn again without its card or with it.
+    pub(super) fn on_tools(&mut self, id: PaneId, on: bool) -> bool {
+        if on {
+            self.tools.insert(id)
+        } else {
+            self.tools.remove(&id)
+        }
+    }
+
+    /// Whether the pointer is on a button of the head of `id`: the card of the head does not come then, the button's own tip does.
+    pub(super) fn on_a_button(&self, id: PaneId) -> bool {
+        self.tools.contains(&id)
     }
 }
 
@@ -282,6 +298,17 @@ mod tests {
         // A key brings another tab whose panes stand where these did.
         still.frame(Sight::of(8, &[(5, rect(10.0)), (6, rect(420.0))], false));
         assert!(!still.lights(5) && !still.lights(6), "another tab is a change, whatever the places of its panes");
+    }
+
+    #[test]
+    fn the_buttons_of_a_head_are_the_buttons_of_that_head_only_and_the_news_is_news_once() {
+        let mut still = HeadsStill::default();
+        assert!(!still.on_a_button(1), "nothing was heard yet");
+        assert!(still.on_tools(1, true), "the pointer came onto the buttons: the head is drawn again, without its card");
+        assert!(!still.on_tools(1, true), "and the same news again changes nothing");
+        assert!(still.on_a_button(1) && !still.on_a_button(2), "of this head and of no other");
+        assert!(still.on_tools(1, false), "the pointer left them: the head is drawn again so that its card may come");
+        assert!(!still.on_a_button(1) && !still.on_tools(1, false), "and that is the whole of it");
     }
 
     #[test]

@@ -66,7 +66,46 @@ fn put(seen: &mut BTreeMap<String, Seen>, name: String, mut at: Seen) {
     if at.7.is_none() {
         at.7 = seen.get(&name).and_then(|before| before.7);
     }
+    // A name that the table does not have is one that the last frame of its window did not paint (`end_frame`): this is its first frame, and its size is what it opened at.
+    if !seen.contains_key(&name) {
+        FIRST_SIZES.with(|first| first.borrow_mut().insert(name.clone(), (at.2, at.3)));
+    }
     seen.insert(name, at);
+}
+
+#[cfg(feature = "offscreen")]
+std::thread_local! {
+    /// The width and height that each name had in the first frame of its last appearance: a card that is put away and comes again has a new first frame (`first_size`).
+    static FIRST_SIZES: std::cell::RefCell<BTreeMap<String, (f32, f32)>> = const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+/// The width and height that the control of this name had in the first frame that painted it after it was away: what a card opened at, to be set beside what it is now
+/// (`card_sizes`). None for a name that was never painted.
+#[cfg(feature = "offscreen")]
+pub fn first_size(name: &str) -> Option<(f32, f32)> {
+    FIRST_SIZES.with(|first| first.borrow().get(name).copied())
+}
+
+/// Whether this name is that of a card that a head opens (the pane's card, the card of its programs, the pane's menu, the list of what is going on, the door of a hand-off):
+/// the ones that open at the size they keep.
+#[cfg(feature = "offscreen")]
+fn is_a_head_card(name: &str) -> bool {
+    let numbered = |prefix: &str| name.strip_prefix(prefix).is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()));
+    numbered("tab-card-") || numbered("pane-proc-popover-") || matches!(name, "pane-menu" | "activity-card" | "handoff-door")
+}
+
+/// One line for each card of a head that is drawn now: its name, the size it had in its first frame, the size it has now, and `same` where the two are within half a point
+/// and `differs` where they are not. A card that opens small and grows is the line that says `differs`.
+#[cfg(feature = "offscreen")]
+pub fn card_sizes() -> String {
+    let names: Vec<String> = with_seen(|seen| seen.keys().filter(|name| is_a_head_card(name)).cloned().collect());
+    let mut out = String::new();
+    for name in names {
+        let (Some((w0, h0)), Some((_, _, w, h, ..))) = (first_size(&name), drawn_of(&name)) else { continue };
+        let same = (w0 - w).abs() <= 0.5 && (h0 - h).abs() <= 0.5;
+        out.push_str(&format!("{name} first {w0:.1}x{h0:.1} now {w:.1}x{h:.1} {}\n", if same { "same" } else { "differs" }));
+    }
+    out
 }
 
 /// Where each named control was drawn last. In `cargo test`, each test thread runs its own `TestAppContext` and keeps its own table
@@ -452,6 +491,8 @@ pub fn forget_exact(name: &str) {
     with_seen(|seen| {
         if seen.get(name).is_some_and(|at| !painted_beside(at)) {
             seen.remove(name);
+            // The next frame that paints it is a first frame again.
+            FIRST_SIZES.with(|first| first.borrow_mut().remove(name));
         }
     });
     #[cfg(not(feature = "offscreen"))]
@@ -520,6 +561,18 @@ pub fn lowest_with_prefix(prefix: &str, y_min: f32, y_max: f32) -> Option<(Strin
 pub fn all() -> String {
     with_seen(|seen| {
         seen.iter()
+            .map(|(name, (x, y, w, h, ..))| format!("{name}: {x:.0} {y:.0} {w:.0} {h:.0}\n"))
+            .collect()
+    })
+}
+
+/// Every control that was painted by the window numbered `window`, one to a line (a script's `controls FILE agent`): two windows draw some names alike, and the registry keeps the one
+/// that painted a name last.
+#[cfg(feature = "offscreen")]
+pub fn all_in(window: u64) -> String {
+    with_seen(|seen| {
+        seen.iter()
+            .filter(|(_, at)| at.7.is_some_and(|(owner, _)| owner == window))
             .map(|(name, (x, y, w, h, ..))| format!("{name}: {x:.0} {y:.0} {w:.0} {h:.0}\n"))
             .collect()
     })

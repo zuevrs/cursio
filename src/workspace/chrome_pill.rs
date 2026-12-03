@@ -340,10 +340,6 @@ impl Workspace {
 
     /// How many buttons the pill's second capsule holds: the way back for the list, and the new tab's plus unless the person hid it (`pill_buttons`).
     pub(super) fn pill_button_count(&self) -> usize {
-        // The Zen of a window that holds one agent has no way out to put in the corner (`Zen::locked`).
-        if self.zen_locked() {
-            return 0;
-        }
         // The first button is the list's door, and with the list at the right the door to Files and Changes, which the person may have hidden (`corner_files_door`).
         let first = if self.corner_files_door() { usize::from(!self.config.bar_buttons().has("files")) } else { 1 };
         // Zen mode keeps the way out and nothing else in the corner (`zen.rs`).

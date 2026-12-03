@@ -108,11 +108,8 @@ impl Reveal {
         let ms = now.saturating_duration_since(epoch).as_millis() as u64;
         let before = cache.cut();
         let ended = self.ended.take();
-        // The answer that is being written: the last item of a turn that is at work, while the reader is at the end.
-        let writing = match log.items.last() {
-            Some(Item::Said(_)) if allowed && !away && log.working.is_some() && !log.over => Some(log.items.len() - 1),
-            _ => None,
-        };
+        // The answer that is being written: the last item of a turn that is at work, while the reader is at the end (a message that waits behind it is not its end: `ChatLog::writing_item`).
+        let writing = log.writing_item().filter(|_| allowed && !away);
         if !allowed {
             self.active = None;
         }

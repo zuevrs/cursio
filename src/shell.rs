@@ -1215,6 +1215,8 @@ impl Shell {
             WorkspaceEvent::PointAtScreen => self.point_at_screen(window, cx),
             WorkspaceEvent::QuickEntry => self.toggle_quick_entry(window, cx),
             WorkspaceEvent::QuickTerminal => self.quick_terminal_from_the_palette(window, cx),
+            // The window of an agent answers its own way back (`agent_window.rs`); the first window has none to ask for.
+            WorkspaceEvent::BackHome => {}
             WorkspaceEvent::Settings => self.open_settings(window, cx),
             // The palette's `Scene...`: the card that chooses what stands behind the Threads, tried behind it (`shell/scene.rs`).
             WorkspaceEvent::Scene => self.open_scene_card(window, cx),

@@ -622,6 +622,21 @@ impl VendorAcpQuirks for CodexQuirks {
         })
     }
 
+    /// Codex's adapter is started with `CODEX_PATH` naming Cursio's own relay (`cursio app-server`, which runs the person's `codex`: `acp::cli::agent_command`), so the `codex` that the
+    /// package brings as an optional dependency of `@openai/codex` (a 160 MB download, 400 MB on disk) is never run, whether the person has Codex or not; the first Thread fetches the adapter and
+    /// its libraries (2.6 MB, 24 packages). Where the relay is not Cursio's own file (a test, a build that is not named `cursio`) the adapter runs its own program and the package is fetched whole.
+    fn own_program(&self) -> Option<&'static super::npm_spec::OwnProgram> {
+        static OWN: super::npm_spec::OwnProgram = super::npm_spec::OwnProgram {
+            reach: super::npm_spec::Reach::Relay,
+            carrier: "@openai/codex",
+            oldest: None,
+            update: None,
+            whole_mb: 165,
+            lean_mb: 3,
+        };
+        Some(&OWN)
+    }
+
     /// Codex's adapter passes the app-server's own `CodexErrorInfo` as `data.codexErrorInfo` (the protocol's enum, camel case: a bare name for
     /// most of them, `"usageLimitExceeded"`, and an object that holds the name for the few that carry a status, `{"httpConnectionFailed":
     /// {"httpStatusCode": 502}}`). The name is read in either form and in either case, and a name that is not here (`other`, `sandboxError`,

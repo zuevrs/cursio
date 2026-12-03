@@ -141,6 +141,9 @@ mod ago_words;
 mod end_words;
 mod closed_words;
 mod stream_mend;
+mod stream_marks;
+mod table_items_writing;
+mod writing_item;
 mod count_rolls;
 mod batch_line_words;
 mod verb_entry;
@@ -150,6 +153,10 @@ mod slow_frames;
 mod thread_cards;
 mod air_goal;
 mod reflow_ease;
+// The detector of a flash as logic: frames made by hand, and what `flash_frames::find` says of them.
+#[cfg(feature = "offscreen")] mod flash_frames;
+// The frames files of earlier runs, read again by the detector as it is now.
+#[cfg(feature = "offscreen")] mod flash_again;
 mod jump_glide;
 mod page_keys;
 mod mode_in_foot;

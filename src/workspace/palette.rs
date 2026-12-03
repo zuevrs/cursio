@@ -558,6 +558,8 @@ impl Workspace {
             // The title says where a press goes: out of full screen while the window fills the screen, into it otherwise. The last frame noted which.
             Command::ToggleFullScreen if self.full_screen.get() => while_on(command, entry),
             Command::ZenMode if self.zen_on() => while_on(command, entry),
+            // In the window of an agent the one command takes the agent back to the window it came from (`agent_window.rs`): the title says so.
+            Command::MoveToWindow if self.agent.is_some() => while_on(command, entry),
             // The title says where a press goes: back beside the panes while the panel fills the window, over it otherwise.
             Command::FilesFill if self.files.fills => while_on(command, entry),
             // The same for the choice of two ways to show the top buttons while the list is away: the title says the way a press goes to.
@@ -906,8 +908,9 @@ impl Workspace {
                     // The link is of a Thread and the session it has said: a plain shell, or an agent that has not said which, has none to copy. Shift-Command-C is the Terminal's own (the last output) in an agent's
                     // own screen, so the row stands over a Thread only, as the two prompt keys' rows do, and the key that it shows is the one that does it.
                     Command::CopyThreadLink => front.is_some_and(|tab| self.panes.get(&tab.focused).is_some_and(|pane| pane.shows_chat()) && self.thread_link_of(tab.focused, cx).is_some()),
-                    // The agent in front goes out into a window of its own: listed over an agent that runs in this window, and over nothing else (`agent_window.rs`).
-                    Command::MoveToWindow => front.is_some_and(|tab| self.can_move_to_window(tab.focused, cx)),
+                    // The agent in front goes out into a window of its own: listed over an agent that runs in this window, and over nothing else; in the window of an agent that was taken out
+                    // of another, over that agent, where it is the way back (`agent_window.rs`).
+                    Command::MoveToWindow => front.is_some_and(|tab| self.can_move_to_window(tab.focused, cx) || self.can_move_back_to_window(tab.focused, cx)),
                     // Any pane has a number: the one `cursio ps` prints for it. A window with no tab has no pane.
                     Command::CopyPaneNumber => front.is_some_and(|tab| self.panes.contains_key(&tab.focused)),
                     // The list is drawn over the panes of a window that has a tab: the window with none draws no overlay (`empty_window::NOT_HEARD`).

@@ -166,6 +166,16 @@ impl Workspace {
         cx.notify();
     }
 
+    /// What the window says first: that every tab was closed, or, where the tab that it had is out in a window of its own (`move_pane_to_window`), that it is there and what brings it
+    /// back. Left empty by that move, the window said `Every tab closed.`, which is what a person reads as the agent being gone.
+    pub(super) fn empty_first_sentence(&self) -> &'static str {
+        match self.moved.len() {
+            0 => tr!(EVERY_TAB_CLOSED),
+            1 => tr!("The tab is in a window of its own: closing that window brings it back."),
+            _ => tr!("The tabs are in windows of their own: closing a window brings its tab back."),
+        }
+    }
+
     /// What the window looks like with no tab: the mark, what happened, one thing to do, and the line at the foot where the window says what
     /// it just did (b341: `say_here` has no pane to speak in the corner of here, and it was silent).
     pub(super) fn render_empty(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
@@ -341,7 +351,7 @@ impl Workspace {
                         .text_center()
                         .text_size(px(12.5))
                         .text_color(theme.text_dim)
-                        .child(format!("{} {}", tr!(EVERY_TAB_CLOSED), tr!("Start a Thread to work with an agent, or a Terminal for a shell"))),
+                        .child(format!("{} {}", self.empty_first_sentence(), tr!("Start a Thread to work with an agent, or a Terminal for a shell"))),
                 )
                 .child(div().mt(px(8.0)).flex().items_center().gap(px(10.0)).child(first_button).child(second_button))
                 // The way back for the tab that was closed, quiet under the two buttons that make a new one (there is none to give back: no button).

@@ -687,6 +687,22 @@ impl VendorAcpQuirks for ClaudeQuirks {
         })
     }
 
+    /// The person's own `claude` stands in the place of the copy that the SDK brings (`claude-agent-acp` 0.113.0, `dist/claude-cli.js`: `CLAUDE_CODE_EXECUTABLE` first, then the
+    /// CLI shipped beside it, then the SDK's platform package), so a first Thread fetches the adapter and its libraries (11.6 MB, 114 packages) and not the 174 MB program that
+    /// the SDK would run instead; `claude --version` of an older program than 2.0.0 (the Claude Agent SDK begins at Claude Code 2.0) is told to update by the agent's own line. The
+    /// floor is a reading of the SDK's history and no program that was tried (no real agent runs in a test), so it is kept low: a real check of an older `claude` is owed.
+    fn own_program(&self) -> Option<&'static super::npm_spec::OwnProgram> {
+        static OWN: super::npm_spec::OwnProgram = super::npm_spec::OwnProgram {
+            reach: super::npm_spec::Reach::Variable("CLAUDE_CODE_EXECUTABLE"),
+            carrier: "@anthropic-ai/claude-agent-sdk",
+            oldest: Some("2.0.0"),
+            update: Some("claude update"),
+            whole_mb: 185,
+            lean_mb: 12,
+        };
+        Some(&OWN)
+    }
+
     /// Claude Code's adapter (`claude-agent-acp` 0.99.0, `acp-subagents.js` 4 to 15) picks how it shows a helper (the `Task` tool) from what the
     /// client says in `initialize`: with an object `capabilities.subagents` it takes the form of the RFD, a launch call that is hidden and then
     /// `subagent_update` and `session_message`. Of the three only `subagent_update` is read (`acp::engine::subagent_update`, b1518: the helper's card,

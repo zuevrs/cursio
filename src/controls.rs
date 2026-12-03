@@ -1685,9 +1685,15 @@ impl gpui_kit::Element for PopupCorner {
     }
 }
 
+/// Where the menus of the window and its palette lie among the deferred layers: over the cards that a Thread docks over its field (`foot_card`: what runs, what is asked; they are
+/// deferred at the default 0) and over the card of a row (`workspace::beside_card::CARD_PRIORITY`, 1), under the kit's own popups and the submenus of a menu (`POPUP_PRIORITY` and
+/// one more) and the tips. A menu in the tree's own order was painted before every deferred layer, so the card of what a Thread had left running stood over the middle of the
+/// pane's menu and took the presses that were meant for its lines.
+pub const MENU_PRIORITY: usize = 2;
+
 /// A menu of the library where it was asked for, over the whole window: what is behind it takes no clicks, and a click on the
 /// layer is a click "anywhere else" (`away`). It floats as a menu does (`pop_wrapper`: the corner and the three layers of step 1 round the library's own frame),
-/// comes in as a menu does (`mount`), and is kept inside the window.
+/// comes in as a menu does (`mount`), and is kept inside the window. It is drawn at `MENU_PRIORITY`, over the cards of a Thread's field.
 pub fn popup_layer(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f32), away: MenuDismiss) -> AnyElement {
     popup_layer_from(id, menu, at, gpui_kit::Anchor::TopLeft, away)
 }
@@ -1716,22 +1722,25 @@ impl RenderOnce for PopupLayer {
         let edge = design::popover_edge(library.popover, library.popover_foreground);
         let (away_left, away_right) = (self.away.clone(), self.away);
         let (id, at, menu, corner) = (self.id, self.at, self.menu, self.corner);
-        div()
-            .id(id)
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .occlude()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
-            .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
-            .child(
-                anchored().anchor(corner).position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(mount(
-                    // The library draws its own ring and two thin shadows on its menu and cannot be told not to: the wrapper adds the corner and the three layers of step 1.
-                    pop_wrapper(dark, edge).child(crate::probe::named(div().child(PopupCorner::new(menu)), move || id.to_string())),
-                    id,
-                )),
-            )
+        gpui_kit::deferred(
+            div()
+                .id(id)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
+                .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
+                .child(
+                    anchored().anchor(corner).position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(mount(
+                        // The library draws its own ring and two thin shadows on its menu and cannot be told not to: the wrapper adds the corner and the three layers of step 1.
+                        pop_wrapper(dark, edge).child(crate::probe::named(div().child(PopupCorner::new(menu)), move || id.to_string())),
+                        id,
+                    )),
+                ),
+        )
+        .with_priority(MENU_PRIORITY)
     }
 }
 

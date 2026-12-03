@@ -1023,12 +1023,20 @@ impl Workspace {
     }
 
     /// Another pane of this window (any tab, Terminal or Thread form) that has `session` open and has not ended (`session_at_work`), and the
-    /// name of its tab as the strip calls it.
+    /// name of its tab as the strip calls it. The panes of the windows that hold an agent taken out of this one count (`agent_window.rs`), and so do the panes of the window that
+    /// this one was made from, where this is such a window.
     pub(super) fn holder_of_session(&self, for_pane: PaneId, session: &str, cx: &gpui_kit::App) -> Option<crate::chat_states::Holder> {
         let wanted = session.trim();
         if wanted.is_empty() {
             return None;
         }
+        self.own_holder_of_session(for_pane, wanted, cx)
+            .or_else(|| self.moved_holder_of_session(wanted, cx))
+            .or_else(|| self.home_holder_of_session(wanted, cx))
+    }
+
+    /// The panes of this window alone: another pane than `for_pane` that has `session` open and has not ended, and the name of its tab.
+    pub(super) fn own_holder_of_session(&self, for_pane: PaneId, wanted: &str, cx: &gpui_kit::App) -> Option<crate::chat_states::Holder> {
         let titles = self.tab_titles(&self.agents(cx), cx);
         for (ix, tab) in self.tabs.iter().enumerate() {
             for leaf in self.float.panes(tab) {
@@ -1042,8 +1050,7 @@ impl Workspace {
                 }
             }
         }
-        // An agent in a window of its own holds its session too (`agent_window.rs`).
-        self.moved_holder_of_session(wanted, cx)
+        None
     }
 
     /// The session that the program in `terminal` is in while it is at work: the one its agent said, or the one the pane was started to go back
@@ -1698,6 +1705,11 @@ mod switch_words_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_failed_tests.rs"]
 mod switch_failed_tests;
+
+// The tab of a first Thread whose adapter could not be put on the computer: the agent's own screen and the way out are there for every cause (`pack_adapter_first_start_offline_1203`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "start_failed_tests.rs"]
+mod start_failed_tests;
 
 // A screen that sent no line (nothing typed, or words in its box and no Return) goes to a plain new Thread and says nothing of an earlier session (`fix231`, A619; `fix238`).
 #[cfg(all(test, feature = "offscreen"))]

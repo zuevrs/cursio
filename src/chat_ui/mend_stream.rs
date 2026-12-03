@@ -10,13 +10,64 @@
 //! Only the last paragraph can be open (the lines after the last blank line that stands outside a code fence); a code fence that is not closed is the code
 //! block that is drawn as its source while it is written (`open_at`), and is left to that. The marks that are read are `**`, `*` and `~~` where they open a word
 //! (not `a*b` or `src/*.rs`), and the backtick: an underscore is the letter of too many names (`_config.yml`) to be told apart from emphasis by its start.
+//!
+//! What is not yet what it will be is left out of view too (`unformed`): the words of a link whose address has not begun (`[the notes of the`: the bracket was a raw character and the
+//! words moved by it when the address came), the mark of a block that has no word yet (`1.`, `-`, `##`: a paragraph of its own for a frame and then the first item of a list, a row of the
+//! Thread that went up by a line and down again) and the header of a table that has no line under it that says it is one. They come whole with their first word or their next line.
 
 /// `shown` with the marks that are open at its end closed, or none where nothing is open (the common case: nothing is made).
 pub(super) fn mend(shown: &str) -> Option<String> {
     let start = last_paragraph(shown)?;
     let tail = &shown[start..];
-    let mended = close_marks(tail)?;
-    Some(format!("{}{}", &shown[..start], mended))
+    let kept = &tail[..unformed(tail)];
+    match close_marks(kept) {
+        Some(mended) => Some(format!("{}{}", &shown[..start], mended)),
+        None if kept.len() < tail.len() => Some(format!("{}{}", &shown[..start], kept)),
+        None => None,
+    }
+}
+
+/// How much of the last paragraph is formed: the bytes of `tail` that a person is shown. What follows is not what it will be yet (see the head of this file): the words of a link that has no
+/// address, the mark of a block that has no word, the header of a table that has no delimiter row. The text that is kept, copied and found is never cut: this is for the view alone.
+fn unformed(tail: &str) -> usize {
+    let cut = scan(tail).bracket.unwrap_or(tail.len());
+    let kept = &tail[..cut];
+    if let Some(table) = unformed_table(kept) {
+        return table;
+    }
+    let body = kept.trim_end_matches([' ', '\t']);
+    let line = body.rfind('\n').map_or(0, |at| at + 1);
+    if is_bare_block_mark(&body[line..]) { line } else { cut }
+}
+
+/// Whether a line is the mark of a block and nothing else: a bullet, a number with or without its dot or bracket (`1` is the start of `1.`: it is held with it, or the line would be a
+/// paragraph for a frame and then the first item of a list), one to six hashes, a quotation mark.
+fn is_bare_block_mark(line: &str) -> bool {
+    let line = line.trim_start_matches(' ');
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    matches!(line, "-" | "+" | "*" | ">")
+        || (!line.is_empty() && line.len() <= 6 && line.bytes().all(|b| b == b'#'))
+        || ((1..=9).contains(&digits) && (line.len() == digits || (line.len() == digits + 1 && matches!(line.as_bytes()[digits], b'.' | b')'))))
+}
+
+/// Where a table's header begins when `tail` is a header that has no delimiter row under it yet, or the first marks of one (`|--`): the paragraph that is only a line that begins with a bar, or
+/// that line and a line of marks that do not make a delimiter of as many cells as the header has. None where the paragraph is anything else, and where the delimiter is whole.
+fn unformed_table(tail: &str) -> Option<usize> {
+    let mut lines = tail.split('\n');
+    let header = lines.next()?;
+    if !header.trim_start_matches(' ').starts_with('|') {
+        return None;
+    }
+    match (lines.next(), lines.next()) {
+        (None, _) => Some(0),
+        (Some(under), None) => {
+            let under = under.trim();
+            let marks = under.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '));
+            let cells = |line: &str| line.trim().trim_matches('|').split('|').count();
+            (marks && (under.is_empty() || !under.ends_with('|') || cells(under) < cells(header))).then_some(0)
+        }
+        _ => None,
+    }
 }
 
 /// Where the last paragraph of `text` begins, as a byte place: after the last blank line or the end of the last fence that stands outside a fence. None where
@@ -72,6 +123,14 @@ fn names_a_file(rest: &str) -> bool {
     word.contains(['.', '/', '\\', '_'])
 }
 
+/// The most of a paragraph that the words of a link that is not whole are held back for (`Open::bracket`): a `[` that stands farther back than this is a character of the text, as in `the range [0, 10)`.
+const MOST_LINK_TEXT: usize = 80;
+
+/// Whether the `[` at `at` can begin the words of a link: it stands where a mark may open, and the character after it is not a space (`- [ ] a task` is a box, `a[0]` an index).
+fn opens_link(tail: &str, at: usize) -> bool {
+    may_open_after(tail[..at].chars().next_back()) && tail[at + 1..].chars().next().is_none_or(|next| !next.is_whitespace())
+}
+
 /// What is open at the end of a paragraph.
 #[derive(Default)]
 struct Open<'a> {
@@ -83,6 +142,8 @@ struct Open<'a> {
     link: Option<(usize, usize)>,
     /// Where a mark that was just typed begins, with nothing after it: it has nothing to be about yet.
     dangling: Option<usize>,
+    /// The `[` that begins the words of a link that has no address yet: one that nothing has closed, or whose `]` is the last character (the `(` may come next), within `MOST_LINK_TEXT`.
+    bracket: Option<usize>,
 }
 
 fn scan(tail: &str) -> Open<'_> {
@@ -127,7 +188,10 @@ fn scan(tail: &str) -> Open<'_> {
                     }
                 }
                 ']' => {
-                    brackets.pop();
+                    let opened = brackets.pop();
+                    if here + 1 == tail.len() && let Some(opened) = opened.filter(|&at| opens_link(tail, at) && tail.len() - at <= MOST_LINK_TEXT) {
+                        open.bracket = Some(opened);
+                    }
                 }
                 '*' | '~' | '_' => {
                     let width = line[place..].bytes().take_while(|b| *b == ch as u8).count();
@@ -157,6 +221,9 @@ fn scan(tail: &str) -> Open<'_> {
             }
         }
         at += line.len();
+    }
+    if open.bracket.is_none() && open.link.is_none() {
+        open.bracket = brackets.iter().copied().find(|&at| opens_link(tail, at) && tail.len() - at <= MOST_LINK_TEXT);
     }
     open
 }

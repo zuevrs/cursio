@@ -492,6 +492,12 @@ impl Page {
         self.armed = page.then_some(items);
     }
 
+    /// A message was sent, has not come into the conversation yet and nothing has come after it: the conversation has `items` items now. The frames between the press of Send and the agent's
+    /// telling the message back are these (the field is empty and no turn is at work in them), and the round button was the microphone for them, between the arrow and the Stop.
+    pub(super) fn in_flight(&self, items: usize) -> bool {
+        self.armed.is_some_and(|before| items <= before)
+    }
+
     /// The conversation is told to the list (`sync`): the item that is the message that was sent, once it is among the items.
     pub(super) fn arrived(&mut self, items: &[Item]) -> Option<(usize, String)> {
         // The message that owns the page is still the item of its number: a conversation that began again, or is another, is not it, and

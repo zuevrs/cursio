@@ -315,6 +315,9 @@ impl ChatView {
     pub(super) fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The frame of a Thread begins here for the record of the slow ones, whatever else the window draws before it (a view that only a scroll made dirty is drawn without its parents).
         super::slow_frames::began();
+        // The detector of a flash reads the numbers of the list of the Thread that drew last (scripts and tests only).
+        #[cfg(feature = "offscreen")]
+        super::flash_frames::this_list(&self.list);
         let theme = self.theme;
         // Where the files that the words of the Thread name are looked for, for the chips of them (`file_chip`): the folder of an agent that works on this computer.
         file_chip::keep_root(cx.entity_id(), if self.local { self.agent_root(cx) } else { None });
@@ -424,6 +427,8 @@ impl ChatView {
         }
         // The new tab's page (`start_page`) names its tiles `chat-start-*`, and they are drawn again in each frame of the page.
         forget_named("chat-start-");
+        // The card of an adapter that is being fetched (`start_card`): it stands in the place of the quiet start line only while the fetch goes on.
+        forget_named("chat-fetch");
         // A Thread that is the new tab's page draws nothing of itself: no row, no field, no list. The page is a view of its own that fills the pane, and the
         // keyboard handle that the field has is the page's.
         if let Some(state) = &self.page {
@@ -492,6 +497,8 @@ impl ChatView {
             self.silent_bad = SilentBad::Unasked;
         }
         let preparing = terminal.read(cx).chat().and_then(|log| log.preparing.as_ref().map(|(_, secs)| *secs));
+        // What the first start of this agent is about to fetch, said before a byte has come (`Event::Fetching`): the card that says it and offers Stop (`start_card`).
+        let fetching = terminal.read(cx).chat().and_then(|log| log.fetching);
         // The field stands in the middle of the pane while the Thread has nothing said in it or its agent is starting (see `newroom`).
         let plain_fresh = self.states.read(cx).plain_fresh(cx);
         let wants_middle = self.wants_middle(cx);
@@ -631,14 +638,23 @@ impl ChatView {
                     );
                     // The line hangs under the row INSIDE the box of the glide, so that it goes up with the row (see `live_line::hang`).
                     let hung = turn_hold::under(live_line::hang(part, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view, hold_stacked);
-                    return (glide::tail(hung, entry, at, &view, cx), ends);
+                    let glided = glide::tail(hung, entry, at, &view, cx);
+                    #[cfg(feature = "offscreen")]
+                    let glided = super::flash_frames::row_mark(glided, entry.ix, entry.part, "answer");
+                    return (glided, ends);
                 }
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
                 match item {
                     Some(item) => {
                         let row = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view);
                         let hung = turn_hold::under(live_line::hang(row, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view, hold_stacked);
-                        (glide::tail(hung, entry, at, &view, cx), ends)
+                        let glided = glide::tail(hung, entry, at, &view, cx);
+                        #[cfg(feature = "offscreen")]
+                        let glided = {
+                            let shown = view.read_with(cx, |this, _| this.slots.get(entry.ix).map(|slot| slot.shown)).ok().flatten();
+                            super::flash_frames::row_mark(glided, entry.ix, entry.part, kind_word(&item, shown))
+                        };
+                        (glided, ends)
                     }
                     None => (div().into_any_element(), false),
                 }
@@ -717,7 +733,10 @@ impl ChatView {
                 .chat()
                 .is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. })));
         let written = !self.empty || !self.files.is_empty() || has_waiting_queue;
-        let sending = written && usable;
+        // A message that was sent and has not come into the Thread yet (`Page::in_flight`) is still being sent: the field is empty and no turn is at work in those frames, and the button was the
+        // microphone for them, a blink of the round button at every message (the arrow, the microphone, the Stop). It stays the arrow until the turn takes it over.
+        let in_flight = terminal.read(cx).chat().is_some_and(|log| self.rest.page.in_flight(log.items.len()));
+        let sending = (written || in_flight) && usable;
         // While the agent works or waits to be answered and there is nothing to send, the button is the way to stop it, as Escape is.
         // The question to sign in is no turn of the agent's to stop: nothing runs while it waits, and a stop square there asked what it would stop
         // (build240, his A712); the arrow is the muted one, as in a Thread that has nothing written.
@@ -1334,7 +1353,19 @@ impl ChatView {
         } else if agentless {
             (starting && !covered && middle).then(|| cards::agentless_view(self.machine.as_deref(), theme))
         } else {
-            (starting && !covered && middle && line_up).then(|| {
+            (starting && !covered && middle && (line_up || fetching.is_some())).then(|| {
+                // A start that fetches something is a card, from the first moment: it says what comes, how big it is and how far it has come, and has the person's Stop.
+                if let Some((mb, whole)) = fetching {
+                    let bytes = preparing.filter(|secs| *secs >= crate::adapters::COUNT_FROM).and_then(|_| if self.local { crate::adapters::fetched_so_far(&who) } else { None });
+                    let fetch = start_card::Fetch { who: who.clone(), whole, mb, secs: preparing, bytes };
+                    return start_card::start_card(
+                        fetch,
+                        theme,
+                        cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.tell(&crate::chat::Input::Cancel, cx);
+                        }),
+                    );
+                }
                 let terminal = self.terminal.read(cx);
                 starting_view(
                     &who,

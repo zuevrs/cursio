@@ -1494,6 +1494,8 @@ impl Command {
             Command::NavButtons => tr!("Hide back and forward buttons"),
             // The panel stays up while the keyboard is elsewhere: the one command says the way back, which lets it hide again.
             Command::KeepQuickTerminalOnTop => tr!("Let Quick Terminal hide when focus is lost"),
+            // In the window of an agent that was taken out of another, the one command is the way back (`agent_window.rs`).
+            Command::MoveToWindow => tr!("Move back to window"),
             _ => return None,
         })
     }

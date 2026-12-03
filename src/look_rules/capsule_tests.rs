@@ -69,6 +69,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/rows.rs", "dot 1, icon 4", "the ring of a pending step, 7 points; the `+` (its box and its disc) and the round arrow (its box and its disc) of the box that edits a message, icon only, as the field's"),
     ("src/chat_ui/side/card.rs", "icon 1", "the round Send and Stop button at the end of the side's field (one button that is the one or the other), icon only, as the Thread's"),
     ("src/chat_ui/slots.rs", "icon 1", "the round overflow button of the composer's bar, icon only"),
+    // A new row (the table is mended to the new fact, `pack_adapter_first_start_offline_1203`): the card of a first start that fetches draws its count as a line, as the loading skeleton does.
+    ("src/chat_ui/start_card.rs", "bar 2", "the track of the line under the fetch card's words and the part of it that has come, a bar a few points thick"),
     // Mended to the new fact (his A964e): the Stop is a click box of 28 with a smaller disc drawn in it, as Send is: the box (the shape of the keyboard's ring) and the disc.
     ("src/chat_ui/view_draft.rs", "icon 2", "the round Stop button, icon only: its click box and the disc drawn in it"),
     // Mended to the new fact (the chip of what the Thread has off is a chip of the foot row, a rectangle of the ladder as the rest of it): the pill on the top edge of the field is the one capsule left.

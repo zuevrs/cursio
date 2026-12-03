@@ -57,7 +57,10 @@ fn the_palette_lists_move_to_window_over_an_agent_that_runs_in_this_window_and_o
     bring_to_front(cx, &first, 1);
     assert!(move_it(cx, handle, &first, 2));
     let (_, agent) = seat_of(cx, &first, 2);
-    assert!(!lists_it(cx, &agent), "the window of an agent has its agent already: there is no second window to take it to");
+    // Mended to the new fact (rule 8): the window of an agent was said to have its agent already and to list nothing. It lists the same command, worded as the way back
+    // (`Move back to window`), because the window has a way back now (`can_move_back_to_window`).
+    assert!(lists_it(cx, &agent), "the window of an agent lists the command: for it the command is the way back");
+    assert_eq!(Command::MoveToWindow.title_while_on(), Some("Move back to window"), "worded as the way back");
     assert!(lists_it(cx, &first), "the agent that stayed is in front of the first window now, and it can go out too");
 }
 
@@ -74,9 +77,11 @@ fn the_command_takes_out_the_agent_in_front_and_over_a_shell_it_leaves_everythin
     assert_eq!(open_windows(cx), before + 1, "the Thread in front went into a window of its own");
     assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![3]]);
     let (agent_handle, agent) = seat_of(cx, &first, 2);
+    // Mended to the new fact (rule 8): asked again in the window that has the agent, the command made no second window and left the agent where it was. It is the way back now
+    // (`move_back_to_window`): still no second window, and the agent goes home as a tab of the window it came from, at its place, and the window of the agent closes.
     run_it(cx, agent_handle, &agent);
-    assert_eq!(open_windows(cx), before + 1, "asked again in the window that has the agent, the command makes no second window");
-    assert_eq!(tab_panes(cx, &agent), vec![vec![2]], "and the agent is still the one thing that the window holds");
+    assert_eq!(open_windows(cx), before, "asked again in the window that has the agent, the command makes no second window: it closes this one");
+    assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![2], vec![3]], "and the agent is back among the tabs, at the place its tab stood");
 }
 
 #[gpui_kit::test]

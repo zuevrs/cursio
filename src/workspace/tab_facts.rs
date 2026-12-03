@@ -80,6 +80,7 @@ pub(super) struct FactsState {
 }
 
 /// The last thing a pane's agent said, and the state of the pane it was read at.
+#[derive(Clone)]
 struct Said {
     key: u64,
     /// A number that is another when the agent took a step (`act_key`).
@@ -98,6 +99,41 @@ impl FactsState {
         let said = self.said.get(&id)?;
         let (text, who) = said.text.as_ref()?;
         Some(Last { text: text.clone(), who: who.clone(), at: said.at })
+    }
+}
+
+/// What a window has, for the card of one pane, that another window is not told by the program: the last thing the agent said and when this window saw it, its last steps, and what the
+/// look at git found of the folder of the pane's project. A window that is given the pane (`Carried`) is given this with it, or its card for the pane opens with less than the window
+/// the pane left had (no state, one line of programs fewer, no `Last` row) and grows as the window finds out what the other window knew.
+#[derive(Clone)]
+pub(super) struct Kept {
+    said: Option<Said>,
+    steps: Option<super::overview::steps::Steps>,
+    seen: Option<(PathBuf, (Instant, Seen))>,
+}
+
+impl FactsState {
+    /// What this window has of pane `id` for its card, and of the look at git of `root`, the folder of the pane's project.
+    pub(super) fn kept_of(&self, id: PaneId, root: Option<&Path>) -> Kept {
+        Kept {
+            said: self.said.get(&id).cloned(),
+            steps: self.steps.get(&id).cloned(),
+            seen: root.and_then(|root| self.seen.get(root).map(|seen| (root.to_path_buf(), seen.clone()))),
+        }
+    }
+
+    /// Takes what another window had of a pane (`kept_of`): what this window already has of it is not written over.
+    pub(super) fn take_kept(&mut self, id: PaneId, kept: Kept) {
+        let Kept { said, steps, seen } = kept;
+        if let Some(said) = said {
+            self.said.entry(id).or_insert(said);
+        }
+        if let Some(steps) = steps {
+            self.steps.entry(id).or_insert(steps);
+        }
+        if let Some((root, seen)) = seen {
+            self.seen.entry(root).or_insert(seen);
+        }
     }
 }
 

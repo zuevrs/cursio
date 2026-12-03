@@ -2385,7 +2385,20 @@ impl Workspace {
                     at_rest.words,
                 )
             })
-            .child(controls)
+            // The buttons stand in a box that hears the pointer come and go (`heads_still::on_tools`): a button says its own tip and the head's card does not come over it.
+            .child(
+                div()
+                    .id(("pane-tools", id))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                        if this.heads_still.on_tools(id, *on) {
+                            cx.notify();
+                        }
+                    }))
+                    .child(controls),
+            )
             .when_some(progress, |head, (shown, since)| head.child(crate::progress_bar::bar(shown, since, id, &theme)))
             // The line that sweeps along the foot of the head while the pane's other form is on its way (`switch_wait`).
             .when_some(waiting.as_ref(), |head, wait| head.child(switch_wait::line(wait, &theme)));
@@ -2399,10 +2412,13 @@ impl Workspace {
         let shape = self.card_shape(id);
         let head_focus = self.card_stop_handle(&format!("pane-head-{id}"), cx);
         // What the pane says of itself is on a card that comes when its head is rested on (what a child of the head has a tip of, the tile, the name and the buttons, says that instead),
-        // and stays for a link to be clicked: the card of its tab, for this pane alone (`pane_card`). Never while the pane's menu or a card that its head opened is up.
+        // and stays for a link to be clicked: the card of its tab, for this pane alone (`pane_card`). Never while the pane's menu or a card that its head opened is up, and never while the pointer is
+        // on a button: a head says one thing at a time. Both were ready under a pointer that rested on `...`, the button's plain tip was the one drawn, and the press took that tip away and
+        // showed the big card for the moment before the menu came (his A1223a, «сначала ... маленькая форма, а потом большая»).
         let card_open = panes::pane_hud_popover().is_some_and(|open| *open.key() == self.hud_key(id));
+        let on_a_button = self.heads_still.on_a_button(id);
         // It hangs `OPENS_CLEAR` under the head's tools and not a point under the pointer, where it lay over the first of them (b4483, `strip_card::hung_from_head`).
-        let card = (!menu_open && !card_open).then(|| self.pane_card(id, cx)).flatten().map(|card| super::strip_card::hung_from_head(card, super::opens_from::head_edge(rect)));
+        let card = (!menu_open && !card_open && !on_a_button).then(|| self.pane_card(id, cx)).flatten().map(|card| super::strip_card::hung_from_head(card, super::opens_from::head_edge(rect)));
         let header = probe::named(
             controls::key_stop(
                     header

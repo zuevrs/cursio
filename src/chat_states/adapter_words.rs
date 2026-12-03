@@ -37,6 +37,14 @@ pub fn line(who: &str, reason: Reason) -> String {
             tr_f!("{agent} could not be installed: npm may not write to its folder", agent = who),
             tr!("Fix its permissions (see Details), then try again"),
         ),
+        // The person's own Stop, an install that lost the big part of the package, and a program of their own that is too old for the Thread: the three that the first Thread of an agent
+        // that has to be fetched came with (`adapters::own`). The last has the agent's own way to update in the button under the line.
+        Reason::Stopped => (tr_f!("{agent} was not downloaded: you stopped it", agent = who), tr!("Press Try again to download it")),
+        Reason::NoProgram => (
+            tr_f!("{agent} was only partly downloaded: the connection may have dropped", agent = who),
+            tr!("Check the connection, then try again"),
+        ),
+        Reason::OldProgram => (tr_f!("{agent} on this computer is too old for its Thread", agent = who), tr!("Update it, then try again")),
         Reason::TooSlow | Reason::Busy => return did_not_start_line(who),
     };
     crate::io_words::with_next(&what, next)

@@ -57,7 +57,8 @@
 //!                     is not found yet (the program opens it before it writes into it). When the time is out it says `cursio: gave up waiting for the file PATH`
 //!                     on stderr, adds a line to the census of `CURSIO_SCRIPT_WAITS_LOG` and goes on, as `waitctl` and `wait_for` do (`CURSIO_SCRIPT_STRICT` ends
 //!                     the run there). PATH is one word: a path with a space in it cannot be waited for
-//! controls /tmp/c.txt [fresh]   the controls that the last frame of the window drew, each with where. A control that is gone (the rows of a list that was
+//! controls /tmp/c.txt [fresh] [agent|main]   the controls that the last frame of the window drew, each with where; `agent` or `main` as the last word is only what the window of an
+//!                     agent that was moved out, or the first window, drew (the two draw names alike). A control that is gone (the rows of a list that was
 //!                     put away, a card that was closed, the Thread that a Terminal took the place of) is not in the file once a frame without it has been
 //!                     drawn, and `ctl NAME` finds no box for it either: a frame forgets the names of its window that it did not paint. Every step starts
 //!                     with a frame, so the file is what the window showed when the step began; `fresh` draws a few frames first and forgets what was
@@ -104,8 +105,11 @@
 //! tabnames /tmp/s.txt    what each tab says of itself, as the strip, the sidebar and the lists draw it
 //! facts /tmp/s.txt       what each tab knows about itself: its branch, its ports, the last thing its agent said
 //! chat /tmp/s.txt     the conversation of the agent in the pane in front, when it tells one
+//! card_first_frame /tmp/s.txt   a line for each card of a head that is drawn (its card, its programs, its menu, the list of what is going on, the door of a hand-off): the size it
+//!                     had in the first frame that drew it, the size it has now, and `same` or `differs`: a card opens at the size it keeps
 //! window /tmp/w.txt      where the window is: x y width height
-//! inwindow settings   the settings are a window of their own: the steps after this one are for that window (`main`: the first window; `auto`: each step
+//! inwindow settings   the settings are a window of their own: the steps after this one are for that window (`agent` is the same for the window of an agent that was
+//!                     moved out of the first (`Move to window`), while no settings window is open; `resize agent W H` sizes it; `main`: the first window; `auto`: each step
 //!                     finds its own, as it does until the script says: a `ctl` goes to the window that drew the control, a key and a `render` to the window that the last `ctl`,
 //!                     `click` or `scroll` was for, and to the settings window while none has been since it opened; a scene that wants the first window while the settings
 //!                     window is open and the hand is in it says `inwindow main` before the `render`)
@@ -269,6 +273,9 @@
 //!                     `/tmp/m.txt` (`t=<t>ms clock=<clock>ms`)
 //! track /tmp/t.tsv ctl-name 0 50 100 150   step the virtual clock through non-decreasing offsets and write a TSV
 //!                     `t_ms\tx\ty\tw\th\topacity\tdx\tdy` of the named control's drawn bounds, opacity, and offset
+//! flashes start [png DIR]   write down every frame that is drawn from here on (the places of the Thread's rows, field, pill, line, cards and scroll thumb, and the list's
+//!                     numbers: `chat_ui/flash_frames.rs`); with `png` a picture of the two frames of each flash, jump, blink or reflow goes into DIR
+//! flashes stop OUT [frames FILE]   end it, write the findings to OUT as lines (`frame`, `element`, `kind`, `why`) and the frames to FILE, and say the counts on stderr
 //! ```
 //!
 //! In `CURSIO_MOTION=step`, `wait` is wall time (use `wait_for` for agent/PTY readiness) and only `tick`, `motionstrip`,
@@ -847,7 +854,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
             let (command, rest) = line.split_once(' ').unwrap_or((line, ""));
             if command == "inwindow" {
                 pinned = match rest.trim() {
-                    "settings" => Some(true),
+                    "settings" | "agent" => Some(true),
                     "main" => Some(false),
                     _ => None,
                 };
@@ -1506,7 +1513,19 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         crate::probe::forget();
                         settle(&window, cx).await;
                     }
-                    let _ = std::fs::write(path, crate::probe::all());
+                    // Two windows draw names alike (the list's `new-tab`, the bar's `files`): a script that asks for the window of an agent or for the first one reads only what that one drew,
+                    // and that window is drawn once more first, so that the names the two paint alike are its own (the registry keeps the one that painted a name last).
+                    let text = match controls_scope(rest) {
+                        Some(which) => {
+                            let handle = if which == "agent" { cx.update(|cx| crate::workspace::agent_window::newest_handle(cx)) } else { FIRST_WINDOW.with(std::cell::Cell::get) };
+                            if let Some(handle) = &handle {
+                                draw_one(handle, cx);
+                            }
+                            handle.map(|handle| crate::probe::all_in(handle.window_id().as_u64())).unwrap_or_default()
+                        }
+                        None => crate::probe::all(),
+                    };
+                    let _ = std::fs::write(path, text);
                 }
                 // Where the Tab key has the keyboard: the name of the stop that holds it, or `none` (a field, the terminal, a menu).
                 // The line after it names the key contexts along the focused path, from the window down, for reading what has the keys.
@@ -1522,6 +1541,11 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 #[cfg(feature = "offscreen")]
                 "opened" => {
                     let _ = std::fs::write(rest.trim(), crate::files::opened().join("\n"));
+                }
+                // The size that each card of a head had in the first frame it was drawn in and the size it has now, a line each (`probe::card_sizes`).
+                #[cfg(feature = "offscreen")]
+                "card_first_frame" => {
+                    let _ = std::fs::write(rest.trim(), crate::probe::card_sizes());
                 }
                 "dump" => {
                     flush_terminals(&shell, cx);
@@ -2807,6 +2831,21 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         eprintln!("cursio: serve: {why}");
                     }
                 }
+                #[cfg(feature = "offscreen")]
+                "flashes" => {
+                    crate::chat_ui::flash_frames::step(rest);
+                    // While a recording is on a frame is drawn every 16 ms of itself, as a window at work draws them: the steps between `start` and `stop` (a wait, a press, a
+                    // line typed) draw none of their own, and what they leave out is what a flash is made of.
+                    if rest.split_whitespace().next() == Some("start") && crate::chat_ui::flash_frames::recording() {
+                        cx.spawn(async move |cx| {
+                            while crate::chat_ui::flash_frames::recording() {
+                                cx.background_executor().timer(Duration::from_millis(16)).await;
+                                draw_now(&window, cx);
+                            }
+                        })
+                        .detach();
+                    }
+                }
                 other => eprintln!("cursio: unknown script step {other:?}"),
             }
         }
@@ -3047,11 +3086,17 @@ std::thread_local! {
     static HAND: std::cell::Cell<Option<(u64, bool)>> = const { std::cell::Cell::new(None) };
 }
 
+/// The second window of a run, the one that a step may be for besides the first: the settings window while it is open, else the window of an agent that was taken out
+/// of the first (`workspace::agent_window`), the newest of them. Its steps are routed as the settings window's are (`route`, `inwindow agent`, `resize agent W H`).
+fn other_window(cx: &mut gpui_kit::AsyncApp) -> Option<AnyWindowHandle> {
+    cx.update(|cx| crate::shell::settings_window::open_handle(cx).or_else(|| crate::workspace::agent_window::newest_handle(cx)))
+}
+
 /// Which window a step is for. The settings are a window of their own: a step that names a control goes to the window that drew it, a key and a picture (`render`) go to the window that
 /// the hand was last in (`HAND`), and a place (`click X Y`, `scroll X Y N`) is a place of the first window, unless `inwindow settings` pinned the steps after it to the settings window
 /// (`pinned` says which window the script asked for; none lets each step choose).
 fn step_window(first: AnyWindowHandle, pinned: Option<bool>, command: &str, rest: &str, cx: &mut gpui_kit::AsyncApp) -> AnyWindowHandle {
-    let Some(settings) = cx.update(|cx| crate::shell::settings_window::open_handle(cx)) else { return first };
+    let Some(settings) = other_window(cx) else { return first };
     if settings == first {
         return first;
     }
@@ -3060,7 +3105,7 @@ fn step_window(first: AnyWindowHandle, pinned: Option<bool>, command: &str, rest
     let drawn_by = rest.split_whitespace().find_map(crate::probe::window_of);
     #[cfg(not(feature = "offscreen"))]
     let drawn_by = None;
-    let resize_settings = command == "resize" && rest.trim_start().starts_with("settings");
+    let resize_settings = command == "resize" && ["settings", "agent"].iter().any(|word| rest.trim_start().starts_with(word));
     let (to_settings, hand_now) = route(command, pinned, HAND.with(std::cell::Cell::get), number, drawn_by, resize_settings);
     if let Some(hand_now) = hand_now {
         HAND.with(|last| last.set(Some((number, hand_now))));
@@ -3091,11 +3136,22 @@ fn route(command: &str, pinned: Option<bool>, hand: Option<(u64, bool)>, number:
 /// Lays out and paints the window now, whether or not anyone is looking, and the other window of the run that a step may be for (the first window, and the settings window while it is
 /// open), so that what a step for one of them did is drawn in the other too.
 fn draw_now(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
-    draw_one(window, cx);
-    let others = [FIRST_WINDOW.with(std::cell::Cell::get), cx.update(|cx| crate::shell::settings_window::open_handle(cx))];
+    // The window of an agent that was moved out draws names that the first window draws too (the list's `new-tab`, the bar's `files`) and the registry keeps the last painter's, so a step
+    // for that window is drawn after the others: `ctl new-tab` presses the plus of the window that the script is in.
+    let agent = cx.update(|cx| crate::workspace::agent_window::newest_handle(cx)) == Some(*window);
+    if !agent {
+        draw_one(window, cx);
+    }
+    let others = [FIRST_WINDOW.with(std::cell::Cell::get), other_window(cx)];
     for other in others.into_iter().flatten().filter(|other| other != window) {
         draw_one(&other, cx);
     }
+    if agent {
+        draw_one(window, cx);
+    }
+    // A script that records the frames (`flashes start`) writes this one down.
+    #[cfg(feature = "offscreen")]
+    crate::chat_ui::flash_frames::after_frame(window, cx);
 }
 
 /// Lays out and paints one window now.
@@ -4312,8 +4368,16 @@ mod waits_tests;
 #[cfg(any(feature = "offscreen", test))]
 mod thumb;
 mod strict;
+/// The window that a `controls` step is for, when it names one after the file: `agent` is the window that `Move to window` made, `main` the first window. None is every control that is known.
+#[cfg(any(feature = "offscreen", test))]
+fn controls_scope(rest: &str) -> Option<&str> {
+    rest.split_whitespace().skip(1).find(|word| matches!(*word, "agent" | "main"))
+}
+
 #[cfg(test)]
 mod controls_tests;
+#[cfg(test)]
+mod controls_scope_tests;
 #[cfg(feature = "offscreen")]
 mod waitctl;
 mod waitfile;

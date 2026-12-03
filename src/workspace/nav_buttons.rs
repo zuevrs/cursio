@@ -81,9 +81,9 @@ pub(super) fn room() -> f32 {
 }
 
 impl Workspace {
-    /// Whether the capsule is drawn at all: the switch is on, and this is no window of one agent (it has no bar and no list).
+    /// Whether the capsule is drawn at all: the switch is on. The window of an agent taken out of another has the bar and the list, and so the capsule, as the first window has it.
     pub(super) fn nav_buttons_shown(&self) -> bool {
-        self.config.nav_buttons && self.agent.is_none()
+        self.config.nav_buttons
     }
 
     /// The capsule: the half that goes back, the half that goes forward, and the badge of the run that is going on while there is one. None while the switch is off.

@@ -20,7 +20,7 @@ const QUICK_TERMINAL: &str = "the quick terminal is a panel of a Mac's alone so 
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 129] = [
+const STEPS: [(&str, &str); 131] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -30,6 +30,8 @@ const STEPS: [(&str, &str); 129] = [
     ("banner", WORKS),
     ("bell", WORKS),
     ("bench", WORKS),
+    // The two steps of the pack of the bugs of 2026-12-03: `card_first_frame` writes what the cards of a head measured in their first frame and `flashes` records the frames of a window; both go by the offscreen arms that a Windows build has, and nothing of the system takes part.
+    ("card_first_frame", WORKS),
     ("chat", WORKS),
     ("chatfind", WORKS),
     ("chatstart", WORKS),
@@ -59,6 +61,7 @@ const STEPS: [(&str, &str); 129] = [
     ("dump", WORKS),
     ("facts", WORKS),
     ("firstrun", WORKS),
+    ("flashes", WORKS),
     ("frame", WORKS),
     ("frametimes", WORKS),
     ("fullscreen", FLAG),

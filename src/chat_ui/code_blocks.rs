@@ -1204,15 +1204,21 @@ pub(super) fn shared_block_view(
         // stands in the answer's flow: the room between two blocks is not in either of them (`gap_between`, put on by the column that holds them), so that it is read from the
         // boxes (`thread_gaps_lint`).
         // The words of the column hold a table that stands out of their edge to the box's, as every framed block of the column does; the words round it keep theirs (`prose_view_with`).
-        SharedBlock::Prose(words) => named(
-            div().w_full().flex().flex_col().child(if of_the_column {
+        SharedBlock::Prose(words) => {
+            // The block that ends an answer that is being said is the one whose table has nothing under it yet that is written (`prose_view_writing_at_end`). Whether the answer is being said
+            // is the Thread's own word (`SaidStore::held`), the same with the fade as without it.
+            let last = view
+                .read_with(cx, |this, _| this.said_blocks.held(ix) && this.said_blocks.map().borrow().get(&ix).is_some_and(|said| at + 1 == said.blocks.len()))
+                .unwrap_or(false);
+            let words = if last {
+                prose_view_writing_at_end(("said", id), words.clone(), theme, view, motion, narrow, of_the_column)
+            } else if of_the_column {
                 prose_view_in_column(("said", id), words.clone(), theme, view, motion, narrow)
             } else {
                 prose_view_moving(("said", id), words.clone(), theme, view, motion, narrow)
-            }),
-            move || format!("chat-prose-{id}"),
-        )
-        .into_any_element(),
+            };
+            named(div().w_full().flex().flex_col().child(words), move || format!("chat-prose-{id}")).into_any_element()
+        }
         SharedBlock::Heading(level, words) => named(
             div()
                 .w_full()
@@ -1458,31 +1464,41 @@ pub(super) fn prose_view_shared(id: (&'static str, usize), words: SharedString, 
 /// The same, in the colour `ink` when there is one (the library sets the words of a view that has a style of its own in the text colour of
 /// the theme, whatever colour the box round it has: a quiet or a red line needs the colour on the view).
 pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, door: &WeakEntity<ChatView>) -> AnyElement {
-    prose_view_with(id, words, theme, ink, None, door, false, false)
+    prose_view_with(id, words, theme, ink, None, door, false, false, false)
 }
 
 /// The same, for the words of the answer: when `motion` is one, the library fades in the words that an update adds to them (`reveal::fade`).
 pub(super) fn prose_view_moving(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool) -> AnyElement {
-    prose_view_with(id, words, theme, None, motion, door, narrow, false)
+    prose_view_with(id, words, theme, None, motion, door, narrow, false, false)
 }
 
 /// The same, for the words that stand in the column itself (not in a list item, a quotation or a fold): a table among them is a framed block of the column and takes the box's own edges
 /// (`prose_view_with`).
 fn prose_view_in_column(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool) -> AnyElement {
-    prose_view_with(id, words, theme, None, motion, door, narrow, true)
+    prose_view_with(id, words, theme, None, motion, door, narrow, true, false)
+}
+
+/// The same, for the block that is the END of the answer that is being written: a table that ends its words is not given the three items that stand under a table until
+/// something comes after it or the answer is done (`ends_the_words`). `of_the_column` is as for `prose_view_in_column`.
+pub(super) fn prose_view_writing_at_end(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool, of_the_column: bool) -> AnyElement {
+    prose_view_with(id, words, theme, None, motion, door, narrow, of_the_column, true)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, motion: Option<&TextViewMotion>, door: &WeakEntity<ChatView>, narrow: bool, of_the_column: bool) -> AnyElement {
+fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, motion: Option<&TextViewMotion>, door: &WeakEntity<ChatView>, narrow: bool, of_the_column: bool, writing_at_end: bool) -> AnyElement {
     let ix = id.1;
     let in_the_sheet = id.0 == table_big::LAYER;
     let door = door.clone();
     let motion = motion.cloned();
     // `base` is where the words of the view begin in the words of the block: a table is known by its place in the block (the names of its signs, what `Expand` opens), which is the
     // same whether the words round it are cut away from it or not.
-    let build = move |view_id: gpui_kit::ElementId, words: SharedString, base: usize| {
+    // `last` is whether the view is the one that holds the end of the words: only a table that ends THEM is still being written (`ends_the_words`), not one that has the words of
+    // another part after it.
+    let build = move |view_id: gpui_kit::ElementId, words: SharedString, base: usize, last: bool| {
         let door = door.clone();
         let tables = door.clone();
+        let said = words.clone();
+        let writing = writing_at_end && last;
         let style = prose_style_for(theme, &words, narrow);
         let view = TextView::markdown(view_id, words)
             .style(style)
@@ -1502,6 +1518,9 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
             // Three quiet items under each table: `Expand`, which opens it large (the table that is open large has none), `Copy as cells`, and the sign that copies the table as Markdown, as the library
             // reads it back, and not the words of its cells.
             .table_actions(move |table, window, cx| {
+                if writing && ends_the_words(&said, table.span.as_ref().map(|span| span.end)) {
+                    return div();
+                }
                 let at = base + table.span.as_ref().map_or(0, |span| span.start);
                 let sign = Clipboard::new(SharedString::from(format!("copy-table-{ix}-{at}")))
                     .with_size(Size::Small)
@@ -1522,9 +1541,9 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
         if let Some(parts) = of_the_column.then(|| table_rows::cut_at_tables(&words)).flatten() {
             return cut_at_tables_view(id, &words, parts, build);
         }
-        return build(id.into(), words, 0).into_any_element();
+        return build(id.into(), words, 0, true).into_any_element();
     }
-    in_pieces_with(id, words.as_ref(), true, |id, words| build(id, SharedString::from(words), 0))
+    in_pieces_with(id, words.as_ref(), true, |id, words| build(id, SharedString::from(words), 0, true))
 }
 
 /// The words of the column that have a table in them (`table_rows::cut_at_tables`), as a view for each part: the table is a plate that stands out of the edge of the words to the box's,
@@ -1536,8 +1555,9 @@ fn cut_at_tables_view(
     id: (&'static str, usize),
     words: &SharedString,
     parts: Vec<(std::ops::Range<usize>, bool)>,
-    build: impl Fn(gpui_kit::ElementId, SharedString, usize) -> TextView,
+    build: impl Fn(gpui_kit::ElementId, SharedString, usize, bool) -> TextView,
 ) -> AnyElement {
+    let count = parts.len();
     div()
         .w_full()
         .flex()
@@ -1545,10 +1565,23 @@ fn cut_at_tables_view(
         .gap(px(BLOCK_GAP))
         .children(parts.into_iter().enumerate().map(|(at, (place, is_table))| {
             let named = if at == 0 { id.into() } else { gpui_kit::ElementId::named_usize(format!("{}-{at}", id.0), id.1) };
-            let view = build(named, SharedString::from(words[place.clone()].to_string()), place.start);
+            let view = build(named, SharedString::from(words[place.clone()].to_string()), place.start, at + 1 == count);
             if is_table { div().ml(px(-super::user_box::OUTDENT)).child(view).into_any_element() } else { view.into_any_element() }
         }))
         .into_any_element()
+}
+
+/// Whether the table that ends at `table_end` is the end of the `words` that are being said: only space comes after it, or lines that begin with a pipe, which are the rows of the table that
+/// are being written (the library ends the table at its last whole row, and the rows that go on from it are told a few words at a time, one or more in a piece of the stream: the items
+/// were up under the table in the frames in which such a line was there and gone in those in which it was not). The three items that stand under a table (`Expand`, `Copy as cells`, the sign that copies it) are at the end of the row then, which is
+/// where the row grows: each row of the table that came put them down by its height and the ease of the row took them up again, a control that jumped 20 to 30 points and came back for
+/// every row that a model wrote. They come with whatever follows the table (a block after a blank line), or when the answer is done.
+pub(super) fn ends_the_words(words: &str, table_end: Option<usize>) -> bool {
+    table_end.is_none_or(|end| {
+        // What is left of the line that the last whole row ends, and then lines that begin with a pipe (rows that the stream has not finished): a blank line, or a line of any other
+        // words, is a block after the table, and the table has its items. One row, or several in one piece of the stream, are the same.
+        words.get(end..).is_none_or(|rest| rest.trim_end().split('\n').skip(1).all(|line| line.trim_start().starts_with('|')))
+    })
 }
 
 /// Words for the library, one text view for each of the pieces that `pieces` cuts them into: the piece after the one above it, with

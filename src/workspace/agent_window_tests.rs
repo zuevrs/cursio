@@ -114,7 +114,9 @@ fn an_agent_is_taken_into_a_window_of_its_own_that_holds_it_and_nothing_else(cx:
         assert_eq!(agent.tabs.len(), 1, "one tab");
         assert_eq!(agent.panes.keys().copied().collect::<Vec<_>>(), vec![7], "one pane, the agent's");
         assert!(agent.panes[&7].chat.is_some(), "the Thread is made in the new window, over the terminal that the agent already had");
-        assert!(agent.zen_locked() && agent.zen_on(), "the window is the pane and its head, and nothing leaves that");
+        // Mended to the new fact (rule 8): the window of an agent was locked into Zen, the pane and its head and nothing else, and had no strip, no list and no panel. It is a window like
+        // the first now (`agent_window.rs`), and Zen is a key there as it is there.
+        assert!(!agent.zen_on(), "the window has the chrome of the first window: it is not in Zen");
         assert!(!agent.persist, "the window keeps no layout");
         // The first window has what it had: the new window did not take a tab of it.
         let first = first.read(cx);
@@ -175,27 +177,33 @@ fn the_window_of_an_agent_never_writes_the_layout_file_that_the_first_window_doe
     let _ = std::fs::remove_file(&path);
 }
 
+/// Mended to the new fact (rule 8): this was `nothing_ends_the_zen_of_the_window_of_an_agent`, which pinned the lock (the command, the button and two Escapes all left the window in
+/// Zen, so that it had no way to the strip, the list or the panels). Zen is a toggle in the window of an agent as it is in the first window: the command takes it in and out, and the
+/// two Escapes that the first window answers with are answered here.
 #[gpui_kit::test]
-fn nothing_ends_the_zen_of_the_window_of_an_agent(cx: &mut gpui_kit::TestAppContext) {
+fn zen_is_a_toggle_in_the_window_of_an_agent_as_it_is_in_the_first_window(cx: &mut gpui_kit::TestAppContext) {
     let (_guard, handle, first) = a_first_window(cx);
     give_a_tab(cx, handle, &first, 1);
     let carried = a_pane_to_carry(cx, &first, 7, true);
     let (agent_handle, agent) = open_for(cx, handle, &first, carried);
     let _ = agent_handle.update(cx, |_, window, cx| {
         agent.update(cx, |ws, cx| {
-            ws.leave_zen(window, cx);
+            assert!(!ws.zen_on(), "the window opens with its strip and its list, not in Zen");
             ws.toggle_zen(window, cx);
-            assert!(ws.zen_on(), "the command and the corner's button do not leave it");
-            assert_eq!(ws.pill_button_count(), 0, "the corner has no way out to show");
+            assert!(ws.zen_on(), "the command takes it in");
+            ws.leave_zen(window, cx);
+            assert!(!ws.zen_on(), "and the way out that the first window has is there");
+            ws.toggle_zen(window, cx);
+            assert!(ws.zen_on());
             // Escape twice, the way out of Zen in the first window.
             let escape = KeyDownEvent { keystroke: crate::testkit::keys::parse("escape").expect("a key"), is_held: false, prefer_character_input: false };
             ws.zen_key(&escape, window, cx);
             ws.zen_key(&escape, window, cx);
-            assert!(ws.zen_on(), "two Escapes do not leave it");
+            assert!(!ws.zen_on(), "two Escapes leave it");
         })
     });
     draw(cx, agent_handle);
-    cx.update(|cx| assert!(agent.read(cx).zen_on()));
+    cx.update(|cx| assert!(!agent.read(cx).zen_on()));
 }
 
 #[gpui_kit::test]

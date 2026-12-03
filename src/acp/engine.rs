@@ -761,6 +761,11 @@ const START_WITHIN: Duration = Duration::from_secs(30);
 /// kept apart from it: that one is for an agent that has already answered. Settings' Check of such an agent is given the same one
 /// (`catalogue::Launch::within`), so there is one number for it.
 pub(crate) const FETCHING_START_WITHIN: Duration = Duration::from_secs(120);
+/// How long an adapter that a card knows and that `npx` has to fetch (`adapters::adapter_for`: Claude Code's, Codex's, pi's) has to answer `initialize`: as long as an install of
+/// Cursio's own is let to go on (`adapters::INSTALL_MOST`, a quarter of an hour, which brings a package of 130 MB at 150 KB/s). The Thread's card says what is fetched and has a Stop
+/// (`chat_ui::start_card`), so a wait that is a live download is no failure and the person ends it when they want to; a program that exits ends the wait at once, as it always did. On
+/// 2026-10-24 a Claude Thread that was still fetching was ended after 30 s with a question about the protocol.
+pub(crate) const FETCHING_ADAPTER_START_WITHIN: Duration = Duration::from_secs(15 * 60);
 /// How long an agent that is asked for a session (`session/new`, `session/load`, `session/resume`) may say nothing before it is
 /// given up on: Ctrl-C leaves at any time, but a chat that waits for ever on one that never answers says nothing of why.
 pub(super) const SESSION_WITHIN: Duration = Duration::from_secs(120);
@@ -1539,7 +1544,7 @@ impl Engine {
             chat::Event::SignInByAgent { .. } => {}
             // The seconds of a launcher that fetches the agent are a live count and no part of the conversation (`fetching_tick`): a window that
             // comes later is told the next second, and has no use for the one that was.
-            chat::Event::Preparing { .. } => {}
+            chat::Event::Preparing { .. } | chat::Event::Fetching { .. } => {}
             // The work of a compaction that no turn holds is over: what a window that comes later is told of it goes too, and it is no row of the Thread.
             chat::Event::WorkOver => self.chat.working = None,
             chat::Event::Done { .. } | chat::Event::Over => {
@@ -1834,6 +1839,11 @@ impl Engine {
                 }
             }
             chat::Input::Set { id, value } => self.change(&id, &value, out),
+            // A Stop on the card of a start that `npx` is fetching for ends that wait (`stop_the_fetch`): only where the card was told, for a key that is pressed in the first seconds
+            // of a start has no Stop in front of it and ends nothing. Anywhere else it is the turn's.
+            chat::Input::Cancel if self.by_npx && matches!(self.phase, Phase::Init(_)) && self.fetching_told.is_some_and(|(since, _)| since == self.since) => {
+                self.stop_the_fetch(out)
+            }
             chat::Input::Cancel => self.cancel(out),
             chat::Input::Resend => self.window_resend(out),
             chat::Input::Unqueue { at, text } => self.unqueue(at, &text, out),
@@ -2144,9 +2154,15 @@ fn base_name(program: &str) -> String {
 /// a terminal and a fork say no more. It is the one place for the words, for a Thread that ends with them and for the Check that is given the
 /// same wait.
 pub(crate) fn launcher_silent_words(program: &str, press: &str) -> String {
+    launcher_silent_words_within(program, press, FETCHING_START_WITHIN)
+}
+
+/// `launcher_silent_words` for a launcher that was given `within` and not the usual wait: an adapter that a card knows is waited for longer (`FETCHING_ADAPTER_START_WITHIN`), and the
+/// words say the time that it really had.
+pub(crate) fn launcher_silent_words_within(program: &str, press: &str, within: Duration) -> String {
     let name = base_name(program);
     let registry = if matches!(name.as_str(), "uvx" | "pipx") { "PyPI" } else { "the npm registry" };
-    let within = crate::elapsed::span(FETCHING_START_WITHIN.as_secs());
+    let within = crate::elapsed::span(within.as_secs());
     format!(
         "`{name}` did not start the agent in {within}: a slow or missing network is the usual cause. It asks {registry} when it starts and downloads a new release first.{press}"
     )

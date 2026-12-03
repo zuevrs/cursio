@@ -376,6 +376,7 @@ Drag one onto another to swap them	Перетащите один на друго
 not sent: the agent is not running, so a / command cannot run; resume the Thread first, then type it again	не отправлено: агент не запущен, поэтому команда с / не выполнится; сначала возобновите Тред, потом введите её снова
 Animation is currently disabled	Анимация сейчас отключена
 Move to window	Переместить в окно
+Move back to window	Переместить обратно в окно
 Cursio could not open a window for this agent	Cursio не смог открыть окно для этого агента
 Only an agent can be taken out into a window of its own	В отдельное окно можно вынести только агента
 
@@ -5287,6 +5288,8 @@ Open repository…	Открыть репозиторий…
 Start a Thread to work with an agent, or a Terminal for a shell	Начните Тред, чтобы работать с агентом, или Терминал для оболочки
 # src/workspace/empty_window_bar.rs
 Every tab closed.	Все вкладки закрыты.
+The tab is in a window of its own: closing that window brings it back.	Вкладка в отдельном окне: если закрыть это окно, она вернётся.
+The tabs are in windows of their own: closing a window brings its tab back.	Вкладки в отдельных окнах: если закрыть окно, его вкладка вернётся.
 # src/workspace/files_choice.rs
 Name it, like src/notes.md	Назовите его, например src/notes.md
 Name it, like src/utils	Назовите её, например src/utils
@@ -8851,3 +8854,18 @@ Cursio answers these asks for you until the Thread ends	Cursio отвечает 
 Its own rules	Собственные правила
 Forget	Забыть
 Collapse all folders	Свернуть все папки
+
+# The first Thread of an agent that has to be fetched (src/chat_states/adapter_words.rs, src/chat_ui/start_card.rs, src/chat_states/ended.rs)
+{agent} was not downloaded: you stopped it	{agent} не скачан: вы остановили загрузку
+Press Try again to download it	Нажмите «Повторить», чтобы скачать
+{agent} was only partly downloaded: the connection may have dropped	{agent} скачан не полностью: возможно, оборвалось соединение
+{agent} on this computer is too old for its Thread	У {agent} на этом компьютере слишком старая версия для Треда
+Update it, then try again	Обновите его и повторите
+Preparing {agent}’s Thread	Готовим Тред {agent}
+{agent} was not found on this computer, so Cursio is downloading a copy for its Thread: about {size}, once.	{agent} не найден на этом компьютере, поэтому Cursio скачивает его копию для Треда: около {size}, один раз.
+Cursio is downloading what its Thread needs: about {size}, once. It runs the {agent} that is already on this computer.	Cursio скачивает то, что нужно Треду: около {size}, один раз. Он работает с {agent}, который уже есть на этом компьютере.
+Downloading…	Скачиваем…
+Downloading… {span}, {done} of about {size}	Скачиваем… {span}, {done} из примерно {size}
+Downloading… {span}	Скачиваем… {span}
+Update in Terminal	Обновить в Терминале
+Cursio is downloading what {agent}’s Thread needs, once.	Cursio скачивает то, что нужно Треду {agent}, один раз.

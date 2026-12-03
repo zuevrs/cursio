@@ -772,6 +772,10 @@ pub enum Event {
         topic: Option<String>,
         why: String,
     },
+    /// What the first start of this agent's Thread is about to fetch, said once before the first `Preparing` (`adapters::fetch_plan`): about how many megabytes come over the line, and
+    /// whether the agent's own program is among them (`whole`: nothing of the person's stands in its place) or only the adapter and its libraries are (the person's own program is used).
+    /// The card `Preparing Claude Code's Thread` says it before the fetch has gone far. No part of the conversation, and not kept for a window that comes later; the first `Hello` takes it away.
+    Fetching { mb: u32, whole: bool },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1490,7 +1494,7 @@ impl Hearing {
         // waits for the program to begin again (it asked, and the program is busy with the install) takes nothing, as it takes nothing else.
         // The preview of a session (`Event::Preview`, build89) is told before the agent has started, and may come after its first word: it is
         // a part of no conversation either, and what it does when it is late is the log's to say (`ChatLog::preview_with`).
-        if matches!(event, Event::Preparing { .. } | Event::Preview { .. } | Event::PreviewKept) && !self.waits {
+        if matches!(event, Event::Preparing { .. } | Event::Fetching { .. } | Event::Preview { .. } | Event::PreviewKept) && !self.waits {
             return Next::Take;
         }
         if self.waits {
@@ -2097,6 +2101,8 @@ pub struct ChatLog {
     pub retry: Option<crate::acp::omp_rpc::RetryNotice>,
     /// The agent's adapter is being put on this computer for the first time (`Event::Preparing`): who, and the seconds so far. The first `Hello` ends it.
     pub preparing: Option<(String, u32)>,
+    /// What that first start is about to fetch (`Event::Fetching`): about how many megabytes, and whether the agent's own program is among them. The first `Hello` ends it too.
+    pub fetching: Option<(u32, bool)>,
     /// The turn that is at work failed in a way that may pass and is sent again by itself (`Event::Retrying`): the working line says which
     /// try of how many and how long is left. The next thing the agent says or does clears it, as it does omp's notice above.
     pub retrying: Option<Retrying>,
@@ -2557,6 +2563,7 @@ impl ChatLog {
                 }
                 self.preparing = Some((who, secs));
             }
+            Event::Fetching { mb, whole } => self.fetching = Some((mb, whole)),
             Event::Quiet { key, quiet } => {
                 self.quiet.retain(|(held, _)| *held != key);
                 if let Some(quiet) = quiet {
@@ -2569,6 +2576,7 @@ impl ChatLog {
             Event::Takes { image } => {
                 self.no_images = !image;
                 self.preparing = None;
+                self.fetching = None;
             }
             Event::ModelFacts { models, append } => {
                 if append {
@@ -2650,6 +2658,7 @@ impl ChatLog {
                 self.cwd = cwd;
                 self.ready = ready;
                 self.preparing = None;
+                self.fetching = None;
                 if ready {
                     self.loading_total = None;
                     self.waking = false;
@@ -3265,6 +3274,14 @@ impl ChatLog {
             at -= 1;
         }
         at
+    }
+
+    /// The item whose words are being said now: the last of the items that do not wait for their turn (`tail`) when it is the agent's words and a turn is at work. A message that
+    /// waits stands after it and is no end of what is being said: the words were taken for a finished answer while it did (nothing of the mending of an answer that is being written
+    /// reached them, and they were not paced), which is the case of the person who writes the next message while the agent answers.
+    pub fn writing_item(&self) -> Option<usize> {
+        let at = self.tail().checked_sub(1)?;
+        (matches!(self.items[at], Item::Said(_)) && self.working.is_some() && !self.over).then_some(at)
     }
 
     fn add(&mut self, item: Item) {

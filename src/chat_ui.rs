@@ -139,6 +139,10 @@ mod omp_sheets;
 mod page;
 // What a real window does with the way back to the latest, one line each time its raw word flips (`pill-flips.jsonl`): for the blink over the field while an agent works.
 mod pill_flips;
+// The detector of a flash for scripts and tests (`flashes.jsonl`): every frame written down as a table of places, and one pure function that says what vanished, moved,
+// blinked or reflowed between frames (`pack_thread_no_flicker_measured_1203`). A build for people has none of it.
+#[cfg(feature = "offscreen")]
+pub(crate) mod flash_frames;
 // A long text that is pasted into the field is one chip over it (`build15_paste_chip`), and not a page of words in it.
 mod paste_chip;
 // A picture that was copied as a file, or named by words, goes along with the message as a dropped one does, and is not pasted as its path (`fix205_thread_paste_picture`).
@@ -175,6 +179,7 @@ pub(crate) mod visual;
 mod rows;
 use rows::*;
 mod cards;
+mod start_card;
 use cards::*;
 // The pictures that go along with a message: one row of small square thumbnails, and which attachment is which.
 mod media_row;
@@ -2046,6 +2051,8 @@ impl ChatView {
                     // The pane's agent is begun again as a new Thread (`/new`'s way), and the Agents page of Settings is the last line of the list of agents (`agent_list::ADD_AGENT`).
                     Way::NewThread => ChatEvent::NewChat,
                     Way::OpenAgents => ChatEvent::PickAgent { id: agent_list::ADD_AGENT.to_string(), alt: false },
+                    // The pane is closed as its own x closes it, asking first where something is at work in it (`Workspace::request_close_pane`).
+                    Way::CloseTab => ChatEvent::CloseThread,
                 })
             }),
             // What is typed in the bar of Command-F is looked for as it is typed.

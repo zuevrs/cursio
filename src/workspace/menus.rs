@@ -481,8 +481,16 @@ impl Workspace {
             new_float: drawn(moves.new_float),
             tabs: moves.tabs,
             break_out: moves.break_out,
-            window: (kind == PaneMenuKind::Head && self.can_move_to_window(id, cx))
-                .then(|| MenuLine::pane(tr!("Move to window"), "move-to-window", crate::keymap::live::shown("move-to-window"), PaneDo::MoveToWindow).with_icon(picture::TO_WINDOW)),
+            // The one line of the window: out where the agent is in the window it began in, back where it is in a window of its own (`agent_window.rs`); a pane that can do neither has none.
+            window: if kind != PaneMenuKind::Head {
+                None
+            } else if self.can_move_to_window(id, cx) {
+                Some(MenuLine::pane(tr!("Move to window"), "move-to-window", crate::keymap::live::shown("move-to-window"), PaneDo::MoveToWindow).with_icon(picture::TO_WINDOW))
+            } else if self.can_move_back_to_window(id, cx) {
+                Some(MenuLine::pane(tr!("Move back to window"), "move-back-to-window", crate::keymap::live::shown("move-to-window"), PaneDo::MoveBackToWindow).with_icon(picture::TO_WINDOW))
+            } else {
+                None
+            },
             head: if kind == PaneMenuKind::Head {
                 self.header_menu_rows(id, cx)
                     .into_iter()
@@ -843,6 +851,7 @@ impl Workspace {
             PaneDo::MoveToWindow => {
                 self.move_pane_to_window(pane, window, cx);
             }
+            PaneDo::MoveBackToWindow => self.move_back_to_window(cx),
             PaneDo::Float => {
                 self.toggle_float(pane, window, cx);
             }

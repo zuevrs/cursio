@@ -1352,6 +1352,12 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn read_result_without_numbers(&self, _text: &str) -> Option<String> {
         None
     }
+
+    /// How this agent's adapter is pointed at the person's own program instead of fetching a copy of it, for an agent that starts through a package that brings its own program
+    /// (`npm_spec::OwnProgram`: Claude Code's `CLAUDE_CODE_EXECUTABLE`, Codex's relay). `None` for every agent whose package brings none (pi) and for every agent that starts its own program.
+    fn own_program(&self) -> Option<&'static npm_spec::OwnProgram> {
+        None
+    }
 }
 
 pub struct NoQuirks;
