@@ -2,8 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   What Cursio may do when it is signed with the hardened runtime, which Apple's notary service asks for. Only
-  .github/workflows/release.yml reads this file (`codesign --options runtime --entitlements`). The ad hoc signature that bundle.sh
-  makes has no hardened runtime and no entitlements.
+  .github/workflows/release.yml reads this file (codesign with the options runtime and entitlements). The ad hoc signature that bundle.sh
+  makes has no hardened runtime and no entitlements. No two hyphens in a row may stand in this comment (a flag written out has them): that is not
+  XML, and the parser of codesign refuses the whole file for it. release/entitlements_test.sh seals a small program with this file.
 
   The microphone is the only one: dictation (src/voice.rs, src/speech.rs) records from it, and the hardened runtime refuses that
   without com.apple.security.device.audio-input. The other questions the app puts to a person (speech recognition, screen recording,
