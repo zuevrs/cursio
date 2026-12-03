@@ -62,14 +62,14 @@ fn droid_hermes_and_dsh_have_their_newest_read_from_the_bodies_that_were_seen_an
     assert_eq!(record.agents, [found("dsh", "0.1.5-rc.2", "0.2.2-rc.5"), found("droid", "1.17.0", "1.17.1"), found("hermes", "0.23.2", "0.23.3")]);
     assert_eq!(asked(&dir), [DSH_LATEST.to_string(), DROID_PAGE.to_string(), latest_url(HERMES_REPO)], "one request each, to the place that the card names");
     assert_eq!(runs(&dir), 3);
-    // Each is a row of the notice and of the Agents page; the row of a card that has a line has its button, and dsh's has none.
+    // Each is a row of the notice and of the Agents page; the row of a card that has a line has its button (dsh's is the npm line of its package since c149afde0, which it had none before).
     let rows = newer(&record);
     let rows: Vec<(VendorId, &str, &str, Option<&str>)> =
         rows.iter().map(|row| (row.vendor, row.installed.as_str(), row.newest.as_str(), row.vendor.spec().update_line)).collect();
     assert_eq!(
         rows,
         [
-            (VendorId::Dsh, "0.1.5-rc.2", "0.2.2-rc.5", None),
+            (VendorId::Dsh, "0.1.5-rc.2", "0.2.2-rc.5", Some("npm install -g @deepseek-ai/dsh")),
             (VendorId::Droid, "1.17.0", "1.17.1", Some("droid update")),
             (VendorId::Hermes, "0.23.2", "0.23.3", Some("hermes update")),
         ]
