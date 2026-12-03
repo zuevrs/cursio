@@ -25,6 +25,8 @@ mod browser_view;
 mod card;
 pub mod elsewhere;
 mod files_panel;
+// What the panel keeps of the trees it left, for the Tab that comes back to them (b5193).
+mod files_memory;
 mod files_view;
 mod firstrun;
 mod forms;
@@ -239,6 +241,9 @@ mod tab_drop_tests;
 mod panel_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod list_letters_tests;
+// Picking files with the keys of the Files tree: ⌘A, Shift+Home and Shift+End, and Esc (b5202).
+#[cfg(all(test, feature = "offscreen"))]
+mod files_tree_select_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_order_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -679,6 +684,9 @@ mod look_hand_tests;
 mod panel_memory;
 #[cfg(all(test, feature = "offscreen"))]
 mod panel_memory_tests;
+// The tree of the files and its list as a Tab that comes back finds them (b5193).
+#[cfg(all(test, feature = "offscreen"))]
+mod files_memory_window_tests;
 // The width of the work panel as a share of the room, the tree's own column and what a layout keeps of both (way B of the sessions study, his A1089a): the sums with no window.
 #[cfg(all(test, feature = "offscreen"))]
 mod panel_width_tests;
@@ -688,6 +696,9 @@ mod panel_width_window_tests;
 // The keys of the window after the panel beside the panes was used with the mouse (b568).
 #[cfg(all(test, feature = "offscreen"))]
 mod page_keys_tests;
+// The press of the copy of a folder at the top of the Files tree shuts the folder and brings the list back to its row (b5188).
+#[cfg(all(test, feature = "offscreen"))]
+mod files_fold_window_tests;
 // A Project's colour: the person picks one of eight and it marks the chip, the group and the left edge of its tabs (`build100_g3`, t3).
 mod project_colour;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1828,7 +1839,7 @@ use crate::scale::px;
 use gpui_kit::{
     Animation, AnimationExt as _, AppContext as _, BoxShadow, ClickEvent, ClipboardItem, Context, DismissEvent, ElementId,
     Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable as _, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ParentElement, Render, ScrollHandle, ScrollStrategy, SharedString, Stateful,
+    MouseMoveEvent, ParentElement, Render, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
     canvas, point, svg,
 };
@@ -2579,8 +2590,12 @@ struct FilesPanel {
     refreshing_local: Option<Task<()>>,
     /// Background tasks listing individual newly opened local folders.
     listing_tasks: Vec<Task<()>>,
+    /// What was typed on the tree in the last half second (`files_view::type_ahead_pick`).
+    typed: files_view::TypedAhead,
     /// What each Tab kept of the panel's width and page, and which Tab the panel's own are (`panel_memory`).
     memory: panel_memory::PanelMemory,
+    /// The trees of the folders the panel left and how far the list was scrolled in each, for the Tab that comes back (`files_memory`).
+    tree_memory: files_memory::TreeMemory,
     /// What Copy in the menu of a file took: a file or a folder of this Mac, kept to be pasted into a folder (`files_ops`).
     copied: Option<PathBuf>,
     /// How a file goes to the Trash, where a test puts a stand-in in place of the system's (`files_ops`).

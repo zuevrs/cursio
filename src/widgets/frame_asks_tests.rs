@@ -390,6 +390,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Once,
         reason: "one callback for each cause that may have left the link stopped, a few times a day at the most; it asks nothing while the window draws or stands still, there is no loop, and a scripted run has no watch",
     },
+    // b5188: the folders that stick at the top of the Files tree are worked out from where the list stood before the frame, and a list can scroll itself while it is laid out.
+    Row {
+        file: "src/files_list.rs",
+        calls: 1,
+        what: "the Files tree: one more frame where the list scrolled itself as it was laid out (a row asked for with `scroll_to_item`, the first measure of the window), because the folders that stick were worked out for the place it had before",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "`reading` says where the list stood and how tall it was when the folders were worked out, and the frame after finds the same and asks nothing; a list that stands, or is scrolled by the wheel or the bar (which draw a frame of their own), asks nothing",
+    },
     // b3659: the commands of a key that runs several go out two frames apart (`keymap::run_commands::send`).
     Row {
         file: "src/keymap/run_commands.rs",

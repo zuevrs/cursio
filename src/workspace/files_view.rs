@@ -16,6 +16,10 @@ pub(super) fn eased_dock_box(from_left: bool, rect: Rect, done: f32) -> (f32, f3
     (x, w)
 }
 
+// What is typed on the Files tree is a word: the letters within half a second of each other are a prefix (b5201).
+mod type_ahead;
+pub(super) use type_ahead::{TypedAhead, type_ahead_pick};
+
 /// What a key typed in a list that has no field of its own (the Files tree, the Changes list) asks for: the letter, digit or sign that the key typed as the layout under the fingers made it (`key_char`: the
 /// Russian layout types `п` where the English one has `g`), a capital with Shift, and with Ctrl and Alt held together, which is how Windows says AltGr (`ł`, `@`, `€`). Ctrl, Alt or the Command key alone is
 /// a command of the window and not text; a key that typed nothing (an arrow), a space and an Enter are no letter.
@@ -206,6 +210,27 @@ impl Workspace {
         Some(self.card_stop("files-root", row, Form::Chip.corner(), window, cx, |this, _, cx| this.fold_tree(cx)).flex_none().into_any_element())
     }
 
+    /// The tool that shuts every folder of the tree and leaves the rows of its first level (b5191, Cursor's "Collapse all folders"): quiet like the others, two chevrons that point at each other (the
+    /// fold sign of the Changes list points one way, and says where a list goes), drawn before the `...` and the first of the tools to give way.
+    fn collapse_tool(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let button = probe::named(
+            controls::icon_button("files-collapse", assets::CHEVRONS_DOWN_UP, theme)
+                .tooltip(widgets::tip_for_icon(tr!("Collapse all folders"), None, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.collapse_files_tree(cx))),
+            || "files-collapse".to_string(),
+        );
+        self.card_stop("files-collapse", button, Form::Chip.corner(), window, cx, |this, _, cx| this.collapse_files_tree(cx)).into_any_element()
+    }
+
+    /// Shuts every folder of the tree but the root, as the tool of the head does: the rows are made again from what each folder had, and the one that was picked stays only if it is still a row.
+    pub(super) fn collapse_files_tree(&mut self, cx: &mut Context<Self>) {
+        if self.files.tree.as_mut().is_some_and(|tree| tree.collapse_all()) {
+            self.sync_files_list(cx);
+            cx.notify();
+        }
+    }
+
     /// The root row folds the tree into itself, or opens it again.
     pub(super) fn fold_tree(&mut self, cx: &mut Context<Self>) {
         self.files.card.tree_folded = !self.files.card.tree_folded;
@@ -293,12 +318,15 @@ impl Workspace {
         // The tools of the head are the search sign (with a folder to look in) and the `...`, quiet icons at its right end. They keep their room before the count and the chip
         // (`card::head_tools`; the `...` is the one that gives way first) and the rest of the head is laid out with what is left; the switch and the way to put the panel away are never given up for them.
         let in_tree = tree.is_some() && view == card::View::Files;
-        let wanted = if tree.is_some() { card::HEAD_TOOLS } else { 1 };
+        // The tool that shuts every folder belongs to the tree of the Files page: the Changes page, and a panel with no folder to look in, ask for fewer.
+        let wanted = if tree.is_none() { 1 } else if in_tree { card::HEAD_TOOLS } else { card::HEAD_TOOLS - 1 };
         let close_drawn = super::head_row::dock_close_drawn(rect.w, under_group + corner_taken, extra, files_away);
         let tools = card::head_tools(rect.w - under_group - corner_taken, extra, wanted, close_drawn);
         // The search sign is the first tool, and is there only where there is a folder to look in.
         let find_drawn = tree.is_some() && tools > 0;
         let more_drawn = tools > usize::from(tree.is_some());
+        // The one that shuts every folder is the last to be kept, and stands before the `...` at the right end.
+        let collapse_drawn = in_tree && tools >= card::HEAD_TOOLS;
         let fit = card::head_fit_with(rect.w - under_group - corner_taken - card::head_tools_room(tools), digits, self.files.card.ship.pr().is_some(), extra);
         // The field of the search is the row under the head while it has the keyboard or holds words, and is folded into the icon of the head otherwise.
         let field = self.files.search.clone().filter(|_| in_tree);
@@ -336,6 +364,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .when(find_drawn, |row| row.child(self.find_tool(search_open, window, cx)))
+                        .when(collapse_drawn, |row| row.child(self.collapse_tool(window, cx)))
                         .when(more_drawn, |row| row.child(self.more_tool(rect, window, cx))),
                 )
             })
@@ -544,6 +573,8 @@ impl Workspace {
                                         this.file_anchored(&path);
                                         this.file_clicked(&path, false, window, cx);
                                     }
+                                    // The copy of an open folder that sticks to the top of the list: it shuts the folder as the folder's own row does, and the list comes back to its row.
+                                    files_list::Click::Fold => this.files_fold_from_top(&path, window, cx),
                                 })
                                 .ok();
                             }
@@ -566,7 +597,7 @@ impl Workspace {
                         .min_h_0()
                         .px(px(6.0))
                         .pb(px(8.0))
-                        .child(files_list::view(&list, shown, cx));
+                        .child(files_list::view(&list, shown, window, cx));
                     div()
                         .flex_1()
                         .min_h_0()
@@ -865,6 +896,8 @@ impl Workspace {
                     this.file_anchored(&clicked);
                     this.found_clicked(&clicked, window, cx);
                 }
+                // `Click::of` never says it: a folder's copy at the top of the tree is pressed in the tree only.
+                files_list::Click::Fold => {}
             }))
             .on_mouse_down(
                 MouseButton::Right,

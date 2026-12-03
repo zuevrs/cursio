@@ -126,6 +126,8 @@ pub const FILE_TABLE: &str = "cursio/file-table.svg";
 /// Pages one over the other: a PDF, in the Files tree.
 pub const FILE_PDF: &str = "cursio/file-pdf.svg";
 pub const CHEVRONS_UP: &str = "cursio/chevrons-up.svg";
+/// Two chevrons that point at each other, drawn by hand on the grid of the set (it has no file for it): shut everything that is open, as the tool of the Files tree's head does (b5191).
+pub const CHEVRONS_DOWN_UP: &str = "cursio/chevrons-down-up.svg";
 pub const CHEVRONS_DOWN: &str = "cursio/chevrons-down.svg";
 /// The Control sign of a key chip (`controls::chord`): the Mac's own sign, U+2303, is a small caret in every font there is, San Francisco's too,
 /// and `^⌥C` in a key box reads as a caret and an Option sign (P2-10 of the third audit). A chevron as wide as the signs beside it, a little
@@ -279,6 +281,7 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("file-table"),
     icon_file!("file-pdf"),
     icon_file!("chevrons-up"),
+    icon_file!("chevrons-down-up"),
     icon_file!("chevrons-down"),
     icon_file!("control"),
     icon_file!("steer"),

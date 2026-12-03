@@ -6,8 +6,8 @@
 use super::{HEAD_BARE, HEAD_CLOSE, HEAD_EDGE, HEAD_SWITCH, HEAD_TOOL, head_tools, head_tools_room};
 
 /// The row of the table `head`: the tools of the head are icons of 24, give way last first and never take the room of the switch and of the way to put the panel away, and where that way is the
-/// bar's own Files button (nothing of the head is its) they have its room as well. Mended to the new fact (his A1089a, rule 8): the head has two tools now (`HEAD_TOOLS`: find a file and the
-/// `...`), and the function is tried with a head that asks for three, the number it was made for; the pins of the number of tools and of the widths of the old panel (280 holds three, 240 two)
+/// bar's own Files button (nothing of the head is its) they have its room as well. Mended to the new fact (his A1089a, rule 8): the head has three tools now (`HEAD_TOOLS`: find a file, the `...`
+/// and, since b5191, the one that shuts every folder), and the function is tried with a head that asks for three, the number it was made for; the pins of the number of tools and of the widths of the old panel (280 holds three, 240 two)
 /// are gone, pins of LOOK.
 #[test]
 fn the_tools_of_the_head_give_way_last_first_and_never_take_the_room_of_the_switch_and_the_cross() {

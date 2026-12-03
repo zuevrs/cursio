@@ -13,7 +13,7 @@ struct Host {
 }
 
 impl gpui_kit::Render for Host {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
         let shown = Shown {
             theme: Theme::new(crate::theme::Appearance::Dark),
             root: PathBuf::from("/p"),
@@ -27,7 +27,7 @@ impl gpui_kit::Render for Host {
             width: 260.0,
             icons: crate::config::FileIcons::Calm,
         };
-        view(&self.state, shown, cx)
+        view(&self.state, shown, window, cx)
     }
 }
 

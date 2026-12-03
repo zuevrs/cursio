@@ -41,7 +41,12 @@ pub struct Tree {
     show_ignored: bool,
     /// Bumped whenever the open folders, their listings, the branch, or git changes are updated.
     version: u64,
+    /// The folders that were opened for the chain of a folder (`follow_chain`) since the window last asked: they need listing, and the window does it out of its own way.
+    opened: Vec<PathBuf>,
 }
+
+/// How many folders one line of the tree may stand for (`a/b/c`): a chain of folders cut short is only drawn longer, and a loop of links is never followed far.
+const CHAIN_MOST: usize = 24;
 
 /// The names that `path` has below `root`, when it is in it: by their words as the system tells them apart (a Windows disk does not tell `App` from `app`), with the `.` and `..` of the
 /// path read out, so that one that climbs out of the root is no folder of it whatever it begins with (`root/..` is the folder above). None where it is not in the root.
@@ -76,6 +81,7 @@ impl Tree {
             changes: Changes::default(),
             show_ignored,
             version: 1,
+            opened: Vec::new(),
         };
         tree.open.insert(tree.root.clone());
         tree.read(&tree.root.clone());
@@ -98,7 +104,7 @@ impl Tree {
     pub fn far(root: PathBuf) -> Tree {
         let mut open = BTreeSet::new();
         open.insert(root.clone());
-        Tree { root, branch: None, open, listings: HashMap::new(), far: true, changes: Changes::default(), show_ignored: false, version: 1 }
+        Tree { root, branch: None, open, listings: HashMap::new(), far: true, changes: Changes::default(), show_ignored: false, version: 1, opened: Vec::new() }
     }
 
     /// Monotonic revision counter bumped whenever the tree's open folders, listings, branch, or changes are modified.
@@ -133,14 +139,98 @@ impl Tree {
         known
     }
 
-    /// Which line of the tree a path is on, when it is shown.
+    /// Which line of the tree a path is on, when it is shown: a folder that is in the middle of a chain is on the line of the chain (`a` and `a/b` are on the line `a/b/c`).
     pub fn line_of(&self, path: &Path) -> Option<usize> {
-        self.rows().iter().position(|row| matches!(row, Row::Item { entry, .. } if crate::far_path::same(&entry.path, path)))
+        let shown = self.shown_as(path);
+        self.rows().iter().position(|row| matches!(row, Row::Item { entry, .. } if crate::far_path::same(&entry.path, &shown)))
+    }
+
+    /// The path that names the line of the tree a path is on: the last folder of the chain that `path` is in (the folders of a chain are
+    /// one line, `a/b/c`, and it is the last of them that the line opens and shuts), or the path itself when it is no part of a chain.
+    pub fn shown_as(&self, path: &Path) -> PathBuf {
+        let mut at = path;
+        for _ in 0..CHAIN_MOST {
+            match self.sole_folder(at) {
+                Some(next) => at = &next.path,
+                None => break,
+            }
+        }
+        at.to_path_buf()
+    }
+
+    /// The folder that a folder holds alone: its listing is known, whole, and has one folder in it and nothing else.
+    fn sole_folder(&self, dir: &Path) -> Option<&Entry> {
+        let listing = self.listings.get(dir)?;
+        match listing.entries.as_slice() {
+            [only] if only.dir && listing.more == 0 => Some(only),
+            _ => None,
+        }
+    }
+
+    /// A line of a folder is the line of the chain that it begins (a folder with one folder in it, and that with one, and so on): the last
+    /// of them, under the names of all, `a/b/c`. What is not a folder, or holds more than a folder, is as it is.
+    fn compacted(&self, entry: &Entry) -> Entry {
+        let mut shown = entry.clone();
+        if !shown.dir {
+            return shown;
+        }
+        for _ in 0..CHAIN_MOST {
+            let Some(next) = self.sole_folder(&shown.path) else { break };
+            shown = Entry { path: next.path.clone(), name: format!("{}/{}", shown.name, next.name), dir: true, link: next.link };
+        }
+        shown
+    }
+
+    /// A folder was read for the first time and is open: when it has one folder in it that folder is opened as well, and so on down, so that
+    /// opening `a` lands on what is in `a/b/c` and not on a line that has to be opened again. A folder that was read before is left as
+    /// the person left it, so that shutting the line of a chain is not undone by the next reading. With `read_now` the folders opened
+    /// are read here (the tree is on this disk and the folders are known to be small: each is the only thing in its folder); without
+    /// it they are said to the window by `take_opened`, which has them listed out of the way.
+    fn follow_chain(&mut self, dir: &Path, read_now: bool) {
+        // The root is open as the first level of the project, not because a person opened it: a root that holds one folder shows that folder shut, as it always did, and a chain begins at a folder
+        // that was opened.
+        if dir == self.root.as_path() {
+            return;
+        }
+        let mut at = dir.to_path_buf();
+        for _ in 0..CHAIN_MOST {
+            if !self.open.contains(&at) {
+                break;
+            }
+            let Some(next) = self.sole_folder(&at).map(|entry| entry.path.clone()) else { break };
+            if self.listings.contains_key(&next) {
+                break;
+            }
+            self.open.insert(next.clone());
+            if read_now && !self.far {
+                self.listings.insert(next.clone(), disk::list_with(&next, self.show_ignored));
+            } else {
+                self.opened.push(next.clone());
+            }
+            at = next;
+        }
+    }
+
+    /// The folders that were opened for a chain since this was last asked, and not listed: the window has them listed.
+    pub fn take_opened(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.opened)
     }
 
     /// Whether a folder is open.
     pub fn is_open(&self, dir: &Path) -> bool {
         self.open.contains(dir)
+    }
+
+    /// Shuts every folder but the root, and keeps what each had: one that is opened again is there at once, and read again. Whether any was open.
+    pub fn collapse_all(&mut self) -> bool {
+        let before = self.open.len();
+        let root = self.root.clone();
+        self.open.retain(|dir| *dir == root);
+        let changed = self.open.len() != before;
+        if changed {
+            self.bump();
+        }
+        changed
     }
 
     /// Opens a folder, or closes it if it is open.
@@ -151,6 +241,7 @@ impl Tree {
             return;
         }
         self.open.insert(dir.to_path_buf());
+        self.open_chain_above(dir);
         self.read(dir);
         self.bump();
     }
@@ -162,8 +253,23 @@ impl Tree {
             return false;
         }
         self.open.insert(dir.to_path_buf());
+        self.open_chain_above(dir);
         self.bump();
         !self.far
+    }
+
+    /// A line of a chain that is opened opens the folders before it in the chain too (`a` and `a/b` before `a/b/c`): they are what is read again while the tree is looked at,
+    /// and a second thing that comes into one of them would otherwise never end the chain on the screen.
+    fn open_chain_above(&mut self, dir: &Path) {
+        let mut at = dir.to_path_buf();
+        for _ in 0..CHAIN_MOST {
+            let Some(parent) = at.parent().map(Path::to_path_buf) else { break };
+            if parent == self.root || !self.sole_folder(&parent).is_some_and(|only| only.path == at) {
+                break;
+            }
+            self.open.insert(parent.clone());
+            at = parent;
+        }
     }
 
     /// Opens every folder from the root down to a path, so that it is seen.
@@ -274,7 +380,11 @@ impl Tree {
         if !self.open.contains(dir) || self.listings.get(dir) == Some(&listing) {
             return false;
         }
+        let first = !self.listings.contains_key(dir);
         self.listings.insert(dir.to_path_buf(), listing);
+        if first {
+            self.follow_chain(dir, false);
+        }
         self.bump();
         true
     }
@@ -366,7 +476,11 @@ impl Tree {
 
     fn read(&mut self, dir: &Path) {
         if !self.far {
+            let first = !self.listings.contains_key(dir);
             self.listings.insert(dir.to_path_buf(), disk::list_with(dir, self.show_ignored));
+            if first {
+                self.follow_chain(dir, true);
+            }
         }
     }
 
@@ -385,6 +499,7 @@ impl Tree {
             return;
         };
         for entry in &listing.entries {
+            let entry = self.compacted(entry);
             let open = entry.dir && self.open.contains(&entry.path);
             rows.push(Row::Item { entry: entry.clone(), depth, open });
             if open {
@@ -840,9 +955,17 @@ mod hostile_tests;
 #[cfg(test)]
 mod open_guard_tests;
 
+// A chain of folders that hold one folder each is one line (b5190).
+#[cfg(test)]
+mod compact_tests;
+
 // What Explorer is asked to do with a path on Windows (uild202_win_left_after_build199, x3).
 #[cfg(test)]
 mod explorer_tests;
+
+// The tool of the head that shuts every folder (b5191).
+#[cfg(test)]
+mod collapse_tests;
 
 #[cfg(test)]
 mod tests {
@@ -938,10 +1061,12 @@ mod tests {
         fs::write(dir.join("x/y/z/deep.txt"), "").unwrap();
         let mut tree = Tree::new(dir.clone());
         tree.reveal(&dir.join("x/y/z"));
-        assert_eq!(names(&tree.rows()), ["x/-", "  y/-", "    z/-", "      deep.txt"]);
+        // Each folder on the way is open, and since b5190 they are the one line `x/y/z` (the folders hold one folder each): `compact_tests.rs` has the chain.
+        assert_eq!(names(&tree.rows()), ["x/y/z/-", "  deep.txt"]);
+        assert!(tree.is_open(&dir.join("x")) && tree.is_open(&dir.join("x/y")) && tree.is_open(&dir.join("x/y/z")));
         // Where it is not under the root, nothing happens.
         tree.reveal(Path::new("/"));
-        assert_eq!(tree.rows().len(), 4);
+        assert_eq!(tree.rows().len(), 2);
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -251,6 +251,28 @@ impl Workspace {
         cx.notify();
     }
 
+    /// ⌘A on the tree: every file that it lists is picked, in the order the rows stand in (a folder is no file to pick). The anchor of a range stays where it was.
+    pub(super) fn files_pick_all(&mut self, cx: &mut Context<Self>) {
+        let shown = self.files_shown(cx);
+        if shown.is_empty() {
+            return;
+        }
+        self.files.card.chosen = shown;
+        cx.notify();
+    }
+
+    /// Shift+End and Shift+Home on the tree: the files from the anchor to the last (or the first) file that is listed are picked, as a Shift-click picks a range. `picked` is the file
+    /// that the pick stands on, which is where the range begins when nothing was clicked or chosen before. The anchor is kept, so that the next Shift+Home or Shift+End goes on from the same row.
+    pub(super) fn files_pick_to_end(&mut self, picked: Option<PathBuf>, last: bool, cx: &mut Context<Self>) {
+        let shown = self.files_shown(cx);
+        let Some(to) = (if last { shown.last() } else { shown.first() }).cloned() else { return };
+        let anchor = self.files.card.anchor.clone().filter(|anchor| shown.contains(anchor)).or(picked.filter(|file| shown.contains(file)));
+        let here = self.files_chosen();
+        self.files.card.chosen = ranged(&here, &shown, anchor.as_deref(), &to);
+        self.files.card.anchor = anchor.or(Some(to));
+        cx.notify();
+    }
+
     /// Nothing is picked any more.
     pub(super) fn choice_clear(&mut self, cx: &mut Context<Self>) {
         if !self.files.card.chosen.is_empty() {

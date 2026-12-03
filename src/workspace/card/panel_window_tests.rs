@@ -17,10 +17,10 @@ const SIZE: (f32, f32) = (1180.0, 760.0);
 const SAME: f32 = 0.5;
 
 /// A project on the disk, as small as one is: two folders and two files, so that the tree has rows to draw. The folder is the test's own and goes with it.
-struct Project(PathBuf);
+pub(super) struct Project(pub(super) PathBuf);
 
 impl Project {
-    fn make(name: &str) -> Project {
+    pub(super) fn make(name: &str) -> Project {
         let root = std::env::temp_dir().join(format!("cursio-panel-window-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for dir in ["src", "docs"] {
@@ -53,7 +53,7 @@ impl Drop for Project {
 
 /// The panel at the right open on the Files, `width` points wide (it is never under its least, `PANEL_LEAST`, and is taken as the width of a layout from before the share: the first frame makes it
 /// a share of the room), over `project`, in a look: the window is settled and the tree has been made into rows.
-fn files_window(
+pub(super) fn files_window(
     cx: &mut TestAppContext,
     style: InterfaceStyle,
     light: bool,
@@ -129,7 +129,7 @@ fn every_control_of_the_head_stands_in_its_row_and_the_room_kept_for_the_switch_
 #[gpui_kit::test]
 fn the_head_keeps_every_control_apart_and_inside_its_card_at_every_width_and_gives_the_tools_the_room_that_is_left(cx: &mut TestAppContext) {
     let project = Project::make("widths");
-    const HEAD: [&str; 9] = ["card-files", "card-changes", "files-search", "files-more", "files-close", "palette", "bar-board", "files", "bar-more"];
+    const HEAD: [&str; 10] = ["card-files", "card-changes", "files-search", "files-collapse", "files-more", "files-close", "palette", "bar-board", "files", "bar-more"];
     let mut drawn_tools = std::collections::BTreeSet::new();
     for (name, style) in LOOKS {
         if !readable(style) {
@@ -153,18 +153,18 @@ fn the_head_keeps_every_control_apart_and_inside_its_card_at_every_width_and_giv
                     assert!(a[0] >= dock.x - SAME && a[0] + a[2] <= dock.right() + SAME, "{look}: {a_name} {a:?} is inside the card {dock:?}");
                 }
             }
-            let tools = ["files-search", "files-more"].iter().filter(|tool| seen.contains_key(**tool)).count();
+            let tools = ["files-search", "files-more", "files-collapse"].iter().filter(|tool| seen.contains_key(**tool)).count();
             let close = seen.contains_key("files-close");
             assert_eq!(tools, head_tools(dock.w - under, 0.0, HEAD_TOOLS, close), "{look}: the tools drawn are those there is room for");
-            // They go last first, and the find tool is the one that stays.
-            for (ix, tool) in ["files-search", "files-more"].iter().enumerate() {
+            // They go last first (the one that shuts the folders, then the `...`), and the find tool is the one that stays.
+            for (ix, tool) in ["files-search", "files-more", "files-collapse"].iter().enumerate() {
                 assert_eq!(seen.contains_key(*tool), ix < tools, "{look}: {tool} is drawn when {tools} of the tools are");
             }
             drawn_tools.insert(tools);
             cx.update_window(handle, |_, window, _| window.remove_window()).ok();
         }
     }
-    assert!(drawn_tools.contains(&HEAD_TOOLS), "the panel as it begins has room for both of its tools: {drawn_tools:?}");
+    assert!(drawn_tools.contains(&HEAD_TOOLS), "the panel as it begins has room for all of its tools: {drawn_tools:?}");
 }
 
 /// The find icon opens the field in the row under the head, and the field is that row only while it has the keyboard or holds words: left empty, it folds into the icon again. Every

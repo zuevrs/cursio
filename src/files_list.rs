@@ -21,8 +21,8 @@ use gpui_kit::component::tree::{TreeEntry, TreeItem, TreeState};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    App, Entity, InteractiveElement as _, IntoElement, Modifiers, MouseButton, ParentElement as _, Pixels, Point, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, };
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, Modifiers, MouseButton, ParentElement as _, Pixels, Point, SharedString,
+    ScrollStrategy, StatefulInteractiveElement as _, StyleRefinement, Styled as _, UniformListScrollHandle, Window, div, linear_color_stop, linear_gradient, };
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::collections::hash_map::DefaultHasher;
@@ -258,6 +258,8 @@ pub fn looks(tree: &Files, rows: &[Row]) -> HashMap<SharedString, Look> {
     looks
 }
 
+mod sticky;
+
 /// What a click on a file means, by the keys held with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Click {
@@ -268,6 +270,8 @@ pub enum Click {
     /// Shift: every file from the one that was clicked last to this one is picked. It wins over the secondary key, since a
     /// range only adds to what is picked.
     Range,
+    /// The copy of an open folder that sticks to the top of the list (b5188) was pressed: the folder is shut, as its own row would shut it.
+    Fold,
 }
 
 impl Click {
@@ -387,27 +391,237 @@ fn name_tip(whole: &str, shown: &str) -> Option<String> {
     (shown != whole).then(|| whole.trim_end_matches('/').to_string())
 }
 
+/// How tall the fade is at the foot of the folders that stick, and at the top of a list that has been scrolled, in design points.
+const STICKY_FADE: f32 = 12.0;
+
+/// How tall the soft edge is at the top of the copy of a folder that its folder's end is pushing up under the row above it, in design points (Cursor's mask fades such a row in over 8).
+const PUSHED_EDGE: f32 = 8.0;
+
+/// What a list scrolled away from its top shows over its first rows: which folders stick, and how the rows are measured that they were worked out with.
+struct Sticky {
+    rows: Vec<sticky::Stuck>,
+    /// How tall a row is, in the real points that the list is drawn in.
+    pitch: f32,
+    /// The list is a little way down: its first row has gone up (the top of it is faded).
+    scrolled: bool,
+    /// How far down the list was scrolled and how tall its window on the rows was when the rows that stick were worked out (`reading`).
+    read: (f32, f32),
+}
+
+/// How far down a list is scrolled and how tall its window on the rows is, in real points, as the last frame left them.
+fn reading(scroll: &UniformListScrollHandle) -> (f32, f32) {
+    let handle = scroll.0.borrow();
+    let viewport = handle.last_item_size.map_or(0.0, |size| f32::from(size.item.height));
+    (-f32::from(handle.base_handle.offset().y), viewport)
+}
+
+/// Whether the list is scrolled to its last row, or holds no more rows than it shows: nothing is below it to fade out.
+fn at_end(scroll: &UniformListScrollHandle) -> bool {
+    let handle = scroll.0.borrow();
+    let Some(size) = handle.last_item_size else { return true };
+    f32::from(size.contents.height) - f32::from(size.item.height) + f32::from(handle.base_handle.offset().y) <= 0.5
+}
+
+/// What the stack of folders that stick needs to know of each row of the list, in order.
+fn lines_of(tree: &TreeState) -> Vec<sticky::Line> {
+    (0..)
+        .map_while(|ix| tree.entry(ix))
+        .map(|entry| sticky::Line { depth: entry.depth(), open_folder: entry.is_folder() && entry.is_expanded() && is_path(&entry.item().id) })
+        .collect()
+}
+
+/// Scrolls the list so that the row at `ix`, which is in `depth` folders, shows whole and not under the folders that stick for it. The scroll is the library's, taken as the list is laid out (from the rows
+/// as they are by then), and it keeps free at the top a row for each folder that the row is in (`sticky::kept_free`), as Cursor's tree does when it walks to a row.
+pub fn reveal(list: &TreeState, ix: usize, depth: usize) {
+    let handle = list.scroll_handle();
+    let (_, viewport) = reading(handle);
+    let pitch = f32::from(crate::scale::px(row_height()));
+    handle.scroll_to_item_with_offset(ix, ScrollStrategy::Nearest, sticky::kept_free(depth, viewport, pitch));
+}
+
+/// The same for a row that the list has now (the row that the keys walk to): its depth is what the list says.
+pub fn reveal_row(list: &TreeState, ix: usize) {
+    reveal(list, ix, list.entry(ix).map_or(0, |entry| entry.depth()));
+}
+
+impl Sticky {
+    /// What the list shows now: the scroll position as the last frame left it, and the rows as the tree holds them. A list at its top, or one that has not been drawn yet, has nothing stuck.
+    fn of(state: &Entity<TreeState>, cx: &App) -> Sticky {
+        let tree = state.read(cx);
+        let pitch = f32::from(crate::scale::px(row_height()));
+        let read = reading(tree.scroll_handle());
+        let (top, viewport) = read;
+        let scrolled = top > 5.0;
+        if top <= 0.0 || viewport <= 0.0 {
+            return Sticky { rows: Vec::new(), pitch, scrolled, read };
+        }
+        Sticky { rows: sticky::stack(&lines_of(tree), top, viewport, pitch), pitch, scrolled, read }
+    }
+
+    /// How far down the list the rows begin that scroll under the folders that stick.
+    fn foot(&self) -> f32 {
+        sticky::foot(&self.rows, self.pitch)
+    }
+
+    /// The rows that stick, each in a box of its own that is as tall as it shows: a row that its folder's end is pushing up out of the stack has its top cut off, by as much as it has gone up
+    /// past the place that it has in the stack, so that it slides under the row above it. The press of a folder's copy shuts the folder (`Click::Fold`) and the box takes the mouse from the
+    /// rows of the list under it, but not the wheel.
+    fn drawn(&self, state: &Entity<TreeState>, shown: &Rc<Shown>, window: &Window, cx: &App) -> Vec<AnyElement> {
+        let tree = state.read(cx);
+        let picked = tree.selected_index();
+        let ground = design::fill(&shown.theme, Tone::Panel);
+        let edge_most = f32::from(px(PUSHED_EDGE));
+        self.rows
+            .iter()
+            .enumerate()
+            .filter_map(|(place, stuck)| {
+                let entry = tree.entry(stuck.index)?;
+                let slot = place as f32 * self.pitch;
+                let lost = (slot - stuck.top).max(0.0);
+                let shows = self.pitch - lost;
+                if shows <= 0.0 {
+                    return None;
+                }
+                let line = row(stuck.index, entry, picked == Some(stuck.index), false, shown, window, true);
+                // Where the panel has a fill of its own, the top of a row that slides under the one above it fades in from that fill, as the foot of the stack does.
+                let edge = (lost > 0.0 && ground.a >= 0.999).then(|| {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(gpui_kit::px(edge_most.min(shows)))
+                        .bg(linear_gradient(180.0, linear_color_stop(ground, 0.0), linear_color_stop(design::fade(ground, 0.0), 1.0)))
+                });
+                Some(
+                    div()
+                        .id(("file-stuck", stuck.index))
+                        .absolute()
+                        .top(gpui_kit::px(slot))
+                        .left_0()
+                        .right_0()
+                        .h(gpui_kit::px(shows))
+                        .overflow_hidden()
+                        .block_mouse_except_scroll()
+                        .child(div().mt(gpui_kit::px(-lost)).child(line))
+                        .children(edge)
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    }
+}
+
+/// What it holds, painted only from `foot` real points under its own top downward: the rows of the list that scroll under the folders that stick are laid out where they are and not painted
+/// there. The panel is a see-through fill in the glass, so a ground laid over the rows would show as a block; the rows are cut instead (as the Thread cuts its rows at the foot of its sticky
+/// card, `chat_ui::cursor::below_stand`).
+struct CutAbove {
+    child: AnyElement,
+    foot: f32,
+    /// The list's scroll, and what `reading` said of it when the rows that stick were worked out: a scroll that is only done while the list is laid out (a row asked for with `scroll_to_item`, the
+    /// first measure of the window) leaves the copies a frame behind, and they are drawn once more when it did.
+    scroll: UniformListScrollHandle,
+    read: (f32, f32),
+}
+
+impl IntoElement for CutAbove {
+    type Element = CutAbove;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl gpui_kit::Element for CutAbove {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui_kit::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, window: &mut Window, cx: &mut App) -> (gpui_kit::LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, _bounds: gpui_kit::Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, bounds: gpui_kit::Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+        let now = reading(&self.scroll);
+        if (now.0 - self.read.0).abs() > 0.5 || (now.1 - self.read.1).abs() > 0.5 {
+            window.request_animation_frame();
+        }
+        if self.foot <= 0.0 {
+            self.child.paint(window, cx);
+            return;
+        }
+        let shown = window.content_mask().bounds;
+        let from = (bounds.top() + gpui_kit::px(self.foot)).min(shown.bottom());
+        let cut = gpui_kit::Bounds::from_corners(gpui_kit::point(shown.left(), from), shown.bottom_right());
+        window.with_content_mask(Some(gpui_kit::ContentMask { bounds: cut }), |window| self.child.paint(window, cx));
+    }
+}
+
 /// The tree to put in the files' panel: the library's rows (its list of what is in sight, with its scrollbar), drawn as the
 /// files are. The library's own wrapper of the tree is not used, because it has a menu of its own on the right
-/// button, which would take the keyboard from the menu of a file as soon as it is opened.
-pub fn view(state: &Entity<TreeState>, shown: Shown, cx: &App) -> impl IntoElement {
+/// button, which would take the keyboard from the menu of a file as soon as it is opened. A list that has been scrolled keeps the folders that
+/// the top row is in at its top (`sticky`), and its rows fade in under them where the panel has a fill of its own to fade into; a list that goes on below fades out at its foot, as Cursor's does.
+pub fn view(state: &Entity<TreeState>, shown: Shown, window: &Window, cx: &App) -> impl IntoElement {
     let shown = Rc::new(shown);
     let scroll = state.read(cx).scroll_handle().clone();
+    let stuck = Sticky::of(state, cx);
+    let foot = stuck.foot();
+    let ground = design::fill(&shown.theme, Tone::Panel);
+    let fades = ground.a >= 0.999 && stuck.scrolled;
+    let fades_below = ground.a >= 0.999 && !at_end(&scroll);
+    let copies = stuck.drawn(state, &shown, window, cx);
+    let list = Rows::new(state)
+        .item({
+            let shown = shown.clone();
+            move |ix, entry, picked, window, _cx| {
+                row(ix, entry, picked.is_selected(), picked.is_right_clicked(), &shown, window, false)
+                    .disabled(entry.is_disabled())
+                    .selected(picked.is_selected())
+                    .into_any_element()
+            }
+        })
+        .list_style(StyleRefinement::default().flex_grow_1().size_full())
+        .relative()
+        .size_full();
     div()
         .id(SharedString::from(format!("files-tree-{}", state.entity_id())))
         .size_full()
-        .child(
-            Rows::new(state)
-                .item(move |ix, entry, picked, window, _cx| {
-                    row(ix, entry, picked.is_selected(), picked.is_right_clicked(), &shown, window)
-                        .disabled(entry.is_disabled())
-                        .selected(picked.is_selected())
-                        .into_any_element()
-                })
-                .list_style(StyleRefinement::default().flex_grow_1().size_full())
-                .relative()
-                .size_full(),
-        )
+        .relative()
+        .child(CutAbove { child: list.into_any_element(), foot, scroll: scroll.clone(), read: stuck.read })
+        .when(fades, |outer| {
+            outer.child(
+                div()
+                    .absolute()
+                    .top(gpui_kit::px(foot))
+                    .left_0()
+                    .right_0()
+                    .h(px(STICKY_FADE))
+                    .bg(linear_gradient(180.0, linear_color_stop(ground, 0.0), linear_color_stop(design::fade(ground, 0.0), 1.0))),
+            )
+        })
+        .when(fades_below, |outer| {
+            outer.child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(STICKY_FADE))
+                    .bg(linear_gradient(180.0, linear_color_stop(design::fade(ground, 0.0), 0.0), linear_color_stop(ground, 1.0))),
+            )
+        })
+        .children(copies)
         .vertical_scrollbar(&scroll)
 }
 
@@ -419,7 +633,9 @@ pub fn row_height() -> f32 {
 
 /// One line of the files: a folder, which opens and closes, or a file. It is a tone and its words: the pointer lights it, the pick
 /// (and the file that was pressed with the right button) is a step lighter, and no line is drawn round it or between it and the next.
-fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown, window: &Window) -> ListItem {
+///
+/// `stuck` is the copy of an open folder that sticks to the top of the list (`Sticky`): the same row, under a name of its own, and a press of it shuts the folder.
+fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown, window: &Window, stuck: bool) -> ListItem {
     let theme = shown.theme;
     let id = entry.item().id.clone();
     // The root row (`files_view::root_row`) is the level 0 and the first row of the tree the level 1: every row stands one level in under it.
@@ -427,7 +643,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
     let indent = design::SM + level as f32 * INDENT;
     // A row of 26 points has the corner of a small thing (design60: 6 up to 26 points tall, 10 from 28), and the room before its words is the content's own, so that the guides, which are
     // drawn in the content from its left edge, stand where the row's edge is.
-    let line = ListItem::new(("file", ix))
+    let line = ListItem::new((if stuck { "file-stuck-row" } else { "file" }, ix))
         .h(px(row_height()))
         .py(px(0.0))
         .pl(px(0.0))
@@ -583,15 +799,17 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
             move |event, window, cx| menu(path.clone(), dir, event.position, window, cx)
         });
     // A folder is opened and shut by the tree itself, and the files are told of it; a file is not the tree's to deal with.
-    let line = if dir {
+    let line = if dir && !stuck {
         line
     } else {
         let (clicked, path) = (shown.clicked.clone(), path.clone());
-        line.on_click(move |event, window, cx| clicked(&path, Click::of(event.modifiers(), cx), window, cx))
+        line.on_click(move |event, window, cx| clicked(&path, if dir { Click::Fold } else { Click::of(event.modifiers(), cx) }, window, cx))
     };
-    probe::named(line, || format!("file-{}", probe::slug(&relative, || ix.to_string())))
+    probe::named(line, || format!("{}-{}", if stuck { "files-sticky" } else { "file" }, probe::slug(&relative, || ix.to_string())))
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+mod sticky_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod name_tests;
 #[cfg(test)]
@@ -764,7 +982,7 @@ mod tests {
 
     #[cfg(feature = "offscreen")]
     impl gpui_kit::Render for Host {
-        fn render(&mut self, _window: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
+        fn render(&mut self, window: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
             let clicks = self.clicks.clone();
             let shown = Shown {
                 theme: Theme::new(crate::theme::Appearance::Dark),
@@ -779,7 +997,7 @@ mod tests {
                 width: 0.0,
                 icons: crate::config::FileIcons::Calm,
             };
-            view(&self.state, shown, cx)
+            view(&self.state, shown, window, cx)
         }
     }
 

@@ -545,9 +545,14 @@ impl Workspace {
         if cwd == self.files.following {
             return;
         }
+        // The folder that is left keeps how far its list was scrolled, and the tree it had, for the Tab that comes back to it (`files_memory`).
+        self.remember_files_scroll(cx);
+        let scrolled = cwd.as_deref().and_then(|folder| self.files.tree_memory.scroll_of(folder));
         self.files.following = cwd.clone();
         let Some(cwd) = cwd else {
-            self.files.tree = None;
+            if let Some(left) = self.files.tree.take() {
+                self.files.tree_memory.keep_tree(left);
+            }
             return;
         };
         let root = if self.machine.is_some() {
@@ -564,8 +569,13 @@ impl Workspace {
         match self.files.tree.as_mut() {
             Some(tree) if tree.root() == root => tree.reveal(&shown_cwd),
             _ => {
-                // What git leaves out is listed or not as the key `show_ignored_files` says (`show_ignored_changed` tells a tree that is already made).
-                let mut tree = files::Tree::new_with(root, self.config.show_ignored_files);
+                // What git leaves out is listed or not as the key `show_ignored_files` says (`show_ignored_changed` tells a tree that is already made). The tree of a folder that was left a moment ago is
+                // taken back as it stood, with the folders it had open (`files_memory`), and the next tick reads them again.
+                let show_ignored = self.config.show_ignored_files;
+                if let Some(left) = self.files.tree.take() {
+                    self.files.tree_memory.keep_tree(left);
+                }
+                let mut tree = self.files.tree_memory.take_tree(&root, show_ignored).unwrap_or_else(|| files::Tree::new_with(root, show_ignored));
                 tree.reveal(&shown_cwd);
                 self.files.tree = Some(tree);
                 // The root row that was folded was another folder's: the tree of this one is open.
@@ -584,15 +594,20 @@ impl Workspace {
             self.files.changed_only = false;
             self.ask_changes(cx);
         }
-        // Where the pane is should be in view.
-        if let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(&shown_cwd)) {
+        // The list is where the person left it for this folder; where he never did, the pane's own folder should be in view, and a folder with no row to show (the root) begins at its top
+        // and not where the list of the folder before it was left.
+        if let Some(offset) = scrolled {
+            self.put_back_files_scroll(offset, cx);
+        } else if let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(&shown_cwd)) {
             self.scroll_files_to(line, cx);
+        } else {
+            self.put_back_files_scroll(0.0, cx);
         }
     }
 
     /// The tree of the library the rows of the files are drawn by, made the first time it is wanted. When one of
     /// its folders is opened or shut (by a click, or by the keys) the files are told, and open or shut it.
-    fn files_list(&mut self, cx: &mut Context<Self>) -> Entity<TreeState> {
+    pub(super) fn files_list(&mut self, cx: &mut Context<Self>) -> Entity<TreeState> {
         if let Some(list) = &self.files.list {
             return list.clone();
         }
@@ -641,8 +656,13 @@ impl Workspace {
                     return;
                 }
                 if tree.fill(&dir, listing) {
+                    // A folder that holds one folder alone has that one opened for the line `a/b/c` (`Tree::follow_chain`): each is listed as it comes.
+                    let chain = tree.take_opened();
                     this.sync_files_list(cx);
                     cx.notify();
+                    for next in chain {
+                        this.list_dir_in_background(next, cx);
+                    }
                 }
             });
         }));
@@ -689,9 +709,13 @@ impl Workspace {
                     changed |= tree.fill(&dir, listing);
                 }
                 changed |= tree.retain_existing_open_dirs(&removed);
+                let chain = tree.take_opened();
                 if changed {
                     this.sync_files_list(cx);
                     cx.notify();
+                }
+                for next in chain {
+                    this.list_dir_in_background(next, cx);
                 }
             });
         }));
@@ -740,7 +764,8 @@ impl Workspace {
         self.files.list_rows = rows.len();
         self.files.list_made = signature;
         let moved = here != self.files.list_here;
-        let here_id = here.as_ref().map(|path| SharedString::from(path.to_string_lossy().into_owned()));
+        // The folder of the pane may be in the middle of a chain (`a/b/c`): its row is the line of the chain.
+        let here_id = here.as_ref().map(|path| SharedString::from(tree.shown_as(path).to_string_lossy().into_owned()));
         self.files.list_here = here;
         let list = self.files_list(cx);
         list.update(cx, |list, cx| {
@@ -753,10 +778,15 @@ impl Workspace {
         });
     }
 
-    /// Takes the tree of the files to a row, the least that shows it.
+    /// Takes the tree of the files to a row, the least that shows it (and not under the folders that stick for it, `files_list::reveal`). The row is a line of the tree, whose rows the list may not have yet:
+    /// how deep it is, is read from the tree.
     pub(super) fn scroll_files_to(&mut self, line: usize, cx: &mut Context<Self>) {
+        let depth = self.files.tree.as_ref().map_or(0, |tree| match tree.rows().get(line) {
+            Some(files::Row::Item { depth, .. }) => *depth,
+            _ => 0,
+        });
         let list = self.files_list(cx);
-        list.update(cx, |list, _| list.scroll_to_item(line, ScrollStrategy::Nearest));
+        list.update(cx, |list, _| files_list::reveal(list, line, depth));
     }
 
     /// What is done every little while for the files that are shown: the open
@@ -1031,6 +1061,8 @@ impl Workspace {
                 Err(why) => trouble = Some(why.clone()),
             }
         }
+        // The folders that a chain opened (`Tree::follow_chain`) are asked for now, and not at the next turn of the clock.
+        let chain_opened = !tree.take_opened().is_empty();
         if let Some(Ok(told)) = answers.get(dirs.len()) {
             changed |= tree.set_branch(told.branch.clone());
         }
@@ -1040,6 +1072,9 @@ impl Workspace {
         }
         if changed {
             cx.notify();
+        }
+        if chain_opened {
+            self.read_far(cx);
         }
     }
 
@@ -1127,6 +1162,17 @@ impl Workspace {
             return;
         }
         self.preview_open(path, window, cx);
+    }
+
+    /// The copy of an open folder at the top of the list was pressed (b5188): the folder is shut as its own row shuts it, and the list comes back to the folder's row, under the folders it is in, with the
+    /// row picked as a press of the row itself picks it. The rows that stood under the copy are gone, and the place where the list stood would show rows that were never near it.
+    pub(super) fn files_fold_from_top(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.file_clicked(path, true, window, cx);
+        if let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(path)) {
+            self.scroll_files_to(line, cx);
+            let list = self.files_list(cx);
+            list.update(cx, |list, cx| list.set_selected_index(Some(line), cx));
+        }
     }
 
     /// Puts the name of a file or a folder on the line of the pane the
@@ -1343,23 +1389,26 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A letter typed on the Files tree: the pick goes to the next row whose name begins with it (`files_view::letter_pick`, the rule of the Changes list too). True when it did, and
-    /// the key is used up; a letter that no row begins with is left to whoever else may use it.
+    /// A letter typed on the Files tree: the letters that come within half a second of each other are a word, and the pick goes to the first row from the one that is picked whose name begins with it (the row that
+    /// is picked counts; the same letter again goes to the next, `files_view::type_ahead_pick`; b5201). True when it did, and the key is used up; a word that no row begins with is left to whoever else may use the key.
     fn files_tree_letter(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let Some(letter) = files_view::typed_letter(&event.keystroke) else { return false };
         let Some(list) = self.files.list.clone() else { return false };
         let len = self.files.list_rows;
         if len == 0 {
             return false;
         }
         let current = list.read(cx).selected_index().unwrap_or(0).min(len - 1);
+        // The name of a row is what its line says (a chain of folders is `a/b/c`), and a stop that is no file or folder has none.
         let name_of = |row: usize| {
-            let id = list.read(cx).entry(row)?.item().id.clone();
-            files_list::is_path(&id).then(|| Path::new(id.as_ref()).file_name().map(|name| name.to_string_lossy().into_owned())).flatten()
+            let entry = list.read(cx).entry(row)?;
+            files_list::is_path(&entry.item().id).then(|| entry.item().label.to_string())
         };
-        let Some(next) = files_view::letter_pick(&event.keystroke, current, len, name_of) else { return false };
+        let typed = self.files.typed.hear(letter, crate::widgets::now()).to_string();
+        let Some(next) = files_view::type_ahead_pick(&typed, current, len, name_of) else { return false };
         list.update(cx, |list, cx| {
             list.set_selected_index(Some(next), cx);
-            list.scroll_to_item(next, ScrollStrategy::Nearest);
+            files_list::reveal_row(list, next);
         });
         cx.stop_propagation();
         cx.notify();
@@ -1374,7 +1423,15 @@ impl Workspace {
         if self.files_tree_letter(event, cx) {
             return;
         }
-        if event.keystroke.modifiers.platform || event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
+        // ⌘A (Ctrl+A on a PC) picks every file of the tree, to be added to a prompt together (b5202). The other chords are the keymap's.
+        let held = event.keystroke.modifiers;
+        if event.keystroke.key == "a" && held.secondary(cx) && !held.shift && !held.alt && self.files.list_rows > 0 {
+            self.files_pick_all(cx);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if held.platform || held.control || held.alt {
             return;
         }
         let Some(list) = self.files.list.clone() else { return };
@@ -1389,12 +1446,20 @@ impl Workspace {
         }
         let current = list.read(cx).selected_index().unwrap_or(0).min(len - 1);
         let key = event.keystroke.key.as_str();
+        // Shift with Home or End goes to that end as the key does, and picks the files on the way, as a Shift-click picks a run (b5202).
+        if held.shift && matches!(key, "home" | "end") {
+            let picked = list.read(cx).entry(current).and_then(|entry| {
+                let id = entry.item().id.clone();
+                (files_list::is_path(&id) && !entry.is_folder()).then(|| PathBuf::from(id.as_ref()))
+            });
+            self.files_pick_to_end(picked, key == "end", cx);
+        }
         if matches!(key, "up" | "down" | "home" | "end")
             && let Some(next) = controls::walk(key, current, len, event.is_held)
         {
             list.update(cx, |list, cx| {
                 list.set_selected_index(Some(next), cx);
-                list.scroll_to_item(next, ScrollStrategy::Nearest);
+                files_list::reveal_row(list, next);
             });
             cx.stop_propagation();
             cx.notify();
@@ -1405,7 +1470,7 @@ impl Workspace {
                 let next = crate::controls::walk_page(key, current, len, crate::controls::PAGE).unwrap_or(current);
                 list.update(cx, |list, cx| {
                     list.set_selected_index(Some(next), cx);
-                    list.scroll_to_item(next, ScrollStrategy::Nearest);
+                    files_list::reveal_row(list, next);
                 });
             }
             "enter" | "space" => {
@@ -1437,7 +1502,7 @@ impl Workspace {
                         list.update(cx, |list, cx| {
                             if let Some(ix) = list.index_of(&parent_id) {
                                 list.set_selected_index(Some(ix), cx);
-                                list.scroll_to_item(ix, ScrollStrategy::Nearest);
+                                files_list::reveal_row(list, ix);
                             }
                         });
                     }
@@ -1457,11 +1522,13 @@ impl Workspace {
                     } else if dir && expanded && current + 1 < len {
                         list.update(cx, |list, cx| {
                             list.set_selected_index(Some(current + 1), cx);
-                            list.scroll_to_item(current + 1, ScrollStrategy::Nearest);
+                            files_list::reveal_row(list, current + 1);
                         });
                     }
                 }
             }
+            // What is picked is let go first, and the keyboard stays on the tree; the next Esc gives it back to the pane (b5202).
+            "escape" if !self.files_chosen().is_empty() => self.choice_clear(cx),
             "escape" => {
                 self.focus_current(window, cx);
             }

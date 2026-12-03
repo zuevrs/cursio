@@ -923,8 +923,9 @@ pub(super) fn head_fit_with(width: f32, digits: usize, chip: bool, extra: f32) -
 /// What one tool of the head takes: an icon button of the window, 24 points (`controls::ICON_BUTTON`).
 pub(super) const HEAD_TOOL: f32 = controls::ICON_BUTTON;
 
-/// The tools that the head of the panel has, in the order they are kept in: find a file, and the `...` of the panel (`panel_menu.rs`; a new file and a new folder are lines of it). The last goes first.
-pub(super) const HEAD_TOOLS: usize = 2;
+/// The tools that the head of the panel has, in the order they are kept in: find a file, the `...` of the panel (`panel_menu.rs`; a new file and a new folder are lines of it), and the one
+/// that shuts every folder of the tree (the Files page's own: the Changes page has two). The last goes first; the one that shuts the folders is drawn before the `...` (b5191).
+pub(super) const HEAD_TOOLS: usize = 3;
 
 /// What `tools` of them take of the head: a box each, with no gap between the switch and the first (the last word of the switch has its own room
 /// round it, and so has the glyph of a tool in its box). None take nothing.
@@ -3017,6 +3018,10 @@ mod panel_table_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/panel_window_tests.rs"]
 mod panel_window_tests;
+// The tool of the head that shuts every folder of the tree (b5191).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/files_collapse_window_tests.rs"]
+mod files_collapse_window_tests;
 // The rows and choices that are pointed at most come and go with the pointer (`controls::fade_hover`).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/hover_fade_rows_tests.rs"]
