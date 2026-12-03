@@ -8,7 +8,7 @@ A release starts with a **tag** `vX.Y.Z` (or `vX.Y.Z-alpha.N` for a test version
 
 Pushing `main`, pushing a tag and pressing Publish are the owner's to do, or to say yes to.
 
-What goes into a release, always these four files: the dmg, its `.sha256`, `SHA256SUMS` and `THIRD-PARTY-LICENSES.txt`. The dmg holds `Cursio.app` alone, and no page of instructions goes with the release: a person takes the image and opens it.
+What goes into a release, always these four files: the dmg, its `.sha256`, `SHA256SUMS` and `THIRD-PARTY-LICENSES.txt`. The dmg holds `Cursio.app` and, beside it, a link named `Applications` (`release/make_dmg.sh` makes it); the window of the image shows the app, an arrow and that folder, with no word on it. No page of instructions goes with the release: a person opens the image and drags the app onto Applications. Nothing of Cursio runs at that point, and nothing of it installs itself: macOS asks once, when the app is opened for the first time, if the version is not signed.
 
 ## Where the dmg is built
 
@@ -33,7 +33,7 @@ Read the summary page of the run:
 - whether the programs for Linux computers, the program for Windows computers (when one was given) and the new icon are inside;
 - any warning, for example `bundle.sh built the program again`.
 
-Then download the files from the run's page (they come as one zip), unzip them, and look at the dmg on a Mac: `sh release/check_dmg.sh Cursio-X.Y.Z-arm64.dmg` mounts it, checks it and ejects it.
+Then download the files from the run's page (they come as one zip), unzip them, and look at the dmg on a Mac: `sh release/check_dmg.sh Cursio-X.Y.Z-arm64.dmg` mounts it read-only, checks the app, the link to `/Applications`, the places of both icons and the picture behind them (of the window's size, with no word on it), and ejects it.
 
 ## B. Every release
 
@@ -49,7 +49,7 @@ Then download the files from the run's page (they come as one zip), unzip them, 
 
    Never `git push --tags`: an old local tag would go with it.
 5. **Wait for `Release`** on the Actions tab. When it is green, the draft release is there, with the four files. (The workflow `CI` also starts its macOS job on a `v*` tag. That is the same commit looked at a second time. The head of `release.yml` says how to stop it.)
-6. **Look at it the way a stranger will.** Download the dmg with a browser (that gives it the mark that a real download has). Use a Mac user account that never ran Cursio (System Settings, Users & Groups, add a standard user; delete it after). Open the image and the app with nothing else to read, as a person does: the first open (a version that is not signed is stopped once by macOS, in Privacy & Security), then each permission when it comes up. Do it on macOS 15 and on macOS 26. Write down where you were stuck, and mend the app: neither the image nor the release carries a page of instructions.
+6. **Look at it the way a stranger will.** Download the dmg with a browser (that gives it the mark that a real download has). Use a Mac user account that never ran Cursio (System Settings, Users & Groups, add a standard user; delete it after). Open the image, drag the app onto Applications and open it from there with nothing else to read, as a person does: the first open (a version that is not signed is stopped once by macOS, in Privacy & Security), then each permission when it comes up. Do it on macOS 15 and on macOS 26. Write down where you were stuck, and mend the app: neither the image nor the release carries a page of instructions.
 7. **Write what changed.** When the tree has a text for this version in `release/` (`WHAT_CHANGED_alpha2.md` for `X.Y.Z-alpha.2`: the name is the word after the hyphen, with its dot taken out), the draft's notes already hold it: read it, and mend what is wrong. When it has none, the notes end with a bold line, `WHAT CHANGED: write it here, then press Publish.` Edit the draft and replace that line. Then give this version's section of `CHANGELOG.md` its `### In short` lines, as its first area: one to four lines of at most 90 letters, with no full stop at the end. The card of an update shows them to a person who comes from an earlier version (`src/workspace/whats_new_notes.rs`; a test holds every version to them), and a version without them is read from the first line of each of its areas, which reads worse.
 8. **Publish.** The workflow marks the draft of a version with a hyphen (`X.Y.Z-alpha.N`) as **Pre-release**. BEFORE you press the green button, untick `Set as a pre-release` and tick `Set as the latest release`, an alpha too: Cursio's own update check asks GitHub for the latest release (`src/update_check.rs` reads `/releases/latest`), and a repository whose releases are all pre-releases answers it with none, so a later alpha would never see an earlier one. Then press the green button.
 
@@ -77,7 +77,7 @@ Apple says that the Account Holder signs an app for direct download. So the owne
    Then keep the `.p12` and the `.p8` in a password manager and delete them from Downloads. They are keys.
 5. **Try the signed way once as a trial** (Actions, Release, Run workflow, mode `trial`, on `main`). With the six secrets it signs, has Apple notarize the app and the dmg (Apple says this usually takes less than an hour), staples the tickets, and keeps the dmg on the run's page. Nothing is published. If only some of the six are set, the run says so in a warning and signs nothing.
 6. **Run the first signed build on a real Mac before it is published:** dictation (the microphone), a shell, an agent, the browser tools and `cursio screen`. A signed app with the hardened runtime refuses what it has no entitlement for, and the refusal shows at that use, not at the start. Add what is missing to `release/Cursio.entitlements` (today only the microphone is in it).
-7. **Read the notes of the draft.** After a notarized release they say that it is signed and notarized by Apple, so that it opens with a double-click, and the line that says it is not signed is gone. Nothing else changes: the image held the app alone before and holds it still.
+7. **Read the notes of the draft.** After a notarized release they say that it is signed and notarized by Apple, so that it opens with a double-click, and the line that says it is not signed is gone. Nothing else changes: the image holds the app and the link to Applications, signed or not.
 
 ## When signing starts
 

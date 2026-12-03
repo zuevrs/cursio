@@ -1,6 +1,6 @@
 #!/bin/sh
-# Makes the disk image that people download: Cursio.app alone. Opening it from the image copies it into Applications by itself (the app does
-# that, see src/install_from_image.rs), so the image holds no link to Applications and nothing is dragged.
+# Makes the disk image that people download: Cursio.app, and beside it a link named Applications that the app is dragged onto. That drag is all
+# the install there is: nothing of Cursio runs from the image, and macOS asks once, when the app is opened for the first time.
 #
 #   ./bundle.sh                                  builds target/Cursio.app
 #   release/make_dmg.sh target/Cursio.app        writes Cursio-<version>-<arch>.dmg and its .sha256 in the current folder
@@ -20,8 +20,8 @@
 #   DMG_FORMAT    ULMO (lzma, the default: macOS 10.15 and later read it), UDZO (zlib, readable everywhere), ULFO (lzfse) or UDBZ (bzip2).
 #                 For the 59 MiB app of 2026-10-24: ULMO 17 MiB in 5 s, UDBZ 21 MiB in 5 s, UDZO 23 MiB in 5 s, ULFO 23 MiB in 7 s.
 #   DMG_FS        HFS+ (default) or APFS
-#                 (There is no variable for a file beside the app: the image holds the app alone and nothing to read. A DMG_EXTRA that an
-#                 older caller still sets is not read.)
+#                 (There is no variable for a file beside the app: the image holds the app and the link to Applications and nothing to
+#                 read. A DMG_EXTRA that an older caller still sets is not read.)
 #   DMG_LOOK      0 makes the plain image: Finder's own window, no picture behind the icons (default: the look of release/dmg, which
 #                 needs a python3 that runs: the window's size, the picture and the places of the icons are written into the image's
 #                 .DS_Store, which Finder reads when the window opens)
@@ -88,6 +88,9 @@ retry() {
 stage="$work/stage"
 mkdir -p "$stage"
 ditto "$app" "$stage/$(basename "$app")"
+# The place to drag the app to: a link to the folder of the system's own, which Finder shows with that folder's icon and the small arrow of a link.
+# The `ditto` that fills the image keeps it a link, so the image carries no copy of Applications.
+ln -s /Applications "$stage/Applications"
 # The window's look: the picture behind the icons (a PNG pair, and one TIFF of both so that a Retina screen gets the sharp one) goes in
 # a hidden folder, and release/dmg/write_look.py writes the window's size and the places of the icons into the image's .DS_Store once the
 # files are on the volume (Finder finds the picture again by the numbers the volume gave it, which only a mounted volume knows). Nothing

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Checks of the picture behind the icon of the disk image, read back from the PNG files that are kept in the repository.
+"""Checks of the picture behind the two icons of the disk image, read back from the PNG files that are kept in the repository.
 
     python3 release/dmg/background_test.py
 
-What is asserted is what the installer window depends on: both files are the size in layout.json (the 2x one twice it, with the dpi that
-tells a viewer so), neither has an alpha channel (Finder would show the desktop through it), the files are what the generator draws now (the
-ground and the glow round the icon, and no word: the window holds the app and nothing to read), the edge of the picture is the layout's ground
-(so that a window that is made larger shows no seam), and a name drawn in the colour of the system's text reads at 4.5 : 1 or better on the
-worst pixel of its band, which is the contrast WCAG asks of normal text. The image holds one icon and no Applications to drag onto.
+What is asserted is what the window of the image depends on: both files are the size in layout.json (the 2x one twice it, with the dpi that
+tells a viewer so), neither has an alpha channel (Finder would show the desktop through it), the files are what the generator draws now, the
+picture differs from the ground only inside the arrow's box, which stands between the two places and clear of both (and the check that holds an
+image to that, `write_look.stray_ink`, finds a mark put anywhere else and passes the picture as it is), the edge of the picture is the layout's
+ground (so that a window that is made larger shows no seam), and a name drawn the way Finder writes one on a window that has a picture (dark) reads at 4.5 : 1 or better on
+the worst pixel of its band, which is the contrast WCAG asks of normal text. The image holds the app and a link to drag it onto, and the table says so.
 """
 import os
 import sys
@@ -19,8 +20,9 @@ sys.path.insert(0, HERE)
 import make_background as mb  # noqa: E402
 import pngio  # noqa: E402
 import raster  # noqa: E402
+import write_look  # noqa: E402
 
-# The colour Finder draws a name in on a light window: the system's text, which is near black.
+# The colour Finder draws a name in on a window that has a picture: near black, in Light and in Dark.
 LABEL = (0.11, 0.11, 0.12)
 FILES = (("background.png", 1), ("background@2x.png", 2))
 
@@ -59,9 +61,9 @@ class Picture(unittest.TestCase):
             self.assertGreaterEqual(y0, 0, name)
             self.assertLessEqual(y1, visible, name + ": its name would fall below the window")
 
-    def test_the_pictures_are_the_ground_and_its_glow_alone(self):
-        # The window holds the app and nothing to read: each file is exactly what the generator draws, which is the ground and the glow round the
-        # icon and no word anywhere. A file drawn with words, or one that the generator has outgrown, is stale: run make_background.py.
+    def test_the_pictures_are_what_the_generator_draws(self):
+        # Each file is exactly what the generator draws, which is the ground and the arrow. A file drawn with something else, or one that the
+        # generator has outgrown, is stale: run make_background.py.
         for name, scale in FILES:
             width, height, rgba = pngio.read(os.path.join(HERE, name))
             bare = b"".join(mb.background(scale, self.spec).rows())
@@ -69,7 +71,7 @@ class Picture(unittest.TestCase):
                 got, want = rgba[k::4], bare[k::3]
                 if got != want:
                     at = next(i for i, (a, b) in enumerate(zip(got, want)) if a != b)
-                    self.fail("%s: something other than the ground and its glow is drawn at (%d, %d), channel %d is %d and the bare ground has %d: run make_background.py"
+                    self.fail("%s: something other than what the generator draws is at (%d, %d), channel %d is %d and the generator has %d: run make_background.py"
                               % (name, at % width, at // width, k, got[at], want[at]))
 
     # Mended: this was the test that white names read on the dark ground; the ground is light now and the names Finder draws on it are dark.
@@ -88,10 +90,70 @@ class Picture(unittest.TestCase):
         self.assertLess(raster.contrast(LABEL, (0.4, 0.4, 0.4)), 4.5)
         self.assertGreater(raster.contrast(LABEL, mb.ground(self.spec)), 15.0)
 
-    def test_the_image_has_one_icon_and_no_applications_to_drag_onto(self):
-        # Mended to the new fact: the image holds the app alone, with no note beside it, so the layout has the one place.
-        self.assertEqual(sorted(self.spec["items"]), ["Cursio.app"])
-        self.assertNotIn("Applications", self.spec["items"])
+    def test_the_image_has_the_app_and_the_link_to_drag_it_onto(self):
+        # The image holds the app and a link named Applications and nothing else, so the layout has those two places, the app to the left of the
+        # link (the arrow between them points from the one to the other).
+        self.assertEqual(sorted(self.spec["items"]), ["Applications", "Cursio.app"])
+        self.assertLess(mb.the_app(self.spec)["x"], mb.the_folder(self.spec)["x"])
+
+    def test_the_arrow_stands_between_the_two_places_clear_of_both(self):
+        left, top, right, bottom = mb.arrow_box(self.spec)
+        window = self.spec["window"]
+        self.assertGreaterEqual(top, 0)
+        self.assertLessEqual(bottom, window["height"])
+        # Finder draws each icon and its name on the picture, so the arrow's box is not to meet either zone.
+        app_zone = mb.label_zone(self.spec, mb.the_app(self.spec))
+        folder_zone = mb.label_zone(self.spec, mb.the_folder(self.spec))
+        self.assertGreater(left, app_zone[2], "the arrow's box reaches into the app's place")
+        self.assertLess(right, folder_zone[0], "the arrow's box reaches into the folder's place")
+
+    def test_only_the_arrow_differs_from_the_ground(self):
+        # The generator keeps to the box that layout.json gives the arrow, and the check that holds an image to it finds nothing in the pictures.
+        for name, scale in FILES:
+            width, height, rgba = pngio.read(os.path.join(HERE, name))
+            self.assertIsNone(write_look.stray_ink(self.spec, width, height, rgba, scale), name)
+            ground = [round(v * 255) for v in mb.ground(self.spec)]
+            left, top, right, bottom = [int(v * scale) for v in mb.arrow_box(self.spec)]
+            drawn = 0
+            for x, y, r, g, b in zone_pixels(rgba, width, scale, (0, 0, self.spec["window"]["width"], self.spec["window"]["height"])):
+                if max(abs(r - ground[0]), abs(g - ground[1]), abs(b - ground[2])) > 1:
+                    drawn += 1
+                    self.assertTrue(left <= x < right and top <= y < bottom, "%s: the arrow is drawn outside its box at (%d, %d)" % (name, x, y))
+            self.assertGreater(drawn, 0, name + " has no arrow in it")
+
+    def test_a_mark_anywhere_else_is_found_and_the_arrow_is_not(self):
+        # The measure of the check itself: a dark mark (a word is many of them) outside the arrow's box, inside it, or in the margin of the window
+        # is stray ink; the arrow's own colour inside the box, in any share, is not, and the same colour outside the box is.
+        scale = 1
+        width, height = self.spec["window"]["width"], self.spec["window"]["height"]
+        left, top, right, bottom = mb.arrow_box(self.spec)
+
+        def picture(draw):
+            cv = mb.background(scale, self.spec)
+            draw(cv)
+            return cv.w, cv.h, b"".join(_rgba(row) for row in cv.rows())
+
+        def _rgba(row):
+            out = bytearray()
+            for i in range(0, len(row), 3):
+                out += row[i:i + 3] + b"\xff"
+            return bytes(out)
+
+        dark = (0.1, 0.1, 0.1)
+        arrow = mb.accent(self.spec)
+        cases = [
+            ("a word's stroke under the app", lambda cv: cv.segment(120, 290, 160, 290, 2.0, dark), True),
+            ("a word's stroke in the top margin", lambda cv: cv.segment(250, 60, 410, 60, 2.0, dark), True),
+            ("a dark mark inside the arrow's box", lambda cv: cv.segment(270, 175, 290, 175, 2.0, dark), True),
+            ("a grey mark on the first pixel of the picture", lambda cv: cv.blend(0, 0, (0.5, 0.5, 0.5), 1.0), True),
+            ("the arrow's colour outside its box", lambda cv: cv.segment(120, 290, 160, 290, 2.0, arrow), True),
+            ("the arrow's colour, faint, inside its box", lambda cv: cv.segment(270, 180, 290, 180, 2.0, arrow, 0.3), False),
+            ("nothing added", lambda cv: None, False),
+        ]
+        for what, draw, stray in cases:
+            w, h, rgba = picture(draw)
+            found = write_look.stray_ink(self.spec, w, h, rgba, scale)
+            self.assertEqual(found is not None, stray, "%s: stray_ink said %s" % (what, found))
 
     def test_the_edge_of_the_picture_is_the_ground(self):
         # Where the picture ends, Finder shows the ground colour of the window: the two must be one colour, or a window made larger shows a seam.

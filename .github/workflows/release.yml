@@ -318,7 +318,7 @@ jobs:
           set -euo pipefail
           out="dist/Cursio-$VERSION-$CURSIO_MAC_ARCH.dmg"
           if [ -n "$IDENTITY" ]; then export SIGN_IDENTITY="$IDENTITY"; fi
-          # The image holds the app alone, signed or not.
+          # The image holds the app and a link to Applications, signed or not; the person drags the one onto the other.
           DMG_VERSION="$VERSION" sh release/make_dmg.sh target/Cursio.app "$out"
 
       - name: Check the dmg

@@ -133,6 +133,8 @@ class Look(unittest.TestCase):
         for name in ("background.png", "background@2x.png"):
             shutil.copy(os.path.join(HERE, name), os.path.join(self.mount, ".background", name))
         os.mkdir(os.path.join(self.mount, "Cursio.app"))
+        # The link that the image holds beside the app (a link to a folder that may not be on this machine is still a link).
+        os.symlink("/Applications", os.path.join(self.mount, "Applications"))
 
     def tearDown(self):
         shutil.rmtree(self.mount)
@@ -219,7 +221,7 @@ class Look(unittest.TestCase):
         self.assertTrue(any("background.tiff" in line for line in found), found)
 
     def test_a_place_for_something_that_is_gone_is_found(self):
-        # Mended to the new fact: the layout has the app alone, so the store is written with a place for one more file, which is then taken away.
+        # The layout has the app and the link, so the store is written with a place for one more file, which is then taken away.
         more = copy.deepcopy(self.layout)
         more["items"]["notes.txt"] = {"x": 100, "y": 100}
         with open(os.path.join(self.mount, "notes.txt"), "w") as handle:
@@ -283,15 +285,50 @@ class Look(unittest.TestCase):
         found = write_look.problems(self.layout, self.mount, "Cursio", None)
         self.assertTrue(any("Cursio.app is not in the image" in line for line in found), found)
 
-    def test_the_image_has_one_icon_and_no_link_to_applications(self):
-        # The app puts itself into Applications, so a link or an alias to that folder, which asks for a drag, has no place in the image.
-        # Mended to the new fact: the image holds the app alone, with no note beside it, so the layout has the one place.
-        self.assertEqual(sorted(self.layout["items"]), ["Cursio.app"])
+    def test_a_missing_link_is_found(self):
+        # The place for the app to be dragged onto is in the layout, so an image that has the app and no link is wrong.
         self.write()
-        os.symlink("/Applications", os.path.join(self.mount, "Applications"))
+        os.remove(os.path.join(self.mount, "Applications"))
         found = write_look.problems(self.layout, self.mount, "Cursio", None)
-        self.assertTrue(any("Applications is in the image and the layout has no place for it" in line for line in found), found)
+        self.assertTrue(any("Applications is not in the image" in line for line in found), found)
+
+    def test_the_layout_has_the_app_and_the_link_and_the_store_places_both(self):
+        self.assertEqual(sorted(self.layout["items"]), ["Applications", "Cursio.app"])
+        self.write()
+        with open(os.path.join(self.mount, ".DS_Store"), "rb") as handle:
+            places = write_look.read_look(handle.read())["items"]
+        self.assertEqual(sorted(places), ["Applications", "Cursio.app"])
+        for name, at in self.layout["items"].items():
+            self.assertEqual(places[name], {"x": at["x"], "y": at["y"]}, name)
+
+    def test_another_link_than_applications_is_found(self):
+        self.write()
+        os.symlink("Cursio.app", os.path.join(self.mount, "Cursio alias"))
+        found = write_look.problems(self.layout, self.mount, "Cursio", None)
+        self.assertTrue(any("Cursio alias is in the image and the layout has no place for it" in line for line in found), found)
         self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", None, lenient=True), [])
+
+    def put_a_mark_on(self, name, scale, at):
+        """Writes the picture `name` of the volume again with a dark mark of 6 x 6 points at `at` (points), as a word would be."""
+        path = os.path.join(self.mount, ".background", name)
+        width, height, rgba = pngio.read(path)
+        rows = [bytearray(rgba[4 * y * width:4 * (y + 1) * width]) for y in range(height)]
+        for y in range(int(at[1] * scale), int((at[1] + 6) * scale)):
+            for x in range(int(at[0] * scale), int((at[0] + 6) * scale)):
+                rows[y][4 * x:4 * x + 3] = bytes((20, 20, 20))
+        pngio.write(path, width, height, [bytes(b for i, b in enumerate(row) if i % 4 != 3) for row in rows], 3, 72 * scale)
+
+    def test_a_word_on_the_picture_is_found(self):
+        # The picture holds no word: a mark anywhere outside the arrow's box, in either file, is named, in a made image and in a released one.
+        self.write()
+        self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", None), [])
+        self.put_a_mark_on("background.png", 1, (300, 330))
+        self.put_a_mark_on("background@2x.png", 2, (40, 30))
+        for lenient in (False, True):
+            found = write_look.problems(self.layout, self.mount, "Cursio", None, lenient=lenient)
+            self.assertTrue(any("background.png has something on it that is neither the ground nor the arrow, at (300, 330) points" in line for line in found), found)
+            self.assertTrue(any("background@2x.png has something on it that is neither the ground nor the arrow, at (40, 30) points" in line for line in found), found)
+            self.assertTrue(all("the picture holds no word" in line for line in found if "has something on it" in line), found)
 
 
 if __name__ == "__main__":

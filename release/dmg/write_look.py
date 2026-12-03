@@ -13,6 +13,10 @@ the icon view (sizes, the background as an alias of the picture) and each icon h
 what the AppleScript way of making such an image makes Finder write, written directly, so that making the image needs no Finder, no
 window server and no permission to control another application.
 
+The picture is held to one rule that no other part of this file needs: it holds no word. It may differ from the ground only inside the arrow's
+box of layout.json, and there only in the arrow's own colour (the ground mixed with it), so a line of text that is put on it, in any colour, anywhere
+in the window, is found by `stray_ink` whatever drew it. That is read from the picture's own pixels and the layout, not from make_background.py.
+
 The picture is `.background/background.tiff` when the volume has it (one file that holds the 1x and the 2x picture, from which Finder picks
 the one that suits the screen), else `.background/background.png`. The alias is built from the picture as it is on the mounted volume,
 because Finder finds a file again by the numbers that the volume gave it.
@@ -199,6 +203,35 @@ def problems(layout, mount, volume, app, lenient=False):
     return found
 
 
+def stray_ink(layout, width, height, rgba, scale):
+    """The first pixel (x, y) of a picture drawn at `scale` that is neither the ground nor the arrow, or None when there is none. Outside the arrow's
+    box (layout.json, `arrow`, in points) every pixel is the ground; inside it a pixel is the ground mixed with the arrow's colour, whatever the share,
+    and nothing else. A word in black, grey or any other colour than the arrow's is stray ink wherever it stands; one in the arrow's own colour, inside
+    its box, is the one thing this does not see."""
+    ground = tuple(round(v * 255) for v in ground_of(layout))
+    box = layout["arrow"]
+    colour = tuple(int(box["colour"].lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+    left, right = int(box["left"] * scale), int(box["right"] * scale)
+    top, bottom = int((box["y"] - box["reach"]) * scale), int((box["y"] + box["reach"]) * scale)
+    bare = bytes(ground + (255,)) * width
+    along = tuple(colour[k] - ground[k] for k in range(3))
+    length2 = sum(v * v for v in along) or 1
+    for y in range(height):
+        row = rgba[4 * y * width:4 * (y + 1) * width]
+        if row == bare:
+            continue
+        for x in range(width):
+            pixel = row[4 * x:4 * x + 4]
+            if all(abs(pixel[k] - ground[k]) <= 1 for k in range(3)) and pixel[3] == 255:
+                continue
+            if not (top <= y < bottom and left <= x < right):
+                return (x, y)
+            share = sum((pixel[k] - ground[k]) * along[k] for k in range(3)) / length2
+            if not -0.02 <= share <= 1.02 or any(abs(pixel[k] - (ground[k] + along[k] * share)) > 4 for k in range(3)):
+                return (x, y)
+    return None
+
+
 def picture_problems(layout, mount, lenient=False):
     """What is wrong with the picture's files in the volume: missing, the wrong size, or something else in their folder."""
     found = []
@@ -223,6 +256,12 @@ def picture_problems(layout, mount, lenient=False):
         want = (window["width"] * scale, window["height"] * scale)
         if got != want:
             found.append(".background/%s is %d x %d and the window needs %d x %d" % (name, got[0], got[1], want[0], want[1]))
+            continue
+        width, height, rgba = pngio.read(path)
+        at = stray_ink(layout, width, height, rgba, scale)
+        if at is not None:
+            found.append(".background/%s has something on it that is neither the ground nor the arrow, at (%.0f, %.0f) points: the picture holds no word"
+                         % (name, at[0] / scale, at[1] / scale))
     return found
 
 

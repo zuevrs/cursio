@@ -79,8 +79,6 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // The find kit (b2692) is the one place that the button which empties the field of a find bar is drawn, for the Terminal's bar and the Thread's: a round button, icon only.
     ("src/find_kit.rs", "icon 1", "the round button that empties the field of a find bar, icon only"),
     ("src/findbar.rs", "icon 1", "the round buttons of the find bar, icon only"),
-    // A new row (the disk image installs itself): the bar of the small window that copies the app into Applications, its track and its fill, 6 points tall, full round as a bar of a skeleton is.
-    ("src/install_from_image_ui.rs", "bar 2", "the track of the install's progress bar and its fill, both full round, 6 points tall"),
     ("src/jump_button.rs", "icon 1", "the round jump-to-bottom button of a Terminal pane: an arrow and no word, as the round buttons of the Thread are"),
     ("src/machines.rs", "dot 1", "the status dot of a computer, 7 points"),
     // A new row: the one ring that says an agent is at work, drawn in the corner of a tile, at the head of the rail card and at the foot of a card of the Board.

@@ -279,6 +279,13 @@ fn the_actions_that_the_workflows_use_are_these_six_and_no_others() {
     let dependabot = read(".github/dependabot.yml");
     assert!(dependabot.contains("package-ecosystem: github-actions"), "dependabot does not update the steps of the workflows");
     assert!(dependabot.contains("package-ecosystem: cargo"), "dependabot does not update the libraries");
+    // The public repository stays quiet: a limit of 0 opens no pull request for a version update, in any ecosystem (security updates are a separate
+    // setting that the limit does not touch).
+    let code = code_lines(&dependabot);
+    let ecosystems = code.iter().filter(|(_, line)| line.trim_start().starts_with("- package-ecosystem:")).count();
+    let silent = code.iter().filter(|(_, line)| line.trim() == "open-pull-requests-limit: 0").count();
+    assert_eq!(ecosystems, 2, "dependabot.yml names the libraries and the steps of the workflows, nothing more");
+    assert_eq!(silent, ecosystems, "every ecosystem of dependabot.yml keeps `open-pull-requests-limit: 0`: a version update opens no pull request");
 }
 
 /// The release looks at its tag before a compiler is fetched, and a tag is the only thing that makes a draft: the version of `Cargo.toml`
@@ -363,9 +370,9 @@ fn the_app_is_made_of_named_files_alone() {
         assert!(copies(&put_icon, word).is_empty(), "icon/put_icon.sh uses `{word}`: a copy that is not a named file");
     }
     let dmg = read("release/make_dmg.sh");
-    // The look of the installer window (release/dmg) is two named pictures in a hidden folder of the image, one line for both: the 1x and the 2x
-    // one, which `tiffutil` may join into a third file there. A folder or a pattern is still not a copy that this allows. Mended to the new fact: the image holds the
-    // app alone, so the line that copied a note beside it (`DMG_EXTRA`) is gone and nothing but the look is staged.
+    // The look of the image's window (release/dmg) is two named pictures in a hidden folder of the image, one line for both: the 1x and the 2x
+    // one, which `tiffutil` may join into a third file there. A folder or a pattern is still not a copy that this allows. Mended to the new fact: the image
+    // holds the app and the link to Applications, so the line that copied a note beside the app (`DMG_EXTRA`) is gone and nothing but the look is staged.
     let staged: BTreeSet<String> = [
         r#"cp "$here/dmg/background.png" "$here/dmg/background@2x.png" "$stage/.background/""#,
         r#"cp "$icon" "$stage/.VolumeIcon.icns""#,
@@ -376,6 +383,10 @@ fn the_app_is_made_of_named_files_alone() {
     assert_eq!(copies(&dmg, "cp "), staged, "make_dmg.sh puts something else beside the app");
     let dittoed = copies(&dmg, "ditto");
     assert_eq!(dittoed.len(), 2, "make_dmg.sh copies the app and the stage, nothing more: {dittoed:?}");
+    // The one link of the image is the one the app is dragged onto; a second `ln` would put something else beside it.
+    let linked = copies(&dmg, "ln ");
+    let to_applications: BTreeSet<String> = [r#"ln -s /Applications "$stage/Applications""#].iter().map(|line| line.to_string()).collect();
+    assert_eq!(linked, to_applications, "make_dmg.sh makes a link other than the one to Applications: {linked:?}");
     let release = read(RELEASE);
     let release_copies = copies(&release, "cp ");
     // Mended to the new fact: no page of instructions goes with a release, so the licences are the one file that release.yml copies in.

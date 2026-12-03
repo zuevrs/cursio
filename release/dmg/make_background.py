@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Draws the picture behind the icon of the disk image, and a preview of the window that Finder makes of it.
+"""Draws the picture behind the two icons of the disk image, and a preview of the window that Finder makes of it.
 
     python3 release/dmg/make_background.py             writes background.png (660 x 400) and background@2x.png (1320 x 800) beside this file
-    python3 release/dmg/make_background.py --preview   also writes preview.png: a Finder window with the picture, the icon and its label
+    python3 release/dmg/make_background.py --preview   also writes preview.png: a Finder window with the picture, the two icons and their names
     python3 release/dmg/make_background.py --preview-only   draws only the preview, from the background@2x.png that is there
 
 A developer runs this when the look changes; the PNGs are kept in the repository, so a release needs neither this script nor any library. It
-needs only Python 3 and, for the labels of the preview, the system font of macOS (SF, the font of Finder's own labels). Each size is drawn at its
+needs only Python 3 and, for the names in the preview, the system font of macOS (SF, the font of Finder's own labels). Each size is drawn at its
 own size, not scaled from the other, and the 2x file carries a dpi of 144 so that a viewer reads both as a 660 x 400 point picture.
 
-The window holds the app and nothing to read: there is ONE icon, Cursio, in the middle, no word on the picture and no file beside the app. Opening
-the app from the image copies it into Applications by itself, so nothing here is dragged and no folder of Applications stands in the window. The
-places are in layout.json and nowhere else: the picture keeps the icon's box and the band of its name clear (Finder draws them on it), and
-release/make_dmg.sh writes the same places into the image's .DS_Store.
+The window shows the app, an arrow and the Applications folder, with no word, and the drag is all there is. The app and the folder are not in the
+picture: they are the two things in the image (Cursio.app and a link named Applications), and Finder draws each of them, and its name, at the place
+layout.json gives it. The picture is the white ground and the arrow between the two places, and the arrow's box (layout.json, `arrow`) is the one
+part of the picture that may differ from the ground: write_look.py holds the picture of an image to that, so a word that creeps into it fails the
+check of the image. The places are in layout.json and nowhere else; release/make_dmg.sh writes the same places into the image's .DS_Store.
 
-What is drawn: a light ground (layout.json, `ground`) and a soft glow of Cursio's one accent (7aa2f7) round the icon that falls off with the
-cube of the distance and ends at about three times the half of the icon's plate. Finder draws the name under an icon in the colour of the
-system's text, and a ground of one fixed colour cannot follow Dark and Light, so the ground is the light one: the name reads on it in Light.
-Nothing is taken from another application or a stock picture.
+Finder writes the name under an icon dark on a window that has a picture, even in a Dark window (seen on another application's image: dark names on
+its dark picture, which nobody can read), so the ground is the light one and the names read on it in Light and in Dark. Nothing is taken from another
+application or a stock picture.
 """
 import json
 import math
@@ -36,16 +36,20 @@ from raster import Canvas, hex_colour, mix  # noqa: E402
 LAYOUT = os.path.join(HERE, "layout.json")
 FONTS = ["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/Supplemental/Arial.ttf"]
 
-# The one hue of the picture: the accent of Cursio Dark (src/theme.rs, `dark()`), which is the glow.
-ACCENT = hex_colour("7aa2f7")
-# The share of the icon's box that its plate fills (the app's icon keeps a clear margin of 100 in 1024 all round it).
-PLATE_SHARE = 824.0 / 1024.0
-# The glow: this much of the accent at the edge of the plate, none at GLOW_REACH times the half of the plate, and a cube between. The app's icon is a light plate
-# on a white ground, so it needs more of the accent round it than a dark icon would to stand out (a quarter of the accent made the icon fade into the window).
-GLOW_AT_EDGE = 0.42
-GLOW_REACH = 3.1
 # How far under an icon's box the name that Finder writes there reaches: one line of 12 points and its margin.
 LABEL_BAND = 24
+# The arrow, in points. The dots start `TRAIL_INSET` inside the left edge of the arrow's box and the head's tip stands `HEAD_INSET` inside the right
+# edge (the round end of a stroke needs the room); the dots are `DOT_STEP` apart at most, grow from `DOT_FIRST` to `DOT_LAST` in radius and take
+# the accent from `DOT_DIM` of it to the whole of it, so the line arrives at its head. The head is a chevron: two strokes of `HEAD_WIDTH`, each
+# `HEAD_BACK` behind the tip and `HEAD_REACH` off the line.
+TRAIL_INSET = 7.0
+HEAD_INSET = 6.0
+DOT_STEP = 12.0
+DOT_FIRST, DOT_LAST = 2.0, 3.2
+DOT_DIM = 0.45
+HEAD_BACK, HEAD_REACH, HEAD_WIDTH = 16.0, 14.0, 3.8
+# The empty stretch between the last dot and the head, and the space the head's own strokes take up before it.
+TRAIL_ENDS_BEFORE_HEAD = 6.0
 
 
 def layout():
@@ -70,39 +74,50 @@ def label_zone(spec, item):
     return (item["x"] - max(half, 76), item["y"] - half, item["x"] + max(half, 76), item["y"] + half + LABEL_BAND)
 
 
-def glow_at(distance, plate_half):
-    """How much of the accent lies `distance` points from the icon's centre: a cube that is GLOW_AT_EDGE at the edge of the plate and gone at GLOW_REACH times it."""
-    reach = GLOW_REACH * plate_half
-    if distance >= reach:
-        return 0.0
-    top = GLOW_AT_EDGE / (1.0 - 1.0 / GLOW_REACH) ** 3
-    return top * (1.0 - distance / reach) ** 3
+def accent(spec):
+    """The one hue of the picture, which layout.json gives with the arrow: the accent of Cursio Light (src/theme.rs, `light()`)."""
+    return hex_colour(spec["arrow"]["colour"])
 
 
 def the_app(spec):
     return spec["items"]["Cursio.app"]
 
 
+def the_folder(spec):
+    return spec["items"]["Applications"]
+
+
+def arrow_box(spec):
+    """The rectangle, in points, that the arrow is drawn in and the picture may differ from the ground in: (left, top, right, bottom)."""
+    a = spec["arrow"]
+    return (a["left"], a["y"] - a["reach"], a["right"], a["y"] + a["reach"])
+
+
+def draw_arrow(cv, s, spec):
+    """The arrow between the app and the folder: a line of dots that grow and brighten towards a chevron, in the accent, on the line the two icons
+    stand on. It is the same shape at both scales (`s` is points to pixels) and symmetric about that line."""
+    a = spec["arrow"]
+    colour = accent(spec)
+    y = a["y"] * s
+    first = (a["left"] + TRAIL_INSET) * s
+    tip = (a["right"] - HEAD_INSET) * s
+    last = tip - (HEAD_BACK + TRAIL_ENDS_BEFORE_HEAD + DOT_LAST) * s
+    n = max(1, int(round((last - first) / (DOT_STEP * s))))
+    for k in range(n + 1):
+        t = k / float(n)
+        radius = (DOT_FIRST + (DOT_LAST - DOT_FIRST) * t) * s
+        cv.disc(first + (last - first) * t, y, radius, colour, DOT_DIM + (1.0 - DOT_DIM) * t)
+    back, reach, width = HEAD_BACK * s, HEAD_REACH * s, HEAD_WIDTH * s
+    cv.segment(tip - back, y - reach, tip, y, width, colour)
+    cv.segment(tip - back, y + reach, tip, y, width, colour)
+
+
 def background(s, spec=None):
-    """The picture behind the icon at scale `s`: the light ground and the glow round the icon (one pass over the pixels the glow reaches), and
-    nothing else. The window has no words, and the places of the icon and its name stay as bare as the ground round them."""
+    """The picture behind the icons at scale `s`: the ground and the arrow, and nothing else. The window has no words, and the places of the two
+    icons and their names stay as bare as the ground round them."""
     spec = spec or layout()
     cv = Canvas(spec["window"]["width"] * s, spec["window"]["height"] * s, ground(spec))
-    at = the_app(spec)
-    plate_half = spec["icon_size"] * PLATE_SHARE / 2.0
-    cx, cy = at["x"] * s, at["y"] * s
-    reach = GLOW_REACH * plate_half * s
-    x0, y0 = max(0, int(cx - reach)), max(0, int(cy - reach))
-    x1, y1 = min(cv.w, int(cx + reach) + 1), min(cv.h, int(cy + reach) + 1)
-    base = ground(spec)
-    p = cv.px
-    for y in range(y0, y1):
-        for x in range(x0, x1):
-            glow = glow_at(math.hypot(x + 0.5 - cx, y + 0.5 - cy) / s, plate_half)
-            if glow > 0.0:
-                j = 3 * (y * cv.w + x)
-                for k in range(3):
-                    p[j + k] = base[k] + (ACCENT[k] - base[k]) * glow
+    draw_arrow(cv, s, spec)
     return cv
 
 
@@ -138,9 +153,35 @@ def app_icon():
         os.remove(tmp)
 
 
+def folder_icon(cv, cx, cy, size):
+    """The blue folder that Finder shows for the link to Applications, as near as a drawing gets: a back panel with its tab, a front panel, a quiet A
+    on it, and the small badge of a link in its lower left corner. It is only in the preview; Finder draws the real one."""
+    k = size / 128.0
+    x0, y0 = cx - 64 * k, cy - 64 * k
+    top, bottom = hex_colour("7cc4f8"), hex_colour("3b8ee0")
+    back = lambda px, py: mix(hex_colour("56a9ef"), hex_colour("2f7bd0"), raster.clamp01((py - y0) / (128 * k)))
+    cv.shadow(x0 + 6 * k, y0 + 36 * k, 116 * k, 84 * k, 10 * k, 10 * k, (0, 0, 0), 0.22)
+    cv.round_rect(x0 + 6 * k, y0 + 24 * k, 52 * k, 30 * k, 9 * k, back)
+    cv.round_rect(x0 + 6 * k, y0 + 34 * k, 116 * k, 78 * k, 10 * k, back)
+    front = lambda px, py: mix(top, bottom, raster.clamp01((py - (y0 + 44 * k)) / (72 * k)))
+    cv.round_rect(x0 + 4 * k, y0 + 44 * k, 120 * k, 72 * k, 11 * k, front)
+    cv.rim(x0 + 4 * k, y0 + 44 * k, 120 * k, 72 * k, 11 * k, 1.2 * k, (1, 1, 1), 0.30)
+    ink = (1, 1, 1)
+    mx, my = x0 + 64 * k, y0 + 82 * k
+    cv.segment(mx - 15 * k, my + 13 * k, mx, my - 15 * k, 5 * k, ink, 0.55)
+    cv.segment(mx + 15 * k, my + 13 * k, mx, my - 15 * k, 5 * k, ink, 0.55)
+    cv.segment(mx - 9 * k, my + 4 * k, mx + 9 * k, my + 4 * k, 4.4 * k, ink, 0.55)
+    bx, by = x0 + 22 * k, y0 + 108 * k
+    cv.disc(bx, by + 1 * k, 15 * k, (0, 0, 0), 0.30)
+    cv.disc(bx, by, 14 * k, (0.97, 0.97, 0.97))
+    cv.segment(bx - 5 * k, by + 5 * k, bx + 5 * k, by - 5 * k, 3.2 * k, (0.1, 0.1, 0.1))
+    cv.segment(bx + 5 * k, by - 5 * k, bx + 5 * k, by + 1 * k, 3.2 * k, (0.1, 0.1, 0.1))
+    cv.segment(bx + 5 * k, by - 5 * k, bx - 1 * k, by - 5 * k, 3.2 * k, (0.1, 0.1, 0.1))
+
+
 def preview(f):
     """A Finder window around the 2x picture, in Light: what a person sees on opening the image. The picture is the file that is in the image; the
-    window around it and the labels are drawn as Finder draws them, as near as a drawing gets."""
+    window around it, the two icons and their names are drawn as Finder draws them, as near as a drawing gets."""
     spec = layout()
     s = 2
     bw, bh, bg_rgba = pngio.read(os.path.join(HERE, "background@2x.png"))
@@ -187,18 +228,20 @@ def preview(f):
     width = f.measure(name, size)
     cv.text(f, name, x0 + (ww - width) / 2.0, y0 + 19.0 * s, size, (0.27, 0.27, 0.28))
     cv.rim(x0, y0, ww, wh, radius, 1.2 * s, (0, 0, 0), 0.22)
-    # The icon at its place, and the label Finder draws under it (the system's text colour: dark, in Light). Finder shows an app without its .app.
+    # The two icons at their places, and the name Finder draws under each (dark: that is how it writes a name on a window that has a picture). Finder
+    # shows an app without its .app.
     iw, ih, icon = app_icon()
     size_px = spec["icon_size"] * s
-    scale = size_px / iw
-    rgba, w2, h2, k = fit_image((iw, ih, icon), scale)
+    rgba, w2, h2, k = fit_image((iw, ih, icon), size_px / iw)
     label = spec["text_size"] * s
     at = the_app(spec)
     cx, cy = x0 + at["x"] * s, y0 + title + at["y"] * s
     cv.image(rgba, w2, h2, cx, cy, k)
-    shown = "Cursio"
-    text_w = f.measure(shown, label)
-    cv.text(f, shown, cx - text_w / 2.0, cy + size_px / 2.0 + 15 * s, label, (0.11, 0.11, 0.12))
+    for shown, centre in (("Cursio", cx), ("Applications", x0 + the_folder(spec)["x"] * s)):
+        text_w = f.measure(shown, label)
+        cv.text(f, shown, centre - text_w / 2.0, cy + size_px / 2.0 + 15 * s, label, (0.11, 0.11, 0.12))
+    there = the_folder(spec)
+    folder_icon(cv, x0 + there["x"] * s, y0 + title + there["y"] * s, size_px)
     return cv
 
 

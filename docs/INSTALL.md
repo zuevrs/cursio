@@ -20,15 +20,15 @@ It must print `OK`.
 
 ## 2. Install
 
-Double-click the dmg, then double-click **Cursio** in the window that opens. Cursio shows a small window while it copies itself into Applications, opens the copy there and lets the disk image go. macOS stops the first open of a version that is not signed: **Open Anyway** in System Settings lets it through once, and section 3 has the steps. To copy it yourself instead, drag **Cursio** onto **Applications**, eject the disk image (the eject button beside "Cursio" in Finder) and open it from Applications, where macOS stops it in the same way.
+Double-click the dmg. Its window shows **Cursio**, an arrow and **Applications**: drag **Cursio** onto **Applications**. That is all there is to the install, and nothing of Cursio runs while you do it. Then eject the disk image (the eject button beside "Cursio" in Finder) and open **Cursio** from Applications. macOS stops the first open of a version that is not signed: **Open Anyway** in System Settings lets it through once, and section 3 has the steps.
 
 ## 3. Open it the first time
 
 This version is not signed with an Apple developer account yet. Apple has not looked at it, so macOS stops it the first time. You allow it once. (The release page says when a version is signed and this step is gone.)
 
-1. Double-click **Cursio** in the window of the disk image. macOS says that it could not verify that Cursio is free of malware. Click **Done**. Do not click Move to Trash.
+1. Open **Cursio** from Applications. macOS says that it could not verify that Cursio is free of malware. Click **Done**. Do not click Move to Trash.
 2. Open **System Settings**, then **Privacy & Security**. Scroll down to **Security**. Cursio is named there: click **Open Anyway**. macOS asks for your password or Touch ID.
-3. Double-click **Cursio** in the disk image again. If macOS asks once more, click **Open**. Cursio then copies itself into Applications and opens the copy there, and macOS does not stop the copy again.
+3. Open **Cursio** from Applications again. If macOS asks once more, click **Open**. macOS does not stop it again.
 
 Open Anyway says that you trust this download, so do the check in section 1 first. Apple describes the same steps on its page "Safely open apps on your Mac".
 
@@ -38,7 +38,7 @@ If you work in Terminal and you trust the file, this does the same as the three 
 xattr -d com.apple.quarantine Cursio-<version>-arm64.dmg
 ```
 
-For a copy that you dragged to Applications yourself, clear the mark on the app instead: `xattr -dr com.apple.quarantine /Applications/Cursio.app`.
+If you have dragged the app to Applications already, clear the mark on the app instead: `xattr -dr com.apple.quarantine /Applications/Cursio.app`.
 
 ## 4. The first screen
 
@@ -108,7 +108,7 @@ Dictation is recognized on your Mac when the language is installed for it (Syste
 
 ## 7. Update
 
-When a newer Cursio is out it shows a mark in the top bar, or at the foot of the tab list, before its `...` button, when the tabs are down the side (section 6 says how it knows, and how to turn that off). It downloads the new dmg in the background and checks it (section 6 says how, and how to turn that off). **Update** in the mark's list does the steps below where Cursio can (an app that it may replace on a Mac, the folders of its setup on Windows) and opens the download page where it cannot. A window whose tab list is put away has no top bar, and so no mark. The card that says it comes once all the same. Settings, General lists the newer versions, each with its **Update**, and Settings, Agents says it on the page of each agent that has one. **Show the tab list** in the palette (or the button at the left of the first pane's head) brings the bar and the mark back. In Settings, on the General page, the row of the newer version says `Downloaded and checked` when the file is whole and has **Show in Finder**, which shows it in the folder `updates` of `~/Library/Application Support/Cursio`. Where the card cannot do the steps (below), you quit Cursio, open that dmg (or download it from the page) and double-click Cursio in its window: it replaces the old one in Applications. Your settings and your sessions stay where they are. When Cursio shows no mark, or you have a newer file from another place, or the card cannot do the steps, **By hand**, below, has the steps for a Mac and for Windows.
+When a newer Cursio is out it shows a mark in the top bar, or at the foot of the tab list, before its `...` button, when the tabs are down the side (section 6 says how it knows, and how to turn that off). It downloads the new dmg in the background and checks it (section 6 says how, and how to turn that off). **Update** in the mark's list does the steps below where Cursio can (an app that it may replace on a Mac, the folders of its setup on Windows) and opens the download page where it cannot. A window whose tab list is put away has no top bar, and so no mark. The card that says it comes once all the same. Settings, General lists the newer versions, each with its **Update**, and Settings, Agents says it on the page of each agent that has one. **Show the tab list** in the palette (or the button at the left of the first pane's head) brings the bar and the mark back. In Settings, on the General page, the row of the newer version says `Downloaded and checked` when the file is whole and has **Show in Finder**, which shows it in the folder `updates` of `~/Library/Application Support/Cursio`. Where the card cannot do the steps (below), you quit Cursio, open that dmg (or download it from the page), drag Cursio onto Applications and choose Replace. Your settings and your sessions stay where they are. When Cursio shows no mark, or you have a newer file from another place, or the card cannot do the steps, **By hand**, below, has the steps for a Mac and for Windows.
 
 The same list tells you when a coding agent that is installed has a newer version out. **Update** on the page of an agent types that agent's own update line (for example `claude update`) into a new Terminal tab and stops there: nothing runs until you press Return, and Cursio runs no updater of its own. One switch changes the Return. **Press Return for me when I update an agent** (Settings, About; `agent_update_return`, off by default) makes **Update** press it for you. It does so only in the tab it has just opened and brought to the front, only for a tab on this Mac, and only for a line of plain words. Its line follows that tab. It says `Updating…` while a program of the line runs, and `The tab was closed` if you close the tab first. Once the line has ended, it runs the agent's own `--version` once more and says `Now on 2.1.9`, `Still on 2.1.3: it did not take` or `The version could not be read` with the reason. A line that has not ended after ten minutes is left alone and the line says `Update did not end: look at the tab`. An agent that has no update line that Cursio knows is told and has no button. Settings, Agents says the same in the version line on the page of an agent that has a newer version (`2.1.9 is out, you have 2.1.2`), with the same **Update**; that line follows the tab that one opens too.
 
@@ -126,7 +126,7 @@ The mark, the card and the download above all come from one look at the page of 
 
 1. Check the new dmg as in section 1.
 2. Quit Cursio with **Quit and End All Panes** (⌥⌘Q). It ends the session server and the programs in your panes, and forgets which tabs were open, so the new version starts a server of its own. When an agent is working, a Thread is open or a program is running in a pane it asks first, with the count: press the key again to confirm. **Quit Cursio** (⌘Q) alone leaves the server and those programs running, and a window that starts joins a server that is already there: it does not start a new one because the app was replaced. The new version then works with the old server, and what only a newer server does is not there. When the two speak different versions of the server's language, the window refuses the old server, and the new version's `--kill-server` is refused by it in the same way. So if you quit with ⌘Q, end the old server now, before step 3, with the old app: `/Applications/Cursio.app/Contents/MacOS/cursio --kill-server`. The programs in your panes end with it.
-3. Open the new dmg and double-click **Cursio** in its window. It replaces the old one in Applications, says so if it cannot, and lets the disk image go. To do it by hand instead, drag **Cursio** onto **Applications**, choose **Replace** and eject the disk image.
+3. Open the new dmg and drag **Cursio** onto **Applications**. macOS asks whether to replace the old one: choose **Replace**. Then eject the disk image.
 4. A version that is not signed is a new app to macOS, so its first open may be stopped again: allow it with Open Anyway (section 3) and open Cursio once more. macOS asks again for the things in section 5.
 
 Your settings (`~/.config/cursio`), what Cursio keeps (`~/Library/Application Support/Cursio`) and the sessions that your agents keep in their own folders are not in the app. Replacing it leaves all of them as they are.

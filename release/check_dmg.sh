@@ -4,15 +4,15 @@
 #   release/check_dmg.sh Cursio-0.1.0-alpha.1-arm64.dmg [target/Cursio.app]
 #
 # It checks that the image is whole (`hdiutil verify`), mounts it read-only at a folder of its own (nothing under /Volumes), lists
-# what is in it, checks that there is ONE app and no link, alias or folder of Applications beside it (the app copies itself into Applications when it is
-# opened from the image, so nothing is dragged) and that nothing else stands beside it (the image holds the app and nothing to read), checks the executable bit, checks that the CPU in the name of the image (`-arm64.dmg`, `-x86_64.dmg`)
+# what is in it, checks that there is ONE app, and beside it the link `Applications` that points at /Applications (the person drags the app onto it:
+# that is the whole install), and that nothing else stands beside the two (no other link or alias, no note, nothing to read), checks the executable bit, checks that the CPU in the name of the image (`-arm64.dmg`, `-x86_64.dmg`)
 # is the CPU of the program inside (the update check of the program picks a release's file by that word), checks that the licences of other people's software are in
 # the app and carry the one of the icons (THIRD-PARTY-LICENSES.txt, b898), checks that the app asks for macOS 15.0 as the oldest
 # system (release/check_minimum.sh), checks the app's signature (`codesign --verify --deep --strict`), compares the app with the
 # one that was built when that is given (`diff -r`: no output is the same), lets the image go and then looks that it is no longer
-# attached. It also looks at the window that the image opens: the picture behind the icons (.background/background.png), the .DS_Store that
-# names it and gives the window's size and the places of the icons (read back by release/dmg/write_look.py, which checks them against
-# release/dmg/layout.json and the volume's own numbers), and that nothing else new is in the image; DMG_LOOK=0 in the environment accepts a
+# attached. It also looks at the window that the image opens: the picture behind the icons (.background/background.png and its 2x, of the window's size,
+# with no word on them), the .DS_Store that names it and gives the window's size and the places of both icons (read back by
+# release/dmg/write_look.py, which checks them against release/dmg/layout.json and the volume's own numbers), and that nothing else new is in the image; DMG_LOOK=0 in the environment accepts a
 # plain image, one made with DMG_LOOK=0 or on a Mac with no python3. Exit 0 when every one holds, 1 at the first that does not. Needs only
 # what macOS has (python3 for the window's look).
 #
@@ -64,11 +64,13 @@ ls -la "$mnt" | sed 's/^/    /'
 app=$(ls -d "$mnt"/*.app 2> /dev/null | head -1 || true)
 [ -n "$app" ] || die "there is no .app in the image"
 [ "$(ls -d "$mnt"/*.app | wc -l | tr -d ' ')" = "1" ] || die "there is more than one .app in the image"
-# The app puts itself into Applications when it is opened from the image, so there is nothing to drag: no link, alias or folder of Applications beside
-# it. (Anything else beside the app is looked for below.)
-[ ! -e "$mnt/Applications" ] && [ ! -L "$mnt/Applications" ] || die "there is an Applications in the image: the app installs itself, so nothing is dragged onto it"
-[ -z "$(find "$mnt" -maxdepth 1 -type l 2> /dev/null)" ] || die "there is a link at the top of the image: nothing in the image is to be dragged"
-ok "one app, and no link to Applications: the app installs itself"
+[ -d "$app" ] && [ ! -L "$app" ] || die "$(basename "$app") in the image is a link, not the app itself"
+# The place to drag the app to: a link, not a copy and not an alias, named Applications and pointing at the folder of the system's own. (Anything else
+# beside the app and the link is looked for below.)
+[ -L "$mnt/Applications" ] || die "there is no link named Applications in the image: the app has nothing to be dragged onto"
+[ "$(readlink "$mnt/Applications")" = "/Applications" ] || die "Applications in the image points at $(readlink "$mnt/Applications"), and not at /Applications"
+[ -z "$(find "$mnt" -mindepth 1 -maxdepth 1 -type l ! -name Applications 2> /dev/null)" ] || die "there is another link at the top of the image than Applications: nothing else in the image is to be dragged"
+ok "one app, and the link Applications -> /Applications beside it: the drag is the whole install"
 
 # The window's look: the files release/make_dmg.sh puts in, and what the .DS_Store in them says.
 here=$(cd "$(dirname "$0")" && pwd)
@@ -85,19 +87,21 @@ else
     volume=$(diskutil info "$mnt" 2>/dev/null | sed -n 's/^ *Volume Name: *//p' | head -1)
     PYTHONDONTWRITEBYTECODE=1 "$py" "$here/dmg/write_look.py" verify "$mnt" ${volume:+--volume "$volume"} --app "$(basename "$app")" \
         || die "the window's look in the image is not the one release/dmg/layout.json asks for"
-    ok "the .DS_Store names the picture, the window's size and the places of the icons as the layout says, and nothing else is in the image"
+    ok "the .DS_Store names the picture and gives the window's size and the places of both icons as the layout says, the picture is of the window's size and holds no word, and nothing else is in the image"
 fi
 
-# What stands beside the app: nothing a person could see. A note, a file or a Finder alias would be one more thing to read, to open or to drag.
+# What stands beside the app: the link, and nothing else a person could see. A note, a file or a Finder alias would be one more thing to read, to open or
+# to drag. (This looks too when DMG_LOOK=0 accepts a plain image, which the look's own check above does not.)
 ls -A "$mnt" > "$work/top"
 while IFS= read -r name; do
     case "$name" in
         .*) continue ;;
         "$(basename "$app")") continue ;;
+        Applications) continue ;;
     esac
-    die "$name is in the image beside the app: only the app may be there"
+    die "$name is in the image beside the app: only the app and the link Applications may be there"
 done < "$work/top"
-ok "beside the app: nothing"
+ok "beside the app: the link Applications, and nothing else"
 
 exe_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 [ -x "$app/Contents/MacOS/$exe_name" ] || die "$exe_name inside the app is not executable"

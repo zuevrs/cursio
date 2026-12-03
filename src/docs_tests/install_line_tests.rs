@@ -39,7 +39,7 @@ fn the_pages_give_the_install_line_when_something_serves_it_and_not_before() {
     }
 }
 
-/// Mended to the new fact (the image holds the app alone and the README carries no instruction): the install page still names the installer by its path, and the README no
+/// Mended to the new fact (the image holds the app and a link to Applications, and the README carries no instruction): the install page still names the installer by its path, and the README no
 /// longer names it at all; it says only where the disk image is.
 #[test]
 fn until_it_is_served_the_install_page_names_the_installer_and_the_readme_names_only_the_release_page() {

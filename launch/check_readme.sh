@@ -29,7 +29,7 @@ others=$(grep '^## ' "$readme" | grep -vc '^## What stays on your Mac$')
 grep -q '^## Install$' "$readme" || say "there is no '## Install' section"
 
 # The install line, on a line of its own, once something serves it; and the disk image said in plain words.
-# MENDED to the new fact (b2218, then the image that holds the app alone): the head of release/install.sh says that nothing serves cursio.dev/install.sh yet, and while it says so the
+# MENDED to the new fact (b2218, then the image that holds the app and the link to Applications): the head of release/install.sh says that nothing serves cursio.dev/install.sh yet, and while it says so the
 # README gives no address that answers nothing and does not name the installer either: it carries no instruction and sends a person to the disk image on the Releases page
 # (`docs_tests::install_line_tests` holds the same for the README and docs/INSTALL.md). The line goes back on a line of its own when something serves it and the head stops saying so.
 if grep -qF 'nothing serves it yet' release/install.sh; then

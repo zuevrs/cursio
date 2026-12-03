@@ -1,14 +1,16 @@
 version: 2
 
+# Version updates are off for every ecosystem: a limit of 0 opens no pull request for them, so a public repository does not fill with a bot's pull
+# requests. The limit does not stop Dependabot's security updates, which are separate: a library or an action with a published advisory still gets
+# its pull request. A version otherwise moves by a commit of the maintainers.
 updates:
-  # The libraries. One pull request a week at most per group, so that the
-  # window's libraries, which are updated together, arrive together.
+  # The libraries. The groups stay, so that the window's libraries, which are updated together, arrive together if version updates are turned on again.
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     groups:
       gpui:
         patterns:
@@ -30,3 +32,4 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0

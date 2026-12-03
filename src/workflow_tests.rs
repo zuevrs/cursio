@@ -219,7 +219,8 @@ fn no_workflow_uses_pull_request_target() {
 
 /// An action that is not ours (`./` is) is named by the commit that was read, with the version beside it as a comment, never by a tag or a
 /// branch: a maintainer's account can move a tag after the audit, and a job on our own Mac or the one that signs would run what it was moved
-/// to (b558, his form `old_security`). Dependabot keeps the pins fresh and reads the comment to name the version it proposes.
+/// to (b558, his form `old_security`). Dependabot reads the comment to name the version it proposes when an advisory makes it open a pull request for a
+/// pin (its version updates are off, `.github/dependabot.yml`).
 #[test]
 fn every_action_that_is_not_ours_is_named_by_a_commit_with_its_version_beside_it() {
     let mut seen = 0;

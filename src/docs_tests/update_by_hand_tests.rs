@@ -2,7 +2,7 @@
 //! repository is closed and Cursio offers nothing). With no page of releases to read there is no mark, no card and no download (`update_check.rs`), so section 7 of
 //! `docs/INSTALL.md` has a part, `By hand`, with the steps for a Mac and for Windows (on Windows they are also what is left when the download of the card is refused: since
 //! build238 the card of Windows fetches the zip and does the steps itself, and `update_in_window_tests.rs` holds what is said of that), and the `Read me first.txt`
-//! in the Windows zip says the same in a few lines (the disk image of the Mac holds the app alone, with no read-me beside it). The headings of the page are held (other pages say
+//! in the Windows zip says the same in a few lines (the disk image of the Mac holds the app and the link to Applications, with no read-me beside them). The headings of the page are held (other pages say
 //! `section 7` and link `#7-update`), and each fact in the steps is held to the file that makes it true, so a changed key, file name or folder fails here and
 //! says which text to mend. Only text is read: `keymap` is a window module, and these tests run headless too.
 
@@ -129,7 +129,7 @@ fn the_by_hand_steps_for_windows_are_the_ones_the_zip_and_the_app_have() {
 
 /// The `Read me first.txt` of the Windows zip says in a few lines that the app is updated by hand (Cursio never replaces itself), that the new one REPLACEs the old, and what
 /// ends the server. It is plain ASCII with the names of the files in it (`win_image_tests` holds that it is ASCII and is copied with CRLF). Mended to the new fact: the disk
-/// image of the Mac holds the app alone, with no read-me beside it, so there is no Mac read-me to hold to the same words; the Mac's steps are the part `By hand` of the page.
+/// image of the Mac holds the app and a link to Applications, with no read-me beside them, so there is no Mac read-me to hold to the same words; the Mac's steps are the part `By hand` of the page.
 #[test]
 fn the_windows_read_me_says_how_to_update_and_to_replace() {
     let windows = read("release/windows/Read me first.txt");

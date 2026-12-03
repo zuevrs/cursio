@@ -1,6 +1,6 @@
 """A small 2D painter for the pictures of the disk image, in plain Python.
 
-It is not a general library. It draws what the installer window needs: a float canvas, discs, segments, rounded rectangles and
+It is not a general library. It draws what the image's window needs: a float canvas, discs, segments, rounded rectangles and
 soft shadows from signed distances (the edge of each shape is anti-aliased by its distance to the edge in pixels), an image laid
 on the canvas with a turn and a scale, and text out of a TrueType font (the system font, as Finder's own labels are), filled by
 scanlines with sub-scanline coverage. Colours are floats 0..1 in sRGB and a pixel is blended as `dst * (1 - a) + src * a`.

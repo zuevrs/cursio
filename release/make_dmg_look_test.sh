@@ -1,7 +1,8 @@
 #!/bin/sh
-# The look of the disk image's window: the picture behind the icon, the window's size and the place of the icon, which release/make_dmg.sh
-# puts into the image and release/check_dmg.sh looks at; the image's contents (the app alone and nothing beside it to read: no link to
-# Applications, no note, and a DMG_EXTRA that an older caller still sets puts nothing in); and the plain image that is made, with one line
+# The look of the disk image's window: the picture behind the icons, the window's size and the places of the app and of the link to Applications,
+# which release/make_dmg.sh puts into the image and release/check_dmg.sh looks at; the image's contents (the app and the link Applications -> /Applications
+# and nothing beside them to read: no other link, no note, and a DMG_EXTRA that an older caller still sets puts nothing in); the drag itself (the app
+# copied out of the mounted image into a folder called Applications is the same app and its signature holds); and the plain image that is made, with one line
 # that says so, when there is no look (DMG_LOOK=0, or no python3). A stand-in app (a copy of a program that macOS has, an Info.plist, the licences file, an ad hoc
 # signature: nothing is compiled) is made into an image in each of the ways, and check_dmg.sh is run on each of them.
 #
@@ -81,8 +82,8 @@ printf 'Copyright (c) Hugeicons\n' > "$app/Cursio.app/Contents/Resources/THIRD-P
 codesign --force --deep --sign - "$app/Cursio.app" >/dev/null 2>&1
 printf 'a file that the layout has no place for\n' > "$tmp/notes.txt"
 
-# make NAME [VAR=VALUE ...]: release/make_dmg.sh makes $tmp/NAME.dmg of the stand-in app, the way a release has it: the app alone; sets
-# made_rc and made_said.
+# make NAME [VAR=VALUE ...]: release/make_dmg.sh makes $tmp/NAME.dmg of the stand-in app, the way a release has it: the app and the link to Applications;
+# sets made_rc and made_said.
 make_image() {
     name=$1
     shift
@@ -125,6 +126,50 @@ visible() {
     detach "$m"
 }
 
+# link_target IMAGE: where the link Applications at the top of the image points (nothing when there is none).
+link_target() {
+    m="$tmp/mnt-link"
+    mkdir -p "$m"
+    hdiutil attach "$1" -readonly -noverify -nobrowse -noautoopen -mountpoint "$m" >/dev/null
+    readlink "$m/Applications" || true
+    detach "$m"
+}
+
+# drag IMAGE: what a person does with the window: the app is copied out of the mounted image into a folder called Applications (`ditto` keeps what
+# Finder's copy keeps: the signature, the links and the modes). Says whether the copy is whole: its signature holds and it is the app that went in.
+# (The stand-in's program is a macOS one that cannot run once it is signed again; the real app is run from the copy in the proof of a release.)
+drag() {
+    m="$tmp/mnt-drag"
+    mkdir -p "$m" "$tmp/dragged/Applications"
+    rm -rf "$tmp/dragged/Applications/Cursio.app"
+    hdiutil attach "$1" -readonly -noverify -nobrowse -noautoopen -mountpoint "$m" >/dev/null
+    ditto "$m/Cursio.app" "$tmp/dragged/Applications/Cursio.app" || true
+    detach "$m"
+    if codesign --verify --deep --strict "$tmp/dragged/Applications/Cursio.app" >/dev/null 2>&1 \
+        && diff -r "$app/Cursio.app" "$tmp/dragged/Applications/Cursio.app" >/dev/null 2>&1; then
+        echo "whole"
+    else
+        echo "not whole"
+    fi
+}
+
+# mark_picture FILE: a dark mark of 6 x 6 points on the PNG at FILE, outside the arrow's box (a word is many of them): what a caption put on the picture would be.
+mark_picture() {
+    PYTHONDONTWRITEBYTECODE=1 python3 - "$here/dmg" "$1" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import pngio
+path = sys.argv[2]
+w, h, rgba = pngio.read(path)
+scale = w // 660
+rows = [bytearray(rgba[4 * y * w:4 * (y + 1) * w]) for y in range(h)]
+for y in range(300 * scale, 306 * scale):
+    for x in range(300 * scale, 306 * scale):
+        rows[y][4 * x:4 * x + 3] = bytes((20, 20, 20))
+pngio.write(path, w, h, [bytes(b for i, b in enumerate(r) if i % 4 != 3) for r in rows], 3, 72 * scale)
+PY
+}
+
 # tamper IMAGE NAME COMMAND: $tmp/NAME.dmg is the image with COMMAND run in the folder of its volume.
 tamper() {
     rw="$tmp/rw-$2.dmg"
@@ -157,15 +202,17 @@ lacks "and it does not say the image is plain" "$made_said" "plain image"
 top=$(contents "$tmp/look.dmg")
 has "the image holds the hidden folder of the picture" "$top" ".background"
 has "the image holds the .DS_Store of the window" "$top" ".DS_Store"
-# Mended to the new fact: the app is the whole of what a person sees in the image; there is no readme beside it and no icon of one.
-expect "the app alone is what a person sees in the image" "$(visible "$tmp/look.dmg")" "Cursio.app"
+# The app and the link to drag it onto are the whole of what a person sees in the image; there is no readme beside them and no icon of one.
+expect "the app and the link to Applications are what a person sees in the image" "$(visible "$tmp/look.dmg")" "Applications Cursio.app"
 lacks "the image holds no readme beside the app" "$top" "Read me"
-lacks "the image holds no link to Applications: the app installs itself" "$top" "Applications"
+expect "the link Applications points at /Applications" "$(link_target "$tmp/look.dmg")" "/Applications"
+expect "the app dragged out of the image is whole" "$(drag "$tmp/look.dmg")" "whole"
 look "$tmp/look.dmg"
 expect "check_dmg.sh passes an image that has the look" "$rc" 0
-has "and it says the picture and the window were looked at" "$said" "the .DS_Store names the picture, the window's size and the places of the icons"
-has "and that the app installs itself" "$said" "no link to Applications: the app installs itself"
-has "and that nothing stands beside the app" "$said" "beside the app: nothing"
+has "and it says the picture and the window were looked at" "$said" "the .DS_Store names the picture and gives the window's size and the places of both icons"
+has "and that the picture holds no word" "$said" "holds no word"
+has "and that the link is beside the app" "$said" "the link Applications -> /Applications beside it: the drag is the whole install"
+has "and that nothing else stands beside the two" "$said" "beside the app: the link Applications, and nothing else"
 
 # 2. The plain image, asked for with DMG_LOOK=0.
 make_image plain DMG_LOOK=0
@@ -175,8 +222,8 @@ top=$(contents "$tmp/plain.dmg")
 lacks "the plain image has no picture folder" "$top" ".background"
 lacks "the plain image has no .DS_Store" "$top" ".DS_Store"
 has "the plain image still has the app" "$top" "Cursio.app"
-expect "the app alone is what a person sees in the plain image too" "$(visible "$tmp/plain.dmg")" "Cursio.app"
-lacks "the plain image has no link to Applications either" "$top" "Applications"
+expect "the app and the link are what a person sees in the plain image too" "$(visible "$tmp/plain.dmg")" "Applications Cursio.app"
+expect "the plain image has the link to /Applications as well" "$(link_target "$tmp/plain.dmg")" "/Applications"
 look "$tmp/plain.dmg"
 expect "check_dmg.sh fails a plain image when it is asked for the look" "$rc" 1
 has "and it says the picture is not there" "$said" "the image has no .background/background.png"
@@ -191,11 +238,11 @@ has "and make_dmg.sh says why it is the plain one" "$made_said" "no python3 that
 top=$(contents "$tmp/nopython.dmg")
 lacks "the image made with no python3 has no .DS_Store" "$top" ".DS_Store"
 
-# 4. A DMG_EXTRA that an older caller still sets puts nothing into the image: the image holds the app alone, and the checker does not read it.
+# 4. A DMG_EXTRA that an older caller still sets puts nothing into the image: the image holds the app and the link and nothing to read, and the checker does not read it.
 make_image leftover DMG_EXTRA="$tmp/notes.txt"
 expect "an image is made when DMG_EXTRA is still set" "$made_rc" 0
 has "and the look is in it" "$made_said" "the window's look is in the image"
-expect "and DMG_EXTRA puts nothing beside the app" "$(visible "$tmp/leftover.dmg")" "Cursio.app"
+expect "and DMG_EXTRA puts nothing beside the app and the link" "$(visible "$tmp/leftover.dmg")" "Applications Cursio.app"
 look "$tmp/leftover.dmg" DMG_EXTRA="$tmp/notes.txt"
 expect "check_dmg.sh passes it, whatever DMG_EXTRA says" "$rc" 0
 
@@ -207,7 +254,7 @@ has "and it names the file" "$said" "notes.txt is in the image and the layout ha
 tamper "$tmp/plain.dmg" extraplain 'cp "$tmp/notes.txt" .'
 look "$tmp/extraplain.dmg" DMG_LOOK=0
 expect "check_dmg.sh fails a plain image that holds a file beside the app, though no look reads it" "$rc" 1
-has "and it names the file, and says only the app may be there" "$said" "notes.txt is in the image beside the app: only the app may be there"
+has "and it names the file, and says only the app and the link may be there" "$said" "notes.txt is in the image beside the app: only the app and the link Applications may be there"
 
 # 6. The look damaged after it was made.
 tamper "$tmp/look.dmg" nostore 'rm .DS_Store'
@@ -225,14 +272,29 @@ look "$tmp/nopicture.dmg"
 expect "check_dmg.sh fails an image whose picture is not a picture" "$rc" 1
 has "and it names the file" "$said" ".background/background.png is not a PNG"
 
-tamper "$tmp/look.dmg" linked 'ln -s /Applications Applications'
-look "$tmp/linked.dmg"
-expect "check_dmg.sh fails an image that has a link to Applications again" "$rc" 1
-has "and it says the app installs itself" "$said" "there is an Applications in the image: the app installs itself"
+# 7. The link damaged or another thing in its place.
+tamper "$tmp/look.dmg" nolink 'rm Applications'
+look "$tmp/nolink.dmg"
+expect "check_dmg.sh fails an image that has no link to Applications" "$rc" 1
+has "and it says the app has nothing to be dragged onto" "$said" "there is no link named Applications in the image: the app has nothing to be dragged onto"
+tamper "$tmp/look.dmg" folder 'rm Applications && mkdir Applications'
+look "$tmp/folder.dmg"
+expect "check_dmg.sh fails an image that has a folder named Applications in place of the link" "$rc" 1
+has "and it says there is no link" "$said" "there is no link named Applications in the image"
+tamper "$tmp/look.dmg" wronglink 'rm Applications && ln -s /tmp Applications'
+look "$tmp/wronglink.dmg"
+expect "check_dmg.sh fails a link that points anywhere else than /Applications" "$rc" 1
+has "and it says where it points" "$said" "Applications in the image points at /tmp, and not at /Applications"
 tamper "$tmp/look.dmg" aliased 'ln -s Cursio.app "Cursio alias"'
 look "$tmp/aliased.dmg"
-expect "check_dmg.sh fails an image that has a link of any name at its top" "$rc" 1
-has "and it says that nothing is to be dragged" "$said" "there is a link at the top of the image"
+expect "check_dmg.sh fails an image that has another link at its top" "$rc" 1
+has "and it says that nothing else is to be dragged" "$said" "there is another link at the top of the image than Applications"
+
+# 8. A word on the picture, which the window holds none of.
+tamper "$tmp/look.dmg" worded 'mark_picture .background/background.png'
+look "$tmp/worded.dmg"
+expect "check_dmg.sh fails an image whose picture has a mark on it that is not the arrow" "$rc" 1
+has "and it says the picture holds no word" "$said" "has something on it that is neither the ground nor the arrow, at (300, 300) points: the picture holds no word"
 
 echo
 echo "$((total - bad)) of $total cases went as they should"

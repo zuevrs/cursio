@@ -532,11 +532,6 @@ mod services;
 mod services_tests;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod macos;
-// The app that was opened from the window of its disk image puts itself into Applications (`install_from_image`: what is decided and done, `install_from_image_ui`: its small window).
-#[cfg(all(feature = "gui", target_os = "macos"))]
-mod install_from_image;
-#[cfg(all(feature = "gui", target_os = "macos"))]
-mod install_from_image_ui;
 // What `macos.rs` is to the screen of a Mac, this is to a monitor of Windows (`build267`): its free part and the place of the pointer, in the points that GPUI
 // counts in. It is plain numbers (the calls that read them are for Windows), so the tests of it run in every shape of the build.
 #[cfg(any(all(feature = "gui", windows), test))]
@@ -889,9 +884,6 @@ fn cli_args() -> Vec<String> {
             out.push(arg);
         }
     }
-    // The copy that the installer started is told which volume to let go; that is no verb (`install_from_image::start` has read it).
-    #[cfg(all(feature = "gui", target_os = "macos"))]
-    let out = install_from_image::without_eject_request(out);
     out
 }
 
@@ -908,11 +900,6 @@ fn verb_of(word: &str) -> &str {
 fn main() {
     // Before anything else is started: a program that Windows will not run is an error that Cursio words, and never a window of the system that waits for a click (b2823).
     os_exec::fail_with_a_code_and_no_window();
-    // An app that was opened from the window of its disk image puts itself into Applications, before anything of the window, the server or the config is touched (`install_from_image`).
-    #[cfg(all(feature = "gui", target_os = "macos"))]
-    if let install_from_image::Start::Installer(image) = install_from_image::start() {
-        std::process::exit(install_from_image_ui::run(image));
-    }
     // ssh runs this program in place of a terminal to put a question to the window (`ssh_ask`): that is all it does then, and no word of it is a verb.
     #[cfg(feature = "gui")]
     if let Some(code) = ssh_ask::askpass_run() {
