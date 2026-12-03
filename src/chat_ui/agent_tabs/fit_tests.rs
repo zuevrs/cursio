@@ -23,16 +23,17 @@ fn row_of(count: usize) -> f32 {
     count as f32 * LEAST_TAB + count.saturating_sub(1) as f32 * TAB_GAP
 }
 
-// Mended to the new fact (the strip of the model menu holds nine tabs at the most, as Cursor's picker does): a row that has the room for more still holds `MOST_TABS`, so "one more would not stand"
-// holds only below that number.
+// Mended to the new fact (b4861: the nine of Cursor's picker are the AGENTS' tabs, and the star and the `+` stand beside them, so a row holds `MOST_TABS + FRAME_TABS` tabs at the most): a row that
+// has the room for more still holds that many, so "one more would not stand" holds only below that number.
 #[test]
-fn a_row_holds_as_many_tabs_as_fit_at_their_narrowest_up_to_nine_and_draws_each_as_wide_as_the_room_allows() {
+fn a_row_holds_as_many_tabs_as_fit_at_their_narrowest_up_to_nine_agents_and_the_star_and_the_plus_and_draws_each_as_wide_as_the_room_allows() {
+    let most = MOST_TABS + FRAME_TABS;
     for tenth in 0..4000 {
         let room = tenth as f32 / 10.0;
         let held = tabs_that_fit(room);
-        assert!(held <= MOST_TABS, "{held} tabs in {room} are more than a row holds");
+        assert!(held <= most, "{held} tabs in {room} are more than a row holds");
         assert!(held == 0 || row_of(held) <= room + 0.001, "{held} tabs at their narrowest stand in {room}");
-        assert!(held == MOST_TABS || row_of(held + 1) > room - 0.001, "and one more would not: {held} tabs in {room}");
+        assert!(held == most || row_of(held + 1) > room - 0.001, "and one more would not: {held} tabs in {room}");
         for count in 1..=held {
             let each = tab_width(room, count);
             assert!((LEAST_TAB..=TAB_BOX).contains(&each), "{count} tabs in {room} are {each} wide each");
@@ -65,8 +66,8 @@ fn the_tail_of_the_list_goes_under_the_plus_and_the_star_the_plus_the_own_agent_
                     let lit = full.items[lit_at].clone();
                     let (shown, at) = full.fitted(row, &lit);
                     let what = format!("{count} agents, the own one at {own_at}, a row of {held} tabs, the tab {lit_at} lit");
-                    // The row holds nine tabs at the most, whatever the room (`MOST_TABS`).
-                    let held = held.min(MOST_TABS);
+                    // The row holds nine agents' tabs at the most, with the star and the `+`, whatever the room (`MOST_TABS`, `FRAME_TABS`).
+                    let held = held.min(MOST_TABS + FRAME_TABS);
                     assert_eq!(shown.items.len(), (count + 2).min(held), "{what}: the row is as full as it can be and no fuller");
                     assert_eq!(shown.items.first(), Some(&Tab::Star), "{what}: the star is the first");
                     assert_eq!(shown.items.last(), Some(&Tab::More), "{what}: the plus is the last");
@@ -136,6 +137,27 @@ fn the_agents_that_have_no_tab_are_the_first_rows_of_the_plus_and_a_word_narrows
     assert!(matches!(narrowed.as_slice(), [Entry::Door(Door::Ready(who))] if who.name.to_lowercase() == last), "the name of an agent finds that agent: {narrowed:?}");
     assert!(matches!(doors(&shown.more, "gemini").as_slice(), [Entry::Door(Door::Agent { .. })]), "and the agents that wait are found as they were");
     assert_eq!(doors(&shown.more, "no such agent"), [Entry::Nothing]);
+}
+
+// b4861: eight agents ready in a card that holds ten places were seven tabs and one row under the `+`; the star and the `+` are no agent, so the nine are the agents' own.
+#[test]
+fn the_star_and_the_plus_take_no_place_of_the_nine_agents_a_wide_row_holds() {
+    let wide = row_of(40);
+    for (count, behind) in [(2usize, 0usize), (7, 0), (8, 0), (9, 0), (10, 1), (13, 4)] {
+        let full = crowd(count, 0);
+        let own = full.items[full.own].clone();
+        let (shown, _) = full.fitted(wide, &own);
+        let tabbed = shown.items.iter().filter(|tab| matches!(tab, Tab::Agent(_))).count();
+        assert_eq!(shown.more.ready.len(), behind, "{count} agents in a row that holds more than the star, nine tabs and the plus");
+        assert_eq!(tabbed, count - behind, "{count} agents: the others have a tab");
+        assert_eq!(shown.items.len(), tabbed + FRAME_TABS, "and the star and the plus stand beside them");
+    }
+    // A row that holds ten tabs holds the star, the plus and eight agents: the nine are the most, and not what is held.
+    let full = crowd(12, 0);
+    let own = full.items[full.own].clone();
+    let (shown, _) = full.fitted(row_of(10), &own);
+    assert_eq!(shown.items.len(), 10);
+    assert_eq!(shown.more.ready.len(), 12 - 8);
 }
 
 #[test]

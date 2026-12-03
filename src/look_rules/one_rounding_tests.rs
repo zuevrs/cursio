@@ -567,9 +567,6 @@ fn the_corner_inside_a_padded_frame_is_the_holders_less_the_room_exactly_where_t
     }
 }
 
-/// The files that draw a plate: each takes it from `Surface::plate` and says no corner, rim or shadow of its own beside it.
-const PLATE_FILES: &[&str] = &["src/workspace/chrome_pill.rs"];
-
 // Deleted by the capsule-size pack (rule 8, a pin of LOOK): `a_plate_is_a_capsule_of_one_height_and_what_stands_in_it_is_a_disc_that_runs_round_in_it` said a plate was a control and two
 // rooms (28 and 2 each) and that its corner was a control's corner and that room: sizes of the look, which his A1163b changed (a plate is a disc of 24 and its hairline, 26, Rex Beta's).
 // What is left of it that is logic (what stands in a plate is a disc, which is a capsule in a capsule; a disc fits its plate) is `design::plate_tests`.
@@ -578,15 +575,5 @@ fn what_stands_in_a_plate_is_a_disc_which_is_a_capsule_in_a_capsule() {
     assert!(design::in_plate().is_capsule(), "what stands in a plate is a disc, which is a capsule in a capsule");
 }
 
-#[test]
-fn the_files_that_draw_a_plate_take_it_from_the_one_function_and_say_no_corner_rim_or_shadow_beside_it() {
-    let all = programs();
-    for path in PLATE_FILES {
-        let (_, text) = all.iter().find(|(name, _)| name == path).unwrap_or_else(|| panic!("{path} is read"));
-        let code = masked(text);
-        assert!(code.contains(".plate("), "{path} draws its plates with `Surface::plate`");
-        for own in [".rounded", ".shaped", ".border_1(", ".border_color(", ".shadow(", ".bg("] {
-            assert!(!code.contains(own), "{path} says `{own}` beside its plate: the plate has the one corner, rim, shadow and fill");
-        }
-    }
-}
+// Deleted with the corner's plates (b4484, a pin of LOOK): `the_files_that_draw_a_plate_take_it_from_the_one_function_and_say_no_corner_rim_or_shadow_beside_it` read the one file whose
+// pill drew plates (`chrome_pill.rs`) and asked for `.plate(` in it. The corner is bare now, as Rex Beta's toolbar is, so that file draws no plate and there is nothing left in it to pin.

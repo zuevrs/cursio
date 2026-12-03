@@ -363,7 +363,6 @@ pub fn tilde_form(rest: &Path) -> String {
 
 /// Where a scripted run of the app puts the files that it makes when the script names none: `/tmp` on a Unix, where those names have always
 /// been, and the temporary folder of the person on Windows, which has no `/tmp`.
-#[cfg(feature = "gui")]
 pub fn script_dir() -> PathBuf {
     #[cfg(unix)]
     {

@@ -1,9 +1,11 @@
 //! The thumbnail of a scene that is cut into PARTS (`SceneData::canvas`). The layers of such a scene are not whole pictures that a tile can cover: each is a part of the canvas and lies in the frame that its table gives
 //! it, so the tile lays the canvas as the Thread does (covering the box, in the middle) and each part in its frame, at rest and with no pull of the hand. A part with no picture (a node) carries others and draws
-//! nothing. A part that is under a point square in the tile is not read at all: the tile could not show it, and a scene of sixty layers would read sixty files for each of twenty tiles.
+//! nothing. A part that is under a point square in the tile is not read at all: the tile could not show it, and a scene of sixty layers would read sixty files for each of twenty tiles. A part is kept at
+//! the size its frame has in a tile and no larger (`small`), not at the size of its file.
 
+use super::{TILE, small};
 use crate::design::Form;
-use crate::picture_cache::{self, Picture};
+use crate::picture_cache::Picture;
 use crate::plugin_scenes::SceneData;
 use crate::plugin_scenes::nest::{DEFAULT_ASPECT, frame_of};
 use crate::scale;
@@ -72,8 +74,10 @@ pub fn layers(scene: &SceneData) -> Vec<AnyElement> {
                             if area.is_nan() || area < SMALLEST {
                                 return;
                             }
-                            // A picture that is being read comes in a later frame; one that cannot be read is a part left out.
-                            let Picture::Ready(image) = picture_cache::loaded_layer(&file, window, cx) else { return };
+                            // A picture that is being read comes in a later frame; one that cannot be read is a part left out. It is kept at the size its frame has in a tile (`small`), not at the
+                            // size of this box, so that a narrower window does not read it again.
+                            let [_, _, frame_width, frame_height] = lies(cover(TILE.0, TILE.1, aspect), frame);
+                            let Picture::Ready(image) = small::filling(&file, (frame_width, frame_height), window, cx) else { return };
                             let at = Bounds::new(point(bounds.origin.x + px(x), bounds.origin.y + px(y)), size(px(width), px(height)));
                             let _ = window.paint_image(bounds, at, Corners::all(scale::px(Form::Mark.corner().points())), image, 0, false);
                         },

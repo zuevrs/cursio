@@ -549,8 +549,8 @@ impl Workspace {
     pub(super) fn open_scope_menu(&mut self, hangs: Option<gpui_kit::Point<gpui_kit::Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
         let width = f32::from(crate::scale::viewport(window).width);
         let at = hangs.unwrap_or_else(|| {
-            // The room before the bar's first piece: the window's buttons' along the top, the foot's own lead at the foot (`bar.rs`, `pad_left`).
-            let lead = if self.bar_at_foot() { crate::design::top_row().foot_lead } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
+            // The room before the bar's first piece: the window's buttons' along the top (and their capsule, where the bar has one for them), the foot's own lead at the foot (`bar.rs`, `pad_left`).
+            let lead = if self.bar_at_foot() { crate::design::top_row().foot_lead } else { self.bar_lead(window) };
             let left = lead + self.strip_control_room() + self.sessions_clock_room(width);
             gpui_kit::point(gpui_kit::px(left), self.bar_menu_y(window))
         });

@@ -384,7 +384,7 @@ impl Workspace {
                         look: rail::Look::Idle,
                         unseen: false,
                         limit: false,
-                        said: crate::chat_ui::start_page::NEW_TAB.to_string(),
+                        said: tr!(crate::chat_ui::start_page::NEW_TAB).to_string(),
                     });
                 }
                 // A pane of the Browser kind (`browser_view::pane`) is the globe on the quiet grey of a shell. The shell under it is nobody's, so nothing of how it stands is

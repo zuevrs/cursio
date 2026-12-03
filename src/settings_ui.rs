@@ -684,8 +684,8 @@ impl Page {
             Page::About => tr!("About"),
             Page::Diagnostics => tr!("Diagnostics"),
             Page::Permissions => tr!("macOS permissions"),
-            Page::Places => tr_const!("Places"),
-            Page::Accounts => tr_const!("Accounts"),
+            Page::Places => tr!("Places"),
+            Page::Accounts => tr!("Accounts"),
             Page::PcSetup => tr!("Set up this PC"),
         }
     }
@@ -755,6 +755,9 @@ enum Item {
     /// A quiet line with the mark of a note under a card, about two controls of the page that act on each other (`SettingsView::note_line`). Nothing to press, and not looked through by a
     /// search: the controls it is about are found where they are.
     Note(&'static str),
+    /// A setting that a block of the same page draws inside itself (b5001: the switch of the extended palette for each mode, in the card of that mode's strip, under the looks): the page lays out
+    /// nothing for it, and a search and the doors of the palette list it by its title as they list a row. A search that goes to it takes the page to that block, which lights the row where it draws it.
+    Within { title: &'static str, detail: String, words: &'static str },
 }
 
 /// What a press does that is not the press on a control itself: the row of a switch hears the press on its words as a press on the switch.
@@ -869,6 +872,7 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
             // A block with no label is a part of a page that a search does not list (the strip of the agents' marks, where the window is narrow).
             Item::Block { label, words, .. } | Item::Card { label, words, .. } if !label.is_empty() => into.push((*label, String::new(), *words, group)),
             Item::Block { .. } | Item::Card { .. } => {}
+            Item::Within { title, detail, words } => into.push((*title, detail.clone(), *words, group)),
             Item::Advanced(inner) => searchable(&inner.items, Some(inner.id), into),
             Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Pointer(_) | Item::Banner(_) | Item::Note(_) => {}
         }
@@ -1127,6 +1131,13 @@ thread_local! {
     /// The choices that a page builds with `choices`, as the kit's rule of the kinds at rest reads them (`settings_kit_rules`): the name of
     /// the row, how many words it has, and whether it was made a select (four words or more) and not a track.
     static BUILT_CHOICES: std::cell::RefCell<Vec<(String, usize, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// The words of each choice that a page builds with `choices`, as the window test of the labels in Russian reads them (`choice_labels_russian`): the name of the row and the label of each word, as the
+    /// window would draw it.
+    static BUILT_LABELS: std::cell::RefCell<Vec<(String, Vec<String>)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The choices of three words whose words are long enough for a track to be wider than a control may stand at the right of a title (`row_kit`): each is a chip and a list, as a choice of four words is.
@@ -2388,6 +2399,8 @@ impl SettingsView {
 
     fn pick(&mut self, pick: Pick, cx: &mut Context<Self>) {
         self.problem = None;
+        // A change of the page is another answer than the one that `Restore` of the Keyboard page waits for.
+        self.keys_page.restore_asked = false;
         if self.recording.is_some() {
             self.stop_recording(cx);
         }
@@ -2401,7 +2414,12 @@ impl SettingsView {
             cx.emit(event);
             return;
         }
+        // A word of `Animation style` also lets go of an older `reduce_motion = "on"`, which no row of the page turns off (`terminal_page::frees_motion`).
+        let and_then = terminal_page::frees_motion(&pick, &self.config);
         cx.emit(SettingsEvent::Pick(pick));
+        if let Some(pick) = and_then {
+            cx.emit(SettingsEvent::Pick(pick));
+        }
     }
 
     // ---- recording a shortcut ------------------------------------------------
@@ -3275,7 +3293,10 @@ impl SettingsView {
         // pitch of its sentence, and the words of the list keep the names they had in the track (`ID-WORD`). So are three whose words are long (`LISTED_THREES`).
         let listed = options.len() >= controls::SELECT_FROM || LISTED_THREES.contains(&id);
         #[cfg(all(test, feature = "offscreen"))]
-        BUILT_CHOICES.with(|built| built.borrow_mut().push((id.to_string(), options.len(), listed)));
+        {
+            BUILT_CHOICES.with(|built| built.borrow_mut().push((id.to_string(), options.len(), listed)));
+            BUILT_LABELS.with(|built| built.borrow_mut().push((id.to_string(), options.iter().map(|(label, _)| label.to_string()).collect())));
+        }
         if listed {
             let labels: Vec<SharedString> = options.iter().map(|(label, _)| label.clone()).collect();
             let this = cx.entity();
@@ -3789,6 +3810,10 @@ impl SettingsView {
                 Item::Banner(banner) => {
                     laid.push(self.banner(banner));
                     last = Laid::Card;
+                }
+                // A setting that the block before it draws inside itself: nothing stands for it here, and a search that went to it takes the page to that block (`lit_at` aims at the last thing laid out).
+                Item::Within { title, .. } => {
+                    self.lit_at(title, laid.len().saturating_sub(1));
                 }
                 Item::Advanced(group) => {
                     let at = laid.len();
@@ -4447,9 +4472,16 @@ impl SettingsView {
         }
         items.push(self.row_told(
             shortcut_name(Shortcut::Agents),
-            self.shortcut_detail(Shortcut::Agents, tr!("Opens the agent that waits most")),
+            self.shortcut_detail(Shortcut::Agents, tr!(ANSWER_AGENTS_SAYS)),
             "hotkey global rail inbox card waiting",
             self.shortcut(Shortcut::Agents, cx),
+        ));
+        // The other key that goes to the agent that waits stands under this one, each saying what it does that the other does not: the card here, the tab there.
+        items.push(self.row_told(
+            shortcut_name(Shortcut::NextWaiting),
+            self.shortcut_detail(Shortcut::NextWaiting, tr!(NEXT_WAITING_SAYS)),
+            "hotkey global rail jump next waiting agent asks finished failed longest cycle",
+            self.shortcut(Shortcut::NextWaiting, cx),
         ));
         // On a PC the page begins with the one switch that puts the three keys back (`pc_keys_row`), above the rows of the keys it sets.
         if let Some(row) = self.pc_keys_row(cx) {
@@ -4468,12 +4500,6 @@ impl SettingsView {
                 cx,
             ));
         }
-        items.push(self.row_told(
-            shortcut_name(Shortcut::NextWaiting),
-            self.shortcut_detail(Shortcut::NextWaiting, tr!("Press again for the next")),
-            "hotkey global rail jump next waiting agent asks finished failed longest cycle",
-            self.shortcut(Shortcut::NextWaiting, cx),
-        ));
         // The panel with one terminal over every app is a key that works from anywhere too, with its few settings under it (`quick_terminal_rows`).
         items.extend(self.quick_terminal_items(cx));
         // What the system said of the keys that work from anywhere comes before the long list under them.
@@ -4616,7 +4642,7 @@ impl SettingsView {
             self.row(tr!("Sound volume"), notify_grid::sound_volume_about(), notify_grid::SOUND_VOLUME_WORDS, sound_volume),
             // The button that tries the banner and the tone as they are set stands under the volume it tries; the place of the notice follows it as the last row of the card.
             self.test_notification_row(cx),
-            self.row(tr!("Notice position"), notify_grid::notice_position_about(), notify_grid::NOTICE_POSITION_WORDS, notice_position),
+            self.row(tr!("Notification position"), notify_grid::notice_position_about(), notify_grid::NOTICE_POSITION_WORDS, notice_position),
         ];
         // The grid of states and ways stands under the two switches that are the masters of its banner and badge columns.
         items.extend(self.notify_grid_items(told, cx));
@@ -4662,7 +4688,7 @@ impl SettingsView {
                 self.differing(
                     &view,
                     Key::NotifyPrograms,
-                    self.row(tr!("Messages from programs"), tr!("A program’s own notices, while you are elsewhere"), "osc escape sequence", told_programs),
+                    self.row(tr!("Messages from programs"), tr!("A program’s own notifications, while you are elsewhere"), "osc escape sequence", told_programs),
                     cx,
                 ),
                 self.differing(
@@ -4691,7 +4717,7 @@ impl SettingsView {
         }
         // Going on by itself needs no banner, so the row is not one of those that hang under them.
         let go_on = self.switch("settings-limit-go-on", self.config.limit_go_on, Pick::LimitGoOn, cx);
-        items.push(self.row(tr!("Go on when a limit resets"), page_words::LIMIT_GO_ON_ABOUT, page_words::LIMIT_GO_ON_WORDS, go_on));
+        items.push(self.row(tr!("Continue when a limit resets"), page_words::LIMIT_GO_ON_ABOUT, page_words::LIMIT_GO_ON_WORDS, go_on));
         // The earlier line of a limit stands in the Thread and needs no banner either.
         let near = self.switch("settings-limit-near", self.config.limit_near, Pick::LimitNear, cx);
         items.push(self.row(tr!(page_words::LIMIT_NEAR), tr!(page_words::LIMIT_NEAR_ABOUT), page_words::LIMIT_NEAR_WORDS, near));
@@ -4832,6 +4858,9 @@ impl SettingsView {
                 (tr!("Pane head"), tr!(terminal_page::PANE_HEAD_ABOUT).to_string(), terminal_page::PANE_HEAD_WORDS, None),
                 // The block of the looks, one strip for each mode (`theme_pair.rs`): after the last row of the look's own and before the list of the person's own looks (the page's order, `terminal_page.rs`).
                 (tr!("Color schemes"), String::new(), theme_carousel::WORDS, None),
+                // The two switches of the extended palette stand inside the block, each in the card of its mode, Light first as the strips do (`theme_pair.rs`, b5001).
+                (tr!("Extended palette in light themes"), tr!(terminal_page::EXTENDED_PALETTE_LIGHT.0).to_string(), terminal_page::EXTENDED_PALETTE_LIGHT.1, None),
+                (tr!("Extended palette in dark themes"), tr!(terminal_page::EXTENDED_PALETTE_DARK.0).to_string(), terminal_page::EXTENDED_PALETTE_DARK.1, None),
                 // The list of the looks a person made or brought: after the rows of the window's look and before the import (the page's order, `terminal_page.rs`). It is a block of the page, which
                 // keeps its sentence inside the block and gives the search no line of its own, as the import below does not.
                 (tr!("Your schemes"), String::new(), own_themes::WORDS, None),
@@ -4878,7 +4907,7 @@ impl SettingsView {
                         notify_grid::TEST_NOTIFICATION_WORDS,
                         None,
                     ),
-                    (tr!("Notice position"), notify_grid::notice_position_about().to_string(), notify_grid::NOTICE_POSITION_WORDS, None),
+                    (tr!("Notification position"), notify_grid::notice_position_about().to_string(), notify_grid::NOTICE_POSITION_WORDS, None),
                     notify_grid::searchable(),
                     (tr!("Stay quiet in a Focus"), tr!(page_words::FOCUS_MUTE_ABOUT).to_string(), page_words::FOCUS_MUTE_WORDS, None),
                 ];
@@ -4892,7 +4921,7 @@ impl SettingsView {
                         visual_bell,
                         (
                             tr!("Messages from programs"),
-                            tr!("A program\u{2019}s own notices, while you are elsewhere").to_string(),
+                            tr!("A program\u{2019}s own notifications, while you are elsewhere").to_string(),
                             "osc escape sequence",
                             None,
                         ),
@@ -4910,7 +4939,7 @@ impl SettingsView {
                 } else {
                     entries.push(visual_bell);
                 }
-                entries.push((tr!("Go on when a limit resets"), page_words::LIMIT_GO_ON_ABOUT.to_string(), page_words::LIMIT_GO_ON_WORDS, None));
+                entries.push((tr!("Continue when a limit resets"), page_words::LIMIT_GO_ON_ABOUT.to_string(), page_words::LIMIT_GO_ON_WORDS, None));
                 entries.push((tr!(page_words::LIMIT_NEAR), tr!(page_words::LIMIT_NEAR_ABOUT).to_string(), page_words::LIMIT_NEAR_WORDS, None));
                 entries
             }
@@ -4941,8 +4970,14 @@ impl SettingsView {
                 entries.extend([
                     (
                         shortcut_name(Shortcut::Agents),
-                        shortcut_detail(Shortcut::Agents, tr!("Opens the agent that waits most")),
+                        shortcut_detail(Shortcut::Agents, tr!(ANSWER_AGENTS_SAYS)),
                         "hotkey global rail inbox card waiting",
+                        None,
+                    ),
+                    (
+                        shortcut_name(Shortcut::NextWaiting),
+                        shortcut_detail(Shortcut::NextWaiting, tr!(NEXT_WAITING_SAYS)),
+                        "hotkey global rail jump next waiting agent asks finished failed longest cycle",
                         None,
                     ),
                     (
@@ -4959,12 +4994,6 @@ impl SettingsView {
                 if self.config.region.enabled && !mac_only::windows_here() {
                     entries.push((tr!("Talk after the picture"), String::new(), "voice microphone region screenshot", None));
                 }
-                entries.push((
-                    shortcut_name(Shortcut::NextWaiting),
-                    shortcut_detail(Shortcut::NextWaiting, tr!("Press again for the next")),
-                    "hotkey global rail jump next waiting agent asks finished failed longest cycle",
-                    None,
-                ));
                 entries.extend(self.quick_terminal_searchable());
                 entries.extend(keyboard_page::entries());
                 entries.extend(keyboard_page::extra_entries(&self.config.keys));
@@ -5083,7 +5112,7 @@ impl SettingsView {
                 ),
                 (
                     tr!("Show the rest of a command"),
-                    crate::typeahead::words::about().to_string(),
+                    crate::keymap::typeahead_keys::about().to_string(),
                     "suggest autosuggest complete history inline grey continue warp fish",
                     None,
                 ),
@@ -5162,8 +5191,6 @@ impl SettingsView {
                 (tr!("Match the program's background"), tr!(terminal_page::MATCH_BACKGROUND.0).to_string(), terminal_page::MATCH_BACKGROUND.1, None),
                 (tr!("Match the head"), self.match_head_words().to_string(), terminal_page::MATCH_HEAD.1, None),
                 (tr!("Padding colour"), tr!(terminal_page::PADDING_COLOUR.0).to_string(), terminal_page::PADDING_COLOUR.1, None),
-                (tr!("Extended palette in dark themes"), tr!(terminal_page::EXTENDED_PALETTE_DARK.0).to_string(), terminal_page::EXTENDED_PALETTE_DARK.1, None),
-                (tr!("Extended palette in light themes"), tr!(terminal_page::EXTENDED_PALETTE_LIGHT.0).to_string(), terminal_page::EXTENDED_PALETTE_LIGHT.1, None),
                 (tr!("Use Display P3"), tr!(terminal_page::DISPLAY_P3.0).to_string(), terminal_page::DISPLAY_P3.1, None),
                 (tr!("Round selection corners"), selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
                 (tr!("Reversed selection"), tr!(selection_rows::SELECTION_REVERSE_ABOUT).to_string(), selection_rows::SELECTION_REVERSE_WORDS, None),
@@ -5177,7 +5204,7 @@ impl SettingsView {
                 (tr!("Put-away windows"), tr!(pane_rows::PUT_AWAY.0).to_string(), pane_rows::PUT_AWAY.1, None),
                 (tr!("Highlight the pane in front"), tr!(pane_rows::BORDER_ON_ABOUT).to_string(), pane_rows::BORDER_ON_WORDS, None),
                 (tr!("Line round the pane in front"), pane_rows::BORDER_COLOUR.0.to_string(), pane_rows::BORDER_COLOUR.1, None),
-                (tr!("Strength of the line"), pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
+                (tr!("Thickness of the line"), pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
                 (tr!("Opacity of the line"), tr!(pane_rows::BORDER_OPACITY_ABOUT).to_string(), pane_rows::BORDER_OPACITY_WORDS, None),
                 (tr!("Movement of the line"), pane_rows::border_animation_about().to_string(), pane_rows::BORDER_ANIMATION.1, None),
                 (tr!("Rim light on the line"), tr!(pane_rows::BORDER_SHEEN_ABOUT).to_string(), pane_rows::BORDER_SHEEN_WORDS, None),
@@ -5300,6 +5327,7 @@ impl SettingsView {
                     (tr!(catalogue_page::more::STICKY_TODOS), tr!(catalogue_page::more::STICKY_TODOS_ABOUT).to_string(), catalogue_page::more::STICKY_TODOS_WORDS, more),
                     (tr!(catalogue_page::more::COMPUTER_CARD), tr!(catalogue_page::more::COMPUTER_CARD_ABOUT).to_string(), catalogue_page::more::COMPUTER_CARD_WORDS, more),
                     (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
+                    (tr!(catalogue_page::more::AGENT_RETURN_TITLE), tr!(catalogue_page::more::AGENT_RETURN_DETAIL).to_string(), catalogue_page::more::AGENT_RETURN_WORDS, more),
                     (tr!(catalogue_page::more::OFFER_COMPACT), tr!(catalogue_page::more::OFFER_COMPACT_ABOUT).to_string(), catalogue_page::more::OFFER_COMPACT_WORDS, more),
                     (tr!(catalogue_page::more::FENCE_AGENTS), tr!(catalogue_page::more::FENCE_AGENTS_ABOUT).to_string(), catalogue_page::more::FENCE_AGENTS_WORDS, more),
                     (tr!(catalogue_page::more::DRAW_VISUALS), tr!(catalogue_page::more::DRAW_VISUALS_ABOUT).to_string(), catalogue_page::more::DRAW_VISUALS_WORDS, more),
@@ -5630,7 +5658,7 @@ impl SettingsView {
         let search = named(search, || "settings-search".to_string());
         // The wide list has the way to the file and the way to the docs in one row: a second row would take the last page of the list out of the biggest card.
         let shared = !shape.narrow;
-        let open_config = self.config_link("open-config", on, shared, cx);
+        let open_config = self.config_link("open-config", on, shared, shared.then(|| rail_label::foot_words(window, tr!(keys::FILE_LINK))), cx);
         let open_docs = self.docs_link("open-docs", on, shared, cx);
         // The pages are one stop of the Tab key, whichever way they are laid out: the arrows go from one to the next inside it,
         // and the ring is on the page that is lit while the keyboard is there.
@@ -5967,6 +5995,12 @@ const PC_KEYS_ABOUT: &str = tr_const!("Ctrl+Alt+C shows Cursio, Ctrl+Alt+I answe
 /// What the search finds that switch by.
 const PC_KEYS_WORDS: &str = "hotkey global keys any app altgr ctrl alt summon answer quick entry";
 
+/// What the two rows of the keys that go to the agent that waits say under their titles, so that each says what it does that the other does not: the first opens the card of the rail, over
+/// whatever is in front and ready for the number keys, and the same key puts it away (`Shell::open_inbox`); the second takes the window to the tab of the next ask and goes on to the one after
+/// at each press (`Shell::go_to_next_waiting`). Both are keys of the person's own: only their words say it.
+const ANSWER_AGENTS_SAYS: &str = tr_const!("Opens the card of the agent that waits most, ready to answer");
+const NEXT_WAITING_SAYS: &str = tr_const!("Goes to the tab of that agent; press again for the next one");
+
 /// What a shortcut is called: the title of its row, and what the message says when another shortcut has its keys. One list, so
 /// that the two never differ.
 fn shortcut_name(which: Shortcut) -> &'static str {
@@ -6010,13 +6044,13 @@ pub(crate) fn describe_key(on: bool, spec: &str) -> String {
     }
 }
 
-/// What the well of a shortcut holds (build170 p4): what to do while it is recorded, the keys while it is on, and nothing while it is off: an
-/// empty well says that as well as the word `Off` did, and every well of the page is then one look, a well with keys in it or none.
+/// What the well of a shortcut holds: what to do while it is recorded, the keys while it is on, and `Not set` in the faint ink of an empty field while it is off. A well with nothing in
+/// it (build170 p4) stood beside wells with keys in them and read as a field left unfilled; the word says that no key is chosen yet, and the well is still the one place to record one.
 fn shortcut_shown(recording: bool, on: bool, spec: &str) -> String {
     if recording {
         tr!("Press the keys\u{2026}").to_string()
     } else if !on {
-        String::new()
+        tr!("Not set").to_string()
     } else if hotkey::parse(spec).is_err() {
         // The dump says it in English (`describe_key`, which the scripts read); a person is told in the window's language, with the spec put in first.
         tr_f!("{keys} (not valid)", keys = format!("{spec:?}"))

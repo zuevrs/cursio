@@ -27,7 +27,7 @@ pub const NEW_WORKTREE: &str = tr_const!("New worktree");
 pub const EXISTING_BRANCH: &str = tr_const!("Existing branch");
 /// What the chip says while the work stays in the folder: where it will run, and not the name of the way.
 pub const IN_THIS_FOLDER: &str = tr_const!("In this folder");
-pub const MAKING: &str = "Making the worktree";
+pub const MAKING: &str = tr_const!("Making the worktree");
 /// The one line that the first Task says under its field, and a press on the chip is what it points at. The person asked what a Task does to their folders, and
 /// `worktree` told them nothing, so this says it in the plain words of what is made.
 // words-allow: the owner's question was whether a person is told that a Task makes a copy of the project; the line says it in those words, and not `worktree`
@@ -231,9 +231,9 @@ pub(super) fn making_fits(room: Option<chat_states::starters::Room>) -> bool {
 }
 
 /// The words of the line under the field while a Cancel waits for git: git is let finish what it began, so that no half of a worktree is left.
-pub const STOPPING_GIT: &str = "Stopping: git is let finish first\u{2026}";
+pub const STOPPING_GIT: &str = tr_const!("Stopping: git is let finish first\u{2026}");
 /// The words of that line while a Cancel ends the project's setup.
-pub const STOPPING_SETUP: &str = "Stopping the setup\u{2026}";
+pub const STOPPING_SETUP: &str = tr_const!("Stopping the setup\u{2026}");
 
 /// A row of the menu: its words and, in small print under them, what it means. It is drawn in `live` at every frame and named `key`.
 fn row_element(key: &'static str, title: &'static str, note: String, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {

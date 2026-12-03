@@ -1021,6 +1021,9 @@ pub(super) struct Sheet {
     _typing: Vec<Subscription>,
     /// The usual name of the default branch, when the remote has a branch by it: said in the sheet when there is no other to offer.
     pub trunk: Option<String>,
+    /// The project that the sheet was opened for: its title, its text and its bases were read there, and the pull request is made there. The sheet goes when another
+    /// project is in front (`ship_sheet_follow`).
+    pub root: Option<PathBuf>,
 }
 
 pub(super) enum SheetState {
@@ -1709,6 +1712,7 @@ impl Workspace {
                 field.update(cx, |field, cx| field.set_value(back, window, cx));
             }
         }
+        self.ship_sheet_follow(window, cx);
         if self.files.open && self.files.card.view == card::View::Changes && self.files.card.ship.message.is_none() {
             let message = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(2, 6).placeholder(tr_f!("Message ({} commits)", commit_key())));
             let typing = cx.subscribe_in(&message, window, |this, _, event: &InputEvent, window, cx| match event {
@@ -2194,7 +2198,8 @@ impl Workspace {
             None => SheetState::Loading,
         };
         self.files.card.ship.chip = false;
-        self.files.card.ship.sheet = Some(Sheet { title, body, bases: Vec::new(), base: 0, draft: false, state, focus: focus.clone(), work: None, _typing: typing, trunk: None });
+        let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
+        self.files.card.ship.sheet = Some(Sheet { title, body, bases: Vec::new(), base: 0, draft: false, state, focus: focus.clone(), work: None, _typing: typing, trunk: None, root });
         window.focus(&focus, cx);
         if loading && let Ok((place, root)) = self.ship_target() {
             let work = cx.spawn_in(window, async move |this, cx| {
@@ -2251,6 +2256,22 @@ impl Workspace {
         }
     }
 
+    /// The sheet of a pull request is for the project it was opened for, and what a press on Make asks for is the project in front (`ship_target`): with another project in front
+    /// the title, the text and the bases would be one project's and the pull request another's. So the sheet is closed, and the pane says why. One that is making its pull request
+    /// stays, since that is made where it was asked for, and is closed by the next look once it has ended; one that has made it goes without a word.
+    pub(super) fn ship_sheet_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.files.card.ship.sheet.as_ref() else { return };
+        let front = self.files.tree.as_ref().map(|tree| tree.root());
+        if sheet.root.as_deref() == front || matches!(sheet.state, SheetState::Making) {
+            return;
+        }
+        let made = matches!(sheet.state, SheetState::Made(_));
+        self.ship_close_sheet(window, cx);
+        if !made {
+            self.say_here(tr!("The pull request sheet was closed: another project is in front now.").to_string(), false, cx);
+        }
+    }
+
     pub(super) fn ship_sheet_base(&mut self, ix: usize, cx: &mut Context<Self>) {
         if let Some(sheet) = self.files.card.ship.sheet.as_mut()
             && ix < sheet.bases.len()
@@ -2270,6 +2291,11 @@ impl Workspace {
     /// Makes the pull request.
     pub(super) fn ship_make_pr(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Ok((place, root)) = self.ship_target() else { return };
+        // Another project came to the front since the sheet was opened and the frame has not closed it yet: nothing is made in it.
+        if self.files.card.ship.sheet.as_ref().is_some_and(|sheet| sheet.root.as_deref() != Some(root.as_path())) {
+            self.ship_sheet_follow(window, cx);
+            return;
+        }
         let Some(sheet) = self.files.card.ship.sheet.as_mut() else { return };
         if !matches!(sheet.state, SheetState::Ready | SheetState::Failed(_)) {
             return;
@@ -2820,7 +2846,7 @@ pub(super) fn branch_choices<'a>(branches: &'a [gitops::BranchRef], query: &str)
 /// The name that the picker offers to make a branch of: what is typed, with its spaces made dashes (as GitHub does), when git allows
 /// it as a branch name and no branch of the project has it already.
 pub(super) fn new_branch_of(query: &str, branches: &[gitops::BranchRef]) -> Option<String> {
-    let dashed = query.split_whitespace().collect::<Vec<_>>().join("-");
+    let dashed = crate::fold::dashed(query);
     let name = crate::remote::safe_git_branch(&dashed)?;
     (!branches.iter().any(|branch| !branch.remote && branch.name == name)).then(|| name.to_string())
 }

@@ -112,10 +112,10 @@ impl ChatView {
 pub(super) fn stop_words(stop: &StopState, theme: Theme) -> (Option<String>, gpui_kit::Hsla, Option<(&'static str, gpui_kit::Hsla)>) {
     let danger = legible(theme.danger, theme);
     match stop {
-        StopState::Running => (None, dim(theme), Some((PROCESSES.stop, danger))),
-        StopState::Asked => (Some(PROCESSES.asked.to_string()), dim(theme), None),
-        StopState::Stuck => (Some(PROCESSES.still_running.to_string()), legible(theme.warn, theme), Some((PROCESSES.stop_anyway, danger))),
-        StopState::Failed { why } => (Some(PROCESSES.did_not_stop(why)), danger, Some((PROCESSES.try_again, danger))),
+        StopState::Running => (None, dim(theme), Some((tr!(PROCESSES.stop), danger))),
+        StopState::Asked => (Some(tr!(PROCESSES.asked).to_string()), dim(theme), None),
+        StopState::Stuck => (Some(tr!(PROCESSES.still_running).to_string()), legible(theme.warn, theme), Some((tr!(PROCESSES.stop_anyway), danger))),
+        StopState::Failed { why } => (Some(PROCESSES.did_not_stop(why)), danger, Some((tr!(PROCESSES.try_again), danger))),
     }
 }
 
@@ -163,6 +163,16 @@ mod tests {
         let long = "/Users/ann/work/clients/acme/services/web/packages/frontend";
         let cut = folder_words(long, Some("/Users/ann"));
         assert!(cut.starts_with('\u{2026}') && cut.ends_with("packages/frontend"), "{cut}");
+        assert_eq!(cut.chars().count(), FOLDER_MOST);
+    }
+
+    #[test]
+    fn a_path_that_just_fits_is_shown_whole_and_one_letter_more_is_cut_at_its_front() {
+        let fits = format!("/srv/{}", "a".repeat(FOLDER_MOST - "/srv/".len()));
+        assert_eq!(fits.chars().count(), FOLDER_MOST);
+        assert_eq!(folder_words(&fits, None), fits, "as long as the room");
+        let cut = folder_words(&format!("{fits}b"), None);
+        assert!(cut.starts_with('\u{2026}') && cut.ends_with("ab"), "{cut}");
         assert_eq!(cut.chars().count(), FOLDER_MOST);
     }
 

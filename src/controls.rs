@@ -2942,13 +2942,26 @@ impl StateBlock {
     }
 }
 
+/// The numbers of a place that says it has nothing to show, read from the empty state of Cursor's own window (module 2280: its `vertical` orientation is a page and its
+/// `horizontal` one a panel beside the panes): a picture of 16 whatever the room, the type of its sentence and of the line under it 13 on 18, two points between those two,
+/// and for a page 32 above and below, 20 at the sides and 12 between the picture, the words and the buttons.
+const STATE_ICON: f32 = ICON;
+const STATE_TEXT: f32 = 13.0;
+const STATE_LEADING: f32 = 18.0;
+const STATE_HEADER_GAP: f32 = 2.0;
+const STATE_PAGE_BLOCK: f32 = 32.0;
+const STATE_PAGE_INLINE: f32 = 20.0;
+const STATE_GAP: f32 = MD;
+/// What a block says quietly (the second line of a failure, an example to type): a point smaller and a line shorter than its sentence.
+const STATE_QUIET: f32 = 12.0;
+
 /// What a block draws besides its title, whichever kind of place it is: the picture over the words, the line that says why, the hint
 /// under it, and up to two buttons.
 #[derive(Default)]
 struct Parts {
     picture: Option<AnyElement>,
     why: Option<Div>,
-    hint: Option<SharedString>,
+    hint: Option<Div>,
     /// The example of an empty place and the font it is set in.
     example: Option<(SharedString, SharedString)>,
     first: Option<Way>,
@@ -2961,8 +2974,7 @@ impl RenderOnce for StateBlock {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme;
         let page = self.room == Room::Page;
-        let size = if page { ICON_LARGE } else { ICON };
-        let (title_size, hint_size) = if page { (13.0, 12.0) } else { (12.0, 11.5) };
+        let size = STATE_ICON;
         let button = |slot: Option<Way>| {
             slot.map(|Way { name, label, on_click }| {
                 let known = name.to_string();
@@ -2973,11 +2985,14 @@ impl RenderOnce for StateBlock {
                 )
             })
         };
-        let line = |text: SharedString| div().text_size(px(hint_size)).line_height(px(16.0)).text_color(theme.text_faint).child(text);
+        // The sentence of a block is the one thing it says: it is medium in the ink of the window's words, and what is said under it is the same size in the secondary ink, so that a
+        // block reads as a title and what it is about. What a block says quietly (the second line of a failure, an example) is the smaller line.
+        let describe = |text: SharedString| div().text_size(px(STATE_TEXT)).line_height(px(STATE_LEADING)).text_color(theme.text_dim).child(text);
+        let quiet = |text: SharedString| div().text_size(px(STATE_QUIET)).line_height(px(16.0)).text_color(theme.text_faint).child(text);
         let Parts { picture, why, hint, example, first, second, copy } =
             match self.body {
                 Body::Loading if widgets::moves() => {
-                    // look-allow: the state block and its spinner take `ICON_LARGE` for a page and `ICON` for a card, both set in one place above
+                    // look-allow: the state block and its spinner take `STATE_ICON`, set in one place above
                     Parts { picture: Some(widgets::spinner(size, theme.text_faint, "state-block-wait")), ..Parts::default() }
                 }
                 Body::Loading => {
@@ -2993,9 +3008,9 @@ impl RenderOnce for StateBlock {
                     Parts { picture: Some(dots), ..Parts::default() }
                 }
                 Body::Empty { icon, hint, example, action } => Parts {
-                    // look-allow: the state block and its picture take `ICON_LARGE` for a page and `ICON` for a card, both set in one place above
+                    // look-allow: the state block and its picture take `STATE_ICON`, set in one place above
                     picture: icon.map(|icon| glyph(icon, size, theme.text_faint).into_any_element()),
-                    hint,
+                    hint: hint.map(describe),
                     example,
                     first: action,
                     ..Parts::default()
@@ -3007,13 +3022,13 @@ impl RenderOnce for StateBlock {
                         // What a program said stays as the program said it, in the font of the terminal, and can be selected.
                         Some(mono) => said_words(&text, mono, 11.0, 15.0, theme.text_faint),
                         // The window's own words may take the room they need.
-                        None => line(text),
+                        None => describe(text),
                     };
                     Parts {
-                        // look-allow: the state block and its alert take `ICON_LARGE` for a page and `ICON` for a card, both set in one place above
+                        // look-allow: the state block and its alert take `STATE_ICON`, set in one place above
                         picture: Some(glyph(crate::assets::ALERT, size, theme.danger).into_any_element()),
                         why: Some(why),
-                        hint,
+                        hint: hint.map(quiet),
                         example: None,
                         first: Some(way),
                         second: also,
@@ -3021,13 +3036,12 @@ impl RenderOnce for StateBlock {
                     }
                 }
             };
-        // A button is as wide as its words, whatever the room: a column that does not say where its children stand makes each
-        // as wide as the column, and in a panel that is the whole width of the window (a page centres them, a panel starts them
-        // at the left like the words over them). Two stand one over the other.
-        let column = || div().pt(px(XS)).flex().flex_col().when(page, |column| column.items_center()).when(!page, |column| column.items_start());
+        // A button is as wide as its words, whatever the room, and the buttons stand in a row, eight points apart, that goes on to a second row where the room is
+        // too narrow for both (a page centres them, a panel starts them at the left like the words over them).
+        let actions = || div().flex().flex_row().flex_wrap().gap(px(SM)).when(page, |row| row.justify_center()).when(!page, |row| row.justify_start());
         let buttons = match (button(first), button(second)) {
-            (Some(first), Some(second)) => Some(column().gap(px(SM)).child(first).child(second)),
-            (Some(only), None) | (None, Some(only)) => Some(column().child(only)),
+            (Some(first), Some(second)) => Some(actions().child(first).child(second)),
+            (Some(only), None) | (None, Some(only)) => Some(actions().child(only)),
             (None, None) => None,
         };
         // The lines of a block that has a name have names of their own (`NAME-title`, `NAME-why`, `NAME-hint`), so that a scripted run
@@ -3053,7 +3067,7 @@ impl RenderOnce for StateBlock {
             let button = widgets::button(("state-block-copy", key), if done { tr!("Copied") } else { tr!("Copy") }, widgets::Kind::Quiet, theme)
                 .h(px(ICON_BUTTON))
                 .px(px(SM))
-                .text_size(px(hint_size))
+                .text_size(px(STATE_QUIET))
                 .on_click(move |_: &gpui_kit::ClickEvent, _, cx| {
                     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
                     copied.update(cx, |since, cx| {
@@ -3070,14 +3084,17 @@ impl RenderOnce for StateBlock {
                 });
             part("copy", div().flex_none().child(button))
         });
-        let words = div()
+        // The sentence and what is said under it are one header, two points apart; the example and the buttons follow it, a page's 12 points and a panel's 8 under it.
+        let header = div()
             .flex()
             .flex_col()
             .min_w_0()
-            .gap(px(XS))
-            .when(page, |words| words.items_center().max_w(px(340.0)))
-            .when(!page, |words| words.flex_1())
-            .child(part("title", div().text_size(px(title_size)).line_height(px(16.0)).text_color(theme.text_dim).child(self.title)))
+            .gap(px(STATE_HEADER_GAP))
+            .when(page, |header| header.items_center())
+            .child(part(
+                "title",
+                div().text_size(px(STATE_TEXT)).line_height(px(STATE_LEADING)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(self.title),
+            ))
             .children(why.map(|why| {
                 let why = part("why", why);
                 match copy {
@@ -3086,21 +3103,29 @@ impl RenderOnce for StateBlock {
                     None => why,
                 }
             }))
-            .children(hint.map(|hint| part("hint", line(hint))))
-            .children(example.map(|(text, mono)| part("example", line(text).font_family(mono).text_color(theme.text_dim))))
+            .children(hint.map(|hint| part("hint", hint)));
+        let words = div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .gap(px(if page { STATE_GAP } else { SM }))
+            .when(page, |words| words.items_center().max_w(px(340.0)))
+            .when(!page, |words| words.flex_1())
+            .child(header)
+            .children(example.map(|(text, mono)| part("example", quiet(text).font_family(mono).text_color(theme.text_dim))))
             .children(buttons);
         let block = if page {
             div()
                 .flex_1()
                 .w_full()
                 .min_h(px(96.0))
-                .px(px(XL))
-                .py(px(LG))
+                .px(px(STATE_PAGE_INLINE))
+                .py(px(STATE_PAGE_BLOCK))
                 .flex()
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(SM))
+                .gap(px(STATE_GAP))
                 .text_center()
                 .children(picture)
                 .child(words)
@@ -3113,7 +3138,8 @@ impl RenderOnce for StateBlock {
                 .flex()
                 .items_start()
                 .gap(px(SM))
-                .children(picture.map(|picture| div().flex_none().h(px(16.0)).flex().items_center().child(picture)))
+                // The picture stands in a box as high as the first line of the words, so that it is level with it.
+                .children(picture.map(|picture| div().flex_none().h(px(STATE_LEADING)).flex().items_center().child(picture)))
                 .child(words)
         };
         match self.name {
@@ -3415,16 +3441,6 @@ mod state_block_tests {
                     Room::Panel => assert!(button[0] < block[0] + block[2] / 3.0, "{button:?} is not at the left of {block:?}"),
                     Room::Page => assert!((middle(button) - middle(block)).abs() <= 2.0, "{button:?} is not in the middle of {block:?}"),
                 }
-            }
-        }
-
-        #[gpui_kit::test]
-        fn two_buttons_stand_one_over_the_other_each_as_wide_as_its_words(cx: &mut TestAppContext) {
-            for room in [Room::Panel, Room::Page] {
-                let at = drawn(cx, room, true);
-                let (first, second) = (at["state-test-first"], at["state-test-second"]);
-                assert!(first[2] < 160.0 && second[2] < 160.0, "{room:?}: {first:?} and {second:?} are wider than their words");
-                assert!(second[1] >= first[1] + first[3], "{room:?}: {second:?} is not under {first:?}");
             }
         }
     }

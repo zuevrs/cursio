@@ -328,7 +328,7 @@ fn binding(gather: &mut Gather, key: &str, mods: &str, mode: &str, does: Does) {
     }
     let outcome = match keys::best(KEY_RULES, action, &[]) {
         Some(rule) => Ok(rule.ours),
-        None => Err(format!("Cursio has no command for Alacritty's {}", keys::shown(action))),
+        None => Err(tr_f!("Cursio has no command for {source}'s {name}", source = "Alacritty", name = keys::shown(action))),
     };
     match (outcome, stroke.and_then(|stroke| stroke.chord())) {
         (Ok(command), Ok(word)) => gather.add(id, KeyPlan::mapped(&shown, &found, command, word)),

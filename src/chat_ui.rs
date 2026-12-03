@@ -248,13 +248,17 @@ mod hit_tests;
 // at the window (`design30_thread_glyph_field`): its life as arithmetic, the layer that paints it and what moves it. The key is `thread_background`.
 mod glyph_field;
 pub use glyph_field::set_background as set_thread_background;
-// The other backgrounds of an empty Thread (Plain, Aurora, Dot grid, Dusk) and the list that holds them all with the field of glyphs: the row `Empty Thread background` of
-// Settings is made from it (b2636). They are drawn by code only and live by the field's clock.
+// The list that holds the backgrounds of the window (the field of glyphs and Plain) and the scenes of the plugins: the row `Thread background` of Settings and the card of scenes are made from it.
+// A scene is drawn from data and lives by the field's clock.
 pub(crate) mod backdrops;
 // What the file says of the projects' own scenes, told to the Threads with the setting (A1145).
 pub use backdrops::set_projects as set_thread_projects;
 // The painter of a scene that a plugin gives, one for every scene: its layers with their depth, the spring that the pointer pulls them on, and the veil that keeps the words of the room legible (b2699).
 mod scene_paint;
+// The scenes that a program of the app draws by the pixel on the graphics card over their still picture: the runner, the table of a program's passes, its clock and the hand's contacts. It is for the Mac;
+// on any other system the still picture shows.
+#[cfg(target_os = "macos")]
+pub(crate) mod shader_scenes;
 // The card that chooses what stands behind the Threads (`Scene...` of the palette and the row `Thread background` of Settings): every background as a live thumbnail, tried behind the card (A1145).
 pub(crate) mod scene_card;
 // The block under the rows of the model's menu, in the same panel: a track of the agent's levels whose top stop plays a show of the agent's own look
@@ -905,16 +909,27 @@ pub(crate) fn files_on(item: &ClipboardItem) -> Option<Vec<PathBuf>> {
     keep_picture(&picture, &pasted_dir()).ok().map(|path| vec![path])
 }
 
-/// Paths as words of a message, as a paste of them is: one after the other with a space between, a path that has a space in it in quotes.
+/// Paths as words of a message, as a paste of them is: one after the other with a space between, a path that has a space or a quote in it in double quotes, with each quote of it
+/// escaped by a backslash (a quote left bare would end the word early). A backslash is left as it is: it is what separates the folders of a Windows path, and `path_of_word` reads
+/// every path back as it was all the same (a backslash is no escape but before a quote).
 pub(crate) fn path_words(paths: &[PathBuf]) -> String {
     let words: Vec<String> = paths
         .iter()
         .map(|path| {
             let text = path.to_string_lossy();
-            if text.contains(char::is_whitespace) { format!("\"{text}\"") } else { text.into_owned() }
+            if text.contains(|c: char| c.is_whitespace() || c == '"') { format!("\"{}\"", text.replace('"', "\\\"")) } else { text.into_owned() }
         })
         .collect();
     words.join(" ")
+}
+
+/// What `path_words` made of one path, read back: the words inside one pair of double quotes with the escape of a quote undone (a backslash before a quote, from the front: a path
+/// that has a backslash right before a quote has it twice, and the second is the escape), or the word as it is.
+pub(crate) fn path_of_word(word: &str) -> String {
+    match word.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) {
+        Some(inner) => inner.replace("\\\"", "\""),
+        None => word.to_string(),
+    }
 }
 
 /// Whether the file is a picture, as the agents that take pictures are given one: by its ending.
@@ -933,6 +948,11 @@ fn refusal_words(name: &str, size: u64, picture: bool, who: &str) -> Option<Stri
     } else {
         None
     }
+}
+
+/// What the line says of a path that could not be attached because it could not be read: `gone.txt was not attached: it is not there`.
+fn not_attached_words(name: &str, why: &str) -> String {
+    tr_f!("{name} was not attached: {why}", name = name, why = why)
 }
 
 /// What shows over the chip of a picture while the pointer rests on it: the picture, larger than the chip can show it, and under it the
@@ -1459,6 +1479,8 @@ pub struct ChatView {
     kept_turns: HashMap<usize, chat_tools::HunkState>,
     /// Pending confirmation pill when `Go back to here` encounters dirty files that would conflict (`(ix, keep, conflicts)`).
     revert_confirm: Option<(usize, usize, Vec<String>)>,
+    /// The files of the turns that a `Go back` cuts are being read and put back off the window's thread (`revert_files_then`): a second press meanwhile does nothing.
+    reverting: bool,
     /// The question under a message whose revert was asked for, while what putting the files back would change is read and until the person
     /// answers (see `begin_revert`); and how many were asked, to tell a reading that comes for a question that was let go of since.
     revert_ask: Option<RevertAsk>,
@@ -1658,6 +1680,9 @@ pub struct ChatView {
     /// The field of glyphs behind the room of the empty Thread: what it has heard, when it came on the screen, the task that wakes it and what its
     /// layer keeps from one frame to the next (see `glyph_field`).
     glyphs: glyph_field::rhythm::Glyphs,
+    /// The corners of the card that this Thread's pane is, in points: round at all four on a card, and on a sheet only at the corners that are the sheet's. The window says them in every frame that it
+    /// draws the pane (`set_card_radii`); the ground and the pictures behind the room take them over the card (`backdrops`).
+    card_radii: crate::design::continuous::Radii,
     /// The line after the last row that says what the agent does now, and the room that it keeps (see `live_line`).
     live: live_line::Live,
     /// The message that a search of the words took this Thread to, and its light (see `view_hit`).
@@ -1742,7 +1767,7 @@ impl RenderSummary {
             }
         }
         let open_ask = log.items.iter().enumerate().rev().find_map(|(ix, item)| match item {
-            Item::Ask(ask) if ask.answer.is_none() => Some((ix, ask.clone())),
+            Item::Ask(ask) if ask.answer.is_none() => Some((ix, Ask::clone(ask))),
             _ => None,
         });
         Self {
@@ -2204,6 +2229,7 @@ impl ChatView {
             hunk_states: HashMap::new(),
             kept_turns: HashMap::new(),
             revert_confirm: None,
+            reverting: false,
             revert_ask: None,
             revert_asks: 0,
             editing: None,
@@ -2295,6 +2321,7 @@ impl ChatView {
             hidden: config_of_the_thread().model_hidden.clone(),
             starts: config_of_the_thread().agent_start.clone(),
             glyphs: Default::default(),
+            card_radii: crate::design::continuous::Radii::all(crate::design::Form::Card.corner().points()),
             live: Default::default(),
             seek: Default::default(),
             side: Default::default(),

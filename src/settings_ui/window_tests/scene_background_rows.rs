@@ -62,10 +62,10 @@ fn step_of(step: Follow) -> String {
 }
 
 #[gpui_kit::test]
-fn the_row_shows_the_scene_in_use_by_the_name_its_plugin_wrote_and_no_other_name_and_the_five_of_ours_where_no_plugin_gives_a_scene(cx: &mut TestAppContext) {
+fn the_row_shows_the_scene_in_use_by_the_name_its_plugin_wrote_and_no_other_name_and_the_two_of_ours_where_no_plugin_gives_a_scene(cx: &mut TestAppContext) {
     {
         let given = Given::scenes("settings-scene-previews");
-        assert_eq!(backdrops::all().len(), 7, "the five of the window and the two scenes");
+        assert_eq!(backdrops::all().len(), 4, "the two of the window and the two scenes");
         let (_guard, handle, view) = settings_window(cx, Page::Appearance, &choosing(NIGHT));
         into_view(cx, handle, &view, "thread-background-choose");
         let boxes = drawn(cx, handle);
@@ -88,7 +88,8 @@ fn the_row_asks_for_the_layers_of_the_scene_in_use_and_no_other_scenes(cx: &mut 
     let files = |id: &str| -> Vec<std::path::PathBuf> { given.plugin.scene(id).layers.iter().map(|layer| layer.file.clone()).collect() };
     let (night, pale) = (files(NIGHT), files(PALE));
     assert_eq!((night.len(), pale.len()), (2, 3), "the scenes the fixture draws");
-    let held = |cx: &mut TestAppContext, files: &[std::path::PathBuf]| cx.update(|cx| files.iter().filter(|file| crate::picture_cache::holds(cx, file)).count());
+    // Mended to the new fact (b4900): the row's picture is drawn from the card's own cache (`scene_card::small`), at the size of a tile.
+    let held = |cx: &mut TestAppContext, files: &[std::path::PathBuf]| cx.update(|cx| files.iter().filter(|file| crate::chat_ui::scene_card::holds_picture(cx, file)).count());
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &choosing(NIGHT));
     into_view(cx, handle, &view, "thread-background-choose");
     drawn(cx, handle);
@@ -109,7 +110,7 @@ fn a_layer_that_cannot_be_read_leaves_the_row_whole_and_the_other_layers_in_its_
     let boxes = drawn(cx, handle);
     assert!(boxes.has(&row_of("Pale morning")) && boxes.has("thread-background-thumb"), "the row and its picture are there");
     let others: Vec<std::path::PathBuf> = given.plugin.scene(PALE).layers.iter().map(|layer| layer.file.clone()).filter(|file| *file != gone).collect();
-    assert_eq!(cx.update(|cx| others.iter().filter(|file| crate::picture_cache::holds(cx, file)).count()), 2, "the layers that are there are asked for as they were");
+    assert_eq!(cx.update(|cx| others.iter().filter(|file| crate::chat_ui::scene_card::holds_picture(cx, file)).count()), 2, "the layers that are there are asked for as they were");
 }
 
 #[gpui_kit::test]
@@ -130,9 +131,9 @@ fn the_row_of_the_steps_stands_under_the_background_while_a_scene_that_offers_st
         let (tick, normal) = (boxes.at("select-scene-parallax-tick"), rows[2]);
         assert!(tick.y >= normal.y - 0.5 && tick.bottom() <= normal.bottom() + 0.5, "the plugin begins at normal, and that is the one ticked: {tick:?} {normal:?}");
     }
-    // The five of the window have no steps to give, a scene of a plugin that declares none has none either, and a scene whose plugin is off is no scene to give them.
-    let aurora = Config { thread_background: ThreadBackground::Aurora, ..Config::default() };
-    for (at, (config, declares)) in [(Config::default(), STEPS), (aurora, STEPS), (choosing(PALE), "")].into_iter().enumerate() {
+    // The two of the window have no steps to give, a scene of a plugin that declares none has none either, and a scene whose plugin is off is no scene to give them.
+    let plain = Config { thread_background: ThreadBackground::Off, ..Config::default() };
+    for (at, (config, declares)) in [(Config::default(), STEPS), (plain, STEPS), (choosing(PALE), "")].into_iter().enumerate() {
         let _given = Given::declaring(&format!("settings-scene-no-steps-{at}"), declares);
         let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
         into_view(cx, handle, &view, "thread-background-choose");
@@ -143,6 +144,22 @@ fn the_row_of_the_steps_stands_under_the_background_while_a_scene_that_offers_st
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &choosing(NIGHT));
     into_view(cx, handle, &view, "thread-background-choose");
     assert!(!drawn(cx, handle).0.keys().any(|name| name.contains("scene-parallax")), "the file names a scene that no plugin that is on gives: the Thread draws the first entry, and there is no row of steps");
+}
+
+#[gpui_kit::test]
+fn a_scene_that_a_program_draws_has_no_row_of_parallax_since_it_has_no_layers_to_shift(cx: &mut TestAppContext) {
+    let given = Given::steps("settings-scene-program");
+    let drawn_by_a_program: Vec<std::sync::Arc<crate::plugin_scenes::SceneData>> = given
+        .plugin
+        .scenes
+        .iter()
+        .map(|scene| std::sync::Arc::new(crate::plugin_scenes::SceneData { shader: Some("semicolony".to_string()), ..(**scene).clone() }))
+        .collect();
+    backdrops::set_scenes(drawn_by_a_program);
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &choosing(NIGHT));
+    into_view(cx, handle, &view, "thread-background-choose");
+    assert!(!drawn(cx, handle).0.keys().any(|name| name.contains("scene-parallax")), "a scene that names a program is given no row of the steps of the layers");
+    assert!(!said(cx, &view).contains("thread scene follows"), "and the account tells of none");
 }
 
 #[gpui_kit::test]

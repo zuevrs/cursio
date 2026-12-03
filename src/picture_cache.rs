@@ -11,8 +11,53 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::term_images::{Drawn, ImageStore, StoredImage};
 use gpui_kit::{App, BorrowAppContext as _, Global, ImageCacheError, ImageCacheItem, ImageSource, RenderImage, Resource, Window};
 use image::{Frame, RgbaImage};
+
+/// What the window does with a picture that a terminal's store holds: it draws the PNG into a texture of GPUI the first time the picture is painted, and the store keeps the texture
+/// (as a box of any kind, `StoredImage::drawn_with`) for the frames after it.
+pub trait RenderSlot {
+    /// The texture of the picture, made on the first paint so that every frame after it reuses the atlas texture.
+    fn render_image(&self, cx: &App) -> Option<Arc<RenderImage>>;
+}
+
+impl RenderSlot for StoredImage {
+    fn render_image(&self, cx: &App) -> Option<Arc<RenderImage>> {
+        self.drawn_with(|png| {
+            let format = guess_gpui_format(png);
+            let image = gpui_kit::Image::from_bytes(format, png.to_vec()).to_image_data(cx.svg_renderer()).ok()?;
+            Some(image as Drawn)
+        })
+        .and_then(|drawn| drawn.downcast::<RenderImage>().ok())
+    }
+}
+
+/// What the window gives back of the pictures that left a terminal's store.
+pub trait RetiredTextures {
+    /// The textures of the images that have left the store since the last call: the window drops them (`App::drop_image`) at the next frame.
+    fn take_retired(&mut self) -> Vec<Arc<RenderImage>>;
+}
+
+impl RetiredTextures for ImageStore {
+    fn take_retired(&mut self) -> Vec<Arc<RenderImage>> {
+        self.take_retired_drawn().into_iter().filter_map(|drawn| drawn.downcast::<RenderImage>().ok()).collect()
+    }
+}
+
+fn guess_gpui_format(bytes: &[u8]) -> gpui_kit::ImageFormat {
+    if bytes.starts_with(b"\xff\xd8\xff") {
+        gpui_kit::ImageFormat::Jpeg
+    } else if bytes.starts_with(b"GIF8") {
+        gpui_kit::ImageFormat::Gif
+    } else if bytes.starts_with(b"BM") {
+        gpui_kit::ImageFormat::Bmp
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        gpui_kit::ImageFormat::Webp
+    } else {
+        gpui_kit::ImageFormat::Png
+    }
+}
 
 /// Most pictures held at once. A Thread puts a few dozen on the screen at the very most (a row of attachments, the pictures of a long
 /// answer), and a scene made of parts has up to sixty-four pictures of its own, of which the ones in a pose that is not shown for a while are not drawn: with fewer held than the scene has, the
@@ -24,9 +69,14 @@ pub const MOST: usize = 96;
 /// loaded: a picture that was let go while it is drawn is read again at the next frame, and would never come to be shown.
 pub const SAFE: usize = 12;
 
-/// Most decoded pixels held at once (256 MiB: twelve Retina screenshots). A card with a few gigabytes of pictures behind it is slow
-/// for everything else, and a picture of the week before is a short read from the disk.
+/// Most bytes held at once, of the decoded pixels AND of the textures that the graphics card keeps of them (256 MiB: six Retina screenshots, each 20 MB of pixels and 20 MB of
+/// texture). A card with a few gigabytes of pictures behind it is slow for everything else, and a picture of the week before is a short read from the disk. The bound used to
+/// count the pixels alone, so what it held was twice what it said: a picture is weighed by `weight_of`, texture included.
 pub const MOST_BYTES: usize = 256 << 20;
+
+/// How many times over the decoded pixels of a picture are held once it is drawn: the pixels themselves, and the texture that GPUI puts them in on the graphics card and gives back only
+/// with `drop_image` (four bytes a pixel in both, so the texture is as large as the pixels). On a Mac the card's memory is the same memory as the window's.
+const COPIES: usize = 2;
 
 /// A picture drawn within this long is never let go either. A window that has more pictures in view than `SAFE` would otherwise lose
 /// the first of them to the last in the very frame that draws them, and read them all again at every frame without end.
@@ -45,7 +95,7 @@ struct Held {
 }
 
 impl Held {
-    /// The bytes of the decoded pixels that this picture holds: the original's and the mended copy's.
+    /// The bytes that this picture holds, pixels and texture: the original's and the mended copy's.
     fn weight(&self) -> usize {
         let original = self.item.get().and_then(Result::ok).map_or(0, |image| weight_of(&image));
         original + self.mended.iter().flatten().map(|image| weight_of(image)).sum::<usize>()
@@ -93,9 +143,14 @@ pub(crate) fn how_many_go(held: &[(usize, Duration)], room: Room) -> usize {
     gone
 }
 
-/// The bytes of the pixels of a picture that was decoded, over all its frames (a GIF has one for each).
+/// What a picture whose decoded pixels are `pixels` bytes weighs in the bound: the pixels and the texture made of them (`COPIES`).
+pub(crate) const fn held_weight(pixels: usize) -> usize {
+    pixels.saturating_mul(COPIES)
+}
+
+/// The bytes that a picture that was decoded holds, over all its frames (a GIF has one for each): its pixels and the texture of them (`held_weight`).
 fn weight_of(image: &RenderImage) -> usize {
-    (0..image.frame_count()).map(|frame| image.as_bytes(frame).map_or(0, <[u8]>::len)).sum()
+    held_weight((0..image.frame_count()).map(|frame| image.as_bytes(frame).map_or(0, <[u8]>::len)).sum())
 }
 
 impl Pictures {
@@ -163,21 +218,13 @@ impl Pictures {
 
 /// The picture in the file at `path`, for `img(picture_cache::source(path))`, held by the bounded cache above and not by GPUI's own.
 pub fn source(path: impl Into<PathBuf>) -> ImageSource {
-    source_of(path.into(), false)
-}
-
-/// The same for a layer of a plugin's scene: the picture with its edge mended (`bled`), so that a layer cut out of its background has no dark line along the cut when it is drawn.
-pub fn layer_source(path: impl Into<PathBuf>) -> ImageSource {
-    source_of(path.into(), true)
-}
-
-fn source_of(path: PathBuf, layer: bool) -> ImageSource {
+    let path: PathBuf = path.into();
     let resource = Resource::from(path.clone());
     ImageSource::Custom(Arc::new(move |window: &mut Window, cx: &mut App| {
         if !cx.has_global::<Pictures>() {
             cx.set_global(Pictures::default());
         }
-        cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(&path, &resource, layer, window, cx))
+        cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(&path, &resource, false, window, cx))
     }))
 }
 

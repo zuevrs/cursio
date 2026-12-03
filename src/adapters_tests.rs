@@ -417,6 +417,9 @@ fn an_adapter_that_ended_before_it_answered_and_has_no_older_one_leaves_the_npx_
     let codex = adapter("codex");
     let line = words("npx -y @agentclientprotocol/codex-acp");
     ensure(&w, &codex, &mut nothing()).unwrap();
+    // MENDED to the new fact (b4836): ONE end before the answer keeps the only adapter that was proven (`adapters::gone_tests`), and the SECOND end of the same folder takes it away; the old pin
+    // said that one end did, which is what left a person with the `npx` line for good after a start on a busy computer.
+    distrust(&w, &codex, "codex-0.9.1");
     distrust(&w, &codex, "codex-0.9.1");
     assert!(!w.home.join("codex-0.9.1").exists());
     assert_eq!(start_in(&w, &line), Start::AsGiven { why: None });

@@ -4,7 +4,8 @@
 //! and a line on every seam that a hand takes hold of where the gap of two cards was (`sheet_over`). A float, a panel and a pane of another tab stay cards.
 //!
 //! The line round the pane that has the keyboard is drawn over all of it as a ring of the pane's own corners (`focus_border`), whichever line was chosen, because a pane of a sheet has
-//! no border of its own to make it. A Thread's backdrop and the ring of a pane whose agent ended out of sight still bend at the four corners of their card (seen, not mended).
+//! no border of its own to make it. The ring of a pane whose agent ended (`ring_radii`) and the backdrop of a Thread (`ChatView::set_card_radii`, told in `pane_body`) have the pane's own corners too,
+//! each less the point that the card's line takes.
 
 use super::*;
 use crate::design::continuous::Radii;

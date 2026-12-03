@@ -1,4 +1,4 @@
-//! `Copy diagnostics` (b2577): what the window tells the diary (`diary`) as it goes, and the method that puts the diary's text on the clipboard. The window tells it where the keyboard is
+//! `Copy recent events` (b2577): what the window tells the diary (`diary`) as it goes, and the method that puts the diary's text on the clipboard. The window tells it where the keyboard is
 //! once for each frame (only a move is kept), when an agent says how it is, and when the program of a pane ends; the keys and the edits are counted where they arrive (`diary::install`).
 //! Nothing of what a person typed or an agent said goes in: a pane is told by its number, its kind and the key of its agent.
 
@@ -62,7 +62,7 @@ impl Workspace {
         diary::ended(id, self.diary_agent(id, cx), code);
     }
 
-    /// `Copy diagnostics`: the text of the diary and of the moment (`diary::report`) goes on the clipboard, and the window says so. It is the one text, from the window that is in front.
+    /// `Copy recent events`: the text of the diary and of the moment (`diary::report`) goes on the clipboard, and the window says so. It is the one text, from the window that is in front.
     pub fn copy_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let seat = self.diary_place(window, cx, false).map(|seat| Seat { agent: self.diary_agent(seat.pane, cx), ..seat });
         let version = crate::version_info::copy_line();
@@ -77,6 +77,6 @@ impl Workspace {
         };
         let text = diary::report(&now, &diary::entries());
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-        cx.emit(WorkspaceEvent::Tell(tr!("Copied the diagnostics").to_string()));
+        cx.emit(WorkspaceEvent::Tell(tr!("Copied the recent events").to_string()));
     }
 }

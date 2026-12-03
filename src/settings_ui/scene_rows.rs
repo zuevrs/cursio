@@ -3,7 +3,7 @@
 //! The row `Thread background` is the picture of the background that stands, its name and `Choose...` (`scene_chooser`). The list that used to open under a chip, with a small preview before each name, is the
 //! card that `Choose...` asks the window for (`SettingsEvent::ChooseScene`, `chat_ui::scene_card`): every background as a live thumbnail, tried behind the card; the Settings step aside while it is open, so that a
 //! person sees which is which on the Thread and not through a sheet. The same control is the row `Scene` of a plugin's card (`plugins_page`). The picture is drawn by the card's own function (`scene_card::thumbnail`),
-//! and for a scene it is the layers themselves, read through the bounded cache of pictures (`picture_cache`): no program of the plugin is asked for it.
+//! and for a scene it is the layers themselves, kept at the size of a tile by the card's own cache (`scene_card::small`, b4900): no program of the plugin is asked for it.
 //!
 //! The two places read as ONE choice, since a person who found the scenes in one of them asked why there were two blocks of themes: the plugin's row says that it is the choice of `Thread background`, and this page's row
 //! says, while the background is a plugin's scene, whose scene it is and that the plugin's card has the same choice (`thread_background_about`, which the search's table reads too).
@@ -44,7 +44,7 @@ fn step_words(step: Follow) -> &'static str {
     }
 }
 
-/// How big the picture of the background in use is in a row, in points: the room of the Thread in miniature (`backdrops::THUMB_ROOM` is its shape), as tall as a button and a half.
+/// How big the picture of the background in use is in a row, in points: the room of the Thread in miniature, as tall as a button and a half.
 const THUMB: (f32, f32) = (72.0, 45.0);
 
 /// What the row `Scene` of a plugin's card says under its title: it is the choice of the row `Thread background`, drawn again where the plugin is, and no second choice.
@@ -144,10 +144,11 @@ impl SettingsView {
         }
     }
 
-    /// The scene that the Thread draws now, when it is a plugin's and that plugin offers steps in its own `[[settings]]`: the row `Scene parallax` is for it and for no other.
+    /// The scene that the Thread draws now, when it is a plugin's and that plugin offers steps in its own `[[settings]]`: the row `Scene parallax` is for it and for no other. A scene that a program draws has
+    /// no layers to follow the pointer (it hears the hand by its program), so the row has nothing to give it.
     fn scene_with_steps(&self) -> Option<(Arc<SceneData>, FollowSetting)> {
         match backdrops::drawing(&self.config.thread_background) {
-            Draw::Scene(scene) => scene.follow_setting.clone().map(|setting| (scene, setting)),
+            Draw::Scene(scene) if scene.shader.is_none() => scene.follow_setting.clone().map(|setting| (scene, setting)),
             _ => None,
         }
     }

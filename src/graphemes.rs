@@ -181,10 +181,51 @@ pub fn is_unseen(ch: char) -> bool {
     matches!(ch, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
+/// The two joiners that hold something together and are not for the eye on their own: U+200C (zero-width non-joiner) and U+200D (zero-width joiner).
+pub fn is_joiner(ch: char) -> bool {
+    matches!(ch, '\u{200c}' | '\u{200d}')
+}
+
+/// `text` without what is not for the eye (`is_unseen`), except the joiners that have a letter or an emoji on each side: those make a family of emoji one picture and keep the letters of Persian
+/// and of some other scripts from running into each other, so a name without them reads as another. A joiner beside a blank, a digit, a mark of its own or the end of the text joins nothing and goes
+/// with the rest. The side before is the cluster that ends there (a letter with its virama or its accent counts as its letter, an emoji with its skin tone as its emoji).
+pub fn without_unseen_keeping_joiners(text: &str) -> String {
+    let mut seen = String::with_capacity(text.len());
+    let mut after = text.chars().peekable();
+    while let Some(ch) = after.next() {
+        let kept = !is_unseen(ch) || (is_joiner(ch) && after.peek().is_some_and(|next| carries(*next)) && head_of_last_cluster(&seen).is_some_and(carries));
+        if kept {
+            seen.push(ch);
+        }
+    }
+    seen
+}
+
+/// How many characters back from a joiner are looked at to find the cluster that ends there. A letter with its marks, or a few emoji joined, is far shorter; a name that is one cluster of
+/// thousands of characters (a chain of emoji, a letter under a pile of marks) is read by its last stretch, so that cleaning it is one pass over the text and not one more for each joiner in it.
+const JOINER_LOOKBACK: usize = 64;
+
+/// The first character of the cluster that ends `text`, as far back as `JOINER_LOOKBACK` characters see it.
+fn head_of_last_cluster(text: &str) -> Option<char> {
+    let from = text.char_indices().rev().nth(JOINER_LOOKBACK).map_or(0, |(at, _)| at);
+    text[from..].graphemes(true).next_back().and_then(|cluster| cluster.chars().next())
+}
+
+/// Whether a joiner has something to hold on `ch`'s side: a letter, or an emoji.
+fn carries(ch: char) -> bool {
+    ch.is_alphabetic() || is_pictograph(ch)
+}
+
+/// Whether `ch` is a picture that other pictures join with (an emoji, a heart, a flame: `Extended_Pictographic`). The library has no name for the property, but it has the rule that it makes (UAX #29,
+/// GB11): two of them with a joiner between are one cluster, and no other pair is. A mark that goes on the letter before it (an accent, a joiner) is one cluster with any such pair too, so the first
+/// probe says that `ch` begins a cluster of its own.
+fn is_pictograph(ch: char) -> bool {
+    format!("a{ch}").graphemes(true).count() == 2 && format!("{ch}\u{200d}{ch}").graphemes(true).count() == 1
+}
+
 /// The clusters of `text` (UAX #29), each with the byte where it begins: a letter and the marks that stand on it, a flag, a family of emoji, one at
 /// a time. `fold` puts a text in the one form cluster by cluster with it, so that a stretch of the folded text is always a whole cluster of the
 /// original. Only the window draws what a search found in the accent, so the headless build does not have it.
-#[cfg(feature = "gui")]
 pub fn clusters(text: &str) -> impl Iterator<Item = (usize, &str)> {
     text.grapheme_indices(true)
 }
@@ -199,6 +240,8 @@ mod head_bytes_tests;
 mod clamp_lines_tests;
 #[cfg(all(test, feature = "gui"))]
 mod clusters_tests;
+#[cfg(test)]
+mod joiners_kept_tests;
 
 #[cfg(test)]
 mod tests {

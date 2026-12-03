@@ -101,7 +101,7 @@ fn a_picture_that_came_as_bytes_is_listed_with_its_words_and_a_question_brings_i
         shape: chat::Shape { pictures: vec![chat::AskPicture { alt: "the options".into(), uri: address(&asked), data_uri: None }], ..chat::Shape::default() },
         answer: None,
     };
-    let list = gallery::thread_pictures(&[said(&format!("![a dot]({DOT})")), Item::Ask(ask)]);
+    let list = gallery::thread_pictures(&[said(&format!("![a dot]({DOT})")), Item::Ask(Box::new(ask))]);
     assert_eq!(named(&list), ["asked.png", "bytes a dot"]);
 }
 

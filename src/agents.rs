@@ -309,11 +309,35 @@ fn this_program() -> Option<&'static Path> {
     THIS.get_or_init(|| std::env::current_exe().ok().and_then(|exe| crate::os_fs::canonical(exe).ok())).as_deref()
 }
 
+/// The first word of a command line and what follows it, and whether the word was quoted. A word that opens with a quote is whole to the closing one, whatever is inside (a program whose
+/// path has a blank in it: `handoff::shell_word` writes it in single quotes and `catalogue::shell_word_on` writes a path of Windows in double quotes), and the quotes are no part of it; a
+/// backslash in it is a letter, as in the path of Windows. Any other word ends at white space. None where there is no word, where a quote is not shut, and where letters follow the closing
+/// quote with no blank between (a shell would make one word of the two, and this reads no more of a line than it was written for).
+fn first_word(text: &str) -> Option<(&str, bool, &str)> {
+    let text = text.trim_start();
+    let Some(quote) = text.chars().next().filter(|first| matches!(first, '"' | '\'')) else {
+        let end = text.find(char::is_whitespace).unwrap_or(text.len());
+        return (end > 0).then(|| (&text[..end], false, &text[end..]));
+    };
+    let inside = &text[1..];
+    let end = inside.find(quote)?;
+    let rest = &inside[end + 1..];
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| (&inside[..end], true, rest))
+}
+
 /// What follows the `--` in a command that is run by `cursio acp`: the agent's
-/// own command line.
+/// own command line. The program is the first word that is not an assignment, quoted or not (b4837: a path with a blank in it was cut at the blank, and no Thread started).
 pub fn acp_command_of(command: &str) -> Option<&str> {
-    let mut words = command.split_whitespace().skip_while(|word| is_assignment(word));
-    if !is_cursio(words.next()?) || words.next() != Some("acp") {
+    let mut rest = command;
+    let program = loop {
+        let (word, quoted, after) = first_word(rest)?;
+        rest = after;
+        // A quoted word is a word and never the shell's way to set a variable.
+        if quoted || !is_assignment(word) {
+            break word;
+        }
+    };
+    if !is_cursio(program) || first_word(rest)?.0 != "acp" {
         return None;
     }
     // Where the agent begins: after the first `--`, which is a word of its own.
@@ -1026,6 +1050,8 @@ mod build_name_tests;
 mod way_to_tests;
 #[cfg(test)]
 mod this_program_tests;
+#[cfg(test)]
+mod spaced_program_tests;
 #[cfg(test)]
 mod other_shell_tests;
 #[cfg(test)]

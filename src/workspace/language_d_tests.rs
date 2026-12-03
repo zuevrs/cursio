@@ -83,10 +83,9 @@ fn is_a_name_for_a_machine(text: &str) -> bool {
 }
 
 /// Texts that stay bare on purpose in the files of the slice, and where each stands: the variables of the environment that a script sets or that tell Claude Code from
-/// another agent, the names that git is asked for, the name that a script finds a part of the window by, the line that tells a script what the sidebar did, the key of the
-/// file that a tab's hook reads and the two reasons of a failed update whose English words the code looks for in the text. A move of the code fails here and does not pass
-/// for nothing.
-const BARE: [(&str, &str); 11] = [
+/// another agent, the names that git is asked for, the name that a script finds a part of the window by, the line that tells a script what the sidebar did and the key of
+/// the file that a tab's hook reads. A move of the code fails here and does not pass for nothing.
+const BARE: [(&str, &str); 10] = [
     ("src/workspace/ship/branch.rs", "CURSIO_SCRIPT"),
     ("src/workspace/warm_watch.rs", "CURSIO_SCRIPT"),
     ("src/workspace/tab_drop.rs", "CURSIO_FAKE_STRIP_DRAG"),
@@ -97,7 +96,6 @@ const BARE: [(&str, &str); 11] = [
     ("src/workspace/ship_text.rs", "(a path outside the folder)"),
     ("src/workspace/sidebar_hide.rs", "hides: no room for a list"),
     ("src/workspace/tab_hook.rs", "max_depth = {levels}"),
-    ("src/workspace/update_window.rs", "the download did not come, so try again in a minute"),
 ];
 
 #[test]

@@ -265,7 +265,7 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
     let more = look.more.as_deref().filter(|_| expanded).map(|more| named(words(1, more), move || format!("chat-note-{ix}-more")));
     // The line that ends the rows of an earlier session (`carry_summary::EARLIER_SESSION`) has a hairline across the column over its words:
     // where one session stops and the next begins. Any other note is its words alone.
-    let rule = (!bad && text == super::carry_summary::EARLIER_SESSION)
+    let rule = (!bad && text == tr!(super::carry_summary::EARLIER_SESSION))
         .then(|| named(design::divider(&theme, Tone::Ground).mb(px(S2)), move || format!("chat-earlier-rule-{ix}")));
     div().w_full().relative().flex().flex_col().child(width_mark(&seen, view)).children(rule).child(line).children(more).into_any_element()
 }

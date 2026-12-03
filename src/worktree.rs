@@ -15,6 +15,8 @@ mod include;
 #[cfg(test)]
 mod words_tests;
 #[cfg(test)]
+mod no_git_tests;
+#[cfg(test)]
 mod timeout_tests;
 #[cfg(test)]
 mod power_tests;
@@ -43,7 +45,7 @@ mod unread_status_tests;
 mod name;
 
 pub use name::{name_from_prompt, unique_name};
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use name::name_for;
 
 /// What a Task's Worktree takes on the disk, and the clearing of the build output in it (`cursio worktree clear-build`, the Archive Task sheet).
@@ -52,19 +54,15 @@ pub mod size;
 mod size_tests;
 /// Cleaning away the Worktree of a Task some days after its pull request was merged, only where Archive Task calls it safe (b872). The window
 /// alone does it, while it is open, so the headless server has no part of it.
-#[cfg(feature = "gui")]
 pub mod clean;
 /// Caps on how many Worktrees of Tasks a Project keeps and how much room they take together, with a clean-up by itself that takes the one used longest ago, only where
 /// Archive Task would without asking (b3715). OFF unless the file says a number, and the window alone does it, as it does the clean-up of merged Tasks.
-#[cfg(feature = "gui")]
 pub mod cap;
 /// Cleaning away the Worktree of a Task that nobody has used for some days, merged or not, on the same terms as the caps (b1554). OFF at `0`, and a project's own table may say its
 /// number; the window alone does it, with the other rules of its half-hourly look.
-#[cfg(feature = "gui")]
 pub mod idle;
 /// Run it (b1720): Run, Test and Build for a Task, each started from the Task's own Worktree with a port of the Task's own, so that two Tasks do not meet on one port. The facts
 /// only (which service, which port, which line, what the window kept of a start); the window's part is `workspace/tasks/run.rs`.
-#[cfg(feature = "gui")]
 pub mod run;
 #[cfg(test)]
 mod windows_paths_tests;
@@ -270,18 +268,28 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> crate::gitops::Drain {
 }
 
 /// What a person is told when there is no git to run: the one thing to do about it. On Windows the sentence has the place to get it, written out
-/// (`win_git::GET_IT`, which a test holds it to).
+/// (`win_git::GET_IT`, which a test holds it to). It is window text: it is said by `no_git`, in the language of the window (b4927).
 const NO_GIT: &str = if cfg!(windows) {
-    "git is not installed: get Git for Windows at https://git-scm.com/download/win, then try again"
+    tr_const!("git is not installed: get Git for Windows at https://git-scm.com/download/win, then try again")
 } else {
-    "git is not installed: install it, then try again"
+    tr_const!("git is not installed: install it, then try again")
 };
+
+/// `NO_GIT` as a person reads it.
+fn no_git() -> &'static str {
+    tr!(NO_GIT)
+}
+
+/// Whether `error` holds the sentence for a computer with no git, in the language of the window or in English: a caller that has to tell it from other words must not look for the English only.
+pub(crate) fn is_no_git(error: &str) -> bool {
+    error.contains(no_git()) || error.contains(NO_GIT)
+}
 
 /// Runs git in a folder with these arguments: no shell, no password asked, no program that the folder's own git config names (a
 /// `core.fsmonitor` that came with a copy of a repository runs on the first `status`; every other place that asks git turns it off), no
 /// lock that only a refresh of the index wants, and ended if it takes too long.
 fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
-    let program = disk::git().ok_or(NO_GIT)?;
+    let program = disk::git().ok_or_else(no_git)?;
     let mut command = crate::os_exec::command(program);
     command
         .arg("-C")
@@ -358,7 +366,7 @@ fn says_yes(dir: &Path, args: &[&str]) -> Result<bool, String> {
 /// a dot is taken for an option or a hidden folder. A character that takes no room, or that turns the text round (`U+202E`), is no part of
 /// a name either: an agent chooses names too, and one with it would show in a tab, a branch and a folder as another word.
 pub fn tidy_name(name: &str) -> Result<String, String> {
-    let name = name.split_whitespace().collect::<Vec<_>>().join("-");
+    let name = crate::fold::dashed(name);
     if name.is_empty() {
         return Err(tr!("a task needs a name").to_string());
     }
@@ -387,13 +395,13 @@ pub fn tidy_name(name: &str) -> Result<String, String> {
     Ok(name)
 }
 
-/// Whether Windows keeps the name for a device (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`), whatever the case and whatever
+/// Whether Windows keeps the name for a device (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`: the system keeps `COM0` and `LPT0` as it keeps the ports after them), whatever the case and whatever
 /// comes after a dot: a folder of that name cannot be made there. (A name has no `:`, `\`, `<`, `>`, `|`, `?` or `*` in it, which are the characters
 /// that Windows refuses in any name, on any machine: `tidy_name` has always said so.)
 fn reserved_on_windows(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or(name).trim_end().to_ascii_uppercase();
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit())
 }
 
 /// A path with `~` expanded to the home folder.
@@ -2215,13 +2223,11 @@ fn holds_submodules(worktree: &Path) -> bool {
 }
 
 /// How often `wait_gone` looks.
-#[cfg(feature = "gui")]
 const WAIT_STEP: Duration = Duration::from_millis(25);
 
 /// Whether a process is still there. `kill` with the signal 0 only looks, and a process of somebody else's answers with a refusal, which
 /// says that it is there. A number that is no process to look at is none: 0 and 1, which `kill` would take for a group and for init, and
 /// one that a `pid_t` cannot hold, which it would turn into a group too.
-#[cfg(feature = "gui")]
 fn running(pid: u32) -> bool {
     let Ok(pid) = crate::os_process::Pid::try_from(pid) else { return false };
     if pid <= 1 {
@@ -2235,7 +2241,6 @@ fn running(pid: u32) -> bool {
 /// writes into the folder when git is asked to remove it makes `git worktree remove` fail on a folder that is not empty. One that ignores
 /// the hang-up is killed by the server after 2 s, so a little more than that is all there is to wait for; when the time is over git is
 /// asked all the same, and what is left is what git itself says no to.
-#[cfg(feature = "gui")]
 pub fn wait_gone(pids: &[u32], within: Duration) -> bool {
     let until = Instant::now() + within;
     loop {

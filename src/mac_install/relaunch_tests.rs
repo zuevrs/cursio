@@ -134,6 +134,30 @@ fn a_new_build_that_does_not_take_the_marker_away_is_replaced_by_the_old_one_and
     assert!(!world.replaced.previous.exists(), "the way back is the app again, and is no longer a way back");
 }
 
+/// The state that `replace` leaves when the exchange could not move the old app into `previous`: the old app is at the stage, where the new one went back to.
+fn world_with_the_old_app_at_the_stage(name: &str) -> World {
+    let mut world = world(name);
+    let stage = staged(&world.root, &world.app, VERSION).unwrap();
+    std::fs::create_dir_all(stage.parent().unwrap()).unwrap();
+    std::fs::rename(&world.replaced.previous, &stage).unwrap();
+    world.replaced = Replaced { previous: stage };
+    world
+}
+
+#[test]
+fn a_new_build_that_does_not_come_up_changes_places_with_the_old_app_that_waits_at_the_stage_and_is_not_put_inside_it() {
+    let world = world_with_the_old_app_at_the_stage("mac-relaunch-at-stage");
+    let (programs, stage) = (world.programs(Open::Silent), world.replaced.previous.clone());
+    spawn(&programs, ended(), &world.root, &world.app, VERSION, &world.replaced, 1).expect("the helper starts");
+    world.wait_for_lines(2);
+    assert_eq!((who(&world.app), who(&stage)), ("old".to_string(), "new".to_string()), "the old app is back, the new one is at its stage");
+    for app in [&world.app, &stage] {
+        assert!(!app.join(app.file_name().unwrap()).exists(), "no app is inside the other: {}", app.display());
+    }
+    assert!(!stage.with_file_name(format!("{}.moving", stage.file_name().unwrap().to_string_lossy())).exists(), "the name that was free for the change is free again");
+    assert_eq!(world.note(), Some(format!("{VERSION}\n{PUT_BACK}\n")));
+}
+
 #[test]
 fn an_app_that_cannot_be_opened_is_the_same_failure_and_the_old_one_is_opened_in_its_place() {
     let world = world("mac-relaunch-fails");

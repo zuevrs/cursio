@@ -82,9 +82,10 @@ const MOST_OUTPUT: usize = 4 * 1024 * 1024;
 /// How many bytes ONE tool's text (`Tool::about`) may hold, and no more: the pin of every tool (`every_tool_tells_an_agent_what_it_is_for_and_what_it_takes`)
 /// and of the tests that read one tool's text. A text is paid for in every turn of every agent that holds the list (`tests/list_budget.rs` says what a whole list may hold), so a
 /// sentence that only explains ONE argument belongs in that argument's own `about`, which an agent reads where it fills the argument in. The line moves
-/// only on purpose, with a line in the commit that says what the new bytes buy, never to make a red go away. `agent_start` stands AT it (b881) because each
-/// of its sentences is held by a test of its own (`several_helpers_words`, `power_mode_words`, `mcp_roster_tests`): the next word it needs comes from
-/// an argument's text, or from a sentence that a pin is first mended to drop.
+/// only on purpose, with a line in the commit that says what the new bytes buy, never to make a red go away. `agent_start` stood AT it (b881) because each
+/// of its sentences is held by a test of its own (`several_helpers_words`, `power_mode_words`, `mcp_roster_tests`), so a clause that it needed made the pin of the line
+/// red. b5039 dropped the clause that only said where its answer is read (`pane_read` says it) and `tests/list_budget.rs` pins the room that this made: the next word it
+/// needs comes from an argument's text, or from a sentence that a pin is first mended to drop.
 #[cfg(test)]
 const MOST_ABOUT: usize = 700;
 
@@ -1271,14 +1272,14 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_start",
             "Start an agent",
-            // The text is AT the line of `MOST_ABOUT` (700 bytes; why it stands there is told over that constant, and `power_mode_words.rs` holds it): the Worktree
-            // of a helper that may write is told by `cwd` and `same_folder` below.
+            // The text keeps room under the line of `MOST_ABOUT` (700 bytes; why that room is held is told over that constant, and `list_budget.rs` holds it): the Worktree
+            // of a helper that may write is told by `cwd` and `same_folder` below. b5039: where the helper's answer is read is said by `pane_read`, and not here.
             // fix209: `prompt` is the first turn and several helpers are prompted without `wait` and waited for once; to make room the names lost their quotes,
             // `agent_list` no longer says "first" (the instructions say when to call it) and the refusal's words are shorter. fix466 (his A984d): the first turn is no
             // longer "the fastest way to give work, no second call", which a Manager took as a reason to start a helper again for the next task; the next work goes to
             // the pane of the helper that is there (`agent_prompt`), and the list of the agents' names is out of the first sentence (`command` gives two as examples and
             // `agent_list` says which are installed).
-            "Starts a coding agent in a new pane: a plain name opens a Thread; flags or shell syntax run it in a terminal. `agent_list` says what is installed; ask the person before a stronger model, or a paid one when a free one will do. Unlike `pane_spawn`, the helper shows in this pane's subagent bar, wakes this pane when it ends or needs input, and its answer is read with `pane_read`. `prompt` is its first turn; its next work goes to its pane with `agent_prompt`, a new start only for separate work. Several helpers: `prompt` each, no `wait`, then one `pane_wait`. A start for more power than its Manager has is refused whole: exit 5, `refused:`, no pane made; the Manager's person can start it by hand.",
+            "Starts a coding agent in a new pane: a plain name opens a Thread; flags or shell syntax run it in a terminal. `agent_list` says what is installed; ask the person before a stronger model, or a paid one when a free one will do. Unlike `pane_spawn`, the helper shows in this pane's subagent bar, wakes this pane when it ends or needs input. `prompt` is its first turn; its next work goes to its pane with `agent_prompt`, a new start only for separate work. Several helpers: `prompt` each, no `wait`, then one `pane_wait`. A start for more power than its Manager has is refused whole: exit 5, `refused:`, no pane made; the Manager's person can start it by hand.",
             Group::Panes,
             Effect::Does,
             vec![

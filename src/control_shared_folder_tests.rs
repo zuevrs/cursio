@@ -107,6 +107,21 @@ fn an_agent_is_a_pane_with_a_status_a_thread_or_the_program_of_a_known_agent() {
 }
 
 #[test]
+fn a_pane_the_server_made_for_a_thread_is_an_agent_whatever_its_program_is_called() {
+    // The name `cursio` is a guess that a renamed copy, or a build on a Computer that is named otherwise, does not meet. The server knows which panes it made for a
+    // Thread and says so in the list (`thread`, b5050); it is read here from the words of the wire, which is how an older server's list, with no such word, is read too.
+    let made_for_a_thread = |info: PaneInfo| -> PaneInfo {
+        let mut words = serde_json::to_value(&info).expect("a pane is written");
+        words["thread"] = json!(true);
+        serde_json::from_value(words).expect("a pane is read")
+    };
+    let said = |sibling: PaneInfo| note(&[sibling, helper(5, None, "claude", THERE)], 5).is_some();
+    assert!(said(made_for_a_thread(helper(4, None, "node", THERE))), "a Thread that runs under a name that is not `cursio`");
+    assert!(!said(helper(4, None, "node", THERE)), "the same program that no Thread was made for is no agent");
+    assert!(said(made_for_a_thread(helper(4, None, "cursio", THERE))), "a Thread that is called `cursio` is one, with the word and without it");
+}
+
+#[test]
 fn with_two_helpers_there_the_oldest_is_named_and_one_without_a_name_is_told_by_its_number() {
     let panes = [
         helper(6, Some("late"), "claude", THERE),

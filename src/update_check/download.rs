@@ -384,8 +384,9 @@ fn get(tools: &Tools, url: &str, to: &Path, seconds: &str, cap: u64, resume: boo
     }
 }
 
-/// The lock that makes two windows one download: it is the file `updates/.lock`, made with `create_new` and let go when this value is dropped.
-struct Lock(PathBuf);
+/// The lock that makes two windows one download: it is the file `updates/.lock`, made with `create_new` and let go when this value is dropped. The same lock, in the folder of an install, makes two
+/// windows one stage (`mac_install::stage`).
+pub(crate) struct Lock(PathBuf);
 
 impl Drop for Lock {
     fn drop(&mut self) {
@@ -403,8 +404,8 @@ fn held(path: &Path) -> bool {
     }
 }
 
-/// Takes the lock: none when another window holds it. A leftover (a process that is gone, a file that is too old) is let go of, once.
-fn take(updates: &Path) -> std::io::Result<Option<Lock>> {
+/// Takes the lock in `updates` (or in another folder that holds a `.lock` of its own): none when another window holds it. A leftover (a process that is gone, a file that is too old) is let go of, once.
+pub(crate) fn take(updates: &Path) -> std::io::Result<Option<Lock>> {
     use std::io::Write as _;
     std::fs::create_dir_all(updates)?;
     let path = updates.join(".lock");

@@ -482,7 +482,7 @@ impl Workspace {
                 cd_then(&past.cwd, &command)
             };
             let Some(input) = input else {
-                self.say_here(crate::view::NOT_TYPED.to_string(), true, cx);
+                self.say_here(tr!(crate::view::NOT_TYPED).to_string(), true, cx);
                 return None;
             };
             // A pane that has no room for two is not split and says so (`split_into_program`): the one that has the keyboard is the pane that was there, and it is not told to resume anything.

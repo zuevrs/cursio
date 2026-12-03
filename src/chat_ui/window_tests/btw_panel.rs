@@ -425,3 +425,27 @@ fn a_stop_that_did_not_go_because_the_link_dropped_leaves_the_square_live_and_a_
     press_named(cx, handle, "btw-stop");
     assert_eq!(said_so().len(), 2, "the first stop did not go, so the square is the live one still and a second press asks again: {:?}", said_so());
 }
+
+/// A question that waited for an answer and found the link down when the answer was over (b4311), while the person had typed other words in the field of the card: the question cannot go back
+/// under their words, and it is not let go of with only `not sent` (b4849): the line under the list names it, and the words they typed are as they were.
+#[gpui_kit::test]
+fn a_held_question_that_did_not_go_with_other_words_in_the_field_is_named_under_the_list_and_those_words_are_kept(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = omp_thread_down(cx);
+    let link = crate::terminal::pretend_link_up();
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts ", Status::Running)]);
+    send(cx, handle, &view, "/btw and the other one?");
+    assert!(said_under(cx, &view).is_some_and(|line| line.contains("still being answered")), "it waits: {:?}", said_under(cx, &view));
+    // The link drops, and the person types something else in the field of the card while the answer goes on.
+    drop(link);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text("a different thing", window, cx))).expect("the window is open");
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete)]);
+    let line = said_under(cx, &view).expect("the card says what did not go");
+    assert!(line.starts_with(NOT_SENT_RECONNECTING), "it begins with why: {line}");
+    assert!(line.contains("and the other one?"), "and names the question that did not go: {line}");
+    assert_eq!(
+        cx.update(|cx| view.read(cx).btw_card_entity().map(|card| card.read(cx).field_words(cx))),
+        Some("a different thing".to_string()),
+        "the words that were typed meanwhile are the person's and stay"
+    );
+}

@@ -16,6 +16,7 @@ use crate::quick_terminal::host::{QuickEvent, QuickTerminalView};
 use crate::quick_terminal::{self, Display, Grip, Press};
 use crate::terminal::{Terminal, TerminalEvent};
 use crate::view::TerminalView;
+use gpui_kit::EventEmitter;
 use std::rc::Rc;
 
 /// The shell of the panel, with what keeps it: it lives while the panel is put away.
@@ -25,10 +26,23 @@ struct Lives {
     _ended: Subscription,
 }
 
+/// Tells the shell that the panel got the keyboard or lost it. The panel's own view says only that it lost it (`QuickEvent::KeyboardLeft`, and only after it had it once), and Secure
+/// Keyboard Entry follows both: a password typed in the panel is as much to be held as one typed in the window.
+struct PanelKeys {
+    _watch: Subscription,
+}
+
+/// What `PanelKeys` says: the keyboard of the panel is another than it was.
+struct PanelKeyChanged;
+
+impl EventEmitter<PanelKeyChanged> for PanelKeys {}
+
 /// The panel, while it is on the screen.
 struct Up {
     handle: gpui_kit::AnyWindowHandle,
     view: Entity<QuickTerminalView>,
+    /// What listens to the panel getting and losing the keyboard, and what hears it (`Shell::follow_secure_input`). None where the panel's window was gone as it was made.
+    _keys: Option<(Entity<PanelKeys>, Subscription)>,
     /// The system's window, to move it (a panel that is open cannot be moved by GPUI) and to leave it out of the screen's sharing.
     native: Option<Rc<crate::panel::Native>>,
     display: Display,
@@ -46,11 +60,48 @@ struct Up {
     _look: Subscription,
 }
 
+/// How long after Quit asked its question a press is taken for the answer: the time to read it. A double press of the key comes sooner. (The questions of the panes wait the same.)
+const READ_FOR: Duration = Duration::from_millis(600);
+
+/// How long the question waits for its answer: after this the same press asks again.
+const KEPT_FOR: Duration = Duration::from_secs(6);
+
+/// What Quit says the first time it is pressed while the panel's shell runs a program: the program ends with the app, as the shell does, and nothing brings it back.
+const QUIT_ASKS: &str = tr_const!("The Quick Terminal is running a program that quitting ends. Quit again to confirm");
+
+/// The one question that Quit asks of the panel's shell: asked by the first press, answered by the same press again once the words could be read and before they are forgotten.
+#[derive(Default)]
+struct QuitAsk {
+    asked: Option<Instant>,
+}
+
+impl QuitAsk {
+    /// A press of Quit while the shell holds a program. True when it is the answer to the question that stands; any other press asks it (and says no).
+    fn press(&mut self, now: Instant) -> bool {
+        match self.asked {
+            Some(at) if now.saturating_duration_since(at) < KEPT_FOR => {
+                if now.saturating_duration_since(at) >= READ_FOR {
+                    self.asked = None;
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => {
+                self.asked = Some(now);
+                false
+            }
+        }
+    }
+}
+
 /// What is kept of the panel between one time and the next.
 #[derive(Default)]
 pub(super) struct QuickTerminal {
     lives: Option<Lives>,
     panel: Option<Up>,
+    /// Quit was pressed while the shell held a program, and waits for the second press (`QuitAsk`).
+    quit_ask: QuitAsk,
     /// What a drag left for each display, read from its file the first time it is asked for.
     frames: quick_terminal::Kept,
     frames_read: bool,
@@ -165,7 +216,8 @@ impl Shell {
         if let Some(lives) = &self.quick_terminal.lives {
             return Some(lives.terminal.clone());
         }
-        let session = match Session::connect(false) {
+        // A server of the panel's own that starts no plugin host with it: the standalone server beside it runs the plugins, and a second host over the same folders would run them twice.
+        let session = match Session::connect_private() {
             Ok(session) => session,
             Err(error) => {
                 eprintln!("cursio: could not start the quick terminal's shell: {}", crate::io_words::why(&error));
@@ -201,10 +253,11 @@ impl Shell {
             terminal
         });
         // The shell's last word ends the panel: `exit` is the person saying that they are done with it.
-        let ended = cx.subscribe_in(&terminal, window, |this, _, event: &TerminalEvent, window, cx| {
-            if let TerminalEvent::Exited(_) = event {
-                this.quick_terminal_ended(window, cx);
-            }
+        let ended = cx.subscribe_in(&terminal, window, |this, _, event: &TerminalEvent, window, cx| match event {
+            TerminalEvent::Exited(_) => this.quick_terminal_ended(window, cx),
+            // A program of the panel's shell began to read a password, or stopped: Secure Keyboard Entry is asked again, as it is for a pane of the window.
+            TerminalEvent::Password => this.follow_secure_input(window, cx),
+            _ => {}
         });
         if !self.quick_terminal.watching_the_end {
             self.quick_terminal.watching_the_end = true;
@@ -221,6 +274,25 @@ impl Shell {
         }
         self.quick_terminal.lives = Some(Lives { session, terminal: terminal.clone(), _ended: ended });
         Some(terminal)
+    }
+
+    /// Whether the shell of the panel runs something besides its prompt: a command, an agent's own screen. Quit hangs the shell up (`quick_shell`), and what runs in it ends with it, where the
+    /// panes of the window stay in the session server. A shell at its prompt, one that ended and a panel that has no shell hold nothing.
+    fn quick_terminal_runs_a_program(&self, cx: &App) -> bool {
+        self.quick_terminal.lives.as_ref().is_some_and(|lives| {
+            let terminal = lives.terminal.read(cx);
+            terminal.exited.is_none() && !terminal.lost && terminal.running_for().is_some()
+        })
+    }
+
+    /// What Quit says before it quits, when the panel's shell runs a program: the words of the question for the first press, and none for the press that answers it (or when nothing runs
+    /// there, which is no question). The same words ask `Quit` and `Quit and End All Panes`.
+    pub(super) fn quick_terminal_quit_says(&mut self, now: Instant, cx: &App) -> Option<&'static str> {
+        if !self.quick_terminal_runs_a_program(cx) {
+            self.quick_terminal.quit_ask = QuitAsk::default();
+            return None;
+        }
+        if self.quick_terminal.quit_ask.press(now) { None } else { Some(tr!(QUIT_ASKS)) }
     }
 
     /// The shell ended by itself, or the feature was turned off: the panel goes with it, and the next show makes a new shell.
@@ -298,11 +370,20 @@ impl Shell {
             native.show(&crate::panel::Look { frame, shapes, parts: None });
         }
         let events = cx.subscribe_in(&view, window, Self::on_quick_terminal);
+        // The panel getting the keyboard, and losing it, is asked again of Secure Keyboard Entry: it covers the panel as it covers the window.
+        let keys = handle
+            .update(cx, |_, panel, cx| cx.new(|cx| PanelKeys { _watch: cx.observe_window_activation(panel, |_, _, cx| cx.emit(PanelKeyChanged)) }))
+            .ok()
+            .map(|keys| {
+                let heard = cx.subscribe_in(&keys, window, |this, _, _: &PanelKeyChanged, window, cx| this.follow_secure_input(window, cx));
+                (keys, heard)
+            });
         // The look and the size of the text of the window are the panel's too, whenever the window changes them.
         let looks = cx.observe(&front, |this, front, cx| this.quick_terminal_follows_the_window(&front, cx));
         self.quick_terminal.panel = Some(Up {
             handle,
             view,
+            _keys: keys,
             native: native.map(Rc::new),
             display,
             edge,
@@ -330,7 +411,19 @@ impl Shell {
             })
             .detach();
         }
+        self.follow_secure_input(window, cx);
         cx.notify();
+    }
+
+    /// Whether the panel has the keyboard, and whether the program of its shell waits for a password (`Terminal::waits_for_password`): the part of Secure Keyboard Entry that is the panel's
+    /// (`Shell::follow_secure_input`). A panel that is away has neither, and a program in a panel that has not the keyboard is not asked about (a password typed elsewhere is never held up).
+    pub(super) fn quick_terminal_secure(&self, cx: &mut Context<Self>) -> (bool, bool) {
+        let Some(panel) = &self.quick_terminal.panel else {
+            return (false, false);
+        };
+        let key = panel.handle.update(cx, |_, window, _| notify::window_active(window)).unwrap_or(false);
+        let waits = key && self.quick_terminal.lives.as_ref().is_some_and(|lives| lives.terminal.read(cx).waits_for_password);
+        (key, waits)
     }
 
     /// Puts the panel away; the shell in it lives on. The keyboard goes back to where it was where `how` asks for it: Cursio's window if it had it, else the program the person was in
@@ -339,6 +432,11 @@ impl Shell {
         let Some(panel) = self.quick_terminal.panel.take() else {
             return;
         };
+        // The glass that was made for the panel's window is let go of before the window is, as the rail does it: the system gives a window number that is free to the next window, which must not
+        // find the views of this one under it.
+        if let Some(native) = &panel.native {
+            native.forget();
+        }
         let _ = panel.handle.update(cx, |_, window, _| window.remove_window());
         match how {
             Leaving::Asked | Leaving::Ended => match quick_entry::hands_back(panel.window_had_keyboard, self.visible, false, self.scripted) {
@@ -351,6 +449,8 @@ impl Shell {
             // The keyboard is already where the person put it. The window's own hide-on-blur did not run while the panel had the keyboard: it is asked again now.
             Leaving::Turned => self.activation_changed(window, cx),
         }
+        // A panel that is gone holds nothing: the ask of Secure Keyboard Entry that stood for it goes unless the window has the keyboard for it.
+        self.follow_secure_input(window, cx);
         cx.notify();
     }
 
@@ -566,5 +666,27 @@ impl Shell {
         out.push_str(&format!("out of sharing: {}\n", settings.hide_during_sharing));
         out.push_str(if self.visible { "window: shown\n" } else { "window: away\n" });
         out
+    }
+}
+
+#[cfg(test)]
+mod quit_ask_tests {
+    use super::*;
+
+    #[test]
+    fn the_first_press_asks_and_the_same_press_after_the_time_to_read_answers() {
+        let (mut ask, start) = (QuitAsk::default(), Instant::now());
+        assert!(!ask.press(start), "the first press asks and says no");
+        assert!(!ask.press(start + Duration::from_millis(100)), "a double press is no answer to a question that nobody has read");
+        assert!(ask.press(start + READ_FOR), "the press after the reading time is the answer");
+        assert!(!ask.press(start + READ_FOR + Duration::from_millis(1)), "an answered question is closed: the next press asks again");
+    }
+
+    #[test]
+    fn a_question_that_was_not_answered_is_forgotten_and_the_press_after_it_asks_again() {
+        let (mut ask, start) = (QuitAsk::default(), Instant::now());
+        assert!(!ask.press(start));
+        assert!(!ask.press(start + KEPT_FOR), "it waited as long as it is kept: this press asks");
+        assert!(ask.press(start + KEPT_FOR + READ_FOR), "and is answered by the one after the reading time");
     }
 }

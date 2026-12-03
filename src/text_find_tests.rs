@@ -205,12 +205,15 @@ fn the_ascii_search_finds_the_first_stand_at_any_place_in_any_case() {
 /// in it are read afresh, so a line saved a moment ago is found.
 #[test]
 fn looks_that_follow_each_other_go_through_one_listing_of_the_project_and_read_the_lines_afresh() {
+    // The lists of this test are its own: the program keeps eight for every project, and the tests that run at once look in a project each, so that the list of one is pushed out by the
+    // looks of the others between its two looks.
+    let lists = std::sync::Mutex::new(Vec::new());
     let root = project(&[("a.txt", b"needle\n")]);
-    assert_eq!(find(&root, "need", &never).files.len(), 1);
+    assert_eq!(find_with(&lists, &root, "need", &never).files.len(), 1);
     fs::write(root.join("b.txt"), b"needle\n").unwrap();
-    assert_eq!(find(&root, "needle", &never).files.len(), 1, "the project is not listed again for the look that follows: the file made since is not in the list");
+    assert_eq!(find_with(&lists, &root, "needle", &never).files.len(), 1, "the project is not listed again for the look that follows: the file made since is not in the list");
     fs::write(root.join("a.txt"), b"needle\nanother needle again\n").unwrap();
-    let found = find(&root, "needle again", &never);
+    let found = find_with(&lists, &root, "needle again", &never);
     assert_eq!(found.files.len(), 1, "{found:?}");
     assert_eq!(found.files[0].lines, vec![line(2, "another needle again")], "a line saved since is found: the lines are not kept");
 }
@@ -218,12 +221,14 @@ fn looks_that_follow_each_other_go_through_one_listing_of_the_project_and_read_t
 /// The list is kept for a moment only, so that a file that is made is found by the look that comes after it (b2656).
 #[test]
 fn the_listing_of_a_project_is_kept_for_a_moment_and_made_again_after_it() {
+    // The lists of this test are its own: it asks as of a time past the one that a list is kept for, and as of that time the lists that the tests that run at once just made are old.
+    let lists = std::sync::Mutex::new(Vec::new());
     let root = project(&[("a.txt", b"needle\n")]);
     let then = Instant::now();
-    assert_eq!(listing(&root, then).len(), 1);
+    assert_eq!(listing(&lists, &root, then).len(), 1);
     fs::write(root.join("b.txt"), b"needle\n").unwrap();
-    assert_eq!(listing(&root, then + LISTING_KEPT - Duration::from_secs(1)).len(), 1, "a moment later it is the list that was made");
-    assert_eq!(listing(&root, then + LISTING_KEPT + Duration::from_secs(1)).len(), 2, "and after the time that it is kept the folders are walked again, and the file is there");
+    assert_eq!(listing(&lists, &root, then + LISTING_KEPT - Duration::from_secs(1)).len(), 1, "a moment later it is the list that was made");
+    assert_eq!(listing(&lists, &root, then + LISTING_KEPT + Duration::from_secs(1)).len(), 2, "and after the time that it is kept the folders are walked again, and the file is there");
     let other = project(&[("z.txt", b"needle\n"), ("y.txt", b"needle\n"), ("x.txt", b"needle\n")]);
-    assert_eq!(listing(&other, then).len(), 3, "a project has its own list");
+    assert_eq!(listing(&lists, &other, then).len(), 3, "a project has its own list");
 }

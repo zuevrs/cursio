@@ -48,7 +48,10 @@ pub(super) fn latest(words: &str, room: f32) -> String {
     }
     let kept = crate::graphemes::tail(words, most - 1);
     let begins_a_word = words[..words.len() - kept.len()].ends_with(char::is_whitespace) || kept.starts_with(char::is_whitespace);
-    let kept = if begins_a_word { kept } else { kept.split_once(char::is_whitespace).map_or(kept, |(_, rest)| rest) };
+    let whole = if begins_a_word { kept } else { kept.split_once(char::is_whitespace).map_or(kept, |(_, rest)| rest) };
+    // A last word (and the space after it) that is longer than the line has no whole word to begin at: the cut lands in it and gives up the front of it, as a talk that goes on in one long word
+    // is read from its end, and the line is never a lone `…` (b4925).
+    let kept = if whole.trim().is_empty() { kept } else { whole };
     format!("\u{2026}{}", kept.trim_start())
 }
 
@@ -154,6 +157,33 @@ mod tests {
         let rest = &torn['\u{2026}'.len_utf8()..];
         assert!(rest.chars().count().is_multiple_of(family.chars().count()) && rest.chars().count() < most, "a family of emoji is whole or not there: {} chars", rest.chars().count());
         assert_eq!(latest("", room), "", "no words, none shown");
+    }
+
+    /// Words that take the whole line and no more are shown whole: the cut is for a talk that has outgrown it, by one letter or by many.
+    #[test]
+    fn words_that_just_fill_the_line_are_shown_whole_and_one_letter_more_is_cut() {
+        let room = 300.0;
+        let most = letters_in(room).max(2);
+        let fits: String = "ab ".repeat(most).chars().take(most).collect();
+        assert_eq!(fits.chars().count(), most);
+        assert_eq!(latest(&fits, room), fits, "as long as the line holds");
+        let over = format!("{fits}c");
+        assert!(latest(&over, room).starts_with('\u{2026}'), "one letter more is cut: {:?}", latest(&over, room));
+    }
+
+    /// A talk whose last word, with the space after it, is longer than the whole line has no word to begin at: the line is that word's end, and never a lone ellipsis (b4925).
+    #[test]
+    fn a_last_word_that_is_longer_than_the_line_is_read_from_its_end_and_never_as_a_lone_ellipsis() {
+        let room = 300.0;
+        let most = letters_in(room).max(2);
+        let talk = format!("so then {} ", "x".repeat(most * 2));
+        let shown = latest(&talk, room);
+        assert!(shown.starts_with('\u{2026}') && shown.chars().count() <= most, "cut to the line: {shown:?}");
+        assert!(shown.ends_with("xx "), "what stands is the end of the word that is being said, not nothing: {shown:?}");
+        assert!(shown.chars().count() > 1, "{shown:?}");
+        // The same word with no space after it was cut where it had to be already.
+        let open = latest(&talk[..talk.len() - 1], room);
+        assert!(open.starts_with('\u{2026}') && open.ends_with('x') && open.chars().count() > 1, "{open:?}");
     }
 
     /// What the words have of the line is what the card has less the room of what stands with them; it is none where the card is narrower than that.

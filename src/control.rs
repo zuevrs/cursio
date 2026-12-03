@@ -1691,7 +1691,8 @@ fn put_away_placed(placed: &[Placed]) {
 /// Whether a `PaneInfo` is an agent pane (and not a plain shell) for counting subagent depth: `server::is_agent_pane` with the facts that the
 /// command line has (a status, a known agent's program) and the one reading of its own, that any program that is not a shell (or tmux) counts
 /// (`AgentFacts::any_program`), which is wider than the server's `Pane::is_agent` and kept so (b192). It cannot tell a helper's note from what
-/// an agent said, and has nothing of how the pane was started or whether it runs a Thread. `server_power_tests.rs` says where that shows.
+/// an agent said, and has nothing of how the pane was started; it does not read the word that the server says of a Thread (`PaneInfo::thread`, which the waits
+/// for a Thread read: `thread_in_front`), so a Thread whose shell has not yet run its line is not counted here. `server_power_tests.rs` says where that shows.
 pub(crate) fn is_agent_info(info: &PaneInfo, config: &Config) -> bool {
     is_agent_pane(AgentFacts { said: info.status.is_some(), any_program: true, ..AgentFacts::default() }, &info.process, config)
 }
@@ -3255,7 +3256,7 @@ pub(crate) fn machine_update_json(machine: &MachineConfig, updated: &crate::remo
         Updated::Own(words) => json!({
             "machine": machine.name,
             "host": machine.host,
-            "build": crate::BUILD,
+            "build": crate::build_stamp::build(),
             "previous": Value::Null,
             "sent": false,
             "up_to_date": false,
@@ -3470,9 +3471,18 @@ pub(crate) const THREAD_READY: &str = "Ctrl-C stops what it is doing";
 ///
 /// This place has only a NAME (`PaneInfo::process`), so it asks the name rule and not `remote_update::is_cursio_path`. The path was
 /// there where the name was made and `procinfo::friendly_name` cut it: that is where a Mac Computer's link `.cursio/bin/current` is told
-/// as `cursio` (b129), and a program that is only called `current` stays `current`, which is no Thread.
+/// as `cursio` (b129), and a program that is only called `current` stays `current`, which is no Thread. It is the guess that `thread_in_front` falls back to where
+/// the server does not say whether it made the pane for a Thread (b5050).
 fn is_thread_program(process: &str) -> bool {
     crate::remote_update::is_cursio_program(process)
+}
+
+/// Whether the program in front of a pane is a Thread's, as the server says it (`PaneInfo::thread`: it made the pane to run a Thread that has not ended) and, where the
+/// server does not say (one from before the word, or a `cursio acp` that a person typed into a shell of their own), by the name of the program (`is_thread_program`).
+/// A shell in front is no Thread whatever the server says: a Thread that ended, or was killed outright, leaves its pane's shell, and a prompt for the pane is typed at
+/// once as it always was and not waited for until the time runs out.
+fn thread_in_front(info: &PaneInfo) -> bool {
+    !procinfo::is_shell(&info.process) && (info.thread || is_thread_program(&info.process))
 }
 
 /// Recognizes a shell or launcher error line printed when a command typed into a fresh pane could not start.
@@ -3580,7 +3590,7 @@ pub(crate) fn wait_until_up_from(
             // A Thread that has printed nothing yet has a still screen as well, and a prompt said to it then is typed before its engine
             // reads keys (the pane does not mark pastes yet): the engine drops the characters it is not ready for, and the Thread
             // comes up ready with no user line. So a Thread is up when it says so; a program in its own screen has no such line.
-            if !acp_starting && !is_thread_program(&info.process) && watch.still(text, Instant::now(), SETTLE) {
+            if !acp_starting && !thread_in_front(info) && watch.still(text, Instant::now(), SETTLE) {
                 return Ok(());
             }
         }
@@ -3595,7 +3605,7 @@ pub(crate) fn wait_until_up_from(
 /// Before `agent prompt` types: a Thread that has printed nothing yet is not reading keys, and its pane marks pastes only from its
 /// first write, so a prompt said now is typed as plain keys, which its engine drops until it is ready. `agent start --prompt` waits for
 /// that already, and `agent start` alone returns at once, so a prompt in the next call can come in this silence. A pane that is a
-/// Thread (`is_thread_program`), has not told its state (a Thread has once it was at work) and does not show the line that it prints
+/// Thread (`thread_in_front`), has not told its state (a Thread has once it was at work) and does not show the line that it prints
 /// when it is ready (`THREAD_READY`) is waited for, up to `within`; every other pane is typed into at once, as before. A Thread that
 /// fails to come up ends the wait in the words of `wait_until_up_from`. Unlike that wait this one never closes the pane, which may be
 /// one that a person works in: a Thread in sign-in asks for no pastes, on purpose, and says it is ready only when the sign-in is done.
@@ -3605,7 +3615,7 @@ pub(crate) fn wait_for_thread_to_be_up(line: &mut Line, pane: u32, within: Durat
         let panes = panes_of(line)?;
         // What `say` makes of a pane that is gone, or that has ended, is its own word.
         let Some(info) = panes.iter().find(|info| info.id == pane) else { return Ok(()) };
-        if info.exited.is_some() || info.status.is_some() || !is_thread_program(&info.process) {
+        if info.exited.is_some() || info.status.is_some() || !thread_in_front(info) {
             return Ok(());
         }
         let Reply::Text { text, .. } = line.call(&Request::Read { pane, lines: 0, marked: false }).map_err(io)? else {
@@ -3803,8 +3813,8 @@ pub(crate) fn shared_folder_note(panes: &[PaneInfo], parent: u32, new_pane: u32,
         .iter()
         .filter(|other| other.id != new_pane && other.parent == Some(parent) && other.exited.is_none())
         .filter(|other| {
-            // The command line cannot see whether a pane holds the key of a Thread, so a Thread's program stands for it (`AgentFacts::thread`).
-            let facts = AgentFacts { said: other.status.is_some(), thread: is_thread_program(&other.process), ..AgentFacts::default() };
+            // Whether a pane holds the key of a Thread is what the server says (`PaneInfo::thread`), and a Thread's program stands for it where it does not (`AgentFacts::thread`).
+            let facts = AgentFacts { said: other.status.is_some(), thread: thread_in_front(other), ..AgentFacts::default() };
             is_agent_pane(facts, &other.process, config)
         })
         .filter(|other| other.cwd.as_deref().is_some_and(|there| same_pane_folder(there, folder)))

@@ -567,7 +567,7 @@ impl ChatView {
             self.render_summary.open_ask.clone()
         } else {
             log.items.iter().enumerate().rev().find_map(|(ix, item)| match item {
-                Item::Ask(ask) if ask.answer.is_none() => Some((ix, ask.clone())),
+                Item::Ask(ask) if ask.answer.is_none() => Some((ix, Ask::clone(ask))),
                 _ => None,
             })
         };

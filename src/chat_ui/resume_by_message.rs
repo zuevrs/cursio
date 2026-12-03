@@ -15,6 +15,20 @@ pub(super) const RESUME_FIELD: &str = tr_const!("Send a message to resume this T
 /// The same where the agent's start was given up on and the band's button says `Try again`.
 pub(super) const TRY_AGAIN_FIELD: &str = tr_const!("Send a message to try again");
 
+/// The words of the empty field of an ended Thread in a class of room (`resume_field_words`): the whole sentence, the sentence without what it need not say, and what is left of it where the
+/// field is as narrow as it is allowed to be. `again` is the Thread whose start was given up on.
+pub(super) fn resume_words(again: bool, class: narrow::Class) -> String {
+    match (again, class) {
+        (false, narrow::Class::Wide) => tr!(RESUME_FIELD),
+        (false, narrow::Class::Medium) => tr!("Send a message to resume"),
+        (false, _) => tr!("Message to resume"),
+        (true, narrow::Class::Wide) => tr!(TRY_AGAIN_FIELD),
+        (true, narrow::Class::Medium) => tr!("Message to try again"),
+        (true, _) => tr!("Message to retry"),
+    }
+    .to_string()
+}
+
 /// What the foot line says when a line of commands is typed where the agent is gone: why it was not sent, and what to do (b2957).
 pub(super) const NOT_SENT_COMMAND: &str = tr_const!("not sent: the agent is not running, so a / command cannot run; resume the Thread first, then type it again");
 
@@ -25,8 +39,12 @@ impl ChatView {
     }
 
     /// What the empty field says while a message resumes the Thread: the band's button says `Try again` for a start that was given up on, and `Resume Thread` for a program that ran.
-    pub(super) fn resume_field_words(&self, cx: &App) -> &'static str {
-        if self.terminal.read(cx).ended().is_some_and(|ended| ended.why.is_a_start()) { tr!(TRY_AGAIN_FIELD) } else { tr!(RESUME_FIELD) }
+    /// The words are whole where the row has the room for them and shorter where it has less (`ChatView::hint_class` says which class the room allows, as for the words of every
+    /// other empty field), so that they never run under the send buttons: in a pane of 300 points the long ones did, in English too.
+    pub(super) fn resume_field_words(&self, window: &Window, cx: &App) -> String {
+        let again = self.terminal.read(cx).ended().is_some_and(|ended| ended.why.is_a_start());
+        let words = |class| resume_words(again, class);
+        words(self.hint_class(window, words))
     }
 
     /// Return, or the send button, in the field of a Thread that a message resumes: the words are held, the field is emptied, and the window is asked to begin the Thread again in
@@ -70,5 +88,20 @@ mod tests {
         for words in [RESUME_FIELD, TRY_AGAIN_FIELD] {
             assert!(!words.to_lowercase().contains("chat"), "the words of the window say Thread, never chat: {words}");
         }
+    }
+
+    #[test]
+    fn the_words_of_the_field_get_shorter_as_the_room_does_and_none_of_them_is_empty() {
+        use crate::chat_ui::narrow::Class;
+        for again in [false, true] {
+            let said: Vec<String> = [Class::Wide, Class::Medium, Class::Small, Class::Tiny].into_iter().map(|class| resume_words(again, class)).collect();
+            assert!(said[0].len() > said[1].len() && said[1].len() >= said[2].len(), "{said:?}");
+            assert_eq!(said[2], said[3], "the narrowest two say the same");
+            for words in &said {
+                assert!(!words.is_empty() && !words.to_lowercase().contains("chat"), "{words}");
+            }
+        }
+        assert_eq!(resume_words(false, Class::Wide), RESUME_FIELD);
+        assert_eq!(resume_words(true, Class::Wide), TRY_AGAIN_FIELD);
     }
 }

@@ -2054,7 +2054,7 @@ mod tests {
         let old_reply: Told = serde_json::from_str(r#"{"id":17,"error":"this program does not know that question"}"#).unwrap();
         let err = old_reply.error.unwrap();
         assert!(is_older(&err));
-        let mut ring = crate::loadmeter::Ring::new();
+        let mut ring = crate::loadmeter::Ring::default();
         if is_older(&err) {
             ring.mark_update();
         }

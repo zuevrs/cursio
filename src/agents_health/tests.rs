@@ -144,6 +144,29 @@ fn hooks_say_how_far_they_are_in_the_words_of_their_kind_and_offer_to_put_them_i
 }
 
 #[test]
+fn every_line_that_the_hooks_can_say_has_its_own_words_in_a_russian_window_and_english_says_it_as_it_is() {
+    let (claude, pi) = (VendorId::Claude.spec(), VendorId::Pi.spec());
+    let mut lines: Vec<String> = Vec::new();
+    for card in [claude, pi] {
+        for standing in [Hooks::Absent, Hooks::Open, Hooks::Some(1, 3), Hooks::Untrusted, Hooks::Old, Hooks::Done, Hooks::Itself, Hooks::Trouble("not JSON".into())] {
+            lines.push(fact_of(card, Found { hooks: Some(standing), ..fine(card) }, Kind::Hooks).details());
+        }
+    }
+    lines.push(fact_of(claude, Found { hooks: None, ..fine(claude) }, Kind::Hooks).details());
+    lines.push(fact_of(claude, Found { here: false, ..fine(claude) }, Kind::Hooks).details());
+    lines.push(fact_of(claude, Found { signed_in: Some(false), no_sign_in_needed: true, ..fine(claude) }, Kind::SignedIn).details());
+    for line in &lines {
+        assert_eq!(&window_words(line), line, "English says what the fact says");
+    }
+    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for line in &lines {
+        let said = window_words(line);
+        assert_ne!(&said, line, "{line}: the window has no words for it");
+        assert!(!said.replace("Cursio", "").chars().any(|c| c.is_ascii_alphabetic()), "{line}: {said}");
+    }
+}
+
+#[test]
 fn an_adapter_is_needed_by_the_cards_that_start_through_a_package_and_is_judged_against_the_pin() {
     for card in cards() {
         let wanted = adapters::known().into_iter().any(|adapter| adapter.name == card.key);

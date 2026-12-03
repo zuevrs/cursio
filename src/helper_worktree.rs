@@ -227,7 +227,7 @@ pub fn look_repo(folder: &Path) -> Looked {
         Ok(project) => project,
         Err(error) => {
             // `look` words a folder that is in no repository, and a machine with no git, by themselves; a bare repository is told apart by asking.
-            if worktree::is_no_repository(&error) || error.contains("git is not installed") {
+            if worktree::is_no_repository(&error) || worktree::is_no_git(&error) {
                 return no(Repo::No(error));
             }
             if worktree::ask_within(folder, &["rev-parse", "--is-bare-repository"], QUICK).is_ok_and(|said| said == "true") {

@@ -493,7 +493,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // It has a question tool of its own (`droid.ask_user`); how that arrives over ACP is not seen.
     lacks_question_tool: false,
     // The installer line of Factory's own page for a Mac and Linux. A PC is told its own, in words (`windows` below), and is shown no line.
-    install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://app.factory.ai/cli | sh" }],
+    install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://app.factory.ai/cli | sh", note: "" }],
     // What is typed is the program, whose first screen asks. SEEN on 1.17.0 with no sign-in: a login wall of logo, `v1.17.0`, a hint line, a welcome box and `Please login with your Factory
     // account to continue.` over three rows, `Login`, `Sign in to a Factory Custom Deployment` and `Exit`; and a `FACTORY_API_KEY` that is no key ends it with `Authentication failed.
     // FACTORY_API_KEY is set but appears to be invalid`. The sign-in is the person's own (an account, or a key that Cursio neither reads nor writes): setting up the hooks does not give it.
@@ -564,16 +564,13 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::windows::OnWindows::UNKNOWN
     },
     session_picks: super::session_picks::NO_PICKS,
-    #[cfg(feature = "gui")]
     running: None,
     // Five modes were SEEN in the `session/new` of a real 1.17.0 under the airgap switch (2026-11-21): `normal`, `spec`, `auto-low`, `auto-medium` and `auto-high`; only their ids were kept, with no line of
     // the agent's own that says what each one lets it do, and a kind is written only where the agent's words say it (`mode_look.rs`), so none is. Its screen's own words for one (`Auto (Med) · allow
     // reversible commands`) are the screen's, not a mode's description over ACP.
     mode_look: super::mode_look::NO_MODE_LOOK,
-    #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Droid on it" },
     air: &[],
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "its page says that `droid exec --help` prints the available models, and nobody has run it to see how, so no command is relied on" },
     screen_only: &[],
     // The agent drives the sign-in (a device pairing it opens a page for): no page of it is known to end in a code that a Thread has no place for.

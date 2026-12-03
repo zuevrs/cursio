@@ -483,7 +483,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
 /// holds and the card does not name is shown as the file spells it, and the folders it trusts are counted and never listed. Its rules and its project's servers are read in the places
 /// that its guide names (`.agents/` and its three older spellings in a project).
 const SHEET: SettingsSheet = SettingsSheet {
-    door: "Antigravity settings",
+    door: tr_const!("Antigravity settings"),
     file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
     keys: &[
         SettingKey {
@@ -642,7 +642,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     lacks_question_tool: false,
     // The installer that the real program was put on a Mac with, into `~/.local/bin` (no other way is on a page that was read): shown, copied or typed, never run by
     // Cursio. It is a line for a Unix shell, so a PC is told where its installer is in its place (`windows` below).
-    install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://antigravity.google/cli/install.sh | bash" }],
+    install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://antigravity.google/cli/install.sh | bash", note: "" }],
     // Its first screen asks for the account when nobody is signed in ("Authenticate once with an interactive `agy` session first").
     sign_in: "agy",
     // Before 1.5.1: another app's change (T3 Code, pull request 43087, merged 2026-11-26) says that 1.5.0 offers Claude and GPT models only to editors that Google has allowed. READ, not run, and not
@@ -723,13 +723,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     session_picks: super::session_picks::NO_PICKS,
     // No reader: where it keeps what runs is not known.
-    #[cfg(feature = "gui")]
     running: None,
     mode_look: MODE_LOOK,
-    #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Antigravity on it" },
     air: &[],
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None {
         why: "its `models` command prints a table of slugs and labels that no reader here takes yet, and no recorded session of it shows a one-shot way that leaves nothing behind",
     },

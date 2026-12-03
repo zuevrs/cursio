@@ -113,7 +113,7 @@ fn the_reference_has_the_row_and_says_what_each_case_does() {
 #[cfg(feature = "gui")]
 mod worn {
     use super::*;
-    use crate::theme::{Appearance, schemes};
+    use crate::theme::{Appearance, SchemeIn, schemes};
 
     fn pair(light: &str, dark: &str) -> ThemePair {
         let side = |id: &str| ThemeChoice::from_word(id);

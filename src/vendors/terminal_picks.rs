@@ -22,6 +22,27 @@ pub struct EffortFlag {
     pub levels: &'static [&'static str],
 }
 
+/// A flag of an agent's own `--help` that a person types by hand and that comes back with the agent after a restart of the server: it narrows what the agent does or moves where it keeps
+/// its things (`pi --tools read`, `omp --profile work`, `codex --add-dir DIR`). Only a flag whose help says how many words it takes is listed, so that a flag with a value is never kept
+/// without it (kept alone, it would take the next flag of the line for its value) and a switch never takes a word of the person's own message (`restore_flags`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TypedFlag {
+    /// The flag as the help writes it, a long one (`--tools`) or a short one (`-t`): each spelling of a flag is a row of its own.
+    pub flag: &'static str,
+    /// Whether the word after it is its value (`--tools <tools>`), and not a switch (`--no-tools`).
+    pub takes_value: bool,
+}
+
+/// A flag that is a switch, for the list of a card's `TerminalPicks::typed`.
+pub const fn switch(flag: &'static str) -> TypedFlag {
+    TypedFlag { flag, takes_value: false }
+}
+
+/// A flag that has a value of its own, for the list of a card's `TerminalPicks::typed`.
+pub const fn valued(flag: &'static str) -> TypedFlag {
+    TypedFlag { flag, takes_value: true }
+}
+
 /// Which of a Thread's options the agent's own screen is started with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerminalPicks {
@@ -29,11 +50,14 @@ pub struct TerminalPicks {
     pub model: bool,
     /// How much the model thinks, where the CLI has a flag for it.
     pub effort: Option<EffortFlag>,
+    /// The other flags of the agent's own screen that a person types by hand and that it comes back with after a restart (`vendors::restore_flags`); none where the card lists none, which
+    /// is what an agent whose help was not read for them has.
+    pub typed: &'static [TypedFlag],
 }
 
 impl TerminalPicks {
     /// An agent whose help names no flag for any of them.
-    pub const NONE: TerminalPicks = TerminalPicks { model: false, effort: None };
+    pub const NONE: TerminalPicks = TerminalPicks { model: false, effort: None, typed: &[] };
 
     /// The words that go on the line after the agent's program, for `picks`: the model's flag and the model, then the effort's flag and the level. Nothing for an
     /// option that the card has no flag for, for a pick that is the agent's own choice (`default`), and for a value that is not a word of the card's.
@@ -78,7 +102,7 @@ fn is_effort(pick: &Setting) -> bool {
 
 /// Whether `value` is a model's name that a CLI can be given: one word with no control character and no space, that does not begin with a hyphen (a CLI would take it for a
 /// flag of its own), and not the agent's `default`, which is its own choice and no name.
-fn is_a_model(value: &str) -> bool {
+pub(super) fn is_a_model(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 200
         && !value.starts_with('-')

@@ -148,6 +148,25 @@ fn the_machines_are_the_entries_of_the_config_in_the_order_they_are_written() {
 }
 
 #[test]
+fn what_is_said_beside_a_machine_is_one_plain_line_whatever_the_host_in_the_file_says() {
+    // The host of a computer is what the file says (a person's own, written by hand: the page of Settings takes none like this), and the helper puts it after a tab on the line of the
+    // name for fish and PowerShell: a line end or a tab in it would begin the line of another name, an escape in it is run by the terminal that shows the menu, and a mark that turns
+    // the line round reads another line.
+    let config = Config::parse("[[machine]]\nname = \"nas\"\nhost = \"me@nas\\nfake\\tword\\u001b]0;title\\u0007\\u202ered\"\n[[machine]]\nname = \"box\"\nhost = \"devbox\"\n").unwrap();
+    let lines = machine_lines(&config);
+    assert_eq!(lines.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["nas", "box"]);
+    for (name, about) in &lines {
+        assert!(!about.chars().any(|ch| ch.is_control() || is_turning(ch)), "{name}: {about:?}");
+        assert_eq!(about, about.trim(), "{name}: {about:?}");
+    }
+    assert!(lines[0].1.starts_with("me@nas") && lines[0].1.contains("fake") && lines[0].1.contains("red"), "the words that are left are still the words: {:?}", lines[0].1);
+    assert_eq!(lines[1].1, "devbox");
+    // So the answer of the helper is one line for each computer, and the first word of each is its name.
+    let said = render(&lines, true);
+    assert_eq!(said.lines().map(|line| line.split('\t').next().unwrap_or("")).collect::<Vec<_>>(), ["nas", "box"], "{said:?}");
+}
+
+#[test]
 fn a_name_the_shell_would_split_is_left_out_and_no_more_than_two_hundred_are_offered() {
     let lines = vec![pair("ok", "fine"), pair("two words", "split"), pair("", "empty"), pair("tab\there", "x"), pair("plain", "")];
     assert_eq!(render(&lines, false), "ok\nplain\n");
@@ -156,6 +175,36 @@ fn a_name_the_shell_would_split_is_left_out_and_no_more_than_two_hundred_are_off
     let many: Vec<(String, String)> = (0..500).map(|n| pair(&n.to_string(), "")).collect();
     assert_eq!(render(&many, false).lines().count(), 200);
     assert_eq!(render(&[], true), "");
+}
+
+#[test]
+fn a_name_that_bash_would_run_or_change_is_left_out_and_the_others_are_kept() {
+    // The script of bash gives every name to `compgen -W`, which EXPANDS what it is given: a computer called `$(...)` or with a backtick in its name would be run by the
+    // Tab after `--machine` (and `<(...)` too), `$HOME` would be a path, `{a,b}` two words, `*` (and `@(a|b)`, where the shell has `extglob` on, as the completions of
+    // bash have it) the files of the folder, and a quote or a backslash would be taken away.
+    let hostile = [
+        "x@(a|b)",
+        "$(touch${IFS}x)",
+        "`touch${IFS}x`",
+        "${HOME}",
+        "$HOME",
+        "<(touch${IFS}x)",
+        ">(touch${IFS}x)",
+        "{a,b}",
+        "*",
+        "x?",
+        "[a-z]",
+        "it's",
+        "say\"hi\"",
+        "a\\b",
+        "~root",
+        "esc\u{1b}[31m",
+        "bell\u{7}",
+    ];
+    let mut lines: Vec<(String, String)> = hostile.iter().map(|name| pair(name, "x")).collect();
+    lines.extend([pair("box", "me@box"), pair("build-01.example.com", ""), pair("me@nas:22", ""), pair("caf\u{e9}", ""), pair("a~b", "")]);
+    assert_eq!(render(&lines, false), "box\nbuild-01.example.com\nme@nas:22\ncaf\u{e9}\na~b\n");
+    assert_eq!(render(&lines, true), "box\tme@box\nbuild-01.example.com\nme@nas:22\ncaf\u{e9}\na~b\n");
 }
 
 // ---- never in the way -----------------------------------------------------------------------

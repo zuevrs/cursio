@@ -1,0 +1,3 @@
+# Field Lines: one pass by the pixel, no state.
+fps 30
+pass fs_field_lines target screen

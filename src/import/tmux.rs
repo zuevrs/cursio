@@ -269,7 +269,7 @@ fn command_of(command: &[Tok], base: i64) -> Result<&'static str, String> {
             let target = value_of(args, 't').unwrap_or_default();
             return match window_number(&target, base) {
                 Some(number) => keys::tab_id(number).ok_or_else(|| format!("Cursio goes to a tab by its number from one to nine, and this is {target}")),
-                None => Err(format!("tmux goes to the window {} and Cursio has no command for that", keys::shown(&target))),
+                None => Err(tr_f!("tmux goes to the window {} and Cursio has no command for that", keys::shown(&target))),
             };
         }
         _ => {}
@@ -297,7 +297,7 @@ fn command_of(command: &[Tok], base: i64) -> Result<&'static str, String> {
     }
     match keys::best(RULES, &name, &words) {
         Some(rule) => Ok(rule.ours),
-        None => Err(format!("Cursio has no command for tmux's {}", keys::shown(&name))),
+        None => Err(tr_f!("Cursio has no command for {source}'s {name}", source = "tmux", name = keys::shown(&name))),
     }
 }
 

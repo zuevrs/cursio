@@ -39,11 +39,10 @@ fn a_tool_names_a_pane_by_its_whole_name_or_the_beginning_of_it_folded_as_a_whol
 fn a_tool_names_a_tab_by_the_beginning_of_its_name_folded_as_a_whole() {
     // Unlike `cursio tab focus`, which says there is no tab 1, the tool goes on to the names when no tab has the number it was given, so `1` finds
     // a tab whose name begins with a keycap one (pair 52, a choice: the one letter of this line that differs from the command line's).
-    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY---Y-YYYYYY-YY";
-    let deviations = [
-        "family_whole",
-        "line_separator_between_words",
-    ];
+    // Mended to the NEW fact (b4904): a tab's name keeps the joiners that hold the members of a family of emoji together (`tabs::clean_name`), so the family is found by the family
+    // and `family_whole` is no longer a pair that the line does not find.
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-Y-Y-YYYYYY-YY";
+    let deviations = ["line_separator_between_words"];
     pairs::run("mcp tab name", golden, &deviations, in_a_tab_name);
 }
 

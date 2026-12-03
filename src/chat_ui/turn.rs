@@ -399,7 +399,7 @@ mod tests {
         assert!(folds[1] && !folds[3], "the turn that is over: {folds:?}");
         assert!(!folds[6], "the turn that goes on is not folded, as the one before it is");
         // A question stands between what is said and the work after it: the fold cannot take the words in.
-        let ask = Item::Ask(crate::chat::Ask {
+        let ask = Item::Ask(Box::new(crate::chat::Ask {
             id: 1,
             what: AskKind::Permission,
             title: "x".into(),
@@ -407,7 +407,7 @@ mod tests {
             offers: Vec::new(),
             shape: Default::default(),
             answer: None,
-        });
+        }));
         let asked = [user(), said("a"), ask, tool("read"), said("answer"), footer()];
         assert!(!folded_narration(&asked)[1], "what is said before a question stays");
     }

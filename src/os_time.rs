@@ -337,7 +337,7 @@ pub fn system_zone() -> Option<(String, ClockRule)> {
 
 /// The CPU time that this thread has used so far, in milliseconds: what a frame costs when the machine is busy with other work, which
 /// the clock on the wall counts as well.
-#[cfg(all(unix, feature = "gui"))]
+#[cfg(unix)]
 pub fn thread_cpu_ms() -> f64 {
     let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `at` is a timespec that the call fills in, and nothing else is read or written.
@@ -348,7 +348,7 @@ pub fn thread_cpu_ms() -> f64 {
 /// The CPU time that this thread has used so far, in milliseconds: what a frame costs when the machine is busy with other work, which
 /// the clock on the wall counts as well. Windows counts it in two parts, the time in the kernel and the time in the program, each as a
 /// number of 100 nanoseconds, and the two together are what a Unix calls the CPU time of the thread.
-#[cfg(all(windows, feature = "gui"))]
+#[cfg(windows)]
 pub fn thread_cpu_ms() -> f64 {
     use std::ffi::c_void;
 

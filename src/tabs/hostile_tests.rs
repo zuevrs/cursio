@@ -2,12 +2,15 @@
 //! no panic, and what comes out is cut between letters and is what the helper says it is.
 
 use super::*;
+use crate::graphemes::{is_joiner, is_unseen, without_unseen_keeping_joiners};
 use crate::testkit::hostile;
 
-/// What a name is before it is cut: one line, with what is not for the eye gone (the rule of `clean_name`, said again for the test to read the cut against).
+/// What a name is before it is cut: one line, with what is not for the eye gone but the joiners that hold two letters or two emoji together (the rule of `clean_name`, said again for the test to read the cut
+/// against). Mended to the new fact (b4904, rule 8): every mark that is not for the eye went, joiners too, and a family of emoji came out as four people.
 fn uncut(typed: &str) -> String {
-    let line: Vec<&str> = typed.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect();
-    line.join(" ").chars().filter(|ch| !is_unseen(*ch)).collect::<String>().trim().to_string()
+    let seen = without_unseen_keeping_joiners(typed);
+    let line: Vec<&str> = seen.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect();
+    line.join(" ")
 }
 
 #[test]
@@ -23,7 +26,8 @@ fn what_is_typed_as_the_name_of_a_tab_is_one_line_in_so_many_letters_or_nothing(
                     assert!(name.chars().count() <= MAX_NAME, "{} letters", name.chars().count());
                     hostile::assert_cut_whole(&uncut(&typed), MAX_NAME, &name);
                     assert!(name == name.trim() && !name.contains("  "), "{name:?}");
-                    assert!(name.chars().all(|ch| !(ch.is_control() || is_unseen(ch) || ch.is_whitespace() && ch != ' ')), "{name:?}");
+                    // A joiner is in a name where it holds two letters or two emoji together (b4904); no other mark that is not for the eye is.
+                    assert!(name.chars().all(|ch| !(ch.is_control() || (is_unseen(ch) && !is_joiner(ch)) || ch.is_whitespace() && ch != ' ')), "{name:?}");
                 }
             }
         }
@@ -53,7 +57,7 @@ fn a_name_with_a_family_or_a_flag_at_the_cut_keeps_it_whole_or_leaves_it_out() {
     assert_eq!(shown, format!("api-{family}-s\u{2026}"), "a family that fits is whole");
     let flags = "\u{1F1F7}\u{1F1FA}\u{1F1FA}\u{1F1F8}\u{1F1EF}\u{1F1F5}";
     assert_eq!(label_of(&format!("{}{flags}", "a".repeat(12))).0, format!("{}\u{2026}", "a".repeat(12)), "one letter of room is left and a flag is two");
-    // The name that is typed is cut by the same rule at MAX_NAME (the joiners of a family are not for the eye and go; a flag stays).
+    // The name that is typed is cut by the same rule at MAX_NAME (a flag stays, and so does a family, whose joiners hold it together: one that does not fit is left out whole).
     let (flags, a) = ("\u{1F1F7}\u{1F1FA}\u{1F1FA}\u{1F1F8}", "a".repeat(MAX_NAME - 2));
     assert_eq!(clean_name(&format!("{a}{flags}")).unwrap(), format!("{}\u{2026}", "a".repeat(MAX_NAME - 2)));
     let a = "a".repeat(MAX_NAME - 3);

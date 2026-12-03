@@ -43,5 +43,5 @@ fn two_scenes_of_one_name_from_two_plugins_are_named_in_the_row_with_their_plugi
     assert_eq!(named_in_the_row(cx, ThreadBackground::Scene(pale.key())), [alike(PLUGIN)], "the first of the two names its plugin");
     assert_eq!(named_in_the_row(cx, ThreadBackground::Scene(twin.key())), [alike("lake")], "and the second names its own");
     assert_eq!(named_in_the_row(cx, ThreadBackground::Scene(night.key())), [row_of(&night.name)], "a scene that has no other of its name is called what its plugin wrote");
-    assert_eq!(named_in_the_row(cx, ThreadBackground::Dusk), [row_of("Dusk")], "the words of ours are as they were");
+    assert_eq!(named_in_the_row(cx, ThreadBackground::Off), [row_of("Plain")], "the words of ours are as they were");
 }

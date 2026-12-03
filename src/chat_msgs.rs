@@ -576,7 +576,7 @@ impl RequestLine {
     /// What the line says.
     pub fn words(&self) -> &'static str {
         match self {
-            RequestLine::Copy { .. } => crate::chat_states::words::COPY_REQUEST_ID,
+            RequestLine::Copy { .. } => tr!(crate::chat_states::words::COPY_REQUEST_ID),
             RequestLine::NoId => tr!("This error has no request ID"),
         }
     }

@@ -40,11 +40,10 @@ fn a_pane_is_named_by_its_whole_name_or_the_beginning_of_it_folded_as_a_whole() 
 #[cfg(feature = "gui")]
 #[test]
 fn a_tab_is_named_by_its_whole_name_or_the_beginning_of_it_folded_as_a_whole() {
-    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY---Y-Y-YYYY-YY";
-    let deviations = [
-        "family_whole",
-        "line_separator_between_words",
-    ];
+    // Mended to the NEW fact (b4904): a tab's name keeps the joiners that hold the members of a family of emoji together (`tabs::clean_name`), so the family is found by the family
+    // and `family_whole` is no longer a pair that the line does not find.
+    let golden = "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-Y-Y-Y-YYYY-YY";
+    let deviations = ["line_separator_between_words"];
     pairs::run("tab name", golden, &deviations, in_a_tab_name);
 }
 

@@ -40,13 +40,13 @@ impl Kind {
     /// The word of the pill.
     pub const fn title(self) -> &'static str {
         match self {
-            Kind::Skills => "Skills",
-            Kind::Servers => "MCP",
-            Kind::Rules => "Rules",
-            Kind::Commands => "Commands",
-            Kind::Hooks => "Hooks",
-            Kind::Subagents => "Subagents",
-            Kind::Plugins => "Plugins",
+            Kind::Skills => tr_const!("Skills"),
+            Kind::Servers => tr_const!("MCP"),
+            Kind::Rules => tr_const!("Rules"),
+            Kind::Commands => tr_const!("Commands"),
+            Kind::Hooks => tr_const!("Hooks"),
+            Kind::Subagents => tr_const!("Subagents"),
+            Kind::Plugins => tr_const!("Plugins"),
         }
     }
 
@@ -66,13 +66,13 @@ impl Kind {
     /// What one thing of the kind is called, for a sentence ("has no skills folder").
     pub const fn noun(self) -> &'static str {
         match self {
-            Kind::Skills => "skills folder",
-            Kind::Servers => "MCP file",
-            Kind::Rules => "rules file",
-            Kind::Commands => "commands folder",
-            Kind::Hooks => "hooks file",
-            Kind::Subagents => "subagents folder",
-            Kind::Plugins => "plugins folder",
+            Kind::Skills => tr_const!("skills folder"),
+            Kind::Servers => tr_const!("MCP file"),
+            Kind::Rules => tr_const!("rules file"),
+            Kind::Commands => tr_const!("commands folder"),
+            Kind::Hooks => tr_const!("hooks file"),
+            Kind::Subagents => tr_const!("subagents folder"),
+            Kind::Plugins => tr_const!("plugins folder"),
         }
     }
 

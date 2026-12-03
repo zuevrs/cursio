@@ -78,7 +78,16 @@ struct Candidate {
 
 fn candidates() -> &'static [Candidate] {
     static ALL: OnceLock<Vec<Candidate>> = OnceLock::new();
-    ALL.get_or_init(|| parse(config::TEMPLATE))
+    ALL.get_or_init(|| parse(for_the_life_of_the_program(config::template())))
+}
+
+/// A template that lasts as long as the program: `TEMPLATE` itself on a Mac and on Linux, and on Windows the one that is made from it (`config::template`: the keys that only a Mac has are left out and
+/// the words are Windows') and kept, which is asked for once. A list of the settings that was read from `TEMPLATE` there would name keys that do nothing on a PC and give the defaults in a Mac's words.
+fn for_the_life_of_the_program(template: std::borrow::Cow<'static, str>) -> &'static str {
+    match template {
+        std::borrow::Cow::Borrowed(text) => text,
+        std::borrow::Cow::Owned(text) => Box::leak(text.into_boxed_str()),
+    }
 }
 
 /// The tables that the template has a header for, once each: the places a key may be looked for.
@@ -532,3 +541,5 @@ mod template_walk_tests;
 mod non_finite_tests;
 #[cfg(test)]
 mod older_keys_tests;
+#[cfg(test)]
+mod template_tests;

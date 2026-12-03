@@ -119,12 +119,41 @@ pub(super) fn chip_ink(theme: Theme, lit: bool) -> gpui_kit::Hsla {
     if lit { theme.text } else { dim(theme) }
 }
 
+/// How much of itself a pill keeps while the button is down: Cursor's `&:active` scales the pill to .98 about its centre (`--ui-press-scale`, `stylex/m01998_press`), and the `part` form of the same
+/// rule scales its plate and leaves the words where they are, which is what a pill here does.
+const PRESS_SCALE: f32 = 0.98;
+
+/// How much of itself a pill gives up at each end while the button is down: the share of `PRESS_SCALE` of its length. A pill that is 70 points long gives 0.7 at each end; its height, `POD`, gives 0.28 at the top and
+/// at the bottom.
+fn press_gives(length: f32) -> f32 {
+    length * (1.0 - PRESS_SCALE) / 2.0
+}
+
 /// What lights a pill: the one fill under the pointer, laid at once (Cursor changes the background of a pill without a transition: its `transition-property` is `color` alone, ui_kit/m03061 base rows
-/// 7238-7240), the same fill where its tray is open, and the same again while the button is down (a press adds no step of its own, and no scale of .98 as Cursor's has, `stylex/m01998_press`: GPUI has no
-/// way to give a box one); and the words in the full ink under the pointer.
+/// 7238-7240), the same fill where its tray is open, and the same again while the button is down; and the words in the full ink under the pointer. While the button is down the pill gives under the finger as
+/// Cursor's does (`PRESS_SCALE`). GPUI has no scale for a box, so the box is made smaller from its inside: the room at its sides gives what the plate gives and a margin of the same size takes the
+/// place back, so the row does not move and the words stand where they stood; only the plate and its rim draw in.
 pub(super) fn lit_chip(chip: gpui_kit::Stateful<Div>, theme: Theme, open: bool) -> gpui_kit::Stateful<Div> {
     let (wash, pointed) = (chip_wash(&theme), chip_ink(theme, true));
-    chip.when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill)).hover(move |style| style.bg(wash).text_color(pointed))
+    let (across, along) = (press_gives(70.0), press_gives(POD));
+    chip.when_some(chip_fill(&theme, open), |chip, fill| chip.bg(fill))
+        .hover(move |style| style.bg(wash).text_color(pointed))
+        .active(move |style| style.px(px(foot_row::SIDE - across)).mx(px(across)).h(px(POD - 2.0 * along)).my(px(along)))
+}
+
+/// How wide a whole pill is drawn, in points: its words as `pill_frame` sets them (`LABEL` points and each digit one width), the room at both sides, the rim that is drawn inside that room, and the dot or the glyph
+/// before the words. The row reads it from the font and does not count letters (`foot_row::plan_by`): a guess that was a letter too wide in each pill folded `Files 3` into `+1` at 410 points where the four pills take 290 of
+/// the 320. The room it was measured in is the room it gets, so a pill that fits is never cut.
+fn pill_width(window: &Window, text: &str, lead: bool) -> f32 {
+    let words = if text.is_empty() {
+        0.0
+    } else {
+        let mut run = window.text_style().to_run(text.len());
+        run.font.features = super::motion::tabular();
+        let line = window.text_system().shape_line(SharedString::from(text.to_string()), crate::scale::px(foot_row::LABEL), &[run], None);
+        crate::scale::design(f32::from(line.width))
+    };
+    2.0 * (foot_row::SIDE + crate::design::rhythm::RIM) + words + if lead { foot_row::LEAD } else { 0.0 }
 }
 
 /// The frame of a pill of the row, whatever it holds: `POD` high, `foot_row::SIDE` of room at each side of what it holds, the corner of a control (`Form::Control`, 10: what his picture of Cursor's pill measures,
@@ -308,7 +337,10 @@ impl ChatView {
         // keeps at each end.
         let (pane, list) = self.rail.read(cx).room().unwrap_or((column_guess(), 480.0));
         let room = pane.min(column_cap()) - 2.0 * self.column_margin() - 2.0 * STRIP_SIDE;
-        let row = foot_row::plan(&facts, room, pill.is_some().then_some(foot_row::PILL_LEAST));
+        let row = {
+            let window: &Window = window;
+            foot_row::plan_by(&facts, room, pill.is_some().then_some(foot_row::PILL_LEAST), &|text, lead| pill_width(window, text, lead))
+        };
         self.pills.foot.hold.keep(&row);
         // The list of what can be named stands over the field, where the card would: the card is shut, and the line is held back (not drawn, with its room
         // kept, so that nothing moves) for as long as the list is up. What is being typed is what is looked at.

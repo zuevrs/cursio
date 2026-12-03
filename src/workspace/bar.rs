@@ -56,9 +56,10 @@ pub(super) fn strip_is_drawn(vertical: bool, covered: bool) -> bool {
 }
 
 /// Whether the close of a tab is drawn while the pointer is not on it (`build96`, t2): on the tab in front it is, so the tab that the person is
-/// on says how it is closed; on the others it comes with the pointer, as it did. The strip and the list of tabs both ask.
-pub(super) fn close_at_rest(front: bool) -> bool {
-    front
+/// on says how it is closed; on the others it comes with the pointer, as it did. The one that is the whole of its capsule (`alone`, a strip that floats with one tab in it) is not either: Rex's bar draws no
+/// x at rest on its one tab, and the capsule says which is open. The strip and the list of tabs both ask.
+pub(super) fn close_at_rest(front: bool, alone: bool) -> bool {
+    front && !alone
 }
 
 /// Whether the pin of a pinned tab is drawn while the pointer is not on its chip (`build133`, t2): on the tab in front only. A pinned tab is the compact chip, its mark and
@@ -273,7 +274,7 @@ impl Workspace {
                 let (said, again) = match chip.status {
                     machines::Status::Reconnecting(tries) => (Some(tr_f!("Reconnecting (try {tries})", tries = tries)), Some(super::computer_menu::ComputerRow::Again.words(chip.status))),
                     machines::Status::Stuck(short) => (Some(short.to_string()), Some(super::computer_menu::ComputerRow::Again.words(chip.status))),
-                    machines::Status::Ready if quiet => (Some(machines::NO_ANSWER_CHIP.to_string()), Some(machines::RETRY_NOW)),
+                    machines::Status::Ready if quiet => (Some(tr!(machines::NO_ANSWER_CHIP).to_string()), Some(tr!(machines::RETRY_NOW))),
                     _ => (None, None),
                 };
                 let said = said.filter(|_| words).map(|said| text_width(window, &said, COMPUTER_SAID_SIZE, false));
@@ -524,7 +525,7 @@ impl Workspace {
                 .in_plate(in_plate)
                 .when_some(fade, |button, out| button.relative().top(px(-design::STRIP_SLIDE * (1.0 - out))).opacity(out))
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
-                    btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme))
+                    btn.tooltip(widgets::tip(tr!("New tab"), Some(tr!("Right click: closed tabs")), tip_keys("new-tab", "\u{2318}T"), theme))
                 })
                 // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
@@ -742,6 +743,10 @@ impl Workspace {
                 };
                 let tab = &self.tabs[ix];
                 let active = ix == self.active;
+                // The only tab of a strip that floats in a capsule is the whole of that capsule: it wears no plate (the capsule says it is the open one, his A1158a), it is as wide as Rex's one tab (`LONE_WIDTH`) whether or not
+                // the strip fills, with its mark and name at its left, and its x comes with the pointer and is not drawn at rest (his picture of Rex's bar, b4430).
+                let held_alone = capsules && lone_tab.is_some_and(|(lone, _, _)| lone == ix);
+                let cell = cell.filter(|_| !held_alone);
                 // The card and the tooltip tell the whole name and the folder; the chip says what `strip_words` chose, which may be less.
                 let (label, folder) = labels[ix].clone();
                 let (name, suffix) = words[ix].clone();
@@ -801,7 +806,6 @@ impl Workspace {
                 let selected = self.is_chosen(tab.id);
                 // The pill of the tab in front is the plate that lies under the chips and glides from tab to tab (`strip_moves.rs`, b3313): the chip in the scrolling row that is
                 // picked alone wears it. A pinned chip is in a row that does not move, and a chip that was chosen with others each has a pill of its own.
-                let held_alone = capsules && lone_tab.is_some_and(|(lone, _, _)| lone == ix);
                 let plated = super::strip_moves::wears_the_plate(active, tab.pinned, selected) && !held_alone;
                 if plated {
                     self.strip_moves.wear(tab.id);
@@ -830,8 +834,8 @@ impl Workspace {
                     // The picked pill is lit one step above the capsule or the bar and the one under the pointer is lit already: the close's own states are the wash and the press laid over whichever is under
                     // it, so a step further than either. A solid step of a tone (`lifted`) came to the plate's own colour on a dark look, and pointing at the x lit nothing.
                     let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).disc_face();
-                    // The tab in front has its close drawn at rest (`close_at_rest`); the others have it when the pointer is on them.
-                    let close = if close_at_rest(active) { close } else { close.shown_with(group.clone()) };
+                    // The tab in front has its close drawn at rest (`close_at_rest`); the others, and the one that stands alone in its capsule, have it when the pointer is on them.
+                    let close = if close_at_rest(active, held_alone) { close } else { close.shown_with(group.clone()) };
                     probe::named(
                         close.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
@@ -859,7 +863,13 @@ impl Workspace {
                     } else {
                         lone_tab.filter(|(lone, _, _)| *lone == ix).map_or(tabs::MIN_WIDTH, |(_, need, _)| need.max(tabs::MIN_WIDTH))
                     }))
-                    .max_w(px(if renaming { RENAMING_MOST } else { 200.0 }))
+                    .max_w(px(if renaming {
+                        RENAMING_MOST
+                    } else {
+                        lone_tab.filter(|_| held_alone).map_or(200.0, |(_, need, _)| tabs::LONE_WIDTH.max(need))
+                    }))
+                    // The room that the strip gives it is taken as it comes: it is as wide as Rex's one tab where the strip has that much and gives up the rest down to what its name needs (`min_w`).
+                    .when(held_alone, |this| this.w(px(tabs::LONE_WIDTH)))
                     .flex_shrink(1.0)
                     .when_some(cell.filter(|_| !renaming && !tab.pinned), |this, cell| {
                         this.w(px(cell)).min_w(px(cell)).max_w(px(cell)).flex_none()
@@ -874,7 +884,7 @@ impl Workspace {
                     // A tab that hugs its title (no cell: the strip is not full and `tabs_fill` gave it no width) is at least `tabs::MIN_WIDTH` wide, and where its mark, title
                     // and x take less they stand as one group in the middle of the chip, so the room before the mark and the room after the x are alike. A tab of a cell keeps
                     // its x at its edge (the title's row below).
-                    .when(cell.is_none() && !compact, |this| this.justify_center())
+                    .when(cell.is_none() && !compact && !held_alone, |this| this.justify_center())
                     .gap(px(if compact { controls::XS } else { controls::SM }))
                     // A pill, half the chip's height (15 on the row's chip of 30, 14 on the compact look's 28, along the top and at the foot): the reference window's tab surface is a pill too, 16.5 on its 34.
                     .shaped(Form::Press)
@@ -1039,7 +1049,7 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap(px(CLOSE_GAP))
-                            .when(cell.is_some(), |this| this.flex_1().justify_between())
+                            .when(cell.is_some() || held_alone, |this| this.flex_1().justify_between())
                             .child(match announced {
                                 Some(told) => super::tab_announce::title_of(&told, ix, theme),
                                 None => {
@@ -1301,13 +1311,15 @@ impl Workspace {
         // end (the chip and a speck of its badge stood in the corner). Its outer corners are the capsule's end, so it is not a block that stands out of it (`edge_fade`).
         let fade_ends = strip_cut::faded_ends((more_before, more_after), (self.strip_cut(true), self.strip_cut(false)), capsules || fades);
 
+        // Where the bar lays its pieces in capsules the window's own buttons have one too, as thick as the row's and as Rex lays it (`lights_capsule.rs`): the first piece stands clear of it.
+        let lights_cap = lights_capsule::lights_capsule_of(capsules, at_foot, crate::caption::windows_window(), window.is_fullscreen(), left, capsule_h, self.sidebar.one_row.lights_size());
         let pad_left = if at_foot {
             // The foot has no window buttons to keep clear of: the room that the look keeps before the first piece (`design::TopRow::foot_lead`).
             design::top_row().foot_lead
         } else if left > 0.0 {
             controls::LG
         } else {
-            left_room(window.is_fullscreen(), crate::scale::factor())
+            lights_capsule::lights_lead(left_room(window.is_fullscreen(), crate::scale::factor()), lights_cap)
         };
         // The three buttons of a Windows window stand at the right end of this row, over it (`caption.rs`): the bar is the caption, and what it draws keeps clear of them. A list at
         // the right holds that corner (its head keeps clear: `side_column`), and the bar ends short of it.
@@ -1514,7 +1526,7 @@ impl Workspace {
                             .capsule(self.chip_height())
                             .on(Tone::Ground)
                             .chevron()
-                            .tooltip(widgets::tip("All tabs", None, None, theme))
+                            .tooltip(widgets::tip(tr!("All tabs"), None, None, theme))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx)))
                             // Takes no room: it is how wide the chip is.
                             .child(canvas(move |bounds, _, _| chip_width.set(f32::from(bounds.size.width)), |_, _, _, _| {}).absolute().size_full()),
@@ -1601,6 +1613,8 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::rhythm::BETWEEN_THINGS))
+            // The capsule behind the window's buttons: it takes no room, and the bar's first piece keeps clear of it (`pad_left`).
+            .when_some(lights_cap, |this, cap| this.child(probe::named(lights_capsule::capsule_element(&theme, cap, row_height), || "strip-capsule-lights".to_string())))
             // The heads of the panes stand in the row's left part (drawn with the panes, over this bar): its own buttons keep to the right end.
             .when(merged, |this| this.justify_end())
             // Over the heads the gutter above the cards is a place to take the window by, as the list's first row is: the buttons are below it.

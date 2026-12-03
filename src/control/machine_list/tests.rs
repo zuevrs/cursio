@@ -83,6 +83,17 @@ fn a_name_is_cut_whole_and_a_line_break_in_it_is_one_space() {
     assert_eq!(machine_list_text(&[named("two\nlines", "me@x", None)], None), "two lines  ssh\n");
 }
 
+#[test]
+fn a_name_has_no_mark_in_it_that_turns_the_line_round() {
+    // The nine marks of "Trojan Source" make the end of a line read as its beginning; the names are what a Manager reads and a person looks at, so they are said as they read from the left.
+    let name = "dev\u{202e}box\u{2066}1\u{2069}";
+    assert_eq!(machine_list_json(&[named(name, "me@x", None)], None)[0]["name"], json!("devbox1"));
+    assert_eq!(machine_list_text(&[named(name, "me@x", None)], None), "devbox1  ssh\n");
+    // They are not counted in the length that a name may have.
+    let long = format!("{}{}", "\u{202e}a".repeat(NAME_MOST), "\u{202e}b");
+    assert_eq!(machine_list_json(&[named(&long, "me@x", None)], None)[0]["name"], json!("a".repeat(NAME_MOST)));
+}
+
 /// The answer of a Computer whose ssh is `script`, in the time a stand-in is given.
 #[cfg(unix)]
 fn asked(stand: &Stand, name: &str, script: &str) -> Answer {

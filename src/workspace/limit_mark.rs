@@ -9,8 +9,8 @@
 use super::limit_resume;
 use crate::accounts;
 
-/// The head's one chip, the second line of a tab and a line of the list of what goes on, for a failure that is a limit: `Limit · back in 2h`, or
-/// `Limit` where nothing certain is said of when it resets. None for what the agent did not word as a limit.
+/// The head's one chip, the second line of a tab, a line of the list of what goes on, the foot of a card of the Board and the state in the bar of the Quick Entry, for a failure that is a
+/// limit: `Limit · back in 2h`, or `Limit` where nothing certain is said of when it resets. None for what the agent did not word as a limit.
 pub(crate) fn words(said: &str, now: i64) -> Option<String> {
     if !accounts::is_rate_limit_error(said) {
         return None;

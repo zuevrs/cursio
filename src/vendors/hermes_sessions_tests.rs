@@ -6,7 +6,7 @@
 use super::hermes_sessions::{Row, Table, parse};
 // What the tests that run a program use: they are for a Unix (a script of `sh`), so on Windows these have no user.
 #[cfg(unix)]
-use super::hermes_sessions::{add_screen_sessions, screen_sessions_in};
+use super::hermes_sessions::{add_screen_sessions, room_for_the_table, screen_sessions_in};
 #[cfg(unix)]
 use crate::asked::Said;
 #[cfg(unix)]
@@ -343,7 +343,7 @@ fn the_sessions_that_the_screen_began_are_added_to_what_the_protocol_listed_once
     let program = printing("added", &table(&rows));
     let argv = vec![program.to_string_lossy().into_owned(), "acp".to_string()];
     let mut listed = vec![said(9, "Began in a Thread")];
-    add_screen_sessions(&mut listed, &argv, Path::new("/work/app"));
+    add_screen_sessions(&mut listed, &argv, Path::new("/work/app"), within());
     let ids: Vec<&str> = listed.iter().map(|said| said.id.as_str()).collect();
     assert_eq!(ids, [id(9), id(1)], "the protocol's own row first and not twice, then the screen's");
     assert_eq!(listed[0], said(9, "Began in a Thread"), "what the protocol said is left as it said it");
@@ -365,12 +365,12 @@ fn only_hermes_with_acp_after_it_is_asked_and_never_a_wrapper_or_another_word() 
         vec!["/bin/sh".to_string(), "acp".to_string()],
     ] {
         let mut listed = Vec::new();
-        add_screen_sessions(&mut listed, &argv, root);
+        add_screen_sessions(&mut listed, &argv, root, within());
         assert!(listed.is_empty(), "{argv:?}");
     }
     assert!(asked_of(&program).is_none(), "the program was run for a line that is not Hermes's own with `acp`");
     let mut listed = Vec::new();
-    add_screen_sessions(&mut listed, &[path, "acp".to_string()], root);
+    add_screen_sessions(&mut listed, &[path, "acp".to_string()], root, within());
     assert_eq!(listed.len(), 1);
 }
 
@@ -400,4 +400,53 @@ fn the_answer_that_is_kept_for_a_folder_has_both_kinds_and_a_failure_of_the_prot
     let other = Asker { name: "Claude Code".into(), ..asker.clone() };
     let cache = refresh(&dir, says(&listed), Path::new("/work/app"), &other, within()).expect("an answer");
     assert_eq!(cache.sessions.len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_table_is_asked_for_what_is_left_of_the_time_that_the_agent_was_given_and_not_for_a_wait_of_its_own() {
+    use crate::asked::{Asker, refresh};
+    // The protocol answers at once and the table never comes. A pane that goes from Hermes's own screen to its Thread waits for the answer for the ceiling that it is given
+    // (`asked::WITHIN_SWITCH`) and no more, and the table had a wait of its own after the protocol's (`WITHIN`, eight seconds), so a real screen could hold the pane for the
+    // ceiling and eight seconds more (b5064).
+    let program = hermes("table-hangs", "exec sleep 30");
+    let asker = Asker { name: "Hermes Agent".into(), chat: String::new(), argv: vec![program.to_string_lossy().into_owned(), "acp".into()], on_click: false };
+    let dir = crate::testkit::scratch::fresh("hermes-sessions-left");
+    let mut protocol = std::process::Command::new("sh");
+    protocol.arg("-c").arg(format!(r#"echo '[{{"sessionId":"{}","cwd":"/work/app","title":"Began in a Thread","updatedAt":"2026-11-22T11:00:00Z","resume":"session/load"}}]'"#, id(9)));
+    let began = Instant::now();
+    let cache = refresh(&dir, protocol, Path::new("/work/app"), &asker, Duration::from_secs(5)).expect("the protocol's own answer stands when the table does not come");
+    let took = began.elapsed();
+    assert_eq!(cache.sessions.len(), 1, "the protocol's row, and none of the table that did not come");
+    // A call that is held for the table's eight seconds is told from one that is ended inside its five: the bound is never stretched to the wait that it must not make.
+    let bound = crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(8));
+    assert!(took < bound, "the call took {took:?} of the 5 s that it was given: the table had a wait of its own");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_table_has_what_is_left_less_the_end_it_is_given_and_none_when_that_is_too_little_to_start_for() {
+    let secs = Duration::from_secs;
+    // A long time left is the table's own eight seconds, as it was.
+    assert_eq!(room_for_the_table(secs(20)), Some(secs(8)));
+    assert_eq!(room_for_the_table(secs(10)), Some(secs(8)));
+    // Less than that, the table ends with the asker's time: its own end (two seconds after its time) is taken from what is left.
+    assert_eq!(room_for_the_table(secs(7)), Some(secs(5)));
+    assert_eq!(room_for_the_table(secs(3)), Some(secs(1)));
+    // A start that has under a second would print nothing and hold the asker for its end.
+    assert_eq!(room_for_the_table(Duration::from_millis(2999)), None);
+    assert_eq!(room_for_the_table(secs(2)), None);
+    assert_eq!(room_for_the_table(Duration::ZERO), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_table_that_has_no_time_left_is_not_asked_for_and_the_protocols_rows_stand() {
+    let rows = [("Began in the screen", "app", "2h ago", id(1))];
+    let program = printing("no-time", &table(&rows));
+    let argv = vec![program.to_string_lossy().into_owned(), "acp".to_string()];
+    let mut listed = vec![said(9, "Began in a Thread")];
+    add_screen_sessions(&mut listed, &argv, Path::new("/work/app"), Duration::ZERO);
+    assert_eq!(listed, [said(9, "Began in a Thread")], "the protocol used all of the time, and the table was not waited for");
+    assert!(asked_of(&program).is_none(), "the program was not even started");
 }

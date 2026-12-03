@@ -293,7 +293,7 @@ fn the_switch_for_the_numbers_is_on_to_begin_with_stands_after_the_strips_and_a_
     let (fill, numbers) = (titles.iter().position(|title| *title == "Fill the strip"), titles.iter().position(|title| *title == "Tab numbers"));
     assert!(fill.is_some() && numbers.is_some() && fill < numbers, "the numbers' row follows the strip's: {titles:?}");
     let detail = rows.iter().find(|(title, _)| *title == "Tab numbers").and_then(|(_, detail)| detail.clone()).expect("the row says what it does");
-    assert!(detail.contains("Hold") && detail.contains("first nine tabs") && detail.contains("key that goes to them"), "{detail}");
+    assert!(detail.contains("Hold") && detail.contains("first nine tabs"), "{detail}");
     let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tab-numbers");
     let (fill, numbers, card) = (boxes.at("tabs-fill"), boxes.at("tab-numbers"), card_holding(&boxes, "tab-numbers"));
     assert!(fill.bottom() <= numbers.y, "the switch is under the strip's: {fill:?} {numbers:?}");

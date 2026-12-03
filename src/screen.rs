@@ -1369,8 +1369,7 @@ impl Access {
 
     /// What a test run says of macOS's leave, by the name of what IS allowed: `none`, `recording` (only the screen can be read),
     /// `accessibility` (only the mouse and the keyboard can be worked) or `both`. Any other word says nothing. Only a run that
-    /// can be told (`said_by_the_run`, the offscreen shape) and a test read it, so the shipped build does not carry it.
-    #[cfg(any(test, feature = "offscreen"))]
+    /// can be told (`said_by_the_run`, the offscreen shape) and a test read it, so the shipped build never asks.
     pub fn named(word: &str) -> Option<Access> {
         Some(match word.trim().to_ascii_lowercase().as_str() {
             "none" => Access::default(),
@@ -1425,14 +1424,11 @@ pub fn asked() -> Vec<Need> {
 
 /// What a scripted run says with `CURSIO_SCREEN_ACCESS` (see `Access::named`). Only the offscreen build looks: the app never reads it,
 /// so nothing in the environment of a person's Mac can change what the page tells.
-#[cfg(feature = "offscreen")]
 fn said_by_the_run() -> Option<Access> {
+    if !crate::flavour::offscreen() {
+        return None;
+    }
     std::env::var("CURSIO_SCREEN_ACCESS").ok().and_then(|word| Access::named(&word))
-}
-
-#[cfg(not(feature = "offscreen"))]
-fn said_by_the_run() -> Option<Access> {
-    None
 }
 
 /// What macOS has let Cursio do now. The app asks the system the two questions that `cursio screen check` asks (nothing is shown
@@ -1447,7 +1443,7 @@ pub fn access() -> Access {
     if let Some(said) = said_by_the_run() {
         return said;
     }
-    if cfg!(feature = "offscreen") || !cfg!(target_os = "macos") {
+    if crate::flavour::offscreen() || !cfg!(target_os = "macos") {
         return Access::ALL;
     }
     Access { recording: platform::can_record(), accessibility: platform::can_control() }
@@ -1460,7 +1456,7 @@ pub fn ask_access(missing: Access) -> Option<Need> {
     let pane = missing.first_missing()?;
     #[cfg(test)]
     ASKED.with(|asked| asked.borrow_mut().push(pane));
-    if !cfg!(test) && !cfg!(feature = "offscreen") {
+    if !crate::flavour::scripted() {
         platform::ask();
     }
     Some(pane)
@@ -1471,7 +1467,7 @@ pub fn ask_access(missing: Access) -> Option<Need> {
 pub fn ask_for(need: Need) -> Need {
     #[cfg(test)]
     ASKED.with(|asked| asked.borrow_mut().push(need));
-    if !cfg!(test) && !cfg!(feature = "offscreen") {
+    if !crate::flavour::scripted() {
         platform::ask_one(need);
     }
     need

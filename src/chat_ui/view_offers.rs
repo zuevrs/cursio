@@ -7,6 +7,15 @@ use crate::design::{Form, Shaped};
 /// How many chips the row of suggestions has at the most: three files, or two files and the command that failed (`active_suggestions`).
 const CHIPS_MOST: usize = 3;
 
+/// How many files that were refused one drop or pick is told by name in the Thread; the rest of them are told as one count (`attach`).
+pub(super) const REFUSALS_SAID: usize = 3;
+
+/// Whether the skills are to be looked for (again): none were read, or they were read for another folder or agent than the ones asked for now (a Thread that went on with another agent, or
+/// in another folder, has other skills). Skills that were put in by hand have no key and are kept.
+pub(super) fn skills_to_read(have: bool, read_for: Option<&(Option<PathBuf>, String)>, now: &(Option<PathBuf>, String)) -> bool {
+    !have || read_for.is_some_and(|was| was != now)
+}
+
 /// The key of the stop of the Tab key that the chip at `place` of the row stands on. A stop belongs to a place and not to a chip: when the
 /// chip that has the keyboard is taken, the one after it moves up into its place and the ring goes on with it.
 fn chip_place(place: usize) -> String {
@@ -426,8 +435,19 @@ impl ChatView {
             }
             None => (word, rows),
         };
+        // The arrow stays where the person put it when what is offered is read again for the same word and the row that it is on is still offered: a late answer of the disk (the files, the
+        // symbols, the earlier Threads, the commits, the skills) adds rows, and does not take the choice back to the first (b4844). What is typed next is another word, and begins at the first.
+        let before = self.offering.take();
         self.offering = match word {
-            Some(word) if !rows.is_empty() => Some(Offering { word, rows, doors, at: 0 }),
+            Some(word) if !rows.is_empty() => {
+                let at = before
+                    .as_ref()
+                    .filter(|was| was.word == word)
+                    .and_then(|was| was.rows.get(was.at))
+                    .and_then(|chosen| rows.iter().position(|row| row == chosen))
+                    .unwrap_or(0);
+                Some(Offering { word, rows, doors, at })
+            }
             _ => None,
         };
         cx.notify();
@@ -506,11 +526,13 @@ impl ChatView {
     /// The skills and commands that the agents keep in their folders are looked for, once, when the first `/` is typed. Where the agent
     /// is on another computer they are not the ones that it has: none are offered.
     pub(super) fn want_skills(&mut self, root: Option<&Path>, who: &str, cx: &mut Context<Self>) {
-        if self.mentions.skills.is_some() || self.mentions.skilling {
+        let key = (root.map(Path::to_path_buf), who.to_string());
+        if self.mentions.skilling || !skills_to_read(self.mentions.skills.is_some(), self.mentions.skills_for.as_ref(), &key) {
             return;
         }
         if !self.local {
             self.mentions.skills = Some(Arc::default());
+            self.mentions.skills_for = Some(key);
             return;
         }
         self.mentions.skilling = true;
@@ -527,6 +549,7 @@ impl ChatView {
                 .unwrap_or_default();
             this.update(cx, |this, cx| {
                 this.mentions.skills = Some(Arc::new(found));
+                this.mentions.skills_for = Some(key);
                 this.mentions.skilling = false;
                 this.offer(cx);
             })
@@ -750,6 +773,16 @@ impl ChatView {
         }
     }
 
+    /// A press on the row at `at` of the list as it was drawn: the row that was pressed is the one that is taken, wherever the list has put it since (a late answer of the disk adds rows
+    /// before it), and nothing is taken where it is not offered any more (b4844).
+    pub(super) fn offer_press(&mut self, at: usize, pressed: &Offer, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(offering) = self.offering.as_ref() else { return };
+        let place = if offering.rows.get(at) == Some(pressed) { Some(at) } else { offering.rows.iter().position(|row| row == pressed) };
+        if let Some(place) = place {
+            self.offer_accept(Some(place), window, cx);
+        }
+    }
+
     /// The chosen offer is put in place of the word that was being written. A file goes along with the message; so does what a
     /// mention names, as a pill, once it is read; and a skill of another agent, as its file.
     pub(super) fn offer_accept(&mut self, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
@@ -916,7 +949,11 @@ impl ChatView {
                         window.prevent_default();
                         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                     })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.offer_accept(Some(at), window, cx)))
+                    .on_click({
+                        // The row that is drawn is the row that is taken, wherever the list has put it by the time the press is heard (b4844).
+                        let pressed = offer.clone();
+                        cx.listener(move |this, _: &ClickEvent, window, cx| this.offer_press(at, &pressed, window, cx))
+                    })
                     .when(tip_hint.is_some(), move |this| this.tooltip(widgets::tip_rows_of(tip_rows, tip_hint, theme)))
                     // What kind of thing it is, as the pill of a mention shows it: the kind is told by the picture and not by a word.
                     .child(div().flex_none().child(glyph(offer_icon(offer), crate::controls::ICON_SMALL, dim(theme))))
@@ -1022,25 +1059,71 @@ impl ChatView {
             return;
         }
         let (who, no_images) = self.terminal.read(cx).chat().map_or((String::new(), false), |log| (log.who.clone(), log.no_images));
+        // What one drop or pick leaves out is said in a few lines and not in one for each file (b4924): the first refusals are said by name, the rest are counted, and so are the files that
+        // had no room.
+        let (mut said, mut more, mut no_room, mut no_room_elements) = (0, 0, 0, 0);
         for path in paths {
-            let (Some(text), Ok(meta)) = (path.to_str(), std::fs::metadata(path)) else {
+            let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
+            // A path that cannot be read goes with nothing and says why: a file that is gone since the person picked it, a name that is not text. A folder is no file and is for the words
+            // of the message (`path_words`), and loses nothing.
+            let Some(text) = path.to_str() else {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&not_attached_words(&name, tr!("its name is not text")), cx));
                 continue;
+            };
+            let meta = match std::fs::metadata(path) {
+                Ok(meta) => meta,
+                Err(error) => {
+                    let words = not_attached_words(&name, &crate::io_words::why_at(path, &error));
+                    self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                    continue;
+                }
             };
             if !meta.is_file() {
                 continue;
             }
-            let name = path.file_name().map_or_else(|| text.to_string(), |name| name.to_string_lossy().into_owned());
             if let Some(words) = refusal_words(&name, meta.len(), no_images && is_picture(path), &who) {
-                if no_images && is_picture(path) && meta.len() <= chat::MOST_FILE && !self.path_offers.iter().any(|offered| offered == text) {
+                // A picture offered as its path is a pill of the tray: no more of them than a message has files.
+                if no_images && is_picture(path) && meta.len() <= chat::MOST_FILE && self.path_offers.len() < MOST_FILES && !self.path_offers.iter().any(|offered| offered == text) {
                     self.path_offers.push(text.to_string());
                 }
-                self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                if said < REFUSALS_SAID {
+                    said += 1;
+                    self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                } else {
+                    more += 1;
+                }
                 continue;
             }
-            if self.room_for(text) && !self.files.iter().any(|file| file.path == text) {
+            if self.files.iter().any(|file| file.path == text) {
+                continue;
+            }
+            if self.room_for(text) {
                 self.files.push(Attached { path: text.to_string(), size: meta.len(), lines: count_lines(path, meta.len()), pill: None });
                 self.draft_edited = true;
+            } else if crate::browser::annotate::is_file(text, &context_dir()) {
+                no_room_elements += 1;
+            } else {
+                no_room += 1;
             }
+        }
+        let mut said_after = Vec::new();
+        if more > 0 {
+            said_after.push(tr_n!(more, "{shown} more file was not attached", "{shown} more files were not attached", shown = crate::diff::thousands(more)));
+        }
+        if no_room > 0 {
+            said_after.push(tr_n!(
+                no_room,
+                "{shown} file was not attached: {most} files are the most that go along with a message",
+                "{shown} files were not attached: {most} files are the most that go along with a message",
+                shown = crate::diff::thousands(no_room),
+                most = MOST_FILES
+            ));
+        }
+        if no_room_elements > 0 {
+            said_after.push(crate::browser::annotate::full_words());
+        }
+        for words in said_after {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
         }
         self.draft_save_now(cx);
         cx.notify();
@@ -1148,6 +1231,11 @@ impl ChatView {
             .or(derived_err)
             .filter(|(cmd, code)| !self.dismissed_suggestions.contains(&error_key(cmd, *code)));
 
+        // A Thread on another computer offers no file (b4839): the path that its agent named is a path of that disk, and a file of this one that has the same path is not the file, so a press
+        // on a chip would attach nothing (`attach`) and say nothing. There is no chip to press.
+        if !self.local {
+            return (Vec::new(), error);
+        }
         let max_files = if error.is_some() { 2 } else { 3 };
         let base = self.suggestion_base(cx);
         let mut files = Vec::new();
@@ -1156,19 +1244,17 @@ impl ChatView {
             if trimmed.is_empty() || self.dismissed_suggestions.contains(trimmed) {
                 continue;
             }
-            if self.local {
-                let cand = Path::new(trimmed);
-                let exists = if cand.is_absolute() {
-                    cand.is_file()
-                } else {
-                    match &base {
-                        Some(cwd) if cwd.is_dir() => cwd.join(cand).is_file(),
-                        _ => cand.is_file(),
-                    }
-                };
-                if !exists {
-                    continue;
+            let cand = Path::new(trimmed);
+            let exists = if cand.is_absolute() {
+                cand.is_file()
+            } else {
+                match &base {
+                    Some(cwd) if cwd.is_dir() => cwd.join(cand).is_file(),
+                    _ => cand.is_file(),
                 }
+            };
+            if !exists {
+                continue;
             }
             let already_attached = self.files.iter().any(|f| {
                 f.path == trimmed

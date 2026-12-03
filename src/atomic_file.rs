@@ -47,7 +47,6 @@ mod odd_names_tests;
 mod private;
 pub use private::{append_private, fresh_private_folder, make_private_folders};
 // Only the window's editor door, the pictures of banners and the tests ask it: the headless server makes its folders through `peer::private_folder`.
-#[cfg(any(feature = "gui", all(test, unix)))]
 pub use private::private_folder;
 
 /// Who may use a file that is made.

@@ -224,11 +224,11 @@ pub(super) enum Hand {
 }
 
 impl Hand {
-    /// The words of the line: the same line is `Picture in picture` for a tiled pane and `Return to split` for a float.
+    /// The words of the line: one command with one name, `Float pane` for a tiled pane and `Dock pane` for a float (the pair that a toggle has everywhere else: `Zoom pane` and `Unzoom pane`).
     pub(super) fn words(self) -> &'static str {
         match self {
-            Hand::Return => tr!("Return to split"),
-            Hand::PopOut | Hand::Cannot(_) => tr!("Picture in picture"),
+            Hand::Return => tr!("Dock pane"),
+            Hand::PopOut | Hand::Cannot(_) => tr!("Float pane"),
         }
     }
 

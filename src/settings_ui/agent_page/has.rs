@@ -36,8 +36,8 @@ impl SettingsView {
             .map(|has| match &has.hold {
                 Hold::Reads { count, names, add_in } => self.agent_page_has_row(data.vendor, has.kind, *count, names, add_in.as_deref(), cx),
                 Hold::HasNone(why) => self.agent_page_has_none(has.kind, why),
-                Hold::NotRead => self.agent_page_has_not_read(has.kind, None),
-                Hold::NotReadBecause(why) => self.agent_page_has_not_read(has.kind, Some(*why)),
+                Hold::NotRead => self.agent_page_has_not_read(data.vendor, has.kind, None, cx),
+                Hold::NotReadBecause(why) => self.agent_page_has_not_read(data.vendor, has.kind, Some(*why), cx),
             })
             .collect();
         (!lines.is_empty()).then(|| self.agent_page_frame(tr!(FRAME_HAS.0), FRAME_HAS.1, "has", lines))
@@ -52,10 +52,24 @@ impl SettingsView {
     }
 
     /// A kind that Cursio does not read of this agent yet: the words say so and there is no count, for a list that is not read and a list that is empty must not look the same. Where the card says
-    /// why (`Customize::unread`), the reason stands under it as under `None`. No press either; it is named `agent-page-unread-KIND`.
-    fn agent_page_has_not_read(&self, kind: Thing, why: Option<&str>) -> AnyElement {
+    /// why (`Customize::unread`), the reason stands under it as under `None`. The line itself takes no press; it is named `agent-page-unread-KIND`. Where the agent's own screen has this kind
+    /// (`own_screen`), the line ends in the link that starts the agent there (`Manage with /plugin`), as the line of the agent in Customize does: the kind is where the agent keeps it, and the page
+    /// that cannot count it says where to look. Beside the link the words have only the line under the title, as the line of the agent's own rules (`Allowed`) has them, so that two lines of one
+    /// page that end in a button are drawn alike and the column of values at the right is not broken by a button.
+    fn agent_page_has_not_read(&self, vendor: VendorId, kind: Thing, why: Option<&str>, cx: &mut Context<Self>) -> AnyElement {
         let name = format!("agent-page-unread-{}", kind.slug());
-        self.agent_page_line(name, kind.title(), Some(tr!("Not read yet").to_string()), why.map(|why| (with_a_capital(why), self.theme.text_dim)))
+        let card = vendor.spec();
+        let manage = card.own_screen.manages(kind).on_screen().map(|word| self.customize_manage(card, word, &name, cx));
+        let not_read = tr!("Not read yet").to_string();
+        let (value, says) = match (manage.is_some(), why) {
+            (false, why) => (Some(not_read), why.map(with_a_capital)),
+            (true, Some(why)) => (None, Some(with_a_capital(why))),
+            (true, None) => (None, Some(not_read)),
+        };
+        let line = self
+            .agent_page_line_div(&name, kind.title(), value, says.map(|words| (words, self.theme.text_dim)))
+            .children(manage.map(|button| div().flex_none().child(button)));
+        named(line, move || name).into_any_element()
     }
 
     /// What a line with nothing in it says to do: the place where one is put, and where the card names none, the door that does have it. A plugin is installed by the agent itself.

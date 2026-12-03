@@ -1,4 +1,4 @@
-//! The five commands that his b4163 added to the palette in this window's own words: `Focus filter`, `Refresh sessions`, `Set update channel...`, `Set update automation...` and `Copy debug info`. Each is listed once, has no key of
+//! The five commands that his b4163 added to the palette in this window's own words: `Focus filter`, `Refresh sessions`, `Set update channel...`, `Set update automation...` and `Copy diagnostics report`. Each is listed once, has no key of
 //! its own, and is found by its own words and by one word of what it does; only the two that pick a value have the chevron and a page. `Collapse other projects` is a row that stands already, as `Fold all projects`.
 //! Nothing here pins a word of the window: the queries are the command's own title and single words of its keywords.
 use super::*;

@@ -136,7 +136,9 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (his A1163d): the rows `Show thinking`, `Calls in a Thread` and `Hide calls` are one choice, `What a Thread shows`: the fold loses two rows, 44 -> 42.
     // Mended to the new fact (`Take Cursio out of all my agents`, b4685): the one row that takes Cursio out of every agent stands last in this fold, after the three forms, 42 -> 43. A card of its own would be a card of one row,
     // which the rule forbids, and it is no row of the list of agents above: it is done to all of them at once.
-    ("Agents", "fold agents", 43, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, the switch of the visuals, three forms, and the row that takes Cursio out of every agent: the Agents page's own item splits it"),
+    // Mended to the new fact (b4532 A10, rule 8): `Press Return for me when I update an agent` came from About, where it stood alone among the facts of this install, to this fold after `Carry on agents after a restart`, next to the
+    // agent's own Update, so the fold has one row more, 43 -> 44.
+    ("Agents", "fold agents", 44, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, the switch of the visuals, three forms, and the row that takes Cursio out of every agent: the Agents page's own item splits it"),
     // Mended to the new fact (b3783): the Browser's rows (how it stands, the panel, the search engine, the zoom, the browsers found, the profile) left `More` for a card of their own under a head, six rows, and `More` keeps four
     // (the pointer to the key for the screen, `Try it now`, Claude Code's limits and the switch of where the agent runs): both are within the rule, so the line that listed `fold tools` at ten is taken out.
     // New fact (b2780) and mended (b2837): the page had one switch of its own, `Show what is left` (key `limits_left`), alone under the cards of the plans that it turns, and so was a card of one row. The row

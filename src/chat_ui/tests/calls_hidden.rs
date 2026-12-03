@@ -47,7 +47,7 @@ fn footer() -> Item {
 /// The question that a call waits on, with the answer it has: none while it asks.
 fn asking(call_id: &str, answer: Option<bool>) -> Item {
     let shape = chat::Shape { call: Some(call_id.into()), ..Default::default() };
-    Item::Ask(Ask {
+    Item::Ask(Box::new(Ask {
         id: 1,
         what: AskKind::Permission,
         title: format!("Read {call_id}"),
@@ -55,7 +55,7 @@ fn asking(call_id: &str, answer: Option<bool>) -> Item {
         offers: vec!["Allow".into()],
         shape,
         answer: answer.map(|ok| chat::Answer { label: Some(if ok { "Allowed" } else { "Refused" }.into()), ok }),
-    })
+    }))
 }
 
 const WORDS: [HideCalls; 4] = [HideCalls::Nothing, HideCalls::Worked, HideCalls::All, HideCalls::Answers];

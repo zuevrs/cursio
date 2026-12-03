@@ -370,12 +370,12 @@ pub const SWITCHES: &[Switch] = &[
         needs: None,
         hand: Hand::Made,
     },
-    // One switch for each family of looks (b3499). The palette's own `Enable extended palette` turns the one of the look in use, so both leave their command to it. Each is named in the words
+    // One switch for each family of looks (b3499), on the Appearance page since b5001: each stands in the card of its mode's strip (`theme_pair.rs`). The palette's own `Enable extended palette` turns the one of the look in use, so both leave their command to it. Each is named in the words
     // of its row's title ("Extended palette in dark themes"): that is what makes `rows::covered_by_a_switch` take the row's door away, and a door left standing is the first line for
     // "extended palette" in the palette, before the command, and a press on it only opens Settings (found by `schemes_swipe_walk_gui`).
     Switch {
         id: "extended-palette-dark",
-        page: Page::Terminal,
+        page: Page::Appearance,
         named: tr_const!("extended palette in dark themes"),
         words: "256 colours colors cube grey gray ramp ansi xterm oklab look theme scheme dark",
         on: |config| config.terminal.extended_palette_for(true),
@@ -385,7 +385,7 @@ pub const SWITCHES: &[Switch] = &[
     },
     Switch {
         id: "extended-palette-light",
-        page: Page::Terminal,
+        page: Page::Appearance,
         named: tr_const!("extended palette in light themes"),
         words: "256 colours colors cube grey gray ramp ansi xterm oklab look theme scheme light",
         on: |config| config.terminal.extended_palette_for(false),
@@ -597,7 +597,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "settings-limit-go-on",
         page: Page::Notifications,
-        named: tr_const!("go on when a limit resets"),
+        named: tr_const!("continue when a limit resets"),
         words: "limit reset continue thread by itself automatically overnight",
         on: |config| config.limit_go_on,
         pick: Pick::LimitGoOn,

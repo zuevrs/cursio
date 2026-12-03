@@ -14,7 +14,7 @@ use super::{FloatState, NodeState, TabState};
 use std::collections::HashSet;
 
 /// The one line that a window says when it mended a layout. A draft: the words are the owner's to choose.
-pub const LINE: &str = "A saved layout named a pane that was missing or in two places. It is mended.";
+pub const LINE: &str = tr_const!("A saved layout named a pane that was missing or in two places. It is mended.");
 
 /// What was put right, counted by what was wrong.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

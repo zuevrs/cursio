@@ -172,9 +172,10 @@ impl SettingsView {
 
     /// The way to the config file, the same wherever it stands: a file and its name, quiet until it is pointed at or has the
     /// keyboard. `on` is the tone of what it stands on, `id` what a script calls it. `shared` is for the row of the wide list,
-    /// where the way to the docs stands beside it: the same words with less room round them.
-    pub(super) fn config_link(&self, id: &'static str, on: Tone, shared: bool, cx: &mut Context<Self>) -> AnyElement {
-        let link = FootLink { id, on, picture: assets::FILE_CONFIG, name: tr!(FILE_LINK), hint: None, word: true, leaves: false, shared };
+    /// where the way to the docs stands beside it: the same words with less room round them. `shown` is what is written where the whole name is more than the room that the way to the docs
+    /// leaves (`rail_label::foot_words`: the start of its whole words and an ellipsis); the tip says the whole name then.
+    pub(super) fn config_link(&self, id: &'static str, on: Tone, shared: bool, shown: Option<String>, cx: &mut Context<Self>) -> AnyElement {
+        let link = FootLink { id, on, picture: assets::FILE_CONFIG, name: tr!(FILE_LINK), shown, hint: None, word: true, leaves: false, shared };
         self.foot_link(link, |cx| cx.emit(SettingsEvent::OpenFile), cx)
     }
 
@@ -184,14 +185,17 @@ impl SettingsView {
     /// own, so it is the book with its arrow and the word is on its tooltip; a narrow window has the word.
     pub(super) fn docs_link(&self, id: &'static str, on: Tone, shared: bool, cx: &mut Context<Self>) -> AnyElement {
         let hint = Some(tr!("Opens the guide outside the window"));
-        let link = FootLink { id, on, picture: assets::BOOK, name: tr!("Docs"), hint, word: !shared, leaves: true, shared };
+        let link = FootLink { id, on, picture: assets::BOOK, name: tr!("Docs"), shown: None, hint, word: !shared, leaves: true, shared };
         self.foot_link(link, |cx| crate::guide::open(cx), cx)
     }
 
     /// A link of the foot of the list: a picture, its name and, when the press leaves the window, the arrow that says so. It is
     /// a stop of the Tab key with the one ring, and Enter and Space press it as a click does.
     fn foot_link(&self, link: FootLink, press: fn(&mut Context<Self>), cx: &mut Context<Self>) -> AnyElement {
-        let FootLink { id, on, picture, name, hint, word, leaves, shared } = link;
+        let FootLink { id, on, picture, name, shown, hint, word, leaves, shared } = link;
+        // The words as they are written: the name, or the start of it that a row too short for it was cut to (the tip then says the whole name).
+        let cut = shown.as_deref().is_some_and(|shown| shown != name);
+        let written = SharedString::from(shown.unwrap_or_else(|| name.to_string()));
         let theme = self.theme;
         let stop = self.stop(id, cx);
         let ring = self.ringed(&stop);
@@ -227,16 +231,19 @@ impl SettingsView {
                 .hover(move |link| link.text_color(theme.text))
                 .track_focus(&stop.tab_stop(true))
                 .when(ring, move |link| link.shadow(controls::focus_ring(&theme)))
-                .when(!word, |link| link.tooltip(widgets::tip(name, hint, None, theme)))
+                .when(!word || cut, |link| link.tooltip(widgets::tip(name, hint, None, theme)))
                 .on_key_down(cx.listener(move |_, event: &KeyDownEvent, _, cx| {
                     if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                        press(cx);
+                        // A held key repeats, and a repeat is nobody's second press: the file, or the guide, is asked for once.
+                        if !event.is_held {
+                            press(cx);
+                        }
                         cx.stop_propagation();
                     }
                 }))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| press(cx)))
                 .child(mark)
-                .when(word, |link| link.child(name))
+                .when(word, |link| link.child(written))
                 .when(leaves && word, |link| link.child(glyph(assets::OPEN, controls::ICON_SMALL, theme.text_faint))),
             move || id.to_string(),
         )
@@ -251,6 +258,8 @@ struct FootLink {
     picture: &'static str,
     /// What it is called.
     name: &'static str,
+    /// What is written of the name where a row too short for it cut it (`rail_label::foot_words`), none where the name is written whole.
+    shown: Option<String>,
     /// What the tooltip says under the name, for a link whose name is not written.
     hint: Option<&'static str>,
     /// Whether the name is written beside the picture; if not, the picture stands for it and the tooltip says it.

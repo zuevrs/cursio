@@ -119,7 +119,7 @@ pub(crate) fn allows_line(permission: &Permission<'_>) -> Option<String> {
     }
     let command = command.filter(|command| !command.is_empty());
     // A question that says nothing of what is asked, over a block that says nothing either, has nothing to say yes to.
-    if command.is_none() && files.is_empty() && said == crate::chat_ui::UNNAMED_CALL.trim_end_matches('?') {
+    if command.is_none() && files.is_empty() && said == tr!(crate::chat_ui::UNNAMED_CALL).trim_end_matches('?') {
         return None;
     }
     let mut more: Vec<String> = Vec::new();

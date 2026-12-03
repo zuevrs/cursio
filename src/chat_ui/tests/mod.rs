@@ -48,6 +48,7 @@ mod model_menu_plan;
 mod models_odd_shapes;
 mod form_calm_rule;
 mod composer_row_rule;
+mod foot_chain_picture;
 mod cache_hint;
 mod attach_fill;
 mod start_pill;
@@ -185,8 +186,7 @@ mod live_line_hold;
 mod live_line_not_writing;
 // A thought with one call after it is a group line, and only a lone call is a row (b2494, his A987a).
 mod one_call_group;
-// The backgrounds of an empty Thread besides the field of glyphs: the list, what each draws in every scheme, the clock and the pictures for the desk (b2636).
-// The backgrounds of an empty Thread besides the field of glyphs: the list, what each draws in every scheme, the clock and the pictures that show them (b2636).
+// The backgrounds of an empty Thread that are Cursio's own: the list, the words of the file, and a saved choice of a background that is gone.
 mod thread_backdrops;
 // The words and the count of the line of the agent's own in the tray (b2648).
 mod tray_own;
@@ -273,3 +273,15 @@ mod screen_reader;
 mod wheel_idle;
 // A block of code that is being said never gets shorter while its closing fence is typed: the beginning of the fence is held back, as the beginning of a table or of a call is (b4776).
 mod stream_fence;
+// A count of one is a singular, in English and in Russian: the lines that count tools, places and calls are counted nouns (b4845).
+mod counted_nouns;
+// The head of a phase of to-dos says its count once, and the blocked badge is for the status `Blocked` (b4846).
+mod plan_card_words;
+// The size of a file is said in the unit that it does not round up out of, and the words of a path with a quote in it read back whole (b4846).
+mod sizes_and_paths;
+// Two small marks of state that outlived what they were about: the late answer of the look at a version, and the marks of hunks in rows that a rewind cut (b4846).
+mod small_state_mends;
+// A word of the Thread that the code compares is compared as the window says it, not as the code spells it (b4851).
+mod language_compares;
+// A message that the person steers into a turn that goes on is a part of that turn (b5053): the tasks its end counts, the permission pairs and the room of the answer above its end.
+mod steered_turn;

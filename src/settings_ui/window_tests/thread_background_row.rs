@@ -65,13 +65,13 @@ fn the_account_of_the_page_and_the_name_in_the_row_are_the_background_that_the_f
         let boxes = drawn(cx, handle);
         assert!(boxes.has(&row_of(&entry.label())), "{}: the row names it", entry.label());
     }
-    assert_eq!(LIST.iter().map(|entry| entry.setting()).collect::<Vec<_>>(), [ThreadBackground::Glyphs, ThreadBackground::Off, ThreadBackground::Aurora, ThreadBackground::Dots, ThreadBackground::Dusk]);
+    assert_eq!(LIST.iter().map(|entry| entry.setting()).collect::<Vec<_>>(), [ThreadBackground::Glyphs, ThreadBackground::Off]);
 }
 
 #[gpui_kit::test]
 fn the_search_finds_the_row_by_the_name_of_each_background_and_by_the_words_of_one(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    for query in ["thread background", "empty thread background", "scene", "conversation", "aurora", "dot grid", "dusk", "plain", "gradient", "wallpaper"] {
+    for query in ["thread background", "empty thread background", "scene", "conversation", "glyphs", "plain", "wallpaper"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 // The field keeps what was typed before: each query is typed into an empty one.

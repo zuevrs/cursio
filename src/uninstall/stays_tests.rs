@@ -117,7 +117,15 @@ fn the_line_that_takes_a_folder_away_quotes_a_name_with_a_quote_in_it() {
     #[cfg(unix)]
     assert_eq!(take_folder_away(Path::new("/Users/me/it's here/cursio")), "rm -r '/Users/me/it'\\''s here/cursio'");
     #[cfg(windows)]
-    assert_eq!(take_folder_away(Path::new(r"C:\Users\me\it's\cursio")), r"Remove-Item -Recurse -Force 'C:\Users\me\it''s\cursio'");
+    assert_eq!(take_folder_away(Path::new(r"C:\Users\me\it's\cursio")), r"Remove-Item -Recurse -Force -LiteralPath 'C:\Users\me\it''s\cursio'");
+}
+
+#[test]
+fn the_line_of_a_windows_names_the_folder_as_a_literal_path_so_that_a_name_with_brackets_is_found_by_its_own_name() {
+    let line = take_folder_away_in(true, Path::new(r"C:\Users\me\[old]\cursio"));
+    assert_eq!(line, r"Remove-Item -Recurse -Force -LiteralPath 'C:\Users\me\[old]\cursio'", "`-Path` reads the brackets as a pattern");
+    assert!(!line.contains(" -Path "), "{line}");
+    assert_eq!(take_folder_away_in(false, Path::new("/Users/me/[old]/cursio")), "rm -r '/Users/me/[old]/cursio'");
 }
 
 #[test]

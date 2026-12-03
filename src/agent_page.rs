@@ -183,7 +183,7 @@ impl Data {
         let file = facts.as_ref().and_then(|facts| facts.file.clone());
         let health = agents_health::judge(card, found, crate::os_words::windows_words());
         let hooks = health.fact(Of::Hooks);
-        let status = Status { words: hooks.details(), fault: hooks.grade.why().is_some() };
+        let status = Status { words: agents_health::window_words(&hooks.details()), fault: hooks.grade.why().is_some() };
         let list = customize::read(&source.world());
         let has = Kind::ALL
             .into_iter()

@@ -20,9 +20,9 @@
 //!   so a restart does not bring it again): one row says its own words (`Claude Code 2.1.9 is out`), several say how many and name them
 //!   (`2 updates are out`) with `Review`, which opens the list. `Later` and `Update` put it away; neither takes the mark away.
 //! - the MARK, at the right end of the bar, before its buttons: the marks of the things that have a newer version (the agents' own, in the look
-//!   the person chose, and Cursio's as the download arrow), up to three, one size and one step apart, and after them the words `Update (3)` that
-//!   say what they are for and how many things there are (the foot of the list, which has less room, has the count alone); its tooltip lists each
-//!   one's two versions, and the words `Update` / `3 updates` are what a screen reader is told. The green dot alone where
+//!   the person chose, and Cursio's as the download arrow), up to three, one size and one step apart (4 points of air between the bare pictures), and after them the words `Update (3)` that
+//!   say what they are for and how many things there are (the foot of the list, which has less room, has the count alone unless its column is wide enough for the word); its tooltip
+//!   lists each one's two versions, under the word where the chip has none, and the words `Update` / `3 updates` are what a screen reader is told. The green dot alone where
 //!   the bar has no room for the marks (`dot_alone`). It stays while a newer version is out and the check is on.
 //! - the LIST, a popover that the mark opens: a row for each newer thing, with its button, and one line of when it was looked.
 //!
@@ -49,8 +49,9 @@ const LIST_WIDTH: f32 = 344.0;
 const MARK_DOT_ROOM: f32 = crate::design::rhythm::CONTROL + controls::SM;
 /// The wide form of the mark (build285, his A836 and A837: «сделано прикольнее иконками, а не просто 3 апдейтс», the picture of Zeron's chip): one mark for each thing that has a newer
 /// version, every one `MARK_SIZE` across (the picture in each is the 12 that a tile of 20 gives, bare since his A1085e) and a step of `MARK_STEP` from the one before, so that the gap between
-/// two pictures is one gap whatever the pictures are, at most `MOST_MARKS` of them. After them stand words that say what the marks are for and how many (`tail_text`): `Update (3)` in the bar,
-/// the count alone in the foot of the list, which has less room.
+/// two pictures is one gap whatever the pictures are (their boxes overlap by 4 of 20, which leaves 4 points of air between the bare pictures: a disc never touches the ray of the next mark, as it
+/// did at a step of 13.5, and the edges fall on whole pixels at twice the size too), at most `MOST_MARKS` of them. After them stand words that say what the marks are for and how many
+/// (`tail_text`): `Update (3)` in the bar, the count alone in the foot of the list, which has less room (the word where its column has the room for it, `foot_word`).
 pub(super) const MARK_SIZE: f32 = 20.0;
 pub(super) const MARK_STEP: f32 = 16.0;
 const MOST_MARKS: usize = 3;
@@ -164,6 +165,26 @@ pub(super) fn foot_dot(count: usize, column: f32, board_count: bool) -> bool {
     chip_width(count, Shown::Count) > column - kept
 }
 
+/// Whether the foot's chip has the word (`Update (3)`, as the bar's has it from `WORD_FROM`) in a list `column` points wide for `count` newer things: only where the filter's open field, which has what is
+/// left of the row, still has the room to say its own word (`foot_filter::word_fits`), for the field gives way to the chip and the word is some 55 points more than the count. The usual column (240) has not
+/// that room; a list that was drawn wider has it, and the chip says what it is for there as it does in the bar. Where the chip has no word its tooltip begins with it (`mark_tip_rows`).
+pub(super) fn foot_word(count: usize, column: f32, board_count: bool) -> bool {
+    let buttons = chip_width(count, Shown::Word) + 2.0 * crate::design::rhythm::CONTROL + 2.0 * crate::design::rhythm::BETWEEN_BUTTONS;
+    super::foot_filter::word_fits(super::foot_filter::field_room(column, buttons, board_count))
+}
+
+/// How the mark is drawn in the foot of a list `column` points wide: the dot alone where the column has no room for the marks (`foot_dot`), the marks with the word where it has room for that too (`foot_word`), else
+/// the marks and the count.
+pub(super) fn foot_shown(count: usize, column: f32, board_count: bool) -> Shown {
+    if foot_dot(count, column, board_count) {
+        Shown::Dot
+    } else if foot_word(count, column, board_count) {
+        Shown::Word
+    } else {
+        Shown::Count
+    }
+}
+
 /// What the mark takes of the bar for `count` newer things (0 when it is not drawn) in the form it is drawn in, the dot alone or the chip of marks and words (`chip_width`, a gap after
 /// it): the bar keeps what is left (`bar_keeps`). More things are wider, up to the fourth, whose marks stop and whose count goes on telling them all.
 pub(super) fn mark_room_of(count: usize, shown: Shown) -> f32 {
@@ -179,8 +200,8 @@ pub(super) fn marks_drawn(count: usize) -> usize {
     count.min(MOST_MARKS)
 }
 
-/// How the mark is drawn, from what there is room for: the marks and the words `Update (3)` (`Word`: a window of `WORD_FROM` points and more), the marks and the count alone (`Count`: a narrower window,
-/// and the foot of the list, which has the column's room and no more), or the green dot alone (`Dot`).
+/// How the mark is drawn, from what there is room for: the marks and the words `Update (3)` (`Word`: a window of `WORD_FROM` points and more, and a foot whose column has the room), the marks and the count
+/// alone (`Count`: a narrower window, and the foot of the usual column), or the green dot alone (`Dot`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Shown {
     Dot,
@@ -617,9 +638,11 @@ fn row_mark(row: &Newer, theme: Theme) -> gpui_kit::Div {
     widgets::tile_card(place, widgets::Painted { plate: gpui_kit::transparent_black(), shaded: false, card: None, ..paint }, face, None)
 }
 
-/// The rows of the chip's tooltip, one for each thing that has a newer version, in the order of the list.
-fn mark_tip_rows(rows: &[Newer]) -> Vec<widgets::TipRow> {
-    rows.iter().map(|row| (SharedString::from(row.tip_line()), None)).collect()
+/// The rows of the chip's tooltip, one for each thing that has a newer version, in the order of the list. Where the chip has no word of its own to say what it is for (the count alone, the dot) the
+/// tooltip begins with it, `Update (3)`: the word is the same in every place, and a person who rests on the marks reads it there.
+fn mark_tip_rows(rows: &[Newer], shown: Shown) -> Vec<widgets::TipRow> {
+    let title = (shown != Shown::Word).then(|| (SharedString::from(tail_text(rows.len(), Shown::Word)), None));
+    title.into_iter().chain(rows.iter().map(|row| (SharedString::from(row.tip_line()), None))).collect()
 }
 
 impl Workspace {
@@ -672,7 +695,6 @@ impl Workspace {
             return;
         }
         // A picture run has no time to wait for: it reads, asks and learns before the first frame.
-        #[cfg(feature = "offscreen")]
         if crate::widgets::deterministic_clock() {
             let kept = Record::load(&path);
             self.update_learn(kept.clone(), false, cx);
@@ -861,7 +883,7 @@ impl Workspace {
         let alone = shown == Shown::Dot;
         let open = self.update.list;
         let count = rows.len();
-        let tip = widgets::tip_rows_of(mark_tip_rows(rows), None, theme);
+        let tip = widgets::tip_rows_of(mark_tip_rows(rows, shown), None, theme);
         let button = div()
             .id("update-mark")
             .role(gpui_kit::Role::Button)
@@ -1519,6 +1541,8 @@ mod room_tests {
     }
 
     /// The tip of the chip has a line for each thing, named and with both versions, and a build that is named by its day is told by the day; none is longer than a line of a tip.
+    /// MENDED to the new fact (b4956): a chip that has no word of its own begins its tip with the word (`a_chip_with_no_word_begins_its_tip_with_the_word_a_chip_with_the_word_does_not`), so this asks for the tip of the
+    /// chip that has the word, whose lines are the things' own and nothing more.
     #[test]
     fn a_line_of_the_tip_is_the_name_and_the_two_versions_and_a_build_of_a_day_is_told_by_the_day() {
         let row = |name: &str, installed: &str, newest: &str, action: Action| Newer { name: name.into(), installed: installed.into(), newest: newest.into(), action };
@@ -1527,8 +1551,23 @@ mod room_tests {
             row("Cursor Agent", "2026.11.05-86047df", "2026.11.13-eacade1", Action::RunLine { key: "cursor", line: "cursor-agent update" }),
             row("Cursio", "0.1.0-alpha.1", "0.1.0-alpha.2", Action::OpenPage("https://example.test".into())),
         ];
-        let lines: Vec<String> = mark_tip_rows(&rows).iter().map(|(line, _)| line.to_string()).collect();
+        let lines: Vec<String> = mark_tip_rows(&rows, Shown::Word).iter().map(|(line, _)| line.to_string()).collect();
         assert_eq!(lines, ["Claude Code 2.1.0 \u{2192} 2.2.0", "Cursor Agent 2026.11.05 \u{2192} 2026.11.13", "Cursio 0.1.0-alpha.1 \u{2192} 0.1.0-alpha.2"]);
         assert!(lines.iter().all(|line| line.chars().count() <= widgets::TIP_LINE_CHARS), "{lines:?}");
+    }
+
+    /// A chip that has no word of its own (the count alone, the dot) begins its tip with the word that the chip says where it has the room, and the lines under it are the same; a chip with the word adds nothing.
+    #[test]
+    fn a_chip_with_no_word_begins_its_tip_with_the_word_a_chip_with_the_word_does_not() {
+        let row = |name: &str| Newer { name: name.into(), installed: "1.0.0".into(), newest: "1.1.0".into(), action: Action::OpenPage("https://example.test".into()) };
+        let rows = [row("One"), row("Two")];
+        let words = |shown: Shown| mark_tip_rows(&rows, shown).iter().map(|(line, _)| line.to_string()).collect::<Vec<String>>();
+        let with_word = words(Shown::Word);
+        assert_eq!(with_word.len(), rows.len(), "{with_word:?}");
+        for shown in [Shown::Count, Shown::Dot] {
+            let lines = words(shown);
+            assert_eq!(lines[0], tail_text(rows.len(), Shown::Word), "{shown:?}: the first line is the word of the chip");
+            assert_eq!(lines[1..], with_word[..], "{shown:?}: and the lines under it are the things' own");
+        }
     }
 }

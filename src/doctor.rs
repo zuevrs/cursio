@@ -442,11 +442,14 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
         lines.extend(windows::not_yet());
     }
     for machine in &facts.machines {
-        let what = format!("machine {}", machine.name);
+        // The name and the host are the config's text: a terminal reads what is in them as it reads the line they stand in, and a line break in them would end it.
+        let one_line = |text: &str| crate::remote::without_marks(text).replace('\n', " ");
+        let (name, host) = (one_line(&machine.name), one_line(&machine.host));
+        let what = format!("machine {name}");
         lines.push(match &machine.reached {
-            None => line(Mark::Off, &what, format!("{} (`cursio doctor --machines` tries to reach it)", machine.host), None),
-            Some(Ok(())) => line(Mark::Ok, &what, format!("{}: reached, and Cursio answers there", machine.host), None),
-            Some(Err(problem)) => line(Mark::Fix, &what, format!("{}: {}", machine.host, first_lines(problem, 3)), None),
+            None => line(Mark::Off, &what, format!("{host} (`cursio doctor --machines` tries to reach it)"), None),
+            Some(Ok(())) => line(Mark::Ok, &what, format!("{host}: reached, and Cursio answers there"), None),
+            Some(Err(problem)) => line(Mark::Fix, &what, format!("{host}: {}", first_lines(problem, 3)), None),
         });
     }
     lines
@@ -863,7 +866,6 @@ pub(crate) mod health;
 #[cfg(test)]
 mod health_tests;
 // How each agent stands, said for the rows of the Diagnostics page of the settings (b2609): only the window asks.
-#[cfg(feature = "gui")]
 pub(crate) mod standing;
 #[cfg(all(test, feature = "gui"))]
 mod standing_tests;
@@ -872,6 +874,8 @@ pub(crate) mod windows;
 mod windows_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod plain_lines_tests;
 #[cfg(test)]
 mod own_log_tests;
 #[cfg(test)]

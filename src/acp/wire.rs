@@ -341,20 +341,17 @@ pub fn parse(line: &str) -> Option<Message> {
 }
 
 pub(super) fn request(id: u64, method: &str, params: Value) -> String {
-    #[cfg(any(test, feature = "offscreen"))]
-    super::strict::on_request(method, &params);
+    crate::host::strict_request(method, &params);
     json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string()
 }
 
 pub(super) fn notice(method: &str, params: Value) -> String {
-    #[cfg(any(test, feature = "offscreen"))]
-    super::strict::on_notice(method, &params);
+    crate::host::strict_notice(method, &params);
     json!({"jsonrpc": "2.0", "method": method, "params": params}).to_string()
 }
 
 pub(super) fn reply(id: &Value, result: Value) -> String {
-    #[cfg(any(test, feature = "offscreen"))]
-    super::strict::on_reply(id, &result);
+    crate::host::strict_reply(id, &result);
     json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()
 }
 
@@ -428,8 +425,7 @@ fn drive_and_rest(path: &Path) -> (String, Vec<u8>) {
 }
 
 pub(super) fn refuse(id: &Value, code: i64, message: &str) -> String {
-    #[cfg(any(test, feature = "offscreen"))]
-    super::strict::on_refuse(id, code, message);
+    crate::host::strict_refuse(id, code, message);
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}).to_string()
 }
 

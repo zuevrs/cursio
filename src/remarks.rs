@@ -14,9 +14,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-#[cfg(any(feature = "gui", all(test, unix)))]
 pub(crate) mod keeping;
-#[cfg(any(feature = "gui", all(test, unix)))]
+#[allow(unused_imports)]
 pub use keeping::{Gathered, Kept, Moment, keep, log_tail};
 
 /// The folder of the keeps, in the person's home.
@@ -53,7 +52,6 @@ thread_local! {
 
 /// Whether this process is a trial window: it has a data folder of its own, which the window reads from `CURSIO_HOME` and never sets itself
 /// (`config::data_dir`). The key exists in such a window and in no other.
-#[cfg(any(feature = "gui", all(test, unix)))]
 pub fn is_trial() -> bool {
     std::env::var_os("CURSIO_HOME").is_some() || said_by_a_test()
 }
@@ -63,20 +61,17 @@ fn said_by_a_test() -> bool {
     AS_TRIAL.with(std::cell::Cell::get)
 }
 
-#[cfg(all(not(test), feature = "gui"))]
+#[cfg(not(test))]
 fn said_by_a_test() -> bool {
     false
 }
 
 /// The chord that opens the sheet on a Mac, as GPUI writes it: Shift, Option and Command with R (nothing in the table of the window's keys has it).
-#[cfg(any(feature = "gui", all(test, unix)))]
 pub(crate) const MAC_CHORD: &str = "alt-cmd-shift-r";
 /// The same on the other systems, which have Ctrl where a Mac has Command.
-#[cfg(any(feature = "gui", all(test, unix)))]
 pub(crate) const PC_CHORD: &str = "ctrl-alt-shift-r";
 
 /// The chord that opens the sheet, in a window that is a trial and in none else.
-#[cfg(any(feature = "gui", all(test, unix)))]
 pub fn chord(trial: bool) -> Option<&'static str> {
     trial.then_some(if cfg!(target_os = "macos") { MAC_CHORD } else { PC_CHORD })
 }

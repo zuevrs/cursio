@@ -21,7 +21,6 @@ pub fn text_editor() -> PathBuf {
 /// Whether Windows would RUN the file when it is opened as a double click does (`build228` t7): what a clone brings is not run by being shown, so the doors that open
 /// a file (`files::open`) hand such a file to the text editor and never to Windows' own way. The kind is the last ending of the name; Windows takes no account of the
 /// case of it, nor of the dots and spaces that a name ends in (`setup.exe.` is `setup.exe`), and a link is judged by what it leads to as well.
-#[cfg(any(feature = "gui", test))]
 pub fn runs_when_opened_on_windows(path: &Path) -> bool {
     let runs = |path: &Path| {
         let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
@@ -36,7 +35,6 @@ pub fn runs_when_opened_on_windows(path: &Path) -> bool {
 /// The kinds of file that Windows RUNS when it opens them as a double click does: programs and installers, scripts (the shells', the script host's, the
 /// interpreters that a developer's computer has), shortcuts and links (a `.lnk` and a `.url` start what they name), packages, what the system applies
 /// (a registry file, a theme, a control panel item), and a Java archive. A file that came with a clone has no mark of where it came from, so nothing asks first.
-#[cfg(any(feature = "gui", test))]
 const RUNS_WHEN_OPENED_ON_WINDOWS: [&str; 49] = [
     "exe", "com", "scr", "pif", "msi", "msp", "mst", "cpl", "msc", "mmc", "inf", "reg", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "url", "appref-ms",
     "application", "gadget", "website", "xbap", "settingcontent-ms", "search-ms", "library-ms", "msix", "msixbundle", "appx", "appxbundle", "appinstaller", "diagcab", "theme", "themepack",
@@ -129,7 +127,6 @@ pub fn find_program(name: &str, path_var: &OsStr) -> Option<PathBuf> {
 /// The program that an agent's command line starts, with no quotes round it: its first word that is no `NAME=value` (`agents::binary_of`). On Windows
 /// a word that opens a double quote that it does not close is a way with a space in it (`"C:\Program Files\nodejs\agent.cmd" --flag`: the line was cut
 /// at the space), and the program is what is between that quote and the next; a Unix reads a word as it always did.
-#[cfg(any(feature = "gui", test))]
 pub fn program_of(line: &str) -> Option<&str> {
     let word = crate::agents::binary_of(line)?;
     if cfg!(windows)
@@ -148,7 +145,6 @@ pub fn program_of(line: &str) -> Option<&str> {
 
 /// Whether a way (a name with a place in it, `has_separator`) is no program: not a file that can be run, nor, where a program needs an ending
 /// (`program_names`), one that the way makes with each of the endings of a program (`C:\tools\agent` is `agent.exe` or `agent.cmd`).
-#[cfg(any(feature = "gui", test))]
 pub fn way_is_no_program(way: &str) -> bool {
     !program_names(way).iter().any(|file| crate::os_fs::is_executable(Path::new(file)))
 }

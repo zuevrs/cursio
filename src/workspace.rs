@@ -157,7 +157,7 @@ mod whats_new_notes;
 mod whats_new;
 // The question about a default key that moved: one card for each move, one at a time (his b4153).
 mod moved_keys;
-// Two lines of the palette in this window's own words, `Refresh sessions` and `Copy debug info`, and the ladder of steps that `Set update automation...` lists (his b4163).
+// Two lines of the palette in this window's own words, `Refresh sessions` and `Copy diagnostics report`, and the ladder of steps that `Set update automation...` lists (his b4163).
 mod palette_words;
 mod update_levels;
 // The ladder of the update steps: where the switches stand on it, what a pick writes, what is read back (his b4163).
@@ -488,6 +488,9 @@ mod warm_first_watch_tests;
 mod carry_summary;
 #[cfg(all(test, feature = "offscreen"))]
 mod carry_summary_tests;
+// A pane that is closed lets go of what it made: the views, the field of a Thread, the terminal under it.
+#[cfg(all(test, feature = "offscreen"))]
+mod closed_pane_lets_go_tests;
 mod awake;
 #[cfg(all(test, feature = "offscreen"))]
 mod project_settings_tests;
@@ -728,7 +731,7 @@ mod keybinding_pick;
 // A key set on a command in the palette, and the Undo of the line that says so (b2510).
 mod key_remap;
 mod version_copy;
-// `Copy diagnostics` (b2577): what the window tells the diary, and the method that copies it.
+// `Copy recent events` (b2577): what the window tells the diary, and the method that copies it.
 mod diagnostics_copy;
 // `Copy settings path` (`build132_rex_small_parity` t2, b649): the path of the settings file on the clipboard.
 mod settings_path;
@@ -927,8 +930,8 @@ mod provider_failure_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_mark_window_tests;
 
-// A failure that is a limit is amber and says `Limit · back in 2h`, where it was red and said `Failed` (`fix186`, t1, b767).
-mod limit_mark;
+// A failure that is a limit is amber and says `Limit · back in 2h`, where it was red and said `Failed` (`fix186`, t1, b767). The bar of the Quick Entry says it too (b5054).
+pub(crate) mod limit_mark;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_mark_window_tests;
 
@@ -1633,6 +1636,10 @@ mod sheet_look;
 use sheet_look::pane_gap;
 #[cfg(all(test, feature = "offscreen"))]
 mod sheet_look_window_tests;
+// The text of the terminals held to a higher floor where the programs chose their colours for the other ground, and the one line that says why (`News::ProgramsFor`, b4939).
+mod raised_contrast;
+#[cfg(all(test, feature = "offscreen"))]
+mod raised_contrast_tests;
 // `Go to recent folder...`: the list of the folders, the line that makes the pane go to the one that is picked, and the key that is the pane's at its prompt.
 #[cfg(all(test, feature = "offscreen"))]
 mod recent_directory_window_tests;
@@ -1705,6 +1712,8 @@ mod computer_fold_kept_tests;
 mod resize_look_window_tests;
 // The capsules of a strip that floats: the row of the tabs, the chip of the project and the buttons each in one, as Rex lays its toolbar (b3314).
 mod strip_capsules;
+// The capsule behind the window's own buttons in that bar (b4430), and the room that the bar's first piece keeps clear of it.
+mod lights_capsule;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_capsules_tests;
 // The plus of the strip along the top is the last button of the bar's right group and stays where it is (b3931).
@@ -1812,6 +1821,22 @@ mod asleep_pressure_tests;
 mod add_folder;
 #[cfg(all(test, feature = "offscreen"))]
 mod add_folder_tests;
+// An agent that a person started by hand comes back with the model, the level of thought and the word of power that it was typed with (`restore_line.rs`).
+mod restore_line;
+#[cfg(all(test, feature = "offscreen", unix))]
+mod restore_line_window_tests;
+// A fork of an agent that has no fork of its own begins from a brief of the session (`handoff.rs`, `fork_by_brief`).
+#[cfg(all(test, feature = "offscreen"))]
+mod fork_by_brief_window_tests;
+// The pane of a Thread keeps 2,000 lines of scrollback at the most, a Terminal the settings' number (b4997).
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_scrollback_tests;
+// A paste is never written over a file, or through a link, that came to its name after the name was chosen (b4923).
+#[cfg(test)]
+mod files_ops_race_tests;
+// The sheet of a pull request goes when another project comes to the front, and a press on Make that comes first makes nothing (b4853).
+#[cfg(all(test, feature = "offscreen"))]
+mod ship_sheet_project_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1890,7 +1915,12 @@ pub(crate) fn foot_row() -> f32 {
 /// the 14 left the circles a point below the middle of their capsule (the owner's A1142, measured on his picture). The window's first placing (`app.rs`) and each move of the buttons to
 /// one row and back (`one_row.rs`) take it through here, so that the two cannot part.
 pub(crate) fn lights_fit(middle: f32, size: crate::sidebar::reveal::LightsSize) -> (f32, f32, f32) {
-    (crate::sidebar::reveal::EDGE + size.pad(), middle - size.height / 2.0, size.capsule())
+    lights_fit_in(middle, size, crate::sidebar::reveal::CAPSULE)
+}
+/// `lights_fit` for a capsule that is `thick` across: the bar along the top that lays its pieces in capsules gives the window's buttons the capsule of its own row (`strip_capsules::lights_capsule`), which is
+/// thicker than the pill's, so the first button stands further in and the capsule is wider by the same.
+pub(crate) fn lights_fit_in(middle: f32, size: crate::sidebar::reveal::LightsSize, thick: f32) -> (f32, f32, f32) {
+    (crate::sidebar::reveal::EDGE + size.pad_in(thick), middle - size.height / 2.0, size.capsule_in(thick))
 }
 /// Space between the window edge and the panes.
 const INSET: f32 = 12.0;
@@ -3164,6 +3194,9 @@ pub struct Workspace {
     giving: memory_notice::Giving,
     /// The folders that were added from the menu of a Thread, each with the agent it was added for, until the next Thread of that agent begins (`add_folder.rs`); never saved.
     added_folders: Vec<(crate::vendors::VendorId, PathBuf)>,
+    /// What was read of the words that an agent started by hand in each pane was typed with, for the program that was in front when it was read, so that the process table is
+    /// read once for a program and not at every save of the layout (`restore_line.rs`).
+    typed_by_hand: std::cell::RefCell<HashMap<PaneId, restore_line::Read>>,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

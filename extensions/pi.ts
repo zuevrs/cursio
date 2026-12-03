@@ -1,4 +1,4 @@
-// cursio-extension: 4
+// cursio-extension: 5
 //
 // Tells Cursio how pi is: at work, waiting for you, done, and registers Cursio's
 // own tools for the active chat_tools level. In a pane of Cursio it also adds the
@@ -7,13 +7,23 @@
 // `cursio hooks install pi` put this file here, and `cursio hooks uninstall pi`
 // takes it out again.
 //
-// It says nothing anywhere but in a pane or Thread of Cursio. What is said for
-// status is what Warp made up for agents to tell a terminal: one escape sequence
-// to the terminal, with a line of JSON in it.
+// It says nothing anywhere but in a pane or Thread of Cursio, and nothing at all
+// where the program that the pane names (CURSIO_BIN) is not there any more: a pi
+// that was started in a shell, a tmux or a terminal that kept the environment of
+// a pane of a Cursio that was taken away runs as if this file were not in its
+// folder. What is said for status is what Warp made up for agents to tell a
+// terminal: one escape sequence to the terminal, with a line of JSON in it.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
+
+// Whether the program that a pane of Cursio names in CURSIO_BIN, by its whole path, is gone. A name that is no whole path is not judged: the shell may find it
+// where this file cannot say, and what cannot be told is not taken for gone.
+function cursioIsGone(): boolean {
+  const program = process.env.CURSIO_BIN;
+  return Boolean(program) && isAbsolute(program as string) && !existsSync(program as string);
+}
 
 function parseConfigLevel(text: string): string | null {
   let chatTools: string | null = null;
@@ -266,6 +276,8 @@ export default function (pi: any) {
   const inPane = Boolean(process.env.WARP_CLI_AGENT_PROTOCOL_VERSION);
   const inThread = process.env.CURSIO_TOOLS !== undefined || Boolean(process.env.CURSIO_CHAT);
   if (!inPane && !inThread) return;
+  // No one is there to tell and nothing to ask: no tool is registered, no hook is taken and nothing is written to the terminal.
+  if (cursioIsGone()) return;
 
   if (typeof pi?.registerTool === "function") {
     const mcp = resolveCursioMcp();

@@ -125,6 +125,17 @@ impl AgentStanding {
     /// What is said of it, one sentence a line: its version against the newest one Cursio knows (the words of the Update fact where the last check of updates said
     /// anything), the adapter where it is not the one this Cursio uses, and how the hooks stand.
     pub fn lines(&self) -> Vec<String> {
+        self.lines_with(false)
+    }
+
+    /// The same lines for a row that has `hooks_phrase` at its right as its word. Where that word says how the hooks stand (`Hooks not installed`), the sentence under it is left
+    /// with what follows from it, so that a row does not say one fact twice; where the word is only a shorter name for a state that the sentence tells more of (`Hooks out of date`
+    /// over `Hooks are partly installed: 6 of 9`), the sentence stays whole. The report and `cursio doctor` have no word beside the lines and keep `lines`.
+    pub fn lines_under_word(&self) -> Vec<String> {
+        self.lines_with(matches!(self.hooks, Some(Hooks::Missing | Hooks::Silent | Hooks::Unreadable)))
+    }
+
+    fn lines_with(&self, word_has_the_state: bool) -> Vec<String> {
         let installed = self.health.fact(Kind::Installed);
         let update = self.health.fact(Kind::Update);
         let version = match installed.note.as_str() {
@@ -141,8 +152,8 @@ impl AgentStanding {
         }
         let hooks = self.health.fact(Kind::Hooks);
         lines.push(match &hooks.grade {
-            Grade::Attention(why) | Grade::Missing(why) => format!("{why}: {}", hooks.note),
-            Grade::Ok | Grade::Unknown => hooks.note.clone(),
+            Grade::Attention(why) | Grade::Missing(why) if !word_has_the_state => format!("{why}: {}", hooks.note),
+            Grade::Attention(_) | Grade::Missing(_) | Grade::Ok | Grade::Unknown => hooks.note.clone(),
         });
         lines
     }
@@ -309,7 +320,7 @@ pub fn report_text(look: &Look, plugins: &[PluginLine], hosted: bool, home: &str
     format!(
         "Cursio diagnostics\ncursio {}\nbuild {}\nsystem {}\nmade {} (UTC)\n\n{body}",
         env!("CARGO_PKG_VERSION"),
-        crate::BUILD,
+        crate::build_stamp::build(),
         look.system,
         crate::report::stamp(look.made),
     )

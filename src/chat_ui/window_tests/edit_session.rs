@@ -53,7 +53,7 @@ fn a_queued_message_taken_back_to_be_changed_has_a_banner_and_cancel_puts_it_bac
         assert!(!view.read(cx).editing_what_was_said());
         assert_eq!(view.read(cx).draft(cx), "half a thought", "the field has the words it had");
         // Said as a follow-up that waits, which puts it last of the three that waited (the window holds `one` and `three`: two places), and moved to the place that it had.
-        assert_eq!(said_so(), vec![say_again("two"), Input::QueueMove { from: 2, to: 1 }]);
+        assert_eq!(said_so(), vec![say_again("two"), Input::QueueMove { from: 2, to: 1, text: None }]);
         let after = drawn_at(window, cx, 900.0);
         assert!(!after.contains_key("chat-edit-banner"), "the banner is gone with the session: {:?}", names_with(&after, "chat-edit"));
         assert_ne!(view.read(cx).says, said, "and the field says its ordinary words again");
@@ -73,7 +73,7 @@ fn escape_in_the_field_cancels_the_session_and_does_not_stop_the_agent(cx: &mut 
         forget_told();
         window.press("escape", cx);
         assert!(!view.read(cx).editing_what_was_said(), "Escape is the Cancel of the banner");
-        assert_eq!(said_so(), vec![say_again("one"), Input::QueueMove { from: 2, to: 1 }, Input::QueueMove { from: 1, to: 0 }], "the message is back first of the three, and the agent was not stopped");
+        assert_eq!(said_so(), vec![say_again("one"), Input::QueueMove { from: 2, to: 1, text: None }, Input::QueueMove { from: 1, to: 0, text: None }], "the message is back first of the three, and the agent was not stopped");
     })
     .unwrap();
 }
@@ -87,7 +87,7 @@ fn a_message_that_was_changed_and_sent_stands_in_the_queue_where_it_stood(cx: &m
         write(window, cx, &view, "one, with more");
         forget_told();
         view.update(cx, |view, cx| view.send(window, cx));
-        assert_eq!(said_so(), vec![say_again("one, with more"), Input::QueueMove { from: 2, to: 1 }, Input::QueueMove { from: 1, to: 0 }], "told last of those that wait, then moved to the front where it stood");
+        assert_eq!(said_so(), vec![say_again("one, with more"), Input::QueueMove { from: 2, to: 1, text: None }, Input::QueueMove { from: 1, to: 0, text: None }], "told last of those that wait, then moved to the front where it stood");
         assert!(!view.read(cx).editing_what_was_said(), "the session ends with the send");
         assert_eq!(view.read(cx).draft(cx), "", "and the field is empty, as after any send");
     })

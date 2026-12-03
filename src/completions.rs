@@ -267,7 +267,7 @@ pub const VERBS: &[Verb] = &[
         "plugin",
         "plugins kept by the session server",
         &["list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev", "run", "install", "update", "rollback", "outdated", "search", "remove", "check"],
-        &["--json", "--machine", "--help", "--skill", "--call", "--with"],
+        &["--json", "--machine", "--help", "--skill", "--call", "--with", "--rust", "--python", "--node", "--description", "--release", "--ref", "--build", "--all", "--refresh"],
         More::Nothing,
     ),
     verb(
@@ -666,12 +666,15 @@ fn fish() -> String {
 /// What PowerShell's completer does with the tables that come before it in the script (`$verbs`, `$table`): the same as bash does, a word at a time. It
 /// gives back nothing where there is nothing to offer, and PowerShell then completes files, as it does for any command. Plain ASCII, as the script
 /// is read as the code page of the computer when it is a file without a mark (`powershell_script_is_ascii`).
-const POWERSHELL_ENGINE: &str = r#"    $found = New-Object 'System.Collections.Generic.List[System.Management.Automation.CompletionResult]'
+const POWERSHELL_ENGINE: &str = r#"    # A word that was begun in quotes comes with the quote that closes it ('b comes as 'b') and a quote alone as two: a name is matched against what is inside them, plain or curled.
+    $wordToComplete = $wordToComplete.Trim([char[]]@(39, 34, 0x2018, 0x2019, 0x201A, 0x201B, 0x201C, 0x201D, 0x201E))
+    $found = New-Object 'System.Collections.Generic.List[System.Management.Automation.CompletionResult]'
     $add = {
         param([string]$text, [string]$tip)
         if (-not $text.StartsWith($wordToComplete, [System.StringComparison]::OrdinalIgnoreCase)) { return }
         $shown = $text
-        if ($text -notmatch '^[\w.:@%+=,/\\-]+$') {
+        # Bare only where PowerShell reads the word as that word: a leading @ is a splat, a comma makes a list, and -x:y is a parameter with a value.
+        if ($text -notmatch '^(?!@)(?!-[^:]*:)[\w.:@%+=/\\-]+$') {
             $text = "'" + ($text -replace '[\u0027\u2018\u2019\u201a\u201b]', '$0$0') + "'"
         }
         if (-not $tip) { $tip = $shown }
@@ -685,12 +688,18 @@ const POWERSHELL_ENGINE: &str = r#"    $found = New-Object 'System.Collections.G
                 if ($typedWord -eq '--machine' -or $typedWord.StartsWith('--machine=')) { return }
             }
         }
+        # `cursio` prints UTF-8, and PowerShell reads what a program prints as the code page of the console, which in a window of a PC is the OEM one (437, 866): a name with a letter
+        # outside ASCII would come back as other letters. The console has it back as it was after the answer.
+        $console = $null
+        try { $console = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
         try {
             foreach ($line in @(& $program completions names $kind --described 2>$null)) {
                 $name, $about = ([string]$line) -split "`t", 2
                 if ($name) { & $add $name $about }
             }
-        } catch { }
+        } catch { } finally {
+            if ($console) { try { [Console]::OutputEncoding = $console } catch { } }
+        }
     }
     $textOf = {
         param($element)

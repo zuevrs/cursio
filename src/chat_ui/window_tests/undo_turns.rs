@@ -148,6 +148,12 @@ fn an_undone_turn_is_not_undone_twice(cx: &mut TestAppContext) {
         assert!(view.read(cx).can_undo_last_turn(cx), "before Undo All, the palette offers Undo the Last Turn");
 
         click_named(window, cx, &revert);
+    })
+    .unwrap();
+    // The files go back off the thread of the window (b4843): the press only begins it.
+    cx.run_until_parked();
+
+    cx.update_window(handle, |_, window, cx| {
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "a-before\n");
         let after_first = terminal.read(cx).chat().unwrap().items.clone();
         let undone_count = after_first.iter().filter(|item| matches!(item, Item::Undone { .. })).count();
@@ -159,8 +165,8 @@ fn an_undone_turn_is_not_undone_twice(cx: &mut TestAppContext) {
         );
         assert!(!view.read(cx).can_undo_last_turn(cx), "after Undo All, the palette does not offer Undo the Last Turn");
 
-        // Pressing the Undone area again (or calling revert_turn_changes / undo_last_turn) does not add Nothing restored.
-        click_named(window, cx, &revert);
+        // Pressing again (or calling revert_turn_changes / undo_last_turn) does not add Nothing restored: the card has no `Undo all` left to press, and what is called does nothing.
+        let _ = frames_of(window, cx);
         view.update(cx, |view, cx| {
             view.revert_turn_changes(footer, window, cx);
             view.undo_last_turn(window, cx);

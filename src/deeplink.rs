@@ -17,7 +17,7 @@
 //! What the Services menu of another program hands over (`services.rs`: the words that a person selected, the files that a person picked) is no link but takes the same road and is read as strictly:
 //! `selection` has the bounds and the refusals of a prompt's words, and `files` keeps the paths that the addresses name. Neither sends, runs or saves anything.
 
-use crate::chat_ui::issue_chip::ref_of_url;
+use crate::issue_ref::ref_of_url;
 use crate::open_door::path_of_url;
 use crate::sessions::{Product, valid_session_id};
 use std::path::PathBuf;
@@ -219,7 +219,7 @@ fn prompt(fields: &[(String, String)]) -> Handed {
     Ok(Link::AgentPrompt { agent: product.key().to_string(), text: text.to_string() })
 }
 
-/// `cursio://review?url=https://github.com/OWNER/REPO/pull/NUMBER`: the address is read as the rest of the window reads one (`issue_chip::ref_of_url`: github.com
+/// `cursio://review?url=https://github.com/OWNER/REPO/pull/NUMBER`: the address is read as the rest of the window reads one (`issue_ref::ref_of_url`: github.com
 /// and no other host, whole names, a number), and an issue is not a pull request.
 fn review(fields: &[(String, String)]) -> Handed {
     let each = field(fields, "url").and_then(ref_of_url).filter(|each| each.pull).ok_or(Refusal::NotAPullRequest)?;

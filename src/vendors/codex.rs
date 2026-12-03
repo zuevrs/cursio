@@ -150,14 +150,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // below, that `request_user_input` is the Plan mode's and that this tool is the one in every other mode (`mcp::ask::listed_for`). One real turn is the
     // proof of this flip (`Use your question tool to ask me one thing with two options`): the commit that made it is the one to revert if that turn fails.
     lacks_question_tool: true,
-    install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @openai/codex" }],
+    install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @openai/codex", note: tr_const!("Codex needs Node.js.") }],
     sign_in: "codex login",
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks. Cursio tells it to trust the setup",
         signed_in: super::first_hour::SignedIn { files: &[".codex/auth.json"], vars: &["OPENAI_API_KEY"], command: Some(&["login", "status"]) },
-        // Its one line is npm's, and a computer with no Node.js has no npm: the line says nothing of it, the card's `windows.needs` says Node.js, and no version is named anywhere.
-        install_note: tr_const!("Codex needs Node.js."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
@@ -188,9 +186,28 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (line 46: the value is parsed as TOML and, if that fails, taken as the raw string), and `model_reasoning_effort` is the key of its own config file that the settings sheet below
     // reads (`SHEET`, `effort`) (fix255): the screen begins at the Thread's level and not at the one in the person's `config.toml`. The levels are the stops that its Thread offers
     // (`fixtures/codex.json`: `reasoning_effort`).
+    // `typed`: what a person types by hand to widen, narrow or move Codex, as its help words each (`-C, --cd <DIR>`, `--add-dir <DIR>`: "additional directories that should be writable", `-p, --profile <NAME>`:
+    // "layer `$CODEX_HOME/<name>.config.toml`", `--enable` and `--disable <FEATURE>`, `--local-provider <OSS_PROVIDER>`, and the switches `--search`, `--oss`, `--strict-config`, `--no-daemon`,
+    // `--no-alt-screen`). NOT listed: `-c` for anything but the level (a general `key=value` that may carry a secret), `--remote*`, `--image`, `--worktree` (it would make a second worktree on every
+    // restart) and the sandbox and approval flags, which the card's `power` says in their own words.
     terminal_picks: super::terminal_picks::TerminalPicks {
         model: true,
         effort: Some(super::terminal_picks::EffortFlag { flag: "-c", key: Some("model_reasoning_effort"), levels: &["low", "medium", "high", "xhigh", "max", "ultra"] }),
+        typed: &[
+            super::terminal_picks::valued("--add-dir"),
+            super::terminal_picks::valued("--cd"),
+            super::terminal_picks::valued("-C"),
+            super::terminal_picks::valued("--profile"),
+            super::terminal_picks::valued("-p"),
+            super::terminal_picks::valued("--enable"),
+            super::terminal_picks::valued("--disable"),
+            super::terminal_picks::valued("--local-provider"),
+            super::terminal_picks::switch("--search"),
+            super::terminal_picks::switch("--oss"),
+            super::terminal_picks::switch("--strict-config"),
+            super::terminal_picks::switch("--no-daemon"),
+            super::terminal_picks::switch("--no-alt-screen"),
+        ],
     },
     // No setting of Codex's own was seen to force a level over a session's pick: Seen, not mended.
     forced_effort: None,
@@ -204,12 +221,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its rollout is written as the session goes, so a file written to a moment ago is a session that is going on. Its own list of agents (`codex agents`) is
     // the shared server's, asked by a client of its app-server protocol that Cursio has not got for this and that no check here could try against a real
     // server: not read (build272).
-    #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: codex_running }),
     mode_look: MODE_LOOK,
     // Since 0.157 every `codex` screen is a client of one shared server, which holds a thread while a screen has it: `codex resume ID` on a thread that the server holds
     // rejoins it, and on one that it does not hold begins a program of its own. So the door is asked first (`codex_bridge::shared_server_holds`, which starts nothing).
-    #[cfg(feature = "gui")]
     join: super::join::Door::Held(super::join::Holder::SharedServer),
     // `asyncTasks` (b2482): the adapter says every command that goes on in the background of its app server, and the roster that the Thread already reads keeps the Thread awake while one runs.
     // `diffPatch` (b2200): the adapter sends each change of a file as one Git patch with its `@@` headers, which say where in the file the change is; the card of a change draws the line
@@ -217,7 +232,6 @@ pub const SPEC: VendorSpec = VendorSpec {
     air: &["sessionFailure", "recommendedValue", "asyncTasks", "diffPatch"],
     // Its adapter answers `session/new` with the models and says in `initialize` that it can delete and close a session; the recorded wire lists no session after a `new`
     // (`codex-2.3.0-handshake.jsonl`).
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::OneShot,
     // The commands of Codex's own screen that its adapter does not answer: the entries of its `SlashCommand` enum less the ones that the adapter advertises, and less `/side` and
     // `/btw`, which the window's own side answers first (`Builtin::Side`).
@@ -260,7 +274,6 @@ const MODE_LOOK: super::mode_look::ModeLook = {
 };
 
 /// Codex's reader of what runs now: the clock of its rollout files (`sessions::write_clock`).
-#[cfg(feature = "gui")]
 fn codex_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
     crate::sessions::write_clock(crate::sessions::Product::Codex, look)
 }
@@ -493,7 +506,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
 /// stands against `approval_policy` and `sandbox_mode` while it runs, and its `reasoning_effort` chip against the level (`Pick::thread`). In its folder and in
 /// a project Codex reads `AGENTS.override.md` before `AGENTS.md`.
 const SHEET: SettingsSheet = SettingsSheet {
-    door: "Codex settings",
+    door: tr_const!("Codex settings"),
     file: Some(SettingsFile { names: &["config.toml"], format: FileFormat::Toml }),
     keys: &[
         SettingKey {

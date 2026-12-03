@@ -156,7 +156,7 @@ fn the_docs_and_the_built_in_skill_say_that_the_list_exists() {
     assert!(docs.contains("cursio actions --json"), "docs/agents.md does not say that `cursio actions --json` lists what an agent can run");
     let skill = crate::library::builtin_cursio_skill_md();
     assert!(skill.contains("cursio actions"), "the built-in skill does not say that `cursio actions` lists every verb and tool");
-    // The skill stays thin: a line more, not a page (`BUILTIN_CURSIO_SKILL_BODY` says it is at most 25 lines with its front matter, which
-    // `library::name_tabs_tests` holds for the skill with the line that asks for names as well).
+    // The skill stays thin: a line more, not a page (`BUILTIN_CURSIO_SKILL_COMMANDS` is the part that is written by hand, and `library::name_tabs_tests` holds the
+    // skill with the line that asks for names as well to 25 lines with its front matter).
     assert!(skill.lines().count() <= 24, "{} lines", skill.lines().count());
 }

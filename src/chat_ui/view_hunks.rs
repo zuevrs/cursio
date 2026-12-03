@@ -8,6 +8,20 @@ pub(super) fn model_menu_key() -> &'static str {
     crate::keymap::live::chord_or("\u{2318}/", "ctrl-/")
 }
 
+/// The marks of the hunks that were kept or put back (`ChatView::hunk_states`, by the id of the tool, or by its row where it has none) once the list is cut before the row `keep`
+/// (a rewind): the marks of the tools in the rows that are cut go, and those of the rows that stay are as they were. A tool that has no id is known by its row, so its mark would be
+/// inherited by whatever tool stands in that row after the rewind.
+pub(super) fn marks_before(states: &mut HashMap<(String, usize), chat_tools::HunkState>, items: &[Item], keep: usize) {
+    let known = |at: usize, item: &Item| match item {
+        Item::Tool(tool) => Some(if tool.id.is_empty() { at.to_string() } else { tool.id.clone() }),
+        _ => None,
+    };
+    // A tool that has a row before the cut stays, whatever its id says of the rows after it.
+    let stays: std::collections::HashSet<String> = items.iter().enumerate().take(keep).filter_map(|(at, item)| known(at, item)).collect();
+    let cut: std::collections::HashSet<String> = items.iter().enumerate().skip(keep).filter_map(|(at, item)| known(at, item)).filter(|id| !stays.contains(id)).collect();
+    states.retain(|(id, _), _| !cut.contains(id));
+}
+
 /// A chip that opens a menu of its own, with the tooltip of the control that keeps out of that menu's way (`widgets::TipGate`): what it says is not drawn over the menu that it opened,
 /// nor at the place where the pointer was pressed. The model's chip is no `widgets::ListButton` (its menu is a `ModelMenuButton`), so it asks for the gate itself and is told by the Thread
 /// whether a menu of the footer is open (`placing.menu`).
@@ -568,9 +582,11 @@ impl ChatView {
         self.stop(cx);
     }
 
-    /// Opens what a row has to show, or closes it. A reader who is near the end stays at it (`near_end`).
+    /// Opens what a row has to show, or closes it. The row that is pressed stays where the pointer is: a list that follows its end lets go of it, so that what opens grows below the row and does not
+    /// carry it up out of sight (`MessageScrollerState::press`). A reader who is near the end without following it is taken to it (`near_end`), after that.
     pub(super) fn toggle(&mut self, key: &str, row: usize, cx: &mut Context<Self>) {
         let near = self.near_the_end(cx);
+        self.list.update(cx, |list, cx| list.press(cx));
         if !self.flipped.remove(key) {
             self.flipped.insert(key.to_string());
         }
@@ -687,8 +703,8 @@ impl ChatView {
     }
 
     pub(crate) fn keep_turn_changes(&mut self, footer_ix: usize, cx: &mut Context<Self>) {
-        // What was put back is not kept: `Keep all` stays on the card where `Undone` stands, and `keep_last_turn` already refuses a turn that was put back.
-        if undo::footer_undone_in(self, footer_ix, cx) {
+        // What was put back is not kept, and what is being put back is not kept meanwhile: the card has no `Keep all` for either (`undo::Standing`), and the key of it refuses them too.
+        if !self.turn_standing(footer_ix, cx).offers_ways() {
             return;
         }
         let tool_hunks: Vec<(String, usize, usize)> = self
@@ -749,15 +765,18 @@ impl ChatView {
             (!turn_edits(&log.items, footer, &govern::folder_of(&log.cwd)).is_empty()).then_some(footer)
         });
         let Some(footer) = last else { return false };
-        if self.turn_change_state(footer) != chat_tools::HunkState::Pending || undo::footer_undone_in(self, footer, cx) {
+        if self.turn_standing(footer, cx) != undo::Standing::Open {
             return false;
         }
         self.keep_turn_changes(footer, cx);
         true
     }
 
-    pub(crate) fn revert_turn_changes(&mut self, footer_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if undo::footer_undone_in(self, footer_ix, cx) {
+    /// `Undo all` on the card of a turn's changes: where the turn has checkpoints the files go back through them, git asked and the files written off the thread of the window (`undo::begin_card_undo`:
+    /// a second press while it is at work does nothing, and what fails is said and stops there); where it has none, or they cannot be read, the turn's own patches put them back
+    /// (`revert_by_patches`). `_window` is the window of the press.
+    pub(crate) fn revert_turn_changes(&mut self, footer_ix: usize, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.turn_standing(footer_ix, cx).offers_ways() {
             return;
         }
         // The files of a Thread on another computer are not here to be put back, and a hunk is marked as put back where the undo wrote its file (a turn,
@@ -776,47 +795,15 @@ impl ChatView {
             }),
             _ => None,
         });
-        if let Some(turn) = checkpoint_turn
-            && let Ok(reading) = crate::chat_checkpoint::read(&turn)
-        {
-            if reading.is_back() {
-                self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
-                self.clear_undo_for_footer(footer_ix, cx);
-                if let Some(rows) = self.list_rows_of(footer_ix) {
-                    self.list.update(cx, |list, cx| {
-                        list.remeasure_items(rows, cx);
-                    });
-                }
-                cx.notify();
-                return;
-            }
-            if !reading.conflicts.is_empty() {
-                self.open_undo(turn, window, cx);
-                return;
-            }
-            if let Ok(report) = crate::chat_checkpoint::undo(&turn.root, &reading.start, &reading.end, &[]) {
-                let said = Item::Undone {
-                    turn: turn.n,
-                    scope: turn.scope.clone(),
-                    again: false,
-                    words: crate::chat_checkpoint::restored_words(&report),
-                    root: turn.root.to_string_lossy().into_owned(),
-                    around: None,
-                };
-                self.terminal.update(cx, |terminal, cx| terminal.chat_put(said, cx));
-                self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
-                self.clear_undo_for_footer(footer_ix, cx);
-                if let Some(rows) = self.list_rows_of(footer_ix) {
-                    self.list.update(cx, |list, cx| {
-                        list.remeasure_items(rows, cx);
-                    });
-                }
-                cx.notify();
-                return;
-            }
+        match checkpoint_turn {
+            Some(turn) => self.begin_card_undo(turn, cx),
+            None => self.revert_by_patches(footer_ix, cx),
         }
+    }
 
-        // Otherwise revert the turn's file patches directly on disk (inverse patch application with conflict check).
+    /// The turn's file patches are put back directly on disk (the inverse of each patch, with a check for what was changed since): the way for a turn that kept no checkpoints, and for one whose
+    /// checkpoints cannot be read.
+    pub(super) fn revert_by_patches(&mut self, footer_ix: usize, cx: &mut Context<Self>) {
         let (cwd, pending_hunks, pending_at, all_ids) = self
             .terminal
             .read(cx)

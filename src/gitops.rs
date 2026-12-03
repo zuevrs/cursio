@@ -56,18 +56,14 @@ mod halfway;
 mod merge_tests;
 /// The one reader of `gh pr list` that the two below call: the command line, the way what `gh` printed is read, and what a `gh` that is missing, signed out or
 /// without a GitHub remote is told as are in it, once (b3871).
-#[cfg(feature = "gui")]
 mod pr_list;
 /// The pull requests that GitHub merged, with the branch, the commit and the time of each, for the clean-up of a merged Task's Worktree (b872).
 /// The window alone asks them: the headless server has no window to clean from.
-#[cfg(feature = "gui")]
 mod merged;
-#[cfg(feature = "gui")]
 pub use merged::{Merged, merged_of, merged_pulls};
 /// The state of the pull request of each branch of a project (open, draft, merged, closed), for the list of sessions. The window alone asks it.
-#[cfg(feature = "gui")]
 mod pulls;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use pulls::{Pull, PullState, project_pulls, pull_of};
 /// What `gh` says when the network, GitHub's servers or its rate limit are the cause, told as the kind of trouble it is (fix132 r5).
 mod network;
@@ -78,6 +74,8 @@ mod probe;
 mod branch_changes_tests;
 #[cfg(test)]
 mod branch_renames_tests;
+#[cfg(test)]
+mod check_words_cut_tests;
 /// A `gh` of a test's own for the tests of the window, which are outside this module (`Place::fake_gh` does the same for the tests in it): the
 /// calls of the test's thread run it in the place of the first `gh` on the path, and `None` says there is none. A merge (`pr_merge`) is
 /// never run by a test that names none, so the real `gh` is not asked to merge.
@@ -109,10 +107,8 @@ mod wait_tests;
 #[cfg(test)]
 mod program_doors_tests;
 /// What a branch adds to the one it goes into, for the window's "Write it for me" (a window is what asks; the headless server has no use for it).
-#[cfg(feature = "gui")]
 mod range;
 /// What GitHub says of a failing check, line by line (a file, a line, a message): the list under a failing check in the Branch view (b3396). A window is what asks; the headless server has no view to show it in.
-#[cfg(feature = "gui")]
 pub mod annotations;
 #[cfg(test)]
 mod unhappy_repos_tests;
@@ -123,63 +119,59 @@ mod unhappy_repos2_tests;
 pub use cli::command;
 pub use commit::{commit_changes, commit_patch};
 /// The files of a commit as the window draws its page (`cursio git diff --commit` says them through the command line, which names no type of them).
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use commit::{Changed, Changes};
 pub use graph::{Graph, Lane, graph};
 pub use halfway::{halfway, way_back, words as halfway_words};
 pub use network::Unreachable;
 pub use probe::{Probe, probe};
 /// What the window asks of the command line in this process; the headless server has no window to ask.
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use cli::answer;
 pub use gh::{Check, CheckState, Checks, ItemKind, Mergeable, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_for_branch, pr_merge, pr_ready, pull_view};
 /// A merge that leaves the agent's line out of its message (the key `merge_drop_agent_line`): what the merges of a window ask for. `cursio git pr merge` has no config to read the key from, and keeps the message as it is.
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use gh::{MergeAs, pr_merge_with};
 /// The GitHub repositories that the remotes of a folder are: what the window reads to tell which links of a Thread are of its own project (the
 /// chips of `chat_ui::issue_chip`). The headless server has no Thread to look at.
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use gh::github_repos;
 /// What the window hands over: an issue or a pull request that somebody wrote, and a person's words for one. The headless server reads them
 /// through `cursio git` and has no window to name them in.
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use gh::{Hold, Item, Named};
 /// What a pull request has to say to an agent: the checks that failed and the words of reviewers (see `report`).
 pub use report::{failed_ci_report, pr_review_comments};
 /// The same, as what a window puts on the line of an agent: the headless server has no window to do that. A project on another
 /// computer is read by the Cursio there, and what it printed is `CiReport` and `ReviewReport` again (`received` makes them safe).
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use report::{CiReport, ReviewReport, Told, failed_ci_told, pr_review_told, told_ci, told_review};
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use range::{base_subjects, branch_commits, branch_diff};
 /// A file as a revision of the project has it (`git show REV:path`) and the revisions it is offered at: what the window's view of a file `at` a
 /// commit reads (`build100_g3`, t5). The headless server has no window to show it in.
-#[cfg(feature = "gui")]
 mod show;
 #[cfg(all(test, feature = "gui"))]
 mod show_tests;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use show::{Held, MOST_SHOWN, Revision, file_at, revisions_of};
 // A commit and a branch as the text that an agent is given (`@git:` in the field of a Thread).
-#[cfg(feature = "gui")]
 mod mention;
 #[cfg(all(test, feature = "gui"))]
 mod mention_tests;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use mention::{Beyond, MOST_BRANCH_COMMITS, branch_beyond, commit_text};
 /// Who wrote each line of a file (`git blame`): the column that the window's view of a file can show beside its lines (`Show git blame`). The headless server has no window to show it in.
-#[cfg(feature = "gui")]
 mod blame;
 #[cfg(all(test, feature = "gui"))]
 mod blame_tests;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use blame::{Facts, blame_of};
 /// The link to a file on the page of the host that keeps the project's remote (`Copy remote URL`). The headless server has no window to copy it in.
-#[cfg(feature = "gui")]
 mod remote_link;
 #[cfg(all(test, feature = "gui"))]
 mod remote_link_tests;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use remote_link::file_link;
 // The window only names what stopped a link in its tests; the words of it are said by the method `words`.
 #[cfg(all(test, feature = "gui"))]
@@ -189,19 +181,19 @@ pub mod stash;
 #[cfg(test)]
 mod stash_tests;
 // The window names `Stash`, `Tag` and `FileCommit`; the headless server only runs the verbs, and its tests name them through `super::*`.
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+#[allow(unused_imports)]
 pub use stash::{Stash, stashes};
 /// The tags of a project: names on commits, made at the commit the folder is on and taken away (`cursio git tag`; the menu behind the three dots).
 pub mod tags;
 #[cfg(test)]
 mod tags_tests;
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+#[allow(unused_imports)]
 pub use tags::{Tag, tags};
 /// The history of one file: the commits that touched it, renames followed (`cursio git log FILE`; the line `File history` of the menu of a file).
 pub mod history;
 #[cfg(test)]
 mod history_tests;
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+#[allow(unused_imports)]
 pub use history::{FileCommit, file_log};
 /// What the commits that a turn made are, read from HEAD's own log after the turn: the card of what a turn did in git (`b2072`, N17).
 pub mod turn;
@@ -220,11 +212,10 @@ mod ready_tests;
 #[cfg(test)]
 mod against_tests;
 /// The address of a file on the site of its project's remote (`Copy remote URL` in the menu of a file): GitHub, GitLab and Bitbucket, built from what git keeps and no more.
-#[cfg(feature = "gui")]
 mod remote_url;
 #[cfg(all(test, feature = "gui"))]
 mod remote_url_tests;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use remote_url::{NoUrl, remote_url_of};
 /// Starting a repository in a folder that has none: only the `.git` folder is made, and a folder that has one is left as it is (b3402).
 #[cfg(all(test, feature = "gui"))]
@@ -236,9 +227,8 @@ mod subfolder_tests;
 #[cfg(all(test, feature = "gui"))]
 mod pace_tests;
 /// The top of the working tree that a project's folder is in: where the files that `status` names are found (b4014). The window alone asks it.
-#[cfg(feature = "gui")]
 mod top;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use top::top_of;
 
 /// A commit's name: its hash, in full.
@@ -399,66 +389,70 @@ fn one_line(name: &str) -> String {
 }
 
 impl std::fmt::Display for Error {
+    /// The sentence of the failure, in the language of the window that shows it (b1898: a push that failed or a branch with no upstream was said in English inside a Russian line). Where nothing
+    /// speaks Russian (a test, the session server, a scripted run) the table is not asked and the words are these.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::NoGit => f.write_str(disk::GIT_NOT_INSTALLED),
-            Error::NotARepo => write!(f, "this folder is not a git repository"),
-            Error::BadPath { path } => write!(f, "not a path inside the project: {}", one_line(path)),
-            Error::NoChange { path } => write!(f, "nothing has changed at {}", one_line(path)),
-            Error::BadName { name } => write!(f, "not a branch name: {}", one_line(name)),
-            Error::EmptyMessage => write!(f, "the commit message is empty"),
-            Error::NoIdentity => write!(
-                f,
+            Error::NoGit => f.write_str(tr!("git is not installed")),
+            Error::NotARepo => f.write_str(tr!("this folder is not a git repository")),
+            Error::BadPath { path } => f.write_str(&tr_f!("not a path inside the project: {}", one_line(path))),
+            Error::NoChange { path } => f.write_str(&tr_f!("nothing has changed at {}", one_line(path))),
+            Error::BadName { name } => f.write_str(&tr_f!("not a branch name: {}", one_line(name))),
+            Error::EmptyMessage => f.write_str(tr!("the commit message is empty")),
+            Error::NoIdentity => f.write_str(tr!(
                 "git does not know who you are: run `git config --global user.name \"Your Name\"` and `git config --global user.email you@example.com`"
-            ),
-            Error::NothingStaged => write!(f, "nothing is staged, so there is nothing to commit"),
-            Error::Conflicts => write!(f, "files are in conflict: settle them first"),
-            Error::Busy => write!(f, "another git is at work in this project: try again in a moment"),
-            Error::Hook { output } => write!(f, "a git hook stopped it: {}", gist(output)),
-            Error::NoUpstream => write!(f, "this branch has no upstream yet: publish it first"),
-            Error::Detached => write!(f, "HEAD is not on a branch"),
-            Error::NoRemote => write!(f, "this project has no remote to push to (add one with `git remote add origin URL`)"),
-            Error::Rejected { .. } => write!(f, "the remote has commits that this branch does not: pull first"),
-            Error::NotFastForward { .. } => {
-                write!(f, "cannot fast-forward: this branch and its upstream have each moved, so merge or rebase in a terminal")
-            }
-            Error::Dirty { .. } => write!(f, "your changes would be overwritten: commit or discard them first"),
-            Error::Auth { .. } => write!(f, "the remote did not accept who git is: check its credentials (ssh key or credential helper)"),
-            Error::Offline { .. } => write!(f, "cannot reach the remote: is there a network?"),
-            Error::Timeout { secs } => write!(f, "it did not answer in {}: try again", crate::elapsed::span(*secs)),
-            Error::Stale => write!(f, "the file has changed since you looked at it: look again"),
-            Error::NotConfirmed => write!(f, "that cannot be taken back, and was not confirmed"),
-            Error::Failed { output, .. } if output.trim().is_empty() => write!(f, "git failed without saying why"),
-            Error::Failed { output, .. } => write!(f, "git said: {}", gist(output)),
-            Error::GhMissing => write!(f, "gh is not installed"),
-            Error::GhNotSignedIn => write!(f, "gh is not signed in: run gh auth login"),
-            Error::NoGithubRemote => write!(f, "this folder has no GitHub remote"),
-            Error::EmptyTitle => write!(f, "the pull request needs a title"),
-            Error::NotPushed => write!(f, "the branch is not on the remote yet: push it first"),
-            Error::PrExists { url } => write!(f, "this branch has a pull request already: {url}"),
-            Error::GhFailed { output, .. } if output.trim().is_empty() => write!(f, "gh failed without saying why"),
-            Error::GhFailed { output, .. } => write!(f, "gh said: {}", gist(output)),
+            )),
+            Error::NothingStaged => f.write_str(tr!("nothing is staged, so there is nothing to commit")),
+            Error::Conflicts => f.write_str(tr!("files are in conflict: settle them first")),
+            Error::Busy => f.write_str(tr!("another git is at work in this project: try again in a moment")),
+            Error::Hook { output } => f.write_str(&tr_f!("a git hook stopped it: {}", gist(output))),
+            Error::NoUpstream => f.write_str(tr!("this branch has no upstream yet: publish it first")),
+            Error::Detached => f.write_str(tr!("HEAD is not on a branch")),
+            Error::NoRemote => f.write_str(tr!("this project has no remote to push to (add one with `git remote add origin URL`)")),
+            Error::Rejected { .. } => f.write_str(tr!("the remote has commits that this branch does not: pull first")),
+            Error::NotFastForward { .. } => f.write_str(tr!("cannot fast-forward: this branch and its upstream have each moved, so merge or rebase in a terminal")),
+            Error::Dirty { .. } => f.write_str(tr!("your changes would be overwritten: commit or discard them first")),
+            Error::Auth { .. } => f.write_str(tr!("the remote did not accept who git is: check its credentials (ssh key or credential helper)")),
+            Error::Offline { .. } => f.write_str(tr!("cannot reach the remote: is there a network?")),
+            Error::Timeout { secs } => f.write_str(&tr_f!("it did not answer in {}: try again", crate::elapsed::span(*secs))),
+            Error::Stale => f.write_str(tr!("the file has changed since you looked at it: look again")),
+            Error::NotConfirmed => f.write_str(tr!("that cannot be taken back, and was not confirmed")),
+            Error::Failed { output, .. } if output.trim().is_empty() => f.write_str(tr!("git failed without saying why")),
+            Error::Failed { output, .. } => f.write_str(&tr_f!("git said: {}", gist(output))),
+            Error::GhMissing => f.write_str(tr!("gh is not installed")),
+            Error::GhNotSignedIn => f.write_str(tr!("gh is not signed in: run gh auth login")),
+            Error::NoGithubRemote => f.write_str(tr!("this folder has no GitHub remote")),
+            Error::EmptyTitle => f.write_str(tr!("the pull request needs a title")),
+            Error::NotPushed => f.write_str(tr!("the branch is not on the remote yet: push it first")),
+            Error::PrExists { url } => f.write_str(&tr_f!("this branch has a pull request already: {url}", url = url)),
+            Error::GhFailed { output, .. } if output.trim().is_empty() => f.write_str(tr!("gh failed without saying why")),
+            Error::GhFailed { output, .. } => f.write_str(&tr_f!("gh said: {}", gist(output))),
             // The sentence first and `gh`'s own line behind it: the line is what to look up, and not what a person reads first.
-            Error::GhUnreachable { why, output } if output.trim().is_empty() => write!(f, "{}", why.words()),
-            Error::GhUnreachable { why, output } => write!(f, "{} (gh said: {})", why.words(), one_line(&gist(output))),
-            Error::NothingToUndo => write!(f, "there is no earlier commit to go back to"),
-            Error::MergeCommit => write!(f, "the last commit is a merge: take it back in a terminal, where its two sides can be told apart"),
-            Error::NoSuchItem { number } => write!(f, "GitHub has no issue or pull request #{number} for this project"),
-            Error::NotItsOwn { number } => write!(f, "#{number} is not the pull request of this branch, and only that one is merged from here"),
-            Error::NotReady { why } => write!(f, "it is not ready to merge: {why}"),
-            Error::NothingToRestore => write!(f, "there is no deleted branch to bring back: it was brought back already, or it was deleted more than 7 days ago"),
+            Error::GhUnreachable { why, output } if output.trim().is_empty() => f.write_str(&why.words()),
+            Error::GhUnreachable { why, output } => f.write_str(&tr_f!("{} (gh said: {})", why.words(), one_line(&gist(output)))),
+            Error::NothingToUndo => f.write_str(tr!("there is no earlier commit to go back to")),
+            Error::MergeCommit => f.write_str(tr!("the last commit is a merge: take it back in a terminal, where its two sides can be told apart")),
+            Error::NoSuchItem { number } => f.write_str(&tr_f!("GitHub has no issue or pull request #{number} for this project", number = number)),
+            Error::NotItsOwn { number } => {
+                // The number is a hole with its `#`: a row of the table that begins with `#` is a comment.
+                f.write_str(&tr_f!("{pull} is not the pull request of this branch, and only that one is merged from here", pull = format!("#{number}")))
+            }
+            Error::NotReady { why } => f.write_str(&tr_f!("it is not ready to merge: {why}", why = why)),
+            Error::NothingToRestore => {
+                f.write_str(tr!("there is no deleted branch to bring back: it was brought back already, or it was deleted more than 7 days ago"))
+            }
             Error::Halfway { old, new } => f.write_str(&halfway::words(old, new)),
-            Error::HeadMoved => write!(f, "A new commit landed after you looked. Look again, then merge."),
-            Error::Exists { path } => write!(f, "{} is there already: give a folder that is not, and nothing is written over it", one_line(path)),
-            Error::Cancelled => write!(f, "it was stopped"),
-            Error::BadAddress { address } => write!(f, "not an address to clone from: {}", one_line(address)),
-            Error::NothingToStash => write!(f, "nothing has changed, so there is nothing to stash"),
-            Error::NoSuchStash { name } => write!(f, "there is no stash {}: it was dropped, or the list has changed", one_line(name)),
-            Error::BadTag { name } => write!(f, "not a tag name: {}", one_line(name)),
-            Error::TagExists { name } => write!(f, "there is a tag {} already", one_line(name)),
-            Error::NoSuchTag { name } => write!(f, "there is no tag {}", one_line(name)),
-            Error::NotChanged { why } => write!(f, "the pull request was not changed: {why}"),
-            Error::NoSuchCommit { name } => write!(f, "there is no commit {}", one_line(name)),
+            Error::HeadMoved => f.write_str(tr!("A new commit landed after you looked. Look again, then merge.")),
+            Error::Exists { path } => f.write_str(&tr_f!("{} is there already: give a folder that is not, and nothing is written over it", one_line(path))),
+            Error::Cancelled => f.write_str(tr!("it was stopped")),
+            Error::BadAddress { address } => f.write_str(&tr_f!("not an address to clone from: {}", one_line(address))),
+            Error::NothingToStash => f.write_str(tr!("nothing has changed, so there is nothing to stash")),
+            Error::NoSuchStash { name } => f.write_str(&tr_f!("there is no stash {}: it was dropped, or the list has changed", one_line(name))),
+            Error::BadTag { name } => f.write_str(&tr_f!("not a tag name: {}", one_line(name))),
+            Error::TagExists { name } => f.write_str(&tr_f!("there is a tag {} already", one_line(name))),
+            Error::NoSuchTag { name } => f.write_str(&tr_f!("there is no tag {}", one_line(name))),
+            Error::NotChanged { why } => f.write_str(&tr_f!("the pull request was not changed: {why}", why = why)),
+            Error::NoSuchCommit { name } => f.write_str(&tr_f!("there is no commit {}", one_line(name))),
         }
     }
 }
@@ -1347,11 +1341,9 @@ pub fn parse_status(said: &[u8]) -> Status {
 
 /// What has changed in a project, in the index and in the folder, and which branch it is on.
 pub fn status(root: &Path) -> Result<Status, Error> {
-    #[cfg(feature = "gui")]
     let started = Instant::now();
     let ran = git_ok(root, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"], QUICK, true, None)?;
     // How long it took is kept in memory for the one line of Settings that says git is slow (`git_pace`).
-    #[cfg(feature = "gui")]
     crate::git_pace::seen(root, started.elapsed());
     Ok(status_of(&ran.stdout, ran.cut))
 }
@@ -1419,7 +1411,6 @@ fn in_conflict(root: &Path) -> Result<bool, Error> {
 /// left as it is (git says it reinitialized it), and a folder that is not there is `Error::NotARepo`, as it is for every call here. Whether a folder
 /// should be offered one (it must not be inside a repository already, or the git of a nested folder would be made) is for the caller to ask. The window alone asks it:
 /// the headless server has no window to start a repository from.
-#[cfg(feature = "gui")]
 pub fn init(root: &Path) -> Result<(), Error> {
     git_ok(root, &["init", "--quiet"], WRITE, false, None).map(|_| ())
 }
@@ -2397,6 +2388,12 @@ fn log_tail(log: &str) -> String {
     let mut kept = lines[from..].join("\n");
     if kept.len() > MOST_LOG_BYTES {
         let mut at = kept.len() - MOST_LOG_BYTES;
+        // The start of what is kept is the start of a whole cluster, not of a family of emoji with its first member gone. A cluster that is longer than a family is
+        // nobody's text, and the walk to its end is cut short, so that a hostile line of marks is not a long one.
+        let limit = at + 64;
+        while at < limit && !crate::graphemes::is_edge(&kept, at) {
+            at += 1;
+        }
         while !kept.is_char_boundary(at) {
             at += 1;
         }
@@ -2415,8 +2412,10 @@ fn checks_summary(printed: &str, name: &str, link: Option<&str>) -> Option<Strin
     let all: Vec<serde_json::Value> = serde_json::from_str(printed.trim()).ok()?;
     let said = |item: &serde_json::Value, key: &str| {
         let words = inert(item.get(key)?.as_str()?);
-        let words: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MOST_SAID_OF_CHECK).collect();
-        (!words.is_empty()).then_some(words)
+        let joined = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        // A stranger's words are cut between whole clusters: a family of emoji that does not fit is left out, not given as one of its members.
+        let words = crate::graphemes::head(&joined, MOST_SAID_OF_CHECK);
+        (!words.is_empty()).then(|| words.to_string())
     };
     let mut found = Vec::new();
     for item in all.iter().filter(|item| item.get("name").and_then(|check| check.as_str()) == Some(name)) {

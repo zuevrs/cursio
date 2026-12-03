@@ -338,7 +338,6 @@ pub fn fold(lines: Vec<Line>) -> Vec<Line> {
 /// What the lines of a feed say in a run that takes pictures to keep (`widgets::deterministic_clock`): each is `just now`, the word of the
 /// newest bucket, and a pane that finished took no time, so that two pictures of one scene read the same. What the clock of the
 /// machine would change from one picture to the next is how long ago each line was and how long a quick pane took (`Done in 1s`).
-#[cfg(feature = "offscreen")]
 pub fn steady(lines: Vec<Line>) -> Vec<Line> {
     lines.into_iter().map(|line| Line { ago: crate::elapsed::ago(0), words: line_words(line.kind, None), ..line }).collect()
 }
@@ -367,7 +366,18 @@ pub fn wake_after_name(state: AgentState, said: Option<&str>) -> Option<String> 
 /// one line of a note, cut at `WAKE_SAID_MOST` letters, would lose there what the chevron is for. A message of one short line is the note's words,
 /// letter for letter. None for an agent at work.
 pub fn report_after_name(state: AgentState, said: Option<&str>) -> Option<String> {
-    sentence_after_name(state, said.map(|said| said.trim().to_string()))
+    // The row is the window's: it says the sentence in the window's language. The note (`wake_note`) is kept, dumped and told to the engine in English, so that what waits for its words finds
+    // them in every language; the keys here are the English with the space that stands before it, so that the bare `failed` (the state of a call, said in another way) is not the one of this row.
+    let said = said.map(str::trim).filter(|said| !said.is_empty());
+    Some(match (state, said) {
+        (AgentState::Waiting, Some(ask)) => tr_f!(" needs you: {ask}", ask = ask),
+        (AgentState::Waiting, None) => tr!(" needs you").to_string(),
+        (AgentState::Done, Some(msg)) => tr_f!(" is done: \u{201c}{msg}\u{201d}", msg = msg),
+        (AgentState::Done, None) => tr!(" is done").to_string(),
+        (AgentState::Error, Some(msg)) => tr_f!(" failed: {msg}", msg = msg),
+        (AgentState::Error, None) => tr!(" failed").to_string(),
+        (AgentState::Working, _) => return None,
+    })
 }
 
 /// The sentence that a state makes with the words that were said, after the name: what `wake_after_name` and `report_after_name` share.
@@ -734,6 +744,34 @@ mod tests {
         feed.lines[0].times = 25;
         assert_eq!(feed.describe("chat feed", 1)[1], "chat feed line: reviewer | Needs you | \u{d7}25 | just now | said: Run the tests?");
         assert!(Feed::default().describe("chat feed", 5).is_empty(), "a strip that is not drawn says nothing");
+    }
+
+    #[test]
+    fn the_row_of_a_report_says_its_sentence_in_the_language_of_the_window_and_the_note_that_is_kept_stays_in_english() {
+        let cases = [
+            (AgentState::Waiting, Some("Run the tests?")),
+            (AgentState::Waiting, None),
+            (AgentState::Done, Some("Wrote the schema")),
+            (AgentState::Done, None),
+            (AgentState::Error, Some("exit 1")),
+            (AgentState::Error, None),
+        ];
+        // English is the note's sentence, letter for letter: the row and what waits for the words of the note are one text.
+        for (state, said) in cases {
+            assert_eq!(report_after_name(state, said), wake_after_name(state, said), "{state:?} {said:?}");
+        }
+        assert_eq!(report_after_name(AgentState::Working, Some("x")), None, "an agent at work is nothing to tell");
+        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        for (state, said) in cases {
+            let row = report_after_name(state, said).expect("a row");
+            let note = wake_after_name(state, said).expect("a note");
+            assert_ne!(row, note, "the window's language is not the note's: {state:?} {said:?}");
+            assert!(row.starts_with(' ') && !row.contains("needs you") && !row.contains("is done") && !row.contains("failed"), "{row}");
+            if let Some(words) = said {
+                assert!(row.contains(words), "what the helper said is said as it was: {row}");
+            }
+            assert!(note.contains("needs you") || note.contains("is done") || note.contains("failed"), "the note is English in every language: {note}");
+        }
     }
 
     #[test]

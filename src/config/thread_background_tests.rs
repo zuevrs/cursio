@@ -1,5 +1,5 @@
-//! The key `thread_background` (`design30_thread_glyph_field`, and b2636 for the three words after `off`): what an empty file says, what the file's five words give, that a
-//! wrong word costs the key and not the file, the line of the template where a person finds it, the row of `docs/REFERENCE.md` that tells it and what the settings write for it.
+//! The key `thread_background` (`design30_thread_glyph_field`): what an empty file says, what the file's two words give, that the words of the three pictures that went are read as the field,
+//! that a wrong word costs the key and not the file, the line of the template where a person finds it, the row of `docs/REFERENCE.md` that tells it and what the settings write for it.
 use super::*;
 use crate::atomic_file::kit;
 use crate::config_edit::{Change, Pick, Setting, apply};
@@ -17,17 +17,14 @@ fn load(name: &str, text: &str) -> (Config, Option<String>) {
     read
 }
 
-/// The five words, in the order of the list that the row of Settings is made from (`chat_ui::backdrops::LIST`, whose own test holds it to this).
-const WORDS: [(&str, ThreadBackground); 5] = [
-    ("glyphs", ThreadBackground::Glyphs),
-    ("off", ThreadBackground::Off),
-    ("aurora", ThreadBackground::Aurora),
-    ("dots", ThreadBackground::Dots),
-    ("dusk", ThreadBackground::Dusk),
-];
+/// The two words, in the order of the list that the row of Settings is made from (`chat_ui::backdrops::LIST`, whose own test holds it to this).
+const WORDS: [(&str, ThreadBackground); 2] = [("glyphs", ThreadBackground::Glyphs), ("off", ThreadBackground::Off)];
+
+/// The words of the three small pictures that the window used to draw itself, which a file written before they went may still say.
+const WENT: [&str; 3] = ["aurora", "dots", "dusk"];
 
 #[test]
-fn the_field_is_there_until_the_person_says_another_word_and_the_five_words_are_read() {
+fn the_field_is_there_until_the_person_says_another_word_and_the_two_words_are_read() {
     use ThreadBackground::*;
     assert_eq!(Config::default().thread_background, Glyphs);
     assert_eq!(Config::parse("").unwrap().thread_background, Glyphs, "an old file that says nothing has the field, as every new one does");
@@ -35,14 +32,27 @@ fn the_field_is_there_until_the_person_says_another_word_and_the_five_words_are_
         assert_eq!(Config::parse(&format!("thread_background = \"{word}\"")).unwrap().thread_background, want, "{word}");
         assert_eq!(want.word(), word, "the word that is written is the word that is read");
     }
-    // MENDED to the new fact (b2636): the three words after `off` are read, and a word that is none of the five is still refused.
-    assert!(Config::parse("thread_background = \"matrix\"").is_err(), "a word that is none of the five is refused by the strict reader");
+    // MENDED to the new fact (rule 8): the three words after `off` went with their pictures, and a word that is none of the two is still refused.
+    assert!(Config::parse("thread_background = \"matrix\"").is_err(), "a word that is none of the two is refused by the strict reader");
     assert!(Config::parse("thread_background = \"plain\"").is_err(), "`Plain` is the name of the row, the word of the file is `off`");
-    assert!(Config::parse("thread_background = false").is_err(), "a switch is not one of the five");
+    assert!(Config::parse("thread_background = false").is_err(), "a switch is not one of the two");
     assert_eq!(Config::parse(&template_line("thread_background")).unwrap().thread_background, Glyphs, "the template's line is the default");
     let first_table = TEMPLATE.lines().position(|line| line.starts_with("# [")).unwrap();
     let at = TEMPLATE.lines().position(|line| line.starts_with("# thread_background = ")).unwrap();
     assert!(at < first_table, "the key stands before the first table of the template");
+}
+
+#[test]
+fn the_words_of_the_pictures_that_went_are_read_as_the_field_and_no_fault_is_told() {
+    for word in WENT {
+        assert_eq!(Config::parse(&format!("thread_background = \"{word}\"")).unwrap().thread_background, ThreadBackground::Glyphs, "{word}: the strict reader reads the field");
+        let (config, problem) = load(&format!("thread-background-went-{word}"), &format!("tabs = \"vertical\"\nthread_background = \"{word}\"\n"));
+        assert_eq!(config.thread_background, ThreadBackground::Glyphs, "{word}: the field of letters");
+        assert_eq!(config.tabs, TabsLayout::Vertical, "{word}: the rest of the file is used");
+        assert_eq!(problem, None, "{word}: a file written before the picture went has no fault");
+        assert_eq!(ThreadBackground::from_word(word), Some(ThreadBackground::Glyphs), "{word}");
+    }
+    assert_eq!(ThreadBackground::from_word("plasma"), None, "a word that never was one is still no word");
 }
 
 #[test]
@@ -92,7 +102,7 @@ fn the_reference_tells_thread_background() {
         "20 seconds",
         "`agent_icons`",
         "reduced motion",
-        "none of the five",
+        "none of these",
         // b2695: a plugin's scene is named by its key and kept in the file while the plugin is off.
         "`plugin-id/scene-id`",
         "`[[backgrounds]]`",

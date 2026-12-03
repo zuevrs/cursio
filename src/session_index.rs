@@ -1053,12 +1053,9 @@ pub fn refresh(path: &Path, sources: &[Source], limit: u64, previous: Option<&In
 
 /// What a refresh left out, said once when it is done: how many Threads did not fit in what was left of the size. The log is the window's (the server of another computer has none, and keeps the count to itself).
 fn left_out(skipped: usize) {
-    #[cfg(feature = "gui")]
     if skipped > 0 {
-        log::info!("search of Thread words: {skipped} skipped, each too big for what was left of its size");
+        crate::host::info(module_path!(), format_args!("search of Thread words: {skipped} skipped, each too big for what was left of its size"));
     }
-    #[cfg(not(feature = "gui"))]
-    let _ = skipped;
 }
 
 /// The index is taken away: the search of words is off, and no word of any Thread stays on the disk.

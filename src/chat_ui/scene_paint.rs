@@ -41,8 +41,11 @@
 use super::backdrops::{self, MARK};
 use super::glyph_field::paint::MIN_WIDTH;
 use super::glyph_field::rhythm::{self, Heard, Shown};
-use super::glyph_field::surface::{Reach, reach};
+use super::glyph_field::surface::{corners_over, painter_corners, reach};
+#[cfg(target_os = "macos")]
+use super::shader_scenes;
 use super::{COLUMN, ChatView, pane};
+use crate::design::continuous::Radii;
 use crate::layout::Rect;
 use crate::picture_cache::{self, Picture};
 use crate::plugin_scenes::motion::{LONGEST_WAIT, MOST_FRAMES, Pose, Quantum};
@@ -273,6 +276,14 @@ pub struct State {
     /// What the ears of the hand heard, and what the hand has raised in the scene (`answer::Field`): the first is shared with the listeners of each frame.
     touches: Rc<RefCell<answer::Touches>>,
     field: Rc<RefCell<answer::Field>>,
+    /// The program that draws the scene by the pixel while it runs (`program`), and the name of the one that could not be started for this scene, which is not tried again.
+    #[cfg(target_os = "macos")]
+    shader: Option<shader_scenes::Live>,
+    #[cfg(target_os = "macos")]
+    shader_failed: Option<&'static str>,
+    /// The last frame the program made, which the window's atlas holds until a frame gives it up.
+    #[cfg(target_os = "macos")]
+    shader_held: Option<program::Taken>,
 }
 
 /// The scene's own clock: how many seconds of its motion have gone (at the pace the person chose: a calm scene's clock runs at half the window's) and when it was last moved on. A clock that did not run in
@@ -303,7 +314,7 @@ impl SceneClock {
 struct Drawn {
     output: Output,
     card: Rect,
-    radius: f32,
+    radii: Radii,
     theme: Theme,
     /// The room's size, in points from its corner: what the reading column stands in, for the effect.
     room: (f32, f32),
@@ -406,6 +417,8 @@ struct Input<'a> {
     pixels: f32,
     /// How high the room is over the block of words that stands in the middle of the empty Thread (the field, its row and the starters), in points, as the last frame that had it there measured it; none before one.
     block: Option<f32>,
+    /// How much room the Thread keeps at the foot of the room for the field and what is docked over it, in points (`ChatView::field_room`); none while the field stands in the middle of the room.
+    foot: Option<f32>,
 }
 
 /// What a frame paints: the layers, how much of the scene shows and how, and whether anything of it is still on its way (a frame is asked for then). For the tests it also says where the pointer pulled
@@ -585,6 +598,8 @@ impl State {
                 levels_at: self.levels_at,
                 touches: self.touches.clone(),
                 field: self.field.clone(),
+                #[cfg(target_os = "macos")]
+                shader_held: self.shader_held.take(),
                 ..State::default()
             };
         }
@@ -708,11 +723,6 @@ impl State {
         Some(image)
     }
 
-    /// The calm of the Thread, which the pictures of `backdrops` that are drawn by code keep here as the scenes do.
-    pub fn calm_mut(&mut self) -> &mut backdrops::Calm {
-        &mut self.calm
-    }
-
     /// How much of the scene the words bear where they stand, the columns `columns` of the canvas: what was measured of these pictures in this look, or the measure now (the pictures that were read are looked
     /// at once, and again only when they or the colours of the look are others; the share of a run of columns is found once for the run).
     fn share(&mut self, theme: &Theme, images: &[Option<&Arc<RenderImage>>], layers: &[SceneLayer], columns: &Range<usize>) -> f32 {
@@ -803,15 +813,15 @@ fn area_of(bounds: Bounds<Pixels>, at: Rect) -> Bounds<Pixels> {
 }
 
 /// Paints one layer's picture where the frame placed it, over the card (the visible part is the card, with its corners).
-fn paint_picture(placed: &Placed, card: Rect, radius: f32, bounds: Bounds<Pixels>, window: &mut Window) {
-    let corners = Corners::all(px(radius * scale::factor()));
+fn paint_picture(placed: &Placed, card: Rect, radii: Radii, bounds: Bounds<Pixels>, window: &mut Window) {
+    let corners = painter_corners(radii, scale::factor());
     // A picture that the graphics card cannot take is a layer left out, and the others are drawn.
     let _ = window.paint_image(area_of(bounds, card), area_of(bounds, placed.at), corners, placed.image.clone(), 0, false);
 }
 
 /// Paints the veil in the pane's colour over the card: the plate (`scene_veil::plate`), one picture of how much veil lies over each part of the card, stretched over the card with the card's corners. `shown_of`
 /// of the pictures is left under the words, `margin_of` beside and over and under them, and the veil comes in between over a feather as a smooth step. Nothing is painted where the veil is less than a quad is worth.
-fn paint_veil(output: &Output, card: Rect, radius: f32, theme: &Theme, plate: Option<&Arc<RenderImage>>, bounds: Bounds<Pixels>, window: &mut Window) {
+fn paint_veil(output: &Output, card: Rect, radii: Radii, theme: &Theme, plate: Option<&Arc<RenderImage>>, bounds: Bounds<Pixels>, window: &mut Window) {
     let (under, shown) = (shown_of(output), margin_of(output));
     if shown < MIN_ALPHA {
         return;
@@ -820,7 +830,7 @@ fn paint_veil(output: &Output, card: Rect, radius: f32, theme: &Theme, plate: Op
     // is nearly black and read as a haze, where trouble is meant to read as a scene that has lost its colour.
     if output.trouble > 0.0 {
         let lightness = if theme.appearance == crate::theme::Appearance::Dark { 0.16 } else { 0.55 };
-        window.paint_quad(fill(area_of(bounds, card), Hsla { h: 0.58, s: 0.42, l: lightness, a: (COOL * output.trouble * shown).min(1.0) }).corner_radii(Corners::all(px(radius * scale::factor()))));
+        window.paint_quad(fill(area_of(bounds, card), Hsla { h: 0.58, s: 0.42, l: lightness, a: (COOL * output.trouble * shown).min(1.0) }).corner_radii(painter_corners(radii, scale::factor())));
     }
     // No veil anywhere (the scene shows whole under the words and beside them) is no picture to draw.
     if 1.0 - under < MIN_ALPHA && 1.0 - shown < MIN_ALPHA {
@@ -828,21 +838,21 @@ fn paint_veil(output: &Output, card: Rect, radius: f32, theme: &Theme, plate: Op
     }
     if let Some(image) = plate {
         let area = area_of(bounds, card);
-        let _ = window.paint_image(area, area, Corners::all(px(radius * scale::factor())), image.clone(), 0, false);
+        let _ = window.paint_image(area, area, painter_corners(radii, scale::factor()), image.clone(), 0, false);
     }
 }
 
 /// Paints a frame: the layers from the back to the front, each in the box of its own over the card (the visible part is the card, with its corners), and over them the veil in the pane's colour, which
 /// leaves `share` times `fade` of the pictures under the reading column, and of that what the calm leaves (`backdrops::calmed`: less behind a conversation than in the empty room), and all of them beside
 /// it (`paint_veil`). Nothing is painted where that is less than a quad is worth.
-fn paint(output: &Output, card: Rect, radius: f32, theme: &Theme, plate: Option<&Arc<RenderImage>>, bounds: Bounds<Pixels>, window: &mut Window) {
+fn paint(output: &Output, card: Rect, radii: Radii, theme: &Theme, plate: Option<&Arc<RenderImage>>, bounds: Bounds<Pixels>, window: &mut Window) {
     if margin_of(output) < MIN_ALPHA {
         return;
     }
     for placed in &output.placed {
-        paint_picture(placed, card, radius, bounds, window);
+        paint_picture(placed, card, radii, bounds, window);
     }
-    paint_veil(output, card, radius, theme, plate, bounds, window);
+    paint_veil(output, card, radii, theme, plate, bounds, window);
 }
 
 /// What the last frame of the layer painted, for the window tests.
@@ -906,10 +916,17 @@ struct Frame {
     runs: bool,
     /// Whether the scene is painted by a canvas for each layer (it has a layer that moves or shows only part of itself, which needs an element of its own) and not by this one.
     split: bool,
-    /// Whether the hand is heard in the margins (the pane may move and the scene names an answer to it).
+    /// Whether the hand is heard in the margins (the pane may move and the scene names an answer to it, or has a program that is told of the hand).
     hand: bool,
+    /// The program of the app that draws the scene by the pixel, where the scene names one the window carries and may move (`program::program_of`).
+    #[cfg(target_os = "macos")]
+    shader: Option<&'static shader_scenes::Program>,
     /// How high the room is over the block of words in the middle of the empty Thread (`Input::block`).
     block: Option<f32>,
+    /// How much room the Thread keeps at the foot for the field (`Input::foot`).
+    foot: Option<f32>,
+    /// The corners of the pane's card (`ChatView::card_radii`): the pictures and the veil have them over the card.
+    card: Radii,
 }
 
 /// The layer: a canvas over the whole room that reads its pictures through the picture cache, works the spring, and paints the layers and the veil over the card the room stands in as far as the card lets
@@ -933,7 +950,7 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, touches: Rc<
             }
             let past = reach(bounds, window.content_mask().bounds);
             let card = Rect::new(-past.left, -past.top, room.0 + past.left + past.right, room.1 + past.top + past.bottom);
-            let radius = if past == Reach::default() { 0.0 } else { crate::design::Form::Card.corner().points() - 1.0 };
+            let radii = corners_over(past, frame.card);
             let pictures: Vec<Picture> = frame.scene.layers.iter().map(|layer| if layer.is_node() { Picture::Unreadable } else { picture_cache::loaded_layer(&layer.file, window, cx) }).collect();
             let pointer = if frame.follows { heard.pointer() } else { None };
             let input = Input {
@@ -952,8 +969,12 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, touches: Rc<
                 runs: frame.runs,
                 pixels: window.scale_factor(),
                 block: frame.block,
+                foot: frame.foot,
             };
             let output = state.borrow_mut().frame(&input);
+            // A scene that has a program shows what the program drew in place of its first picture; one that has none gives up what a program of it left in the atlas.
+            #[cfg(target_os = "macos")]
+            let output = program::drive(&state, frame.shader, &input, output, window, cx);
             // The pictures made for the parts that turned and have been given up are given up to the window's atlas too.
             let retired = state.borrow_mut().turns.take_retired();
             for old in retired {
@@ -995,13 +1016,12 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, touches: Rc<
                         words: output.block.map(|over| (over, room.1 - over)),
                     })
                 });
-                backdrops::FRAMES.with(|frames| frames.set(frames.get() + 1));
             }
             if frame.split {
-                state.borrow_mut().drawn = Some(Rc::new(Drawn { output, card, radius, theme: frame.theme, room }));
+                state.borrow_mut().drawn = Some(Rc::new(Drawn { output, card, radii, theme: frame.theme, room }));
             } else {
                 let plate = state.borrow_mut().plate_picture(&output, card, room, &frame.theme, window, cx);
-                paint(&output, card, radius, &frame.theme, plate.as_ref(), bounds, window);
+                paint(&output, card, radii, &frame.theme, plate.as_ref(), bounds, window);
             }
             if let Some(wait) = next {
                 heard.settle_in(&view, cx, Duration::from_secs_f32(wait));
@@ -1033,7 +1053,7 @@ fn moving_layer(index: usize, opacity: f32, state: Rc<RefCell<State>>) -> AnyEle
                         return;
                     }
                     if let Some(placed) = drawn.output.placed.iter().find(|placed| placed.index == index) {
-                        paint_picture(placed, drawn.card, drawn.radius, bounds, window);
+                        paint_picture(placed, drawn.card, drawn.radii, bounds, window);
                     }
                     paint_strokes(&drawn, index, bounds, window);
                 },
@@ -1101,7 +1121,7 @@ fn effect_layer(scene: Arc<SceneData>, state: Rc<RefCell<State>>) -> AnyElement 
                     }
                 });
                 let card = area_of(bounds, drawn.card);
-                let _ = window.paint_image(card, card, Corners::all(px(drawn.radius * scale::factor())), image, 0, false);
+                let _ = window.paint_image(card, card, painter_corners(drawn.radii, scale::factor()), image, 0, false);
             }
         },
     )
@@ -1119,7 +1139,7 @@ fn veil(state: Rc<RefCell<State>>) -> AnyElement {
         move |bounds, (), window, cx| {
             let Some(drawn) = state.borrow().drawn.clone() else { return };
             let plate = state.borrow_mut().plate_picture(&drawn.output, drawn.card, drawn.room, &drawn.theme, window, cx);
-            paint_veil(&drawn.output, drawn.card, drawn.radius, &drawn.theme, plate.as_ref(), bounds, window);
+            paint_veil(&drawn.output, drawn.card, drawn.radii, &drawn.theme, plate.as_ref(), bounds, window);
         },
     )
     .absolute()
@@ -1147,7 +1167,14 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
         return Vec::new();
     }
     let Some((fade, moment)) = backdrops::clock_of(view, on, keyed, shown) else { return Vec::new() };
-    let follows = keyed && !still && (scene.travels() || scene.pointer.is_some());
+    // A scene that names a program the window carries is drawn by it, and is told of the pointer: it moves behind the Thread that is in use as it does in the empty one.
+    #[cfg(target_os = "macos")]
+    let shader = program::program_of(&scene, still);
+    #[cfg(target_os = "macos")]
+    let programmed = shader.is_some();
+    #[cfg(not(target_os = "macos"))]
+    let programmed = false;
+    let follows = keyed && !still && (scene.travels() || scene.pointer.is_some() || programmed);
     // The scene's own motion: it runs where the window may move and the scene has a layer that does; its clock runs wherever the scene is shown, in the empty room and behind a conversation, while the pane
     // may move (a window behind another stands the scene still), and where it does not run nothing asks for a frame.
     let animated = !still && (scene.moves() || scene.reacts());
@@ -1158,15 +1185,32 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
     if !still {
         state.borrow_mut().step_levels(&scene, session, now);
     }
-    let runs = clock_runs(&scene, still, keyed, calm);
+    let runs = clock_runs(&scene, still, keyed, calm) || (programmed && keyed && calm.is_some());
     let wears = scene.answers.wears_effect();
     let split = scene.blends() || wears;
     let worn = scene.clone();
     let hand = follows && scene.pointer.is_some();
     state.borrow().field.borrow_mut().keep_for(if hand { scene.pointer } else { None });
+    let hears = hand || (follows && programmed);
     let poses = if split { state.borrow_mut().poses(&scene, animated, runs, now) } else { Vec::new() };
     let theme = view.theme;
-    let frame = Frame { scene, theme, awake: moment.lit, fade, calm, follows, still, runs, split, hand, block: view.block_room() };
+    let frame = Frame {
+        scene,
+        theme,
+        awake: moment.lit,
+        fade,
+        calm,
+        follows,
+        still,
+        runs,
+        split,
+        hand: hears,
+        #[cfg(target_os = "macos")]
+        shader,
+        block: view.block_room(),
+        foot: view.field_room(),
+        card: view.card_radii(),
+    };
     let (touches, field) = {
         let kept = state.borrow();
         (kept.touches.clone(), kept.field.clone())
@@ -1229,6 +1273,9 @@ mod veil;
 mod strokes;
 #[path = "scene_answer.rs"]
 mod answer;
+#[cfg(target_os = "macos")]
+#[path = "scene_program.rs"]
+mod program;
 
 #[cfg(test)]
 #[path = "scene_paint_motion_tests.rs"]

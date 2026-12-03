@@ -2493,7 +2493,10 @@ impl Workspace {
             }
             match event.keystroke.key.as_str() {
                 "enter" | "space" => {
-                    activate(this, window, cx);
+                    // A held key repeats, and a repeat is nobody's second press: a stop that folds the tree, or reverts a hunk, would act again at every repeat.
+                    if !event.is_held {
+                        activate(this, window, cx);
+                    }
                     cx.stop_propagation();
                     cx.notify();
                 }

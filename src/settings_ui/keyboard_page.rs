@@ -217,6 +217,9 @@ pub(super) struct KeysPage {
     pub pointed: Option<&'static str>,
     /// The last key that was put on a command here: its row says so with Undo, until a recording begins or the keys are put back some other way.
     pub undo: Option<KeysUndo>,
+    /// `Restore` was pressed once and waits for the press that does it, as the Reset of the Browser does: its word and its fill say so while the question stands. Any other change of the page, a
+    /// recording or leaving the page drops it.
+    pub restore_asked: bool,
 }
 
 impl SettingsView {
@@ -504,13 +507,15 @@ impl SettingsView {
         let changed = table::all().iter().any(|row| edit::is_changed(row, &self.config.keys))
             || self.config.keys.rows.keys().any(|id| !id.starts_with(crate::keymap::send::PREFIX) && !id.starts_with(crate::config_edit::KEY_MODE_PREFIX))
             || self.config.keys.prefix.is_some();
+        let asked = self.keys_page.restore_asked;
         items.push(self.row(
             tr!(RESTORE_TITLE),
             tr!("Every command has the keys Cursio gives it"),
             "keyboard shortcuts reset defaults restore undo all keys",
             div().when(changed, |holder| {
+                // It puts every command's keys back and asks first: the first press says so in the button, and the second does it.
                 holder.child(named(
-                    widgets::button("key-restore-all", tr!("Restore"), Kind::Secondary, self.theme)
+                    controls::destructive_button("key-restore-all", if asked { tr!("Sure? Restore") } else { tr!("Restore") }, asked, self.theme)
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keys_restore_all(cx))),
                     || "key-restore-all".to_string(),
                 ))
@@ -551,6 +556,9 @@ impl SettingsView {
         if let Some(undo) = &page.undo {
             out.push_str(&format!("  keys: undo of {}: {}\n", undo.id, undo.words));
         }
+        if page.restore_asked {
+            out.push_str("  keys: restore asked once\n");
+        }
         out
     }
 
@@ -577,6 +585,7 @@ impl SettingsView {
         self.keys_page.tapped = None;
         self.keys_page.notes.clear();
         self.keys_page.undo = None;
+        self.keys_page.restore_asked = false;
         let (this, window_handle) = (cx.weak_entity(), window.window_handle());
         self.keys_page.hold = Some(listen::hold(window_handle));
         // The press is ours before the keymap runs it: ⌘W recorded does not close anything.
@@ -611,6 +620,10 @@ impl SettingsView {
 
     /// Ends a recording and leaves the keys as they are.
     pub(super) fn keys_stop(&mut self, cx: &mut Context<Self>) {
+        // The question of `Restore` goes with whatever ends a recording or leaves the page (`go` ends here too).
+        if std::mem::take(&mut self.keys_page.restore_asked) {
+            cx.notify();
+        }
         if self.keys_page.recording.take().is_some() {
             self.keys_page.refused = None;
             self.keys_page.hearing = None;
@@ -861,8 +874,14 @@ impl SettingsView {
         self.pick(Pick::Keys(vec![(id, None)]), cx);
     }
 
-    /// Puts every command's keys back: `[keys]` leaves the file.
+    /// Puts every command's keys back: `[keys]` leaves the file. The first press only asks (the button says `Sure?`), and the press after it does the work.
     fn keys_restore_all(&mut self, cx: &mut Context<Self>) {
+        if !self.keys_page.restore_asked {
+            self.keys_page.restore_asked = true;
+            cx.notify();
+            return;
+        }
+        self.keys_page.restore_asked = false;
         self.keys_page.notes.clear();
         self.keys_page.undo = None;
         self.keys_page.pending = None;

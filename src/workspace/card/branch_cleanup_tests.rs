@@ -200,3 +200,22 @@ fn the_folder_of_a_worktree_is_written_from_the_home_folder_and_one_elsewhere_wh
     let near = Cleanup { left_alone: vec![LeftAlone { name: "a".to_string(), why: Why::Worktree, path: Some("/Users/mee/a".to_string()) }], ..Cleanup::default() };
     assert_eq!(super::home_as_tilde(near.clone(), Some(std::path::Path::new("/Users/me"))), near);
 }
+
+#[test]
+fn the_window_says_what_is_left_alone_as_the_command_line_does_in_english_and_in_its_own_words_in_another_language() {
+    let left = vec![
+        LeftAlone { name: "main".to_string(), why: Why::Default, path: None },
+        LeftAlone { name: "wip/notes".to_string(), why: Why::Current, path: None },
+        LeftAlone { name: "fix-parser".to_string(), why: Why::Worktree, path: Some("~/alpha-worktrees/fix-parser".to_string()) },
+        LeftAlone { name: "other".to_string(), why: Why::Worktree, path: None },
+    ];
+    let english = crate::gitops::branches::left_alone_line(&left).expect("something is left alone");
+    assert_eq!(super::left_alone_words(&left).as_deref(), Some(english.as_str()), "English is the command line's line");
+    assert_eq!(super::left_alone_words(&[]), None, "nothing left alone, no line");
+    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let said = super::left_alone_words(&left).expect("something is left alone");
+    assert!(!said.contains("left alone") && !said.contains("checked out") && !said.contains("the default branch") && !said.contains("this folder is on it"), "{said}");
+    for name in ["main", "wip/notes", "fix-parser", "~/alpha-worktrees/fix-parser", "other"] {
+        assert!(said.contains(name), "a name of a branch or a folder is said as it is: {said}");
+    }
+}

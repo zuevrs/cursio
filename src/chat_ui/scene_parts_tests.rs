@@ -86,7 +86,7 @@ fn until(turns: &mut Turns, source: &Arc<RenderImage>, map: Affine, done: impl F
         if done(&placed) {
             return placed;
         }
-        assert!(started.elapsed() < std::time::Duration::from_secs(10), "the thread never answered");
+        assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(10)), "the thread never answered");
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
 }

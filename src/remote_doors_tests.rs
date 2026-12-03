@@ -45,6 +45,22 @@ fn a_host_that_looks_like_an_option_is_not_read_as_one_by_ssh_in_any_list_of_arg
     }
 }
 
+/// The ssh that prints the settings of a computer (`-G`, which the page of the ssh agent runs for each of them) makes no connection, but it reads what it is given as ssh does:
+/// a host that begins with a dash is an option of it (`-F` names the file of settings whose `Match exec` it runs) unless it comes after the fence.
+#[test]
+fn a_host_that_looks_like_an_option_is_not_read_as_one_by_the_ssh_that_prints_the_settings_of_a_computer() {
+    for host in HOSTS {
+        let args = crate::ssh_agent::settings_args(&machine(host));
+        let fence = args.iter().position(|arg| arg == "--").unwrap_or_else(|| panic!("no `--` before the host: {args:?}"));
+        assert_eq!(args.get(fence + 1).map(String::as_str), Some(host), "the host comes right after the fence: {args:?}");
+        assert!(!args[..fence].iter().any(|arg| arg == host), "the host is among the options too: {args:?}");
+    }
+    // What the computer says of itself comes before the fence, as it does for the login, and the host has no blanks round it.
+    let mut with_port = machine(" me@devbox ");
+    with_port.ssh_args = vec!["-p".to_string(), "2222".to_string()];
+    assert_eq!(crate::ssh_agent::settings_args(&with_port), ["-G", "-p", "2222", "--", "me@devbox"]);
+}
+
 #[test]
 fn ssh_is_asked_for_a_login_that_asks_nothing_and_trusts_no_host_it_does_not_know() {
     for (what, args) in every_list("me@devbox") {

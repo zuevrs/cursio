@@ -86,7 +86,7 @@ pub(super) fn told(root: &Path, old: Option<&str>, branch: &str, error: Error) -
 
 /// The sentence for a person, as the note of the window and the line of the command line say it. A first draft: its words are the owner's to settle.
 pub fn words(old: &str, new: &str) -> String {
-    format!(
+    tr_f!(
         "The switch stopped halfway: a hook of yours refused it. Your folder holds the files of {} but the branch is still {}.",
         one_line(new),
         one_line(old)

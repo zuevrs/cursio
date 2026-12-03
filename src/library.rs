@@ -611,7 +611,7 @@ pub const BUILTIN_CURSIO_SKILL_NAME: &str = "cursio";
 /// Description of the built-in `cursio` skill: the routing text of the briefing (`briefing::SKILL_DESCRIPTION`), the one thing that an agent with no start note is shown from its start on.
 pub const BUILTIN_CURSIO_SKILL_DESCRIPTION: &str = crate::briefing::SKILL_DESCRIPTION;
 
-/// What the built-in `cursio` skill says after the briefing: the commands that hand work to another agent and the rules of doing it (`SKILL.md` <= 30 lines with the front matter). The briefing itself
+/// What the built-in `cursio` skill says after the briefing: the commands that hand work to another agent and the rules of doing it (`SKILL.md` <= 25 lines with the front matter, which `library::name_tabs_tests` holds it to). The briefing itself
 /// (where the agent is, the manual, when to act, who is who) is not written here: `builtin_cursio_skill_body` asks `briefing` for it, so that the skill, the start note, the Thread and the tool
 /// server say the same facts. Rule 1 of this list used to be "only start or message other agents when the user asks you to", which is the fact `Act` of the briefing and is told once.
 const BUILTIN_CURSIO_SKILL_COMMANDS: &str = "Commands (or matching `pane_*` / `agent_*` MCP tools: `agent_start {command, name, cwd, prompt?, idem}`, `agent_prompt {pane, prompt, wait?, timeout?}`, `pane_wait {panes, any?}`):\n\

@@ -305,7 +305,6 @@ impl ChatView {
         let foot = field::foot_ink(theme);
         let faint = theme.text_faint;
         let seen = self.pills.branch.at.clone();
-        let said = seen.clone();
         let view = cx.entity().downgrade();
         let part = |words: String, name: &'static str, shrink: f32| {
             let mut part = named(field::foot_words(SharedString::from(words)).min_w_0().truncate(), move || name.to_string());
@@ -323,6 +322,10 @@ impl ChatView {
             Some(Third::Worktree) => Some(tr!("Worktree").to_string()),
             None => None,
         };
+        // The word of the narrow chip of a worktree is a FIXED word, not a name, and where the foot line leaves the chain less room than the word needs (65 points at 360 in Russian, `Рабочее
+        // дерево`) it was cut in the middle (`Рабочее де…`): a branch's name that ends in `…` reads as a long name, a word of the window that ends in `…` reads as a fault. So that chip has a form
+        // of its own, the picture of a branch and the dot alone, which the bar draws where the word does not fit (`Entry::compact`, `slots::Bar::prepaint`); the tip says the rest.
+        let fixed_word = alone && matches!(chain.third, Some(Third::Worktree));
         let mut parts: Vec<AnyElement> = Vec::new();
         match third {
             Some(name) if alone => {
@@ -342,45 +345,56 @@ impl ChatView {
                 }
             }
         }
-        if let Some(tone) = chain.tone {
-            parts.push(div().flex_none().child(widgets::dot(branch_dot(tone, theme), 6.0)).into_any_element());
-        }
+        let dot = || chain.tone.map(|tone| div().flex_none().child(widgets::dot(branch_dot(tone, theme), 6.0)).into_any_element());
+        parts.extend(dot());
+        // The same chip as the picture of a branch and the dot alone, for the bar to draw in its place where the fixed word is cut (`fixed_word`).
+        let picture: Vec<AnyElement> = if fixed_word {
+            std::iter::once(field::foot_mark(assets::GIT_BRANCH, "chat-where-mark", theme).into_any_element()).chain(dot()).collect()
+        } else {
+            Vec::new()
+        };
         let opens = chain.opens;
-        let chip = div()
-            .id("chat-where-chip")
-            .group(field::FOOT_GROUP)
-            .relative()
-            .flex_none()
-            .max_w_full()
-            .h(px(field::FOOT_CHIP))
-            .px(px(S2))
-            .flex()
-            .items_center()
-            .gap(px(S1))
-            // A chip of the line under the field is 20 high: the control's corner (10) on that is half the height, a capsule, and the ladder gives what is up to 26 points tall the small one (6).
-            .shaped(Form::Chip)
-            // The words of every chip of the line are `field::foot_words`, set on the words themselves (the kit's Button sets its own size over any given to it, and a plain box says
-            // the same number), so that the line reads as one size (the owner's A948d: the block with `Supervised` did not fit the row with the folder and the branch, a point larger than they were).
-            .text_xs()
-            .text_color(foot.rest)
-            .when(opens, |this| this.cursor_pointer().hover(|style| style.text_color(foot.pointed)))
-            .tooltip(widgets::tip_with(chain.path.clone(), chain.more.clone(), theme))
-            .when(opens, |this| {
-                this.on_click(move |event: &ClickEvent, _, cx| {
-                    let at = seen.get().unwrap_or_else(|| gpui_kit::Bounds::new(event.position(), gpui_kit::size(px(0.0), px(0.0))));
-                    view.update(cx, |_, cx| cx.emit(ChatEvent::Branch(at))).ok();
-                })
-            })
-            .child(gpui_kit::canvas(move |bounds, _, _| said.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-            .children(parts);
         // While a switch of branch runs in the folder the chip dims and comes back, as the branch segment of Cursor's status bar does, so that the wait is seen (`widgets::waiting`, b3413); the
         // mark that a script reads it by is drawn only then.
         let switching = self.switching_now(cx);
-        let chip = if switching { named(chip, || "chat-where-busy".to_string()) } else { chip };
-        // The old name of the chip over the field is kept for the scripts that press it: it is the same chip, one step wider.
-        let chip = named(named(chip, || "chat-where".to_string()), || "chat-above-branch".to_string());
-        let chip = if switching { widgets::waiting(chip, "chat-where-wait") } else { chip.into_any_element() };
-        Some(slots::Entry::new(slots::Slot::Where, chip))
+        let chip_of = |parts: Vec<AnyElement>| {
+            let seen = seen.clone();
+            let said = seen.clone();
+            let view = view.clone();
+            let chip = div()
+                .id("chat-where-chip")
+                .group(field::FOOT_GROUP)
+                .relative()
+                .flex_none()
+                .max_w_full()
+                .h(px(field::FOOT_CHIP))
+                .px(px(S2))
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                // A chip of the line under the field is 20 high: the control's corner (10) on that is half the height, a capsule, and the ladder gives what is up to 26 points tall the small one (6).
+                .shaped(Form::Chip)
+                // The words of every chip of the line are `field::foot_words`, set on the words themselves (the kit's Button sets its own size over any given to it, and a plain box says
+                // the same number), so that the line reads as one size (the owner's A948d: the block with `Supervised` did not fit the row with the folder and the branch, a point larger than they were).
+                .text_xs()
+                .text_color(foot.rest)
+                .when(opens, |this| this.cursor_pointer().hover(|style| style.text_color(foot.pointed)))
+                .tooltip(widgets::tip_with(chain.path.clone(), chain.more.clone(), theme))
+                .when(opens, |this| {
+                    this.on_click(move |event: &ClickEvent, _, cx| {
+                        let at = seen.get().unwrap_or_else(|| gpui_kit::Bounds::new(event.position(), gpui_kit::size(px(0.0), px(0.0))));
+                        view.update(cx, |_, cx| cx.emit(ChatEvent::Branch(at))).ok();
+                    })
+                })
+                .child(gpui_kit::canvas(move |bounds, _, _| said.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                .children(parts);
+            let chip = if switching { named(chip, || "chat-where-busy".to_string()) } else { chip };
+            // The old name of the chip over the field is kept for the scripts that press it: it is the same chip, one step wider.
+            let chip = named(named(chip, || "chat-where".to_string()), || "chat-above-branch".to_string());
+            if switching { widgets::waiting(chip, "chat-where-wait") } else { chip.into_any_element() }
+        };
+        let entry = slots::Entry::new(slots::Slot::Where, chip_of(parts));
+        Some(if fixed_word { entry.compact(chip_of(picture)) } else { entry })
     }
 
     /// What the chip that says the place the Thread runs at says: the Computer's name where it runs on one, else what this Mac is called (`This Mac` while the settings give it no

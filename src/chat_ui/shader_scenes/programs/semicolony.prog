@@ -1,0 +1,7 @@
+# Semicolony: where the loupes have rested, the sheet drawn small, and the picture.
+fps 60
+state dwell rgba32f cells 4
+state art rgba8 cells 4
+pass fs_semicolony_dwell target dwell reads dwell
+pass fs_semicolony_art target art reads dwell
+pass fs_semicolony target screen reads dwell art

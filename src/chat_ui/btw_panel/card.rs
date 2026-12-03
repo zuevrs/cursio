@@ -33,6 +33,16 @@ const NO_COMMANDS: &str = tr_const!("Commands are not run on the side. Ask in wo
 const STOPPED: &str = tr_const!("Stopped.");
 const INTERRUPTED: &str = tr_const!("The session ended before the answer did.");
 
+/// The most of a question that the line under the list says when it names one that was not sent: a long one is cut at a whole letter, with an ellipsis.
+const QUESTION_SHOWN: usize = 120;
+
+/// The question as the line under the list shows it.
+fn question_shown(question: &str) -> String {
+    let question = question.trim();
+    let head = crate::graphemes::head(question, QUESTION_SHOWN);
+    if head.len() < question.len() { format!("{}\u{2026}", head.trim_end()) } else { head.to_string() }
+}
+
 /// How big the agent's mark in the head is: a line of the head's name (`anatomy::HEAD_LINE`).
 const MARK: f32 = anatomy::HEAD_LINE;
 
@@ -214,9 +224,16 @@ impl BtwCard {
         // it is on its way, which holds the next.
         if let Some(question) = self.held.released(busy) {
             self.ui.start_over();
-            if !self.go(question.clone(), None, cx) && self.field.read(cx).value().trim().is_empty() {
-                // It did not go (the link is down, or a sign-in goes on) and the card says so under its list: the words are in the field again, where Return asks them.
-                self.field.update(cx, |field, cx| field.set_value(question, window, cx));
+            if !self.go(question.clone(), None, cx) {
+                if self.field.read(cx).value().trim().is_empty() {
+                    // It did not go (the link is down, or a sign-in goes on) and the card says so under its list: the words are in the field again, where Return asks them.
+                    self.field.update(cx, |field, cx| field.set_value(question, window, cx));
+                } else {
+                    // The field has words that were typed while the question waited, and they are the person's: the question cannot go back under them, and it is not let go of with only
+                    // `not sent` (b4849). The line under the list names it, after the reason that `tell` gave.
+                    let why = self.said.take().unwrap_or_default();
+                    self.said = Some(tr_f!("{why}. Your question: {question}", why = why, question = question_shown(&question)).into());
+                }
             }
         }
         cx.notify();
@@ -533,7 +550,7 @@ impl BtwCard {
         // The button of the Thread's own error row, for the same thing.
         let again = retry.then(|| {
             named(
-                cards::error_button(Button::new("chat-btw-retry").label(chat_states::words::TRY_AGAIN), theme, cx)
+                cards::error_button(Button::new("chat-btw-retry").label(tr!(chat_states::words::TRY_AGAIN)), theme, cx)
                     .key_context(controls::stop_context("chat-btw-retry"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.try_again(cx))),
                 || "btw-retry".to_string(),

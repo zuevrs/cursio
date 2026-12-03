@@ -776,6 +776,9 @@ pub enum Event {
     /// whether the agent's own program is among them (`whole`: nothing of the person's stands in its place) or only the adapter and its libraries are (the person's own program is used).
     /// The card `Preparing Claude Code's Thread` says it before the fetch has gone far. No part of the conversation, and not kept for a window that comes later; the first `Hello` takes it away.
     Fetching { mb: u32, whole: bool },
+    /// What a superagent asked a worker to do, the first words of the worker's session (dsh's mandate): not a message of the person's own, so the Thread says it as one quiet
+    /// note, which stays when the agent comes up (`ChatLog::mandate`). Kept for a window that comes later, as the rows are.
+    Mandate { text: String },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1285,8 +1288,15 @@ pub enum Input {
     Note { text: String },
     /// Roll the conversation transcript back so only the first `keep` items remain (`Go back to here`).
     Truncate { keep: usize },
-    /// Move a queued message from queue index `from` to `to`.
-    QueueMove { from: usize, to: usize },
+    /// Swap two of the messages that wait, the one at place `from` and the one at place `to` (the oldest is 0), as the arrows and the drag of the strip say. `text` is the words of the
+    /// message that moves, as `Unqueue` has them: the queue may have moved while the hand was on its way (the one before it was taken up), and the message that was meant is then the
+    /// first that waits with these words, and the place that it swaps with has moved as far as it did. None, from a window that does not say, is by the places alone.
+    QueueMove {
+        from: usize,
+        to: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
     /// A child pane spawned under this parent pane transitioned to `Needs Input` (`Waiting`) or finished (`Done` / `Error`).
     SubagentWake(crate::wire::SubagentWake),
     /// Act on the session's goal (`create`, `pause`, `resume`, `drop`, `get`).
@@ -1843,10 +1853,11 @@ pub enum Early {
     NotSent,
 }
 
-/// One thing in the conversation, as it is shown. An `Ask` carries the whole shape of its card, as in `Event` (the file of a call on a file, b628,
-/// took it over the 200 bytes that the next variant is smaller by), so the size of the largest is not worth a box at every place that reads one.
+/// One thing in the conversation, as it is shown. Every row of the list takes the room of the largest variant, and an `Ask` carries the whole shape of its card, as in `Event`
+/// (400 bytes and more, where a said line is 24), so it is held through a box: a Thread keeps its rows for as long as its pane lives, and each row that is no card was taking the
+/// card's room. `Tool` is the next in size (224 bytes) and stays as it is: a box makes a call dearer, and a count of how many of a Thread's rows are calls is what would say
+/// whether it pays (`item_size_tests`).
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::large_enum_variant)]
 pub enum Item {
     User { text: String, queued: bool, files: Vec<String> },
     /// What the agent says, in Markdown.
@@ -1854,7 +1865,7 @@ pub enum Item {
     Thought(String),
     Tool(Tool),
     Plan(Vec<Step>),
-    Ask(Ask),
+    Ask(Box<Ask>),
     /// How a turn ended.
     Footer { how: How, words: String, secs: u64 },
     Note { text: String, bad: bool },
@@ -1949,6 +1960,10 @@ pub struct ChatLog {
     pub session: Option<String>,
     /// The agent can be talked to.
     pub ready: bool,
+    /// The rows, from the first that was told. A window keeps all of them for as long as its pane lives, and a long Thread's rows are the one thing that grows without end here, but they are not
+    /// given back: what the program keeps to tell again is cut at `MOST_KEPT` bytes and `MOST_KEPT_EVENTS` events of `acp::engine`, the oldest first, so the window's rows are the only copy of
+    /// what is older than that; and a row's number is the program's number too (`Input::Truncate { keep }`, `Event::Truncated`, `ChatEvent::RestartFrom` and `ForkFrom`), so a window that
+    /// let go of the front of its rows would name other rows than the program does. Giving them back wants a place for what is let go of, and one door where the two sets of numbers meet.
     pub items: Vec<Item>,
     /// The words of the first message that the person said before the agent was up, which stand in the conversation as a row already
     /// (`put_early`) with the quiet mark of a message that waits. The agent's telling of that message (`Event::User`) is that row and makes no
@@ -2042,6 +2057,9 @@ pub struct ChatLog {
     pub loading_total: Option<u64>,
     /// Quiet notes that the window put into the conversation itself (`ChatLog::put`), which stay when the agent comes up (`Hello { ready: true }`).
     pub put_notes: Vec<String>,
+    /// The words that a superagent gave the worker this Thread is of (`Event::Mandate`): the quiet note that says them is of the conversation and stays when the agent comes up,
+    /// where a note that was told before it is taken away. The session tells it again each time it is told from its beginning, so it is not kept across `Reset`.
+    pub mandate: Option<String>,
     /// The ids of the calls that update the to-do list (`activity::is_todo_update`), which the plan card draws and which are no row and no tool used:
     /// the call that begins is told of and not kept (`hushes`), and what comes of it is dropped by its id. At most `MOST_HUSHED`.
     pub(crate) hushed: std::collections::HashSet<String>,
@@ -2625,15 +2643,18 @@ impl ChatLog {
                 // woken from sleep has no start to forget: every quiet note of the Thread is of the conversation, and stays.
                 if ready && !self.ready && !self.waking {
                     let put_notes = &self.put_notes;
+                    // The note of a mandate is of the session, which tells it with the rest: it is no quiet word of the start, and stays (`Event::Mandate`).
+                    let mandate = self.mandate.as_deref();
+                    let stays = |text: &String| put_notes.contains(text) || mandate == Some(text.as_str());
                     let before = self.items.len();
                     // Where the notes stand that go: a run of an earlier voice that was over them is that much shorter.
                     let gone: Vec<usize> = if self.voices.is_empty() {
                         Vec::new()
                     } else {
-                        self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::Note { text, bad: false } if !put_notes.contains(text))).map(|(at, _)| at).collect()
+                        self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::Note { text, bad: false } if !stays(text))).map(|(at, _)| at).collect()
                     };
                     self.items.retain(|item| match item {
-                        Item::Note { text, bad: false } => put_notes.contains(text),
+                        Item::Note { text, bad: false } => stays(text),
                         _ => true,
                     });
                     if self.items.len() != before {
@@ -2895,7 +2916,7 @@ impl ChatLog {
                 // An ask of a number that the program before this run of it asked is a new ask whatever its words are: the number is this run's from here on.
                 let of_an_earlier_run = self.ended_asks.remove(&id);
                 match self.ask_mut(id) {
-                    None => self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None })),
+                    None => self.add(Item::Ask(Box::new(Ask { id, what, title, details, offers, shape, answer: None }))),
                     // Told again while it waits, it is the same ask: it has more or fewer behind it, or (a set of questions that the person
                     // pages through) it is at another question, with the words of that one.
                     Some(ask) if ask.answer.is_none() => {
@@ -2908,7 +2929,7 @@ impl ChatLog {
                     Some(ask) if !of_an_earlier_run && ask.is_told_again(what, &title, &details, &offers, &shape) => {}
                     // One that is not the same ask and has the number of an answered one is a NEW ask: the program that tells it was run again and counts from 1, and this window heard
                     // neither `Over` nor `Reset` (the link was cut), so it still holds what the old program asked. It is asked, and what was answered stays as it was.
-                    Some(_) => self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None })),
+                    Some(_) => self.add(Item::Ask(Box::new(Ask { id, what, title, details, offers, shape, answer: None }))),
                 }
             }
             Event::Answered { id, label, ok } => {
@@ -2997,9 +3018,20 @@ impl ChatLog {
                     self.add(Item::Note { text, bad })
                 }
             },
+            Event::Mandate { text } => {
+                // Told once: a session that tells it again without beginning again (`Reset`) leaves the one note that says it.
+                let said = self.mandate.as_deref() == Some(text.as_str()) && self.items.iter().any(|item| matches!(item, Item::Note { text: told, bad: false } if *told == text));
+                if !said {
+                    self.mandate = Some(text.clone());
+                    self.add(Item::Note { text, bad: false });
+                }
+            }
             Event::Checkpoint { turn, scope, root, files } => self.add_under_footer(Item::Checkpoint { turn, scope, root, files }),
             Event::Report { pane, name, state, said } => self.add(Item::Report { pane, name, state, said }),
             Event::Over => {
+                // The program's end cuts the turn that was at work, if one was (work told between turns is no turn of the Thread's), and the turn ends as a stop ends it: with its footer,
+                // so that whatever asks where a turn ends has an answer in a Thread that nothing more can be said to (`run_of`; b5041).
+                let cut = self.working.as_ref().filter(|working| !working.between_turns).map(|working| working.for_how_long().as_secs());
                 self.over = true;
                 self.working = None;
                 self.hushed_running.clear();
@@ -3014,6 +3046,9 @@ impl ChatLog {
                 // Nothing more is told of what was at work, not even of a command that the agent kept after a good end of its turn.
                 self.settle_tools(0, &[]);
                 self.stop_subagents(true);
+                if let Some(secs) = cut {
+                    self.add(Item::Footer { how: How::Stopped, words: String::new(), secs });
+                }
             }
             Event::Login { on } => self.login = on,
             Event::SignInByAgent { on, escape } => self.agent_signing = on.then_some(escape),
@@ -3606,8 +3641,10 @@ impl ChatLog {
             {
                 self.touch(r1.min(r2));
                 self.items.swap(r1, r2);
+                // Only a swap that was made is one that the program's word of it is the echo of (b4841): one that found no rows and was counted all the same would drop the word of the
+                // next move that is a real one.
+                self.optimistic_swaps += 1;
             }
-            self.optimistic_swaps += 1;
             self.told += 1;
             return;
         }
@@ -3617,8 +3654,9 @@ impl ChatLog {
             if let Some(row) = row {
                 self.touch(row);
                 self.items.remove(row);
+                // Counted only when a row was taken out: the program's word of it is the echo of that, and of nothing that was not done here (b4841).
+                self.optimistic_unqueues += 1;
             }
-            self.optimistic_unqueues += 1;
             self.told += 1;
             return;
         }
@@ -3944,7 +3982,7 @@ impl ChatLog {
             return None;
         }
         self.items.iter_mut().rev().find_map(|item| match item {
-            Item::Ask(ask) if ask.id == id => Some(ask),
+            Item::Ask(ask) if ask.id == id => Some(&mut **ask),
             _ => None,
         })
     }
@@ -3990,7 +4028,7 @@ impl ChatLog {
     /// The question that waits for an answer, if there is one.
     pub fn asked(&self) -> Option<&Ask> {
         self.items.iter().rev().find_map(|item| match item {
-            Item::Ask(ask) if ask.answer.is_none() => Some(ask),
+            Item::Ask(ask) if ask.answer.is_none() => Some(&**ask),
             _ => None,
         })
     }
@@ -4276,6 +4314,8 @@ mod replayed_calls_tests;
 mod instruction_note_tests;
 #[cfg(test)]
 mod new_tab_note_tests;
+#[cfg(test)]
+mod queue_move_tests;
 
 /// The texts that name a Thread's folder, and a path said from it (the rows of the calls, b777).
 pub mod folder_forms;
@@ -4317,7 +4357,7 @@ pub(crate) mod asides;
 
 /// What a turn did in git, as a row of the Thread that the window makes from git's own log, and what became of it (`b2072`, N17).
 mod git_card;
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+#[allow(unused_imports)]
 pub use git_card::{CiLine, GitCard, GitRow, Pull, PullState};
 #[cfg(test)]
 mod git_card_tests;
@@ -4326,11 +4366,10 @@ mod git_ci_tests;
 
 /// What `/help` lists, as a row of the Thread that the window makes from the rows of the `/` menu (b2401).
 mod help_card;
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+#[allow(unused_imports)]
 pub use help_card::{HelpCard, HelpRow};
 
 /// A Thread as one Markdown document, for the line `Copy Thread as markdown` of a pane's head menu.
-#[cfg(feature = "gui")]
 pub mod export;
 #[cfg(all(test, feature = "gui"))]
 mod export_tests;
@@ -4347,7 +4386,6 @@ mod work_wait_tests;
 mod work_wait_over_tests;
 
 /// A Thread as a file that a person keeps and opens again, for the lines `Import Thread` and `Export Thread` of the palette.
-#[cfg(feature = "gui")]
 pub mod thread_file;
 #[cfg(all(test, feature = "gui"))]
 mod thread_file_tests;
@@ -4355,6 +4393,16 @@ mod thread_file_tests;
 mod thread_file_export_tests;
 #[cfg(all(test, feature = "gui"))]
 mod thread_file_hostile_tests;
+// What a row of a Thread takes: the card of a question is held through a box (b4999).
+#[cfg(test)]
+mod item_size_tests;
+
+#[cfg(test)]
+mod mandate_note_tests;
+
+/// The end of the program is the end of the turn that it cut (b5041).
+#[cfg(test)]
+mod over_footer_tests;
 
 #[cfg(test)]
 mod tests {

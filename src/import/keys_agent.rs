@@ -107,12 +107,18 @@ pub fn brief(blocks: &[Block], config_file: &Path, prefix: Option<&str>) -> Stri
 
 /// The line typed in a fresh shell to start `command` (an agent's own screen, as the list of agents has it) with `brief` as its first message: the
 /// agent takes it as its first message when it starts, so nothing is typed into a screen that has no prompt yet. None where the agent has no way to
-/// take a first message on its command line.
+/// take a first message on its command line. The brief is spelled for sh, which is the shell of a Mac, of a Linux and of a Computer that the window talks to.
 pub fn start_line(command: &str, brief: &str) -> Option<String> {
+    start_line_in(crate::os_shell::Dialect::Posix, command, brief)
+}
+
+/// `start_line` for the shell of this `dialect`: the brief is one word of that shell (`handoff::word_in`), where `start_line` spells it for sh and a PowerShell that is typed it reads a
+/// `'` of the brief as the end of the word. None as well where that shell has no spelling of the brief: it has line breaks, which are keys to the line editor of PowerShell and of `cmd`.
+pub fn start_line_in(dialect: crate::os_shell::Dialect, command: &str, brief: &str) -> Option<String> {
     let program = crate::agents::binary_of(command)?;
     let name = Path::new(program).file_name()?.to_str()?;
     let flag = crate::agents::first_words_flag(name)?;
-    Some(format!("{command} {flag}{}", crate::handoff::shell_word(brief)))
+    Some(format!("{command} {flag}{}", crate::handoff::word_in(dialect, brief)?))
 }
 
 /// The line that starts `command` with `brief` as its first message: the brief typed as it is when that line is short enough to be typed, and a line
@@ -120,7 +126,7 @@ pub fn start_line(command: &str, brief: &str) -> Option<String> {
 /// shell reads it, written for `shell`, the one that will read the line; one that has no such line is typed the brief whole). None where the agent takes
 /// no first message on its command line.
 pub fn line_for(command: &str, brief: &str, dir: &Path, now: u64, shell: &str) -> Option<String> {
-    let typed = start_line(command, brief)?;
+    let typed = start_line_in(crate::os_shell::dialect_of(Path::new(shell)), command, brief)?;
     Some(crate::handoff::typed_or_from_file(command, typed, brief, "moving in", dir, now, shell))
 }
 
@@ -141,3 +147,5 @@ pub fn last_used_first(mut agents: Vec<AgentChoice>, last: &[String]) -> Vec<Age
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod dialect_tests;

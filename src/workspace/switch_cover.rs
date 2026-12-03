@@ -25,7 +25,7 @@ use gpui_kit::AnyElement;
 /// `Progress`) before it gives way to whatever the pane is by then. It was a flat 6 s from the press, and an adapter that was being fetched
 /// was given up on while it worked (fix105, `w8`).
 pub(super) const GIVES_UP_AFTER: Duration = Duration::from_secs(8);
-/// The most a start is waited for, whatever moves: a first install of the adapter may take three minutes (`adapters::INSTALL_WITHIN`), and
+/// The most a start is waited for, whatever moves: a first install of the adapter may be quiet for three minutes (`adapters::INSTALL_QUIET_FOR`), and
 /// the start of an agent that is fetched two more (`FETCHING_START_WITHIN`).
 pub(super) const GIVES_UP_AT_MOST: Duration = Duration::from_secs(300);
 /// From this long on a wait that is still shown says the way back (`switch_wait::HINT`), where there is one: the press of the switch and Escape have gone back since the
@@ -355,7 +355,7 @@ impl Workspace {
     pub(super) fn head_name(&self, id: PaneId, cx: &gpui_kit::App) -> String {
         match self.panes.get(&id) {
             // A page of the new tab is `New tab` in its head as it is in the tab's name (`start_page`).
-            Some(pane) if pane.page => crate::chat_ui::start_page::NEW_TAB.to_string(),
+            Some(pane) if pane.page => tr!(crate::chat_ui::start_page::NEW_TAB).to_string(),
             // The Browser is called by its page (`browser_view::pane`).
             Some(pane) if pane.browser.is_some() => self.browser_name(),
             Some(pane) => pane.held().map_or_else(|| pane.terminal.read(cx).heading(), |held| held.name.clone()),

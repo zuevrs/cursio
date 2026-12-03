@@ -101,7 +101,6 @@ impl Config {
 
 /// The agent of a card that the line of a Thread starts: the one that the words behind its ` -- ` name, as `vendors::power` reads them (an adapter that an `npx` line runs
 /// too). None for a line that is no Thread's, and for a Thread of an agent that is none of the cards. The window that starts the Thread reads it, which a headless build has not.
-#[cfg(any(test, feature = "gui"))]
 pub fn card_of_line(line: &str) -> Option<VendorId> {
     let words: Vec<String> = crate::agents::acp_command_of(line)?.split_whitespace().map(|word| word.trim_matches(['"', '\'']).to_string()).collect();
     vendors::power::agent_of(&words)

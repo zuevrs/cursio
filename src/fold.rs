@@ -19,9 +19,8 @@
 use icu_normalizer::ComposingNormalizerBorrowed;
 use std::borrow::Cow;
 
-#[cfg(feature = "gui")]
 mod way_back;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use way_back::fold;
 
 /// NFC, from the data that is compiled in: a value that is two references, so it costs nothing to have one at each call.
@@ -52,6 +51,19 @@ pub fn lower(text: &str) -> String {
 
 /// The `i` and the dot above that a dotted capital `İ` is made small as.
 const DOT_ON_I: &str = "i\u{307}";
+
+/// A name as the file holds it: its words joined by a dash, so that a run of spaces, tabs and line ends is ONE dash. The name that a person typed is kept as it was typed; this is the form it is cut
+/// to for the name of a computer, of a task and of a pane, and, with `held`, the form two of them are compared in. It is one function so that the places that cut a name and the places that compare it cannot
+/// come to hold it up differently.
+pub fn dashed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join("-")
+}
+
+/// A name as the file compares names: `dashed`, in the one form of the letters (`lower`). The file finds a computer by it, for a rename and for every other change that names one, so two names that
+/// have one form are one name to it, and a window that told them apart would let a person make two computers that the file cannot tell from each other.
+pub fn held(text: &str) -> String {
+    lower(&dashed(text))
+}
 
 /// A letter as the places that look at a text one character for one see it (the letters in order of the palette, the cells of a terminal, the words of Settings, which mark by the
 /// place of a character and so cannot hold a whole text): the first character of `char::to_lowercase` (so `İ` is `i`), and the sigma that ends a word is the sigma that stands in the
@@ -183,3 +195,7 @@ mod tests {
         assert!(order_key("Izmir") < order_key("\u{130}stanbul"), "the dotted capital stands after every plain `i`");
     }
 }
+
+#[cfg(test)]
+#[path = "fold/held_tests.rs"]
+mod held_tests;

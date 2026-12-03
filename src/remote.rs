@@ -8,8 +8,6 @@
 //! logging in, with whatever keys, agent and settings the user has for it.
 
 use crate::config::MachineConfig;
-#[cfg(feature = "gui")]
-use crate::session::Connector;
 use crate::stdio;
 use std::io::{self, BufReader, Read};
 #[cfg(unix)]
@@ -25,6 +23,9 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// How a window gets a connection to a server (`session` says the name again: a window keeps its servers by it).
+pub type Connector = Arc<dyn Fn() -> io::Result<UnixStream> + Send + Sync>;
 
 /// How long a machine may take to say it is there, counting the login and
 /// the start of the session server on the other side.
@@ -159,7 +160,6 @@ pub fn exec_args(machine: &MachineConfig, args: &[String]) -> Vec<String> {
 
 /// A relative path made safe for `cursio git` and `git`: a name that begins with `-` is written `./-…` so neither
 /// `gitops::clean` nor `git` can read it as an option, even alongside `--`.
-#[cfg(any(feature = "gui", test))]
 pub fn safe_git_path(path: &str) -> String {
     if path.starts_with('-') {
         format!("./{path}")
@@ -170,7 +170,6 @@ pub fn safe_git_path(path: &str) -> String {
 
 /// Whether `branch` is a safe git branch name (not empty, not beginning with `-`, and free of ref syntax that git
 /// or `gh` rejects or reads as an option).
-#[cfg(any(feature = "gui", test))]
 pub fn safe_git_branch(branch: &str) -> Option<&str> {
     let trimmed = branch.trim();
     if trimmed.is_empty()
@@ -193,7 +192,6 @@ pub fn safe_git_branch(branch: &str) -> Option<&str> {
 }
 
 /// The arguments for `gitops::answer` on a project at `root`, with `--root` guarded against leading dashes.
-#[cfg(any(feature = "gui", test))]
 pub fn gitops_local_args(root: &Path, words: &[String]) -> Vec<String> {
     let root = root.to_string_lossy();
     let mut args = Vec::with_capacity(words.len() + 3);
@@ -209,7 +207,6 @@ pub fn gitops_local_args(root: &Path, words: &[String]) -> Vec<String> {
 }
 
 /// The arguments given to `cursio` on another computer to run a `gitops` command in `root`.
-#[cfg(any(feature = "gui", test))]
 pub fn gitops_args(root: &Path, words: &[String]) -> Vec<String> {
     let mut all = Vec::with_capacity(words.len() + 4);
     all.push("git".to_string());
@@ -219,24 +216,20 @@ pub fn gitops_args(root: &Path, words: &[String]) -> Vec<String> {
 
 /// The remote shell command that runs `cursio git --root <root> --json ...` on `machine`, with every argument
 /// single-quoted for POSIX `sh`.
-#[cfg(any(feature = "gui", test))]
 pub fn gitops_remote_command(machine: &MachineConfig, root: &Path, words: &[String]) -> String {
     remote_command_with(machine.command.as_deref(), &gitops_args(root, words))
 }
 
 /// The full `ssh` argument list (including batch options and `--` before the host) that runs a `gitops` command on `machine`.
-#[cfg(any(feature = "gui", test))]
 pub fn gitops_ssh_args(machine: &MachineConfig, root: &Path, words: &[String]) -> Vec<String> {
     ssh_args_to_run(machine, gitops_remote_command(machine, root, words))
 }
 
 /// Runs `cursio git --root <root> --json ...` on `machine` over ssh without a terminal.
-#[cfg(any(feature = "gui", test))]
 pub fn exec_gitops(machine: &MachineConfig, root: &Path, words: &[String]) -> io::Result<Executed> {
     exec_gitops_with(&program(), machine, root, words)
 }
 
-#[cfg(any(feature = "gui", test))]
 pub(crate) fn exec_gitops_with(program: &str, machine: &MachineConfig, root: &Path, words: &[String]) -> io::Result<Executed> {
     let _ = gitops_ssh_args(machine, root, words);
     exec_with(program, machine, &gitops_args(root, words), false)
@@ -491,13 +484,11 @@ impl Needs {
     /// Whether what is wrong is mended by logging in once by hand, in a terminal, where ssh may ask: a login that is refused (a password, or the passphrase of a key that no
     /// agent holds, neither of which `BatchMode` ever asks for) and a host key that was never trusted (ssh asks for a yes). A key that changed is not one: a yes typed
     /// there would trust a key that someone may have put in the old one's place, so that one is looked into first (`hint`).
-    #[cfg(any(feature = "gui", test))]
     pub fn asks_by_hand(self) -> bool {
         matches!(self, Needs::Login | Needs::HostKey { changed: false })
     }
 
     /// Two or three words for a chip.
-    #[cfg(feature = "gui")]
     pub fn short(self) -> &'static str {
         match self {
             Needs::Login => "needs a login",
@@ -513,7 +504,6 @@ impl Needs {
 /// what `ssh_args_for` adds for a connection that nobody is at (`BatchMode`, `-T`, a command to run), so ssh is left to ask what it needs, and what it learns from the
 /// answers (the host's key that is trusted from now on, the key that an agent now holds) is what the next try of Cursio finds. A place that ssh would read as an option, or
 /// that has a space in it, has no line (`is_place`).
-#[cfg(any(feature = "gui", test))]
 pub fn setup_line(machine: &MachineConfig) -> Option<String> {
     if !is_place(&machine.host) {
         return None;
@@ -524,7 +514,6 @@ pub fn setup_line(machine: &MachineConfig) -> Option<String> {
 
 /// A word of a line for a person's shell: as it is when it is made of letters, digits and the marks that no shell reads, and in single quotes when it is not (a word that
 /// begins with `=` is quoted too: zsh reads it as the place of a program).
-#[cfg(any(feature = "gui", test))]
 fn shell_word(word: &str) -> String {
     let plain = !word.is_empty() && !word.starts_with('=') && word.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
     if plain { word.to_string() } else { quote(word) }
@@ -592,10 +581,17 @@ pub fn explain(said: &str, host: &str) -> String {
     if text.is_empty() {
         text = format!("{host} closed the connection without saying why");
     }
-    match advice(said, host) {
+    let told = match advice(said, host) {
         Some(advice) => format!("{text}\n\n{advice}"),
         None => text,
-    }
+    };
+    without_marks(&told)
+}
+
+/// A text that a far end had a say in, as a window shows it and a terminal is given it: an escape sequence in it (one that sets the title of a terminal or clears its screen) is left out
+/// whole (`escapes`), so is a mark that turns the text round (`wire::without_turning`), any other control character (a bell, a return that writes over the line) is a space, and the line ends stay.
+pub(crate) fn without_marks(text: &str) -> String {
+    crate::wire::without_turning(&crate::escapes::without_escapes(text)).chars().map(|ch| if ch.is_control() && ch != '\n' { ' ' } else { ch }).collect()
 }
 
 /// What a person is to do about what ssh said, for the things that go wrong most. A paragraph says the Computer first and never begins
@@ -795,10 +791,9 @@ impl Build {
 
 /// Asks the Cursio on a computer which build it is. Nothing when the computer
 /// cannot be asked (that is told by what else is asked of it).
-#[cfg(feature = "gui")]
 pub fn build_there(machine: &MachineConfig) -> Option<Build> {
     let done = exec(machine, &["--build".to_string()], false).ok()?;
-    Some(Build::of_answer(done.code, &done.stdout, crate::BUILD))
+    Some(Build::of_answer(done.code, &done.stdout, crate::build_stamp::build()))
 }
 
 /// Where Cursio is put on another computer, as the shell there says it:
@@ -1443,7 +1438,6 @@ fn dial_far_with(program: &str, machine: &MachineConfig) -> io::Result<crate::fa
 
 /// How to reach a machine, as many times as it takes: every call makes a new
 /// ssh connection.
-#[cfg(feature = "gui")]
 pub fn connector(machine: &MachineConfig) -> Connector {
     let machine = machine.clone();
     Arc::new(move || connect_with(&program(), &machine, CONNECT))
@@ -1451,14 +1445,14 @@ pub fn connector(machine: &MachineConfig) -> Connector {
 
 /// `connector` for a window that answers what ssh asks (`ssh_ask`): every try is an attempt of its own to the hub, and ssh puts its questions to the
 /// window where it can (OpenSSH 8.4 and later, on a Unix); where it cannot, the try is made as `connector` makes it.
-#[cfg(all(feature = "gui", unix))]
+#[cfg(unix)]
 pub fn connector_asking(machine: &MachineConfig, hub: &crate::ssh_ask::Hub) -> Connector {
     let (machine, hub) = (machine.clone(), hub.clone());
     Arc::new(move || crate::ssh_ask::connect(&program(), &machine, CONNECT, &hub))
 }
 
 /// The ssh of Windows is never asked: the window's questions are put over a Unix socket.
-#[cfg(all(feature = "gui", not(unix)))]
+#[cfg(windows)]
 pub fn connector_asking(machine: &MachineConfig, _hub: &crate::ssh_ask::Hub) -> Connector {
     connector(machine)
 }
@@ -1494,7 +1488,7 @@ pub(crate) const UNANSWERED: &str = "nobody answered what ssh asked";
 
 /// The variables of ssh's questions: the first three are ssh's own, the other two are given to the ssh of a connection and to nothing else (`ssh_ask`). Only a Unix
 /// gives them: a Windows makes no socket for the questions.
-#[cfg(all(feature = "gui", unix))]
+#[cfg(unix)]
 pub(crate) mod askpass_vars {
     /// The program that ssh runs in place of a terminal.
     pub const PROGRAM: &str = "SSH_ASKPASS";

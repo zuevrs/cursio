@@ -7,6 +7,11 @@ use crate::config::ThreadBackground;
 use crate::config_edit::Pick;
 use gpui_kit::{Hsla, SharedString};
 
+/// A scene of the Open Scenes plugin as a setting: the stand-in for a look that is not the field and not the plain ground.
+fn scene(word: &str) -> ThreadBackground {
+    ThreadBackground::Scene(format!("open-scenes/{word}"))
+}
+
 /// A block of a picture: grey at this brightness (0 to 1), covering this much of it.
 fn block(lightness: f32, covers: f32) -> Hsla {
     Hsla { h: 0.0, s: 0.0, l: lightness, a: covers }
@@ -46,20 +51,20 @@ fn the_line_between_dark_and_light_is_the_middle_of_the_range_of_brightness() {
 }
 
 #[test]
-fn where_no_plugin_gives_a_scene_the_five_of_ours_stand_in_one_row_with_no_heading() {
-    assert_eq!(lines(&[Made::Anywhere; 5]), vec![tiles(&[0, 1, 2, 3, 4])], "five tiles in a row say what they are");
-    assert_eq!(COLUMNS, 5, "the five of ours are one row");
+fn where_no_plugin_gives_a_scene_the_two_of_ours_stand_in_one_row_with_no_heading() {
+    assert_eq!(lines(&[Made::Anywhere; 2]), vec![tiles(&[0, 1])], "two tiles in a row say what they are");
+    assert_eq!(lines(&[Made::Anywhere; 5]), vec![tiles(&[0, 1, 2, 3, 4])], "and a group that fills a row is one row");
     assert_eq!(lines(&[]), Vec::<Line>::new(), "no entry, no line");
 }
 
 #[test]
-fn the_scenes_stand_under_the_kind_of_look_each_is_made_for_after_the_five_of_ours() {
+fn the_scenes_stand_under_the_kind_of_look_each_is_made_for_after_the_two_of_ours() {
     use Made::*;
-    // The five, a night, a morning, a night, a morning: the places 5 and 7 are for a dark look and 6 and 8 for a light one.
-    let made = [Anywhere, Anywhere, Anywhere, Anywhere, Anywhere, ForDark, ForLight, ForDark, ForLight];
+    // The two, a night, a morning, a night, a morning: the places 2 and 4 are for a dark look and 3 and 5 for a light one.
+    let made = [Anywhere, Anywhere, ForDark, ForLight, ForDark, ForLight];
     assert_eq!(
         lines(&made),
-        vec![Line::Heading(Anywhere), tiles(&[0, 1, 2, 3, 4]), Line::Heading(ForDark), tiles(&[5, 7]), Line::Heading(ForLight), tiles(&[6, 8])],
+        vec![Line::Heading(Anywhere), tiles(&[0, 1]), Line::Heading(ForDark), tiles(&[2, 4]), Line::Heading(ForLight), tiles(&[3, 5])],
         "a heading over each group, the groups in the order built in, dark, light, and each group in the order of the list"
     );
 }
@@ -144,21 +149,21 @@ fn alpha(own: Option<ThreadBackground>) -> Front {
 
 #[test]
 fn a_choice_for_one_project_writes_its_table_and_a_choice_for_all_takes_the_front_projects_own_key_out() {
-    let (none, own) = (alpha(None), alpha(Some(ThreadBackground::Aurora)));
-    let general = Pick::ThreadBackground(ThreadBackground::Dusk).changes();
-    assert_eq!(changes(ThreadBackground::Dusk, Scope::All, Some(&none)), general, "a project that says nothing has nothing to take out");
+    let (none, own) = (alpha(None), alpha(Some(scene("aurora"))));
+    let general = Pick::ThreadBackground(scene("dusk")).changes();
+    assert_eq!(changes(scene("dusk"), Scope::All, Some(&none)), general, "a project that says nothing has nothing to take out");
     let mut with_reset = general.clone();
     with_reset.extend(forget(&own));
-    assert_eq!(changes(ThreadBackground::Dusk, Scope::All, Some(&own)), with_reset, "the Threads of the project in front would go on wearing its own key, so it goes");
-    let for_it = changes(ThreadBackground::Dusk, Scope::This, Some(&own));
-    assert_eq!(for_it, Pick::ThreadBackground(ThreadBackground::Dusk).changes_for("/work/alpha"));
+    assert_eq!(changes(scene("dusk"), Scope::All, Some(&own)), with_reset, "the Threads of the project in front would go on wearing its own key, so it goes");
+    let for_it = changes(scene("dusk"), Scope::This, Some(&own));
+    assert_eq!(for_it, Pick::ThreadBackground(scene("dusk")).changes_for("/work/alpha"));
     assert!(matches!(for_it.as_slice(), [crate::config_edit::Change::SetForProject { folder, key: "thread_background", .. }] if folder == "/work/alpha"), "{for_it:?}");
 }
 
 #[test]
 fn the_way_back_takes_the_key_out_of_the_table_of_the_project_and_nothing_else() {
     assert_eq!(
-        forget(&alpha(Some(ThreadBackground::Aurora))),
+        forget(&alpha(Some(scene("aurora")))),
         [crate::config_edit::Change::ResetForProject { folder: "/work/alpha".to_string(), table: "", key: "thread_background" }]
     );
 }
@@ -166,13 +171,13 @@ fn the_way_back_takes_the_key_out_of_the_table_of_the_project_and_nothing_else()
 #[test]
 fn what_the_card_tries_is_worn_over_the_setting_and_the_setting_is_back_when_it_tries_nothing() {
     backdrops::set_preview(None);
-    crate::chat_ui::set_thread_background(ThreadBackground::Dusk);
-    assert_eq!(backdrops::worn(), ThreadBackground::Dusk, "no card: what the setting says");
-    backdrops::set_preview(Some(ThreadBackground::Aurora));
-    assert_eq!(backdrops::worn(), ThreadBackground::Aurora, "a card on Aurora: Aurora, whatever the setting is");
-    assert_eq!(backdrops::preview(), Some(ThreadBackground::Aurora));
+    crate::chat_ui::set_thread_background(scene("dusk"));
+    assert_eq!(backdrops::worn(), scene("dusk"), "no card: what the setting says");
+    backdrops::set_preview(Some(scene("aurora")));
+    assert_eq!(backdrops::worn(), scene("aurora"), "a card on Aurora: Aurora, whatever the setting is");
+    assert_eq!(backdrops::preview(), Some(scene("aurora")));
     backdrops::set_preview(None);
-    assert_eq!(backdrops::worn(), ThreadBackground::Dusk, "the card put away: the setting again");
+    assert_eq!(backdrops::worn(), scene("dusk"), "the card put away: the setting again");
     crate::chat_ui::set_thread_background(ThreadBackground::Glyphs);
 }
 
@@ -183,13 +188,13 @@ fn words(list: &[&str]) -> Vec<SharedString> {
 #[test]
 fn a_tile_says_its_plugin_only_where_another_tile_of_its_own_group_reads_the_same() {
     use Made::*;
-    // The five of ours, then a night that is called like one of ours (Dusk), two mornings of two plugins that are called alike (Pines), and a morning that is called what no other is.
-    let plain = words(&["Glyphs", "Plain", "Aurora", "Dots", "Dusk", "Dusk", "Pines", "Pines", "Dawn"]);
-    let long = words(&["Glyphs", "Plain", "Aurora", "Dots", "Dusk", "Dusk (grounds)", "Pines (lake)", "Pines (wood)", "Dawn"]);
-    let kinds = [Anywhere, Anywhere, Anywhere, Anywhere, Anywhere, ForDark, ForLight, ForLight, ForLight];
+    // The two of ours, then a night that is called like one of ours (Plain), two mornings of two plugins that are called alike (Pines), and a morning that is called what no other is.
+    let plain = words(&["Glyphs", "Plain", "Plain", "Pines", "Pines", "Dawn"]);
+    let long = words(&["Glyphs", "Plain", "Plain (grounds)", "Pines (lake)", "Pines (wood)", "Dawn"]);
+    let kinds = [Anywhere, Anywhere, ForDark, ForLight, ForLight, ForLight];
     assert_eq!(
         captions(&plain, &long, &kinds),
-        words(&["Glyphs", "Plain", "Aurora", "Dots", "Dusk", "Dusk", "Pines (lake)", "Pines (wood)", "Dawn"]),
+        words(&["Glyphs", "Plain", "Plain", "Pines (lake)", "Pines (wood)", "Dawn"]),
         "a scene named like one of ours stands under another heading and keeps its own name, which fits under the tile; two that stand together and read alike say their plugin"
     );
 }

@@ -19,6 +19,7 @@ use crate::links::{self, Link};
 use crate::menu::Press;
 use crate::mouse::{self, Action as MouseAction, Button};
 use crate::palette::Command;
+use crate::picture_cache::{RenderSlot, RetiredTextures};
 use crate::probe;
 use crate::procinfo::is_shell;
 use crate::session::Proxy;
@@ -294,6 +295,9 @@ pub struct TerminalView {
     pub copy_on_select: bool,
     /// Whether text whose colour is too close to its background is lifted to a gentle contrast floor.
     pub min_contrast: bool,
+    /// Whether the text is held to the raised floor of contrast (`theme::RAISED_MIN_CONTRAST`) whatever `min_contrast` says: the programs of the server chose their colours for the other ground than this window's
+    /// (`workspace/raised_contrast.rs`, b4939).
+    pub raised_contrast: bool,
     /// What the pane keeps for its cursor: the keys of `[terminal]` that are about it (`cursor_shape`, and the blink's).
     pub(crate) cursor: crate::cursor_kit::Cursor,
     /// Whether pasting two or more lines when bracketed paste is off asks for confirmation first.
@@ -496,6 +500,7 @@ impl TerminalView {
             option_as_meta: std::env::var("CURSIO_OPTION_AS_META").as_deref() != Ok("0"),
             copy_on_select: false,
             min_contrast: true,
+            raised_contrast: false,
             cursor: crate::cursor_kit::Cursor::default(),
             paste_confirm: true,
             pending_paste: None,
@@ -1132,7 +1137,7 @@ impl TerminalView {
 
         // The rest of a command that is shown in grey is taken with → (or End,
         // or Ctrl-F, or Ctrl-E, as in fish), or a word of it with ⌥→ (⌥F). On Windows the window's own Alt-arrows move between the panes (`windows.rs`), so
-        // the word is taken with Ctrl-→ there, the step by a word of that system (`typeahead::words::word_key`), and Alt-F still takes it.
+        // the word is taken with Ctrl-→ there, the step by a word of that system (`keymap::typeahead_keys::word_key`), and Alt-F still takes it.
         let key = keystroke.key.as_str();
         let plain = !modifiers.control && !modifiers.alt && !modifiers.platform && !modifiers.shift;
         let only_control = modifiers.control && !modifiers.alt && !modifiers.platform && !modifiers.shift;
@@ -1345,7 +1350,7 @@ impl TerminalView {
         let area = self.hint_area.as_ref()?;
         let bounds = area.bounds;
         let origin = self.geometry.bounds.origin;
-        let rows = typeahead::words::card(&area.why)
+        let rows = crate::keymap::typeahead_keys::card(&area.why)
             .into_iter()
             .map(|(words, key)| (SharedString::from(words), key.map(SharedString::from)))
             .collect();

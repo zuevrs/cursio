@@ -279,6 +279,9 @@ pub(super) struct Placing {
     screen_way: Option<ScreenWaySource>,
     /// Whether the window has a computer open besides this Mac (see `DoorSource`); none until the window has said: there is none.
     computers: Option<DoorSource>,
+    /// Whether the tab list at the side says the plan itself in this frame (see `DoorSource`, `limits_strip`): then the line under the field stands down. None until the window has said:
+    /// the list does not, and the line is there.
+    pub(super) list_limits: Option<DoorSource>,
     /// How many Threads stand cut by a restart and offered to go on (see `CountSource`); none until the window has said: the Thread stands alone.
     cut: Option<CountSource>,
     /// Whether `Zoom pane` would do something for this pane now (see `DoorSource`, `give_up`); none until the window has said: it would.
@@ -448,6 +451,12 @@ impl ChatView {
     /// that tells one place from another (`room_row`).
     pub fn set_computers_source(&mut self, source: DoorSource) {
         self.placing.computers = Some(source);
+    }
+
+    /// The window tells how to ask whether the tab list beside the panes says the plan at its own foot in this frame. The plan is said in one place: where the list says it, the line
+    /// under the field is not drawn (`limits_strip::plan`).
+    pub fn set_list_limits_source(&mut self, source: DoorSource) {
+        self.placing.list_limits = Some(source);
     }
 
     /// The window tells how to ask how many Threads stand cut by a restart and offered to go on (see `CountSource`). Without it the Thread stands alone, and its strip has

@@ -477,7 +477,12 @@ impl AgentTabs {
                     (who.name.clone(), who.slug(), tile.into_any_element())
                 }
                 // The tabs have no place for an agent that waits for a sign-in, for the Terminal or for the way to add an agent: they stand under the plus.
-                Tab::More => (tr!("More agents").to_string(), "more".to_string(), glyph(assets::PLUS, crate::controls::ICON, theme.text).into_any_element()),
+                // The door says how many agents are behind it, where the row had no room for their tabs.
+                Tab::More => {
+                    let behind = self.tabs.more.ready.len();
+                    let name = if behind == 0 { tr!("More agents").to_string() } else { tr_f!("More agents ({count})", count = behind) };
+                    (name, "more".to_string(), glyph(assets::PLUS, crate::controls::ICON, theme.text).into_any_element())
+                }
             };
             let key = format!("chat-model-tab-{slug}");
             let tab = div()
@@ -713,14 +718,25 @@ impl AgentTabs {
         }
         // The list is as tall as the rows the tab lists with nothing typed and at most the rows of the Thread's own agent's list (`list_rows`): the card follows its rows, and the plan of the menu,
         // which is the Thread's own tab with the rows under its head, is the tallest state it can have. A tab that draws its field lists models and keeps at least `LEAST_ROWS` of them in sight,
-        // as the plan counts; a tab with no field (the one line that says there is no list, and the row that goes on with the agent) is as tall as its rows, with no blank at its foot and no
-        // room for a field either.
+        // as the plan counts; a tab with no field (the one line that says there is no list, and the row that goes on with the agent) is its rows tall at the least, and no room for a field either.
         let most = self.list_rows(window);
-        let floor = if agent_tabs::shows_field(plan) { LEAST_ROWS.min(most) } else { 1 };
+        let field = agent_tabs::shows_field(plan);
+        let floor = if field { LEAST_ROWS.min(most) } else { 1 };
         // The line that says why a read failed is the reason (up to two lines) and the `Try again` under it: two rows.
         let shown = (entries + plan.iter().filter(|entry| matches!(entry, Entry::Failed { .. })).count()).clamp(floor, most) as f32;
-        let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0)).h(px(shown * ROW_PITCH - 2.0)).overflow_y_scroll().track_scroll(&self.scroll).children(lines);
-        named(div().relative().w_full().child(area).vertical_scrollbar(&self.scroll), || "chat-model-inline-list".to_string()).into_any_element()
+        let height = px(shown * ROW_PITCH - 2.0);
+        // A list with a field is exactly its rows tall, so that it scrolls and the card does not move. A tab with no field takes the air that the card has over its rows (the card is as tall as the
+        // Thread's own tab, so that the strip stays where it was): the sentence that says why there is no list stands under the strip and the row that goes on with the agent at the foot of the card,
+        // near the composer, where the pointer came from, as a row under the rows of a list stands, and under the hairline that every foot of this card has over it (the line of an agent that has no
+        // Effort row and the levels stand under one). The box is as tall as what it holds where that is more than its rows: the sentence runs to two lines where the card names the command that would
+        // list the models, and a box of the height of its rows cut the row that goes on across its middle.
+        let foot = (!field && matches!(plan.last(), Some(Entry::Continue(_)))).then(|| lines.pop()).flatten();
+        let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0));
+        let area = if field { area.h(height) } else { area.min_h(height).flex_grow(1.0) };
+        let foot = foot.map(|row| [div().flex_grow(1.0).into_any_element(), design::divider(theme, Tone::Floating).my(px(2.0)).into_any_element(), row]);
+        let area = area.overflow_y_scroll().track_scroll(&self.scroll).children(lines).children(foot.into_iter().flatten());
+        let holder = div().relative().w_full().when(!field, |this| this.flex().flex_col().flex_grow(1.0));
+        named(holder.child(area).vertical_scrollbar(&self.scroll), || "chat-model-inline-list".to_string()).into_any_element()
     }
 }
 

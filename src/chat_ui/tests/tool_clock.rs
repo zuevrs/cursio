@@ -12,7 +12,7 @@ fn call(state: ToolState) -> Item {
 
 /// The card that asks to run the call `id`, not answered, or answered with a yes.
 fn asked(id: &str, answered: bool) -> Item {
-    Item::Ask(Ask {
+    Item::Ask(Box::new(Ask {
         id: 7,
         what: AskKind::Permission,
         title: "Run `sleep 1`?".into(),
@@ -20,7 +20,7 @@ fn asked(id: &str, answered: bool) -> Item {
         offers: vec!["Allow".into()],
         shape: chat::Shape { call: Some(id.into()), ..Default::default() },
         answer: answered.then(|| chat::Answer { label: Some("Allowed".into()), ok: true }),
-    })
+    }))
 }
 
 fn secs(n: u64) -> Duration {

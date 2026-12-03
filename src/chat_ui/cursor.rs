@@ -37,10 +37,11 @@ pub(super) fn dirs_shown(paths: &[&str]) -> Vec<String> {
 // ---- what the child agents of a turn did -------------------------------------------------------------------------------------
 
 /// How many child agents (the background tasks of the turn) the turn that the footer at `footer` ends started and saw through to their
-/// end: the calls that start a child and are done.
-pub(super) fn finished_children(items: &[Item], footer: usize) -> usize {
+/// end: the calls that start a child and are done. The turn is the one that `chat::run_of` says (b5053): what lies since the footer before it, a message that the person steered into it
+/// being a part of it and no beginning of another; in what was told again from a session (the first `history` items, which have no footers) a message begins a turn.
+pub(super) fn finished_children(items: &[Item], history: usize, footer: usize) -> usize {
     let end = footer.min(items.len());
-    let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    let start = chat::run_of(items, history, end).map_or(0, |run| run.start);
     items[start..end].iter().filter(|item| matches!(item, Item::Tool(tool) if chat_tools::starts_child(tool) && tool.state == chat::ToolState::Done)).count()
 }
 
@@ -1688,7 +1689,7 @@ impl ChatView {
             } else {
                 session_localhost_url(&log.items)
             };
-            let due = self.pills.due(&log.items, &log.cwd);
+            let due = self.pills.due(&log.items, &govern::folder_of(&log.cwd));
             (due, self.pills.card(), localhost)
         }) else {
             return Acts::default();
@@ -2056,9 +2057,9 @@ mod tests {
             child("e", chat::ToolState::Done),
             footer(),
         ];
-        assert_eq!(finished_children(&items, 6), 2, "two ended well, one is at work and one failed");
-        assert_eq!(finished_children(&items, 9), 1, "the tasks of an earlier turn are not this turn's");
-        assert_eq!(finished_children(&[user(), tool("a.rs", 1, 0), footer()], 2), 0);
+        assert_eq!(finished_children(&items, 0, 6), 2, "two ended well, one is at work and one failed");
+        assert_eq!(finished_children(&items, 0, 9), 1, "the tasks of an earlier turn are not this turn's");
+        assert_eq!(finished_children(&[user(), tool("a.rs", 1, 0), footer()], 0, 2), 0);
         assert_eq!(finished_words(0), None);
         // Mended to the new fact (b4870): the line is worded as Cursor words it, a verb and what it was done to, `Monitored` and `background task, 1 complete`.
         assert_eq!(finished_words(1), Some(("Monitored".to_string(), "background task, 1 complete".to_string())));

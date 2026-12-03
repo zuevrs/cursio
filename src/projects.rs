@@ -581,6 +581,11 @@ mod tests {
     use super::*;
     use std::fs;
 
+    /// The root of a disk as a pane sits at it: `/` on a Unix, and on Windows the drive (`C:\`), where `/` is the root of whatever disk the program is on and no place that a pane is at.
+    fn disk_root() -> PathBuf {
+        PathBuf::from(if cfg!(windows) { r"C:\" } else { "/" })
+    }
+
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-projects-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -771,10 +776,10 @@ mod tests {
         // Without a starting folder, or started in `~` or `/` or a git repo, a non-git folder is no project.
         assert_eq!(find_in(&notes, None, Some(&home)), None);
         assert_eq!(find_in(&notes, Some(&home), Some(&home)), None);
-        assert_eq!(find_in(&notes, Some(Path::new("/")), Some(&home)), None);
+        assert_eq!(find_in(&notes, Some(&disk_root()), Some(&home)), None);
         assert_eq!(find_in(&notes, Some(&repo), Some(&home)), None);
         assert_eq!(find_in(&home, Some(&home), Some(&home)), None);
-        assert_eq!(find_in(Path::new("/"), Some(Path::new("/")), Some(&home)), None);
+        assert_eq!(find_in(&disk_root(), Some(&disk_root()), Some(&home)), None);
 
         // Started in `notes`, it is a `Kind::Folder` project, and `cd` into `sub` or out to `Downloads` keeps `notes`.
         let expected = Found {
@@ -895,7 +900,7 @@ mod tests {
         let (dir, home) = a_home("home-and-root");
         assert_eq!(find_among(&home, std::slice::from_ref(&home), Some(&home)), None);
         assert_eq!(find_among(&home.join("Downloads"), std::slice::from_ref(&home), Some(&home)), None);
-        assert_eq!(find_among(Path::new("/"), &[PathBuf::from("/")], Some(&home)), None);
+        assert_eq!(find_among(&disk_root(), &[disk_root()], Some(&home)), None);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1020,7 +1025,7 @@ mod tests {
 
     #[test]
     fn the_root_of_the_disk_is_no_project() {
-        assert_eq!(find(Path::new("/"), None), None);
+        assert_eq!(find(&disk_root(), None), None);
     }
 
     #[test]

@@ -87,7 +87,7 @@ fn the_cards_and_rows_of_claude_code_codex_and_pi_say_the_thread_needs_node_js_o
 }
 
 /// dsh is a Node program, and its release 0.2.3-alpha.2 runs on Node 24.22.3 or later within 24.x, or 26.13.1 or later; its npm line says no Node, so a person with an older one met dsh's own
-/// refusal under `Details` of the ended band. The card holds ONE plain sentence for the line (`install_note`) that the first screen, the band and the Agents page put under it, on every system
+/// refusal under `Details` of the ended band. The card holds ONE plain sentence for the line (the `note` of its way) that the first screen, the band and the Agents page put under it, on every system
 /// that is shown the line.
 #[test]
 fn the_npm_line_of_dsh_has_one_plain_sentence_under_it_that_names_both_nodes() {
@@ -108,35 +108,50 @@ fn needs_of(line: &str) -> Option<&'static str> {
 }
 
 /// b4740: omp's `bun install -g` line said nothing of the Bun it runs on (omp ends at once with its own refusal under 1.4.4), and the npm lines of Codex, pi, Gemini CLI and Grok said nothing of Node.js
-/// (a computer with no Node.js has no npm), where dsh's card said it. The rule is about the LINE a card shows first (the one every place puts its sentence beside, `firstrun::install_note_for`): where
-/// that line is npm's or bun's the card has ONE plain sentence that names Node or Bun, and where it is a `curl` or a `brew` line the card has none, on every system that is shown a line. What a card
-/// says is the card's own words (a version only where the card keeps one: pi's `needs`, omp's refusal, dsh's release), so this rule reads the cards and pins no sentence.
+/// (a computer with no Node.js has no npm), where dsh's card said it. b4944: the sentence is the `note` of a WAY, not of the card's first line, so the second way of Claude Code and of OpenCode (npm, on a
+/// Mac, where the Agents page lists it under the `curl` line) says Node.js too. The rule is about EVERY way a card holds: where a way is npm's or bun's it has ONE plain sentence that names Node or Bun,
+/// and where it is a `curl` or a `brew` line it has none. What a card says is the card's own words (a version only where the card keeps one: pi's `needs`, omp's refusal, dsh's release), so this rule reads
+/// the cards and pins no sentence.
 #[test]
-fn the_first_install_line_that_runs_on_node_or_bun_has_one_plain_sentence_beside_it_and_no_other_line_has_one() {
+fn every_install_way_that_runs_on_node_or_bun_has_one_plain_sentence_beside_it_and_no_other_way_has_one() {
     for id in VendorId::ALL {
         let agent = Agent::from(id);
-        for windows in [false, true] {
-            let first = install_for(id.spec(), windows).first().map(|way| way.line);
-            let note = crate::firstrun::install_note_for(agent, windows);
-            let Some(line) = first else {
-                assert_eq!(note, None, "{id:?}, windows {windows}: no line is shown, so no sentence about it");
-                continue;
-            };
-            match (needs_of(line), note) {
+        for way in id.spec().install {
+            let note = crate::firstrun::install_note_of_line(agent, way.line);
+            match (needs_of(way.line), note) {
                 (Some(runtime), Some(note)) => {
-                    assert!(note.contains(runtime), "{id:?}, windows {windows}: the sentence names what {line:?} runs on ({runtime}): {note:?}");
+                    assert!(note.contains(runtime), "{id:?}: the sentence names what {:?} runs on ({runtime}): {note:?}", way.line);
                     assert!(note.ends_with('.') && !note.trim_end_matches('.').contains(". "), "{id:?}: ONE plain sentence: {note:?}");
                 }
                 (None, None) => {}
-                (needs, note) => panic!("{id:?}, windows {windows}: the line {line:?} needs {needs:?} and the card says {note:?}"),
+                (needs, note) => panic!("{id:?}: the way {:?} needs {needs:?} and the card says {note:?}", way.line),
             }
         }
+        // The first screen and the band of a Thread put the sentence of the FIRST way on the system beside the one line they show; no line shown, no sentence.
+        for windows in [false, true] {
+            let first = install_for(id.spec(), windows).first().map(|way| way.line);
+            let expected = first.and_then(|line| crate::firstrun::install_note_of_line(agent, line));
+            assert_eq!(crate::firstrun::install_note_for(agent, windows), expected, "{id:?}, windows {windows}: the sentence of the first way ({first:?}), and none where no line is shown");
+        }
     }
-    // Claude Code and OpenCode: the first line on a Mac is a `curl ... | bash` (nothing is said of it) and the only line on a PC is npm's (Node.js is said), so the card has a sentence for each system
-    // (`install_note_windows`; the second way of each on a Mac, npm, is filed with the backlog, `welcome_install_words`).
+    // The Agents page lists every way of a card (`catalogue::builtin` holds them), and puts under each the sentence of THAT way: a hint that is npm's carries Node.js whether it stands first or second.
+    for entry in crate::catalogue::builtin() {
+        let Some(id) = VendorId::ALL.into_iter().find(|id| id.spec().display_name == entry.name) else { continue };
+        for hint in &entry.how_to_install {
+            let said = crate::firstrun::install_note_of_line(Agent::from(id), &hint.command);
+            let runs_on = id.spec().install.iter().any(|way| way.line == hint.command && needs_of(way.line).is_some());
+            assert_eq!(said.is_some(), runs_on, "{}: the Agents page's line {:?} says what it needs exactly where it runs on node or bun: {said:?}", entry.name, hint.command);
+        }
+    }
+    // Claude Code and OpenCode: the first line on a Mac is a `curl ... | bash` (nothing is said of it), the only line on a PC is npm's (Node.js is said), and the second way on a Mac is npm's, which says it too
+    // (b4944: it said nothing before, wherever it was shown).
     for agent in [Agent::Claude, Agent::OpenCode] {
-        assert_eq!(crate::firstrun::install_note_for(agent, false), None, "{agent:?}: a Mac is shown a curl line, which needs nothing said");
+        assert_eq!(crate::firstrun::install_note_for(agent, false), None, "{agent:?}: a Mac is shown a curl line first, which needs nothing said");
         assert!(crate::firstrun::install_note_for(agent, true).is_some_and(|note| note.contains("Node")), "{agent:?}: a PC is shown an npm line, and is told what it needs");
+        let npm = agent.spec().install.iter().find(|way| way.label == "npm").unwrap_or_else(|| panic!("{agent:?} has an npm way"));
+        assert!(crate::firstrun::install_note_of_line(agent, npm.line).is_some_and(|note| note.contains("Node")), "{agent:?}: its npm way says Node.js on a Mac as the second line");
+        let curl = agent.spec().install.iter().find(|way| way.label == "curl").unwrap_or_else(|| panic!("{agent:?} has a curl way"));
+        assert_eq!(crate::firstrun::install_note_of_line(agent, curl.line), None, "{agent:?}: its curl way needs nothing said");
     }
     // The five that were named, by what they run on.
     for (agent, runtime) in [(Agent::Omp, "Bun"), (Agent::Codex, "Node"), (Agent::Pi, "Node"), (Agent::Gemini, "Node"), (Agent::Grok, "Node"), (Agent::Dsh, "Node")] {

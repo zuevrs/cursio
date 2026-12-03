@@ -271,7 +271,7 @@ const FIRST_PRINTED: usize = 3;
 impl Telling {
     pub(super) fn weight(event: &chat::Event) -> usize {
         64 + match event {
-            chat::Event::Said { text, .. } | chat::Event::Thought { text } | chat::Event::User { text, .. } => text.len(),
+            chat::Event::Said { text, .. } | chat::Event::Thought { text } | chat::Event::User { text, .. } | chat::Event::Mandate { text } => text.len(),
             chat::Event::ToolEnded { details, .. } => details.len() * 80,
             chat::Event::Ask { details, shape, .. } => details.len() * 80 + shape.plan.as_ref().map_or(0, String::len),
             chat::Event::Plan { steps } => steps.len() * 80,
@@ -1055,6 +1055,9 @@ pub struct Engine {
     wakeups: wakeups::Wakeups,
     /// omp said that something could still wake its session (a background job, a queued message) and has not said since that it is quiet (`omp_settle`, b4798): the end of a turn is done for now.
     omp_unsettled: bool,
+    /// The adapter of Claude Code runs the `claude` that Cursio found for it (`cli::own_program_env`), so the requests that begin a session say that the
+    /// program is given its MCP servers and its settings as flags (`session.rs`, `with_argv_delivery`).
+    argv_delivery: bool,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -1219,6 +1222,7 @@ impl Engine {
             helper_words: super::omp_helper::Words::default(),
             wakeups: wakeups::Wakeups::default(),
             omp_unsettled: false,
+            argv_delivery: false,
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());
@@ -1233,6 +1237,12 @@ impl Engine {
     /// first start fetches it and the Thread says so while it waits (`fetching_tick`).
     pub fn starts_by_npx(&mut self) {
         self.by_npx = true;
+    }
+
+    /// The adapter of this Thread's agent was given the program of the person's own `claude` by Cursio (`cli::own_program_env`): the requests that begin
+    /// a session ask it to give that program its MCP servers and its settings as flags, which is what every version of `claude` takes.
+    pub fn delivers_by_argv(&mut self) {
+        self.argv_delivery = true;
     }
 
     pub fn on(&mut self, ev: Ev, now: Duration) -> Vec<Out> {
@@ -1861,11 +1871,11 @@ impl Engine {
                 }
                 self.window(out, chat::Event::Truncated { keep });
             }
-            chat::Input::QueueMove { from, to } => {
+            chat::Input::QueueMove { from, to, text } => {
                 if from == 0 && to == 0 && self.phase == Phase::Idle && self.queue_paused {
                     self.queue_paused = false;
                     self.next(out);
-                } else if from != to && from < self.queue.len() && to < self.queue.len() {
+                } else if let Some((from, to)) = self.swap_places(from, to, text.as_deref()) {
                     self.queue.swap(from, to);
                     self.save_queue();
                     self.window(out, chat::Event::QueueMoved { from, to });
@@ -2015,6 +2025,18 @@ impl Engine {
             Some(waiting) if waiting.text == text => Some(at),
             _ => self.queue.iter().position(|waiting| waiting.text == text),
         }
+    }
+
+    /// The two places that a move of the queue swaps, as a window names them (b4841): the message at `from`, which is the one with the words `text` (the first that waits with
+    /// them where it is not: the hand was on its way while the one before it was taken up), and the one at `to`, which has moved as far as that message did. Where no words are
+    /// told the places are as they were named. None where a message is not waiting, or where the two are one.
+    fn swap_places(&self, from: usize, to: usize, text: Option<&str>) -> Option<(usize, usize)> {
+        let place = match text {
+            Some(text) => self.queued_at(from, text)?,
+            None => from,
+        };
+        let to = if place >= from { to.checked_add(place - from)? } else { to.checked_sub(from - place)? };
+        (place != to && place < self.queue.len() && to < self.queue.len()).then_some((place, to))
     }
 
     /// What waits for its turn is given up, the oldest first, as a window is told: Stop is to stop, and not to go on to the

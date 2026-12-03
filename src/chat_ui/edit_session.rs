@@ -125,7 +125,7 @@ impl ChatView {
     /// The agent's word of each move puts the rows where they go.
     pub(super) fn queue_put_back(&mut self, place: usize, end: usize, cx: &mut Context<Self>) {
         for (from, to) in moves_back(place, end) {
-            if !self.tell(&chat::Input::QueueMove { from, to }, cx) {
+            if !self.tell(&chat::Input::QueueMove { from, to, text: None }, cx) {
                 return;
             }
         }

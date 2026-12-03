@@ -187,7 +187,9 @@ fn a_pinned_adapter_that_did_not_start_is_not_installed_again_and_a_newer_versio
     let codex = pinned("codex");
     let pin = pin_of(&codex);
     ensure(&w, &codex, &mut nothing()).unwrap();
-    // The pinned folder ended before it answered: it is not used again, and the look does not put it there again behind a person's back.
+    // The pinned folder ended before it answered, twice: it is not used again, and the look does not put it there again behind a person's back. MENDED to the new fact (b4836): the first end of
+    // the one folder that was proven keeps it (`adapters::gone_tests`), so the pin said that one end took it away and now it is the second.
+    distrust(&w, &codex, &format!("codex-{pin}"));
     distrust(&w, &codex, &format!("codex-{pin}"));
     let installs = machine.asked("install");
     assert_eq!(update(&w, &codex, SystemTime::now(), true, &mut nothing()), Ok(Looked::UpToDate));

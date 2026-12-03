@@ -32,51 +32,7 @@ const MOST_ADDRESS: usize = 512;
 /// How tall the chip is, in design points: a step under the line of the prose (24), so that it sits in it without moving the line.
 pub(super) const CHIP_H: f32 = 20.0;
 
-/// One issue or pull request, as a link names it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Ref {
-    pub owner: String,
-    pub repo: String,
-    pub number: u64,
-    /// The link said `pull` and not `issues`.
-    pub pull: bool,
-}
-
-impl Ref {
-    /// What the cache is keyed by: GitHub does not tell `Acme/Widgets` from `acme/widgets`, and a number is the same on both sides of it.
-    pub fn key(&self) -> String {
-        format!("{}/{}#{}", self.owner.to_ascii_lowercase(), self.repo.to_ascii_lowercase(), self.number)
-    }
-
-    /// The address of the page, rebuilt from the parts that were understood.
-    pub fn address(&self) -> String {
-        format!("https://github.com/{}/{}/{}/{}", self.owner, self.repo, if self.pull { "pull" } else { "issues" }, self.number)
-    }
-}
-
-/// The most digits of a number: GitHub's are far below a billion (the same bound as `gitops::named`).
-const MOST_DIGITS: usize = 9;
-
-/// The parts of an address of an issue or a pull request on github.com, none for any other address. What follows the number (`/files`,
-/// `#issuecomment-1`, `?x=1`) is not a part of it; `www.` is not GitHub's host for it, and a word that is not `issues` or `pull` is not one.
-pub fn ref_of_url(url: &str) -> Option<Ref> {
-    let rest = url.trim().strip_prefix("https://")?;
-    let path = rest.split(['?', '#']).next().unwrap_or_default();
-    let mut parts = path.split('/');
-    let (host, owner, repo, word, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-    let clean = |part: &str| !part.is_empty() && part.len() <= 100 && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
-    if !host.eq_ignore_ascii_case("github.com") || !matches!(word, "issues" | "pull") {
-        return None;
-    }
-    if !clean(owner) || !clean(repo) || owner.starts_with(['-', '.']) || repo.starts_with(['-', '.']) {
-        return None;
-    }
-    if number.is_empty() || number.len() > MOST_DIGITS || !number.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let number: u64 = number.parse().ok().filter(|number| *number > 0)?;
-    Some(Ref { owner: owner.to_string(), repo: repo.to_string(), number, pull: word == "pull" })
-}
+pub use crate::issue_ref::{Ref, ref_of_url};
 
 /// The links of an issue or a pull request in some Markdown, once each, in the order they stand. An address ends at a blank or at a mark
 /// that closes it (`)`, `]`, `>`, a quote or a tick), and the stops and commas of the sentence it ends are not a part of it. The plain

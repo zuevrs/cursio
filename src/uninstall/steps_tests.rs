@@ -355,6 +355,69 @@ fn a_link_that_goes_to_another_program_is_not_cursios_and_stays() {
     assert_eq!(first_run::read(&host.data), None, "nothing was removed, so no mark of a removal");
 }
 
+/// The home of `world`, but for one link that it will not take away, as a folder that is not the person's to write in refuses it.
+#[cfg(unix)]
+struct OneRefused {
+    inside: Inside,
+    refused: PathBuf,
+}
+
+#[cfg(unix)]
+impl Disk for OneRefused {
+    fn entry(&self, dir: &Path) -> Entry {
+        self.inside.entry(dir)
+    }
+
+    fn writable(&self, dir: &Path) -> bool {
+        self.inside.writable(dir)
+    }
+
+    fn link(&self, to: &Path, at: &Path) -> io::Result<()> {
+        self.inside.link(to, at)
+    }
+
+    fn unlink(&self, at: &Path) -> io::Result<()> {
+        if at == self.refused { Err(io::ErrorKind::PermissionDenied.into()) } else { self.inside.unlink(at) }
+    }
+
+    fn make_dir(&self, dir: &Path) -> io::Result<()> {
+        self.inside.make_dir(dir)
+    }
+
+    fn mine(&self, dir: &Path) -> bool {
+        self.inside.mine(dir)
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_removal_that_took_one_link_and_was_refused_the_other_still_keeps_the_mark_of_a_removal() {
+    let (_scratch, mut host, link) = world("uninstall-partial");
+    let second = host.home().join("bin");
+    std::fs::create_dir_all(&second).unwrap();
+    let program = host.gathered.binary.clone().expect("the program of the app");
+    crate::os_fs::symlink(&program, second.join("cursio")).unwrap();
+    host.gathered.path = Some(vec![host.home().join(".local").join("bin"), second.clone()]);
+    host.disk = Box::new(OneRefused { inside: Inside(host.home().to_path_buf()), refused: second.join("cursio") });
+    let stand = Stand::new(&link);
+    let (code, said) = go(&host, &stand, YES, "");
+    assert_eq!(code, 1, "one step could not be done whole: {said}");
+    assert!(!still_there(&link) && still_there(&second.join("cursio")), "one link is taken away and the refused one is as it was");
+    assert_eq!(first_run::read(&host.data), Some(Marker::Removed), "the person said Remove, and one link went: Cursio does not make it again by itself\n{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_removal_that_took_nothing_because_every_link_was_refused_keeps_no_mark() {
+    let (_scratch, mut host, link) = world("uninstall-refused-all");
+    host.disk = Box::new(OneRefused { inside: Inside(host.home().to_path_buf()), refused: link.clone() });
+    let stand = Stand::new(&link);
+    let (code, said) = go(&host, &stand, YES, "");
+    assert_eq!(code, 1, "{said}");
+    assert!(still_there(&link));
+    assert_eq!(first_run::read(&host.data), None, "nothing was taken away, so nothing of a removal is kept");
+}
+
 #[cfg(unix)]
 #[test]
 fn run_from_a_pane_it_leaves_the_link_that_the_panes_use_where_it_is_as_the_list_of_what_stays_says() {

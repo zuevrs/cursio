@@ -67,7 +67,7 @@ mod tests {
     }
 
     fn sample_ask() -> Item {
-        Item::Ask(Ask {
+        Item::Ask(Box::new(Ask {
             id: 1,
             what: AskKind::Permission,
             title: "Run cargo test".into(),
@@ -75,7 +75,7 @@ mod tests {
             offers: vec!["Allow".into(), "Reject".into()],
             shape: Shape::default(),
             answer: None,
-        })
+        }))
     }
 
     fn footer() -> Item {

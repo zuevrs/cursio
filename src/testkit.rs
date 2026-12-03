@@ -41,6 +41,7 @@ pub mod scale;
 pub mod wall;
 pub mod ports;
 pub mod slack;
+pub mod repo;
 pub mod sources;
 pub mod tree;
 pub mod home;

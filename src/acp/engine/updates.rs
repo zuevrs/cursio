@@ -12,8 +12,9 @@ impl Engine {
         // Whether the agent has said or done anything since the turn was sent: a turn that has is not sent again (`retry`).
         self.note_what_agent_did(&message);
         self.own_log_heard(&message);
-        #[cfg(any(test, feature = "offscreen"))]
-        crate::acp::strict::heard_message(&message);
+        if let Message::Request { id, method, .. } = &message {
+            crate::host::strict_heard(id, method);
+        }
         // What the agent asks of the window to carry out a tool of its turn waits for the snapshot of the turn's start, if it is still being made:
         // it is read below when the snapshot is made (`keep_holds_ask`, `start_polled`).
         let Some(message) = self.keep_holds_ask(message) else {
@@ -693,6 +694,14 @@ impl Engine {
             // what the person asked for with `/compact` is a turn, what a session tells again from its past is history, and an agent whose idle compaction is
             // not known draws its summary as it always did.
             Some("compaction_summary_chunk") if self.compaction_shown != compaction::Shown::Nothing => return,
+            // What a superagent asked a worker to do (the history of a dsh session marks it, `dsh_history`) is the first words of the worker's Thread, said as one quiet note: no person wrote it,
+            // so it is no message of the person's (`Event::Mandate`, b3851). Blank words are no mandate and are not told at all.
+            Some("user_message_chunk") if update.get("mandate").and_then(Value::as_bool) == Some(true) => {
+                if let Some(words) = text(&update["content"], "text").map(str::trim).filter(|words| !words.is_empty()) {
+                    self.window(out, chat::Event::Mandate { text: words.to_string() });
+                }
+                return;
+            }
             _ => {}
         }
         if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {

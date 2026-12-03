@@ -124,7 +124,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Never("pi-acp says `loadSession: false` (traces/pi), and `pi --resume` was never tried on a real pi"),
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
-    install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @earendil-works/pi-coding-agent" }],
+    install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @earendil-works/pi-coding-agent", note: tr_const!("pi needs Node.js 22.19 or newer.") }],
     // The bare program and not `pi auth login`. Since pi 1.5.1 `pi auth login <provider> [--api-key] [--no-browser]` signs in from the shell and ends, but the
     // provider is not optional (read in the source of pi 1.5.2 on 2026-11-14, never run: `dist/cli/auth-login.js` prints `Usage: pi auth login <provider>
     // [--api-key] [--no-browser]` and ends with 1 when none is given, and an unknown one prints the providers it knows; the help of `pi auth` in
@@ -149,8 +149,6 @@ pub const SPEC: VendorSpec = VendorSpec {
     }],
     first_screen: super::first_hour::FirstScreen {
         signed_in: super::first_hour::SignedIn { files: &[".pi/agent/auth.json"], ..super::first_hour::SignedIn::NOTHING },
-        // Its one line is npm's; the Node it asks for is the one its card says on Windows (`windows.needs`).
-        install_note: tr_const!("pi needs Node.js 22.19 or newer."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
@@ -188,9 +186,40 @@ pub const SPEC: VendorSpec = VendorSpec {
     first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its own `--help`: `--model <pattern>` (line 17) and `--thinking <level>`, "off, minimal, low, medium, high, xhigh" (line 35).
+    // `typed`: the restriction and resource flags that a person types by hand, each as its help words it (`--provider`, line 16; `--session-dir`, 27; `--no-tools` and `--no-builtin-tools`, 31-32;
+    // `--tools`, 33; `--extension`, 36; `--no-extensions`, 37; `--skill`, 38; `--no-skills`, 39; `--prompt-template`, 40; `--no-prompt-templates`, 41; `--theme`, 42; `--no-themes`, 43;
+    // `--no-context-files`, 44; `--offline`, 48) and `--agent-dir <dir>`, which its changelog of 1.7.0 adds as the line form of `PI_CODING_AGENT_DIR`. Its own resume line repeats the same
+    // flags "as typed", for the reason this list is here: a screen that comes back without them has other tools, other extensions or another home than it had. NOT listed: `--api-key`, the
+    // prompts (`--system-prompt`, `--append-system-prompt`: free text that may hold anything), the session's own flags and what ends a screen (`--print`, `--mode`, `--export`).
     terminal_picks: super::terminal_picks::TerminalPicks {
         model: true,
         effort: Some(super::terminal_picks::EffortFlag { flag: "--thinking", key: None, levels: &["off", "minimal", "low", "medium", "high", "xhigh"] }),
+        typed: &[
+            super::terminal_picks::valued("--provider"),
+            super::terminal_picks::valued("--session-dir"),
+            super::terminal_picks::valued("--agent-dir"),
+            super::terminal_picks::switch("--no-tools"),
+            super::terminal_picks::switch("-nt"),
+            super::terminal_picks::switch("--no-builtin-tools"),
+            super::terminal_picks::switch("-nbt"),
+            super::terminal_picks::valued("--tools"),
+            super::terminal_picks::valued("-t"),
+            super::terminal_picks::valued("--extension"),
+            super::terminal_picks::valued("-e"),
+            super::terminal_picks::switch("--no-extensions"),
+            super::terminal_picks::switch("-ne"),
+            super::terminal_picks::valued("--skill"),
+            super::terminal_picks::switch("--no-skills"),
+            super::terminal_picks::switch("-ns"),
+            super::terminal_picks::valued("--prompt-template"),
+            super::terminal_picks::switch("--no-prompt-templates"),
+            super::terminal_picks::switch("-np"),
+            super::terminal_picks::valued("--theme"),
+            super::terminal_picks::switch("--no-themes"),
+            super::terminal_picks::switch("--no-context-files"),
+            super::terminal_picks::switch("-nc"),
+            super::terminal_picks::switch("--offline"),
+        ],
     },
     forced_effort: None,
     // The plan's table (section 4): native on Windows, with Node 22.19. No page that was kept names its folders, so none is written.
@@ -198,17 +227,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `model_change` (`provider`, `modelId`) and `thinking_level_change` lines of its session file say the model and the level in force.
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::PiLines), mode: None },
     // Its session file is written as the session goes, as omp's is (and in the same folder when both are told to keep their sessions in one: then they are omp's).
-    #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: pi_running }),
     // pi has no mode row: the `modes` of its ACP repeat its thinking levels (see `POWER` below), so there is no mode to draw.
     mode_look: super::mode_look::NO_MODE_LOOK,
     // The same kind of agent as omp: a session file that is written as it goes, and no command that opens a second screen onto it.
-    #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another pi on it" },
     air: &[],
     // `pi --list-models` prints a table of provider, model and four more columns, and starts no session (its own `--help`). The one recorded wire is the signed-out refusal, so
     // what a signed-in `session/new` leaves behind is not known and no one-shot is made.
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::PiTable },
     // The commands of pi's own screen (its `slash-commands.js`) that pi-acp does not answer and that are not on the common list.
     screen_only: &["scoped-models", "import", "share", "bug", "copy", "clone", "trust", "quit"],
@@ -226,7 +252,6 @@ pub const SPEC: VendorSpec = VendorSpec {
 };
 
 /// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).
-#[cfg(feature = "gui")]
 fn pi_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
     crate::sessions::write_clock(crate::sessions::Product::Pi, look)
 }
@@ -243,7 +268,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable { floor: super:
 /// is also a key of omp, its fork, and `theme` and `defaultModel` are from pi's documentation, from memory; that pi
 /// reads `AGENTS.md` or else `CLAUDE.md` in one folder, and `.pi/SYSTEM.md`, is from memory too.
 const SHEET: SettingsSheet = SettingsSheet {
-    door: "pi settings",
+    door: tr_const!("pi settings"),
     file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
     keys: &[
         SettingKey {

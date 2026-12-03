@@ -27,7 +27,7 @@ fn user() -> Item {
 
 fn asking(call: Option<&str>, answered: bool) -> Item {
     let answer = answered.then(|| crate::chat::Answer { label: Some("Allow".into()), ok: true });
-    Item::Ask(Ask { id: 1, what: AskKind::Permission, title: "Run it".into(), details: Vec::new(), offers: vec!["Allow".into()], shape: Shape { call: call.map(str::to_string), ..Shape::default() }, answer })
+    Item::Ask(Box::new(Ask { id: 1, what: AskKind::Permission, title: "Run it".into(), details: Vec::new(), offers: vec!["Allow".into()], shape: Shape { call: call.map(str::to_string), ..Shape::default() }, answer }))
 }
 
 const ALL: [Phase; 6] = [Phase::Working, Phase::Waiting, Phase::Done, Phase::Failed, Phase::Stopped, Phase::Unreadable];

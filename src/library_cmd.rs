@@ -200,6 +200,16 @@ fn agents_of(opts: &Opts) -> Result<Vec<Agent>, (i32, String)> {
     Ok(out)
 }
 
+/// A path as a word of JSON: what `Path::to_string_lossy` says, so that a path that is not UTF-8 (a folder that another program of the person's made) comes out with the mark for what could not be read and
+/// does not stop the command: `json!` unwraps what `serde` refuses, and `serde` refuses a path that is not UTF-8 (b4886).
+fn path_json(path: &std::path::Path) -> Value {
+    Value::String(path.to_string_lossy().into_owned())
+}
+
+fn paths_json(paths: &[std::path::PathBuf]) -> Vec<Value> {
+    paths.iter().map(|path| path_json(path)).collect()
+}
+
 fn state_json(state: &State) -> Value {
     match state {
         State::Different(why) => json!({ "state": state.word(), "why": why }),
@@ -362,7 +372,7 @@ fn show(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> D
             let chips = library_skills::chips(library, folders, &name);
             if json {
                 let agents: serde_json::Map<String, Value> = chips.iter().map(|(agent, state)| (agent.word().to_string(), state_json(state))).collect();
-                said.line(json!({ "name": skill.name, "description": skill.description, "files": skill.files, "bytes": skill.bytes, "agents": agents, "folder": library.skill_dir(&name) }).to_string());
+                said.line(json!({ "name": skill.name, "description": skill.description, "files": skill.files, "bytes": skill.bytes, "agents": agents, "folder": path_json(&library.skill_dir(&name)) }).to_string());
             } else {
                 said.line(format!("skill {}: {}", skill.name, skill.description));
                 said.line(format!("{} files, {} bytes, in {}", skill.files, skill.bytes, library.skill_dir(&name).display()));
@@ -579,7 +589,7 @@ fn give(library: &Library, folders: &Folders, opts: &Opts, remove: bool, said: &
             .iter()
             .map(|item| {
                 let lines: Vec<Value> = item.lines.iter().map(|line| json!({ "text": line.text, "bad": line.bad })).collect();
-                json!({ "agent": item.agent.word(), "lines": lines, "files": item.files })
+                json!({ "agent": item.agent.word(), "lines": lines, "files": paths_json(&item.files) })
             })
             .collect();
         said.line(json!({ "dry_run": dry, "kind": kind.word(), "uninstall": remove, "agents": agents, "ok": !bad }).to_string());
@@ -659,6 +669,11 @@ fn import(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) ->
     }
     Ok(i32::from(bad))
 }
+
+// What a path that is not UTF-8 does to the `--json` of a command (b4886).
+#[cfg(test)]
+#[path = "library_cmd_json_path_tests.rs"]
+mod json_path_tests;
 
 #[cfg(test)]
 mod tests {

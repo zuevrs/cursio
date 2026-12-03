@@ -194,7 +194,7 @@ fn the_pens_of_the_plotter_are_hidden_where_the_scene_stands_still_and_its_ink_i
     let scratch = Scratch::new("pens-at-rest");
     let own = scratch.create().join("own");
     fs::create_dir_all(&own).expect("the person's folder");
-    let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
+    let plugins = crate::testkit::tree::root().join("plugins");
     let roots = Roots { own, included: Some(plugins.clone()) };
     let approvals = ApprovalStore::default().with_included(Some(plugins.as_path()));
     let on = plugin_included::on(&Config::parse("").expect("an empty file"), &roots);

@@ -46,25 +46,50 @@ use crate::glass_style::{GLASS_DARK, GLASS_DARK_TINTED, GLASS_LIGHT};
 use crate::backdrop::Backdrop;
 use gpui_kit::{Hsla, black, hsla, rgb, rgba, transparent_black, white};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Appearance {
-    Light,
-    Dark,
+/// Light or dark: a word of the engine (`appearance`), said here again for the window's callers.
+pub use crate::appearance::Appearance;
+
+/// What a choice of the config file gives, in looks. The choice is a word and the engine's (`config::ThemeChoice`, `ThemePair`); the looks it
+/// picks among are the window's, so the window says what a choice comes to and the file's own types do not know it.
+pub trait SchemeOf {
+    /// The look this asks for, when the system is in `system`.
+    fn scheme(self, system: Appearance) -> &'static Scheme;
 }
 
-impl Appearance {
-    pub fn toggled(self) -> Self {
+impl SchemeOf for crate::config::ThemeChoice {
+    fn scheme(self, system: Appearance) -> &'static Scheme {
+        use crate::config::ThemeChoice;
         match self {
-            Appearance::Light => Appearance::Dark,
-            Appearance::Dark => Appearance::Light,
+            ThemeChoice::Auto => schemes::default_for(system),
+            ThemeChoice::Light => schemes::default_for(Appearance::Light),
+            ThemeChoice::Dark => schemes::default_for(Appearance::Dark),
+            ThemeChoice::Scheme(id) => schemes::find(id).unwrap_or_else(|| schemes::default_for(system)),
         }
     }
+}
 
-    /// As the picker says it.
-    pub fn name(self) -> &'static str {
+impl SchemeOf for crate::config::ThemePair {
+    /// What is worn while the system is in `system`: the side for it, which is Cursio's own look when it is not said or when the
+    /// scheme it names is gone (an imported look whose file was taken away).
+    fn scheme(self, system: Appearance) -> &'static Scheme {
+        match system {
+            Appearance::Light => self.light.scheme(system),
+            Appearance::Dark => self.dark.scheme(system),
+        }
+    }
+}
+
+/// `SchemeOf::scheme`, with `auto` moving between the two looks of the pair (`theme_light`, `theme_dark`; Cursio's own for a side that is not said).
+/// Any other choice is as it was: a named look is fixed, and the pair is not read.
+pub trait SchemeIn {
+    fn scheme_in(self, system: Appearance, pair: crate::config::ThemePair) -> &'static Scheme;
+}
+
+impl SchemeIn for crate::config::ThemeChoice {
+    fn scheme_in(self, system: Appearance, pair: crate::config::ThemePair) -> &'static Scheme {
         match self {
-            Appearance::Light => tr!("Light"),
-            Appearance::Dark => tr!("Dark"),
+            crate::config::ThemeChoice::Auto => pair.scheme(system),
+            other => other.scheme(system),
         }
     }
 }
@@ -1003,6 +1028,10 @@ pub fn over(top: Hsla, base: Hsla) -> Hsla {
 /// and light-on-light text while leaving normal dim text (`~3 : 1`..`5 : 1`) and concealed text (`fg == bg`) untouched.
 pub const TERMINAL_MIN_CONTRAST: f32 = 2.5;
 
+/// The floor for terminal cells where the programs chose their colours for the other ground than the window's (`TerminalView::raised_contrast`, b4939): the 4.5 to 1 that words are read at (WCAG 1.4.3). A grey that a program
+/// picked for a ground that is not this window's is lifted to it, whatever `terminal_min_contrast` says, until the person uses a terminal in that window.
+pub const RAISED_MIN_CONTRAST: f32 = 4.5;
+
 /// Moves a terminal cell's foreground lightness toward the end of the lightness scale that is farther from `bg`
 /// when `fg != bg` and `contrast(fg, bg) < floor`, keeping hue, saturation and alpha.
 #[inline]
@@ -1670,6 +1699,9 @@ mod light_grounds_tests;
 // `text_contrast`, the `higher` step: the words of a finished theme in every scheme, as it is, as the Glass and on Mica (b2025).
 #[cfg(test)]
 mod text_contrast_tests;
+// The floor of a terminal's text where the programs chose their colours for the other ground (`RAISED_MIN_CONTRAST`, b4939).
+#[cfg(test)]
+mod raised_contrast_tests;
 
 // The three greys of the words, in numbers, over the pane as the screen has it (b2898). Its aim (`DIM_AIM`, `FAINT_AIM`) is read by the pin of every look (`look_rules`) and by the window test of the Files chip.
 #[cfg(test)]

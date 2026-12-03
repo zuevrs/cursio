@@ -189,15 +189,22 @@ const ROWS: [(Row, f32, f32); 9] = [
 /// is as tall as they and this make it, whatever its least height says.
 const PADS: [(Row, f32, f32); 3] = [(Row::Setting, 9.0, 6.0), (Row::Change, 3.0, 2.0), (Row::Listed, 8.0, 5.0)];
 
-impl Density {
+/// What the density the file asks for makes of the rows of the lists: the file's word is the engine's (`config::Density`), the sizes are the window's.
+pub trait DensityRows: Copy {
     /// How tall a row of this list is, in design points.
-    pub fn row_height(self, row: Row) -> f32 {
+    fn row_height(self, row: Row) -> f32;
+
+    /// The room above and below the words of a row of this list, in design points.
+    fn row_pad(self, row: Row) -> f32;
+}
+
+impl DensityRows for Density {
+    fn row_height(self, row: Row) -> f32 {
         let (_, comfortable, compact) = ROWS.iter().find(|(known, ..)| *known == row).copied().unwrap_or((row, 32.0, 28.0));
         if self == Density::Compact { compact } else { comfortable }
     }
 
-    /// The room above and below the words of a row of this list, in design points.
-    pub fn row_pad(self, row: Row) -> f32 {
+    fn row_pad(self, row: Row) -> f32 {
         let (_, comfortable, compact) = PADS.iter().find(|(known, ..)| *known == row).copied().unwrap_or((row, 4.0, 3.0));
         if self == Density::Compact { compact } else { comfortable }
     }

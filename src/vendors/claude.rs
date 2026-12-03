@@ -16,7 +16,6 @@ use crate::wire::{AgentState, SubagentNote};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-#[cfg(feature = "offscreen")]
 use std::time::Duration;
 use std::time::SystemTime;
 
@@ -149,16 +148,15 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Load,
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
+    // The `curl ... | bash` line needs nothing said; the npm line needs a Node.js, and a computer with no Node.js has no npm: it says so wherever it is shown, as the first line on a PC and as the second on a Mac.
     install: &[
-        super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://claude.ai/install.sh | bash" },
-        super::first_hour::InstallWay { label: "npm", line: "npm install -g @anthropic-ai/claude-code" },
+        super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://claude.ai/install.sh | bash", note: "" },
+        super::first_hour::InstallWay { label: "npm", line: "npm install -g @anthropic-ai/claude-code", note: tr_const!("Claude Code needs Node.js.") },
     ],
     sign_in: "claude auth login",
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen {
         signed_in: super::first_hour::SignedIn { files: &[".claude/.credentials.json"], vars: &["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"], command: Some(&["auth", "status"]) },
-        // Its first line on a Mac is a `curl ... | bash` that needs nothing said; its only line on a PC is npm's, and a computer with no Node.js has no npm.
-        install_note_windows: tr_const!("Claude Code needs Node.js."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
@@ -206,6 +204,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     terminal_picks: super::terminal_picks::TerminalPicks {
         model: true,
         effort: Some(super::terminal_picks::EffortFlag { flag: "--effort", key: None, levels: LEVELS }),
+        typed: &[],
     },
     // Anthropic's order for the level of a session (the Claude Code docs): `CLAUDE_CODE_EFFORT_LEVEL` first, then the level picked in the session, then `--effort`, then the settings' own level,
     // then the model's default. The variable is read from Cursio's own environment and from the `env` object of the person's settings file, the folder's `.claude/settings.json` and its
@@ -241,13 +240,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     // Its pid file for each program that runs (`~/.claude/sessions/<pid>.json`: the session's id, folder, name and status; the same file its own list of
     // agents is made from, so a session begun in the background is in it too): read, never written, and a program that is gone is no session that runs.
-    #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: claude_running }),
     mode_look: MODE_LOOK,
     // `claude attach` is a command word of the program (`auto_nudge::LEAVE_ALONE` names it with `agents`, `logs` and `--bg`), for its background sessions: what it takes and
     // opens was not seen on a Claude Code that runs here, and the pid file of a program in a terminal says `interactive`, which is not one. Remote Control (claude.ai) is the account's
     // own service and no address of it is on this computer. So the door is one that Cursio names and does not open (`screens.tsv` of build273).
-    #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "its attach command is for the sessions it keeps in the background, and Cursio has not tried it" },
     // `asyncTasks` (b2482): the adapter says every background command, monitor and workflow it runs, and the roster that the Thread already reads keeps the Thread awake while one runs.
     // `diffPatch` (b2200): the adapter sends each change of a file as one Git patch with its `@@` headers, which say where in the file the change is; the card of a change draws the line
@@ -255,7 +252,6 @@ pub const SPEC: VendorSpec = VendorSpec {
     air: &["sessionFailure", "recommendedValue", "asyncTasks", "diffPatch"],
     // Its adapter answers `session/new` with the models and says in `initialize` that it can delete and close a session; the recorded wire lists no session after a `new`
     // (`claude-0.99.0-handshake.jsonl`). No command of the program prints its models.
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::OneShot,
     // The commands of Claude Code's own screen, as it spells them: the common list has `plugins` and `memories`, and its screen says `plugin` and `memory`. A name of this list that
     // the adapter also advertises is the adapter's: it runs in a Thread and is a row of the `/` menu like any name it advertises (`Talk::has`). So it does for `color`, `focus` and
@@ -287,7 +283,6 @@ const MODE_LOOK: super::mode_look::ModeLook = {
 };
 
 /// Claude Code's reader of what runs now (`sessions::claude_registry`): its pid files.
-#[cfg(feature = "gui")]
 fn claude_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
     crate::sessions::claude_registry(look)
 }
@@ -541,7 +536,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
 /// `permissions.defaultMode` and `alwaysThinkingEnabled` are Claude Code's documented settings (copied for the study of Rex's video).
 /// `AGENTS.md` is read only where no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` is in the folder or above it (its memory page).
 const SHEET: SettingsSheet = SettingsSheet {
-    door: "Claude Code settings",
+    door: tr_const!("Claude Code settings"),
     file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
     keys: &[
         SettingKey {
@@ -1448,8 +1443,7 @@ pub(crate) fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach
         let Some((title, named)) = head.shown() else { continue };
         // The folder that a session says it was in is the project's, or in it.
         let Some(cwd) = head.cwd.filter(|cwd| within(roots, cwd)) else { continue };
-        #[cfg(feature = "offscreen")]
-        let at = if crate::widgets::deterministic_clock() && (id.starts_with("11111111-") || id.starts_with("11111112-")) {
+        let at = if crate::motion_flags::deterministic_clock() && (id.starts_with("11111111-") || id.starts_with("11111112-")) {
             at.checked_sub(Duration::from_secs(86_400)).unwrap_or(at)
         } else {
             at

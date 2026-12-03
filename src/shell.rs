@@ -193,6 +193,12 @@ mod tone_pick_tests;
 mod memory_notice;
 #[cfg(all(test, feature = "offscreen"))]
 mod memory_notice_tests;
+// Secure Keyboard Entry and the Quick Terminal's panel: a panel with the keyboard is covered as the window is.
+#[cfg(all(test, feature = "offscreen"))]
+mod quick_terminal_secure_tests;
+// Quit asks once while a program runs in the Quick Terminal's shell, which the end of the app hangs up on.
+#[cfg(all(test, feature = "offscreen"))]
+mod quick_terminal_quit_tests;
 
 /// How often the config file is looked at, to take up what was changed in it
 /// by hand.
@@ -1271,6 +1277,7 @@ impl Shell {
                 if *source == self.local() {
                     self.show_plugins_in_settings(cx);
                     crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&self.config));
+                    self.scenes_changed_in_card(cx);
                 }
                 cx.notify();
             }
@@ -2176,7 +2183,21 @@ impl Shell {
             .update(cx, |workspace, cx| workspace.set_window_state(now, cx));
     }
 
+    /// Quit asks first when the Quick Terminal's shell runs a program, which the app's end hangs up on (`quick_terminal_quit_says`): the question is a line in the window in front, and the same
+    /// press again, after the time to read it, answers it. True when it asked, and the quit waits.
+    fn quit_waits_for_the_panel(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(words) = self.quick_terminal_quit_says(Instant::now(), cx) else {
+            return false;
+        };
+        let front = self.workspace().unwrap_or_else(|| self.local());
+        front.update(cx, |workspace, cx| workspace.say_here(words.to_string(), false, cx));
+        true
+    }
+
     fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.quit_waits_for_the_panel(cx) {
+            return;
+        }
         self.note_window(window, cx);
         self.note_settings_frame_for_quit(cx);
         self.local().update(cx, |workspace, cx| workspace.save_now(cx));
@@ -2190,7 +2211,7 @@ impl Shell {
         let confirmed = self
             .local()
             .update(cx, |workspace, cx| workspace.confirm_quit_and_end(cx));
-        if !confirmed {
+        if !confirmed || self.quit_waits_for_the_panel(cx) {
             return;
         }
         self.note_window(window, cx);
@@ -2855,9 +2876,13 @@ impl Shell {
     /// Asks `secure_input::wanted` again and makes the system's ask what it says. It runs wherever one of the four things it reads may
     /// have changed: the window got or lost the keyboard, was shown or hidden, the file changed a key, or the pane in front, or what it
     /// waits for, is another (the machine's workspace tells it by a notice). The system is called only when the answer changes.
+    /// The panel of the Quick Terminal is a window of Cursio's too, and the one a password is most likely typed in while the window is away: it counts as the key window while it has the
+    /// keyboard, and the program of its shell is the pane in front then (`quick_terminal_secure`).
     fn follow_secure_input(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let key = self.visible && notify::window_active(window);
-        let waits = key && self.workspace().is_some_and(|workspace| workspace.read(cx).focused_pane_waits_for_a_password(cx));
+        let window_key = self.visible && notify::window_active(window);
+        let window_waits = window_key && self.workspace().is_some_and(|workspace| workspace.read(cx).focused_pane_waits_for_a_password(cx));
+        let (panel_key, panel_waits) = self.quick_terminal_secure(cx);
+        let (key, waits) = (window_key || panel_key, window_waits || panel_waits);
         let want = crate::secure_input::wanted(self.config.secure_keyboard_entry, self.config.auto_secure_input, waits, key);
         let changed = self.secure.follow(want);
         // The windows of the machines draw the lock from what the system really has. A workspace that opened after the last change is told too:
@@ -2888,7 +2913,7 @@ impl Shell {
         self.local().update(cx, |workspace, cx| workspace.copy_version_info(cx));
     }
 
-    /// The Help menu's `Copy Diagnostics`: the text of what lately happened to the window goes on the clipboard, by the workspace in front, which says that it was copied.
+    /// The Help menu's `Copy Recent Events`: the text of what lately happened to the window goes on the clipboard, by the workspace in front, which says that it was copied.
     pub fn copy_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let workspace = self.workspace().unwrap_or_else(|| self.local());
         workspace.update(cx, |workspace, cx| workspace.copy_diagnostics(window, cx));

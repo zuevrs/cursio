@@ -626,15 +626,12 @@ pub fn runtime_budgets(
         .map_or((0, 0, 0), |s| (s.len(), s.total_bytes(), s.placement_count()));
     let (tsp_nodes, tsp_bytes) = cards.map_or((0, 0), |c| (c.node_count(), c.memory_bytes()));
     let (omp_cmds, omp_elicit) = omp.map_or((0, 0), |b| (b.pending_command_count(), b.pending_elicit_count()));
-    let moves = {
-        #[cfg(feature = "gui")]
-        {
-            if crate::widgets::moves() { "on" } else { "off" }
-        }
-        #[cfg(not(feature = "gui"))]
-        {
-            "headless"
-        }
+    let moves = if !crate::flavour::has_window() {
+        "headless"
+    } else if crate::motion_flags::moves() {
+        "on"
+    } else {
+        "off"
     };
     format!(
         "term_images images={img_len}/{} bytes={img_bytes}/{} placements={img_placements}/{} max_dim={}\n\
@@ -701,8 +698,8 @@ fn about(unix: u64) -> String {
     format!(
         "cursio {}\nbuild {}\nsystem {system}\nwindow {}\nmade {} (UTC)\n{}",
         env!("CARGO_PKG_VERSION"),
-        crate::BUILD,
-        if cfg!(feature = "gui") { "yes" } else { "no (the session server only)" },
+        crate::build_stamp::build(),
+        if crate::flavour::has_window() { "yes" } else { "no (the session server only)" },
         stamp(unix),
         subsystems_in(&crate::accounts::accounts_dir(), unix, None, None, None),
     )

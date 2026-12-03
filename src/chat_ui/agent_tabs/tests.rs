@@ -249,6 +249,63 @@ fn a_list_that_was_cut_to_what_a_window_takes_says_so_once_as_its_last_line_and_
     assert_eq!(said(&found).len(), 1, "a search that finds a model still says it, once: {found:?}");
 }
 
+/// A catalogue of `count` models with no groups, the one at `current` the model in use.
+fn catalogue(count: usize, current: Option<usize>) -> Vec<chat_options::ModelRow> {
+    (0..count)
+        .map(|at| chat_options::ModelRow { value: format!("p/m{at:03}"), title: format!("Model {at:03}"), tip: None, thinks: false, group: String::new(), current: current == Some(at) })
+        .collect()
+}
+
+fn models_of(lines: &[Entry]) -> Vec<&Pick> {
+    lines.iter().filter_map(|line| if let Entry::Model(pick) = line { Some(pick) } else { None }).collect()
+}
+
+fn more_of(lines: &[Entry]) -> Vec<String> {
+    words(lines, false).into_iter().filter(|line| line.starts_with("chat-model-more:")).collect()
+}
+
+#[test]
+fn a_catalogue_of_hundreds_lists_the_first_rows_the_model_in_use_and_the_starred_and_says_how_many_it_left_out() {
+    let most = model_search::MOST_DRAWN;
+    let mut control = model_of("OpenCode", &fixtures::opencode());
+    control.rows = catalogue(400, Some(333));
+    let tabs = tabs(&with_others("OpenCode", &["Codex"])).unwrap();
+    let lines = World::default().stars("OpenCode", &["p/m399"]).entries(&tabs, tabs.own, "", &control);
+    let models = models_of(&lines);
+    assert_eq!(models.len(), most + 1, "the first rows (the starred one among them, as it stands first) and the model in use");
+    assert_eq!(models[0].value, "p/m399", "a star puts a model first, and the cap keeps what stands first");
+    assert!(models.last().is_some_and(|pick| pick.value == "p/m333" && pick.current), "the model in use is in the list wherever it stood");
+    let said = more_of(&lines);
+    assert_eq!(said.len(), 1, "the cap is said once: {lines:?}");
+    assert!(said[0].contains(&(400 - most - 1).to_string()), "it says how many were left out: {said:?}");
+    assert!(matches!(lines.last(), Some(Entry::Said { probe: "chat-model-more", .. })), "and it is the last line of the list");
+    // What is typed is looked for in all of them, not in the rows that are drawn.
+    let found = World::default().entries(&tabs, tabs.own, "m350", &control);
+    assert_eq!(models_of(&found).iter().map(|pick| pick.value.as_str()).collect::<Vec<_>>(), ["p/m350"], "a model past the rows that are drawn is found: {found:?}");
+    assert!(more_of(&found).is_empty(), "a search that leaves few rows says nothing of the cap");
+    // A catalogue that is no more than the most is drawn whole, and says nothing.
+    control.rows = catalogue(most, Some(7));
+    let whole = World::default().entries(&tabs, tabs.own, "", &control);
+    assert_eq!((models_of(&whole).len(), more_of(&whole).len()), (most, 0));
+}
+
+#[test]
+fn the_tab_of_another_agent_that_listed_hundreds_has_the_cap_too_and_its_starred_models_stand_first_in_it() {
+    let most = model_search::MOST_DRAWN;
+    let listed: Vec<(String, String)> = (0..300).map(|at| (format!("p/m{at:03}"), format!("Model {at:03}"))).collect();
+    let pairs: Vec<(&str, &str)> = listed.iter().map(|(value, title)| (value.as_str(), title.as_str())).collect();
+    let mut control = model_of("OpenCode", &fixtures::opencode());
+    control.rows = catalogue(5, Some(0));
+    let tabs = tabs(&with_others("OpenCode", &["Codex"])).unwrap();
+    let at = tabs.items.iter().position(|tab| matches!(tab, Tab::Agent(who) if who.name == "Codex")).expect("a tab for Codex");
+    let lines = World::default().lists("Codex", &pairs).stars("Codex", &["p/m250"]).entries(&tabs, at, "", &control);
+    let models = models_of(&lines);
+    assert_eq!(models.len(), most);
+    assert_eq!(models[0].value, "p/m250", "the starred one stands first, so it is among the rows that are drawn");
+    let said = more_of(&lines);
+    assert!(said.len() == 1 && said[0].contains(&(300 - most).to_string()), "{said:?}");
+}
+
 #[test]
 fn a_tab_of_an_agent_that_told_no_models_has_one_row_that_goes_on_with_it_for_every_fixture() {
     for (who, said) in fixtures_agents() {

@@ -104,8 +104,10 @@ fn an_agent_that_never_said_its_levels_has_no_foot_and_one_quiet_line_that_says_
     assert!(!back.contains_key("chat-model-foot-unknown"), "{back:?}");
 }
 
+/// An agent that said it has no levels has no slider, and its tab that shows models and no Effort row says that it offered none: it said nothing of it before, and a person was left to wonder whether
+/// the row was lost (b4955).
 #[gpui_kit::test]
-fn an_agent_that_said_it_has_no_levels_has_no_foot_and_says_nothing_of_it(cx: &mut TestAppContext) {
+fn an_agent_that_said_it_has_no_levels_has_no_foot_and_says_that_it_offered_none(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
     codex_lists();
     crate::small_jobs::heard(codex(), None);
@@ -114,7 +116,7 @@ fn an_agent_that_said_it_has_no_levels_has_no_foot_and_says_nothing_of_it(cx: &m
     click(cx, handle, "chat-model-tab-codex");
     let boxes = seen(cx, handle);
     assert_eq!(stops(&boxes), 0, "{boxes:?}");
-    assert!(!boxes.contains_key("chat-model-foot-unknown") && !boxes.contains_key("chat-effort-card"), "nothing to say and nothing to draw: {boxes:?}");
+    assert!(boxes.contains_key("chat-model-foot-unknown") && !boxes.contains_key("chat-effort-card"), "no slider is drawn, and the one quiet line says why there is none: {boxes:?}");
 }
 
 #[gpui_kit::test]

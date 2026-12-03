@@ -144,6 +144,9 @@ fn back_to_cursio_takes_the_prefix_away_with_the_keys_and_so_does_restore_all_de
     assert_eq!(*picked.borrow(), [Pick::KeysRestore, Pick::KeymapPrefix(None)]);
     picked.borrow_mut().clear();
     assert!(drawn(cx, handle).has("key-restore-all"), "a prefix alone is something to restore");
+    // Restore asks first: the second press is the one that does it.
+    touch(cx, handle, &view, "key-restore-all");
+    assert!(picked.borrow().is_empty(), "the first press only asks");
     touch(cx, handle, &view, "key-restore-all");
     assert_eq!(*picked.borrow(), [Pick::KeysRestore, Pick::KeymapPrefix(None)]);
 }

@@ -8,7 +8,7 @@
 
 use gpui_kit::component::input::{Copy as CopyText, Cut, Paste, SelectAll, TextareaState};
 use gpui_kit::component::native_menu::NativeMenu;
-use gpui_kit::{Action, App, Context, Entity, SharedString, Window};
+use gpui_kit::{Action, App, Context, SharedString, WeakEntity, Window};
 use std::ops::Range;
 
 use super::ChatView;
@@ -93,9 +93,12 @@ pub(super) fn native(lines: Vec<Line>) -> NativeMenu {
     })
 }
 
-/// What the field's right-click asks for its menu: the field is read when the menu is asked for, because the cursor has been put at the click by then.
-pub(super) fn menu_of(composer: Entity<TextareaState>) -> impl Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu + 'static {
-    move |_, _, cx| {
+/// What the field's right-click asks for its menu: the field is read when the menu is asked for, because the cursor has been put at the click by then. The field is held weakly: the kit keeps
+/// this builder inside the field's own state, so a strong handle here would be the field holding itself, and a Thread that was closed would leave its field, with the timers in it, behind for good.
+/// A field that is gone has nothing to say, and the menu is given back as it came.
+pub(super) fn menu_of(composer: WeakEntity<TextareaState>) -> impl Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu + 'static {
+    move |menu, _, cx| {
+        let Some(composer) = composer.upgrade() else { return menu };
         let dictionary = engine::dictionary();
         native(lines(composer.read(cx), dictionary.as_deref()))
     }

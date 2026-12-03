@@ -971,7 +971,7 @@ Final paragraph";
         let base_slots = slots_from(&log.items, &[], &base_tree, 0, &[], None);
 
         log.items.push(user("second"));
-        log.items.push(Item::Ask(chat::Ask {
+        log.items.push(Item::Ask(Box::new(chat::Ask {
             id: 1,
             what: AskKind::Permission,
             title: "Run rm".into(),
@@ -979,7 +979,7 @@ Final paragraph";
             offers: Vec::new(),
             shape: Default::default(),
             answer: None,
-        }));
+        })));
         let tree = chat_tools::Tree::of(&log.items);
         let full = slots_from(&log.items, &[], &tree, 0, &[], None);
         let inc = slots_from(&log.items, &[], &tree, first_len, &base_slots, None);

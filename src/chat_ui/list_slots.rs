@@ -158,12 +158,12 @@ pub(super) const STRIP_GAP: f32 = STRIP_HANG + STRIP_AIR;
 /// the footer's `Undo All` speaks for. It is the end that `footer_row` and `checkpoint_row` draw as a line of no height. The slots are made from
 /// the items alone, with no folder of the Thread, so a RELATIVE path of the agent's own (its home folder as the Thread's folder) is the person's
 /// here: the line of such a turn has its room of an ordinary one, which is the one place that `is_agents_own` is asked without a folder.
-fn end_is_bare(items: &[Item], slots: &[Slot], at: usize) -> bool {
+fn end_is_bare(items: &[Item], history: usize, slots: &[Slot], at: usize) -> bool {
     match &items[at] {
         Item::Footer { how, .. } => {
             (*how == chat::How::Fine || slots[at].fold == chat::Fold::Earlier)
                 && cards::turn_counts(items, at, "").is_empty()
-                && cursor::finished_children(items, at) == 0
+                && cursor::finished_children(items, history, at) == 0
                 // The picture of a page that the turn took, whose row is behind a shut line, is shown at the end of the turn (`page_picture`).
                 && super::page_picture::of_turn(items, slots, at).is_none()
                 // The line that says where a helper's answer went is a line of its own: the answer keeps its room above it.
@@ -186,7 +186,7 @@ fn end_is_bare(items: &[Item], slots: &[Slot], at: usize) -> bool {
 /// its room up at the moment that a row comes after it, which is a row that comes new: no row that was there is moved by it, as one would
 /// be if the room went at the end of the next turn (`rest::tests`: a reader who is up does not have his rows moved when a turn ends), and
 /// the row that comes is where the room ended.
-fn row_after_answer(items: &[Item], slots: &[Slot], at: usize) -> Option<usize> {
+fn row_after_answer(items: &[Item], history: usize, slots: &[Slot], at: usize) -> Option<usize> {
     if !matches!(items.get(at), Some(Item::Said(_))) || matches!(slots[at].shown, Shown::Hidden | Shown::Run(_)) {
         return None;
     }
@@ -197,7 +197,7 @@ fn row_after_answer(items: &[Item], slots: &[Slot], at: usize) -> Option<usize> 
         if kind_of(&items[next]) != Kind::End {
             return Some(next);
         }
-        if !end_is_bare(items, slots, next) {
+        if !end_is_bare(items, history, slots, next) {
             return None;
         }
     }
@@ -206,26 +206,26 @@ fn row_after_answer(items: &[Item], slots: &[Slot], at: usize) -> Option<usize> 
 
 /// Whether a row with a place of its own comes after the end of a turn at `at`: one that is drawn and is no end of no height (the footer of a turn that has nothing to
 /// show, the checkpoint of a turn that changed no file: every turn of a Thread in a git folder has one after its footer).
-fn row_after_end(items: &[Item], slots: &[Slot], at: usize) -> bool {
-    (at + 1..items.len()).any(|next| !matches!(slots[next].shown, Shown::Hidden) && !(kind_of(&items[next]) == Kind::End && end_is_bare(items, slots, next)))
+fn row_after_end(items: &[Item], history: usize, slots: &[Slot], at: usize) -> bool {
+    (at + 1..items.len()).any(|next| !matches!(slots[next].shown, Shown::Hidden) && !(kind_of(&items[next]) == Kind::End && end_is_bare(items, history, slots, next)))
 }
 
 /// Whether the agent went on to work right after the answer at `at`: the row that follows it (`row_after_answer`) is a row of work. Such an answer is mid-turn and has no copy line at
 /// all (`cards::message_strip`): the line is under the answer that ends its turn, where a person looks for it, and the row of work stands a step from the answer as it stands from
 /// every row, which is the beat of Cursor's Thread (a sentence and the line after it are as far apart as the line and the sentence after that). The row that comes is new, so nothing
 /// that was in sight moves when the line of the last answer so far goes.
-pub(super) fn work_follows(items: &[Item], slots: &[Slot], at: usize) -> bool {
-    row_after_answer(items, slots, at).is_some_and(|next| kind_of(&items[next]) == Kind::Work)
+pub(super) fn work_follows(items: &[Item], history: usize, slots: &[Slot], at: usize) -> bool {
+    row_after_answer(items, history, slots, at).is_some_and(|next| kind_of(&items[next]) == Kind::Work)
 }
 
 /// Says in each slot from the last answer before `from` on whether its answer's copy line has no room of its own (`row_after_answer`), and gives the
 /// row that comes after such an answer the room that the line needs above it (`STRIP_GAP`), so that the line lies over no row. A row of work after the answer needs none, for
 /// there is no line then (`work_follows`). What is before that answer looks no further than it, and has what it had.
-pub(super) fn mark_strips_over(items: &[Item], slots: &mut [Slot], from: usize) {
+pub(super) fn mark_strips_over(items: &[Item], history: usize, slots: &mut [Slot], from: usize) {
     // A blank has no row and is no answer: the answer that its copy line is about is the one before it.
     let first = items[..from.min(items.len())].iter().rposition(|item| matches!(item, Item::Said(text) if !is_blank(text))).unwrap_or(0);
     for at in first..items.len() {
-        let after = row_after_answer(items, slots, at);
+        let after = row_after_answer(items, history, slots, at);
         slots[at].over = after.is_some();
         if let Some(next) = after.filter(|&next| kind_of(&items[next]) != Kind::Work) {
             slots[next].gap = slots[next].gap.max(STRIP_GAP);
@@ -234,7 +234,7 @@ pub(super) fn mark_strips_over(items: &[Item], slots: &mut [Slot], from: usize) 
         // last row: a line of words has no room of its own under it, and the last answer has its copy line. It keeps that room itself, as the answer does, until a row
         // comes after it (the room goes at the moment that the row comes new, as an answer's does: `row_after_answer`).
         if matches!(items[at], Item::Footer { .. }) {
-            slots[at].over = row_after_end(items, slots, at);
+            slots[at].over = row_after_end(items, history, slots, at);
         }
     }
 }
@@ -411,8 +411,16 @@ pub(super) fn slots_when(
     slots_hiding(HideCalls::Nothing, thoughts, calls, history, items, heads, tree, from, prev, read_mark)
 }
 
+/// The message that opens the turn that the row `at` is of: the first message of the person in what `chat::run_of` says the turn is, which is the message itself unless the turn has an earlier
+/// one (b5053: a message that the person steers into a turn that goes on is a part of it, and a turn is set from the message that opened it, as its permissions are paired with the calls
+/// before the steer). `at` itself where the turn has no message of the person before it.
+pub(super) fn turn_opening(items: &[Item], history: usize, at: usize) -> usize {
+    let Some(run) = chat::run_of(items, history, at) else { return at };
+    items[run.start..=at].iter().position(|item| matches!(item, Item::User { queued: false, .. })).map_or(at, |first| run.start + first)
+}
+
 /// Recomputes `slots` from `from` onward when earlier turns are unchanged, for a conversation whose thoughts are shown or are not.
-/// `from` must be the start of a turn (a non-queued `Item::User` or `0`), and the first of the tries of its question (`chat::first_try`):
+/// `from` must be the start of a turn (a non-queued `Item::User` that opens it, `turn_opening`, or `0`), and the first of the tries of its question (`chat::first_try`):
 /// the ends of the tries before it are folded by what comes after them, so they are set again with it. `prev` was set with the same
 /// `thoughts` and the same `history` (the count of the first items that were told again from a session that was gone back to, whose turns
 /// are over though none has a footer: `ChatLog::history`): a Thread that is told otherwise sets all of it again, from `0`.
@@ -440,6 +448,7 @@ pub(super) fn slots_hiding(
         && from <= prev.len()
         && from <= count
         && matches!(items.get(from), Some(Item::User { queued: false, .. }))
+        && turn_opening(items, history, from) == from
         && heads.iter().all(|&h| h <= from)
         && chat::first_try(items, from) == from
     {
@@ -460,15 +469,15 @@ pub(super) fn slots_hiding(
             }
         }
         let tail = &items[from..];
-        let pairs = govern::PermissionPairs::of(tail);
+        // What of the tail was told again is the first of it, and as many of the first items of all as `history` says.
+        let tail_history = history.saturating_sub(from);
+        let pairs = govern::PermissionPairs::of_told(tail, tail_history);
         // A thought that has no row is nothing to the rest: it begins no run, it is a step inside one (the run goes on over it) and it does not
         // stay at the end of one, so that the run is what it would be with no thought in it. A call that the choice `Hide calls` leaves out is the same.
         let unseen: Vec<bool> = (0..tail_len).map(|offset| hides_call(hide, tail, offset, &pairs)).collect();
         let left_out = |at: usize| thoughts.leaves_out(items, at) || at.checked_sub(from).and_then(|offset| unseen.get(offset)).copied().unwrap_or(false);
         let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some()).collect();
-        // What of the tail was told again is the first of it, and as many of the first items of all as `history` says.
-        let history = history.saturating_sub(from);
-        let narration = if grouped { Vec::new() } else { turn::folded_narration_hiding(hide, thoughts, tail, &pairs, history) };
+        let narration = if grouped { Vec::new() } else { turn::folded_narration_hiding(hide, thoughts, tail, &pairs, tail_history) };
         let folds = chat::folds(tail);
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut offset = 0;
@@ -507,7 +516,7 @@ pub(super) fn slots_hiding(
             }
             offset = run_end.max(offset + 1);
         }
-        let after = what_follows(tail, history);
+        let after = what_follows(tail, tail_history);
         let mut in_turn: HashMap<usize, usize> = HashMap::new();
         for &(first, _) in &runs {
             *in_turn.entry(turns[first]).or_default() += 1;
@@ -575,7 +584,7 @@ pub(super) fn slots_hiding(
                 slot.fresh = true;
             }
         }
-        mark_strips_over(items, &mut out, from);
+        mark_strips_over(items, history, &mut out, from);
         return out;
     }
     let mut shown = vec![Shown::Plain; count];
@@ -590,7 +599,7 @@ pub(super) fn slots_hiding(
             began = at + 1;
         }
     }
-    let pairs = govern::PermissionPairs::of(items);
+    let pairs = govern::PermissionPairs::of_told(items, history);
     let unseen: Vec<bool> = (0..count).map(|at| hides_call(hide, items, at, &pairs)).collect();
     let left_out = |at: usize| thoughts.leaves_out(items, at) || unseen[at];
     // The calls of child agents are inside the call that began the child: they are no rows of the list, and do not begin a run of work
@@ -691,7 +700,7 @@ pub(super) fn slots_hiding(
             slot.fresh = true;
         }
     }
-    mark_strips_over(items, &mut slots, 0);
+    mark_strips_over(items, history, &mut slots, 0);
     slots
 }
 

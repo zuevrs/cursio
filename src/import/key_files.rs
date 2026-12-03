@@ -6,7 +6,7 @@
 //! four that are here only for their keys (tmux, zellij, kitty, herdr) are not a `Source`: Cursio brings no look from them.
 
 use super::keys::KeyRead;
-use super::{Source, alacritty, ghostty, herdr, kitty, plist, read_text, tmux, wezterm, zellij};
+use super::{AppData, Source, alacritty, ghostty, herdr, kitty, plist, read_text, tmux, wezterm, zellij};
 use std::path::{Path, PathBuf};
 
 /// The terminals and multiplexers whose keys can be read.
@@ -88,15 +88,15 @@ impl KeySource {
         }
     }
 
-    /// Where its keys are kept, in the order they are looked for.
-    pub fn places(self, home: &Path, xdg: Option<&Path>) -> Vec<PathBuf> {
+    /// Where its keys are kept, in the order they are looked for, with the folders of the app data of a Windows account given (`AppData::here`), as `Source::places_with` has them.
+    pub fn places_with(self, home: &Path, xdg: Option<&Path>, app_data: &AppData) -> Vec<PathBuf> {
         let config = xdg.map_or_else(|| home.join(".config"), Path::to_path_buf);
         match self {
             KeySource::Tmux => vec![home.join(".tmux.conf"), config.join("tmux").join("tmux.conf")],
             KeySource::Zellij => vec![config.join("zellij").join("config.kdl")],
             KeySource::Kitty => vec![config.join("kitty").join("kitty.conf"), home.join("Library").join("Preferences").join("kitty").join("kitty.conf")],
             KeySource::Herdr => vec![config.join("herdr").join("config.toml")],
-            other => other.source().map(|source| source.places(home, xdg)).unwrap_or_default(),
+            other => other.source().map(|source| source.places_with(home, xdg, app_data)).unwrap_or_default(),
         }
     }
 }
@@ -108,18 +108,18 @@ pub struct KeyFound {
     pub path: PathBuf,
 }
 
-/// Which terminals left a file of keys under `home`, by whether it is there: nothing is opened or read.
-pub fn keys_found_in(home: &Path, xdg: Option<&Path>) -> Vec<KeyFound> {
+/// Which terminals left a file of keys under `home` (or in the app data of a Windows account, `app_data`), by whether it is there: nothing is opened or read.
+pub fn keys_found_with(home: &Path, xdg: Option<&Path>, app_data: &AppData) -> Vec<KeyFound> {
     KeySource::ALL
         .iter()
-        .filter_map(|&source| source.places(home, xdg).into_iter().find(|path| path.is_file()).map(|path| KeyFound { source, path }))
+        .filter_map(|&source| source.places_with(home, xdg, app_data).into_iter().find(|path| path.is_file()).map(|path| KeyFound { source, path }))
         .collect()
 }
 
 /// The same for this person's home.
 pub fn keys_found() -> Vec<KeyFound> {
     match crate::procinfo::home() {
-        Some(home) => keys_found_in(&home, super::xdg_config().as_deref()),
+        Some(home) => keys_found_with(&home, super::xdg_config().as_deref(), &AppData::here(&home)),
         None => Vec::new(),
     }
 }

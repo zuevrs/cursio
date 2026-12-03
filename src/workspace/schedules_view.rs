@@ -457,7 +457,7 @@ impl SchedulesView {
             content.extend(runs.iter().map(|one| self.recent_row(one)));
         }
         if self.refused > 0 {
-            let words = format!("{} in the config {} refused: Open in Settings says why.", count_schedules(self.refused), if self.refused == 1 { "was" } else { "were" });
+            let words = tr_n!(self.refused, "{n} automation in the config was refused: Open in Settings says why.", "{n} automations in the config were refused: Open in Settings says why.");
             content.push(div().px(px(8.0)).pt(px(8.0)).pb(px(4.0)).text_size(px(11.5)).text_color(theme.warn).child(SharedString::from(words)).into_any_element());
         }
         div()
@@ -471,11 +471,6 @@ impl SchedulesView {
             .children(content)
             .into_any_element()
     }
-}
-
-/// "1 automation", "3 automations".
-fn count_schedules(count: usize) -> String {
-    format!("{count} {}", if count == 1 { "schedule" } else { "schedules" })
 }
 
 impl Render for SchedulesView {

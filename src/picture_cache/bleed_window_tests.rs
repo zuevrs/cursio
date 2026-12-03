@@ -83,11 +83,12 @@ fn a_layer_is_drawn_from_the_picture_with_its_edge_mended_and_the_same_file_as_a
         assert_eq!(mended[3], original[3], "no texel of the layer is more or less seen than the file says");
     }
 
-    // One entry holds both, and it weighs both, so that the bound of the cache counts what is really held.
+    // One entry holds both, and it weighs both, so that the bound of the cache counts what is really held. Mended to the new fact: a picture weighs its pixels and the texture that the card
+    // keeps of them (`held_weight`), so the two together weigh twice what their pixels do.
     cx.update(|cx| {
         let pictures = cx.global::<Pictures>();
         assert_eq!(pictures.held.len(), 1, "one file, one entry");
-        assert_eq!(pictures.held[0].weight(), plain_bytes.len() + layer_bytes.len(), "the picture and its mended copy");
+        assert_eq!(pictures.held[0].weight(), held_weight(plain_bytes.len() + layer_bytes.len()), "the picture and its mended copy, each with its texture");
     });
 }
 
@@ -115,6 +116,7 @@ fn a_layer_with_no_edge_to_mend_is_drawn_from_the_picture_that_was_decoded(cx: &
     assert_eq!(layer.id, plain.id, "the same picture: no copy is made of what has nothing to mend");
     cx.update(|cx| {
         let pictures = cx.global::<Pictures>();
-        assert_eq!(pictures.held[0].weight(), plain.as_bytes(0).expect("a frame").len(), "and it weighs the picture once");
+        // Mended to the new fact: the picture weighs its pixels and the texture of them (`held_weight`), once.
+        assert_eq!(pictures.held[0].weight(), held_weight(plain.as_bytes(0).expect("a frame").len()), "and it weighs the picture once, with its texture");
     });
 }

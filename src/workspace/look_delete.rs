@@ -32,7 +32,7 @@ impl Workspace {
         let bin = if bin_said_no.is_some() { None } else { delete::system_bin() };
         match delete::plan(&dir, id, bin.as_ref()) {
             Err(refused) => self.say_here(refused.words(), true, cx),
-            Ok(Fate::Gone { .. }) => self.look_deleted(id, true, window, cx),
+            Ok(Fate::Gone { .. }) => self.look_deleted(id, true, false, window, cx),
             Ok(fate) => {
                 // The bin that did not take it is called as the system calls it: the bin of a Mac, the Recycle Bin of Windows.
                 let bin_name = delete::system_bin().map_or("bin", |bin| bin.name());
@@ -60,7 +60,7 @@ impl Workspace {
         match delete::plan(&crate::import::schemes_dir(), id, bin.as_ref()) {
             Err(refused) => self.say_here(refused.words(), true, cx),
             Ok(fate) => match delete::run(&fate) {
-                Ok(()) => self.look_deleted(id, matches!(fate, Fate::Gone { .. }), window, cx),
+                Ok(()) => self.look_deleted(id, matches!(fate, Fate::Gone { .. }), matches!(fate, Fate::Bin { bin: delete::Bin::Recycle, .. }), window, cx),
                 // The bin would not take it: nothing is removed for good unless the person says so, so it is asked again in those words.
                 Err(why) if matches!(fate, Fate::Bin { .. }) => {
                     let why = why.rsplit(": ").next().unwrap_or(&why).to_string();
@@ -73,8 +73,8 @@ impl Workspace {
     }
 
     /// The file of the look `id` is gone: the folder is read again, and a window that wore the look goes back to Cursio's own look of the
-    /// same family, with one quiet line that says so. `was_gone` is a file that was not there when it was to be taken.
-    fn look_deleted(&mut self, id: &str, was_gone: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// same family, with one quiet line that says so. `was_gone` is a file that was not there when it was to be taken, and `recycled` a file that the Recycle Bin of Windows took in (the line then says where to find it).
+    fn look_deleted(&mut self, id: &str, was_gone: bool, recycled: bool, window: &mut Window, cx: &mut Context<Self>) {
         let (name, family) = schemes::find(id).map_or_else(|| (id.to_string(), Appearance::Dark), |scheme| (scheme.name.to_string(), scheme.family));
         // What the program holds is made to follow at once, as the watcher would do it in a moment (it then finds the same list).
         let _ = crate::theme::custom::reload(&crate::import::schemes_dir());
@@ -100,14 +100,45 @@ impl Workspace {
         if by_dark {
             cx.emit(WorkspaceEvent::Setting(Pick::ThemeDark(ThemeChoice::Auto)));
         }
-        // Four whole sentences: the one about the window is part of the sentence it follows, not a piece put after it.
-        let said = match (was_gone, worn || by_theme || by_light || by_dark) {
-            (true, true) => tr_f!("The look {name} was already gone. The window is back in {own}.", name = name, own = own.name),
-            (true, false) => tr_f!("The look {name} was already gone.", name = name),
-            (false, true) => tr_f!("Deleted the look {name}. The window is back in {own}.", name = name, own = own.name),
-            (false, false) => tr_f!("Deleted the look {name}.", name = name),
-        };
+        let said = deleted_words(&name, own.name, was_gone, recycled, worn || by_theme || by_light || by_dark);
         self.say_here(said, false, cx);
         cx.notify();
+    }
+}
+
+/// What is said when the file of a look is gone: whole sentences, the one about the window is part of the sentence it follows, not a piece put after it. A file that the Recycle Bin of Windows
+/// took in is told with where it is, since the bin has no folder that a person could look in by the name of the look.
+fn deleted_words(name: &str, own: &str, was_gone: bool, recycled: bool, window_changed: bool) -> String {
+    match (was_gone, recycled, window_changed) {
+        (true, _, true) => tr_f!("The look {name} was already gone. The window is back in {own}.", name = name, own = own),
+        (true, _, false) => tr_f!("The look {name} was already gone.", name = name),
+        (false, true, true) => tr_f!("Deleted the look {name}: its file is in the Recycle Bin. The window is back in {own}.", name = name, own = own),
+        (false, true, false) => tr_f!("Deleted the look {name}: its file is in the Recycle Bin.", name = name),
+        (false, false, true) => tr_f!("Deleted the look {name}. The window is back in {own}.", name = name, own = own),
+        (false, false, false) => tr_f!("Deleted the look {name}.", name = name),
+    }
+}
+
+#[cfg(test)]
+mod deleted_words_tests {
+    use super::deleted_words;
+    use crate::i18n::{self, Lang};
+
+    #[test]
+    fn a_file_that_went_into_the_recycle_bin_is_told_so_and_one_that_went_anywhere_else_is_told_as_it_was() {
+        assert_eq!(deleted_words("Midnight", "Cursio Dark", false, false, false), "Deleted the look Midnight.");
+        assert_eq!(deleted_words("Midnight", "Cursio Dark", false, false, true), "Deleted the look Midnight. The window is back in Cursio Dark.");
+        assert_eq!(deleted_words("Midnight", "Cursio Dark", false, true, false), "Deleted the look Midnight: its file is in the Recycle Bin.");
+        assert_eq!(deleted_words("Midnight", "Cursio Dark", false, true, true), "Deleted the look Midnight: its file is in the Recycle Bin. The window is back in Cursio Dark.");
+        // A file that was not there to be taken did not go anywhere.
+        assert_eq!(deleted_words("Midnight", "Cursio Dark", true, true, false), "The look Midnight was already gone.");
+        assert_eq!(deleted_words("Midnight", "Cursio Dark", true, false, true), "The look Midnight was already gone. The window is back in Cursio Dark.");
+    }
+
+    #[test]
+    fn the_two_sentences_about_the_recycle_bin_are_said_in_russian() {
+        let _speaking = i18n::forced::speak(Lang::Ru);
+        assert_eq!(deleted_words("Midnight", "Cursio Dark", false, true, false), "Оформление Midnight удалено: его файл в Корзине.");
+        assert_eq!(deleted_words("Midnight", "Cursio Dark", false, true, true), "Оформление Midnight удалено: его файл в Корзине. Окно снова в Cursio Dark.");
     }
 }

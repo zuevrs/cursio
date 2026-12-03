@@ -688,7 +688,7 @@ pub fn check_and_update_remote(machine: &crate::config::MachineConfig) -> Result
     let ours = Platform::own();
     let over = crate::remote::over(machine);
     let dir = dir_for(machine, std::env::var("CURSIO_REMOTE_DIR").ok());
-    update_machine_with(machine, &over, &ours, &exe, &helpers, env!("CURSIO_BUILD"), &dir, &mut |_| {})
+    update_machine_with(machine, &over, &ours, &exe, &helpers, crate::build_stamp::build(), &dir, &mut |_| {})
 }
 
 /// The folder of the builds of a Computer as a word of the shell there, when `CURSIO_REMOTE_DIR` (a pipeline's, a test's) says `from_env`: a word of `sh`

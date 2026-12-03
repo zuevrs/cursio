@@ -1,6 +1,6 @@
 //! The one sentence that the instructions of the tools say of where a Manager's power is read from (build76 w3, backlog b198: the owner's answer "Да: по
 //! текущему режиму, а где он неизвестен, по словам запуска"): a helper's power follows its Manager's current mode. It is in the instructions that every
-//! client is given when it begins, and not in a tool's description, which may not be longer than 700 bytes (`agent_start` is at the limit), and
+//! client is given when it begins, and not in a tool's description, which may not be longer than 700 bytes (`agent_start` keeps a clause's room under it), and
 //! `power_words.rs` counts that each tool says "more power than its Manager has" once.
 
 use super::*;

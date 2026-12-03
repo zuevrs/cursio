@@ -53,6 +53,16 @@ pub(crate) fn secret_to_note(file: &str) -> String {
     tr_f!("What you type is written to {file} in this folder. The agent is not shown it.", file = file)
 }
 
+/// The question of the card that asks to sign in, in the window's language: `NAME is not signed in` is how the engine makes it (`acp::who_of_sign_in_question`, and `waiting::Kind` knows
+/// the card by those English words, so they are not reworded there), so it is said again from the name in it. A title that is not of that form is the agent's own and stays as it is.
+fn said_sign_in_question(title: &str) -> String {
+    match crate::acp::who_of_sign_in_question(title) {
+        Some(Some(name)) => tr_f!("{name} is not signed in", name = name),
+        Some(None) => tr!("The agent is not signed in").to_string(),
+        None => title.to_string(),
+    }
+}
+
 /// The words of the card that asks to sign in (`Shape::sign_in`, `build240`): the line under `NAME is not signed in` and the one button that goes. There is no
 /// button that lets it be: leaving is Escape (his word, A710: the Thread keeps the sentence and the one `Sign in`). The agent's own words are not these; what it
 /// said of why is behind `Details`.
@@ -745,7 +755,7 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
     if title.is_empty() || title == "a tool call" || (command.is_some() && is_tool_name(title)) {
         return match command {
             Some(command) => tr_f!("Run `{command}`?", command = command),
-            None => UNNAMED_CALL.to_string(),
+            None => tr!(UNNAMED_CALL).to_string(),
         };
     }
     match (kind, command) {
@@ -762,7 +772,7 @@ const COMMAND_QUESTION: &str = tr_const!("Run this command?");
 
 /// What a permission asks when the agent gave the call no words and no command (`Allow this action?`, build240's sweep of the words an adapter leaves to us: it said
 /// `Allow this tool call?`, and a person never meets a tool call). The banner that would carry the same question drops it (`notify_actions::banner_line`).
-pub(crate) const UNNAMED_CALL: &str = "Allow this action?";
+pub(crate) const UNNAMED_CALL: &str = tr_const!("Allow this action?");
 
 /// The words an agent gives for its tool that runs a command, alone as a title or in front of the command: Claude Code's `Terminal`, OpenCode's
 /// `bash`, the `Run` of Codex's and of a call that has not been told what it runs yet.
@@ -1001,7 +1011,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         // The agent is not signed in (build240, his A712): the fact, the one thing to do about it, and what the agent said of why behind `Details`.
         // One way is one button (its name is only a tip, for the agent's name for it may be a command); several are rows to choose from.
         AskKind::Question if shape.sign_in => {
-            spec.question = first_line(&question_of(&ask.title).0).to_string();
+            spec.question = said_sign_in_question(first_line(&question_of(&ask.title).0));
             spec.notes = vec![tr!(SIGN_IN_NOTE).to_string()];
             spec.sign_in = true;
             spec.code = details;

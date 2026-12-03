@@ -695,7 +695,7 @@ impl SettingsView {
                 .filter(|list| list.here.iter().any(|agent| agent.spec().customize.cell(sort).standing() == Standing::Reads))
                 .map(|list| self.customize_things(list, sort, query).len())
                 .filter(|number| *number > 0);
-            let pill = controls::chip(SharedString::from(id.clone()), sort.title(), theme)
+            let pill = controls::chip(SharedString::from(id.clone()), tr!(sort.title()), theme)
                 .boxed(controls::CONTROL)
                 .selected(self.customize.sort == sort)
                 .child(div().text_size(px(11.5)).text_color(theme.text_faint).child(number.map(|number| number.to_string()).unwrap_or_default()))
@@ -824,7 +824,7 @@ impl SettingsView {
         words.join(", ")
     }
 
-    /// One row: the words, and at the right the marks of the agents that have it. A press opens it under itself.
+    /// One row: the words, and at the right the marks of the agents that have it (with one agent picked, the link to that agent's own screen where it manages the kind). A press opens it under itself.
     fn customize_row(&self, row: &Thing<'_>, here: &[VendorId], cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let sort = row.kind;
@@ -841,13 +841,21 @@ impl SettingsView {
         } else {
             tr!("its own file")
         };
+        // With ONE agent picked (or one on the computer) the marks say nothing, and the room goes to the link that the agent's own screen is for: `Manage with /mcp` starts the agent where it
+        // manages this kind, so that a person who wants to turn one of its servers off does not open the row first. The opened row has the same link on the line of the agent, so it is not drawn twice.
+        let only = self.customize.filter.or_else(|| (here.len() == 1).then(|| here[0]));
+        let manage = only
+            .filter(|_| !open)
+            .and_then(|agent| manage_word(agent, sort, &row.source, row.agents.contains(&agent)).map(|word| self.customize_manage(agent.spec(), word, &id, cx)));
+        let linked = manage.is_some();
         let marks = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(4.0))
+            .children(manage)
             .children(cross.then(|| div().flex().items_center().gap(px(4.0)).children(row.agents.iter().map(|agent| mark(agent.spec(), 18.0, theme)))))
-            .children((!cross).then(|| div().text_size(px(12.0)).text_color(theme.text_faint).child(quiet)))
+            .children((!cross && !linked).then(|| div().text_size(px(12.0)).text_color(theme.text_faint).child(quiet)))
             .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_faint));
         let press = named(
             self.press_area().id(SharedString::from(id.clone())).child(self.customize_words(row)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -875,7 +883,7 @@ impl SettingsView {
             let whole = matches!(cell, Cell::Not(_) | Cell::Unknown);
             let own = row.entries.iter().find(|entry| entry.agent == Some(agent) && entry.reading != Reading::Read);
             let (words, action): (String, Option<(&'static str, Has)>) = match cell {
-                Cell::Not(_) => (tr_f!("has no {}", sort.noun()), None),
+                Cell::Not(_) => (tr_f!("has no {}", tr!(sort.noun())), None),
                 Cell::Unknown => (tr_f!("Cursio does not read its {}", things(sort)), None),
                 Cell::Has(_) if cursio => match sort {
                     Sort::Servers => ((if has { tr!("has Cursio's tools") } else { tr!("does not have them") }).to_string(), None),
@@ -885,13 +893,13 @@ impl SettingsView {
                     }
                 },
                 Cell::Has(_) if from_library && matches!(sort, Sort::Skills | Sort::Servers) => match Who::try_from(agent).ok().and_then(|who| self.library_state_of(if sort == Sort::Skills { store::Kind::Skill } else { store::Kind::Server }, &row.name, who)) {
-                    Some(Has::Installed) => (tr_f!("a link Cursio made in its {}", sort.noun()), Some((tr!("Take"), Has::Installed))),
+                    Some(Has::Installed) => (tr_f!("a link Cursio made in its {}", tr!(sort.noun())), Some((tr!("Take"), Has::Installed))),
                     Some(Has::Not) => (tr!("not given").to_string(), Some((tr!("Give"), Has::Not))),
-                    Some(Has::Different(_)) => (tr_f!("has its own with that name, in its {}", sort.noun()), None),
-                    None if has => (tr_f!("a link Cursio made in its {}", sort.noun()), None),
+                    Some(Has::Different(_)) => (tr_f!("has its own with that name, in its {}", tr!(sort.noun())), None),
+                    None if has => (tr_f!("a link Cursio made in its {}", tr!(sort.noun())), None),
                     None => (tr!("not given").to_string(), None),
                 },
-                Cell::Has(_) if has => (tr_f!("its own, in its {}", sort.noun()), None),
+                Cell::Has(_) if has => (tr_f!("its own, in its {}", tr!(sort.noun())), None),
                 Cell::Has(_) => (tr!("does not have it").to_string(), None),
             };
             let words = match own {
@@ -1100,3 +1108,6 @@ mod link_form_tests;
 // `Manage with WORD` on the line of an agent that manages a kind on its own screen.
 #[cfg(all(test, feature = "offscreen"))]
 mod manage_tests;
+// The same link on the closed row, with one agent picked.
+#[cfg(all(test, feature = "offscreen"))]
+mod manage_row_tests;

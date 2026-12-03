@@ -27,6 +27,12 @@ pub fn is_plain_name(name: &str) -> bool {
 /// What is wrong with the path of a picture, in words that follow "picture `PATH` ": nothing when it stays below the plugin's folder and names a PNG, JPEG or WebP file. Only the
 /// way it is written is looked at here; whether the file is there, how big it is and what it holds is for the window when it reads it (`plugin_scenes::read_pack`).
 pub fn picture_path_problem(path: &str) -> Option<&'static str> {
+    picture_path_problem_on(path, cfg!(windows))
+}
+
+/// `picture_path_problem` for a system that is said: on Windows a part of a path that is a name the system keeps for a device (`CON.png`, `nul/a.png`) is no file and no folder, as `library::check_name` says of a
+/// name (b4886), so a manifest that names one is refused there in these words and not found missing at the first look. The rule of Windows is asked with a flag so that the tests run it on every system.
+pub(crate) fn picture_path_problem_on(path: &str, windows: bool) -> Option<&'static str> {
     if path.is_empty() {
         return Some("is empty");
     }
@@ -43,6 +49,9 @@ pub fn picture_path_problem(path: &str) -> Option<&'static str> {
         match part {
             "" => return Some("has an empty part (a doubled `/`, or one at the end)"),
             "." | ".." => return Some("must not use `.` or `..`: a picture lies below the plugin's folder"),
+            part if windows && crate::os_fs::names_a_device(part) => {
+                return Some("has a part (`CON`, `NUL`, `COM1` and the like, with or without an ending) that Windows keeps for a device, which no file or folder can be called there");
+            }
             _ => {}
         }
     }
@@ -70,9 +79,21 @@ fn line_after(raw: &str, from: usize, needle: &str) -> usize {
 /// read, so a layer may be like one that is like another. This is done on the text's own tables before anything is read from them, so that everything after it (the checks, the window) sees plain tables, and a
 /// `like` that cannot be followed is a refusal in the words of the other tables: the scene's line, the scene, the layer and what is wrong.
 pub(super) fn share_tables(table: &mut toml::map::Map<String, toml::Value>, raw: &str) -> Result<(), String> {
+    share_tables_within(table, raw, MAX_COPIED_KEYS)
+}
+
+/// The most keys that the copies of `like` may make in one manifest, every scene of it together. A valid manifest of 315 KB made only of `like` layers (32 scenes of 96 layers, each a table of 128 keys)
+/// took 379 MiB to read, the copies being what is read and not the text; the pieces of a real koi are about a thousand keys a scene, so 40,000 is thirty times what a scene of the kind needs (b4902).
+/// A copy that would take the count over it is refused where it stands, in the words of the other tables, and nothing is copied for it.
+pub const MAX_COPIED_KEYS: usize = 40_000;
+
+/// `share_tables` with the bound of the caller's own (a test that cannot write forty thousand keys).
+pub(super) fn share_tables_within(table: &mut toml::map::Map<String, toml::Value>, raw: &str, most_copied: usize) -> Result<(), String> {
     let Some(toml::Value::Array(scenes)) = table.get_mut("backgrounds") else {
         return Ok(());
     };
+    // The keys that the copies made so far hold, over all the scenes: a table with no keys counts as one, as its copy costs that much.
+    let mut copied = 0usize;
     // A manifest with more scenes, or a scene with more layers, than the host reads is refused by `check` whatever is in it: no copy is made for it.
     for (index, scene) in scenes.iter_mut().enumerate().take(MAX_BACKGROUNDS) {
         let id = scene.get("id").and_then(toml::Value::as_str).map(|id| shown(id, 40)).unwrap_or_default();
@@ -110,6 +131,14 @@ pub(super) fn share_tables(table: &mut toml::map::Map<String, toml::Value>, raw:
                 let Some(source) = kept.get(&of) else {
                     return Err(format!("line {}: background `{id}`: layer {} says `like = {of}`, and that layer has no table of motion to play", here(), number + 1));
                 };
+                copied = copied.saturating_add(source.get("keys").and_then(toml::Value::as_array).map_or(1, |keys| keys.len().max(1)));
+                if copied > most_copied {
+                    return Err(format!(
+                        "line {}: background `{id}`: layer {} says `like = {of}`, and the copies in this manifest would be more than {most_copied} keys together (the most that may be copied)",
+                        here(),
+                        number + 1
+                    ));
+                }
                 let mut copy = source.clone();
                 if let Some(own) = layer.get_mut("motion").and_then(toml::Value::as_table_mut) {
                     own.remove("like");

@@ -50,14 +50,29 @@ pub(crate) fn system_words(words: &str) -> &str {
 
 /// Whether the body of a test has said that its window is a PC's (`keymap::windows::as_a_pc`): the lines of the settings are then the PC's, as the keys beside them are. The window
 /// of a test is a Mac's otherwise, and the program is never asked this (`windows_words` is the program's). The keys are the window's, so the headless shape has none to ask.
-#[cfg(all(test, feature = "gui"))]
 fn a_test_says_pc() -> bool {
-    crate::keymap::windows::windows_keys()
+    #[cfg(test)]
+    {
+        test_window::says_pc()
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
 }
 
-#[cfg(not(all(test, feature = "gui")))]
-fn a_test_says_pc() -> bool {
-    false
+/// What a test of the window says, asked of the window's keys; a test of a build with no window has none to ask.
+#[cfg(test)]
+mod test_window {
+    #[cfg(feature = "gui")]
+    pub fn says_pc() -> bool {
+        crate::keymap::windows::windows_keys()
+    }
+
+    #[cfg(not(feature = "gui"))]
+    pub fn says_pc() -> bool {
+        false
+    }
 }
 
 /// `system_words` for a system that is Windows (`windows`) or is not, so that one test says both.

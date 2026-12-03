@@ -37,7 +37,7 @@ const NO_COMPUTER: &[&str] = &["skill"];
 /// Whether the verb `name` takes `--machine NAME`.
 fn takes_a_computer(name: &str, flags: &[&str]) -> bool {
     flags.contains(&"--machine")
-        || crate::far_verb(name).is_some()
+        || crate::cli_hooks::is_far_verb(name)
         || (crate::control::run_known(name) && !NO_COMPUTER.contains(&name))
 }
 
@@ -52,7 +52,7 @@ pub fn verbs() -> Vec<Verb> {
             flags: verb.flags,
             json: verb.flags.contains(&"--json"),
             machine: takes_a_computer(verb.name, verb.flags),
-            help: crate::usage_of(verb.name).unwrap_or_default(),
+            help: crate::cli_hooks::usage_of(verb.name).unwrap_or_default(),
         })
         .collect()
 }
@@ -112,7 +112,7 @@ pub fn command(args: &[String]) -> i32 {
         match arg.as_str() {
             "--json" => json = true,
             other => {
-                eprintln!("cursio actions: unknown argument `{other}`\n\n{}", crate::usage_of("actions").unwrap_or_default());
+                eprintln!("cursio actions: unknown argument `{other}`\n\n{}", crate::cli_hooks::usage_of("actions").unwrap_or_default());
                 return 2;
             }
         }

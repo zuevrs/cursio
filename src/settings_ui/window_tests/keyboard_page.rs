@@ -331,6 +331,9 @@ fn a_changed_command_has_reset_and_the_page_has_restore_all_defaults_and_each_is
     assert!(!boxes.has("key-chord-quit-0"), "a command with no key has no cap");
     touch(cx, handle, &view, "key-reset-new-tab");
     assert_eq!(*picked.borrow(), [Pick::Keys(vec![("new-tab", None)])]);
+    // Restore asks first, as the Reset of the Browser does: the first press picks nothing, the press after it puts the keys back.
+    touch(cx, handle, &view, "key-restore-all");
+    assert_eq!(picked.borrow().len(), 1, "the first press asks and picks nothing");
     touch(cx, handle, &view, "key-restore-all");
     assert_eq!(picked.borrow()[1], Pick::KeysRestore);
 }

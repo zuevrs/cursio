@@ -2371,6 +2371,11 @@ pub fn prompt_error_data(status: Option<u64>) -> Option<Value> {
 }
 
 /// Converts a `session/update` notification body into an `acp::wire::Message::Notice`.
+/// The update that tells the engine of the rows of the roster that belong to the call `call`: the one form of every word about the roster.
+fn roster_update(call: &str, rows: &[plan::Subagent]) -> Value {
+    json!({"sessionUpdate": "subagent_progress", "toolCallId": call, "progress": rows})
+}
+
 pub fn session_update_notice(session_id: &str, update: Value) -> Message {
     Message::Notice {
         method: "session/update".to_string(),
@@ -3705,7 +3710,7 @@ pub fn translate_chat_input_to_rpc(input: &chat::Input, streaming: bool) -> Vec<
             RpcCommand::RemoveQueuedMessage { message: text.clone(), queue: QueuedMessageKind::FollowUp },
             RpcCommand::RemoveQueuedMessage { message: text.clone(), queue: QueuedMessageKind::Steering },
         ],
-        chat::Input::QueueMove { from, to } if from == to => vec![RpcCommand::PromoteQueuedMessage { message: String::new() }],
+        chat::Input::QueueMove { from, to, .. } if from == to => vec![RpcCommand::PromoteQueuedMessage { message: String::new() }],
         chat::Input::SendNow { text, .. } => vec![RpcCommand::PromoteQueuedMessage { message: text.clone() }],
         chat::Input::Goal { op, objective } => GoalOp::parse(op)
             .map(|op| RpcCommand::Goal {
@@ -3869,7 +3874,7 @@ impl PendingHostToolCall {
                     }
                     None => {
                         let msg = if self.cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                            "tool call was cancelled"
+                            TOOL_CANCELLED
                         } else {
                             // fix125: a person reads a tool's error in the Thread, and `tool server` is the code's word for what answers.
                             "tool call got no answer"
@@ -3881,10 +3886,47 @@ impl PendingHostToolCall {
             HostToolBackend::Stdio(client) => client
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .call_tool(&self.tool_name, &self.args),
+                .call_tool(&self.tool_name, &self.args, &self.cancel),
         };
         res.id = self.id;
         res
+    }
+}
+
+/// How long a tool server is given to answer. The first is for each of the two questions that start it (`initialize`, then `tools/list`: the bridge is held while they are asked, and a
+/// server that said nothing held it for ever); the second is for one call of a tool. A server that is silent for that long did not answer, and the Thread says so (b4835).
+#[derive(Clone, Copy, Debug)]
+struct Waits {
+    start: std::time::Duration,
+    call: std::time::Duration,
+}
+
+/// What a tool server is given: starting one may fetch it first (`npx -y`), so the first is long, and a call may be a long job, so the second is longer. A person who does not want to
+/// wait stops the turn, and that ends the wait at once (`STOP_LOOK`).
+const WAITS: Waits = Waits { start: std::time::Duration::from_secs(45), call: std::time::Duration::from_secs(600) };
+
+/// How often a wait for a tool server looks at whether the turn was stopped.
+const STOP_LOOK: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// What the stop of a turn is told as, to the tool that was waiting: the words that the server of Cursio's own tools uses for it too.
+const TOOL_CANCELLED: &str = "tool call was cancelled";
+
+/// Why a question of a tool server has no answer.
+enum Unanswered {
+    /// The server answered with an error of its own, in its words.
+    Said(String),
+    /// Nothing came: it was silent for as long as it was given, or closed its output, or could not be written to; in words.
+    Silent(String),
+    /// The turn was stopped while the question was out.
+    Stopped,
+}
+
+impl Unanswered {
+    fn words(self) -> String {
+        match self {
+            Unanswered::Said(words) | Unanswered::Silent(words) => words,
+            Unanswered::Stopped => TOOL_CANCELLED.to_string(),
+        }
     }
 }
 
@@ -3892,8 +3934,28 @@ struct StdioMcpClient {
     command: String,
     child: std::process::Child,
     stdin: std::process::ChildStdin,
-    stdout: std::io::BufReader<std::process::ChildStdout>,
+    /// What the server wrote, a line at a time: a thread of its own reads the pipe and sends the lines here, so that a wait for one can end by the clock or by a stop, which a read of the
+    /// pipe itself cannot. The thread ends with the pipe, when the server does.
+    lines: std::sync::mpsc::Receiver<String>,
     next_id: u64,
+    waits: Waits,
+}
+
+/// Reads what a tool server writes, a line at a time, and sends each line on (the thread of a `StdioMcpClient`). It ends when the server closes its output or the client is gone.
+fn send_lines(output: std::process::ChildStdout, send: &std::sync::mpsc::Sender<String>) {
+    use std::io::BufRead;
+    let mut output = std::io::BufReader::new(output);
+    loop {
+        let mut line = String::new();
+        match output.read_line(&mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {
+                if send.send(line).is_err() {
+                    return;
+                }
+            }
+        }
+    }
 }
 
 impl Drop for StdioMcpClient {
@@ -3904,7 +3966,7 @@ impl Drop for StdioMcpClient {
 }
 
 impl StdioMcpClient {
-    fn spawn(command: &str, args: &[String], env_pairs: &[(String, String)]) -> Result<StdioMcpClient, String> {
+    fn spawn_within(command: &str, args: &[String], env_pairs: &[(String, String)], waits: Waits) -> Result<StdioMcpClient, String> {
         use std::process::Stdio;
         // A bare name is found in the places that every door searches, and never left to the system: it would look the name up on the
         // PATH that the entry's own `env` gives, or the process's, a relative entry of which is a folder of the project (fix114 q1).
@@ -3920,22 +3982,34 @@ impl StdioMcpClient {
         // The reason alone: `configure_mcp_servers` says which server it is, in a line of the Thread (b2948).
         let mut child = cmd.spawn().map_err(|e| crate::io_words::why(&e))?;
         let stdin = child.stdin.take().ok_or_else(|| "missing MCP stdin".to_string())?;
-        let stdout = std::io::BufReader::new(child.stdout.take().ok_or_else(|| "missing MCP stdout".to_string())?);
+        let stdout = child.stdout.take().ok_or_else(|| "missing MCP stdout".to_string())?;
+        let (send, lines) = std::sync::mpsc::channel();
+        if let Err(error) = std::thread::Builder::new().name("mcp-server-lines".to_string()).spawn(move || send_lines(stdout, &send)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(crate::io_words::why(&error));
+        }
         let mut client = StdioMcpClient {
             command: command.to_string(),
             child,
             stdin,
-            stdout,
+            lines,
             next_id: 1,
+            waits,
         };
-        let _ = client.request(
-            "initialize",
-            json!({
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": {"name": "cursio-omp-rpc", "version": "1.0"}
-            }),
-        )?;
+        let never = crate::mcp::Cancel::new(std::sync::atomic::AtomicBool::new(false));
+        let _ = client
+            .request(
+                "initialize",
+                json!({
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "cursio-omp-rpc", "version": "1.0"}
+                }),
+                waits.start,
+                &never,
+            )
+            .map_err(Unanswered::words)?;
         let _ = client.notify("notifications/initialized", json!({}));
         Ok(client)
     }
@@ -3952,8 +4026,11 @@ impl StdioMcpClient {
         self.stdin.flush().map_err(|e| crate::io_words::why(&e))
     }
 
-    fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        use std::io::{BufRead, Write};
+    /// One question to the server and its answer, within `wait`: a server that says nothing for that long did not answer (the words say which, what and how long), and a stop of the
+    /// turn (`stop`) ends the wait at once, so that neither holds what waits for it for ever (b4835).
+    fn request(&mut self, method: &str, params: Value, wait: std::time::Duration, stop: &crate::mcp::Cancel) -> Result<Value, Unanswered> {
+        use std::io::Write;
+        use std::sync::mpsc::RecvTimeoutError;
         let req_id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         let line = serde_json::to_string(&json!({
@@ -3962,41 +4039,58 @@ impl StdioMcpClient {
             "method": method,
             "params": params,
         }))
-        .map_err(|e| e.to_string())?;
-        writeln!(self.stdin, "{line}").map_err(|e| crate::io_words::why(&e))?;
-        self.stdin.flush().map_err(|e| crate::io_words::why(&e))?;
-        let mut buf = String::new();
+        .map_err(|e| Unanswered::Said(e.to_string()))?;
+        writeln!(self.stdin, "{line}").map_err(|e| Unanswered::Silent(crate::io_words::why(&e)))?;
+        self.stdin.flush().map_err(|e| Unanswered::Silent(crate::io_words::why(&e)))?;
+        let deadline = std::time::Instant::now() + wait;
         for _ in 0..64 {
-            buf.clear();
-            let n = self.stdout.read_line(&mut buf).map_err(|e| crate::io_words::why(&e))?;
-            if n == 0 {
-                return Err(format!("MCP server '{}' closed stdout", self.command));
-            }
-            let Ok(val) = serde_json::from_str::<Value>(buf.trim()) else {
+            // A line is waited for in short looks: a stop of the turn is met within one of them, and the time that the server has is the whole of `wait`.
+            let heard = loop {
+                if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err(Unanswered::Stopped);
+                }
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() {
+                    let waited = crate::elapsed::span(wait.as_secs().max(1));
+                    return Err(Unanswered::Silent(format!("MCP server '{}' did not answer {method} in {waited}", self.command)));
+                }
+                match self.lines.recv_timeout(left.min(STOP_LOOK)) {
+                    Ok(heard) => break heard,
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => {
+                        return Err(Unanswered::Silent(format!("MCP server '{}' closed stdout", self.command)));
+                    }
+                }
+            };
+            let Ok(val) = serde_json::from_str::<Value>(heard.trim()) else {
                 continue;
             };
             if val.get("id").and_then(Value::as_u64) == Some(req_id) {
                 if let Some(err) = val.get("error") {
                     let msg = err.get("message").and_then(Value::as_str).unwrap_or("MCP error");
-                    return Err(msg.to_string());
+                    return Err(Unanswered::Said(msg.to_string()));
                 }
                 return Ok(val.get("result").cloned().unwrap_or(Value::Null));
             }
         }
-        Err(format!("MCP server '{}' did not answer {method}", self.command))
+        Err(Unanswered::Silent(format!("MCP server '{}' did not answer {method}", self.command)))
     }
 
-    fn list_tools(&mut self) -> Vec<RpcHostToolDef> {
-        let Ok(res) = self.request("tools/list", json!({})) else {
-            return Vec::new();
-        };
-        mcp_tools_to_host_defs(&res)
+    /// The tools that the server offers. An empty list is a server that has none, or one that answered with an error of its own, as it always was; a server that did not answer at all
+    /// is an `Err` in words, for the line of the Thread that says it did not start.
+    fn list_tools(&mut self) -> Result<Vec<RpcHostToolDef>, String> {
+        let never = crate::mcp::Cancel::new(std::sync::atomic::AtomicBool::new(false));
+        match self.request("tools/list", json!({}), self.waits.start, &never) {
+            Ok(res) => Ok(mcp_tools_to_host_defs(&res)),
+            Err(Unanswered::Said(_)) => Ok(Vec::new()),
+            Err(unanswered) => Err(unanswered.words()),
+        }
     }
 
-    fn call_tool(&mut self, name: &str, arguments: &Value) -> HostToolResult {
-        match self.request("tools/call", json!({"name": name, "arguments": arguments})) {
+    fn call_tool(&mut self, name: &str, arguments: &Value, stop: &crate::mcp::Cancel) -> HostToolResult {
+        match self.request("tools/call", json!({"name": name, "arguments": arguments}), self.waits.call, stop) {
             Ok(res) => mcp_result_to_host_tool_result("", res),
-            Err(err) => HostToolResult::error("", err),
+            Err(unanswered) => HostToolResult::error("", unanswered.words()),
         }
     }
 }
@@ -4196,6 +4290,8 @@ pub struct OmpRpcBridge {
     helper_reads: HashMap<String, super::omp_helper::Reading>,
     /// The tool servers that a session listed and that did not start, which the Thread has been told of: each is told once (`configure_mcp_servers`).
     tool_servers_told: std::collections::HashSet<String>,
+    /// How long a tool server of a session's list is given to answer (`WAITS`; a test gives a short one).
+    tool_waits: Waits,
 }
 
 impl Default for OmpRpcBridge {
@@ -4384,6 +4480,7 @@ impl OmpRpcBridge {
             helper_words: super::omp_helper::Words::default(),
             helper_reads: HashMap::new(),
             tool_servers_told: std::collections::HashSet::new(),
+            tool_waits: WAITS,
         }
     }
 
@@ -4507,20 +4604,23 @@ impl OmpRpcBridge {
                 continue;
             }
 
-            match StdioMcpClient::spawn(command, &args, &env_pairs) {
-                Ok(mut client) => {
-                    let srv_defs = client.list_tools();
-                    if !srv_defs.is_empty() {
-                        let backend_idx = backends.len();
-                        backends.push(HostToolBackend::Stdio(std::sync::Arc::new(std::sync::Mutex::new(client))));
-                        for def in srv_defs {
-                            if let std::collections::hash_map::Entry::Vacant(e) = routes.entry(def.name.clone()) {
-                                e.insert(backend_idx);
-                                defs.push(def);
+            match StdioMcpClient::spawn_within(command, &args, &env_pairs, self.tool_waits) {
+                Ok(mut client) => match client.list_tools() {
+                    Ok(srv_defs) => {
+                        if !srv_defs.is_empty() {
+                            let backend_idx = backends.len();
+                            backends.push(HostToolBackend::Stdio(std::sync::Arc::new(std::sync::Mutex::new(client))));
+                            for def in srv_defs {
+                                if let std::collections::hash_map::Entry::Vacant(e) = routes.entry(def.name.clone()) {
+                                    e.insert(backend_idx);
+                                    defs.push(def);
+                                }
                             }
                         }
                     }
-                }
+                    // A server that took the question and said nothing is told like one that did not start: the row says which and why, and the session goes on without its tools.
+                    Err(why) => unstarted.push((name, why)),
+                },
                 Err(why) => unstarted.push((name, why)),
             }
         }
@@ -5375,6 +5475,11 @@ impl OmpRpcBridge {
                         self.picking = None;
                         self.cancel_all_host_tools();
                         self.send_cmd(RpcCommand::GetSessionStats, &mut to_rpc);
+                        // omp says by the result that no background work remains: a helper that ran apart and was never told to end is over before the turn is, so the Done that
+                        // this ends is not told as one that waits for it (`close_jobs_apart`; the frame `session_settled` that follows says the same, and closes none again).
+                        if *session_settled == Some(true) {
+                            to_engine.extend(self.close_jobs_apart());
+                        }
                         // What omp says of the session goes to the engine ahead of the answer, for the end of the turn is a done-for-now where something could wake the session (`omp_settle`, b4798).
                         if self.held_end.is_some() {
                             self.release_end(*session_settled, &mut to_engine);
@@ -5409,6 +5514,9 @@ impl OmpRpcBridge {
                     RpcEvent::SessionSettled { status, .. } => {
                         self.streaming = false;
                         self.picking = None;
+                        // omp says here that no background work remains: a helper that ran apart and was never told to end is over, and the engine is told so for
+                        // each call that began one, so that no row of the roster (its card, the tray, the count that the Done carries) outlives its job.
+                        to_engine.extend(self.close_jobs_apart());
                         // An answer that waited for omp's word on the session has it now: the session is quiet.
                         self.release_end(None, &mut to_engine);
                         if let Some(acp_id) = self.pending_prompt_acp_id.take() {
@@ -5506,17 +5614,18 @@ impl OmpRpcBridge {
                     changed = self.roster.told_by_task(&parent_call, agents);
                 }
                 if changed {
-                    let mut update = json!({
-                        "sessionUpdate": "subagent_progress",
-                        "toolCallId": parent_call,
-                        "progress": self.roster.agents(),
-                    });
+                    let mut update = roster_update(&parent_call, self.roster.agents());
                     if let Some(payload) = val.get("payload")
                         && let Some(parent) = payload.get("parentToolCallId").and_then(Value::as_str)
                     {
                         update["parentToolCallId"] = json!(parent);
                     }
                     to_engine.push(session_update_notice(&self.session_id, update));
+                }
+                // The list keeps the newest helpers and lets the oldest go: the Thread is told that it is not the whole of what ran, where the count first passes one, ten, a hundred (b2673).
+                if let Some(count) = self.roster.left_out_news() {
+                    let words = tr_f!("The list of helpers keeps the newest {most}; older ones left out so far: {count}.", most = plan::MOST_AGENTS, count = count);
+                    to_engine.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "notice", "level": "info", "message": words})));
                 }
                 if val.get("type").and_then(Value::as_str) == Some("subagent_lifecycle")
                     && let Some(id) = val.get("payload").and_then(|p| p.get("id")).and_then(Value::as_str)
@@ -5570,6 +5679,23 @@ impl OmpRpcBridge {
             }
         }
         (to_rpc, to_engine, None)
+    }
+
+    /// The notices that close the helpers which run apart from their turn and were never told to end (`Roster::close_apart`): one for each call that began
+    /// them, with the rows as they are now, in the form of every other word about the roster. Nothing where none is at work.
+    fn close_jobs_apart(&mut self) -> Vec<Message> {
+        let mut by_call: Vec<(String, Vec<plan::Subagent>)> = Vec::new();
+        for row in self.roster.close_apart() {
+            let call = row.parent_call.clone().unwrap_or_else(|| "subagent_rpc".to_string());
+            match by_call.iter_mut().find(|(known, _)| *known == call) {
+                Some((_, rows)) => rows.push(row),
+                None => by_call.push((call, vec![row])),
+            }
+        }
+        by_call
+            .into_iter()
+            .map(|(call, rows)| session_update_notice(&self.session_id, roster_update(&call, &rows)))
+            .collect()
     }
 
     fn apply_model_value(&mut self, model_val: &Value) {
@@ -6816,9 +6942,21 @@ impl OmpModelConfig {
 #[cfg(test)]
 mod tool_server_path_tests;
 
+/// A tool server that takes a question and does not answer it (b4835).
+#[cfg(test)]
+mod tool_server_silent_tests;
+
+/// What the Thread is told of the helpers that the roster let go of (b2673).
+#[cfg(test)]
+mod left_out_helpers_tests;
+
 /// What the bridge tells the engine of omp's events while a change that the engine asked for waits for its answer (fix197, b829).
 #[cfg(test)]
 mod change_in_flight_tests;
+
+/// What the bridge tells the engine of the helpers that run apart from their turn when omp says that its session has settled.
+#[cfg(test)]
+mod settled_closes_jobs_tests;
 
 #[cfg(test)]
 mod tests {

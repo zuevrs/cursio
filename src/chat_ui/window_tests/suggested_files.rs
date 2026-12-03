@@ -77,6 +77,11 @@ fn undo_all_drops_new_files_of_the_turn_from_suggestion_chips_and_pressing_a_van
         // Undo all removes `created.rs` from disk and restores `existing.rs`.
         // The press is away from the card, so it shuts it: the chip is still in the row, with one file now, and its card is opened again.
         click_named(window, cx, &revert);
+    })
+    .unwrap();
+    // The files go back off the thread of the window (b4843): the press only begins it.
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
         let after = frames_with_card(window, cx, &view, "chat-foot-chip-files");
         assert!(!created.exists(), "created.rs was removed by Undo all");
         assert!(existing.exists(), "existing.rs stays on disk");

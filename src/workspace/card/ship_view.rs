@@ -2067,6 +2067,10 @@ impl Workspace {
                     return;
                 }
                 cx.stop_propagation();
+                // A held key repeats, and a repeat is nobody's second press: V marked the file and took the mark back at every repeat.
+                if event.is_held {
+                    return;
+                }
                 let pick = self.files.card.change_pick.min(total - 1);
                 self.files.card.change_pick = pick;
                 let entry = &rows[pick];
@@ -2083,6 +2087,10 @@ impl Workspace {
                     return;
                 }
                 cx.stop_propagation();
+                // The change is opened once, by the press that began the key: a repeat would read it again.
+                if event.is_held {
+                    return;
+                }
                 let pick = self.files.card.change_pick.min(total - 1);
                 self.files.card.change_pick = pick;
                 let entry = &rows[pick];
@@ -2208,7 +2216,7 @@ fn ship_lines(push: &ship::PushRow, idle: bool, amend: bool, recent: bool, pull_
         let tip = Some((tr!("Bring in what the remote has"), Some(tr!("Only as a fast-forward: it never makes a merge"))));
         lines.push(line(ShipDo::Pull, tr!("Pull (fast-forward)"), "ship-pull", idle, false, Some(format!("\u{2193}{}", push.behind)), tip));
     }
-    let create = line(ShipDo::Pr, tr!("Create pull request\u{2026}"), "ship-pr", idle, false, None, Some((tr!("Make a pull request"), Some(tr!("Of this branch, on GitHub")))));
+    let create = line(ShipDo::Pr, tr!("Create pull request\u{2026}"), "ship-pr", idle, false, None, Some((tr!("Of this branch, on GitHub"), None)));
     let chip = |number: &str, meta: Option<String>| line(ShipDo::Chip, &tr_f!("Pull request #{number}", number = number), "ship-pr-chip", true, false, meta, None);
     match pull_request {
         PullRequest::None => lines.push(create),

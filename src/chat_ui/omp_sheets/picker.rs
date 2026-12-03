@@ -34,6 +34,8 @@ impl Badge {
 pub(super) struct Chip {
     pub text: String,
     pub by_hand: bool,
+    /// The chip that says the model is the one in use: it is drawn in the good colour. A flag, and not its word, which a role may also be called and which another language says another way (b4888).
+    pub current: bool,
 }
 
 /// One row of the list.
@@ -52,6 +54,8 @@ pub(super) struct Item {
     pub lead: Lead,
     /// One for each column of the list, empty where the row has none.
     pub facts: Vec<String>,
+    /// The places among `facts` that tell good news and are drawn in the good colour: the price of a model that costs nothing. The row says it, and the words are not looked at (b4888).
+    pub good_facts: Vec<usize>,
     pub badges: Vec<Badge>,
     pub chips: Vec<Chip>,
     /// The index of its group in `Props::groups`.

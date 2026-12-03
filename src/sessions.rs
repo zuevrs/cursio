@@ -44,6 +44,8 @@ mod dsh_screen_tests;
 mod no_turn_tests;
 #[cfg(test)]
 mod wall_pin_tests;
+#[cfg(test)]
+mod device_id_tests;
 mod live;
 // A session found by its id alone, wherever its agent filed it (what a Thread that knows an id asks, `live::has_content`).
 mod filed;
@@ -94,7 +96,7 @@ pub(crate) mod opencode_tail;
 #[cfg(test)]
 pub(crate) mod opencode_fixture;
 // The window's side of going back to a session: a build with no window has no use for them.
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use live::{Back, MADE_SLACK, Since, back_to, has_content_here, live_here, live_of, said, said_ids, written_here};
 // The file of a session that an agent keeps as a file: the window asks it, and so do the readers of what a person set on an agent's screen (`vendors::session_picks`), which a build with no window compiles too.
 pub use live::past_here;
@@ -107,27 +109,22 @@ mod everywhere;
 pub use everywhere::earlier_everywhere;
 // The sessions that run right now on this computer, whoever started them, for the group `Running` of the Sessions panel (design41):
 // what each source says as plain data, and the one `merge` that makes a list of them.
-#[cfg(feature = "gui")]
 mod running;
 #[cfg(all(test, feature = "gui"))]
 mod running_hostile_tests;
 // Cursor Agent's persistent sessions, which are a list that a program can ask for without starting anything (build272). They are tmux sessions, so the
 // reading is a Unix one, and a Windows is given a reader that says there is nothing to read (no row, no word).
-#[cfg(feature = "gui")]
 #[cfg(unix)]
 mod persistent;
-#[cfg(feature = "gui")]
 #[cfg(unix)]
 pub use persistent::cursor_persistent;
-#[cfg(feature = "gui")]
 #[cfg(windows)]
 pub fn cursor_persistent(_look: &Look) -> Reading {
     Reading::Absent
 }
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use running::{Doing, Look, Memory, Reader, Reading, Running, Scope, Way, asked_clock, claude_registry, merge, roots_of, write_clock};
 // Joining a session that runs (build273): what asking an agent's door for a second screen comes to, and the one function that asks it. Nothing starts an agent.
-#[cfg(feature = "gui")]
 pub mod join;
 #[cfg(all(test, feature = "gui"))]
 mod join_tests;
@@ -140,11 +137,10 @@ mod running_tests;
 #[cfg(unix)]
 mod persistent_tests;
 // What a person typed in omp's sessions, for the history window of a Thread (`ctrl+r`).
-#[cfg(feature = "gui")]
 mod prompts;
 #[cfg(all(test, feature = "gui"))]
 mod prompts_hostile_tests;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use prompts::{MOST_PROMPTS, Prompt, omp_prompts};
 // What "Write for me" leaves in an agent's own list of sessions: how it is told, left out of the lists and swept (`acp::write_within`).
 pub(crate) mod one_off;
@@ -154,7 +150,7 @@ pub use cli::command;
 // Where a session opens when it is asked for from a Thread that is up: the ONE rule (`fix198`). Only the window asks it, so the headless build names none of it (the module
 // stays, for its tests walk the cards against the engine's own rule).
 mod opening;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use opening::{Opening, folder_name};
 
 /// The most of a file that is read to find what was asked first in it.
@@ -215,9 +211,15 @@ const TITLE: usize = 90;
 /// that is going on: it is not an earlier one.
 pub(crate) const LIVE: Duration = Duration::from_secs(30);
 
-/// Whether `id` is a safe session identifier that can be passed on a command line.
+/// Whether `id` is a safe session identifier that can be passed on a command line, and that can be the stem of a file of Cursio's own (`<id>.json`, `<id>.log`).
 pub fn valid_session_id(id: &str) -> bool {
-    !id.is_empty() && !id.starts_with('-') && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    valid_session_id_on(id, cfg!(windows))
+}
+
+/// `valid_session_id` for a system that is said (a test says it, whatever machine it runs on). Where the system is Windows an id that is the name of a device (`con`, `nul`, `aux`,
+/// `com1`, `lpt0`) is none: as a stem it is the console, the null device or a port there, and never a file that is written and read back.
+fn valid_session_id_on(id: &str, windows: bool) -> bool {
+    !id.is_empty() && !id.starts_with('-') && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') && !(windows && crate::os_fs::names_a_device(id))
 }
 
 /// Quotes a command-line word for a POSIX shell only when it contains characters outside `[A-Za-z0-9_./:=@-]`.
@@ -677,8 +679,7 @@ pub fn wall_now() -> SystemTime {
     if let Some(pinned) = TEST_WALL.with(std::cell::Cell::get) {
         return pinned;
     }
-    #[cfg(feature = "offscreen")]
-    if crate::widgets::deterministic_clock() {
+    if crate::motion_flags::deterministic_clock() {
         let fixed_utc = UNIX_EPOCH + Duration::from_secs(1_791_993_600);
         let offset = utc_offset(fixed_utc);
         return if offset >= 0 {
@@ -2149,7 +2150,6 @@ thread_local! {
 }
 
 /// What the log has been told of folders that could not be listed, so that a listing that runs every few seconds says each thing once.
-#[cfg(feature = "gui")]
 static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// A folder of sessions that is there and cannot be listed (it is shut, or it is a file) is a list that is empty for a reason: the reason goes
@@ -2168,16 +2168,13 @@ pub(crate) fn unlisted(what: &str, dir: &Path, error: &std::io::Error) {
     let words = crate::io_words::cannot("list", format!("the sessions of {what} in {}", dir.display()), error);
     #[cfg(test)]
     UNLISTED.with(|said| said.borrow_mut().push(words.clone()));
-    #[cfg(feature = "gui")]
     {
         let mut told = TOLD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !told.contains(&words) && told.len() < 64 {
-            log::warn!("{words}");
+            crate::host::warn(module_path!(), format_args!("{words}"));
             told.push(words);
         }
     }
-    #[cfg(not(feature = "gui"))]
-    let _ = words;
 }
 
 /// The most lines that `head_lines` keeps. A head of 16 MiB (`HEAD_OF_ONE`) that is all newlines is sixteen million strings, some 650 MB,

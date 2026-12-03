@@ -120,6 +120,52 @@ fn the_line_goes_where_the_person_turned_it_off_and_comes_back_with_the_key(cx: 
     assert!(strip_names(&top).is_empty(), "no list, no strip: {:?}", strip_names(&top));
 }
 
+/// What the window tells every Thread (`list_says_limits`): the plan is said in one place, so the Thread's own line stands down only where this line stands.
+#[gpui_kit::test]
+fn the_list_says_the_plans_for_the_threads_only_while_it_stands_beside_the_panes_with_its_line_on(cx: &mut TestAppContext) {
+    let _told = limits::told_in_test("Claude Code", told(62, 38));
+    let (_guard, handle, ws, _clock) = scene(cx);
+    let says = |cx: &mut TestAppContext| cx.update(|cx| ws.read(cx).list_says_limits());
+    let seen = boxes(cx, handle, &ws);
+    assert!(says(cx) && seen.contains_key("side-limits-claude-code"), "the list stands and has the line: it says the plan, the Thread need not: {:?}", strip_names(&seen));
+
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.limits_in_list = false));
+    let seen = boxes(cx, handle, &ws);
+    assert!(!says(cx) && strip_names(&seen).is_empty(), "the line of the list is off: the Thread's line is the one place");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.limits_in_list = true));
+    boxes(cx, handle, &ws);
+    assert!(says(cx), "and on again, the list says it again");
+
+    // A window under 480 points has no column of the list, whatever the setting says.
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(460.0), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+    })
+    .unwrap();
+    settle(cx);
+    let seen = boxes(cx, handle, &ws);
+    assert!(!says(cx) && strip_names(&seen).is_empty(), "no column in a window this narrow: the Thread says the plan: {:?}", strip_names(&seen));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(1000.0), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+    })
+    .unwrap();
+    settle(cx);
+    boxes(cx, handle, &ws);
+    assert!(says(cx), "the window is wide again");
+
+    // With the tabs along the top there is no list.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            let config = crate::config::Config { tabs: crate::config::TabsLayout::Horizontal, ..ws.config.clone() };
+            ws.apply_config(&config, cx);
+        })
+    });
+    settle(cx);
+    boxes(cx, handle, &ws);
+    assert!(!says(cx), "the tabs lie along the top: no list, the Thread says the plan");
+}
+
 #[gpui_kit::test]
 fn a_press_on_a_line_asks_for_the_page_of_the_plans(cx: &mut TestAppContext) {
     let _told = limits::told_in_test("Codex", told(15, 33));

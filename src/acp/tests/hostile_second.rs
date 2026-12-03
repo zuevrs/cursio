@@ -404,10 +404,28 @@ fn after_the_wire(talk: &mut Talk) -> Result<(), String> {
 
 /// The cell of one line of a wire: every change of a part of it, each played whole.
 fn wire_cells(name: &str) {
+    wire_cells_of(name, 0, 1);
+}
+
+/// Whether the reply that is the `reply`-th of its wire (from 0) is the lot of `shard` of `shards`: the replies are dealt out one by one, so that the long lines and the short ones are spread
+/// over the shards and each has about the same to play.
+fn is_of_shard(reply: usize, shard: usize, shards: usize) -> bool {
+    reply % shards == shard
+}
+
+/// The cells of the lines of a wire that are `shard`'s of `shards`. A wire of many long replies is several tests that each end in a part of the time: the one of omp's own protocol (28
+/// replies, 96 KB) was still running after a minute in a run of four thousand tests (b4833).
+fn wire_cells_of(name: &str, shard: usize, shards: usize) {
     let wire = Cassette::load(name);
-    let mut matrix = Matrix::new(&format!("wire {name}"));
+    let mut matrix = Matrix::new(&if shards == 1 { format!("wire {name}") } else { format!("wire {name}, part {} of {shards}", shard + 1) });
+    let mut replies = 0;
     for (at, line) in wire.lines.iter().enumerate() {
         if line.d != '<' {
+            continue;
+        }
+        let ours = is_of_shard(replies, shard, shards);
+        replies += 1;
+        if !ours {
             continue;
         }
         let Ok(message) = serde_json::from_str::<Value>(&line.text) else { continue };
@@ -452,9 +470,43 @@ fn the_recorded_wires_of_pi_and_of_omps_acp_with_a_part_of_a_line_changed_go_on_
     }
 }
 
+/// How many tests the wire of omp's own protocol is cut into (b4833).
+const OMP_RPC_PARTS: usize = 4;
+
 #[test]
-fn a_recorded_wire_of_omps_own_protocol_with_a_part_of_a_frame_changed_goes_on_or_ends_in_words() {
-    wire_cells("omp-18.13.3-rpc-pong");
+fn a_recorded_wire_of_omps_own_protocol_with_a_part_of_a_frame_changed_goes_on_or_ends_in_words_part_1() {
+    wire_cells_of("omp-18.13.3-rpc-pong", 0, OMP_RPC_PARTS);
+}
+
+#[test]
+fn a_recorded_wire_of_omps_own_protocol_with_a_part_of_a_frame_changed_goes_on_or_ends_in_words_part_2() {
+    wire_cells_of("omp-18.13.3-rpc-pong", 1, OMP_RPC_PARTS);
+}
+
+#[test]
+fn a_recorded_wire_of_omps_own_protocol_with_a_part_of_a_frame_changed_goes_on_or_ends_in_words_part_3() {
+    wire_cells_of("omp-18.13.3-rpc-pong", 2, OMP_RPC_PARTS);
+}
+
+#[test]
+fn a_recorded_wire_of_omps_own_protocol_with_a_part_of_a_frame_changed_goes_on_or_ends_in_words_part_4() {
+    wire_cells_of("omp-18.13.3-rpc-pong", 3, OMP_RPC_PARTS);
+}
+
+#[test]
+fn the_parts_of_a_wire_take_every_reply_once_and_the_parts_of_omps_are_the_four_tests_above() {
+    assert_eq!(OMP_RPC_PARTS, 4, "a test for each part is written above: add or take one away with the number");
+    let replies = Cassette::load("omp-18.13.3-rpc-pong").lines.iter().filter(|line| line.d == '<').count();
+    assert!(replies >= OMP_RPC_PARTS, "a wire with fewer replies than parts leaves a part with nothing to play");
+    for reply in 0..replies {
+        let takers = (0..OMP_RPC_PARTS).filter(|part| is_of_shard(reply, *part, OMP_RPC_PARTS)).count();
+        assert_eq!(takers, 1, "reply {reply} is played by {takers} parts");
+    }
+    for shards in 1..=6 {
+        for reply in 0..40 {
+            assert_eq!((0..shards).filter(|part| is_of_shard(reply, *part, shards)).count(), 1, "{reply} of {shards}");
+        }
+    }
 }
 
 #[test]

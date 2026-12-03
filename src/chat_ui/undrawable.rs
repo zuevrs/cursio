@@ -176,7 +176,7 @@ impl ChatView {
         );
         let terminal = screen.then(|| {
             named(
-                widgets::button("chat-undrawn-terminal", crate::chat_states::words::OPEN_IN_TERMINAL, widgets::Kind::Secondary, theme)
+                widgets::button("chat-undrawn-terminal", tr!(crate::chat_states::words::OPEN_IN_TERMINAL), widgets::Kind::Secondary, theme)
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::OpenTerminal))),
                 || "chat-undrawn-terminal".to_string(),
             )

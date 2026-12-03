@@ -1434,8 +1434,8 @@ fn frame(theme: &Theme) -> gpui_kit::Div {
     div().relative().size_full().overflow_hidden().flex().flex_col().gap(px(SECTION as f32)).p(px(INSET as f32)).text_color(theme.text)
 }
 
-/// The bubble of a tip is a tray of the anatomy of the cards, which is smaller than a card and has the corner of what stands in one
-/// (`CORNER_IN`): the floating tone with what it casts, which stays inside its window's margin, and the ring that every card has, said after
+/// The bubble of a tip is a tray of the anatomy of the cards, which is smaller than a card and has the corner of a block that stands on a surface
+/// (`Form::Card`): the floating tone with what it casts, which stays inside its window's margin, and the ring that every card has, said after
 /// the tone so that it does not replace the shadow.
 fn tray(theme: &Theme) -> gpui_kit::Div {
     div().shaped(crate::design::Form::Card).tone(theme, Tone::Floating).edge(theme, Tone::Floating)

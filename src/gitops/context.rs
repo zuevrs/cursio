@@ -333,14 +333,14 @@ impl Row {
     pub fn step_words(&self) -> Option<String> {
         match self.rest {
             Some(rest) if rest <= STEP => None,
-            _ => Some(format!("Show {STEP} more lines")),
+            _ => Some(tr_n!(STEP, "Show {n} more line", "Show {n} more lines")),
         }
     }
 
     /// The words of the button that opens it whole, when it is `ALL_UP_TO` lines or fewer.
     pub fn all_words(&self) -> Option<String> {
         let rest = self.rest.filter(|rest| *rest <= ALL_UP_TO)?;
-        Some(if rest == 1 { "Show 1 line".to_string() } else { format!("Show all {} lines", diff::thousands(rest)) })
+        Some(if rest == 1 { tr!("Show 1 line").to_string() } else { tr_f!("Show all {} lines", diff::thousands(rest)) })
     }
 }
 

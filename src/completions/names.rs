@@ -124,8 +124,13 @@ fn said_of(name: Option<&str>, program: &str, folder: Option<&str>) -> String {
         (None, Some(folder)) if program.trim().is_empty() => folder.to_string(),
         (None, _) => program.trim().to_string(),
     };
-    // A program and a folder are named by whoever made them, and a shell prints these words as they come: a control character in them (an escape
-    // that sets a title, a bell) is a space, and a mark that turns the line round is left out.
+    beside(&words)
+}
+
+/// Words as they stand beside a name, in the one line that a menu has for them. A program and a folder are named by whoever made them, and the host of a Computer is what a file
+/// says, and a shell prints these words as they come: a control character in them (a line end that begins another name, a tab, an escape that sets a title, a bell) is a space, and a mark that
+/// turns the line round is left out.
+fn beside(words: &str) -> String {
     let words: String = words.chars().filter(|ch| !crate::wire::is_turning(*ch)).map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
     crate::graphemes::head(words.trim(), ABOUT).to_string()
 }
@@ -164,14 +169,21 @@ pub fn tab_lines(panes: &[PaneInfo]) -> Vec<Line> {
 
 /// The machines of the config as names to offer, in the order they are written, each with the host it reaches.
 pub fn machine_lines(config: &crate::config::Config) -> Vec<Line> {
-    config.machines.iter().map(|machine| (machine.name.trim().to_string(), crate::graphemes::head(machine.host.trim(), ABOUT).to_string())).collect()
+    config.machines.iter().map(|machine| (machine.name.trim().to_string(), beside(&machine.host))).collect()
 }
 
-/// What `cursio completions names` prints: one name to a line, and with `described` a tab and the few words after each. A name that is empty or
-/// has white space in it is left out (the shells split what they are given at white space), and no more than `MOST` are offered.
+/// Whether a shell takes `name` for the one word that it is. The shells split what they are given at white space, and bash's `compgen -W` also expands what it
+/// is given: `$(...)`, a backquote and `<(...)` are run, `$HOME`, `{a,b}`, `~root`, quotes and a `\` are read, and `*`, `?`, `[a-z]` and `@(a|b)` are matched
+/// against the files of the folder the person is in. A name that is a Computer's own, called anything, is not to be run or changed by a Tab.
+fn is_one_word(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('~') && !name.chars().any(|mark| mark.is_whitespace() || mark.is_control() || "$`\\'\"<>{}*?[]()".contains(mark))
+}
+
+/// What `cursio completions names` prints: one name to a line, and with `described` a tab and the few words after each. A name that is not one word
+/// to every shell (`is_one_word`) is left out, and no more than `MOST` are offered.
 pub fn render(lines: &[Line], described: bool) -> String {
     let mut text = String::new();
-    for (name, about) in lines.iter().filter(|(name, _)| !name.is_empty() && !name.chars().any(char::is_whitespace)).take(MOST) {
+    for (name, about) in lines.iter().filter(|(name, _)| is_one_word(name)).take(MOST) {
         text.push_str(name);
         if described && !about.is_empty() {
             text.push('\t');

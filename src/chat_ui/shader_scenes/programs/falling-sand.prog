@@ -1,0 +1,11 @@
+# Falling Sand: a coarse grid of grains (three steps of the fall a frame), the sprites laid over it, and its enlargement.
+fps 60
+state fixed rgba8 cells 6
+state sand rgba8 cells 6
+state art rgba8 cells 6
+pass fs_sand_fixed target fixed reads fixed
+pass fs_sand_run0 target sand reads sand fixed
+pass fs_sand_run1 target sand reads sand fixed
+pass fs_sand_run2 target sand reads sand fixed
+pass fs_sand_art target art reads sand fixed
+pass fs_sand_view target screen reads art

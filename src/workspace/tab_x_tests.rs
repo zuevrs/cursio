@@ -48,8 +48,9 @@ fn x_in_its_tab(boxes: &std::collections::BTreeMap<String, [f32; 4]>, tab: &str,
 
 #[test]
 fn the_x_is_drawn_at_rest_on_the_tab_in_front_and_with_the_pointer_on_the_others() {
-    assert!(bar::close_at_rest(true), "the tab that is open has its x");
-    assert!(!bar::close_at_rest(false), "a tab that is not open has it when the pointer is on it");
+    assert!(bar::close_at_rest(true, false), "the tab that is open has its x");
+    assert!(!bar::close_at_rest(false, false), "a tab that is not open has it when the pointer is on it");
+    assert!(!bar::close_at_rest(true, true), "the one tab that is the whole of its capsule has it when the pointer is on it, as Rex's bar has");
 }
 
 #[gpui_kit::test]

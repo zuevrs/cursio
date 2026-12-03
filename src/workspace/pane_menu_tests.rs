@@ -50,7 +50,7 @@ fn the_menu_of_a_terminal_pane_is_the_list_of_the_picture_with_a_picture_and_its
         keys_of(cx, &view, 1, PaneMenuKind::Screen),
         keys(&[
             &["paste", "select-all"],
-            // Mended to the new fact (b2273): `New floating pane` stands after Picture in picture. `Rename pane…` ends the group, after Move to….
+            // Mended to the new fact (b2273): `New floating pane` stands after Float pane. `Rename pane…` ends the group, after Move to….
             &["split-right", "split-down", "float", "float-new", "zoom", "move", "rename"],
             &["find", "open-scrollback", "clear", "reset", "restart"],
             // Mended to the new fact (b1618): a pane with company has `Close other panes` after Close pane.
@@ -168,13 +168,13 @@ fn the_menu_of_a_float_returns_it_and_has_no_zoom_and_the_head_menu_too(cx: &mut
     let _editor = name_an_editor(cx, handle, &view);
     let expected = keys(&[
         &["paste", "select-all"],
-            // Mended to the new fact (b2273): `New floating pane` stands after Return to split; the new float floats over the pane that this one floats over. `Rename pane…` ends the group.
+            // Mended to the new fact (b2273): `New floating pane` stands after Dock pane; the new float floats over the pane that this one floats over. `Rename pane…` ends the group.
             &["split-right", "split-down", "float-return", "float-new", "move", "rename"],
             &["find", "open-scrollback", "clear", "reset", "restart"],
             // Mended to the new fact (b1618): the float has company in its tab, so Close other panes follows Close pane.
             &["close", "close-others"],
     ]);
-    assert_eq!(keys_of(cx, &view, 2, PaneMenuKind::Screen), expected, "a float says Return to split, and has no Zoom: it floats over the pane that zooms");
+    assert_eq!(keys_of(cx, &view, 2, PaneMenuKind::Screen), expected, "a float says Dock pane, and has no Zoom: it floats over the pane that zooms");
     open_menu(cx, handle, &view, 2, PaneMenuKind::Head);
     let names = drawn(cx, handle, "pane-menu-");
     assert!(names.contains(&"pane-menu-float-return".to_string()) && !names.contains(&"pane-menu-zoom".to_string()), "{names:?}");

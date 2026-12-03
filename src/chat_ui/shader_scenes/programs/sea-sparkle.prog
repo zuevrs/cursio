@@ -1,0 +1,9 @@
+# Sea Sparkle: where the swimmers are, where the fry and jellies are, how stirred the water is, and the picture.
+fps 30
+state school rgba32f fixed 11 2
+state things rgba32f fixed 22 2
+state wake rgba16f cells 4
+pass fs_sea_school target school reads school
+pass fs_sea_things target things reads things
+pass fs_sea_wake target wake reads wake school
+pass fs_sea_view target screen reads wake school things

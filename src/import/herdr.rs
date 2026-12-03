@@ -106,7 +106,7 @@ pub fn keys(text: &str) -> KeyRead {
             } else {
                 match keys::best(RULES, name, &[]) {
                     Some(rule) => Ok(rule.ours),
-                    None => Err(format!("Cursio has no command for Herdr's {}", keys::shown(name))),
+                    None => Err(tr_f!("Cursio has no command for {source}'s {name}", source = "Herdr", name = keys::shown(name))),
                 }
             };
             match (parsed, outcome) {

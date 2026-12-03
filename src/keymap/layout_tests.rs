@@ -298,7 +298,7 @@ fn a_twin_never_takes_a_chord_that_the_same_context_has_but_the_one_that_ask_on_
 
 #[test]
 fn the_keys_that_came_after_the_audit_fire_as_written_but_the_semicolon_on_two_layouts() {
-    // New Terminal, Pop out pane, Switch Thread and Terminal (`build133` t5) and Next unviewed are letters with Option or Control and Command: typed as they
+    // New Terminal, Float pane, Switch Thread and Terminal (`build133` t5) and Next unviewed are letters with Option or Control and Command: typed as they
     // are written on every layout. Ask on the side is `cmd-;`, and the semicolon is typed under Command only where it has a key of its own: on a German and on a Turkish Q keyboard it is Shift and
     // the comma, so Apple moves the shortcut to the key that stands in the place of the semicolon of a US keyboard (`ü` and `ş`).
     for (who, layout) in nine() {

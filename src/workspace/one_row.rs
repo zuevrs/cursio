@@ -65,6 +65,9 @@ pub(super) struct OneRowState {
     /// bar's, until the first time they are moved. It is the place and not the row's height that is remembered, so that a switch between the bar and one row moves them,
     /// and in real points so that a change of the interface scale, which moves the middle with the same design points, moves them too (`put_the_lights`, b1010).
     pub(super) lights: Cell<f32>,
+    /// How thick the capsule was that the window's buttons were last centred in, in real points (the pill's `CAPSULE` is taken for real points, as it always was): the pill's until the bar along the top,
+    /// which lays its pieces in capsules, gives them the capsule of its own row (`lights_capsule`), which is thicker, so they stand further in. Told with the middle (`put_the_lights`), as both are where they stand.
+    pub(super) lights_thick: Cell<f32>,
     /// How big the system draws the window's buttons, read from the window once (`read_the_lights`): none until it has been, and for a window that cannot say.
     pub(super) lights_size: Cell<Option<LightsSize>>,
     /// The heads that stand in the bar's row this frame while the list is at the left (`head_row.rs`): None while every head is inside its card.
@@ -82,9 +85,9 @@ pub(super) struct OneRowState {
 
 impl OneRowState {
     /// Whether the window's buttons are not known to stand at `real` (real points from the window's top): after `forget_the_lights` that is always so.
-    pub(super) fn lights_need_placing(&self, real: f32) -> bool {
+    pub(super) fn lights_need_placing(&self, real: f32, thick: f32) -> bool {
         // `near` is named so that a NaN (after `forget_the_lights`) stays "not near": a negated comparison would be the same and clippy refuses it.
-        let near = (self.lights.get() - real).abs() < 0.01;
+        let near = (self.lights.get() - real).abs() < 0.01 && (self.lights_thick.get() - thick).abs() < 0.01;
         !near
     }
 
@@ -121,6 +124,7 @@ impl Default for OneRowState {
         OneRowState {
             frame: Default::default(),
             lights: Cell::new(crate::scale::lens(BAR_HEIGHT / 2.0)),
+            lights_thick: Cell::new(crate::sidebar::reveal::CAPSULE),
             lights_size: Cell::new(None),
             head_row: Default::default(),
             measured: Default::default(),
@@ -542,8 +546,11 @@ impl Workspace {
             }
             // A window of a Mac with the list at the left has no bar row, in either style: the window's buttons stand in the list's first row, on the middle of the heads of the
             // cards (`one_surface::head_middle`), where the bar's own middle was.
-            let middle = if self.bar_goes_over_the_heads(window_width) { one_surface::head_middle() } else { self.row_of_the_bar() / 2.0 };
-            self.put_the_lights(middle, window);
+            let over = self.bar_goes_over_the_heads(window_width);
+            let middle = if over { one_surface::head_middle() } else { self.row_of_the_bar() / 2.0 };
+            // The bar along the top that lays its pieces in capsules has one behind the buttons too, as thick as its row's (`strip_capsules::lights_capsule`).
+            let thick = if over { crate::sidebar::reveal::CAPSULE } else { self.lights_capsule_thick(window) };
+            self.put_the_lights(middle, thick, window);
             return;
         }
         // The bar's controls are not drawn: a script that looks for one by its name finds nothing (the corner draws its own `new-tab` after this, and the first head its own `bar-more`).
@@ -595,28 +602,30 @@ impl Workspace {
             self.bar_away.replace(self.one_row_away(files_door));
         }
         // The row begins where the cards do (`top`: the gutter of 8 below the window's edge), so its middle is that far lower than the window first put the buttons.
-        self.put_the_lights(top + head.height / 2.0, window);
+        self.put_the_lights(top + head.height / 2.0, crate::sidebar::reveal::CAPSULE, window);
     }
 
     /// The window's buttons are put in the middle of the row they stand in: `middle` is how far that is from the window's top edge, in design points, half the bar's
     /// height when there is a bar, the cards' top and half the head's when the head is the row. Only when that changes IN REAL POINTS (the platform moves the native
     /// buttons, and a scale that changes moves the middle of the same design points: b1010), so a window that never goes to one row and never changes its scale never
     /// asks. The place is what is kept and not the row's height, so that a switch between the bar and one row moves them whatever the two heights are. While the pill that holds them
-    /// comes or goes they stand as far above that middle as the pill's capsule does (`Chrome::lift`: eight points at rest, none when it is all in), so they slide with it.
-    fn put_the_lights(&self, middle: f32, window: &Window) {
+    /// comes or goes they stand as far above that middle as the pill's capsule does (`Chrome::lift`: eight points at rest, none when it is all in), so they slide with it. `thick` is how thick the capsule behind them is, in real
+    /// points (the corner's `CAPSULE`, or the bar's own where it has one for them, as the scale makes it): it says how far in from the capsule's edge the first of them stands.
+    fn put_the_lights(&self, middle: f32, thick: f32, window: &Window) {
         // The system's own size of the buttons first: where they go depends on it, and reading it forgets the place that the window's first placing gave them for the usual size.
         self.sidebar.one_row.read_the_lights(window);
         let real = crate::scale::lens(middle + self.sidebar.chrome.lift());
-        if !self.sidebar.one_row.lights_need_placing(real) {
+        if !self.sidebar.one_row.lights_need_placing(real, thick) {
             return;
         }
         self.sidebar.one_row.lights.set(real);
+        self.sidebar.one_row.lights_thick.set(thick);
         // The same rule as the window's first placing (`app.rs`, `lights_fit`: the buttons are centred on the row's middle, half the size the system draws them above it), in the real
         // points the row has now.
         // The buttons are the macOS window's own (GPUI has this call there only): a window of another system has none to put anywhere.
         #[cfg(target_os = "macos")]
         {
-            let (left, top, _) = lights_fit(real, self.sidebar.one_row.lights_size());
+            let (left, top, _) = lights_fit_in(real, self.sidebar.one_row.lights_size(), thick);
             window.set_traffic_light_position(gpui_kit::point(crate::scale::raw(left), crate::scale::raw(top)));
         }
         #[cfg(not(target_os = "macos"))]

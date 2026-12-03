@@ -29,6 +29,7 @@ fn a_folder_of_a_thread_is_drawn_as_a_project_by_its_two_words_and_every_other_f
     assert_eq!(config.project_label(&root().join("my-notes")), "my-notes", "a folder that a person made under the same root keeps its name");
 }
 
+#[cfg(feature = "gui")]
 #[test]
 fn a_program_that_titles_itself_by_the_name_of_the_folder_on_the_disk_still_says_what_the_folder_is() {
     let words = display_name(&thread_dir()).expect("two words");

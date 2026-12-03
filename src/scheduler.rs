@@ -131,15 +131,13 @@ pub enum Look {
     Failed(String),
 }
 
-/// What a person's shell is called in the foreground of a pane.
-const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "nu"];
-
 /// How many seconds a program has to come up in front of the shell it was typed into.
 const SETTLE: i64 = 30;
 
 /// What a pane says of its seat: an agent by what it last said, a program by how it ended. A pane that is not there
 /// was closed by the person, and there is nothing left to wait for. A seat that said nothing and has the shell in
-/// front again, after the time to start, is an agent that ended (an agent that is running says something).
+/// front again, after the time to start, is an agent that ended (an agent that is running says something). What a shell is called is the one
+/// table that every place asks (`procinfo::is_shell`), so a seat on a Computer whose shell is `pwsh`, `xonsh` or `elvish` ends as one on a Mac does.
 pub fn look_of(pane: Option<&PaneInfo>, age: i64) -> Look {
     let Some(pane) = pane else {
         return Look::Done;
@@ -156,7 +154,7 @@ pub fn look_of(pane: Option<&PaneInfo>, age: i64) -> Look {
             AgentState::Done => Look::Done,
             AgentState::Error => Look::Failed(status.message.clone().unwrap_or_else(|| "the agent reported an error".to_string())),
         },
-        (None, None) if age >= SETTLE && SHELLS.contains(&pane.process.trim_start_matches('-')) => Look::Done,
+        (None, None) if age >= SETTLE && crate::procinfo::is_shell(&pane.process) => Look::Done,
         (None, None) => Look::Working,
     }
 }
@@ -1212,6 +1210,9 @@ mod clock_back_tests;
 mod lines_tests;
 
 #[cfg(test)]
+mod shells_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1654,6 +1655,19 @@ host = "me@box"
         assert_eq!(look_of(Some(&pane("zsh", None, None)), SETTLE), Look::Done);
         assert_eq!(look_of(Some(&pane("-zsh", None, None)), SETTLE), Look::Done);
         assert_eq!(look_of(Some(&pane("claude", None, None)), 3600), Look::Working);
+    }
+
+    #[test]
+    fn every_shell_that_cursio_knows_in_front_of_a_seat_says_that_the_agent_ended() {
+        // The seat may be on a Computer, whose shell is whatever its person runs: the scheduler asks the one list of shells, not a list of its own.
+        for shell in ["csh", "xonsh", "elvish", "pwsh", "login", "-bash", "-pwsh"] {
+            assert_eq!(look_of(Some(&pane(shell, None, None)), 5), Look::Working, "{shell}: still starting when the time to start has not passed");
+            assert_eq!(look_of(Some(&pane(shell, None, None)), SETTLE), Look::Done, "{shell}: in front again after the time to start");
+        }
+        // A program of a person's that only looks like a shell's name is no shell.
+        for program in ["claude", "node", "python3", "bashful", "cursio"] {
+            assert_eq!(look_of(Some(&pane(program, None, None)), 3600), Look::Working, "{program}");
+        }
     }
 
     #[test]

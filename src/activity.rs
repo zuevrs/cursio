@@ -17,7 +17,6 @@ use std::time::Duration;
 
 // The shell and the folder that are put before a command, and the commands that only look (a cat, an ls, an rg): `command_words` and the rows.
 mod inspect;
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use inspect::{Looks, inspection};
 
 /// The kind that says a call starts a child agent (see `acp::child`).
@@ -103,28 +102,27 @@ impl Verb {
     /// What it says while it is going on: `Reading`.
     fn going(self) -> &'static str {
         match self {
-            Verb::Think => "Thinking",
-            Verb::Read => "Reading",
-            Verb::Search => "Searching",
-            Verb::Fetch => "Fetching",
-            Verb::Run | Verb::Agent => "Running",
-            Verb::Edit => "Editing",
-            Verb::Other => "Using",
+            Verb::Think => tr!("Thinking"),
+            Verb::Read => tr!("Reading"),
+            Verb::Search => tr!("Searching"),
+            Verb::Fetch => tr!("Fetching"),
+            Verb::Run | Verb::Agent => tr!("Running"),
+            Verb::Edit => tr!("Editing"),
+            Verb::Other => tr!("Using"),
         }
     }
 
     /// What several of them at once are: `3 files`.
     fn several(self, n: u32) -> String {
-        let (one, many) = match self {
-            Verb::Think => ("thought", "thoughts"),
-            Verb::Read | Verb::Edit => ("file", "files"),
-            Verb::Search => ("pattern", "patterns"),
-            Verb::Fetch => ("page", "pages"),
-            Verb::Run => ("command", "commands"),
-            Verb::Agent => ("subagent", "subagents"),
-            Verb::Other => ("tool", "tools"),
-        };
-        format!("{n} {}", if n == 1 { one } else { many })
+        match self {
+            Verb::Think => tr_n!(n, "{n} thought", "{n} thoughts"),
+            Verb::Read | Verb::Edit => tr_n!(n, "{n} file", "{n} files"),
+            Verb::Search => tr_n!(n, "{n} pattern", "{n} patterns"),
+            Verb::Fetch => tr_n!(n, "{n} page", "{n} pages"),
+            Verb::Run => tr_n!(n, "{n} command", "{n} commands"),
+            Verb::Agent => tr_n!(n, "{n} subagent", "{n} subagents"),
+            Verb::Other => tr_n!(n, "{n} tool", "{n} tools"),
+        }
     }
 }
 
@@ -181,8 +179,8 @@ pub fn object_of(kind: &str, title: &str) -> String {
         // A search of the web is said as what it is for, where the agent says it: `the web for "rust gpui"`.
         WEB_SEARCH => {
             said = match web_query(title) {
-                query if query.is_empty() => "the web".to_string(),
-                query => format!("the web for {query}"),
+                query if query.is_empty() => tr!("the web").to_string(),
+                query => tr_f!("the web for {query}", query = query),
             };
             said.as_str()
         }
@@ -617,36 +615,40 @@ impl Tally {
         let mut parts: Vec<(Part, String)> = Vec::new();
         if let Some(count) = self.edited_files() {
             let name = self.lone_edit().filter(|_| named);
-            parts.push((Part::Edit, name.unwrap_or_else(|| plural(count, "file", "files"))));
+            parts.push((Part::Edit, name.unwrap_or_else(|| tr_n!(count, "{n} file", "{n} files"))));
         }
         if self.read > 0 {
             // What leads the line is said by its name; a file that was read after edits is one of the things looked at, and is counted.
             let name = self.lone_read().filter(|_| named && parts.is_empty());
-            parts.push((Part::Look, name.unwrap_or_else(|| plural(self.read, "file", "files"))));
+            parts.push((Part::Look, name.unwrap_or_else(|| tr_n!(self.read, "{n} file", "{n} files"))));
         }
         // The part that counts tools has the chip of a tool before it where the line is drawn (`Phrase::chip`, as Cursor's part of kind `mcpTools` does).
         let mut chip_part = None;
-        for (n, one, many) in [(self.searched, "search", "searches"), (self.fetched, "fetch", "fetches"), (self.other, "tool", "tools")] {
+        for (n, is_tool, said) in [
+            (self.searched, false, tr_n!(self.searched, "{n} search", "{n} searches")),
+            (self.fetched, false, tr_n!(self.fetched, "{n} fetch", "{n} fetches")),
+            (self.other, true, tr_n!(self.other, "{n} tool", "{n} tools")),
+        ] {
             if n > 0 {
-                if one == "tool" {
+                if is_tool {
                     chip_part = Some(parts.len());
                 }
-                parts.push((Part::Look, plural(n, one, many)));
+                parts.push((Part::Look, said));
             }
         }
         if self.ran > 0 {
-            parts.push((Part::Run, plural(self.ran, "command", "commands")));
+            parts.push((Part::Run, tr_n!(self.ran, "{n} command", "{n} commands")));
         }
         if self.agents > 0 {
-            parts.push((Part::Start, plural(self.agents, "agent", "agents")));
+            parts.push((Part::Start, tr_n!(self.agents, "{n} agent", "{n} agents")));
             // The rows under the head that are not a child's start are said too, so that the head counts all of them (b3987).
             if self.steps > 0 {
-                parts.push((Part::Start, plural(self.steps, "step", "steps")));
+                parts.push((Part::Start, tr_n!(self.steps, "{n} step", "{n} steps")));
             }
         }
         let Some(&(lead, _)) = parts.first() else {
-            let details = if self.thoughts > 1 { format!("{} times", self.thoughts) } else { String::new() };
-            return if self.thoughts > 0 { Phrase { action: "Thought".to_string(), details, ..Phrase::default() } } else { Phrase::default() };
+            let details = if self.thoughts > 1 { tr_n!(self.thoughts, "{n} time", "{n} times") } else { String::new() };
+            return if self.thoughts > 0 { Phrase { action: tr!("Thought").to_string(), details, ..Phrase::default() } } else { Phrase::default() };
         };
         let mut details: Vec<String> = Vec::new();
         let (mut chip, mut offset) = (None, 0);
@@ -655,8 +657,8 @@ impl Tally {
             let said = match part {
                 _ if at == 0 => words.clone(),
                 // After an edit the first of the things that were looked at takes the word that says what they are.
-                Part::Look if before != Some(Part::Look) => format!("explored {words}"),
-                Part::Run => format!("ran {words}"),
+                Part::Look if before != Some(Part::Look) => tr_f!("explored {words}", words = words),
+                Part::Run => tr_f!("ran {words}", words = words),
                 _ => words.clone(),
             };
             if chip_part == Some(at) {
@@ -666,7 +668,9 @@ impl Tally {
             details.push(said);
         }
         let agents = if lead == Part::Start { self.agents } else { 0 };
-        Phrase { head: None, action: lead.verb(open).to_string(), details: details.join(", "), added: self.added, removed: self.removed, agents, chip }
+        // A verb that is still going on heads its count with a colon in Russian (`Чтение: 3 файла`), so that the nouns keep the case that `Изменено 3 файла` has; English has none.
+        let action = if open { tr_f!("{verb}", verb = lead.verb(true)) } else { lead.verb(false).to_string() };
+        Phrase { head: None, action, details: details.join(", "), added: self.added, removed: self.removed, agents, chip }
     }
 
     /// What was done, in a line, in Cursor's words and the way it has settled: `Edited 4 files, explored 4 files, ran 95 commands +26`
@@ -712,14 +716,14 @@ impl Part {
     /// The verb of the line when this part leads it.
     fn verb(self, open: bool) -> &'static str {
         match (self, open) {
-            (Part::Edit, false) => "Edited",
-            (Part::Edit, true) => "Editing",
-            (Part::Look, false) => "Explored",
-            (Part::Look, true) => "Exploring",
-            (Part::Run, false) => "Ran",
-            (Part::Run, true) => "Running",
-            (Part::Start, false) => "Started",
-            (Part::Start, true) => "Starting",
+            (Part::Edit, false) => tr!("Edited"),
+            (Part::Edit, true) => tr!("Editing"),
+            (Part::Look, false) => tr!("Explored"),
+            (Part::Look, true) => tr!("Exploring"),
+            (Part::Run, false) => tr!("Ran"),
+            (Part::Run, true) => tr!("Running"),
+            (Part::Start, false) => tr!("Started"),
+            (Part::Start, true) => tr!("Starting"),
         }
     }
 }
@@ -838,14 +842,10 @@ pub fn thought_fold_line(secs: Option<u64>, title: Option<&str>) -> String {
     match (title.map(str::trim).filter(|t| !t.is_empty()), time, secs) {
         (Some(title), Some(time), _) => format!("{title} {time}"),
         (Some(title), None, _) => title.to_string(),
-        (None, Some(time), _) => format!("Thought {time}"),
-        (None, None, Some(_)) => "Thought briefly".to_string(),
-        (None, None, None) => "Thought".to_string(),
+        (None, Some(time), _) => format!("{} {time}", tr!("Thought")),
+        (None, None, Some(_)) => tr!("Thought briefly").to_string(),
+        (None, None, None) => tr!("Thought").to_string(),
     }
-}
-
-fn plural(n: u32, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// The name of the file at `path`, for the line of a batch that says its one file (`Edited foo.rs`): what stands after the last separator (a name and never a path), cut between letters at
@@ -881,7 +881,7 @@ fn one_line(text: &str, most: usize) -> String {
 /// the words are read, so that a stop is not two things.
 pub fn said_words(said: &str) -> std::borrow::Cow<'_, str> {
     if said.trim().eq_ignore_ascii_case("cancelled") || said.trim().eq_ignore_ascii_case("canceled") {
-        std::borrow::Cow::Borrowed("Stopped")
+        std::borrow::Cow::Borrowed(tr!("Stopped"))
     } else {
         std::borrow::Cow::Borrowed(said)
     }
@@ -1071,7 +1071,7 @@ pub fn of_items(items: &[Item], working: bool) -> Doing {
                 asks = Some(match ask.what {
                     AskKind::Permission => Now::Approval(one_line(&ask.title, KEPT)),
                     AskKind::Question => Now::Asks(one_line(&ask.title, KEPT)),
-                    AskKind::Plan => Now::Asks("approve the plan".to_string()),
+                    AskKind::Plan => Now::Asks(tr!("approve the plan").to_string()),
                 });
             }
             _ => {}
@@ -1260,11 +1260,11 @@ fn edit_size(tool: &Tool) -> Option<(u32, u32)> {
 /// runs and has said nothing.
 pub fn state_word(state: Option<AgentState>) -> &'static str {
     match state {
-        Some(AgentState::Working) => "Working",
-        Some(AgentState::Waiting) => "Needs you",
-        Some(AgentState::Done) => "Done",
-        Some(AgentState::Error) => "Failed",
-        None => "Idle",
+        Some(AgentState::Working) => tr!("Working"),
+        Some(AgentState::Waiting) => tr!("Needs you"),
+        Some(AgentState::Done) => tr!("Done"),
+        Some(AgentState::Error) => tr!("Failed"),
+        None => tr!("Idle"),
     }
 }
 
@@ -1317,14 +1317,15 @@ fn base(path: &str) -> &str {
 fn going_words(act: &Act, same: u32, room: Option<usize>, chip: bool) -> String {
     let verb = act.verb.going();
     if same > 1 {
-        return format!("{verb} {}", act.verb.several(same));
+        // Russian puts a colon after the verb (`Чтение: 3 файла`), the count being in the case it has when it stands alone.
+        return tr_f!("{verb} {things}", verb = verb, things = act.verb.several(same));
     }
     let what = act.what.trim();
     let object: String = match act.verb {
         Verb::Think => return verb.to_string(),
-        Verb::Agent if chip => return "Subagent".to_string(),
-        Verb::Agent if what.is_empty() => return "Running a subagent".to_string(),
-        Verb::Agent => return cut_chars(&format!("Running the {what} subagent"), room.unwrap_or(usize::MAX)),
+        Verb::Agent if chip => return tr!("Subagent").to_string(),
+        Verb::Agent if what.is_empty() => return tr!("Running a subagent").to_string(),
+        Verb::Agent => return cut_chars(&tr_f!("Running the {what} subagent", what = what), room.unwrap_or(usize::MAX)),
         Verb::Search if chip => return verb.to_string(),
         Verb::Read | Verb::Edit if chip => base(what).to_string(),
         Verb::Run | Verb::Other if chip => what.split_whitespace().next().unwrap_or("").to_string(),
@@ -1333,7 +1334,8 @@ fn going_words(act: &Act, same: u32, room: Option<usize>, chip: bool) -> String 
     if object.is_empty() {
         return verb.to_string();
     }
-    let head = if act.verb == Verb::Search { format!("{verb} for") } else { verb.to_string() };
+    let searching = act.verb == Verb::Search;
+    let head = if searching { tr_f!("Searching for {object}", object = "").trim_end().to_string() } else { verb.to_string() };
     let object = match room {
         Some(room) => {
             let left = room.saturating_sub(head.chars().count() + 1);
@@ -1341,25 +1343,29 @@ fn going_words(act: &Act, same: u32, room: Option<usize>, chip: bool) -> String 
         }
         None => object,
     };
-    if object.is_empty() { verb.to_string() } else { format!("{head} {object}") }
+    match (object.is_empty(), searching) {
+        (true, _) => verb.to_string(),
+        (false, true) => tr_f!("Searching for {object}", object = object),
+        (false, false) => format!("{head} {object}"),
+    }
 }
 
 fn now_words(now: &Now, size: Size) -> String {
     match (now, size) {
-        (Now::Thinking, _) => "Thinking".to_string(),
+        (Now::Thinking, _) => tr!("Thinking").to_string(),
         (Now::At { act, same }, Size::Chip) => cut_middle(&going_words(act, *same, None, true), CHIP),
         (Now::At { act, same }, Size::Line) => going_words(act, *same, Some(LINE), false),
         (Now::At { act, same }, Size::Card) => going_words(act, *same, Some(CARD_HEAD), false),
-        (Now::Asks(_), Size::Chip) => "Needs you".to_string(),
+        (Now::Asks(_), Size::Chip) => tr!("Needs you").to_string(),
         // A hold that a plugin that checks turns put on the end of a turn says itself (`Held by Tests: the suite is red`): the chip says `Needs you` already, and
         // the words before it would take a quarter of the line (b1508).
         (Now::Asks(question), Size::Line) if crate::turn_check::is_hold_line(question) => cut_chars(question.trim(), LINE),
         (Now::Asks(question), Size::Card) if crate::turn_check::is_hold_line(question) => cut_chars(question.trim(), CARD_HEAD),
-        (Now::Asks(question), Size::Line) => asked("Needs you", question, LINE),
-        (Now::Asks(question), Size::Card) => asked("Needs you", question, CARD_HEAD),
-        (Now::Approval(_), Size::Chip) => "Needs approval".to_string(),
-        (Now::Approval(what), Size::Line) => asked("Needs approval", what, LINE),
-        (Now::Approval(what), Size::Card) => asked("Needs approval", what, CARD_HEAD),
+        (Now::Asks(question), Size::Line) => asked(tr!("Needs you"), question, LINE),
+        (Now::Asks(question), Size::Card) => asked(tr!("Needs you"), question, CARD_HEAD),
+        (Now::Approval(_), Size::Chip) => tr!("Needs approval").to_string(),
+        (Now::Approval(what), Size::Line) => asked(tr!("Needs approval"), what, LINE),
+        (Now::Approval(what), Size::Card) => asked(tr!("Needs approval"), what, CARD_HEAD),
     }
 }
 
@@ -1451,7 +1457,8 @@ impl View<'_> {
         if !matches!(self.state, Some(AgentState::Done)) {
             return None;
         }
-        self.said(LINE).filter(|said| said.starts_with("Stopped"))
+        // The engine says `Stopped: out of tokens` in English whatever the window speaks, and `said_words` says the window's own word for a plain stop.
+        self.said(LINE).filter(|said| said.starts_with("Stopped") || said.starts_with(tr!("Stopped")))
     }
 
     fn size(&self, size: Size) -> String {
@@ -1681,6 +1688,8 @@ mod wire_tests;
 mod windows_commands_tests;
 #[cfg(test)]
 mod leading_slash_tests;
+#[cfg(test)]
+mod ru_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2184,14 +2193,14 @@ mod tests {
     #[test]
     fn a_chat_that_asks_says_what_it_asks() {
         let ask = |what, title: &str| {
-            Item::Ask(Ask { id: 1, what, title: title.into(), details: Vec::new(), offers: Vec::new(), shape: Default::default(), answer: None })
+            Item::Ask(Box::new(Ask { id: 1, what, title: title.into(), details: Vec::new(), offers: Vec::new(), shape: Default::default(), answer: None }))
         };
         let permission = of_items(&[user(), ask(AskKind::Permission, "run cargo test")], true);
         assert_eq!(permission.now, Some(Now::Approval("run cargo test".into())));
         let question = of_items(&[user(), ask(AskKind::Question, "Which branch?")], true);
         let view = View { state: Some(AgentState::Waiting), doing: Some(&question), message: None, quiet: Duration::ZERO };
         assert_eq!(view.line(), "Needs you: Which branch?");
-        let answered = Item::Ask(Ask {
+        let answered = Item::Ask(Box::new(Ask {
             id: 1,
             what: AskKind::Question,
             title: "Which branch?".into(),
@@ -2199,7 +2208,7 @@ mod tests {
             offers: Vec::new(),
             shape: Default::default(),
             answer: Some(crate::chat::Answer { label: None, ok: true }),
-        });
+        }));
         assert_eq!(of_items(&[user(), answered], false).now, None);
     }
 

@@ -921,8 +921,7 @@ pub fn shell_word(word: &str) -> String {
 /// `word` as one word of a line that is typed into a shell of this `dialect`: `shell_word` for sh, and for PowerShell and `cmd` the spelling that
 /// `os_shell::Typed` has of them (what `os_shell::start_line_in` spells the prompt of a plugin's `agents.start` by): a `'` is written twice in PowerShell, and
 /// `cmd` has the `"` only. None where the shell has no spelling of the word: a line break is a key to the line editor of those two, and `cmd` has none of a `"`.
-#[cfg(any(feature = "gui", test))]
-fn word_in(dialect: crate::os_shell::Dialect, word: &str) -> Option<String> {
+pub(crate) fn word_in(dialect: crate::os_shell::Dialect, word: &str) -> Option<String> {
     use crate::os_shell::{Cmd, Dialect, PowerShell, Typed as _};
     match dialect {
         Dialect::Posix => Some(shell_word(word)),
@@ -934,7 +933,6 @@ fn word_in(dialect: crate::os_shell::Dialect, word: &str) -> Option<String> {
 /// The dialect of the shell that a new tab of the window starts with, which is the one a line typed into it is spelt for: on a Unix the POSIX one
 /// always, as every line of the hand-off was written; on Windows that of the shell the pane is started with (`pty::user_shell`), so that what is typed
 /// into a PowerShell tab is not spelt for sh.
-#[cfg(any(feature = "gui", test))]
 pub(crate) fn tab_dialect() -> crate::os_shell::Dialect {
     #[cfg(windows)]
     {
@@ -951,7 +949,6 @@ pub(crate) fn tab_dialect() -> crate::os_shell::Dialect {
 /// put after it still comes last. The line as it is for a program that no card has the fact for, for a folder that is not the home, for a line that
 /// names the flag already, and for one that has a `--` in it. The flag is one word of the shell it is typed into (`word_in`), so a folder with a space or an
 /// apostrophe in its name is one word in each; where that shell has no spelling of it, the flag is left out, which is the line as it was before there was one.
-#[cfg(any(feature = "gui", test))]
 pub(crate) fn command_kept_in_for(dialect: crate::os_shell::Dialect, command: &str, folder: &Path) -> String {
     let words: Vec<String> = command.split_whitespace().map(str::to_string).collect();
     let Some(spec) = words.first().and_then(|program| crate::vendors::by_binary(program)).map(|vendor| vendor.spec()) else { return command.to_string() };
@@ -967,7 +964,6 @@ pub(crate) fn command_kept_in_for(dialect: crate::os_shell::Dialect, command: &s
 /// What is typed in a shell of this `dialect` to start an agent in its own screen (`command`, as the list of agents has it) with a first message: the
 /// agent takes it as its first message when it starts, so nothing is typed into its screen before its prompt is there. The message is one word of that shell
 /// (`word_in`); None where the shell has no spelling of it, and nothing can be typed.
-#[cfg(any(feature = "gui", test))]
 pub(crate) fn terminal_with_prompt_for(dialect: crate::os_shell::Dialect, product: Product, command: &str, prompt: &str) -> Option<String> {
     let word = word_in(dialect, prompt)?;
     let flag = product

@@ -90,7 +90,7 @@ pub const BUTTONS: &[Button] = &[
     pane("pane-zoom", tr_const!("Zoom"), "zoom-pane", true),
     pane("pane-split-right", tr_const!("Split right"), "split-right", true),
     pane("pane-split-down", tr_const!("Split down"), "split-down", true),
-    pane("pane-float", tr_const!("Picture in picture"), "pop-out-pane", true),
+    pane("pane-float", tr_const!("Float pane"), "pop-out-pane", true),
     pane("pane-switch", tr_const!("Switch Thread and Terminal"), "switch-form", true),
     // The tools that are off until a person turns them on (`Button::opt_in`): the pencil that names the pane, and the one that makes a Terminal new.
     tool("pane-rename", tr_const!("Rename pane"), ""),

@@ -129,6 +129,7 @@ fn executable_the_adapter_sees(line: &[&str], own: &dyn Fn(&str) -> bool) -> Str
     let (tx, rx) = mpsc::channel::<Ev>();
     let backlog = Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
     let agent = cli::start_agent_logged(&start, &tx, &backlog, None).unwrap();
+    let own_program = agent.own_program;
     let mut said: Vec<String> = Vec::new();
     while let Ok(ev) = rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))) {
         match ev {
@@ -139,7 +140,10 @@ fn executable_the_adapter_sees(line: &[&str], own: &dyn Fn(&str) -> bool) -> Str
     }
     drop(agent);
     assert_eq!(said.len(), 1, "the stand-in says one line: {said:?}");
-    said.remove(0)
+    let said = said.remove(0);
+    // The engine is told what was done (`Engine::delivers_by_argv`): the agent says it was given a program exactly where the program saw one.
+    assert_eq!(own_program, said != "executable=unset", "{said}");
+    said
 }
 
 /// fix215 (2026-11-06): where the person set no `CLAUDE_CODE_EXECUTABLE` and their own `claude` is found as `agent start` finds it, the adapter of Claude Code

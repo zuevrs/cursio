@@ -113,7 +113,7 @@ fn the_line_of_the_pane_menu_stands_after_picture_in_picture_and_is_greyed_at_th
     };
     for kind in [PaneMenuKind::Screen, PaneMenuKind::Head] {
         let (keys, enabled, why) = line_after(cx, kind);
-        let at = keys.iter().position(|key| key == "float").expect("Picture in picture is in the menu");
+        let at = keys.iter().position(|key| key == "float").expect("Float pane is in the menu");
         assert_eq!(keys[at + 1], "float-new", "{kind:?}: the line stands after it");
         assert_eq!(keys[at + 2], "zoom", "{kind:?}: and before Zoom");
         assert!(enabled && why.is_none(), "{kind:?}");

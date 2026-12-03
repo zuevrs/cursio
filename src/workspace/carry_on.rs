@@ -852,7 +852,9 @@ impl Workspace {
             .filter(|s| crate::sessions::valid_session_id(s));
         let command = terminal
             .initial_command()
-            .map(|cmd| cmd.trim_end_matches(['\r', '\n']).to_string());
+            .map(|cmd| cmd.trim_end_matches(['\r', '\n']).to_string())
+            // An agent that the person started by hand has no start line of the window's: what its card names of the words it was typed with comes back with it.
+            .or_else(|| product.and_then(|product| self.line_typed_by_hand(id, product, terminal)));
         // The screen says when its program began and keeps what the Thread that it came from had picked (`Terminal::carries_picks`), so that a window that is closed and opened again
         // reads what the person did on the screen from where it began, and the Thread that comes back is asked for the picks (`restore_held`).
         Some(SavedAgent {

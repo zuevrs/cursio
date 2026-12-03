@@ -3,7 +3,7 @@
 use super::*;
 use crate::backdrop::Backdrop;
 use crate::config::InterfaceStyle;
-use crate::theme::{self, schemes};
+use crate::theme::{self, SchemeIn, SchemeOf, schemes};
 use gpui_kit::WindowBackgroundAppearance;
 
 /// What the window knows of its look beyond the colours of `Workspace::theme`.

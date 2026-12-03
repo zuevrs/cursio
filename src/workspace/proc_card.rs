@@ -24,7 +24,7 @@ pub(super) const CARD_WIDTH: f32 = 320.0;
 /// Terminal's are the ones that were started in the pane.
 pub(super) fn head_words(thread: bool) -> (&'static str, &'static str) {
     let line = if thread { tr!("Left running by the agent. Stop asks one to end.") } else { tr!("Started in this pane. Stop asks one to end.") };
-    (PROCESSES.in_this_pane, line)
+    (tr!(PROCESSES.in_this_pane), line)
 }
 /// How often a program that was told to stop is looked at, to see whether it is gone.
 const STOP_POLL: Duration = Duration::from_millis(200);
@@ -132,10 +132,10 @@ type StopButton = (&'static str, Hsla, &'static str, &'static str);
 fn thread_stop_words(stop: &StopState, theme: Theme) -> (Option<String>, Hsla, Option<StopButton>) {
     let ink = |state| state_ink(state, theme);
     match stop {
-        StopState::Running => (None, ink(RowState::Running), Some((PROCESSES.stop, theme.text, "pane-proc-stop-btn", "pane-proc-stop"))),
-        StopState::Asked => (Some(PROCESSES.asked.to_string()), ink(RowState::Stopping), None),
-        StopState::Stuck => (Some(PROCESSES.still_running.to_string()), ink(RowState::DidNotStop), Some((PROCESSES.stop_anyway, theme.danger, "pane-proc-force-btn", "pane-proc-force"))),
-        StopState::Failed { why } => (Some(PROCESSES.did_not_stop(why)), ink(RowState::DidNotStop), Some((PROCESSES.try_again, theme.danger, "pane-proc-retry-btn", "pane-proc-retry"))),
+        StopState::Running => (None, ink(RowState::Running), Some((tr!(PROCESSES.stop), theme.text, "pane-proc-stop-btn", "pane-proc-stop"))),
+        StopState::Asked => (Some(tr!(PROCESSES.asked).to_string()), ink(RowState::Stopping), None),
+        StopState::Stuck => (Some(tr!(PROCESSES.still_running).to_string()), ink(RowState::DidNotStop), Some((tr!(PROCESSES.stop_anyway), theme.danger, "pane-proc-force-btn", "pane-proc-force"))),
+        StopState::Failed { why } => (Some(PROCESSES.did_not_stop(why)), ink(RowState::DidNotStop), Some((tr!(PROCESSES.try_again), theme.danger, "pane-proc-retry-btn", "pane-proc-retry"))),
     }
 }
 
@@ -273,7 +273,7 @@ impl Workspace {
                 });
                 let item = proc_list::Row {
                     pid,
-                    name: running::label(left).unwrap_or_else(|| PROCESSES.unnamed.to_string()),
+                    name: running::label(left).unwrap_or_else(|| tr!(PROCESSES.unnamed).to_string()),
                     lead: Lead::Program,
                     folder: left.folder.as_deref().map(|folder| crate::chat_ui::folder_words(folder, home.as_deref())),
                     since: Some(crate::chat_ui::how_long(now, since)),
@@ -335,7 +335,7 @@ impl Workspace {
                             .gap(px(design::SM))
                             .child(memory_text(&row, theme))
                             .child(probe::named(
-                                word_button(("pane-proc-stop-btn", key), PROCESSES.stop, theme.text, theme).on_mouse_down(
+                                word_button(("pane-proc-stop-btn", key), tr!(PROCESSES.stop), theme.text, theme).on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                                         cx.stop_propagation();
@@ -348,7 +348,7 @@ impl Workspace {
                     ),
                     RowState::DidNotStop => Some(
                         probe::named(
-                            word_button(("pane-proc-force-btn", key), PROCESSES.stop_anyway, theme.danger, theme).on_mouse_down(
+                            word_button(("pane-proc-force-btn", key), tr!(PROCESSES.stop_anyway), theme.danger, theme).on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                                     cx.stop_propagation();
@@ -383,7 +383,7 @@ impl Workspace {
             move || format!("pane-proc-cancel-{id}-{pid}"),
         );
         let stop = probe::named(
-            confirm_button(("pane-proc-confirm-btn", key), PROCESSES.stop, theme).on_mouse_down(
+            confirm_button(("pane-proc-confirm-btn", key), tr!(PROCESSES.stop), theme).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();

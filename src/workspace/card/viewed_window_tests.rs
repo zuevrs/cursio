@@ -300,6 +300,42 @@ fn the_v_key_in_the_list_and_in_the_open_change_marks_the_file_and_takes_it_back
     assert_eq!(told(cx, &view), "");
 }
 
+/// A key that is held repeats, and a repeat is nobody's second press (`is_held`): V in the list marked the file and took the mark back at every repeat, and Enter opened the change again.
+#[gpui_kit::test]
+fn a_v_that_is_held_in_the_list_marks_the_file_once_and_not_at_every_repeat(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, five_with_keys);
+    active(cx, handle);
+    view.update(cx, |ws, _| read_all(ws));
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| {
+            let change = Change { path: "src/mod_0.rs".to_string(), mark: files::Mark::Modified };
+            ws.card_peek(change, Some(gitops::Scope::Unstaged), window, cx);
+        })
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+    view.update(cx, |ws, _| ws.files.card.peek.as_mut().expect("the change is open").print = Some(0xc0));
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| ws.focus_changes_panel(window, cx));
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    press(cx, handle, "v");
+    assert_eq!(told(cx, &view), "viewed: 1 of 5 viewed, ticks 1: src/mod_0.rs\n");
+    // The key stays down: five repeats come behind the press, and six turns of a mark are the mark it began with.
+    for _ in 0..5 {
+        cx.update_window(handle, |_, window, cx| {
+            let keystroke = crate::testkit::keys::parse("v").expect("a keystroke");
+            window.dispatch_event(gpui_kit::PlatformInput::KeyDown(gpui_kit::KeyDownEvent { keystroke, is_held: true, prefer_character_input: false }), cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+    }
+    assert_eq!(told(cx, &view), "viewed: 1 of 5 viewed, ticks 1: src/mod_0.rs\n", "a repeat is nobody's second press");
+}
+
 #[gpui_kit::test]
 fn mark_all_views_every_listed_file_when_each_change_is_read_and_clear_takes_them_all_back(cx: &mut TestAppContext) {
     let (_guard, handle, view) = window(cx, five);

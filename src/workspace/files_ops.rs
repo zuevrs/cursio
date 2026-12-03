@@ -157,10 +157,19 @@ fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
         }
         Ok(())
     } else if kind.is_file() {
-        std::fs::copy(from, to).map(|_| ())
+        copy_file(from, to)
     } else {
         Err(io::Error::other(tr!("it is not a file or a folder")))
     }
+}
+
+/// The bytes and the mode of the file `from` as the file `to`, which is not there yet: the name is taken with `create_new`, so that a file, or a link, that has come to
+/// `to` since `free_name` looked is never written over and never written through (`std::fs::copy` opens its target to create or empty it, and follows a link that is there).
+pub(super) fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
+    let mut source = std::fs::File::open(from)?;
+    let mut target = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    io::copy(&mut source, &mut target)?;
+    target.set_permissions(source.metadata()?.permissions())
 }
 
 /// The call that moves a path to the Trash: the system's own, or a stand-in that a test puts in its place. It says in a sentence why when it could not.

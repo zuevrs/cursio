@@ -60,7 +60,7 @@ pub(super) const FILL_ROW: (&str, &str, &str) = (
 pub(super) fn numbers_row() -> (&'static str, &'static str, &'static str) {
     (
         tr!("Tab numbers"),
-        crate::keymap::live::kept(tr_f!("Hold {} for a moment and the first nine tabs show the number of the key that goes to them", crate::keymap::live::secondary_name())),
+        crate::keymap::live::kept(tr_f!("Hold {} for a moment and the first nine tabs show their numbers", crate::keymap::live::secondary_name())),
         "tab numbers command cmd hold held shortcut key jump go to tab one two three nine first nine strip list peek show",
     )
 }

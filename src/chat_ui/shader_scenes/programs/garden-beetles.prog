@@ -1,0 +1,7 @@
+# Garden Beetles: the bugs' small sheet, the finished pixel picture, and its enlargement.
+fps 60
+state sim rgba8 fixed 16 5
+state draw rgba8 cells 6
+pass fs_beetles_sim target sim reads sim draw
+pass fs_beetles_draw target draw reads draw sim
+pass fs_beetles_view target screen reads draw

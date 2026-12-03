@@ -251,7 +251,7 @@ actions!(
         // Shift-Command-Z straight after an undo of an archive (`workspace/card/session_redo.rs`, b3604): the archive that was taken back last is put away again. Where no undo waits for it
         // the key goes on to the pane or the field that has the keyboard, as Command-Z does (`UndoArchive`).
         RedoArchive,
-        // The Help menu's Copy Diagnostics (b2577): a short text of what lately happened to the window (where the keyboard was, the keys that reached it, what the agents did), on the clipboard (`diary.rs`).
+        // The Help menu's Copy Recent Events (b2577): a short text of what lately happened to the window (where the keyboard was, the keys that reached it, what the agents did), on the clipboard (`diary.rs`).
         CopyDiagnostics,
         // A line of the menu on the app's icon that only names the lines under it (`dock_menu`, b2579): nothing in the program hears it, so the system draws the line dim and it cannot be pressed.
         DockHeading,

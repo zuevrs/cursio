@@ -4,8 +4,8 @@
 //! and so never saw a file inside the project of a Thread that lives under the home folder. The way is `govern::folder_of`, which gives the folder of the disk (or none). This lint
 //! reads the program's sources, line by line (comments and the test module at the end of a file are not read), and finds a place that passes one of the names a Thread's words go
 //! by on as text: `&log.cwd`, `log.cwd.clone()`, `log.cwd.as_str()`. The part of the program that reads the words for a path has NO such place (`govern.rs`); the others are in the table
-//! below, each with how many it may have, and the number only goes down: a new place is a fault, a mended one lowers its row. The places that make a PATH of the words are `fix181` t1's
-//! (`ChatLog::folder`), and its own lint refuses them; the rows that name it fall away when it is merged.
+//! below, each with EXACTLY how many it has (b5043): a new place is a fault, and a mended one lowers its row, so that no row keeps room in which a new place could hide (the table said 21
+//! where the program had 10, since `fix181` t1 (`ChatLog::folder`) mended the places that made a PATH of the words and no row was lowered for them).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -17,24 +17,17 @@ const WORDS: &[&str] = &["log.cwd", "chat.cwd", "c.cwd", "l.cwd", "log_cwd", "ch
 /// What the only way in looks like: the words go to `folder_of`, which expands them into a folder of the disk. It is taken out of a line before the line is looked at.
 const THE_WAY: &str = "folder_of(&log.cwd)";
 
-/// The files that still hand the words on, how many lines of each, and why: `shown` (the words are put in front of a person or in a message, as words) or `path` (a path is made of them,
-/// which `fix181` t1 mends with `ChatLog::folder`). The number only goes down.
+/// The files that still hand the words on, how many lines of each, and why: all of them `shown`, the words put in front of a person or in a message as words, or made into the forms that
+/// name the folder in a text (`folder_forms`); none makes a path of them (that is `ChatLog::folder`'s, and a place that did is mended: b5043). The number is what the file has, no more and
+/// no less (`no_new_place_hands_the_words_of_a_folder_on_as_text`).
 const STILL: &[(&str, usize, &str)] = &[
-    ("src/chat_states.rs", 2, "path: the folder of a Thread whose agent is down; shown: the room's line"),
+    ("src/chat_states.rs", 1, "shown: the room's line"),
     ("src/chat_ui/branch_chip.rs", 1, "shown: the words of the folder are the first line of the chain's tip"),
-    ("src/chat_ui/cursor.rs", 1, "shown: the words are given to a card"),
     ("src/chat_ui/newroom.rs", 1, "shown: the room of an empty Thread says its folder"),
     ("src/chat_ui/omp_sheets/windows.rs", 1, "shown: the sheet says the folder it was made for"),
     ("src/chat_ui/render.rs", 1, "shown: the words are given to the empty room"),
-    ("src/chat_ui/side/slot.rs", 1, "path: the folder of the side's pane"),
-    ("src/chat_ui/view_draft.rs", 1, "path: the folder a draft's files are found from"),
-    ("src/chat_ui/view_edit.rs", 1, "path: the folder of an edit's undo"),
-    ("src/chat_ui/view_offers.rs", 2, "path: the folder the offers are found from"),
-    ("src/workspace/agent_switch.rs", 2, "path: the folder a switched agent starts in"),
-    ("src/workspace/card/preview.rs", 1, "path: the folder of a Thread's preview"),
-    ("src/workspace/carry_summary.rs", 1, "path: the folder the carry reads from"),
-    ("src/workspace/cursor_bridge.rs", 1, "path: the folder of a Cursor Thread"),
-    ("src/workspace/handoff.rs", 3, "path: the folder a handoff starts in"),
+    ("src/chat_ui/view_offers.rs", 1, "shown: the forms of the texts that name the folder are made of what the engine said (`folder_forms`)"),
+    ("src/workspace/handoff.rs", 2, "shown: the brief names the folder as the agent said it where the disk knows none"),
     ("src/workspace/harness.rs", 1, "shown: the dump of a script says the folder"),
 ];
 
@@ -128,14 +121,15 @@ fn no_new_place_hands_the_words_of_a_folder_on_as_text() {
     for (path, text) in &sources {
         let places = places_in(text);
         let allowed = STILL.iter().find(|(file, _, _)| file == path).map_or(0, |(_, most, _)| *most);
-        if places.len() > allowed {
+        if places.len() != allowed {
             let lines: Vec<String> = places.iter().map(|(number, line)| format!("  {path}:{number}: {line}")).collect();
-            faults.push(format!("{path}: {} places, {allowed} allowed\n{}", places.len(), lines.join("\n")));
+            faults.push(format!("{path}: {} places, the table says {allowed}\n{}", places.len(), lines.join("\n")));
         }
     }
     assert!(
         faults.is_empty(),
-        "a Thread's `cwd` is words for a person (`~/proj`): where they are compared with a path, or made into one, ask `govern::folder_of` (b760) or `ChatLog::folder()` (b713), never `&log.cwd` as it is:\n{}",
+        "a Thread's `cwd` is words for a person (`~/proj`): where they are compared with a path, or made into one, ask `govern::folder_of` (b760) or `ChatLog::folder()` (b713), never `&log.cwd` as it is. \
+         The table `STILL` is what the program has, exactly: a new place is a fault, and a mended one lowers its row:\n{}",
         faults.join("\n")
     );
     for (file, _, why) in STILL {

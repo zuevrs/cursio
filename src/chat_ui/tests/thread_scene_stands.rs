@@ -22,14 +22,8 @@ fn every_entry_of_the_list_says_where_it_stands() {
     let stands: Vec<(&str, Stands)> = LIST.iter().map(|entry| (&*entry.key, entry.draw.stands())).collect();
     assert_eq!(
         stands,
-        [
-            ("glyphs", Stands::EmptyRoom),
-            ("off", Stands::EmptyRoom),
-            ("aurora", Stands::BehindThread),
-            ("dots", Stands::BehindThread),
-            ("dusk", Stands::BehindThread)
-        ],
-        "the letters and the plain ground are the empty room's; the pictures drawn by code stand behind the Thread"
+        [("glyphs", Stands::EmptyRoom), ("off", Stands::EmptyRoom)],
+        "the letters and the plain ground are the empty room's"
     );
     assert_eq!(scene_draw().stands(), Stands::BehindThread, "a plugin's scene stands behind the Thread");
 }
@@ -168,5 +162,5 @@ fn a_draw_made_from_the_setting_stands_where_its_word_says() {
     let all = backdrops::all();
     assert!(all.iter().all(|entry| matches!(entry.draw.stands(), Stands::EmptyRoom | Stands::BehindThread)), "every entry stands somewhere");
     let pictures = all.iter().filter(|entry| entry.draw.stands() == Stands::BehindThread).count();
-    assert_eq!(pictures, 3, "of the five of the window three are pictures that stay (with no plugin's scene on)");
+    assert_eq!(pictures, 0, "of the two of the window none is a picture that stays (with no plugin's scene on)");
 }

@@ -143,6 +143,46 @@ fn every_kind_is_a_line_for_every_agent_as_its_card_stands_and_a_line_that_is_no
 }
 
 #[gpui_kit::test]
+fn a_line_not_read_yet_ends_in_the_link_to_the_agents_own_screen_where_its_card_has_a_word_for_the_kind_and_in_none_where_it_has_not(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-unread-manage", &[]);
+    let typed = Rc::new(RefCell::new(Vec::<String>::new()));
+    let log = typed.clone();
+    let _listening = cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &SettingsEvent, _| {
+            if let SettingsEvent::TypeInNewTab(line) = event {
+                log.borrow_mut().push(line.clone());
+            }
+        })
+    });
+    // The card is the table: a line that Cursio does not read has the link exactly where the agent's own screen has a word for the kind, for every agent and every kind.
+    let mut linked = 0usize;
+    for agent in crate::welcome::Agent::all() {
+        let card = agent.spec();
+        let boxes = pick(cx, handle, card.key);
+        for kind in Thing::ALL {
+            let line = format!("agent-page-unread-{}", kind.slug());
+            if !boxes.has(&line) {
+                continue;
+            }
+            let word = card.own_screen.manages(kind).on_screen();
+            assert_eq!(boxes.has(&format!("{line}-manage")), word.is_some(), "{}: {line}: {:?}", card.key, names(&boxes));
+            linked += usize::from(word.is_some());
+        }
+    }
+    assert!(linked > 0, "the premise: some agent has a kind that Cursio does not read and its own screen manages");
+    // The link stands inside its line, at the right of what the line says, and a press on it types the agent's program in a new tab and asks Customize for nothing.
+    let boxes = pick(cx, handle, "codex");
+    let (line, link) = (boxes.at("agent-page-unread-plugins"), boxes.at("agent-page-unread-plugins-manage"));
+    assert!(link.x > line.x && link.right() <= line.right() + 0.5, "{link:?} in {line:?}");
+    // Beside the link the words `Not read yet` are the line under the title, as the line of the agent's own rules has them; a line with no link has them at the right, where the values are.
+    assert!(boxes.has("agent-page-unread-plugins-says") && !boxes.has("agent-page-unread-plugins-value"), "{:?}", names(&boxes));
+    assert!(boxes.has("agent-page-unread-subagents-value") && !boxes.has("agent-page-unread-subagents-says"), "{:?}", names(&boxes));
+    scrolled_to(cx, handle, &view, "agent-page-unread-plugins-manage");
+    click(cx, handle, "agent-page-unread-plugins-manage");
+    assert_eq!(*typed.borrow(), [crate::vendors::VendorId::Codex.spec().tui_binary]);
+}
+
+#[gpui_kit::test]
 fn a_line_with_nothing_in_it_says_what_to_do_never_none_and_a_press_opens_customize_on_that_kind_for_that_agent(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-has-empty", &[]);
     let heard = Rc::new(RefCell::new(Vec::<(Thing, VendorId)>::new()));

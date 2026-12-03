@@ -29,6 +29,8 @@ mod repeats;
 mod repeats_tests;
 #[cfg(test)]
 mod dsh_rows_tests;
+#[cfg(test)]
+mod foot_words_tests;
 mod stand;
 mod tabs_view;
 
@@ -202,10 +204,14 @@ pub(super) const REST: Duration = Duration::from_millis(140);
 /// What the list of models lists for `query`, in the order it is drawn: the models the person starred stand first in their group (`model_stars`), and each row of the list has the star's place.
 fn model_lines<'a>(control: &'a chat_options::ModelControl, query: &str, stars: Option<&model_stars::StarList>) -> Vec<model_search::Line<'a>> {
     let lines = model_search::plan(control, query);
-    match stars {
-        Some(stars) => model_stars::starred_first(lines, &stars.values()),
-        None => lines,
+    let starred = stars.map(|stars| stars.values()).unwrap_or_default();
+    let lines = if starred.is_empty() { lines } else { model_stars::starred_first(lines, &starred) };
+    // A catalogue of hundreds draws its first rows, the model in use and the starred ones, and says how many it left out (`model_search::capped`).
+    let (mut lines, left) = model_search::capped(lines, &|row| row.current || starred.contains(&row.value));
+    if left > 0 {
+        lines.push(model_search::Line::More(left));
     }
+    lines
 }
 
 /// How many presses of the arrow down walk the list of models to the model in use, where the list has a field and opens with that model far down it (`model_search::presses_to_in_use`):
@@ -281,6 +287,7 @@ fn list_items(
                 None => continue,
             },
             Line::Nothing => quiet_label(tr!("No model matches"), "chat-model-nothing".to_string(), live.clone()),
+            Line::More(left) => quiet_label(&model_search::more_words(*left), "chat-model-more".to_string(), live.clone()),
         };
         menu = menu.item(item);
     }
@@ -514,6 +521,16 @@ pub(super) fn list_menu(
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     list_menu_for(part, control, live, view, None)
+}
+
+/// The words of the quiet line under a tab that has models and no Effort row: the reason that its card gives (`why`), else, for an agent that a Thread has already heard (`heard_none`: it listed no
+/// level), that it offered none, else that the settings are not known until a Thread of it opens. Nothing is made up: the second is what was heard and the third is what is not yet.
+fn foot_words_of(why: Option<&'static str>, heard_none: bool) -> String {
+    match (why, heard_none) {
+        (Some(words), _) => tr!(words).to_string(),
+        (None, true) => tr!("It offered no effort setting last time.").to_string(),
+        (None, false) => tr!("Settings appear when a Thread opens.").to_string(),
+    }
 }
 
 /// `list_menu`, for the foot of another agent's tab where `next` is the key of its card (`next_foot`): a choice in the list is the word that the agent's next Thread starts with, and no setting of the
@@ -868,11 +885,13 @@ impl ModelMenu {
         self.make_next(window, cx);
     }
 
-    /// What the quiet line under the lit tab's models says (`unknown`): why the agent has no Effort row where its card says so (`MenuNotes::no_effort`: Cursor Agent), else that its settings
-    /// appear when a Thread opens.
+    /// What the quiet line under the lit tab's models says (`unknown`): why the agent has no Effort row where its card says so (`MenuNotes::no_effort`: Cursor Agent, Gemini CLI, Devin, Droid), else
+    /// that it offered none the last time a Thread of it opened, else that its settings appear when a Thread opens.
     fn foot_words(&self) -> SharedString {
-        let why = self.next.as_ref().and_then(|(key, _)| crate::vendors::by_key(key)).and_then(|vendor| vendor.spec().menu_notes().no_effort);
-        SharedString::from(why.map_or_else(|| tr!("Settings appear when a Thread opens.").to_string(), |words| tr!(words).to_string()))
+        let key = self.next.as_ref().map(|(key, _)| *key);
+        let why = key.and_then(crate::vendors::by_key).and_then(|vendor| vendor.spec().menu_notes().no_effort);
+        let heard_none = key.is_some_and(|key| matches!(crate::small_jobs::levels_of(key), Some(None)));
+        SharedString::from(foot_words_of(why, heard_none))
     }
 
     /// The Thread's own foot comes back where its tab is lit again.

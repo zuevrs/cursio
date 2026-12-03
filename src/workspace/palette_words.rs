@@ -1,4 +1,4 @@
-//! Two lines of the palette that Rex Beta has and that this window says in its own words (his b4163): `Refresh sessions` reads the sessions that are over again now, and `Copy debug info` puts the report that
+//! Two lines of the palette that Rex Beta has and that this window says in its own words (his b4163): `Refresh sessions` reads the sessions that are over again now, and `Copy diagnostics report` puts the report that
 //! the page Diagnostics copies for an issue on the clipboard. (`Focus filter` is the foot's own door, `foot_filter.rs`; `Set update channel...` and `Set update automation...` are lists of values,
 //! `setting_lists.rs`.) None of the five has a key of its own, and none shows a word of anything a person said to an agent.
 
@@ -22,7 +22,7 @@ impl Workspace {
         cx.emit(WorkspaceEvent::Tell(tr!("Reading the sessions again").to_string()));
     }
 
-    /// `Copy debug info`: the computer is looked at out of the window's way (it asks the session server, which may take its time) and the report of the page Diagnostics goes on the clipboard when the look is in.
+    /// `Copy diagnostics report`: the computer is looked at out of the window's way (it asks the session server, which may take its time) and the report of the page Diagnostics goes on the clipboard when the look is in.
     /// A test is not given a look (it would ask the real session server): it says what the look found (`debug_info_found`).
     pub(super) fn copy_debug_info(&mut self, cx: &mut Context<Self>) {
         if cfg!(test) {
@@ -41,6 +41,6 @@ impl Workspace {
     pub(super) fn debug_info_found(&mut self, look: &Look, plugins: &[PluginLine], hosted: bool, cx: &mut Context<Self>) {
         let home = crate::os_paths::home_dir().to_string_lossy().into_owned();
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(standing::report_text(look, plugins, hosted, &home)));
-        cx.emit(WorkspaceEvent::Tell(tr!("Copied the debug info").to_string()));
+        cx.emit(WorkspaceEvent::Tell(tr!("Copied the diagnostics report").to_string()));
     }
 }

@@ -1,4 +1,4 @@
-//! The window's diary (b2577): the last few things that happened to it, kept in memory so that Help > Copy Diagnostics can put them on the clipboard in a few lines. A person whose
+//! The window's diary (b2577): the last few things that happened to it, kept in memory so that Help > Copy Recent Events can put them on the clipboard in a few lines. A person whose
 //! typing stopped reaching the field pastes them where the fault is told, and what was going on is there: where the keyboard was, how many keys reached the window and how many edits
 //! reached a line or a Terminal, when an agent began or ended its work, when the window came forward or went back.
 //!

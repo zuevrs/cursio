@@ -125,7 +125,7 @@ impl FindBar {
         cx: &mut Context<Self>,
     ) -> Self {
         let field = cx.new(|cx| {
-            let mut field = Field::new(tr!("Find in Scrollback"), theme, 13.0, window, cx);
+            let mut field = Field::new(tr!("Find in scrollback"), theme, 13.0, window, cx);
             field.preset(query, window, cx);
             field
         });

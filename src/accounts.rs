@@ -18,7 +18,6 @@ use std::path::{Path, PathBuf};
 pub(crate) mod reset_clock;
 
 // Where each account of an agent stands in the order the rotation tries them, for the Accounts page (b2756): only the window has a page to say it on.
-#[cfg(feature = "gui")]
 pub(crate) mod standing;
 
 const STATE_FILE: &str = "accounts.json";

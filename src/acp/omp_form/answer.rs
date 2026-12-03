@@ -180,34 +180,9 @@ fn can_parse_url(text: &str) -> bool {
 }
 
 /// Whether the text matches the whole of the pattern, as a pattern of an `input` does (`^(?:pattern)$`); none where it cannot be said (a pattern that does not compile here, or a
-/// build with no window, which has no regular expressions).
-#[cfg(feature = "gui")]
+/// build with no window, which has no regular expressions: `host`).
 fn pattern_matches(pattern: &str, text: &str) -> Option<bool> {
-    // `\d` and `\w` of a browser are the letters of ASCII, and of this crate's are every script's: they are said in ASCII here too.
-    let mut ascii = String::with_capacity(pattern.len());
-    let mut chars = pattern.chars();
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            ascii.push(ch);
-            continue;
-        }
-        match chars.next() {
-            Some('d') => ascii.push_str("[0-9]"),
-            Some('w') => ascii.push_str("[0-9A-Za-z_]"),
-            Some(other) => {
-                ascii.push('\\');
-                ascii.push(other);
-            }
-            None => ascii.push('\\'),
-        }
-    }
-    let regex = regex::RegexBuilder::new(&format!("^(?:{ascii})$")).size_limit(256 * 1024).dfa_size_limit(1024 * 1024).build().ok()?;
-    Some(regex.is_match(text))
-}
-
-#[cfg(not(feature = "gui"))]
-fn pattern_matches(_pattern: &str, _text: &str) -> Option<bool> {
-    None
+    crate::host::pattern_matches(pattern, text)
 }
 
 /// `JSON.stringify` of a name, as omp words its errors with it.

@@ -755,25 +755,22 @@ fn snapshot_source_tree(plugin_root: &Path) -> BTreeMap<PathBuf, (u64, u128)> {
 /// Live filesystem watcher for a plugin directory used by `cursio plugin dev` and by the session
 /// server when `[plugin.<id>] watch = true`.
 ///
-/// Uses `crate::watch::start_plugin` (`notify` / FSEvents with 300 ms `Debounce`) when compiled
-/// with `gui`, plus a lightweight mtime snapshot so changes are caught on headless builds too.
+/// Uses the listening that the program handed to the engine (`host::listen_to_plugin`: `notify` / FSEvents with 300 ms `Debounce` in a program with a
+/// window), plus a lightweight mtime snapshot so changes are caught in the session server too.
 pub struct HostPluginWatcher {
     plugin_root: PathBuf,
-    #[cfg(feature = "gui")]
-    notify_watch: Option<(crate::watch::Watch, std::sync::mpsc::Receiver<()>)>,
+    notify_watch: Option<crate::host::Listening>,
     last_snapshot: BTreeMap<PathBuf, (u64, u128)>,
     debounce: DevWatcher,
 }
 
 impl HostPluginWatcher {
     pub fn new(plugin_root: PathBuf) -> Self {
-        #[cfg(feature = "gui")]
-        let notify_watch = crate::watch::start_plugin(&plugin_root).ok();
+        let notify_watch = crate::host::listen_to_plugin(&plugin_root);
         let last_snapshot = snapshot_source_tree(&plugin_root);
         let debounce = DevWatcher::new(plugin_root.clone());
         Self {
             plugin_root,
-            #[cfg(feature = "gui")]
             notify_watch,
             last_snapshot,
             debounce,
@@ -782,7 +779,6 @@ impl HostPluginWatcher {
 
     /// Checks whether a debounced rebuild is ready at `now`.
     pub fn poll(&mut self, now: Instant) -> bool {
-        #[cfg(feature = "gui")]
         if let Some((_, ref rx)) = self.notify_watch {
             let mut woke = false;
             while rx.try_recv().is_ok() {

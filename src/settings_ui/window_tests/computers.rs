@@ -126,13 +126,13 @@ fn computer_meter_line_shows_each_of_the_five_state_words_and_spark_bars(cx: &mu
                 view.computers.unfolded.insert(key.to_string());
             }
 
-            let mut mac_ring = Ring::new();
+            let mut mac_ring = Ring::default();
             mac_ring.push(Reading { cpu: Some(18.0), memory: 62.0, disk: 71.0, at: live_at });
             view.computers.meters.insert(THIS_MAC_KEY.into(), mac_ring);
 
             // 1. Live 12:58:47
             view.standing.insert("livebox".into(), Standing::Reached(None));
-            let mut live_ring = Ring::new();
+            let mut live_ring = Ring::default();
             for i in 0..10 {
                 live_ring.push(Reading {
                     cpu: Some(30.0 + i as f32 * 7.0),
@@ -145,24 +145,24 @@ fn computer_meter_line_shows_each_of_the_five_state_words_and_spark_bars(cx: &mu
 
             // 2. Waiting for metrics (first reading has cpu: None)
             view.standing.insert("waitbox".into(), Standing::Reached(None));
-            let mut wait_ring = Ring::new();
+            let mut wait_ring = Ring::default();
             wait_ring.push(Reading { cpu: None, memory: 48.0, disk: 55.0, at: live_at });
             view.computers.meters.insert("waitbox".into(), wait_ring);
 
             // 3. Stale reading (older than 12s)
             view.standing.insert("stalebox".into(), Standing::Reached(None));
-            let mut stale_ring = Ring::new();
+            let mut stale_ring = Ring::default();
             stale_ring.push(Reading { cpu: Some(41.0), memory: 59.0, disk: 73.0, at: stale_at });
             view.computers.meters.insert("stalebox".into(), stale_ring);
 
             // 4. Computer offline (unreached computer does not draw meter line in the row)
-            let mut off_ring = Ring::new();
+            let mut off_ring = Ring::default();
             off_ring.mark_offline();
             view.computers.meters.insert("offbox".into(), off_ring);
 
             // 5. Update Cursio there for meters
             view.standing.insert("oldbox".into(), Standing::Reached(None));
-            let mut old_ring = Ring::new();
+            let mut old_ring = Ring::default();
             old_ring.mark_update();
             view.computers.meters.insert("oldbox".into(), old_ring);
 

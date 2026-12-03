@@ -445,7 +445,7 @@ mod tests {
             ),
             row(
                 "Agents",
-                "Add a Thread agent",
+                "Add an agent\u{2026}",
                 "",
                 "catalogue add own custom thread chat agent acp command program arguments environment variable name",
             ),
@@ -464,7 +464,7 @@ mod tests {
         let names = |query: &str| -> Vec<&str> { order(query, &rows).into_iter().map(|at| rows[at].label).collect() };
         // "chat" is one letter from "changes" (Density), "changed" (Tab details), "what" (Pane text size) and "that" (two rows), and
         // none of them is what the person means: the rows that are about Threads are (Thread has its capital: fix6_thread_capital).
-        assert_eq!(names("chat"), ["Tools for Threads", "Add a Thread agent"]);
+        assert_eq!(names("chat"), ["Tools for Threads", "Add an agent\u{2026}"]);
         // "hook" is one letter from "hotkey", which six rows keep, and finds the row that is about hooks.
         assert_eq!(names("hook"), ["Agents on this computer"]);
         // "font" finds the row that has the word, and not rows that only have one like it.

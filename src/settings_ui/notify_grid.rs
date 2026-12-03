@@ -49,7 +49,7 @@ impl SettingsView {
     }
 }
 
-/// What the row `Notice position` says under its title (`notifications.position`, b3506), and the words that find it: the page's row and the search's table share them.
+/// What the row `Notification position` says under its title (`notifications.position`, b3506), and the words that find it: the page's row and the search's table share them.
 pub(super) fn notice_position_about() -> &'static str {
     tr!("Where the line that says what the window did stands over the panes")
 }

@@ -30,8 +30,8 @@ fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, them
         .child(text)
 }
 
-/// The ground of a run's row: a tray of the cards' anatomy, the sunken tone inside the card, with the corner that what stands in a card has
-/// (`CORNER_IN`, not the card's own), so that the row is one step in from the card and not a second card.
+/// The ground of a run's row: a tray of the cards' anatomy, the sunken tone inside the card, with the corner of a row of a list
+/// (`Form::Control`, not the card's own), so that the row is one step in from the card and not a second card.
 pub(super) fn row_ground(theme: &Theme) -> gpui_kit::Div {
     div().shaped(Form::Control).tone(theme, Tone::Sunken)
 }

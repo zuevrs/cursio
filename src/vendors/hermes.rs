@@ -299,7 +299,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The installer at its own address, SEEN 2026-11-21: `https://hermes-agent.nousresearch.com/install.sh` answered 200 with a script of 68 KB, which refuses Windows ("On Windows use
     // install.ps1"). Shown, copied or typed into a tab, never run by Cursio. It is a line for a Unix shell, so a PC is told where its installer is, in words (`windows` below), and is shown
     // no line. The homepage is in the catalogue's `Meta`.
-    install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash" }],
+    install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash", note: "" }],
     // `hermes acp --setup` is its sign-in at a terminal. A person whose model comes through a router on their own Mac goes through the same
     // setup and gives the router's address as the provider's: Cursio reads and writes no key and no address of it.
     sign_in: "hermes acp --setup",
@@ -379,17 +379,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     session_picks: super::session_picks::NO_PICKS,
     // No reader: nothing of Hermes' own list of what runs has been looked at.
-    #[cfg(feature = "gui")]
     running: None,
     // The kinds are the agent's own words for its modes (SEEN in `session/new`): `default` is "Ask before edits.", `accept_edits` is "Auto-allow workspace and temp-dir edits; still asks for
     // sensitive paths." and `dont_ask` is "Auto-allow file edits for this session except sensitive paths." The last is no open lock, whatever its name says: it speaks of edits only, as the option
     // `edit_approval_policy` does (`ask`, `workspace_session`, `session`).
     mode_look: MODE_LOOK,
     // Nothing says that its screen can join a session that runs: another Hermes on it is the only way that is known.
-    #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Hermes Agent on it" },
     air: &[],
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "its models come in the answer to a new session, so asking for them would leave a session in the person's list" },
     screen_only: &[],
     // Its way to sign in is a terminal way of its own (`hermes acp --setup`), which a Thread already runs at the pane's terminal: nothing here changes.

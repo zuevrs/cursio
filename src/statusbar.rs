@@ -265,7 +265,7 @@ fn plan(dictation: bool, region: bool) -> Vec<Row> {
         Row::Item { title: tr!("Show Cursio"), command: Command::Toggle },
         Row::Item { title: tr!("New Tab"), command: Command::NewTab },
         Row::Item { title: tr!("Answer Agents"), command: Command::Inbox },
-        Row::Item { title: tr!("Go to the Next Agent That Waits for You"), command: Command::NextWaiting },
+        Row::Item { title: tr!("Next Agent That Waits, on Any Computer"), command: Command::NextWaiting },
         Row::Separator,
         Row::Submenu { title: tr!("More"), rows: more },
         Row::Item { title: tr!("Settings\u{2026}"), command: Command::Settings },
@@ -545,7 +545,7 @@ mod tests {
                 "Show Cursio",
                 "New Tab",
                 "Answer Agents",
-                "Go to the Next Agent That Waits for You",
+                "Next Agent That Waits, on Any Computer",
                 "More",
                 "Settings\u{2026}",
                 "Quit Cursio"

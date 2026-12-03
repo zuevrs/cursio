@@ -844,8 +844,8 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(self.block_title(
-                tr!("Add an agent of your own"),
-                tr!("The command that runs a Thread agent, as given and never in a shell"),
+                tr!("Add an agent\u{2026}"),
+                tr!("The command that runs an agent, as given and never in a shell"),
             ))
             .child(div().flex().child(named(
                 widgets::button("catalogue-add", tr!("Add an agent\u{2026}"), Kind::Secondary, theme)

@@ -35,6 +35,11 @@ mod list_words_tests;
 mod older_name_tests;
 #[cfg(test)]
 mod forward_names_tests;
+// The table of every variant of `Pick` that one value says (b4922), and the test that holds it to the enum and to the config.
+#[cfg(test)]
+mod pick_table;
+#[cfg(test)]
+mod pick_table_tests;
 
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
@@ -514,7 +519,7 @@ pub enum Pick {
     PaneHead(config::PaneHeadShows),
     /// Whether the buttons of a pane's head stay in sight, faint, while the pointer is elsewhere (`pane_buttons_at_rest`).
     PaneButtonsAtRest(bool),
-    /// What stands behind the Threads (`thread_background`): one of the five (the field of glyphs, the plain ground, Aurora, the dot grid, Dusk) or the key of a plugin's scene.
+    /// What stands behind the Threads (`thread_background`): one of the two (the field of glyphs, the plain ground) or the key of a plugin's scene.
     ThreadBackground(config::ThreadBackground),
     /// Which buttons of the bar over the panes are hidden (`bar_buttons_hidden`): the ids as `chrome_buttons::Hidden::written` says them; `None`
     /// takes the key out, so that the calm set answers again.
@@ -689,7 +694,7 @@ pub enum Pick {
     /// (`config::AgentStart`).
     AgentStart(&'static str, config::StartWord, Option<String>),
     /// Whether a Thread that stopped at its agent's limit says `continue` to itself when the limit resets (`limit_go_on`, build137 t3: off unless the
-    /// file says on; the row `Go on when a limit resets` of the Notifications page).
+    /// file says on; the row `Continue when a limit resets` of the Notifications page).
     LimitGoOn(bool),
     /// How the icon of a file is drawn in the Files tree and in the Changes list (`file_icons`, build148): `colour` writes the key, `calm` is the
     /// way it was and takes the key out, so that a file that never said it has no line for it.
@@ -1704,7 +1709,7 @@ fn says(array: &str, entry: &dyn toml_edit::TableLike, key: &str, value: &str) -
 /// Sets `key` in the entry of the list of tables `array` that is called `name`. The name is held up as the reader of the config holds it up: a schedule's as `schedule_word` has it (a space or a slash is
 /// a dash), the name of any other entry by its words made one (a space or a dash is the same, as `config` makes them one word), and the letters of both in the one form (`fold::lower`).
 fn set_in_entry(doc: &mut DocumentMut, array: &str, name: &str, key: &str, value: Value) -> Result<(), String> {
-    let word = |text: &str| if array == "schedule" { schedule_word(text) } else { rename::word(text) };
+    let word = |text: &str| if array == "schedule" { config::rig_held(text) } else { rename::word(text) };
     let wanted = word(name);
     let table = match doc.as_table_mut().get_mut(array) {
         Some(Item::ArrayOfTables(tables)) => tables.iter_mut().find(|table| called(array, &**table).is_some_and(|one| word(&one) == wanted)),
@@ -2017,11 +2022,6 @@ fn put_text(table: &mut Table, key: &str, text: Option<&str>) {
 
 const SCHEDULES_NOT_TABLES: &str = tr_const!("`schedule` is not written as [[schedule]] tables, so an automation cannot be changed from here: change it in the file");
 
-/// A schedule's name as the reader of the config compares them: one word, in the one form of the letters (`fold::lower`, as the reader's own check of a second schedule of that name does).
-fn schedule_word(name: &str) -> String {
-    crate::fold::lower(&config::rig_word(name))
-}
-
 /// The keys of a schedule that its form knows, in the order a person writes them. What is not among them is not touched.
 fn put_schedule(table: &mut Table, fields: &ScheduleFields) {
     put_value(table, "name", Value::from(config::rig_word(&fields.name)));
@@ -2050,8 +2050,8 @@ fn schedule_tables(doc: &mut DocumentMut) -> Result<Option<&mut ArrayOfTables>, 
 
 /// Where the schedule of that name is among the tables.
 fn schedule_at(tables: &ArrayOfTables, name: &str) -> Option<usize> {
-    let wanted = schedule_word(name);
-    tables.iter().position(|one| one.get("name").and_then(Item::as_str).is_some_and(|there| schedule_word(there) == wanted))
+    let wanted = config::rig_held(name);
+    tables.iter().position(|one| one.get("name").and_then(Item::as_str).is_some_and(|there| config::rig_held(there) == wanted))
 }
 
 /// A name that says something: the reader leaves a schedule without one out, and says so by its place in the file.
@@ -2095,7 +2095,7 @@ fn update_schedule(doc: &mut DocumentMut, name: &str, fields: &ScheduleFields) -
     let tables = schedule_tables(doc)?.ok_or_else(missing)?;
     let at = schedule_at(tables, name).ok_or_else(missing)?;
     // A new name is not the name of another schedule.
-    if schedule_word(&fields.name) != schedule_word(name) && schedule_at(tables, &fields.name).is_some() {
+    if config::rig_held(&fields.name) != config::rig_held(name) && schedule_at(tables, &fields.name).is_some() {
         return Err(tr_f!("a [[schedule]] called {} is in the config already", config::rig_word(&fields.name)));
     }
     if let Some(table) = tables.get_mut(at) {
@@ -2442,7 +2442,7 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
     };
     // A schedule the reader would leave out (it keeps the others) is not written: it would be a schedule that never runs.
     for name in &written {
-        if !read.schedules.list.iter().any(|one| schedule_word(&one.name) == schedule_word(name)) {
+        if !read.schedules.list.iter().any(|one| config::rig_held(&one.name) == config::rig_held(name)) {
             let said = read.schedules.problems.iter().find(|problem| problem.starts_with(&format!("schedule \"{name}\": ")));
             return Err(said.cloned().unwrap_or_else(|| tr_f!("automation \"{name}\" would not be kept by the reader of the config", name = name)));
         }

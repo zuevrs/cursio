@@ -167,7 +167,12 @@ pub(super) fn results_words(total: usize) -> String {
 
 /// The last line of a list of places that the card cuts short: `… 12 more places`.
 pub(super) fn more_places_words(hidden: usize) -> String {
-    tr_f!("\u{2026} {} more places", crate::diff::thousands(hidden))
+    tr_n!(hidden, "\u{2026} {count} more place", "\u{2026} {count} more places", count = crate::diff::thousands(hidden))
+}
+
+/// The line of a helper's card that counts the calls it left out: `… and 12 more calls`.
+pub(super) fn more_calls_words(more: usize) -> String {
+    tr_n!(more, "\u{2026} and {count} more call", "\u{2026} and {count} more calls", count = crate::diff::thousands(more))
 }
 
 /// What the head of a hunk says when lines of the file lie between it and the hunk before it: `+120 lines`.
@@ -224,7 +229,11 @@ pub(super) fn head_parts(forms: &chat::folder_forms::Forms, path: Option<&str>, 
 
 /// What the row of a helper that works under the agent says it has done so far: `3 tools · 12,345 tokens`.
 pub(super) fn metrics_words(tools: u64, tokens: u64) -> String {
-    tr_f!("{} tools \u{b7} {} tokens", crate::diff::thousands(tools as usize), crate::diff::thousands(tokens as usize))
+    format!(
+        "{} \u{b7} {}",
+        tr_n!(tools, "{count} tool", "{count} tools", count = crate::diff::thousands(tools as usize)),
+        tr_n!(tokens, "{count} token", "{count} tokens", count = crate::diff::thousands(tokens as usize))
+    )
 }
 
 /// What the verb of a row says in place of its own when the call failed, as Cursor says it: `Read attempted` of a read that did not come
@@ -1896,7 +1905,7 @@ pub(super) fn steps_body(steps: &[usize], cut: Option<usize>, lines: &[Detail], 
     // The line that counts the calls that are left out stands where the first of them would have: the last words of a helper that made many
     // calls stay below it, in the order that they came.
     let more_line = |more: usize| {
-        div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(tr_f!("\u{2026} and {more} more calls", more = more))).into_any_element()
+        div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(more_calls_words(more))).into_any_element()
     };
     let mut more_at_end = more > 0;
     if more > 0
@@ -2351,6 +2360,21 @@ fn state_mark(state: State, theme: Theme, name: String) -> AnyElement {
     named(div().flex_none().size(px(thread_card::SIGN)).flex().items_center().justify_center().child(mark), move || name).into_any_element()
 }
 
+/// The two pieces of the head of a phase of to-dos: its name, at the left, and how many of its tasks are over, at the right in the monospace.
+pub(super) fn phase_head_words(name: &str, done: usize, total: usize) -> (String, String) {
+    (name.to_string(), format!("{done}/{total}"))
+}
+
+/// The words of the badge of a task that waits for something, and none for a task that is not at that. A badge is for what the head's chip and its ring count too
+/// (`plan::tally`), which is the status `Blocked` and nothing else: a task that is done and still carries the words of what it once waited for is not blocked.
+pub(super) fn blocker_words(status: crate::acp::plan::TodoStatus, blocker: Option<&str>) -> Option<String> {
+    let blocked = status == crate::acp::plan::TodoStatus::Blocked;
+    blocked.then(|| match blocker.filter(|s| !s.trim().is_empty()) {
+        Some(b) => tr_f!("blocked: {b}", b = b),
+        None => tr!("blocked").to_string(),
+    })
+}
+
 /// The phases of a list of to-dos as rows: a head for each phase (its name and how many of its tasks are over) and a row for each task, with its
 /// mark, a badge for what blocks it, its notes and its details. The drawer at the top of the thread and the open strip over the field draw
 /// the same rows, and `strip::todos_at` says which of the two has the list: it is drawn once.
@@ -2369,6 +2393,7 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                 .filter(|t| matches!(t.status, TodoStatus::Completed | TodoStatus::Abandoned))
                 .count();
             let p_total = phase.tasks.len();
+            let (head_name, head_count) = phase_head_words(&phase.name, p_done, p_total);
             let mono_phase = mono_font.clone();
             let phase_head = named(
                 div()
@@ -2380,14 +2405,8 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                     .text_size(px(META))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text)
-                    .child(div().min_w_0().truncate().child(SharedString::from(format!("{} {p_done}/{p_total}", phase.name))))
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_family(mono_phase)
-                            .text_color(dim)
-                            .child(SharedString::from(format!("{p_done}/{p_total}"))),
-                    ),
+                    .child(div().min_w_0().truncate().child(SharedString::from(head_name)))
+                    .child(div().flex_none().font_family(mono_phase).text_color(dim).child(SharedString::from(head_count))),
                 move || format!("chat-todo-phase-{p_ix}"),
             );
             let tasks = phase.tasks.iter().enumerate().map(move |(t_ix, task)| {
@@ -2400,13 +2419,8 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                 };
                 // The same marks as the card of the plan draws, each in a box of the icons' size, so the words of the tasks begin on one line.
                 let mark = state_mark(state, theme, format!("chat-todo-mark-{p_ix}-{t_ix}-{}", state.word()));
-                let is_blocked = task.status == TodoStatus::Blocked || task.blocker.is_some();
-                let blocker_badge = is_blocked.then(|| {
+                let blocker_badge = blocker_words(task.status, task.blocker.as_deref()).map(|label| {
                     let warn_fg = legible(theme.warn, theme);
-                    let label = match task.blocker.as_deref().filter(|s| !s.trim().is_empty()) {
-                        Some(b) => tr_f!("blocked: {b}", b = b),
-                        None => tr!("blocked").to_string(),
-                    };
                     div()
                         .flex_none()
                         .px(px(S1 + 2.0))
@@ -2618,6 +2632,18 @@ fn subagent_asked(sub: &crate::acp::plan::Subagent) -> String {
         .map_or_else(|| subagent_handle(sub), str::to_string)
 }
 
+/// What the head of the roster says of the first helper at work, after the count (`\u{b7} explore: Scout the build`): the helper's own name and what it was asked for, and never its handle,
+/// whose id is a machine's (`child-1`, a call id, a UUID in the middle of a line) and is in the tip of its row. Where it was asked nothing that can be said, the name is all.
+pub(super) fn subagent_summary(sub: &crate::acp::plan::Subagent) -> String {
+    let (name, asked) = (sub.agent.trim(), subagent_asked(sub));
+    // A helper that was told nothing has its handle for a name (`subagent_asked`): that is the id again.
+    if asked == subagent_handle(sub) || asked == name {
+        // With no kind either, the id is all that is known of it.
+        return format!("\u{b7} {}", if name.is_empty() { sub.id.as_str() } else { name });
+    }
+    if name.is_empty() { format!("\u{b7} {asked}") } else { format!("\u{b7} {name}: {asked}") }
+}
+
 /// What the tip of a row says: the handle, and under it what the subagent was told where that is more than the name says.
 fn subagent_tip(sub: &crate::acp::plan::Subagent) -> (String, Option<String>) {
     let name = subagent_asked(sub);
@@ -2683,7 +2709,7 @@ pub(super) fn subagents_roster(
         .py(px(S1 + 2.0))
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
-        .tooltip(widgets::tip(crate::words_running::AGENTS_WORKING.name, None, None, theme))
+        .tooltip(widgets::tip(tr!(crate::words_running::AGENTS_WORKING.name), None, None, theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_subagents(cx)).ok();
         })
@@ -2704,7 +2730,7 @@ pub(super) fn subagents_roster(
                     .truncate()
                     .text_size(px(META))
                     .text_color(dim)
-                    .child(SharedString::from(format!("\u{b7} {}#{}: {}", sub.agent, sub.id, sub.description))),
+                    .child(SharedString::from(subagent_summary(sub))),
             )
         })
         .child(div().flex_1())
@@ -2868,6 +2894,8 @@ mod plan_window;
 pub(super) mod search_places;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod roster_head_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

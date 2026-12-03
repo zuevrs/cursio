@@ -1287,8 +1287,13 @@ impl Workspace {
         let inactive = only.is_none() && ix != self.active && !self.tabs.get(ix).is_some_and(|tab| tab.pinned);
         // A tab of two panes or more is a stack, and its card is the list of its panes whatever the panes say.
         let a_stack = only.is_none() && self.tabs.get(ix).is_some_and(|tab| self.float.panes(tab).len() >= 2);
-        // The tab in front says nothing of itself when it has no facts, unless it has programs to list, or something runs in it.
-        if found.is_empty()
+        // The tab in front says nothing of itself when it has no facts, unless it has programs to list, or something runs in it. A pane's card says nothing when its facts make no row (a branch that
+        // is the default one and has no changes: `facts::card_with`) and no agent runs in it to say how it stands: the head of the pane names it already, and a card of its name alone is noise (b3332).
+        let bare = found.is_empty()
+            || (only.is_some()
+                && facts::card_with(&found, 0, &[]).is_empty()
+                && !self.program_lines_of(ix, only, &self.agents(cx), cx).iter().any(|line| line.agent.is_some()));
+        if bare
             && !inactive
             && !a_stack
             && facts::programs(&self.program_lines_of(ix, only, &self.agents(cx), cx)).is_empty()
@@ -1400,7 +1405,7 @@ impl Workspace {
 /// The last part of a tab's line in `facts_report`: what runs in the tab, under the word that every place says it with (`Processes`), and none
 /// when nothing runs. It said `Programs:`, a word of its own for what a pane's head, its menu and its card call processes.
 fn processes_part(programs: &[String]) -> Option<String> {
-    (!programs.is_empty()).then(|| format!("{}: {}", crate::words_running::PROCESSES.name, programs.join(" / ")))
+    (!programs.is_empty()).then(|| format!("{}: {}", tr!(crate::words_running::PROCESSES.name), programs.join(" / ")))
 }
 
 #[cfg(test)]

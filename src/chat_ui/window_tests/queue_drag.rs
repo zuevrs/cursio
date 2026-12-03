@@ -99,7 +99,7 @@ fn moves_told() -> Vec<(usize, usize)> {
     said_so()
         .into_iter()
         .filter_map(|input| match input {
-            Input::QueueMove { from, to } => Some((from, to)),
+            Input::QueueMove { from, to, .. } => Some((from, to)),
             _ => None,
         })
         .collect()
@@ -276,4 +276,20 @@ fn there_is_no_move_to_side_where_the_agent_cannot_fork_or_the_line_carries_file
     let menu = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert!(menu.contains_key("queue-edit-0") || menu.keys().any(|name| name.starts_with("queue-remove")), "the menu is open: {:?}", names_with(&menu, "queue-"));
     assert!(!menu.contains_key("queue-side-0"), "an agent that cannot fork has no Move to side: {:?}", names_with(&menu, "queue-"));
+}
+
+#[gpui_kit::test]
+fn the_blue_line_goes_when_the_line_that_is_carried_is_no_longer_at_the_place_it_was_taken_from(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_wait());
+    let boxes = cx.update_window(handle, |_, window, cx| drawn_with_card(window, cx, &view, "chat-foot-chip-queue", 900.0)).unwrap();
+    forget_told();
+    let (end, over) = carry_to(cx, handle, &boxes, "chat-queued-row-2", "chat-queued-row-0");
+    assert!(over.contains_key("chat-queue-landing"), "the blue line shows where it would land: {:?}", names_with(&over, "chat-queue"));
+    // The program moves the line itself while the hand carries it: the third place, where the hand took it from, is the line "two"'s now, and letting go would move nothing.
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::QueueMoved { from: 2, to: 1 }], cx)));
+    let over = glide(cx, handle, (end.0 + 1.0, end.1));
+    assert!(!over.contains_key("chat-queue-landing"), "a blue line that promises a move that will not be made is not drawn: {:?}", names_with(&over, "chat-queue"));
+    release(cx, handle, (end.0 + 1.0, end.1));
+    assert!(moves_told().is_empty(), "and nothing was told to the program: {:?}", moves_told());
+    assert_eq!(waiting(cx, &terminal), ["one", "three", "two"], "the lines stand as the program put them");
 }

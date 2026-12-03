@@ -392,7 +392,7 @@ fn key_action(action: &str) -> Option<Result<&'static str, String>> {
     }
     Some(match keys::best(KEY_RULES, name, &words) {
         Some(rule) => Ok(rule.ours),
-        None => Err(format!("Cursio has no command for Ghostty's {}", keys::shown(name))),
+        None => Err(tr_f!("Cursio has no command for {source}'s {name}", source = "Ghostty", name = keys::shown(name))),
     })
 }
 

@@ -801,10 +801,10 @@ fn merge_frame_at(current: &At, incoming: At) -> At {
 
 /// What is said once an inspected element, a part of the page or the console errors are on the prompt of an agent (`browser_deliver_to_agent`
 /// adds whose it is, and that it was copied). They are ADDED, and nothing is sent: the words wait on the line for the person's own, so the
-/// notices begin with `Added `, the way the one name of the act (`Add to prompt`) does. They are kept as English in the code for now, with no row for another language: a notice carries its
-/// own kind since b3813 (`Notice`), so a translated one is no longer drawn as a refusal and these can be asked for through `tr!` whenever the words are.
-const ELEMENT_ADDED: &str = "Added the element to the prompt";
-const AREA_ADDED: &str = "Added the area screenshot to the prompt";
+/// notices begin with `Added `, the way the one name of the act (`Add to prompt`) does. A notice carries its own kind (`Notice`, b3813), so a translated one is no
+/// longer drawn as a refusal; the callers ask for the words through `tr!` (b1898).
+const ELEMENT_ADDED: &str = tr_const!("Added the element to the prompt");
+const AREA_ADDED: &str = tr_const!("Added the area screenshot to the prompt");
 /// What is said when the prompt of a Thread cannot take the element as a chip: it already has all the files that go along with a message.
 /// Its words are on the clipboard, as the others' are, and the Thread says how many files are the most.
 const ELEMENT_NO_ROOM: &str = tr_const!("No room for the element in the prompt");
@@ -829,7 +829,7 @@ impl Handed {
 
 /// The notice for the console errors that were put on the prompt of an agent: how many of them there are.
 fn errors_added(count: usize) -> String {
-    if count == 1 { "Added 1 console error to the prompt".to_string() } else { format!("Added {count} console errors to the prompt") }
+    tr_n!(count, "Added {n} console error to the prompt", "Added {n} console errors to the prompt")
 }
 
 /// The title and the line of the tip of the Inspect button and of the Area button: what they do ends on a prompt, and sends nothing.
@@ -913,7 +913,7 @@ impl Workspace {
             if lx > 0.0 || ly > 0.0 {
                 self.browser_send(Cmd::InspectHover { x: lx, y: ly });
             }
-            self.browser_say("Hover to highlight an element, pick one to add it to the prompt".to_string(), Notice::Info, cx);
+            self.browser_say(tr!("Hover to highlight an element, pick one to add it to the prompt").to_string(), Notice::Info, cx);
         } else {
             self.browser.said = None;
             cx.notify();
@@ -937,7 +937,7 @@ impl Workspace {
         }
         if !self.browser_page_ready() {
             self.browser_edit_address(window, cx);
-            self.browser_say("Open a page first, then click Area to pick a part of it".to_string(), Notice::Info, cx);
+            self.browser_say(tr!("Open a page first, then click Area to pick a part of it").to_string(), Notice::Info, cx);
             return;
         }
         self.browser.inspect_mode = false;
@@ -946,7 +946,7 @@ impl Workspace {
         self.browser.pick = Pick::Armed;
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
-        self.browser_say("Drag over the page to pick the part to add to the prompt".to_string(), Notice::Info, cx);
+        self.browser_say(tr!("Drag over the page to pick the part to add to the prompt").to_string(), Notice::Info, cx);
     }
 
     /// The Area button is let go of, and the rectangle with it.
@@ -996,14 +996,14 @@ impl Workspace {
         };
         self.browser.pick = Pick::Off;
         let (url, title, errors) = (self.browser.at.url.clone(), self.browser.at.title.clone(), self.browser.errors.clone());
-        self.browser_say("Cutting out the part of the page\u{2026}".to_string(), Notice::Info, cx);
+        self.browser_say(tr!("Cutting out the part of the page\u{2026}").to_string(), Notice::Info, cx);
         cx.spawn(async move |this, cx| {
             let made = cx.background_executor().spawn(async move { area::keep(&image, crop) }).await;
             let _ = this.update(cx, |this, cx| match made {
                 // It goes the way the other things of the browser go to the agent: by the window's own task, which has the window.
                 Ok((path, size)) => {
                     let text = area::report(&path, size, &url, &title, &errors);
-                    this.browser_deliver_to_agent(text, AREA_ADDED, None, cx);
+                    this.browser_deliver_to_agent(text, tr!(AREA_ADDED), None, cx);
                 }
                 Err(error) => this.browser_say(tr_f!("The picture was not kept: {error}", error = error), Notice::Trouble, cx),
             });
@@ -1123,7 +1123,7 @@ impl Workspace {
                 return;
             }
         }
-        let no_agent = format!("No agent open \u{2014} copied to clipboard (paste with {})", crate::keymap::live::chord_or("\u{2318}V", "ctrl-v"));
+        let no_agent = tr_f!("No agent open \u{2014} copied to clipboard (paste with {chord})", chord = crate::keymap::live::chord_or("\u{2318}V", "ctrl-v"));
         browser::viewer::cursio_log(format!("browser_deliver: target=clipboard (no agent) len={}", text.len()));
         self.browser_say(no_agent.clone(), Notice::Info, cx);
         self.say_here(no_agent, false, cx);
@@ -1396,12 +1396,12 @@ impl Workspace {
                             let made = cx.background_executor().spawn(async move { area::keep(&image, crop) }).await;
                             let _ = this.update(cx, |this, cx| {
                                 let picture = made.ok().map(|(path, size)| ElementShot { path, size });
-                                this.browser_deliver_element(PickedElement { words: summary, name, url, picture }, ELEMENT_ADDED, None, cx);
+                                this.browser_deliver_element(PickedElement { words: summary, name, url, picture }, tr!(ELEMENT_ADDED), None, cx);
                             });
                         })
                         .detach();
                     } else {
-                        self.browser_deliver_element(PickedElement { words: summary, name, url, picture: None }, ELEMENT_ADDED, None, cx);
+                        self.browser_deliver_element(PickedElement { words: summary, name, url, picture: None }, tr!(ELEMENT_ADDED), None, cx);
                     }
                 }
                 Header::InspectHover { rect } => {
@@ -1887,7 +1887,7 @@ impl Workspace {
         self.browser.inspect_hover = None;
         browser::viewer::cursio_log(format!("inspect_pick_key: enter at ({x:.1}, {y:.1})"));
         self.browser_send(Cmd::InspectAt { x, y });
-        self.browser_say("Inspecting element\u{2026}".to_string(), Notice::Info, cx);
+        self.browser_say(tr!("Inspecting element\u{2026}").to_string(), Notice::Info, cx);
         cx.notify();
         true
     }
@@ -1917,7 +1917,7 @@ impl Workspace {
             self.browser.inspect_hover = None;
             browser::viewer::cursio_log(format!("inspect_pick_click: ({x:.1}, {y:.1})"));
             self.browser_send(Cmd::InspectAt { x, y });
-            self.browser_say("Inspecting element\u{2026}".to_string(), Notice::Info, cx);
+            self.browser_say(tr!("Inspecting element\u{2026}").to_string(), Notice::Info, cx);
             cx.notify();
             return;
         }

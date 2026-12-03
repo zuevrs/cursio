@@ -1,7 +1,7 @@
 //! The search of the plugin catalogues (`cursio plugin search`: `rank_catalog_entries`) holds a name with the sigma that ends a word as the window's palette holds it (b2728): the
 //! letters of the title one character for one, where a capital `Σ`, `σ` and the `ς` that ends a word are one letter (`fold::letter`), and the second line and the keywords as whole
-//! texts (`fold::lower`), where a sigma that ends a word is `ς` in the query and in the text, typed small or in capitals. The headless build ranks with a copy of the palette's folds
-//! (`headless_rank`), and the copy folded each character by itself with `char::to_lowercase`, so that a name with a final sigma was not found by the word that a reader types.
+//! texts (`fold::lower`), where a sigma that ends a word is `ς` in the query and in the text, typed small or in capitals. The headless build once ranked with a copy of the palette's folds
+//! (`headless_rank`, which the engine's `fuzzy` took the place of), and the copy folded each character by itself with `char::to_lowercase`, so that a name with a final sigma was not found by the word that a reader types.
 
 use super::*;
 

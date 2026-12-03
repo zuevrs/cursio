@@ -282,17 +282,14 @@ impl<'de> Deserialize<'de> for Input {
 /// not become a message that is over the plugin's line.
 pub const INPUT_TEXT: usize = 32 * 1024;
 
-/// An input as it is passed on: its texts cut to `INPUT_TEXT` (at a character), and a pointer's place kept to a point.
+/// An input as it is passed on: its texts cut to `INPUT_TEXT` bytes at the end of a whole cluster (a family of emoji that does not fit is left
+/// out, not passed on as some of its members), and a pointer's place kept to a point.
 pub fn bounded(input: Input) -> Input {
     fn cut(text: String) -> String {
         if text.len() <= INPUT_TEXT {
             return text;
         }
-        let mut end = INPUT_TEXT;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        text[..end].to_string()
+        crate::graphemes::head_bytes(&text, INPUT_TEXT).to_string()
     }
     match input {
         Input::Key { key, mods, text } => Input::Key { key, mods, text: text.map(cut) },
@@ -478,6 +475,25 @@ mod tests {
         assert!(inserted.chars().all(|ch| ch == 'é'));
         let pointer = Input::Pointer { id: "a".into(), act: None, button: "left", x: 1.0, y: 2.0 };
         assert_eq!(bounded(pointer.clone()), pointer);
+    }
+
+    #[test]
+    fn a_long_text_in_an_input_is_cut_between_clusters_and_a_family_that_does_not_fit_is_left_out_whole() {
+        // The count falls right after the first member of a family: that is the end of a whole char, and the joiner after it is what the cut loses.
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+        let room = INPUT_TEXT - 4;
+        let long = format!("{}{family}", "a".repeat(room));
+        // The cut is compared by its length and its end: a failure that printed 32 KB of letters twice would say nothing.
+        let only_letters = |cut: &str| cut.len() == room && cut.bytes().all(|byte| byte == b'a');
+        let Input::Edit { inserted, text, .. } = bounded(Input::Edit { id: "f".into(), at: 0, removed: 0, inserted: long.clone(), text: long.clone(), cursor: 0, anchor: 0 }) else { panic!("an edit") };
+        assert!(only_letters(&inserted), "the family is not passed on as a man: {} bytes ending {:?}", inserted.len(), inserted.chars().last());
+        assert!(only_letters(&text), "nor in the whole text of the field: {} bytes ending {:?}", text.len(), text.chars().last());
+        let Input::Key { text, .. } = bounded(Input::Key { key: "v".into(), mods: vec![], text: Some(long) }) else { panic!("a key") };
+        assert!(text.as_deref().is_some_and(only_letters), "nor in the text of a key: {:?} bytes", text.as_ref().map(String::len));
+        // A family that ends within the count is whole.
+        let fits = format!("{}{family}", "a".repeat(INPUT_TEXT - 25));
+        let Input::Key { text, .. } = bounded(Input::Key { key: "v".into(), mods: vec![], text: Some(fits.clone()) }) else { panic!("a key") };
+        assert!(text.as_deref() == Some(fits.as_str()), "a family that fits is passed on whole: {:?} bytes of {}", text.as_ref().map(String::len), fits.len());
     }
 
     #[test]

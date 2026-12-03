@@ -146,17 +146,17 @@ fn an_answer_that_work_follows_has_no_copy_line_under_it() {
     // room between them. What is held is which answers have the room for that line: those that no row of work follows.
     let one = [user(), said("let me look"), tool(ToolState::Running, Vec::new())];
     let set = slots(&one, &[]);
-    assert!(work_follows(&one, &set, 1), "a row of work follows the sentence");
+    assert!(work_follows(&one, 0, &set, 1), "a row of work follows the sentence");
     let ended = a_turn("one");
     let set = slots(&ended, &[]);
-    assert!(!work_follows(&ended, &set, 1), "the end of the turn follows the last sentence of a turn that is over");
+    assert!(!work_follows(&ended, 0, &set, 1), "the end of the turn follows the last sentence of a turn that is over");
     // A row that is not work (the user's next message, another answer, the card of a failed turn) keeps the room of the line over it.
     let two = [a_turn("one"), a_turn("two")].concat();
     let set = slots(&two, &[]);
-    assert!(!work_follows(&two, &set, 1), "a message after an older answer follows no work");
+    assert!(!work_follows(&two, 0, &set, 1), "a message after an older answer follows no work");
     let answers = [user(), said("one"), said("two"), footer(How::Fine)];
     let set = slots(&answers, &[]);
-    assert!(!work_follows(&answers, &set, 1), "nor does an answer after an answer");
+    assert!(!work_follows(&answers, 0, &set, 1), "nor does an answer after an answer");
 }
 
 #[test]

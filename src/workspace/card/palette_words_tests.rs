@@ -1,5 +1,5 @@
 //! The palette lines of his b4163 in a window: `Focus filter` puts the keyboard in the filter at the foot of the tab list and is offered only where that filter is drawn; `Refresh sessions` lets go of what was read of the earlier
-//! sessions, and is offered while some are shown; the two lists of the updates open on the value in use and a pick hands on what the page of Settings writes; `Copy debug info` puts the report of the page Diagnostics on the
+//! sessions, and is offered while some are shown; the two lists of the updates open on the value in use and a pick hands on what the page of Settings writes; `Copy diagnostics report` puts the report of the page Diagnostics on the
 //! clipboard, with no word of anything that was said in the window. A test says that a row is offered and that a thing happened, never how it looks.
 
 use super::past_rows_tests::{foot_has_the_keyboard, sessions_of, window_of};

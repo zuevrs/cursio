@@ -146,7 +146,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Cursio's tool name no mode) and Cursio gives it its own, as for dsh and Codex. The path of its own `cursor/ask_question` (`handle_custom_rpc`
     // below) is left as it was: a later Cursor that sends it still has its cards.
     lacks_question_tool: true,
-    install: &[super::first_hour::InstallWay { label: "curl", line: "curl https://cursor.com/install -fsS | bash" }],
+    install: &[super::first_hour::InstallWay { label: "curl", line: "curl https://cursor.com/install -fsS | bash", note: "" }],
     sign_in: "cursor-agent login",
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen {
@@ -184,7 +184,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its own `--help`: `--model <model>` (line 34). It names no flag for how much the model thinks (a thinking model is another model id).
-    terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
+    terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None, typed: &[] },
     forced_effort: None,
     // The plan's table (section 4): native on Windows. No page that was kept names its own files, so none is written, and none says how the program is put
     // there either: its card has a line for a Unix shell only (`curl ... | bash`), so a PC is shown where its page is, with the word that says to look there,
@@ -204,17 +204,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     // Its persistent sessions (`cursor-agent persist`) are tmux sessions on a server of their own: its `persist list` is `tmux list-sessions` on that
     // server, which Cursio asks the same way and which starts nothing when the server is not there (`persistent_sessions`, once a minute at most).
-    #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Command, read: cursor_running }),
     mode_look: MODE_LOOK,
     // `persist attach NAME` attaches a terminal to the tmux session that holds the chat (any number at once, each reads and types); Cursor Agent itself refuses a second
     // program on a chat that runs and says to use it. The name is not the chat's id, so it is found again in the list at the press (`sessions::join`).
-    #[cfg(feature = "gui")]
     join: super::join::Door::Held(super::join::Holder::Tmux),
     air: &[],
     // `cursor-agent --list-models` lists the models and exits (its own `--help`); a session made over ACP would be a chat in Cursor's own store, so no one-shot is made.
     // The format (`id - Name`) is from a rival's fixture and not from a run of the agent: a line that is not that is no model.
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::IdDashName },
     // The commands of Cursor Agent's own screen, but `/ask`, which the window's own command answers first (it switches the ask mode, `chat_offer::ask_switch`), and `/btw`, which the
     // window's own side answers first (`Builtin::Side`). It advertises `copy-request-id` and no other, so a Thread has none of these. `compact` is one of them though its screen has no
@@ -246,7 +243,6 @@ const MODE_LOOK: super::mode_look::ModeLook = {
 };
 
 /// Cursor Agent's reader of what runs now: its persistent sessions, asked of tmux (`sessions::cursor_persistent`).
-#[cfg(feature = "gui")]
 fn cursor_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
     crate::sessions::cursor_persistent(look)
 }
@@ -369,7 +365,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
 /// `cli-config.json` as its CLI's documentation names them (`study_native_threads`); the file also holds account details (`authInfo`) and
 /// caches, which the sheet never reads.
 const SHEET: SettingsSheet = SettingsSheet {
-    door: "Cursor Agent settings",
+    door: tr_const!("Cursor Agent settings"),
     file: Some(SettingsFile { names: &["cli-config.json"], format: FileFormat::Json }),
     keys: &[
         SettingKey {
@@ -408,6 +404,11 @@ impl VendorAskedStore for CursorSessions {
 impl VendorHooks for CursorHooks {
     fn parse_hook_stdin(&self, report: &Value) -> Verdict {
         cursor(report)
+    }
+
+    /// Cursor Agent writes its version into every report, also the one that it hands the command of Claude Code (seen in Cursor's own log of its hooks).
+    fn report_marks(&self) -> &'static [&'static str] {
+        &["cursor_version"]
     }
 
     fn folder(&self) -> PathBuf {

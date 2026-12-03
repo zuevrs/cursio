@@ -6,8 +6,10 @@
 //!
 //! WHEN IT IS THERE is a rule as plain data (`plan`), so that every case is tested without a window: never in the empty Thread (the field stands alone there, and the creature with it), never
 //! where the agent told nothing (an agent with no limits to read, a file that cannot be read, both windows reset), never where the chip of the bar says it (from nine in ten used, and always
-//! for an agent with no model to choose: the line would say it twice), and otherwise always: it comes with the first message and goes with no window crossing a number, so the field never
-//! moves for it. `FROM_PERCENT` is the one number that makes it a line that only comes when the plan is going.
+//! for an agent with no model to choose: the line would say it twice), never where the tab list beside the panes says it at its foot (`limits_in_list`, `list_limits.rs`: the list says the
+//! plan of each agent once, in the same words, so the line under the field would be the same line a second time; with the list away, a window too narrow for it or the foot's line turned
+//! off, this line is the one place), and otherwise always: it comes with the first message and goes with no window crossing a number, so the field never moves for it. `FROM_PERCENT` is the
+//! one number that makes it a line that only comes when the plan is going.
 //!
 //! Its words are in the ink of the bar's labels; the figure of a window that is going (from three in four used, or faster than its time) is in the ink of a warning, the words' pair
 //! (`warn`), never a dot's token; the meter is a fill and takes the token of the rail's level, as every meter does.
@@ -35,6 +37,8 @@ pub(super) struct Standing<'a> {
     pub empty_thread: bool,
     /// The chip of the bar says how much of the plan is left (`calm::plan`), and opens the same card.
     pub chip_in_bar: bool,
+    /// The tab list beside the panes says the plan at its own foot in this frame (the window knows: `Workspace::list_says_limits`), in the same words and the same card.
+    pub list_says: bool,
 }
 
 /// One window the line names.
@@ -65,7 +69,7 @@ impl Strip {
 /// The rule: what the line says for a Thread, or none where it is not there.
 pub(super) fn plan(standing: &Standing) -> Option<Strip> {
     let said = standing.said?;
-    if standing.empty_thread || standing.chip_in_bar {
+    if standing.empty_thread || standing.chip_in_bar || standing.list_says {
         return None;
     }
     let pieces: Vec<Piece> =
@@ -96,6 +100,7 @@ impl ChatView {
             said: Some(&left.said),
             empty_thread: self.states.read(cx).fresh(cx),
             chip_in_bar: calm::plan(&setup.facts()).has(slots::Slot::Left),
+            list_says: self.placing.list_limits.as_ref().is_some_and(|source| source(cx)),
         };
         let strip = plan(&standing)?;
         let part = pressing_part(&left.said)?;
@@ -160,7 +165,7 @@ mod tests {
     }
 
     fn standing(said: Option<&Said>) -> Standing<'_> {
-        Standing { said, empty_thread: false, chip_in_bar: false }
+        Standing { said, empty_thread: false, chip_in_bar: false, list_says: false }
     }
 
     fn words(said: &Said) -> Option<String> {
@@ -188,7 +193,7 @@ mod tests {
     #[test]
     fn from_nine_in_ten_the_chip_of_the_bar_says_it_and_the_line_does_not_say_it_twice() {
         let gone = said(Some(100), Some(40), None);
-        assert_eq!(plan(&Standing { said: Some(&gone), empty_thread: false, chip_in_bar: true }), None);
+        assert_eq!(plan(&Standing { said: Some(&gone), empty_thread: false, chip_in_bar: true, list_says: false }), None);
         // The chip is what `calm::plan` decides, and it has the plan from the danger level of the rail: at 100 per cent, and at 90, and not at 89.
         for (percent, danger) in [(100, true), (90, true), (89, false)] {
             assert_eq!(Level::of(&part(percent, Pace::On)) == Level::Danger, danger, "{percent}");
@@ -208,10 +213,17 @@ mod tests {
     }
 
     #[test]
+    fn where_the_tab_list_says_the_plan_at_its_foot_the_line_under_the_field_is_not_a_second_one() {
+        let told = said(Some(15), Some(38), None);
+        assert_eq!(plan(&Standing { said: Some(&told), empty_thread: false, chip_in_bar: false, list_says: true }), None, "the list says it once");
+        assert!(plan(&Standing { said: Some(&told), empty_thread: false, chip_in_bar: false, list_says: false }).is_some(), "and with no list that says it, this line is the one place");
+    }
+
+    #[test]
     fn the_empty_thread_has_no_line_and_the_first_message_brings_it() {
         let told = said(Some(15), Some(38), None);
-        assert_eq!(plan(&Standing { said: Some(&told), empty_thread: true, chip_in_bar: false }), None);
-        assert!(plan(&Standing { said: Some(&told), empty_thread: false, chip_in_bar: false }).is_some());
+        assert_eq!(plan(&Standing { said: Some(&told), empty_thread: true, chip_in_bar: false, list_says: false }), None);
+        assert!(plan(&Standing { said: Some(&told), empty_thread: false, chip_in_bar: false, list_says: false }).is_some());
     }
 
     #[test]

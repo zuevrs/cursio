@@ -8,7 +8,7 @@
 //!   runs in a process of its own (the comment `started for this one test` above it). The window lock does not read the environment, because a test that does not hold it sets
 //!   `HOME` for a while and a change seen at the end of a window test is as likely its neighbour's.
 //!
-//! A test file is one `words_test::is_test_file` says; in any other file only what follows its first `#[cfg(test)]` is read. Comments and the insides of strings are left out, so
+//! A test file is one `words_test::is_test_file` says; in any other file only the items that a `#[cfg(test)]` stands before are read (`test_text`). Comments and the insides of strings are left out, so
 //! the fixtures of this file's own tests are no turn. There is no table of exceptions: a file that fails gives the flag back, as `workspace::sidebar_hide_tests::Held` does.
 
 use std::collections::BTreeMap;
@@ -77,14 +77,19 @@ fn blanked(text: &str) -> String {
             }
             i += 1;
         } else if c == '\'' {
-            // A character literal ('x', '\n', '\'', '"') and not a lifetime ('a): the closing quote comes within a few characters.
+            // A character literal ('x', '\n', '\'', '"') and not a lifetime ('a): the closing quote comes within a few characters. Its inside is blanked too, so that a brace in one
+            // (`'{'`) is no brace to whoever counts them (`item_end`, b4927).
             if next == Some('\\') {
                 let mut at = i + 2;
                 while at < chars.len() && chars[at] != '\'' && at < i + 12 {
                     at += 1;
                 }
+                for inside in i + 1..at.min(chars.len()) {
+                    blank(&mut out, inside);
+                }
                 i = at + 1;
             } else if chars.get(i + 2) == Some(&'\'') {
+                blank(&mut out, i + 1);
                 i += 3;
             } else {
                 i += 1;
@@ -164,25 +169,73 @@ fn read(blank: &str, original: &str) -> Reading {
     reading
 }
 
-/// The part of a file that is test code: all of a test file, else what follows the first `#[cfg(test)]` or `#[cfg(all(test` (a file that has none has none).
-fn test_part<'a>(path: &str, text: &'a str) -> &'a str {
+/// The test code of a file, as a text of the length of the file with all the rest blanked (a line break stays, so a line is the line it was in the file): all of a test file, else the items that a
+/// `#[cfg(test)]` or `#[cfg(all(test` marker stands before. A marker covers ONE item (`item_end`), and what follows it is the program's again: the rule had been that all that followed the first
+/// marker was test code, so a `set_var` of the program that came after a `#[cfg(test)] use` early in a file was a fault of a test (b4927). A marker in a comment or a string is none. Empty where there
+/// is no such item.
+fn test_text(path: &str, text: &str) -> String {
+    const MARKERS: [&str; 2] = ["#[cfg(test)]", "#[cfg(all(test"];
     if crate::words_test::is_test_file(path) {
-        return text;
+        return text.to_string();
     }
-    let at = ["#[cfg(test)]", "#[cfg(all(test"].iter().filter_map(|marker| text.find(marker)).min();
-    at.map_or("", |at| &text[at..])
+    if !MARKERS.iter().any(|marker| text.contains(marker)) {
+        return String::new();
+    }
+    let shown: Vec<char> = text.chars().collect();
+    let code: Vec<char> = blanked(text).chars().collect();
+    let markers: Vec<Vec<char>> = MARKERS.iter().map(|marker| marker.chars().collect()).collect();
+    let mut kept = vec![false; shown.len()];
+    let mut at = 0;
+    while at < code.len() {
+        if code[at] == '#' && markers.iter().any(|marker| code[at..].starts_with(marker)) {
+            let end = item_end(&code, at);
+            kept[at..end].fill(true);
+            at = end.max(at + 1);
+        } else {
+            at += 1;
+        }
+    }
+    shown.iter().zip(&kept).map(|(&c, &is_test)| if is_test || c == '\n' { c } else { ' ' }).collect()
+}
+
+/// Where the item that a marker at `from` stands before ends: the index past its last character. `code` is the text with the comments and strings blanked. The attributes after the marker are
+/// part of the item; it ends at the `;` that is not inside brackets (a `use`, a `mod x;`, a `const`), or at the brace that closes its first block (a `fn`, a `mod x { .. }`, an `impl`), with a `;`
+/// that follows that brace (`use a::{b, c};`, `static X: S = S { .. };`); a bracket that closes what began before the marker ends it before that bracket.
+fn item_end(code: &[char], from: usize) -> usize {
+    let mut depth = 0usize;
+    let mut at = from;
+    while at < code.len() {
+        match code[at] {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                if depth == 0 {
+                    return at;
+                }
+                depth -= 1;
+                if depth == 0 && code[at] == '}' {
+                    return match code[at + 1..].iter().position(|c| !c.is_whitespace()) {
+                        Some(gap) if code[at + 1 + gap] == ';' => at + gap + 2,
+                        _ => at + 1,
+                    };
+                }
+            }
+            ';' if depth == 0 => return at + 1,
+            _ => {}
+        }
+        at += 1;
+    }
+    code.len()
 }
 
 /// The faults of one file, each a line to read: what the file turns and does not give back, and the variables it sets and does not remove.
 fn faults_in(path: &str, text: &str) -> Vec<String> {
-    let part = test_part(path, text);
-    if part.is_empty() {
+    let part = test_text(path, text);
+    if part.trim().is_empty() {
         return Vec::new();
     }
-    let reading = read(&blanked(part), part);
-    // `part` begins on the line of its marker, so the line of the file is the newlines before it plus the line within it.
-    let before = text[..text.len() - part.len()].matches('\n').count();
-    let line_of = |number: usize| before + number;
+    let reading = read(&blanked(&part), &part);
+    // The lines of `part` are the lines of the file.
+    let line_of = |number: usize| number;
     let mut faults = Vec::new();
     if !reading.turns.is_empty() && !reading.gives_back {
         let lines: Vec<String> = reading.turns.iter().map(|n| line_of(*n).to_string()).collect();
@@ -231,8 +284,8 @@ fn a_test_gives_back_the_process_flag_and_the_variable_that_it_turned() {
     // The scan must have read what it looks for: a folder that was not found, or a rule for the names of test files that stopped fitting, would pass with nothing to say. There are over
     // twenty files that turn motion off (and give it back) when this is written; ten is a floor that a clean-up of the tests does not reach.
     let turning = sources.iter().filter(|(path, text)| {
-        let part = test_part(path, text);
-        !part.is_empty() && !read(&blanked(part), part).turns.is_empty()
+        let part = test_text(path, text);
+        !part.trim().is_empty() && !read(&blanked(&part), &part).turns.is_empty()
     });
     assert!(turning.count() >= 10, "the scan found fewer than ten files that turn the flag for motion off: it is not reading the test files ({} sources read)", sources.len());
     let faults: Vec<String> = sources.iter().flat_map(|(path, text)| faults_in(path, text)).collect();
@@ -285,3 +338,5 @@ fn a_variable_that_is_set_is_removed_or_belongs_to_a_process_of_its_own() {
     let alone = "fn t() {\n    // SAFETY: this process was started for this one test and nothing else runs in it.\n    unsafe { std::env::set_var(\"GIT_CONFIG_GLOBAL\", \"/tmp/x\") };\n}\n";
     assert!(faults_in("src/h_tests.rs", alone).is_empty());
 }
+
+mod items_tests;

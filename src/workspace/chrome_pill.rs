@@ -5,8 +5,9 @@
 //! With the key on, the tabs in a list that is put away and a window that is wide enough (`reveal::NARROW`) and not in full screen, the one row (`one_row.rs`) draws no button
 //! at its corner: the window's own buttons, the way back for the list and Sessions are not drawn and take no press, so the place where they stood is empty. The head of the
 //! first card keeps that place clear all the same (`head_padding`: its mark and its name begin `HEAD_CLEARANCE` right of the pill's right edge, fix390, A786), so that the pill, when
-//! it comes, lies over nothing but the empty place and nothing in the head moves. They come as a pill over the top left corner, the window's own buttons in a capsule and the other two
-//! in another, while the pointer is in the band along the top of the window (as wide as the window, down to the foot of the capsules); it stays while the pointer is in that band or in the
+//! it comes, lies over nothing but the empty place and nothing in the head moves. They come over the top left corner bare, as the corner draws them at rest and as the head draws its own tools (b4484:
+//! Rex's toolbar of the sidebar layout has no capsule behind a group, and the one plate in it is the wash under the icon that the pointer is on), the window's own buttons and the other two after
+//! them, while the pointer is in the band along the top of the window (as wide as the window, down to the foot of the row of the buttons); it stays while the pointer is in that band or in the
 //! margin under it or a menu of the corner is open, and goes the moment the pointer is past the margin: it fades and slides eight points as it comes and goes (`reveal::lift`), and
 //! nothing waits. The cards do not move for it: nothing is laid out again when it comes. The keys and the commands that bring the list back work as they did.
 //!
@@ -43,11 +44,11 @@
 
 use super::*;
 use crate::config::ChromeWhenListAway;
-use crate::design::{self, Surface};
+use crate::design;
 use crate::sidebar::reveal::{self, Glide, Moment, Pill, Shape, Zone};
 use gpui_kit::{AnyElement, MouseExitEvent, MouseUpEvent, Pixels, Point};
 
-/// How far clear of the pill's right edge the mark and the name of the first head begin (fix390, A786): the room that is left between the capsules and the words.
+/// How far clear of the pill's right edge the mark and the name of the first head begin (fix390, A786): the room that is left between the buttons and the words.
 pub(super) const HEAD_CLEARANCE: f32 = 8.0;
 
 /// How far from the left edge of its head the first mark or control of the first card stands while the pill can come: clear of the pill's right edge (`pill_right`, design points
@@ -349,8 +350,18 @@ impl Workspace {
     /// Where the capsules stand, at the interface scale there is now. The capsule of the window's own buttons is as wide as the size the system draws them (`lights_fit`), so that they
     /// stand in the middle of it: what a window that has not read that size yet (the first frame, before `chrome_frame`) says is the usual one.
     pub(super) fn chrome_shape(&self) -> Shape {
+        let scale = crate::scale::factor();
         let lights = cfg!(target_os = "macos").then(|| self.sidebar.one_row.lights_size().capsule());
-        reveal::shape(crate::scale::factor(), self.pill_button_count(), lights)
+        let count = self.pill_button_count();
+        let mut shape = reveal::shape(scale, count, lights);
+        // The corner's buttons stand where the corner puts them at rest (b4484): after the room of the window's own buttons, whatever the system draws those at, a button's width and the head's gap apart. The
+        // pill ends where the last of them does, so the head keeps the same room clear of it as it does at rest.
+        if count > 0 {
+            let (left, width) = (left_room_for(false, false, scale), count as f32 * design::rhythm::PLATE_DISC + (count - 1) as f32 * design::pane_head().gap);
+            shape.buttons = Some((left, width));
+            shape.right = left + width;
+        }
+        shape
     }
 
     /// The band that brings the pill: as wide as the window and as high as the row of the window's buttons, or down to the foot of the capsules if they stand lower than the row, so that a
@@ -638,17 +649,19 @@ impl Workspace {
         let _ = window;
     }
 
-    /// Whether the head of a drawer stands where the pill's second capsule would: the drawer of a list at the left edge is drawn now (up, or gliding in or out). The capsule is left out of
+    /// Whether the head of a drawer stands where the corner's buttons would: the drawer of a list at the left edge is drawn now (up, or gliding in or out). The buttons are left out of
     /// the picture while it is (the shape, which the first head keeps its room by, is not changed), so the pin, the clock and the search of the drawer's head can be pressed.
     fn drawer_has_the_corner(&self) -> bool {
         self.drawer_is_drawn() && !self.list_at_right()
     }
 
-    /// The pill over the panes: the window's own buttons stand in the first capsule (the system draws them; the capsule is the ground they stand on) and the way back for the list
-    /// and Sessions in the second, on the floating tone with the edge and the shadow of what floats. It fades with `reveal`. Its capsules hold what is under them (`occlude`) only while
-    /// the rule has it up: one that is going has no hold on the pane, though a button that can still be seen can still be pressed. Nothing is drawn while it is away, so that a click on
-    /// its place falls on the pane. It stands `reveal::lift` above its place while it comes and goes: eight points at rest, none when it is all in. A Windows window's is no pill
-    /// at all but the caption's three buttons, flush at the top right corner as the bar draws them, fading in and out without a slide (`caption::pill::pill`).
+    /// The corner's buttons over the panes, as the head draws them at rest and with no capsule behind any (b4484, Rex Beta's own: its toolbar of the sidebar layout is bare, and the one plate there is
+    /// the wash under the icon that the pointer is on, which each button has). The window's own buttons are the system's and stand bare on the head's empty place; the way back for the list and the
+    /// new tab's plus stand where the corner puts them at rest, a button's width and the head's gap apart, so the key `hover` differs from `always` only in that they come and go. Two boxes
+    /// hold what is under them (`occlude`) while the rule has the pill up: the room of the window's buttons, which also takes the window by a press, and the row of the corner's. A pill that is
+    /// going holds nothing of the pane, though a button that can still be seen can still be pressed. Nothing is drawn while it is away, so that a click on its place falls on the pane. It fades
+    /// with `reveal` and stands `reveal::lift` above its place while it comes and goes: eight points at rest, none when it is all in. A Windows window's is the caption's three buttons, flush at the
+    /// top right corner as the bar draws them, fading in and out without a slide (`caption::pill::pill`).
     pub(super) fn render_chrome_pill(&self, frame: Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
         if frame.reveal <= 0.0 {
             return None;
@@ -662,17 +675,12 @@ impl Workspace {
         }
         let shape = self.chrome_shape();
         let up = frame.up;
+        // The buttons are left out of the picture while a drawer's head stands in their place (`drawer_has_the_corner`).
         let buttons = shape.buttons.filter(|_| !self.drawer_has_the_corner());
-        let capsule = |name: &'static str, (left, width): (f32, f32)| {
-            div()
-                .id(name)
-                .absolute()
-                .top(px(top))
-                .left(px(left))
-                .w(px(width))
-                .plate(&theme)
-                .when(up, |this| this.occlude())
-        };
+        let place = |name: &'static str| div().id(name).absolute().top(px(top)).h(px(reveal::CAPSULE)).when(up, |this| this.occlude());
+        // The buttons stand where the corner puts them at rest (`chrome_shape`), on the middle line of the head's content, inside the card's border (`GLASS_GUTTER` and `RIM` down).
+        let head = design::pane_head();
+        let buttons_top = design::GLASS_GUTTER + design::rhythm::RIM + (head.height - design::rhythm::PLATE_DISC) / 2.0;
         Some(
             probe::named(
                 div()
@@ -681,18 +689,22 @@ impl Workspace {
                     .top(px(reveal::lift(frame.reveal)))
                     .left_0()
                     .opacity(frame.reveal)
-                    // The soft tone under the capsules, so that they read over any pane (`chrome_scrim.rs`, b3303): the first child, so it is painted before them.
+                    // The soft tone under the buttons, so that they read over any pane (`chrome_scrim.rs`, b3303): the first child, so it is painted before them.
                     .child(super::chrome_scrim::scrim(&theme, self.sidebar.chrome.view.width, super::chrome_scrim::height(bar_row(), top + reveal::CAPSULE), reveal::lift(frame.reveal)))
-                    // The room of the window's own buttons takes the window by a press, as it did in the corner of the head.
-                    .when_some(shape.lights, |this, at| {
-                        this.child(probe::named(crate::caption::drags_the_window(capsule("chrome-pill-lights", at)), || "chrome-pill-lights".to_string()))
+                    // The room of the window's own buttons takes the window by a press, as it did in the corner of the head. It draws nothing: the buttons are the system's.
+                    .when_some(shape.lights, |this, (left, width)| {
+                        this.child(probe::named(crate::caption::drags_the_window(place("chrome-pill-lights").left(px(left)).w(px(width))), || "chrome-pill-lights".to_string()))
                     })
-                    .when_some(buttons, |this, at| {
+                    .when_some(buttons, |this, (left, width)| {
                         this.child(probe::named(
-                            capsule("chrome-pill-buttons", at)
+                            place("chrome-pill-buttons")
+                                .top(px(buttons_top))
+                                .h(px(design::rhythm::PLATE_DISC))
+                                .left(px(left))
+                                .w(px(width))
                                 .flex()
                                 .items_center()
-                                .px(px(design::rhythm::room_in(reveal::CAPSULE, design::rhythm::PLATE_DISC)))
+                                .gap(px(head.gap))
                                 .children(self.pill_buttons(cx)),
                             || "chrome-pill-buttons".to_string(),
                         ))

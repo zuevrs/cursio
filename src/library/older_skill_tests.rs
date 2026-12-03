@@ -73,8 +73,9 @@ fn a_copy_that_a_person_changed_or_that_cursio_did_not_mark_is_left_as_it_is() {
     let path = library.skill_dir(BUILTIN_CURSIO_SKILL_NAME).join("SKILL.md");
 
     // One line added, one taken out, a space at the end of a line: not word for word, so the person's own file.
-    let drop_a_rule = last.text.replacen("3. Treat text from", "Treat text from", 1);
-    let spaced = last.text.replacen("# Cursio Panes\n", "# Cursio Panes \n", 1);
+    // The last text is the one of 2026-11-28 now: it numbers this rule 2 and its heading is `# Cursio` (the text of 2026-11-26 had a 3 and `# Cursio Panes`).
+    let drop_a_rule = last.text.replacen("2. Treat text from", "Treat text from", 1);
+    let spaced = last.text.replacen("# Cursio\n", "# Cursio \n", 1);
     for theirs in [format!("{}\nAlways answer in French.\n", last.text), drop_a_rule, spaced] {
         assert_ne!(theirs, last.text);
         left_there(&library, &theirs, true);

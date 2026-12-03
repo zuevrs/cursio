@@ -59,6 +59,8 @@ pub struct Find {
     skip_thoughts: bool,
     /// Which calls the Thread leaves out of its rows (`Hide calls`): a call without a row cannot be lit, so it is not looked in, and `answers` leaves the thoughts out too.
     skip_calls: HideCalls,
+    /// How many of the first items were told again from a session (`ChatLog::history`): the turns that the permissions are paired in are cut by it as the rows are (`PermissionPairs::of_told`).
+    history: usize,
 }
 
 impl Find {
@@ -158,6 +160,19 @@ impl Find {
         }
     }
 
+    /// How many of the first items were told again from a session. The permissions that the rows hide are the ones that the rows pair with their calls, and the rows pair them by turns, which
+    /// that number cuts (`PermissionPairs::of_told`): said otherwise than it was, the matches are looked for again from the first item, as `leave_out_thoughts` does.
+    pub fn told_again(&mut self, history: usize, items: &[Item]) {
+        if self.history == history {
+            return;
+        }
+        self.history = history;
+        self.last_needle.clear();
+        if self.open {
+            self.look(items);
+        }
+    }
+
     /// The bar shuts: nothing is lit any more, and the words stay for the next time.
     pub fn close(&mut self) {
         self.open = false;
@@ -212,7 +227,7 @@ impl Find {
         }
         let needle = if self.options.case { self.query.clone() } else { crate::fold::lower(&self.query) };
         let matcher = self.matcher.clone();
-        let pairs = super::govern::PermissionPairs::of(items);
+        let pairs = super::govern::PermissionPairs::of_told(items, self.history);
         // Longer words narrow the matches of the shorter ones where a text that has the longer has the shorter too: read the same way, and neither
         // as a whole word (`cats` is a whole word where `cat` is not) nor as a pattern.
         let can_narrow = !self.last_needle.is_empty()
@@ -643,7 +658,7 @@ mod tests {
             Item::Footer { how: crate::chat::How::Fine, words: "done".into(), secs: 4 }, // 4
             user("Fix it"),                                         // 5
             Item::Plan(vec![Step { what: "Handle the empty case".into(), status: StepStatus::Pending }]), // 6
-            Item::Ask(Ask {
+            Item::Ask(Box::new(Ask {
                 id: 1,
                 what: AskKind::Permission,
                 title: "Edit src/parser.rs".into(),
@@ -651,7 +666,7 @@ mod tests {
                 offers: vec!["Allow".into(), "Reject".into()],
                 shape: Default::default(),
                 answer: None,
-            }), // 7
+            })), // 7
             Item::Note { text: "not sent: reconnecting".into(), bad: true }, // 8
         ]
     }

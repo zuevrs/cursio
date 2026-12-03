@@ -38,7 +38,7 @@ fn an_agent_that_was_never_heard_has_no_word_and_one_heard_with_no_levels_says_s
     let _none = keep_in(&crate::testkit::scratch::dir("small-jobs-foot-words"));
     assert_eq!(foot::levels_of("small-jobs-foot-never"), None, "nothing was said: the tab says that the levels appear when a Thread opens");
     foot::heard("small-jobs-foot-none", None);
-    assert_eq!(foot::levels_of("small-jobs-foot-none"), Some(None), "it was heard and has none: the tab says nothing of them");
+    assert_eq!(foot::levels_of("small-jobs-foot-none"), Some(None), "it was heard and has none: the tab says that the agent offered none");
     foot::heard("small-jobs-foot-some", Some(effort("high")));
     assert_eq!(foot::levels_of("small-jobs-foot-some"), Some(Some(effort("high"))));
     foot::heard("small-jobs-foot-some", Some(effort("low")));

@@ -178,11 +178,11 @@ fn the_table_of_what_exactly_has_a_row_for_droid_that_names_the_file_of_its_hook
     // Mended to the new fact (2026-12-01): its skills folders are known and read now, and no skill is put in them because no page says that it follows a link out of `skills/`; the pin said that no folder was known.
     assert_eq!((gets.agent, gets.watching, gets.skill, gets.note), (agent, Watching::Writes, false, false), "hooks are written for it; no skill is linked into its folders, so no skill and no note");
     assert_eq!(gets.place, place, "the table names the file of its hooks, as it does `~/.cursor/hooks.json` for Cursor Agent");
-    // Mended to the new fact (b4750: "is watched and not taught" is "Cursio watches Droid but cannot teach it yet"): the screen has a line that names Droid; its words are not pinned (a pin of look).
+    // Mended to the NEW fact (b4943): the line that names Droid is ONE line for every agent that is not taught (`Plan::not_taught_line`), and the reason is its row's own in the table (`why_not_taught`); the words are not pinned (a pin of look).
     assert!(
-        table.exceptions().iter().any(|line| line.contains("Droid")),
-        "and the screen says why it is given less than the sentence: {:?}",
-        table.exceptions()
+        table.not_taught_line().is_some_and(|line| line.contains("Droid")) && gets.why_not_taught().is_some(),
+        "and the screen says that it is given less than the sentence, and why: {:?}",
+        table.not_taught_line()
     );
 }
 

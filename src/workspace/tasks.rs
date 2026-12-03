@@ -433,7 +433,7 @@ impl Workspace {
             .collect();
         crate::running::listed(&told)
             .into_iter()
-            .map(|left| crate::running::label(left).unwrap_or_else(|| crate::words_running::PROCESSES.unnamed.to_string()))
+            .map(|left| crate::running::label(left).unwrap_or_else(|| tr!(crate::words_running::PROCESSES.unnamed).to_string()))
             .collect()
     }
 
@@ -479,6 +479,12 @@ impl Workspace {
     /// Enter does what the question is for, and Escape puts it away. A task that would lose work is not archived by Enter: it
     /// has a button that says so.
     fn task_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A held key repeats, and a repeat is nobody's second press: Enter and Space act once, with the press that began them. A held Space ticked and unticked a branch at every repeat, and a
+        // held Enter outlasted the quiet moment of the second question and answered it. The arrows keep walking, which is what a held arrow is for.
+        if event.is_held && self.task.is_some() && matches!(event.keystroke.key.as_str(), "enter" | "space") {
+            cx.stop_propagation();
+            return;
+        }
         match (&self.task, event.keystroke.key.as_str()) {
             // The second question of the branches goes back to the list, and the list is what puts the sheet away.
             (Some(Dialog::Cleanup(sheet)), "escape") if sheet.asks_again() => {

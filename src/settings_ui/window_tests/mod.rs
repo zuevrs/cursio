@@ -524,6 +524,10 @@ mod diagnostics_live;
 mod thread_background_row;
 // The card that chooses what stands behind the Threads, in a window of its own: its tiles, the kinds of look, the pointer and the keys that try and choose (A1145).
 mod scene_card;
+// What that card keeps of the pictures behind its tiles: each at the size of a tile, never at the size of its file (b4900).
+mod scene_card_small;
+// The same card while a plugin comes or goes under it: its list is made again, and the pointer is taken off a scene that is gone (b4917).
+mod scene_card_changed;
 // The page `macOS permissions`: a row for each of Screen Recording, Accessibility, Microphone and Notifications, how macOS stands, and the button that asks and opens the pane (b2608).
 mod permissions;
 // The page `Places`: a block for each place of the table that the host checks, its rows in the order of the table, the search that finds them and the narrowest window (b2703).
@@ -651,7 +655,7 @@ mod palette_panes_row;
 mod setting_doors;
 // The switch `Install updates automatically` of the About page (b3517): a PC's alone, off until the file says `install_updates = true`, and a press picks the other end.
 mod install_updates_row;
-// The row `Notice position` of the Notifications page (b3506): where the line that says what the window did stands, one of six places, in a list under a chip.
+// The row `Notification position` of the Notifications page (b3506): where the line that says what the window did stands, one of six places, in a list under a chip.
 mod notice_position_row;
 
 // The small Reset beside a row whose value is not the default (b3476): a number or a choice that was moved has it, a switch never, and a press takes that row's keys out of the file.
@@ -810,3 +814,11 @@ mod older_titles_found;
 mod leave_sheets;
 // The cards of the agents that say what they used in their own screen (Cursor Agent, Devin, Gemini CLI, Grok): the page names the command and the way to the screen, and asks nothing (b4767).
 mod subscriptions_own_usage;
+// `Restore all defaults` of the Keyboard page asks first, as the Reset of the Browser does: the first press picks nothing, the second puts the keys back, and anything else on the page drops the question.
+mod keyboard_restore_asks;
+// The words of every choice on every page, drawn in a window that speaks Russian, are the table's words and never an English text that the table has a row for (b4922).
+mod choice_labels_russian;
+// The two switches of the extended palette stand in the cards of the strips they belong to, on the Appearance page, and a search lights each one there (b5001).
+mod extended_palette_under_strip;
+// A key that is held repeats and a repeat is nobody's second press: an Enter held on a link of the foot of a page asks for the file once (b5259).
+mod held_key;

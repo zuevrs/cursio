@@ -21,6 +21,7 @@ pub mod chains;
 pub mod chord;
 pub mod commands;
 pub mod edit;
+pub mod keys_apply;
 pub mod layout;
 pub mod listen;
 pub mod live;
@@ -36,6 +37,7 @@ pub mod send;
 pub mod system;
 pub mod table;
 pub mod taps;
+pub mod typeahead_keys;
 pub mod windows;
 
 pub use windows::bindings;

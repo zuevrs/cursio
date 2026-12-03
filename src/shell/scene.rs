@@ -90,6 +90,13 @@ impl Shell {
         }
     }
 
+    /// The plugins that give scenes changed: the card, while it is open, lists the scenes there are now and not the ones there were when it opened (b4917).
+    pub(super) fn scenes_changed_in_card(&mut self, cx: &mut Context<Self>) {
+        if let Some(open) = &self.scene_card {
+            open.view.update(cx, |card, cx| card.scenes_changed(cx));
+        }
+    }
+
     /// The window's colours or the setting changed: the card is drawn in the colours, and ticks the background that the setting says.
     pub(super) fn sync_scene_card(&mut self, cx: &mut Context<Self>) {
         let Some(open) = &self.scene_card else { return };

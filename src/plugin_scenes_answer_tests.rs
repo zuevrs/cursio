@@ -94,7 +94,7 @@ fn shipped() -> Vec<SceneData> {
     let scratch = Scratch::new("scenes-answers");
     let own = scratch.create().join("own");
     fs::create_dir_all(&own).expect("the person's folder");
-    let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
+    let plugins = crate::testkit::tree::root().join("plugins");
     let roots = Roots { own, included: Some(plugins.clone()) };
     let approvals = ApprovalStore::default().with_included(Some(plugins.as_path()));
     let on = plugin_included::on(&Config::parse("").expect("an empty file"), &roots);
@@ -105,8 +105,9 @@ fn shipped() -> Vec<SceneData> {
 #[test]
 fn every_scene_that_ships_names_one_answer_to_the_hand_and_goes_with_the_work() {
     let scenes = shipped();
-    assert_eq!(scenes.len(), 32, "twenty Open Scenes and twelve Project Grounds: {:?}", scenes.iter().map(SceneData::key).collect::<Vec<_>>());
-    for scene in &scenes {
+    assert_eq!(scenes.len(), 50, "twenty Open Scenes in parts, eighteen more that a program draws, and twelve Project Grounds: {:?}", scenes.iter().map(SceneData::key).collect::<Vec<_>>());
+    // A scene that a program draws answers the hand and goes with the work by its program, and has one still picture and no layers to move, so what is asked of the others is not asked of it.
+    for scene in scenes.iter().filter(|scene| scene.shader.is_none()) {
         assert!(scene.pointer.is_some(), "{} names no answer to the hand", scene.key());
         assert!(scene.layers.iter().any(|layer| layer.motion.is_some() && layer.answer.busy > 0.0), "{} has no layer that goes quicker with the work", scene.key());
         for layer in &scene.layers {

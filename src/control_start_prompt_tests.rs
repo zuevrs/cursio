@@ -136,12 +136,19 @@ type Written = std::sync::mpsc::Receiver<Vec<u8>>;
 type ThreadPane = (std::sync::Arc<crate::server::Server>, Written, Written, Line);
 
 /// A pane (number 2, under the Manager) that is run as `process`, with `shown` on its screen and, when `at_work`, a state that it has
-/// told. The server counts it a Thread (`Pane::chat`) whatever its name: the wait of `agent prompt` is told by the name alone.
+/// told. The server counts it a Thread (`Pane::chat`) whatever its name, and says so on the wire (`PaneInfo::thread`, b5050): the wait of
+/// `agent prompt` reads that word first and the name of the program only where the server says nothing.
 fn thread_pane(process: &str, shown: &str, at_work: bool) -> ThreadPane {
+    pane_run_as(process, shown, at_work, true)
+}
+
+/// The same pane, which the server made for a Thread (`thread`) or did not make for one: a program in its own screen has no key of a Thread,
+/// says nothing of one, and is told from a Thread by its name alone.
+fn pane_run_as(process: &str, shown: &str, at_work: bool, thread: bool) -> ThreadPane {
     use crate::os_socket::Stream as UnixStream;
     let server = crate::server::Server::new_test_server();
     let manager = server.add_test_pane(1, None, "cursio", Some("claude"));
-    let written = server.add_test_pane(2, Some(1), process, Some("agent"));
+    let written = server.add_test_pane(2, Some(1), process, thread.then_some("agent"));
     server.feed_test_pane(2, shown);
     if at_work {
         server.say_test_pane(2, AgentState::Working, Some("agent"), None);
@@ -161,16 +168,18 @@ fn waited(line: &mut Line, pane: u32, within: Duration) -> (Result<(), String>, 
 
 #[test]
 fn agent_prompt_types_at_once_into_a_pane_that_is_up_or_is_not_a_thread() {
+    // What each is: the program, its screen, whether it has told its state, and whether the server made its pane for a Thread.
     let panes = [
         // A Thread that shows the line it prints when it is ready.
-        ("cursio", READY, false),
+        ("cursio", READY, false, true),
         // A Thread that has told its state was up, whatever its screen shows now: the ready line may have scrolled away.
-        ("cursio", SILENT, true),
-        // A program in its own screen has no such line, and is not waited for here.
-        ("codex", "% codex\r\n", false),
+        ("cursio", SILENT, true, true),
+        // A program in its own screen has no such line, and is not waited for here. Mended to the new fact (b5050): this stand-in was a Thread's pane
+        // too and was typed into at once only for its name; the server says which panes it made for a Thread, and this one it did not.
+        ("codex", "% codex\r\n", false, false),
     ];
-    for (process, shown, at_work) in panes {
-        let (_server, _manager, written, mut line) = thread_pane(process, shown, at_work);
+    for (process, shown, at_work, thread) in panes {
+        let (_server, _manager, written, mut line) = pane_run_as(process, shown, at_work, thread);
         // With a ceiling of 30 s, a wait that held would end only there.
         let (said, took) = waited(&mut line, 2, Duration::from_secs(30));
         assert_eq!(said, Ok(()), "{process} {shown:?} at work: {at_work}");
@@ -184,8 +193,9 @@ fn agent_prompt_types_at_once_into_a_pane_that_is_up_or_is_not_a_thread() {
 
 #[test]
 fn agent_prompt_says_the_prompt_at_once_to_a_thread_that_is_up_and_to_a_program_that_is_not_a_thread() {
-    for (process, shown) in [("cursio", READY), ("codex", "% codex\r\n")] {
-        let (_server, _manager, written, mut line) = thread_pane(process, shown, false);
+    // Mended to the new fact (b5050) as the test above is: the pane of `codex` is one that the server did not make for a Thread.
+    for (process, shown, thread) in [("cursio", READY, true), ("codex", "% codex\r\n", false)] {
+        let (_server, _manager, written, mut line) = pane_run_as(process, shown, false, thread);
         let began = Instant::now();
         let said = prompt_agent_once_up((&mut line, None), 2, "do the work", false, None, false, false, false);
         assert_eq!(said, Ok(0), "{process}");
@@ -221,6 +231,44 @@ fn agent_prompt_waits_for_a_thread_that_has_printed_nothing_until_it_says_it_is_
     assert_eq!(said, Ok(()));
     assert!(took >= SETTLE, "it ended after {took:?}, before the ready line");
     assert!(written.try_recv().is_err(), "the wait types nothing");
+}
+
+#[test]
+fn agent_prompt_waits_for_a_pane_that_the_server_made_for_a_thread_whatever_its_program_is_called() {
+    // The name of the program is a guess (`is_thread_program`): a Cursio that a Computer runs under a name of its own, or a copy that a person
+    // renamed, is no `cursio` to the command line. The server made the pane for a Thread, and it says so (`PaneInfo::thread`, b5050).
+    for process in ["node", "current", "my-thread"] {
+        let (server, _manager, written, mut line) = thread_pane(process, SILENT, false);
+        let (said, _) = waited(&mut line, 2, Duration::from_millis(600));
+        assert_eq!(said, Err("the program did not come up (is it installed?)".to_string()), "{process}: a Thread that has printed nothing is waited for");
+        // It says that it is ready, and the wait is over at once.
+        server.feed_test_pane(2, READY);
+        let (said, took) = waited(&mut line, 2, Duration::from_secs(30));
+        assert_eq!(said, Ok(()), "{process}");
+        assert!(took < Duration::from_secs(5), "{process}: it waited {took:?} for a Thread that was ready");
+        assert!(written.try_recv().is_err(), "the wait types nothing");
+    }
+    // A shell in front is no Thread's program, whatever the pane was made for (the typed line has not started it, or it has ended): not waited for, as before.
+    let (_server, _manager, _written, mut line) = thread_pane("zsh", SILENT, false);
+    let (said, took) = waited(&mut line, 2, Duration::from_secs(30));
+    assert_eq!(said, Ok(()));
+    assert!(took < Duration::from_secs(5), "it waited {took:?} for a shell");
+}
+
+#[test]
+fn agent_start_with_a_prompt_does_not_say_it_to_a_thread_that_is_not_ready_whatever_its_program_is_called() {
+    // The same fact for `wait_until_up_from`: a screen that has stopped changing is the sign of a program in its own screen, and a Thread under a name that is
+    // not `cursio` has a screen that is as still while it starts. What it is given waits for the line that it prints when it is ready, as it does for one called `cursio`.
+    let (server, written, call) = start_with_prompt("node", true, SILENT, "do the work");
+    std::thread::sleep(SETTLE + POLL + Duration::from_millis(400));
+    assert!(written.try_recv().is_err(), "the prompt was said to a Thread that had printed nothing: its program is not called cursio");
+    server.feed_test_pane(2, STARTING);
+    std::thread::sleep(POLL * 2);
+    assert!(written.try_recv().is_err(), "the prompt was said to a Thread that is starting");
+    server.feed_test_pane(2, READY);
+    let said = written.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).expect("the prompt is said when the Thread is ready");
+    assert_eq!(said, b"\x1b[200~do the work\x1b[201~");
+    assert_eq!(call.join().unwrap(), Ok(0));
 }
 
 #[test]

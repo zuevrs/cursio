@@ -467,19 +467,22 @@ pub fn get_it(agent: Agent) -> Option<GetIt> {
     get_it_for(agent, cfg!(windows))
 }
 
-/// The one sentence that stands beside the line that gets `agent` (`FirstScreen::install_note`: the Node that dsh's npm line needs), on the system `windows` says. None where the card
-/// has nothing to add, and where no line is shown for that system (words stand there, or nothing), for the sentence is about the line. The text is English, as a card keeps it, and the
-/// place that draws it asks `tr!` for it. `windows` is given and not read, so that a test asks for both.
+/// The one sentence that stands beside the line that gets `agent` (`InstallWay::note`: the Node that dsh's npm line needs), on the system `windows` says: the note of its FIRST way there, which is
+/// the one line the first screen and the band of a Thread show. None where that way has nothing to add, and where no line is shown for that system (words stand there, or nothing), for the sentence
+/// is about the line. The text is English, as a card keeps it, and the place that draws it asks `tr!` for it. `windows` is given and not read, so that a test asks for both.
 pub fn install_note_for(agent: Agent, windows: bool) -> Option<&'static str> {
-    let spec = agent.spec();
-    let first_screen = &spec.first_screen;
-    let note = if windows && !first_screen.install_note_windows.is_empty() { first_screen.install_note_windows } else { first_screen.install_note };
-    (!note.is_empty() && !crate::vendors::windows::install_for(spec, windows).is_empty()).then_some(note)
+    crate::vendors::windows::install_for(agent.spec(), windows).first().map(|way| way.note).filter(|note| !note.is_empty())
 }
 
 /// The sentence beside the install line on this system (`install_note_for`).
 pub fn install_note(agent: Agent) -> Option<&'static str> {
     install_note_for(agent, cfg!(windows))
+}
+
+/// The sentence beside the way of `agent` whose line is `line`, wherever that way stands in its list: the Agents page shows every way, and each says what IT needs (Claude Code's second way on a
+/// Mac is npm's, which needs a Node.js that its first line, `curl`, does not). None for a line the card does not have, and for a way with nothing to add.
+pub fn install_note_of_line(agent: Agent, line: &str) -> Option<&'static str> {
+    agent.spec().install.iter().find(|way| way.line == line).map(|way| way.note).filter(|note| !note.is_empty())
 }
 
 /// What the first screen shows to get each agent that has a way, or words in the place of one, in the order the rows are in.

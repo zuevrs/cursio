@@ -8,7 +8,7 @@ use super::*;
 const DOORS: &str = include_str!("../rows.tsv");
 
 /// The manifest of the plugin that comes with the app (its description is what Settings, Plugins says of it).
-const GROUNDS: &str = include_str!("../../../plugins/project-grounds/plugin.toml");
+const GROUNDS: &str = include_str!("../../../plugins/open-scenes/plugin.toml");
 
 #[test]
 fn the_sentence_of_the_row_names_the_scene_behind_the_whole_thread_in_the_pages_one_line() {
@@ -23,7 +23,7 @@ fn the_sentence_of_the_row_names_the_scene_behind_the_whole_thread_in_the_pages_
 #[test]
 fn the_row_is_found_by_its_new_title_and_by_the_old_one_and_by_the_scene_and_the_conversation() {
     let words = terminal_page::THREAD_BACKGROUND_WORDS;
-    for query in ["thread background", "empty thread background", "scene", "scenes", "conversation", "glyphs", "aurora", "dusk", "wallpaper"] {
+    for query in ["thread background", "empty thread background", "scene", "scenes", "conversation", "glyphs", "plain", "wallpaper"] {
         assert!(words.contains(query), "{query:?} finds the row: {words}");
     }
 }

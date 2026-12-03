@@ -192,7 +192,7 @@ impl Workspace {
         let Some(text) = self.files.card.preview.as_ref().and_then(|preview| preview.page_text()) else { return false };
         if self.files.card.preview.as_ref().is_some_and(|preview| preview.aids.find.is_none()) {
             let state = cx.new(|cx| TextViewState::markdown(&text, cx).selectable(true));
-            let field = cx.new(|cx| Field::new(tr!("Find in this page"), theme, 12.5, window, cx));
+            let field = cx.new(|cx| Field::new(tr!("Find in page"), theme, 12.5, window, cx));
             let typing = cx.subscribe(&field, |this, _, _: &FieldEvent, cx| this.page_find_changed(cx));
             let watching = cx.observe(&state, |this, _, cx| this.page_find_page_changed(cx));
             if let Some(preview) = self.files.card.preview.as_mut() {

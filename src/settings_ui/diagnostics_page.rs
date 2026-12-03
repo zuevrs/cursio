@@ -325,7 +325,9 @@ impl SettingsView {
                     Mark::Off => tr!("Not running"),
                     Mark::Fix => tr!("Needs a look"),
                 };
-                (Some((said, mark_ink(line.mark))), Control::Word { text: word.to_string(), ink: mark_ink(line.mark), probe: "diagnostics-server".to_string() })
+                // The word at the right carries the colour of how the server stands; the lines under it (how many panes, and a path) are quiet while it is as it should be, and take the colour only for a fault.
+                let under = if matches!(line.mark, Mark::Ok) { Ink::Quiet } else { mark_ink(line.mark) };
+                (Some((said, under)), Control::Word { text: word.to_string(), ink: mark_ink(line.mark), probe: "diagnostics-server".to_string() })
             }
         };
         plan.push(row(tr!(SERVER_TITLE), server.0, SERVER_WORDS, server.1));
@@ -349,7 +351,7 @@ impl SettingsView {
         };
         plan.push(row(tr!(PLUGINS_TITLE), Some((said, ink)), PLUGIN_WORDS, Control::Nothing));
         if !self.plugins.known {
-            plan.push(Part::Trouble(crate::workspace::plugins::OLDER_SERVER.to_string()));
+            plan.push(Part::Trouble(tr!(crate::workspace::plugins::OLDER_SERVER).to_string()));
         } else {
             for line in lines {
                 let ink = if !line.ok {
@@ -376,7 +378,7 @@ impl SettingsView {
                     (Some(hooks), Some(text)) => Control::Word { text, ink: hooks_ink(hooks), probe: format!("diagnostics-hooks-{}", agent.spec().key) },
                     _ => Control::Nothing,
                 };
-                plan.push(row(agent.name(), Some((agent.lines().join("\n"), ink)), agent_words(agent.spec().key), control));
+                plan.push(row(agent.name(), Some((agent.lines_under_word().join("\n"), ink)), agent_words(agent.spec().key), control));
             }
         }
         // What Cursio keeps on this computer, once the count was asked for (the page asks when it is opened): the whole and each kind that a person may want to clear.
@@ -528,7 +530,7 @@ impl SettingsView {
         );
         for agent in look.agents.iter().filter(|agent| agent.here()) {
             let hooks = agent.hooks.map_or("unread", Hooks::word);
-            out.push_str(&format!("  diagnostics agent {}: hooks {hooks}; {}\n", agent.spec().key, agent.lines().join(" | ")));
+            out.push_str(&format!("  diagnostics agent {}: hooks {hooks}; {}\n", agent.spec().key, agent.lines_under_word().join(" | ")));
         }
         out.push_str(&format!("  diagnostics logs: {}\n", doctor::window_log_line(&look.log).says));
         for line in &self.diagnostics.plugins {

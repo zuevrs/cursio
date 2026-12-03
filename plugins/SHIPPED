@@ -1,3 +1,2 @@
 # The folders of plugins/ that the app carries, one name a line (bundle.sh reads this). The other folders of plugins/ stay in the repository and are never in the app.
-project-grounds
 open-scenes

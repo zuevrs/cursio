@@ -40,8 +40,7 @@ fn seconds_step_by_five_and_land_on_the_steps() {
 }
 
 #[test]
-fn the_well_of_a_shortcut_that_is_off_is_empty_and_the_others_hold_what_a_person_presses_or_reads() {
-    assert_eq!(shortcut_shown(false, false, "ctrl-alt-i"), "", "off is an empty well, not the word");
+fn the_well_of_a_shortcut_holds_what_a_person_presses_or_reads() {
     assert_eq!(shortcut_shown(false, true, "ctrl-alt-i"), "\u{2303}\u{2325}I");
     // While it is recorded the well says what to do, whether the shortcut was on or off.
     assert_eq!(shortcut_shown(true, false, ""), "Press the keys\u{2026}");

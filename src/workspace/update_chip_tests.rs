@@ -4,8 +4,9 @@
 //! five, and the width rules of the bar.
 //!
 //! His A1085e (rule 8): the marks lost their plate and their hairline rim, so the pins of the rim (a mark's box was the 18 within its rim) and of the overlap of the cards (a third, 5 to
-//! 8 of 20) are mended to the new fact or deleted: they fixed the look, not a behaviour. What stays is the order, the line, the step and the widths the bar was told. The `+N` after the
-//! third mark and the arrow after it are gone (the words say how many, and the marks of the fourth thing on are not drawn): the pins of their places went with them.
+//! 8 of 20) are mended to the new fact or deleted: they fixed the look, not a behaviour. What stays is the order, the line, the step and the widths the bar was told. The step itself is
+//! `MARK_STEP`, read from the code and not written in a test: the marks are bare pictures that must not touch (b4570), and what it is is a look. The `+N` after the third mark and the arrow
+//! after it are gone (the words say how many, and the marks of the fourth thing on are not drawn): the pins of their places went with them.
 
 use super::popover_kit::click;
 use super::update_notice::{self, CHIP_PAD, MARK_SIZE, MARK_STEP, Shown};
@@ -191,4 +192,30 @@ fn the_chip_of_five_agents_stands_inside_a_window_from_480_points_with_the_clock
         }
     }
     assert!(over.is_empty(), "{over:#?}");
+}
+
+/// The foot of the list gives its chip the word only where the filter's open field keeps the room to say its own (`foot_word`): wherever the word is given the field still has that room, a wider column
+/// never loses it again, and the dot, the word and the count are the three forms of the one chip that a column picks from by its width alone (`foot_shown`).
+#[test]
+fn the_foot_gives_its_chip_the_word_only_where_the_open_field_keeps_the_room_for_its_own() {
+    use super::foot_filter::{field_room, word_fits};
+    use crate::design::rhythm::BETWEEN_BUTTONS;
+    for board_count in [false, true] {
+        for count in 1..=12 {
+            let mut word_seen = false;
+            for column in (200..=800).step_by(5).map(|column| column as f32) {
+                let shown = update_notice::foot_shown(count, column, board_count);
+                assert_eq!(shown == Shown::Dot, update_notice::foot_dot(count, column, board_count), "{count} in {column}: the dot is the form of a column that has no room for the marks");
+                if shown == Shown::Word {
+                    let buttons = update_notice::chip_width(count, Shown::Word) + 2.0 * CONTROL + 2.0 * BETWEEN_BUTTONS;
+                    assert!(word_fits(field_room(column, buttons, board_count)), "{count} in {column}: the field keeps the room for its word beside the chip's");
+                }
+                if word_seen {
+                    assert_eq!(shown, Shown::Word, "{count} in {column}: a wider column keeps the word that a narrower one has");
+                }
+                word_seen |= shown == Shown::Word;
+            }
+            assert!(word_seen, "{count} newer things: some column has the room for the word");
+        }
+    }
 }

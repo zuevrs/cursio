@@ -195,8 +195,25 @@ fn a_title_is_looked_for_in_the_head_of_the_log_only_and_is_cut_to_a_line() {
     let _ = std::fs::remove_dir_all(&sessions);
 }
 
-/// The window's side of it: the Thread that goes back into a session that a superagent began is told the mandate in the replay, and the log that the window keeps of it opens with it, a message
-/// that is there once the agent is up (a plain note that is told before that is taken away then, so a note would not have stayed).
+#[test]
+fn the_mandate_carries_the_mark_that_makes_it_a_note_and_the_words_of_a_person_do_not() {
+    let log = [header(), delivery(1, MANDATE), answered(2, "On it."), typed(3, "How far are you?"), answered(4, "Done.")].concat();
+    let history = parse_jsonl(&log, MAX_REPLAY_MESSAGES).unwrap();
+    assert_eq!(history.updates[0]["mandate"], true, "the first thing that the superagent gave is the mandate");
+    assert!(history.updates[1..].iter().all(|update| update.get("mandate").is_none()), "nothing else is marked: {:?}", history.updates);
+    // A log that is cut to its newest items keeps the mandate and its mark.
+    let mut lines = vec![header(), delivery(1, MANDATE)];
+    for at in 0..20 {
+        lines.push(answered(2 + at, &format!("A{at}")));
+    }
+    let cut = parse_jsonl(&lines.concat(), 6).unwrap();
+    assert_eq!(cut.updates[0]["mandate"], true);
+    assert!(cut.updates[1..].iter().all(|update| update.get("mandate").is_none()));
+}
+
+/// The window's side of it: the Thread that goes back into a session that a superagent began is told the mandate in the replay, and the log that the window keeps of it opens with it, as one
+/// quiet note that stays when the agent is up. MENDED to the NEW fact (b3851): this said that the Thread opens with the mandate as a MESSAGE, because a plain note that was told before the
+/// agent was up was taken away then; the mandate is not the person's own words, so it is a note, and the log keeps the note of the mandate when the agent comes up (`ChatLog::mandate`).
 #[test]
 fn the_thread_that_goes_back_into_such_a_session_opens_with_the_mandate() {
     use crate::acp::{Approve, Engine, Ev, Message, Options, Out};
@@ -257,14 +274,15 @@ fn the_thread_that_goes_back_into_such_a_session_opens_with_the_mandate() {
     ));
     take(engine.on(Ev::Agent(Message::Response { id: json!(2), result: Ok(json!({ "configOptions": [] })) }), Duration::from_millis(30)));
 
-    let first = told.iter().position(|event| matches!(event, chat::Event::User { text, queued: false, .. } if text == MANDATE));
+    let first = told.iter().position(|event| matches!(event, chat::Event::Mandate { text } if text == MANDATE));
     let answer = told.iter().position(|event| *event == chat::Event::Said { text: "On it.".into(), fresh: true });
-    assert!(first.is_some() && first < answer && answer.is_some(), "the mandate is told as a message, before what the worker said: {told:?}");
+    assert!(first.is_some() && first < answer && answer.is_some(), "the mandate is told, before what the worker said: {told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::User { .. })), "and as no message of the person's: {told:?}");
     assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "the agent is up");
     assert_eq!(
         log.items.first(),
-        Some(&chat::Item::User { text: MANDATE.into(), queued: false, files: Vec::new() }),
-        "and once the agent is up the Thread still opens with it: {:?}",
+        Some(&chat::Item::Note { text: MANDATE.into(), bad: false }),
+        "and once the agent is up the Thread still opens with it, as a quiet note: {:?}",
         log.items
     );
     assert_eq!(log.items.get(1), Some(&chat::Item::Said("On it.".into())));

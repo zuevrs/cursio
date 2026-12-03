@@ -1069,7 +1069,7 @@ impl ChatView {
                     // What was chosen from the list of an `@` is one piece of the words, drawn as a chip (`view_chips`).
                     .token(view_chips::chip_drawer(self.theme, cx.entity().downgrade(), self.field_chips.tips()))
                     // The menu of the right button: the guesses of the spell checker for the word at the cursor over the field's own lines (`spelling`).
-                    .context_menu(spelling::menu_of(self.composer.clone())),
+                    .context_menu(spelling::menu_of(self.composer.downgrade())),
             )
             // The quiet `Tab` key at the end of the first line while a prediction of the agent stands in the empty field (`suggest.rs`).
             .relative()

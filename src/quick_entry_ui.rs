@@ -504,7 +504,14 @@ impl QuickEntryView {
             Look::Waiting => tr_f!("Waiting {}", crate::elapsed::span(agent.secs)),
             Look::Working => tr!("Working").to_string(),
             Look::Done => tr!("Done").to_string(),
-            Look::Error => tr!("Failed").to_string(),
+            // A run that stopped at a limit of its plan says so and when it is over, as the head of its pane and the list of what goes on do (`limit_mark`, b5054): it ends by itself, it is no broken thing.
+            Look::Error => self
+                .faces
+                .iter()
+                .find(|face| Some(&face.key) == target.pane())
+                .and_then(|face| face.message.as_deref())
+                .and_then(|said| crate::workspace::limit_mark::words(said, crate::limits::now()))
+                .unwrap_or_else(|| tr!("Failed").to_string()),
             Look::Idle => tr!("Idle").to_string(),
         })
     }
@@ -981,3 +988,6 @@ mod short_screen_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod gone_pane_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_words_tests;

@@ -263,15 +263,15 @@ impl WelcomeView {
 
     /// What the page says, for tests and scripts.
     pub(super) fn describe_folders(&self) -> String {
-        let mut out = String::from("welcome: open\n  page: folders\n  footer: [Skip] [Start]\n");
-        out.push_str(&format!("  line: {}\n  said: {}\n", folders::TITLE, folders::LINE));
+        let mut out = format!("welcome: open\n  page: folders\n  footer: [{}] [{}]\n", tr!(folders::SKIP), tr!(folders::START));
+        out.push_str(&format!("  line: {}\n  said: {}\n", tr!(folders::TITLE), tr!(folders::LINE)));
         if let Some(pick) = &self.folders.pick {
             for (ix, folder) in pick.rows().iter().enumerate() {
                 let ticked = if ix == pick.ticked() { " [ticked]" } else { "" };
                 out.push_str(&format!("  folder {}: {}{ticked}\n", ix + 1, folder.spoken()));
             }
         }
-        out.push_str(&format!("  other: [{}]\n", folders::OTHER));
+        out.push_str(&format!("  other: [{}]\n", tr!(folders::OTHER)));
         if let Some(problem) = &self.trouble {
             out.push_str(&format!("  trouble: {problem}\n"));
         }
@@ -319,7 +319,7 @@ impl WelcomeView {
                     move || format!("welcome-folder-text-{ix}"),
                 ))
                 .child(named(
-                    div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(folder.ago.clone())),
+                    div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(folders::age_words(&folder.ago))),
                     move || format!("welcome-folder-ago-{ix}"),
                 ))
                 .child(div().flex_none().size(px(16.0)).when(ticked, move |mark| {

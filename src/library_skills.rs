@@ -164,27 +164,35 @@ enum Copied {
 
 /// Every plain file under `root` by its path from `root`, with its bytes, as `library::copy_tree` would copy them (no `.git`, no `.DS_Store`,
 /// nothing that is a link): what two copies of a skill are told apart by. None where something cannot be read, or when there is more than the
-/// library keeps in a skill.
+/// library keeps in a skill: more than `MAX_SKILL_FILES` files or `MAX_SKILL_BYTES` bytes, which is told from the files' sizes (`library::measure_tree`) before any
+/// file is opened, and held to again as each is read, so that a folder of the person's own that is far larger is never read into memory (b4886).
 fn tree_of(root: &Path) -> Option<BTreeMap<PathBuf, Vec<u8>>> {
-    fn collect(root: &Path, folder: &Path, files: &mut BTreeMap<PathBuf, Vec<u8>>) -> Option<()> {
+    use std::io::Read;
+    fn collect(root: &Path, folder: &Path, files: &mut BTreeMap<PathBuf, Vec<u8>>, left: &mut u64) -> Option<()> {
         for entry in std::fs::read_dir(folder).ok()?.flatten() {
             let kind = entry.file_type().ok()?;
             let (path, name) = (entry.path(), entry.file_name());
             if kind.is_dir() {
                 if name != ".git" {
-                    collect(root, &path, files)?;
+                    collect(root, &path, files, left)?;
                 }
             } else if kind.is_file() && name != ".DS_Store" {
-                files.insert(path.strip_prefix(root).ok()?.to_path_buf(), std::fs::read(&path).ok()?);
-                if files.len() > crate::library::MAX_ITEMS {
+                if files.len() >= crate::library::MAX_SKILL_FILES {
                     return None;
                 }
+                // One byte more than what is left is read, to tell a file that grew since it was measured from one that fits.
+                let mut bytes = Vec::new();
+                std::fs::File::open(&path).ok()?.take(*left + 1).read_to_end(&mut bytes).ok()?;
+                *left = left.checked_sub(bytes.len() as u64)?;
+                files.insert(path.strip_prefix(root).ok()?.to_path_buf(), bytes);
             }
         }
         Some(())
     }
+    crate::library::measure_tree(root).ok()?;
     let mut files = BTreeMap::new();
-    collect(root, root, &mut files).map(|()| files)
+    let mut left = crate::library::MAX_SKILL_BYTES;
+    collect(root, root, &mut files, &mut left).map(|()| files)
 }
 
 /// Whether anything named `.git` is at any depth under `folder`: `tree_of` leaves the folders of that name out, so a checkout of the person's own that is file for file a skill of the
@@ -740,6 +748,9 @@ mod copy_tests;
 
 #[cfg(test)]
 mod plugin_copy_tests;
+
+#[cfg(test)]
+mod tree_bound_tests;
 
 #[cfg(test)]
 mod opencode_reads_claude_tests;

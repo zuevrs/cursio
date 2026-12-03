@@ -62,6 +62,11 @@ pub(crate) fn cut(text: &str, most: usize) -> String {
     format!("{}\u{2026}", kept.trim_end())
 }
 
+/// The line of a plugin's log about a message that the window let go of for the rate it came at: `before` is how many were let go of since the last such line with none written for them.
+fn dropped_line(title: &str, before: u32) -> String {
+    format!("[window] dropped a message (more than {TOASTS_PER_PLUGIN} in {}), {before} more since the last line: {}", crate::elapsed::span(RATE_SPAN.as_secs()), cut(title, 90))
+}
+
 /// `text` with no backticks in it: a word between a pair is put in curly quotes, as the window quotes a name everywhere else. The
 /// install writes its sentences plain at the source (`plugin_install`); this is for what none of ours said first: an error that a
 /// plugin's program, git or the command line's own words sent (`refused: file `x` is 2.0 MiB`), which a person reads as it comes.
@@ -606,6 +611,8 @@ pub(crate) struct Toasts {
     shown: Vec<Toast>,
     next: u64,
     lately: HashMap<String, Vec<Instant>>,
+    /// For each plugin that was let go of: when a line about it was last written, and how many messages were let go of since without one (`dropped`).
+    let_go: HashMap<String, (Instant, u32)>,
 }
 
 impl Toasts {
@@ -636,6 +643,26 @@ impl Toasts {
             self.shown.remove(0);
         }
         Some(id)
+    }
+
+    /// A message of `plugin` was let go of at `now`: how many have been let go of silently when a line is to be written about it (the first of a burst, and the first after `RATE_SPAN` since the last line),
+    /// and `None` when the last line is newer than that, which counts the message and writes nothing. A plugin that says a message a frame, over a rate that lets none in, wrote a line (and rewrote its log)
+    /// for each of them on the window's own thread (b4915).
+    pub fn dropped(&mut self, plugin: &str, now: Instant) -> Option<u32> {
+        match self.let_go.get_mut(plugin) {
+            Some((at, silent)) if now.saturating_duration_since(*at) < RATE_SPAN => {
+                *silent = silent.saturating_add(1);
+                None
+            }
+            Some((at, silent)) => {
+                *at = now;
+                Some(std::mem::take(silent))
+            }
+            None => {
+                self.let_go.insert(plugin.to_string(), (now, 0));
+                Some(0)
+            }
+        }
     }
 
     /// What has stayed its time goes. Whether something did.
@@ -1044,13 +1071,12 @@ impl Workspace {
         let (plugin, name) = whose;
         let now = Instant::now();
         let Some(id) = self.plugin_state.toasts.offer(plugin, name, level, title, sub, action, now) else {
-            eprintln!("cursio: plugin {plugin} said more than {TOASTS_PER_PLUGIN} messages in {} s: the rest are dropped", RATE_SPAN.as_secs());
-            if self.machine.is_none() {
-                crate::plugin_host::append_plugin_log(
-                    &crate::config::data_dir(),
-                    plugin,
-                    &format!("[window] dropped a message (more than {TOASTS_PER_PLUGIN} in {}): {}", crate::elapsed::span(RATE_SPAN.as_secs()), cut(title, 90)),
-                );
+            // One line for a burst, not one for each message: the next line says how many were let go of between (b4915).
+            if let Some(before) = self.plugin_state.toasts.dropped(plugin, now) {
+                eprintln!("cursio: plugin {plugin} said more than {TOASTS_PER_PLUGIN} messages in {} s: the rest are dropped", RATE_SPAN.as_secs());
+                if self.machine.is_none() {
+                    crate::plugin_host::append_plugin_log(&crate::config::data_dir(), plugin, &dropped_line(title, before));
+                }
             }
             return;
         };
@@ -1354,6 +1380,10 @@ mod toast_action_tests;
 #[cfg(test)]
 #[path = "plugins/text_folding_tests.rs"]
 mod text_folding_tests;
+// A plugin that is let say no more is written one line about it for a burst, not one for each message (b4915).
+#[cfg(test)]
+#[path = "plugins/toast_drop_tests.rs"]
+mod toast_drop_tests;
 
 #[cfg(test)]
 mod tests {

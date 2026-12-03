@@ -1144,3 +1144,9 @@ mod title_repeated_notes;
 mod opencode_asks;
 // omp's word on whether its session is settled: the bridge holds the answer of a yielded end for `prompt_result` and tells the engine the flag ahead of it, the engine tells a Done with something that could wake the session as done for now and tells the Done again when omp says it is quiet (b4798).
 mod omp_settle;
+// A move of the queue names the words of the message that moves: the program finds it by them where the queue moved on the way, and swaps nothing where it is not waiting (b4841).
+mod queue_move_words;
+// Where the Thread of Claude Code runs the person's own `claude` that Cursio found, each request that begins a session asks for the MCP servers and the settings as flags, and nothing else is told this.
+mod claude_delivery;
+// The mandate that a superagent gave a dsh worker is the first words of its Thread, said as one quiet note and not as a message of the person's (b3851).
+mod mandate_note;

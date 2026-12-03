@@ -1416,13 +1416,20 @@ fn undo_all_on_an_ended_turn_restores_the_project_from_its_checkpoint_with_no_co
     ];
 
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
-    cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(px(860.0), px(760.0)));
-        window.bounds_changed(cx);
-        let boxes = frames_of(window, cx);
-        let at = boxes.keys().find_map(|name| name.strip_prefix("turn-revert-")).expect("Undo All button is drawn on the ended turn card").to_string();
-        let ix: usize = at.parse().unwrap();
-        edit_and_revert::click_named(window, cx, &format!("turn-revert-{ix}"));
+    let ix = cx
+        .update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(760.0)));
+            window.bounds_changed(cx);
+            let boxes = frames_of(window, cx);
+            let at = boxes.keys().find_map(|name| name.strip_prefix("turn-revert-")).expect("Undo All button is drawn on the ended turn card").to_string();
+            let ix: usize = at.parse().unwrap();
+            edit_and_revert::click_named(window, cx, &format!("turn-revert-{ix}"));
+            ix
+        })
+        .unwrap();
+    // The files go back off the thread of the window (b4843): git is asked and they are written there, and the press only begins it.
+    cx.run_until_parked();
+    cx.update_window(handle, |_, _, cx| {
         assert_eq!(view.read(cx).turn_change_state(ix), chat_tools::HunkState::Rejected, "the turn's changes are marked undone");
         assert!(
             terminal.read(cx).chat().unwrap().items.iter().any(|item| matches!(item, Item::Undone { turn: 1, words, .. } if words == "2 files restored")),

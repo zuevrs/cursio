@@ -6,7 +6,6 @@
 
 use super::*;
 use crate::memory::pressure::{self, Pressure};
-use futures::StreamExt as _;
 use futures::future::{Either, select};
 
 /// How long a level of trouble that stays is left before the windows are told it again. What a web view or an agent must have been out of use for is counted in minutes (`Pressure::answer`),

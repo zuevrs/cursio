@@ -3,6 +3,7 @@
 //! was closed with a picture on it would leave the picture on the graphics card for as long as the window lives.
 
 use super::*;
+use crate::picture_cache::RenderSlot;
 use crate::term_images::PixelFormat;
 use crate::theme::{Appearance, Theme};
 use gpui_kit::{AppContext as _, Entity, RenderImage, TestAppContext};

@@ -317,6 +317,14 @@ fn when(days_ago: i64) -> String {
     }
 }
 
+/// `when` in the words of the window (`when` stays English for the history file): a counted noun, so that a language with more than two forms says it right.
+fn when_said(days_ago: i64) -> String {
+    match days_ago {
+        0 => tr!("today").to_string(),
+        days => tr_n!(days, "{n} day ago", "{n} days ago"),
+    }
+}
+
 /// The words of what happened, as the history file and the window's line say them.
 pub fn words_of(outcome: &Outcome) -> String {
     let when = when(outcome.days_ago);
@@ -496,31 +504,37 @@ pub fn line_for(told: &[Outcome]) -> Option<String> {
         [] => {}
         [one] => {
             let branch = match one.what {
-                What::Cleaned { branch_kept: false } => format!("The branch {} went with it, as git found it merged.", one.branch),
-                _ => "The branch is kept.".to_string(),
+                What::Cleaned { branch_kept: false } => tr_f!("The branch {branch} went with it, as git found it merged.", branch = one.branch),
+                _ => tr!("The branch is kept.").to_string(),
             };
-            parts.push(format!("Cleaned the Worktree of {}: its pull request #{} was merged {}. {branch}", one.name, one.number, when(one.days_ago)));
+            parts.push(tr_f!(
+                "Cleaned the Worktree of {name}: its pull request #{number} was merged {when}. {branch}",
+                name = one.name,
+                number = one.number,
+                when = when_said(one.days_ago),
+                branch = branch
+            ));
         }
         several => {
             let names: Vec<&str> = several.iter().map(|outcome| outcome.name.as_str()).collect();
             let branches = if several.iter().all(|outcome| matches!(outcome.what, What::Cleaned { branch_kept: true })) {
-                "The branches are kept."
+                tr!("The branches are kept.")
             } else {
-                "A branch that git found merged went with its Worktree, and the others are kept."
+                tr!("A branch that git found merged went with its Worktree, and the others are kept.")
             };
-            parts.push(format!("Cleaned {} Worktrees of merged Tasks: {}. {branches}", several.len(), names.join(", ")));
+            parts.push(tr_f!("Cleaned {count} Worktrees of merged Tasks: {names}. {branches}", count = several.len(), names = names.join(", "), branches = branches));
         }
     }
     match stays.as_slice() {
         [] => {}
         [one] => {
             if let What::Stays(why) = &one.what {
-                parts.push(format!("The Worktree of {} stays: {}.", one.name, why.says()));
+                parts.push(tr_f!("The Worktree of {name} stays: {why}.", name = one.name, why = why.says()));
             }
         }
         several => {
             let names: Vec<&str> = several.iter().map(|outcome| outcome.name.as_str()).collect();
-            parts.push(format!("{} merged Worktrees stay, as something in them would be lost: {}.", several.len(), names.join(", ")));
+            parts.push(tr_f!("{count} merged Worktrees stay, as something in them would be lost: {names}.", count = several.len(), names = names.join(", ")));
         }
     }
     (!parts.is_empty()).then(|| parts.join(" "))
@@ -529,3 +543,7 @@ pub fn line_for(told: &[Outcome]) -> Option<String> {
 #[cfg(test)]
 #[path = "clean_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "foot_line_words_tests.rs"]
+mod foot_line_words_tests;

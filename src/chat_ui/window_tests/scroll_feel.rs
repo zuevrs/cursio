@@ -87,6 +87,9 @@ fn call_opened(cx: &mut TestAppContext, lines: usize) -> (WindowGuard, AnyWindow
     drawn(cx, handle, &view);
     view.update(cx, |view, cx| view.toggle(&format!("tool-{CALL}"), CALL, cx));
     assert!(cx.update(|cx| view.read(cx).is_open(&format!("tool-{CALL}"), false)), "the call is open");
+    // MENDED to the new fact: a press on a row keeps that row where it is and lets go of the end, so the card grows below the call's head and the Thread
+    // is no longer at its end (`press_tests.rs`). What these tests are about is a Thread that IS at its end with the call open, so the reader goes there.
+    view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
     // The Thread that follows its end takes the room of the opened card in a move: let it end.
     for _ in 0..10 {
         moment(cx, 100);

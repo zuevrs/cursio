@@ -37,7 +37,7 @@ const KEPT_AT_MOST: usize = 256;
 
 /// What a file looked like when it was read: the things that a write cannot leave as they were.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Stamp {
+pub(crate) struct Stamp {
     dev: u64,
     inode: u64,
     len: u64,
@@ -46,7 +46,7 @@ pub(super) struct Stamp {
 }
 
 impl Stamp {
-    pub(super) fn of(meta: &std::fs::Metadata) -> Stamp {
+    pub(crate) fn of(meta: &std::fs::Metadata) -> Stamp {
         Stamp {
             dev: meta.dev(),
             inode: meta.ino(),
@@ -58,7 +58,7 @@ impl Stamp {
 
     /// Whether the system says which file this is: a Unix gives the device and the inode, which are the same through a link and are another when a file is made anew. Windows gives neither (`os_fs` has both as 0) and
     /// its time of change is its time of writing, so there is nothing in the stamp that a person cannot put back, and what was read of a file cannot be kept by it.
-    pub(super) fn names_a_file(&self) -> bool {
+    pub(crate) fn names_a_file(&self) -> bool {
         self.inode != 0
     }
 
@@ -70,7 +70,7 @@ impl Stamp {
     }
 
     /// Whether the file was left alone for `AT_REST_SECS` before `now`, by the later of its two times (a time ahead of the clock is not rest).
-    pub(super) fn at_rest(&self, now: SystemTime) -> bool {
+    pub(crate) fn at_rest(&self, now: SystemTime) -> bool {
         let Ok(since) = now.duration_since(UNIX_EPOCH) else {
             return false;
         };

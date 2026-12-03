@@ -8,7 +8,7 @@
 //! see as merged is never deleted by one press: the sheet asks a second, plain question first (`Stage::Sure`), and `gitops::branches::delete`
 //! only uses `-D` for it when that was said yes to.
 
-use crate::gitops::branches::{Because, Candidate, Cleaned, Cleanup, Restored, left_alone_line};
+use crate::gitops::branches::{Because, Candidate, Cleaned, Cleanup, LeftAlone, Restored, Why};
 use std::collections::BTreeSet;
 
 /// How many names the second question gives before it says how many more.
@@ -67,6 +67,27 @@ pub(in crate::workspace) struct View {
     pub back: &'static str,
     /// How many are ticked.
     pub ticked: usize,
+}
+
+/// The line under the list that names the branches that are never deleted from here and why, in the window's words: `left alone: main (the default branch), task (checked out in ../task)`.
+/// `gitops::branches::left_alone_line` says the same in English for `cursio git branches`, whose words a script reads; the window's own line is made here so that it is said in the window's language.
+fn left_alone_words(left: &[LeftAlone]) -> Option<String> {
+    (!left.is_empty()).then(|| {
+        let named = left
+            .iter()
+            .map(|one| {
+                let because = match (one.why, &one.path) {
+                    (Why::Default, _) => tr!("the default branch").to_string(),
+                    (Why::Current, _) => tr!("this folder is on it").to_string(),
+                    (Why::Worktree, Some(path)) => tr_f!("checked out in {path}", path = path),
+                    (Why::Worktree, None) => tr!("checked out in a worktree").to_string(),
+                };
+                format!("{} ({})", one.name, because)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        tr_f!("left alone: {named}", named = named)
+    })
 }
 
 /// The folders of the Worktrees that keep a branch from being deleted, as a person writes a folder (`~/projects/alpha-worktrees/fix`), so that the
@@ -135,7 +156,7 @@ pub(in crate::workspace) fn view(found: Option<&Result<Cleanup, String>>, ticked
         Some(Err(problem)) => return held(vec![tr_f!("The branches could not be read: {problem}", problem = problem)], None),
         Some(Ok(found)) => found,
     };
-    let left_alone = left_alone_line(&found.left_alone);
+    let left_alone = left_alone_words(&found.left_alone);
     let default = found.default.as_deref();
     if found.candidates.is_empty() {
         let words = match default {

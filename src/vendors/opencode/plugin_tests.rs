@@ -113,7 +113,13 @@ fn the_card_says_that_no_channel_for_the_briefing_is_known_and_the_plugin_adds_n
     assert!(matches!(delivery.extension, ExtensionWay::Unknown(_)), "{delivery:?}");
     let source = Which::OpenCode.source();
     let imports: Vec<&str> = source.lines().filter(|line| line.starts_with("import ")).collect();
-    assert_eq!(imports, ["import { writeFileSync } from \"node:fs\";", "import { basename } from \"node:path\";"], "the plugin starts no program, so it can ask `cursio` for nothing");
+    // MENDED to the new fact: the two imports named `writeFileSync` and `basename` alone; the plugin now asks whether the program of its pane is still there (`existsSync`, `isAbsolute`)
+    // and starts none, which is what this holds.
+    assert_eq!(
+        imports,
+        ["import { existsSync, writeFileSync } from \"node:fs\";", "import { basename, isAbsolute } from \"node:path\";"],
+        "the plugin starts no program, so it can ask `cursio` for nothing"
+    );
     assert!(!source.contains("\"hint\"") && !source.contains("--start"), "the plugin asks for the words that no page shows it a place for");
     let Some(untouched) = seen("untouched") else { return };
     assert_eq!(untouched["hooks"], json!(["chat.message", "event", "tool.execute.after", "tool.execute.before"]));
@@ -216,10 +222,11 @@ fn the_runner_leaves_nothing_said_that_no_scenario_took() {
 #[test]
 fn the_file_that_is_installed_is_the_source_whole_and_its_first_line_is_the_mark() {
     let first = Which::OpenCode.source().lines().next().unwrap_or_default();
-    // The number after the mark is never read, only that the mark is there: so only its form is said, and not the number. It is 3 now: a file
-    // of the shape before this one (a bare function, mark 2) is replaced by `cursio hooks install opencode` like any other older Cursio's.
+    // The number after the mark is never read, only that the mark is there: so only its form is said, and not the number. It is 4 now (3 was the shape of two
+    // defaults; 4 is the same with nothing said where the program of the pane is gone): a file of the shape before this one (a bare function, mark 2) is replaced
+    // by `cursio hooks install opencode` like any other older Cursio's.
     let number = first.strip_prefix("// cursio-extension: ").unwrap_or_else(|| panic!("the first line is not the mark: {first}"));
-    assert_eq!(number, "3", "{first}");
+    assert_eq!(number, "4", "{first}");
     let dir = crate::testkit::scratch::fresh("opencode-plugin-installed");
     let hooks = VendorId::OpenCode.spec().hooks.unwrap();
     let (lines, problem) = hooks.install_or_remove_in(&dir, "install", false, true);

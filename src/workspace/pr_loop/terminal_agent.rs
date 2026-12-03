@@ -122,7 +122,7 @@ thread_local! {
 /// Says what the agent in a test pane was started with, as the words of its process (none: nothing is found under the shell).
 #[cfg(test)]
 #[cfg(unix)]
-pub(super) fn set_test_words(pane: PaneId, words: Option<&[&str]>) {
+pub(in crate::workspace) fn set_test_words(pane: PaneId, words: Option<&[&str]>) {
     TEST_WORDS.with(|table| match words {
         Some(words) => {
             table.borrow_mut().insert(pane, words.iter().map(|word| word.to_string()).collect());
@@ -136,7 +136,7 @@ pub(super) fn set_test_words(pane: PaneId, words: Option<&[&str]>) {
 impl Workspace {
     /// The words that the agent under this pane's shell was started with (`vendors::power::agent_words_below`): the pane's shell is known by the
     /// session, and none where it is not (a pane of another computer, one that has not said).
-    fn loop_words_of(&self, id: PaneId) -> Option<Vec<String>> {
+    pub(in crate::workspace) fn loop_words_of(&self, id: PaneId) -> Option<Vec<String>> {
         #[cfg(test)]
         {
             TEST_WORDS.with(|table| table.borrow().get(&id).cloned())

@@ -12,7 +12,7 @@ use crate::config::project::{Key, View};
 use crate::keymap::live::chord_or;
 
 /// What the line of the fold says is in it, under its title.
-pub(in crate::settings_ui) const MORE_ABOUT: &str = tr_const!("What agents are told, Undo, thinking, restarts, agents of your own");
+pub(in crate::settings_ui) const MORE_ABOUT: &str = tr_const!("What agents are told, Undo, thinking, restarts, updates, agents of your own");
 
 /// The rows of the page that are about a Thread and not about an agent: what it shows of the agent's work, where a message you send goes, and the
 /// restart. Each is spelled once, for the row and for the search.
@@ -138,6 +138,13 @@ pub(in crate::settings_ui) const LET_SLEEP_WORDS: &str = "sleep asleep idle quie
 pub(in crate::settings_ui) const RESUME_AGENTS: &str = tr_const!("Carry on agents after a restart");
 pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = tr_const!("Starts each agent back in its session when Cursio reopens");
 pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore restart session carry on continue reboot crash last";
+/// What the row `Press Return for me when I update an agent` says (`agent_update_return`; it stood on the About page, which is for the facts of this install, until b4532): what `Open in Terminal` (the way
+/// of an update that needs the person) does with the line it types, what the switch adds, and where. The agents' own Update is not Cursio's download, so the row is never dimmed with the look for updates.
+pub(in crate::settings_ui) const AGENT_RETURN_TITLE: &str = tr_const!("Press Return for me when I update an agent");
+pub(in crate::settings_ui) const AGENT_RETURN_DETAIL: &str =
+    tr_const!("Open in Terminal types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch");
+pub(in crate::settings_ui) const AGENT_RETURN_WORDS: &str =
+    "update agent agents return enter press run line tab terminal automatic automatically newer version type typed switch";
 /// The row that offers to compact a Thread that went quiet (`offer_compact`, b2837): its title, the line under it and the words that find it.
 pub(in crate::settings_ui) const OFFER_COMPACT: &str = tr_const!("Offer to compact a quiet Thread");
 pub(in crate::settings_ui) const OFFER_COMPACT_ABOUT: &str = tr_const!("A Thread that has been quiet for a while and holds a lot offers to compact; nothing is sent until you press Compact");
@@ -168,7 +175,7 @@ pub(in crate::settings_ui) const SHOW_STATUS_BAR_ABOUT: &str = tr_const!("Where 
 pub(in crate::settings_ui) const SHOW_STATUS_BAR_WORDS: &str = "status bar line foot footer branch folder worktree git where works runs run computer mac place chain thread chat field hide show under segment";
 
 /// The three blocks at the end of the fold, by what a search lists them as.
-pub(in crate::settings_ui) const ADD_AGENT: &str = tr_const!("Add a Thread agent");
+pub(in crate::settings_ui) const ADD_AGENT: &str = tr_const!("Add an agent\u{2026}");
 pub(in crate::settings_ui) const ADD_AGENT_WORDS: &str = "catalogue add own custom thread chat agent acp command program arguments environment variable name";
 pub(in crate::settings_ui) const PROGRAMS: &str = tr_const!("Programs to follow");
 pub(in crate::settings_ui) const PROGRAMS_WORDS: &str = "programs agents follow track names custom";
@@ -215,6 +222,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.retry_failed_turns() != start.retry_failed_turns()
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
+        || config.agent_update_return() != start.agent_update_return()
         || config.offer_compact != start.offer_compact
         || config.fence_agents != start.fence_agents
         || config.draw_visuals != start.draw_visuals
@@ -376,6 +384,9 @@ impl SettingsView {
         inside.push(self.row(tr!(COMPUTER_CARD), tr!(COMPUTER_CARD_ABOUT), COMPUTER_CARD_WORDS, computer_card));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         inside.push(self.row(tr!(RESUME_AGENTS), tr!(RESUME_AGENTS_ABOUT), RESUME_AGENTS_WORDS, resume_agents));
+        // What the agent's own `Update` does after it has typed the line: nothing, or presses Return in that tab. After the restart, the other row about an agent's life; off until it is turned on.
+        let press = self.switch("settings-agent-update-return", config.agent_update_return(), Pick::AgentUpdateReturn, cx);
+        inside.push(self.row(tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL), AGENT_RETURN_WORDS, press));
         // A Thread that has been quiet and holds a lot offers to compact (b2837).
         let offer_compact = self.switch("settings-offer-compact", config.offer_compact, Pick::OfferCompact, cx);
         inside.push(self.row(tr!(OFFER_COMPACT), tr!(OFFER_COMPACT_ABOUT), OFFER_COMPACT_WORDS, offer_compact));

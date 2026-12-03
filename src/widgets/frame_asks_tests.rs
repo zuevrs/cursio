@@ -253,14 +253,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "asks only while `shown` is under one, which is the fade of a change and ends by itself; between two changes the line is at rest and asks for nothing, a Thread with the setting off or with no room for the line does not draw it, and a stepped clock asks for nothing",
     },
-    // Added with the glide of a mouse wheel (build308, F01): one call, in the frame of the list, and it asks only while a move of a notch is on its way.
+    // Added with the glide of a mouse wheel (build308, F01): one call, in the frame of the list, and it asks only while a move of a notch is on its way. The same call asks for the half second in which a press
+    // on a row holds the list where it is (b4816, `MessageScrollerState::press`).
     Row {
         file: "src/chat_ui/scroller.rs",
         calls: 1,
-        what: "the rows glide to where a turn of a mouse wheel takes them (`scroller/wheel.rs`)",
+        what: "the rows glide to where a turn of a mouse wheel takes them (`scroller/wheel.rs`), and the list is held where it is for the half second after a press on a row (`MessageScrollerState::press`)",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`MessageScrollerState::wheel_frame` says the move goes on only until its spring has settled, about 150 ms after the last notch; none begins where motion is not wanted, and a stepped clock asks for nothing",
+        reason: "`MessageScrollerState::wheel_frame` says the move goes on only until its spring has settled, about 150 ms after the last notch, and `keep_held` says the hold goes on only until `SETTLE` after the press (a hand that moves the list ends it); none begins where motion is not wanted, and a stepped clock asks for nothing",
     },
     // Added with the settling of the rows when the pane's width changes (build310, F08): one call, in the frame of the row's box, and it asks only while a box is on its way.
     Row {

@@ -131,7 +131,7 @@ fn left_in(slot: &Slot) -> Option<Turned> {
         if let Some(done) = slot.lock().expect("the slot").take() {
             return done;
         }
-        assert!(started.elapsed() < std::time::Duration::from_secs(10), "the thread never answered");
+        assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(10)), "the thread never answered");
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
 }

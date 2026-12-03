@@ -43,3 +43,15 @@ fn a_pane_in_the_folder_of_a_thread_with_no_project_is_called_by_its_two_words(c
     let (folder, _, _) = in_folder(&terminal, &dir.join("src"), cx);
     assert_eq!(folder.as_deref(), Some("src"), "a folder inside the Thread's own is said by its own name");
 }
+
+/// A pane whose shell is at the root of a disk has no last part of a folder to be called by: it is called by the root, as the path of its row says it. On Windows that is the disk (`C:\`), which
+/// the word of a Unix root (`/`) is not; where there is one root only, it is `/`, as it always was.
+#[gpui_kit::test]
+fn a_pane_at_the_root_of_a_disk_is_called_by_that_root_and_not_by_the_slash_of_another_system(cx: &mut TestAppContext) {
+    let (_session, terminal) = attached_pane(7165, cx);
+    let root = if cfg!(windows) { r"C:\" } else { "/" };
+    let (folder, heading, path) = in_folder(&terminal, std::path::Path::new(root), cx);
+    assert_eq!(folder.as_deref(), Some(root), "the folder that a row and the card of a tab say");
+    assert_eq!(heading, root, "a shell is called by the folder it is in: the tab says the root");
+    assert_eq!(path.as_deref(), Some(root), "and the path is the same root");
+}

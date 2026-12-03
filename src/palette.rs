@@ -23,7 +23,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub mod goto;
+// What a query is and how candidates are scored is the engine's (`fuzzy`); the window's code still says `goto` for it.
+pub(crate) use crate::fuzzy as goto;
+use crate::fuzzy::{boundary, fuzzy_folded, lower};
 mod command_key;
 mod foot;
 // What the one search does with the lines that `text_find` found in the text of the files (`%`, b1620).
@@ -785,7 +787,7 @@ pub enum Command {
     /// an archive (the Command-Z of the window or the Undo on the line) and while seven seconds have not gone by since, and a press of Archive in between takes it away (`workspace/card/session_redo.rs`).
     /// Its key is Shift-Command-Z; a field that has the keyboard keeps its own.
     Redo,
-    /// The Help menu's Copy Diagnostics (b2577): a short text of what lately happened to the window, on the clipboard, for whoever looks into a fault (`diary.rs`). It has no key of its own: Windows has no
+    /// The Help menu's Copy Recent Events (b2577): a short text of what lately happened to the window, on the clipboard, for whoever looks into a fault (`diary.rs`). It has no key of its own: Windows has no
     /// menu bar, so this is its door there.
     CopyDiagnostics,
     /// The keyboard goes to the filter at the foot of the tab list, which opens for it as it opens for a press on the foot (`workspace/foot_filter.rs`, his b4163). It is listed where that filter is drawn: the
@@ -1192,7 +1194,7 @@ impl Command {
             Command::AskAgent => tr_const!("Ask agent"),
             Command::NextPane => tr_const!("Next pane"),
             Command::PreviousPane => tr_const!("Previous pane"),
-            Command::NextAttention => tr_const!("Next pane that needs you"),
+            Command::NextAttention => tr_const!("Next pane that needs you in this window"),
             Command::NextAgent => tr_const!("Next agent"),
             Command::PreviousAgent => tr_const!("Previous agent"),
             Command::AnswerAgents => tr_const!("Answer agents"),
@@ -1221,7 +1223,7 @@ impl Command {
             Command::OpenSettings => tr_const!("Open settings"),
             Command::OpenWelcome => SET_UP_AGENTS,
             Command::AddComputer => tr_const!("Add another computer"),
-            Command::ToolsForAgents => tr_const!("Tools for agents"),
+            Command::ToolsForAgents => tr_const!("Open tools for agents"),
             Command::Quit => crate::os_words::title_of("quit", tr_const!("Quit Cursio")),
             Command::QuitAndEnd => crate::os_words::title_of("quit-and-end-sessions", tr_const!("Quit and end all panes")),
             Command::ShowAllTabs => tr_const!("Show the board"),
@@ -1234,7 +1236,7 @@ impl Command {
             Command::Push => tr_const!("Push"),
             Command::CreatePullRequest => tr_const!("Create pull request..."),
             Command::StageAll => tr_const!("Stage all"),
-            Command::NextWaiting => tr_const!("Go to the next agent that waits for you"),
+            Command::NextWaiting => tr_const!("Next agent that waits, on any computer"),
             Command::RailOverFullScreen => tr_const!("Show the rail over full-screen apps"),
             Command::ZoomInterfaceIn => tr_const!("Zoom in the interface"),
             Command::ZoomInterfaceOut => tr_const!("Zoom out the interface"),
@@ -1274,7 +1276,7 @@ impl Command {
             Command::NewManager => tr_const!("New Manager"),
             Command::ContinueAllStopped => tr_const!("Continue all stopped Threads"),
             Command::ContinueAllCut => tr_const!("Continue all Threads that a restart cut"),
-            Command::AddChatAgent => tr_const!("Add a Thread agent..."),
+            Command::AddChatAgent => tr_const!("Add an agent\u{2026}"),
             Command::TeachAgents => tr_const!("Teach my agents about Cursio"),
             Command::TogglePromptBar => tr_const!("Enable prompt bar"),
             Command::DesignGallery => tr_const!("Design gallery"),
@@ -1283,7 +1285,7 @@ impl Command {
             Command::MakeManager => tr_const!("Make this agent a manager"),
             Command::UnmakeManager => tr_const!("Unmark this manager"),
             Command::BriefManager => tr_const!("Brief this manager"),
-            Command::OpenPlugins => tr_const!("Settings: open plugins page"),
+            Command::OpenPlugins => tr_const!("Open plugins"),
             Command::OpenDiagnostics => tr_const!("Open diagnostics"),
             Command::OpenCustomize => tr_const!("Customize agents..."),
             Command::CustomizeSkills => tr_const!("Customize: skills"),
@@ -1317,8 +1319,8 @@ impl Command {
             Command::UnlockProjectTabs => tr_const!("Unlock project tabs"),
             Command::NewTerminal => tr_const!("New Terminal"),
             Command::NewBrowserTab => tr_const!("New Browser tab"),
-            Command::PopOutPane => tr_const!("Pop out pane"),
-            Command::ReturnPaneToSplit => tr_const!("Return pane to split"),
+            Command::PopOutPane => tr_const!("Float pane"),
+            Command::ReturnPaneToSplit => tr_const!("Dock pane"),
             Command::RestartShell => tr_const!("Restart shell"),
             Command::InstallCommandLine => tr_const!("Install the cursio command"),
             Command::AskOnTheSide => tr_const!("Ask on the side"),
@@ -1388,7 +1390,7 @@ impl Command {
             Command::ToggleFullScreen => tr_const!("Enter full screen"),
             Command::ChromeOnHover => tr_const!("Show the top buttons only on hover while the tab list is away"),
             Command::JoinSession => tr_const!("Join a session..."),
-            Command::OpenSubscriptions => tr_const!("Usage and limits"),
+            Command::OpenSubscriptions => tr_const!("Open usage and limits"),
             Command::ChangeCursorStyle => tr_const!("Change cursor style"),
             Command::ImportThread => tr_const!("Import Thread..."),
             Command::ExportThread => tr_const!("Export Thread..."),
@@ -1430,12 +1432,12 @@ impl Command {
             Command::MoveToWindow => tr_const!("Move to window"),
             Command::HardReload => tr_const!("Hard reload"),
             Command::Redo => tr_const!("Redo"),
-            Command::CopyDiagnostics => tr_const!("Copy diagnostics"),
+            Command::CopyDiagnostics => tr_const!("Copy recent events"),
             Command::FocusFilter => tr_const!("Focus filter"),
             Command::RefreshSessions => tr_const!("Refresh sessions"),
             Command::SetUpdateChannel => tr_const!("Set update channel..."),
             Command::SetUpdateAutomation => tr_const!("Set update automation..."),
-            Command::CopyDebugInfo => tr_const!("Copy debug info"),
+            Command::CopyDebugInfo => tr_const!("Copy diagnostics report"),
             Command::MarkAsUnread => tr_const!("Mark as unread"),
             Command::MovePutAwayWindows => tr_const!("Move put-away windows..."),
             Command::NavButtons => tr_const!("Show back and forward buttons"),
@@ -1977,7 +1979,7 @@ impl Command {
             }),
             Command::ChangeSoundVolume => Some(ValuesPage { placeholder: tr_const!("Select Sound Volume..."), chip: tr_const!("Volume"), setting: tr_const!("Sound volume") }),
             Command::ChangeNoticePosition => {
-                Some(ValuesPage { placeholder: tr_const!("Select Notification Position..."), chip: tr_const!("Position"), setting: tr_const!("Notice position") })
+                Some(ValuesPage { placeholder: tr_const!("Select Notification Position..."), chip: tr_const!("Position"), setting: tr_const!("Notification position") })
             }
             Command::ChangeFontStyle => Some(ValuesPage { placeholder: tr_const!("Select Terminal Font Style..."), chip: tr_const!("Style"), setting: tr_const!("Bold and italic") }),
             Command::SetUpdateChannel => Some(ValuesPage { placeholder: tr_const!("Select Update Channel..."), chip: tr_const!("Channel"), setting: tr_const!("Update channel") }),
@@ -2054,7 +2056,7 @@ impl Command {
             Command::FindFile => tr_const!("search open quick go to file name mention at agent prompt path fuzzy project"),
             Command::Projects => tr_const!("project folder repo repository git switch change recent open workspace directory go to branch"),
             Command::OpenSettings => tr_const!("config preferences configuration toml agents font"),
-            Command::OpenWelcome => tr_const!("set up agents welcome first run setup hooks install sign in login onboarding intro"),
+            Command::OpenWelcome => tr_const!("set up agents welcome first run setup hooks install sign in login onboarding intro get started walkthrough"),
             Command::AddComputer => tr_const!("computer machine remote ssh server host connect mac mini linux another other new"),
             Command::ToolsForAgents => {
                 tr_const!("mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode")
@@ -2076,7 +2078,7 @@ impl Command {
             Command::CreatePullRequest => tr_const!("git pr pull request github gh review merge draft open ship publish"),
             Command::StageAll => tr_const!("git stage add all files changes index next commit everything"),
             Command::NextWaiting => {
-                tr_const!("jump next agent waiting waits asking asks question permission finished done failed error longest oldest first inbox cycle needs you every computer")
+                tr_const!("jump next agent waiting waits asking asks question permission finished done failed error longest oldest first inbox cycle needs you every computer go for")
             }
             Command::RailOverFullScreen => {
                 tr_const!("rail agents pill over full screen fullscreen apps spaces every space desktop dock icon menu bar only accessory show float above")
@@ -2309,7 +2311,7 @@ impl Command {
             Command::ChangeQuickTerminalDisplay => tr_const!("quick terminal quake dropdown display screen monitor mouse pointer active window menu bar primary change cycle"),
             Command::PinQuickTerminalTo => tr_const!("quick terminal quake dropdown pin edge top bottom left right side attach dock position floating centre center"),
             Command::KeepQuickTerminalOnTop => tr_const!("quick terminal quake dropdown keep top stay focus blur hide lost leave click away on top pinned"),
-            Command::ChooseScene => tr_const!("scene scenes background backdrop wallpaper picture image thread behind glyphs aurora dusk dots plain parallax plugin theme dark light choose pick preview"),
+            Command::ChooseScene => tr_const!("scene scenes background backdrop wallpaper picture image thread behind glyphs koi duck pond sand beetles ripple sparkle sea colony star chart field lines plain parallax plugin theme dark light choose pick preview"),
         }
     }
 }
@@ -5111,50 +5113,6 @@ fn rank(entries: &[Entry], query: &str) -> Vec<Hit> {
         .collect()
 }
 
-/// Whether a match reads as intended: every letter either begins a word or
-/// follows the one before it, or the query is a whole piece of the title.
-fn firm(title: &str, matched: &[usize]) -> bool {
-    let chars: Vec<char> = title.chars().collect();
-    let run = matched.windows(2).all(|pair| pair[1] == pair[0] + 1);
-    if run && matched.len() >= 3 {
-        return true;
-    }
-    matched.iter().enumerate().all(|(at, &place)| {
-        place == 0
-            || boundary(chars[place - 1])
-            || (at > 0 && matched[at - 1] + 1 == place)
-    })
-}
-
-/// How the quieter fields (the keywords, the second line) are searched: the
-/// query has to begin one of their words, or sit whole inside them. Letters
-/// scattered through a long text would otherwise find too much.
-fn loose(query: &str, text: &str) -> Option<i32> {
-    let wanted: String = query.chars().filter(|ch| !ch.is_whitespace()).collect();
-    if wanted.is_empty() {
-        return Some(0);
-    }
-    // Both in the one form and the one case, whole (`fold::lower`, which is what a whole text is made small by: a sigma that ends a word is `ς` in the query and in the text, and the
-    // dotted capital is an `i`): the quiet fields are searched as the titles are, so a spelling of a letter finds the other.
-    let text = crate::fold::lower(text);
-    let wanted = crate::fold::lower(&wanted);
-    if text
-        .split(|ch: char| !ch.is_alphanumeric())
-        .any(|word| word.starts_with(&wanted))
-    {
-        return Some(10);
-    }
-    (wanted.chars().count() >= 3 && text.contains(&wanted)).then_some(4)
-}
-
-fn lower(ch: char) -> char {
-    crate::fold::letter(ch)
-}
-
-fn boundary(ch: char) -> bool {
-    !ch.is_alphanumeric()
-}
-
 /// Whether the letters of `query` appear in `text` in order, and how well:
 /// runs of letters, and letters that start a word, score higher. Also which
 /// characters of the text matched.
@@ -5164,77 +5122,6 @@ pub fn fuzzy(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
     let (query_folded, text_folded) = (crate::fold::fold(query), crate::fold::fold(text));
     let (score, places) = fuzzy_folded(&query_folded.text, &text_folded.text)?;
     Some((score, text_folded.original_chars(text, &places)))
-}
-
-/// `fuzzy` for a query and a text that are in the one form already: the places are counted in the characters of the text as it stands.
-pub(crate) fn fuzzy_folded(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
-    let wanted: Vec<char> = query
-        .chars()
-        .filter(|ch| !ch.is_whitespace())
-        .map(lower)
-        .collect();
-    if wanted.is_empty() {
-        return Some((0, Vec::new()));
-    }
-    let chars: Vec<char> = text.chars().collect();
-    let folded: Vec<char> = chars.iter().copied().map(lower).collect();
-    if folded.len() < wanted.len() {
-        return None;
-    }
-
-    let mut best: Option<(i32, Vec<usize>)> = None;
-    for start in 0..folded.len() {
-        if folded[start] != wanted[0] {
-            continue;
-        }
-        // From this start, take each next letter at its earliest place.
-        let mut positions = vec![start];
-        let mut from = start + 1;
-        let mut complete = true;
-        for &letter in &wanted[1..] {
-            match folded[from.min(folded.len())..].iter().position(|&ch| ch == letter) {
-                Some(offset) => {
-                    positions.push(from + offset);
-                    from += offset + 1;
-                }
-                None => {
-                    complete = false;
-                    break;
-                }
-            }
-        }
-        if !complete {
-            // Later starts only have less text left.
-            break;
-        }
-        let mut score = 0;
-        let mut previous: Option<usize> = None;
-        for &at in &positions {
-            score += 2;
-            if at == 0 {
-                score += 9;
-            } else if boundary(chars[at - 1]) {
-                score += 7;
-            }
-            if let Some(before) = previous {
-                if at == before + 1 {
-                    score += 6;
-                } else {
-                    score -= ((at - before - 1) as i32).min(4);
-                }
-            }
-            previous = Some(at);
-        }
-        if positions[0] == 0 {
-            score += 4;
-        }
-        // A shorter text that matches is the more likely meaning.
-        score -= (chars.len() as i32) / 10;
-        if best.as_ref().is_none_or(|(top, _)| score > *top) {
-            best = Some((score, positions));
-        }
-    }
-    best
 }
 
 // ---- drawing ---------------------------------------------------------------
@@ -6027,7 +5914,7 @@ mod tests {
             }
         }
         for query in ["chat", "thread"] {
-            for title in ["Add a Thread agent...", "Go to a session", "Hand off this session...", "Copy session ID", "Quick entry", "Insert prompt..."] {
+            for title in ["Add an agent\u{2026}", "Go to a session", "Hand off this session...", "Copy session ID", "Quick entry", "Insert prompt..."] {
                 finds(query, title);
             }
         }
@@ -6042,7 +5929,7 @@ mod tests {
         for (typed, title) in [
             ("New Chat", "New Thread"),
             ("New Chat with", "New Thread with..."),
-            ("Add a Chat Agent", "Add a Thread agent..."),
+            ("Add a Chat Agent", "Add an agent\u{2026}"),
             ("Run a Schedule", "Run an automation..."),
             ("Show Schedule Runs", "Show automation runs"),
             ("Quit and End All Sessions", "Quit and end all panes"),
@@ -6076,7 +5963,6 @@ mod tests {
 
     #[test]
     fn the_agent_that_waits_longest_is_found_by_what_it_is_called_and_by_the_words_for_it_and_comes_last() {
-        assert_eq!(Command::NextWaiting.title(), "Go to the next agent that waits for you");
         // Near the end of the list, after what was there; it has no key of the window's own (the global one is in the
         // config).
         let at = |wanted: Command| Command::ALL.iter().position(|command| *command == wanted);
@@ -6086,11 +5972,11 @@ mod tests {
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         // A word of the quieter fields is found by what it begins: the search does not look for two words there.
         for query in ["next agent that waits", "waits for you", "longest", "jump"] {
-            assert!(scheme_titles(&entries, query).iter().any(|title| title == "Go to the next agent that waits for you"), "{query}");
+            assert!(scheme_titles(&entries, query).iter().any(|title| title == "Next agent that waits, on any computer"), "{query}");
         }
         assert_eq!(
             scheme_titles(&entries, "next agent that waits").first().map(String::as_str),
-            Some("Go to the next agent that waits for you")
+            Some("Next agent that waits, on any computer")
         );
     }
 
@@ -6347,7 +6233,7 @@ mod tests {
     fn the_command_history_is_a_command_with_a_key() {
         assert!(Command::ALL.contains(&Command::History));
         assert_eq!(Command::History.shortcut(), Some("⌘R"));
-        // Pin Tab and Unpin Tab, Zoom Pane and Unzoom Pane, Pop out pane and Return pane to split are one key that toggles: the palette shows one of
+        // Pin Tab and Unpin Tab, Zoom Pane and Unzoom Pane, Float pane and Dock pane are one key that toggles: the palette shows one of
         // them at a time. (Mended in build81 to the new fact: f2 made the third pair, Control-Command-P, and this pin was not run with it.)
         // Mended again to the new fact in the walk between a person's messages: Go to your previous and next message are the Terminal's two prompt keys,
         // Command-Up and Command-Down, bound in the Thread's own context, so each of the two keys is one key for each kind of pane (the two contexts never
@@ -6881,9 +6767,9 @@ mod tests {
     fn what_was_picked_under_a_title_that_changed_finds_the_command_that_has_the_new_one() {
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         let titles: Vec<&str> = Command::ALL.iter().map(|command| command.title()).collect();
-        for (old, new) in goto::RENAMED {
-            assert!(entries.iter().any(|entry| entry.choice.key().as_deref() == Some(*new)), "no row has the key {new}");
-            assert!(entries.iter().all(|entry| entry.choice.key().as_deref() != Some(*old)), "{old} is a row's key still");
+        for (old, new) in goto::renamed() {
+            assert!(entries.iter().any(|entry| entry.choice.key().as_deref() == Some(new)), "no row has the key {new}");
+            assert!(entries.iter().all(|entry| entry.choice.key().as_deref() != Some(old)), "{old} is a row's key still");
             let recent = goto::Recent::new(&[old.to_string()], &titles);
             assert_eq!(recent.list(), [new.to_string()]);
             assert!(recent.list().iter().all(|key| recalled(&entries, key).is_some()), "{old} is not found again");
@@ -7373,7 +7259,7 @@ mod value_commands_tests;
 // `Open a link on the screen...` (b3628): the command's words and key, and the rows of its list.
 #[cfg(test)]
 mod screen_links_tests;
-// The five lines in this window's own words, `Focus filter`, `Refresh sessions`, `Set update channel...`, `Set update automation...` and `Copy debug info` (his b4163).
+// The five lines in this window's own words, `Focus filter`, `Refresh sessions`, `Set update channel...`, `Set update automation...` and `Copy diagnostics report` (his b4163).
 #[cfg(test)]
 mod five_commands_tests;
 // The three commands that move the tab in front to another project (b4266) and the words `Focus Tab Filter` (b4261) finding `Focus filter`.

@@ -31,7 +31,7 @@ pub(super) const SHOW_LEFT_ABOUT: &str = tr_const!("Every bar says how much of a
 pub(super) const SHOW_LEFT_WORDS: &str = "left remaining used percent bar bars plan limit limits usage quota flip invert show";
 /// The row that puts a line for each plan at the foot of the tab list (`limits_in_list`, b2837): its title, the line under it and the words that find it.
 pub(super) const IN_LIST: &str = tr_const!("Show limits in the tab list");
-pub(super) const IN_LIST_ABOUT: &str = tr_const!("One quiet line at the foot of the list for each agent that has told its plan");
+pub(super) const IN_LIST_ABOUT: &str = tr_const!("One quiet line at the foot of the list for each agent that has told its plan. Off, or with the list away, each Thread shows it under its field");
 pub(super) const IN_LIST_WORDS: &str = "limits limit plan usage bars bar meter foot bottom tab list sidebar quota five hour week month agent show hide";
 /// The row that sets what a Task may cost before its agent is stopped (`task_budget`, b1721): its title, the line under it and the words that find it.
 pub(super) const TASK_BUDGET: &str = tr_const!("Task budget");

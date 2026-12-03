@@ -352,6 +352,9 @@ jobs:
           dmg="Cursio-$VERSION-$CURSIO_MAC_ARCH.dmg"
           # Made again now: stapling a ticket changed the dmg after make_dmg.sh wrote its checksum.
           (cd dist && shasum -a 256 "$dmg" > "$dmg.sha256" && shasum -a 256 "$dmg" THIRD-PARTY-LICENSES.txt > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+          # The dmg once more under the name that has no version in it, for the Download button of the site, and its line in SHA256SUMS (docs/RELEASE.md, "The names that never change").
+          # It comes after the sums because it adds to them. An Intel run has no arm64 dmg: the script finds nothing to copy there and writes nothing.
+          sh release/stable_names.sh dist "$VERSION"
           who="Macs with Apple silicon"
           if [ "$CURSIO_MAC_ARCH" = x86_64 ]; then who="Macs with an Intel processor"; fi
           {
@@ -363,7 +366,7 @@ jobs:
               echo "It is NOT signed with an Apple developer account yet, so macOS warns the first time you open it."
             fi
             echo
-            echo "SHA-256 of the dmg: \`$(cut -d' ' -f1 "dist/$dmg.sha256")\`. SHA256SUMS lists the dmg and the licences file of this release; to check them, save them in one folder and run \`shasum -a 256 -c SHA256SUMS\` there."
+            echo "SHA-256 of the dmg: \`$(cut -d' ' -f1 "dist/$dmg.sha256")\`. SHA256SUMS lists the dmg, its copy under the name that never changes and the licences file of this release; to check the files you have, save them in one folder with SHA256SUMS and run \`shasum -a 256 --ignore-missing -c SHA256SUMS\` there."
             echo
             # The notes of a version that has a text in the tree (release/WHAT_CHANGED_alpha2.md for 0.1.0-alpha.2) go in as they are; with
             # no text, the old line.
@@ -428,7 +431,8 @@ jobs:
           set -euo pipefail
           cd dist
           dmg="Cursio-$VERSION-arm64.dmg"
-          for f in "$dmg" "$dmg.sha256" SHA256SUMS THIRD-PARTY-LICENSES.txt RELEASE_NOTES.md; do
+          # Cursio-arm64.dmg is the same file under the name that never changes (release/stable_names.sh): the address that the site's Download button points at.
+          for f in "$dmg" "$dmg.sha256" SHA256SUMS THIRD-PARTY-LICENSES.txt RELEASE_NOTES.md Cursio-arm64.dmg; do
             [ -f "$f" ] || { echo "::error::$f is not among the files of the build"; exit 1; }
           done
           # The files went through an upload and a download: they are still what was made. (shasum is on a Mac and on Ubuntu; sha256sum is
@@ -448,6 +452,6 @@ jobs:
           [ "$PRE" != true ] || flags+=(--prerelease)
           # The tag exists in this repository and must be the one this run started from.
           flags+=(--verify-tag)
-          url=$(gh release create "$TAG" "${flags[@]}" "$dmg" "$dmg.sha256" SHA256SUMS THIRD-PARTY-LICENSES.txt)
+          url=$(gh release create "$TAG" "${flags[@]}" "$dmg" "$dmg.sha256" SHA256SUMS THIRD-PARTY-LICENSES.txt Cursio-arm64.dmg)
           echo "A DRAFT release for $TAG is in $repo: $url"
           echo "A person reads it, writes what changed, and presses Publish." | tee -a "$GITHUB_STEP_SUMMARY"

@@ -35,7 +35,7 @@ use crate::config::Language;
 
 /// The text itself in English and the words of the table in another language (see the top of the file). Only a screen asks for a plain text, and
 /// the session server has none, so a build without the window does not use it.
-#[cfg_attr(not(feature = "gui"), allow(unused_macros))]
+#[allow(unused_macros)]
 macro_rules! tr {
     ($text:expr $(,)?) => {
         $crate::i18n::text($text)
@@ -122,7 +122,7 @@ pub fn english() -> bool {
 
 /// The language at start: English where nobody reads the words (a test, the session server), and otherwise what the settings file and the system say.
 fn start() -> Lang {
-    if cfg!(test) || cfg!(not(feature = "gui")) {
+    if cfg!(test) || !crate::flavour::has_window() {
         return Lang::En;
     }
     decide(crate::config::language_chosen(), &system_languages(), std::env::var_os("CURSIO_SCRIPT").is_some())
@@ -150,15 +150,9 @@ fn lang_of(tag: &str) -> Option<Lang> {
     }
 }
 
-/// The languages the person asked the system for, the most wanted first.
-#[cfg(feature = "gui")]
+/// The languages the person asked the system for, the most wanted first (none in a program that cannot ask, `host`).
 fn system_languages() -> Vec<String> {
-    sys_locale::get_locales().collect()
-}
-
-#[cfg(not(feature = "gui"))]
-fn system_languages() -> Vec<String> {
-    Vec::new()
+    crate::host::system_languages()
 }
 
 /// A row of a table, as the file has it (the text is still written with `\n`, `\t` and `\\`).
@@ -260,11 +254,21 @@ fn text_in(table: Option<&Table>, key: &'static str) -> &'static str {
     table.and_then(|table| table.words.get(key)).copied().unwrap_or(key)
 }
 
+/// The letters and digits of a text as a name, whatever language the window speaks: the table that `i18n::source` reads the English of a text from is made
+/// of these names, and asking `source` for them from there would ask it about itself.
+pub fn letters_of(label: &str, instead: impl FnOnce() -> String) -> String {
+    let slug: String = label
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch.to_ascii_lowercase() } else { '-' })
+        .collect();
+    let slug = slug.trim_matches('-');
+    if slug.is_empty() { instead() } else { slug.to_string() }
+}
+
 /// The English that a text on the screen was asked for with, when the window speaks another language and the text is the table's word for it. The names that scripts and tests press a
 /// control by are made of the English (`probe::slug`), so they do not change with the language of the window. A text that is no word of the table, or that more than one English text is
 /// told by, is its own source, unless those English texts make one name (`Split Down` and `Split down` are told by one Russian text, and the name of both is `split-down`): then the first
 /// of them in the order of the letters is the source. In an English window every text is.
-#[cfg(feature = "gui")]
 pub fn source(shown: &str) -> &str {
     let Some(table) = table() else { return shown };
     if let Some(english) = spoken().lock().ok().and_then(|told| told.get(shown).copied()) {
@@ -276,7 +280,6 @@ pub fn source(shown: &str) -> &str {
 
 /// A sentence that was made with a value in it (`Rule of composer.line`, from the row `Rule of {place}`) is no word of the table, so `source` cannot find the English of it by its
 /// words: the place that makes one says it here, once, with the English that the same sentence is in an English window, and `source` gives that English back.
-#[cfg(feature = "gui")]
 pub fn spoken_as(shown: &'static str, english: &'static str) {
     if shown != english
         && let Ok(mut told) = spoken().lock()
@@ -286,16 +289,14 @@ pub fn spoken_as(shown: &'static str, english: &'static str) {
 }
 
 /// What `spoken_as` was told, for the whole run of the program.
-#[cfg(feature = "gui")]
 fn spoken() -> &'static std::sync::Mutex<HashMap<&'static str, &'static str>> {
     static SPOKEN: OnceLock<std::sync::Mutex<HashMap<&'static str, &'static str>>> = OnceLock::new();
     SPOKEN.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
 /// For each text of a table, the English that it is told by: none where it is the word of more than one English text that do not make one name.
-#[cfg(feature = "gui")]
 fn back_of(table: &Table) -> HashMap<&'static str, Option<&'static str>> {
-    let name = |english: &str| crate::probe::letters_of(english, String::new);
+    let name = |english: &str| letters_of(english, String::new);
     let mut rows: Vec<(&'static str, &'static str)> = table.words.iter().map(|(&key, &words)| (key, words)).collect();
     // The order of the letters, so that the same English text comes first on every run.
     rows.sort_unstable();

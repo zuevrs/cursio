@@ -43,8 +43,7 @@ fn picture_named(words: &str) -> Option<PathBuf> {
     if words.len() > MOST_WORDS {
         return None;
     }
-    let word = words.trim();
-    let word = word.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).unwrap_or(word);
+    let word = path_of_word(words.trim());
     if word.chars().any(char::is_control) {
         return None;
     }

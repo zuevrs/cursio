@@ -8,6 +8,7 @@ use super::ship_view::message_well;
 use crate::workspace::files_view::{search_well, DOCK_HEAD};
 use crate::workspace::glass_edges_window_tests::{open_scene, resize, LOOKS, SCENES};
 use crate::workspace::popover_kit::{click, spots};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// The window the scenes are read in, wide enough for the panel at any width the tests give it.
@@ -278,6 +279,40 @@ fn the_tree_has_a_root_row_that_says_the_folder_and_folds_the_tree_and_every_row
         assert!(told(cx, &view).contains(&format!("files root: {folder} main (open)\n")), "{name}: and the root row says it is open");
         cx.update_window(handle, |_, window, _| window.remove_window()).ok();
     }
+}
+
+/// A key that is held repeats, and a repeat is nobody's second press (`is_held`): every stop of the panels does what its press does when Enter or Space reaches it (`stop_keys`), and the
+/// root row folded the tree and opened it again at every repeat, as a button that reverts a hunk would have gone on to revert the next.
+#[gpui_kit::test]
+fn an_enter_that_is_held_on_a_stop_of_the_panel_presses_it_once_and_not_at_every_repeat(cx: &mut TestAppContext) {
+    let project = Project::make("held");
+    let (_guard, handle, view) = files_window(cx, InterfaceStyle::Classic, false, 280.0, &project);
+    spots(cx, handle, "");
+    let folder = crate::projects::name_of(&project.0);
+    cx.update_window(handle, |_, window, cx| {
+        window.activate_window();
+        let stop = view.read(cx).card_stop_handle("files-root", cx);
+        window.focus(&stop, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    let enter = |cx: &mut TestAppContext, is_held: bool| {
+        cx.update_window(handle, |_, window, cx| {
+            let keystroke = crate::testkit::keys::parse("enter").expect("a keystroke");
+            window.dispatch_event(gpui_kit::PlatformInput::KeyDown(gpui_kit::KeyDownEvent { keystroke, is_held, prefer_character_input: false }), cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+    };
+    enter(cx, false);
+    assert!(told(cx, &view).contains(&format!("files root: {folder} main (folded)\n")), "the press folded the tree: {}", told(cx, &view));
+    // Five repeats come behind the press: six turns of a fold are the fold it began with, so a repeat that acts leaves the tree open.
+    for _ in 0..5 {
+        enter(cx, true);
+    }
+    assert!(told(cx, &view).contains(&format!("files root: {folder} main (folded)\n")), "a repeat is nobody's second press: {}", told(cx, &view));
 }
 
 // ---- the empty and the short, and the rim (design65 item 4) -------------------------------------------------------------------------------------------

@@ -54,9 +54,9 @@ fn the_palette_offers_pop_out_for_a_tiled_pane_and_return_for_a_float_and_each_d
     // The only pane of a tab has no hand to offer: neither line is listed.
     run(cx, handle, &view, |ws, _, _| ws.active = 1);
     assert_eq!(offered(cx), (false, false));
-    // The titles and the key are the words of the picture.
-    assert_eq!((Command::PopOutPane.title(), Command::PopOutPane.shortcut()), ("Pop out pane", Some("\u{2303}\u{2318}P")));
-    assert_eq!((Command::ReturnPaneToSplit.title(), Command::ReturnPaneToSplit.shortcut()), ("Return pane to split", Some("\u{2303}\u{2318}P")));
+    // The two lines are one key that toggles, whichever of them is offered.
+    assert_eq!(Command::PopOutPane.shortcut(), Some("\u{2303}\u{2318}P"));
+    assert_eq!(Command::ReturnPaneToSplit.shortcut(), Some("\u{2303}\u{2318}P"));
 }
 
 #[gpui_kit::test]
@@ -112,7 +112,7 @@ fn the_menu_has_the_line_and_its_words_follow_the_pane(cx: &mut TestAppContext) 
     assert!(names.contains(&"pane-menu-float".to_string()), "{names:?}");
     cx.update(|cx| {
         let says = view.read(cx).pane_menu.as_ref().map(|menu| menu.says.clone()).unwrap_or_default();
-        assert!(says.contains("Picture in picture"), "{says}");
+        assert!(says.contains("Float pane"), "{says}");
     });
     // Chosen, the line pops the pane out and the menu is put away.
     click(cx, handle, "pane-menu-", "pane-menu-float");
@@ -122,13 +122,13 @@ fn the_menu_has_the_line_and_its_words_follow_the_pane(cx: &mut TestAppContext) 
         assert_eq!(corner_of(ws, 1), Some(Corner::BottomRight));
         assert!(ws.pane_menu.is_none());
     });
-    // The same line of the float says Return to split, and puts it back.
+    // The same line of the float says Dock pane, and puts it back.
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.open_pane_menu(1, at, window, cx))).unwrap();
     let names = drawn(cx, handle, "pane-menu-");
     assert!(names.contains(&"pane-menu-float-return".to_string()) && !names.contains(&"pane-menu-float".to_string()), "{names:?}");
     cx.update(|cx| {
         let says = view.read(cx).pane_menu.as_ref().map(|menu| menu.says.clone()).unwrap_or_default();
-        assert!(says.contains("Return to split") && !says.contains("Picture in picture"), "{says}");
+        assert!(says.contains("Dock pane") && !says.contains("Float pane"), "{says}");
     });
     click(cx, handle, "pane-menu-", "pane-menu-float-return");
     settle(cx, handle);

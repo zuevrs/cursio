@@ -1050,13 +1050,11 @@ pub fn hooked(agent: &str) -> (Hooked, String) {
 }
 
 /// How `agent` stands with Cursio's hooks inside `folder`, without changing anything.
-#[cfg(any(feature = "gui", test))]
 pub fn hooked_in_folder(agent: &str, folder: &Path) -> (Hooked, String) {
     hooked_in(agent, folder)
 }
 
 /// Installs or uninstalls Cursio's hooks for `agent` inside `folder`, backing up any existing settings file.
-#[cfg(any(feature = "gui", test))]
 pub fn change_in_folder(verb: &str, agent: &str, folder: &Path) -> (Vec<String>, Option<String>) {
     let key = key_of_word(agent);
     match crate::hooks::runs_hook_command(key).and_then(|spec| spec.hooks) {

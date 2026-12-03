@@ -2,7 +2,6 @@
 //! the tabs in a new order, naming them, and the picture of one being carried.
 
 use crate::config::ClosedTab;
-use crate::graphemes::is_unseen;
 use crate::design::{self, Surface, Tone};
 use crate::theme::Theme;
 use crate::scale::px;
@@ -182,6 +181,11 @@ pub fn grouped_order(projects: &[Option<&Path>]) -> Vec<usize> {
     }
     order
 }
+
+/// How wide the chip of the ONE tab of a strip that floats in a capsule is where the strip has the room: Rex Beta's own width of a tab (0x100688604: 240 while the tabs fit, shared down to 64 from there), so
+/// that the capsule of the one tab is the long pill of its toolbar and not a chip hugging its title. The strip gives up the rest down to what the name needs (`lone_need`); the tabs of a crowd
+/// keep the rule of `cell_width` and `fill_width`.
+pub const LONE_WIDTH: f32 = 240.0;
 
 /// The least a tab is wide, and the gap between two (the table's own, `design::rhythm::BETWEEN_TABS`).
 pub const MIN_WIDTH: f32 = 92.0;
@@ -608,8 +612,9 @@ pub fn is_program_path(title: &str) -> bool {
 
 fn tidy(text: &str, longest: usize) -> Option<String> {
     // What is not for the eye (a zero-width mark, one that turns the text round) is no part of a name that is read, and a word that was only
-    // that is no word: it goes before the blanks are counted, or the blanks on both sides of it would stay as two.
-    let seen: String = text.chars().filter(|ch| !is_unseen(*ch)).collect();
+    // that is no word: it goes before the blanks are counted, or the blanks on both sides of it would stay as two. A joiner between two letters
+    // or two emoji is not of it: it is what makes a family one picture and keeps the half-space of a Persian word (`graphemes::without_unseen_keeping_joiners`).
+    let seen = crate::graphemes::without_unseen_keeping_joiners(text);
     let line: Vec<&str> = seen
         .split(|ch: char| ch.is_whitespace() || ch.is_control())
         .filter(|word| !word.is_empty())
@@ -2000,3 +2005,5 @@ mod block_tests;
 // What a drop on a project's heading, or the line of a menu that moves a tab to a project, does with the tabs it brings in (`join_project`, b4266).
 #[cfg(test)]
 mod join_tests;
+#[cfg(test)]
+mod name_joiners_tests;

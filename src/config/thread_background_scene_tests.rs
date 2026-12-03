@@ -22,8 +22,9 @@ fn a_scenes_key_is_read_as_it_stands_whether_or_not_a_plugin_gives_it() {
         assert_eq!(read.thread_background.word(), key, "the word that is written is the word that is read");
         assert_eq!(ThreadBackground::from_word(key), Some(read.thread_background.clone()), "{key}");
     }
-    // The five words are still the five, and a scene that wears the name of one of them is a scene, with its plugin before the slash.
-    assert_eq!(ThreadBackground::from_word("aurora"), Some(ThreadBackground::Aurora));
+    // The two words are still the two, a word of a picture that went is the field, and a scene that wears the name of one of them is a scene, with its plugin before the slash.
+    assert_eq!(ThreadBackground::from_word("off"), Some(ThreadBackground::Off));
+    assert_eq!(ThreadBackground::from_word("aurora"), Some(ThreadBackground::Glyphs), "MENDED to the new fact (rule 8): the word alone is read as the field");
     assert_eq!(ThreadBackground::from_word("forest/aurora"), Some(ThreadBackground::Scene("forest/aurora".to_string())));
     // A key that is the longest the ids allow on both sides is read; one letter more on either side is not.
     let (plugin, scene) = ("p".repeat(40), "s".repeat(40));
@@ -46,20 +47,20 @@ fn a_scenes_key_stays_in_the_file_as_written_when_something_else_is_changed_and_
     // The key is picked: one line at the top, the key itself, and it reads back.
     let key = ThreadBackground::Scene("forest/dawn".to_string());
     let pick = Pick::ThreadBackground(key.clone());
-    for from in [TEMPLATE, "", "thread_background = \"dusk\"\n"] {
+    for from in [TEMPLATE, "", "thread_background = \"off\"\n"] {
         let written = apply(from, &pick.changes()).unwrap();
         assert_eq!(Config::parse(&written).unwrap().thread_background, key, "{written}");
         assert_eq!(written.lines().filter(|line| line.starts_with("thread_background")).count(), 1, "{written}");
         assert!(written.lines().take_while(|line| !line.starts_with('[')).any(|line| line == "thread_background = \"forest/dawn\""), "{written}");
     }
-    // And one of the five picked over a scene's key takes the key out for good: it is the person's own choice.
-    let back = apply(start, &Pick::ThreadBackground(ThreadBackground::Dusk).changes()).unwrap();
-    assert_eq!(Config::parse(&back).unwrap().thread_background, ThreadBackground::Dusk, "{back}");
+    // And one of the two picked over a scene's key takes the key out for good: it is the person's own choice.
+    let back = apply(start, &Pick::ThreadBackground(ThreadBackground::Off).changes()).unwrap();
+    assert_eq!(Config::parse(&back).unwrap().thread_background, ThreadBackground::Off, "{back}");
     assert!(!back.contains("forest/dawn"), "{back}");
 }
 
 #[test]
-fn a_word_that_is_neither_one_of_the_five_nor_written_as_a_scenes_key_costs_that_key_and_not_the_file() {
+fn a_word_that_is_neither_one_of_the_two_nor_written_as_a_scenes_key_costs_that_key_and_not_the_file() {
     let bad = [
         "matrix", "plain", "Aurora", "forest/", "/dawn", "/", "forest//dawn", "forest/dawn/x", "Forest/dawn", "forest/Dawn", "forest/da wn", "forest /dawn", " forest/dawn", "forest/dawn ",
         "-forest/dawn", "forest/-dawn", "_forest/dawn", "forest\\dawn", "../x/dawn", "forest/../dawn", "forest/dawn.png", "forest/dawn\u{200b}", "",

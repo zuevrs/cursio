@@ -95,7 +95,7 @@ impl ChatView {
             }
         } else if self.resumes_on_message(cx) {
             // The band above says how it ended, and the field under it is the way back: a message resumes the Thread (`resume_by_message`, b2415).
-            self.resume_field_words(cx).to_string()
+            self.resume_field_words(window, cx)
         } else if let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.over && !log.login) {
             // A Thread with no agent has no start to wait for: its field is shut, and says what the line under it says (`shut_field_words`).
             shut_field_words(log.agentless, &log.who, self.machine.as_deref(), self.terminal.read(cx).chat_command())
@@ -682,7 +682,10 @@ impl ChatView {
                 continue;
             }
             let path = Path::new(&path_str);
-            let size = std::fs::metadata(path).map_or(0, |meta| meta.len());
+            // A file that is gone since the draft was kept (or is a folder now) is not put back as a chip of no size: the agent could not read it, and the chip would say it could.
+            let Some(size) = std::fs::metadata(path).ok().filter(|meta| meta.is_file()).map(|meta| meta.len()) else {
+                continue;
+            };
             let lines = count_lines(path, size);
             self.files.push(Attached { path: path_str, size, lines, pill: None });
         }
@@ -698,6 +701,11 @@ impl ChatView {
     /// What the list is told when the conversation changes: rows that came, and rows that are not as they
     /// were.
     pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
+        // A stop that the person asked for is kept for as long as its subagent is in the roster: the id of one that left it and comes again is another job's, and is not shown stopped.
+        if !self.cancelled_subagents.is_empty() {
+            let roster: HashSet<String> = self.terminal.read(cx).chat().map(|log| log.subagents.iter().map(|sub| sub.id.clone()).collect()).unwrap_or_default();
+            self.cancelled_subagents.retain(|id| roster.contains(id));
+        }
         // The end of a turn is the moment that the prompt cache was last used: it is noticed as the program's news comes, with the tab in front or not (`cache_hint`).
         self.cache_look(cx);
         // The pictures that the agent's calls of computer use brought go to the card of the windows it looks at, as they come (`computer_card.rs`). It is read from the data before any early
@@ -805,6 +813,9 @@ impl ChatView {
         // were told again (`Event::Resumed` comes after them), the turns that were set as ones that go on are set again, from the first.
         let turn_cut = if grew_cleanly && !self.slots.is_empty() && log.history == self.history {
             let last = log.items[..self.slots.len()].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).unwrap_or(0);
+            // The turn is set from the message that opened it: a message that was steered into a turn that goes on is a part of it (b5053), and the calls that its permissions are paired
+            // with, and the tasks that its end counts, may stand before it.
+            let last = super::list_slots::turn_opening(&log.items, log.history, last);
             // A question that says again the one before it is set with the tries before it: their ends are folded by what comes after.
             chat::first_try(&log.items, last)
         } else {
@@ -1110,7 +1121,7 @@ impl ChatView {
             // had nothing that could wait is told so: what waits stays in the strip, and `Try again` sends it (`carry_over`).
             let wrote = !self.composer.read(cx).value().trim().is_empty() || !self.files.is_empty();
             if wrote && self.held.is_empty() && self.terminal.read(cx).chat().is_some_and(chat_states::did_not_open) {
-                self.terminal.update(cx, |terminal, cx| terminal.note(chat_states::NOT_SENT_NOT_OPEN, cx));
+                self.terminal.update(cx, |terminal, cx| terminal.note(tr!(chat_states::NOT_SENT_NOT_OPEN), cx));
             }
             return;
         }

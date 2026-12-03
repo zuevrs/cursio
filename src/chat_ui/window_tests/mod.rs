@@ -527,6 +527,8 @@ mod isolation_first;
 mod held_not_read_back;
 mod revived_key;
 mod left_card;
+// The plan is said in one place: where the tab list says it at its foot, the line under the field is not drawn (`limits_strip`).
+mod list_limits_line;
 mod isolation_note;
 mod isolation_making;
 mod stop_not_heard;
@@ -682,8 +684,6 @@ mod thread_pane_menu;
 mod cold_thread_field_free;
 // What a view holds of the settings that the window gives every open Thread, for the test of the side card's view (b2958).
 mod settings_held;
-// The backgrounds of an empty Thread besides the field of glyphs, in a window: under the room, still without motion, dissolved by the first message, kept when the pane cannot move, the dots that follow the pointer (b2636).
-mod thread_backdrops;
 // The chip of a window that a key took the picture of: one chip, called by its app and its title, with the file under it (b2604).
 mod window_chip;
 // The `+` of the field offers the windows of other apps where the capture is on (b2604).
@@ -900,3 +900,15 @@ mod tray_tasks;
 mod rules_offer;
 // The pills of the row over the field are stops of the Tab key (b4460): reached by Tab, opened by Enter, and a press of the pointer leaves the keyboard in the field.
 mod foot_chip_stops;
+// A Thread on another computer draws no chip of files to attach: the paths its agent named are of a disk that this window cannot read (b4839).
+mod files_chip_remote;
+// What one drop or pick of files leaves out is told: the files with no room in one line, a long run of refusals by name for the first few and counted after, and no more path pills than a message holds (b4924).
+mod attach_limits;
+// A move of a line of the queue tells the program the line's words with its places (b4841).
+mod queue_move_words;
+// The list of offers stays as the person has it while it is read again: the arrow, the row that a press takes, and the skills of another folder or agent (b4844).
+mod offer_list_steadiness;
+// A file that does not go along with the message is told, not skipped: one that is gone and one that the message has no room for (b4846).
+mod attach_says_why;
+// A file of a kept draft that is gone is not put back as a chip of no size (b4846).
+mod draft_gone_file;

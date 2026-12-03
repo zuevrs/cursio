@@ -10,7 +10,7 @@ fn opens(file: &str) -> bool {
 }
 
 /// Every row that `More` has a state of, as a file would move it, with the row it is.
-const MOVED: [(&str, &str); 28] = [
+const MOVED: [(&str, &str); 29] = [
     ("Programs to follow", "agent_programs = [\"my-agent\"]"),
     ("Agents in the palette", "[[agents]]\nname = \"mine\"\ncommand = \"mine --go\""),
     ("Let agents bring a tab to the front", "agents_may_focus = true"),
@@ -24,6 +24,8 @@ const MOVED: [(&str, &str); 28] = [
     ("New message at the top", "new_page = false"),
     ("Let idle Threads sleep", "thread_sleep = \"off\""),
     ("Carry on agents after a restart", "resume_agents = false"),
+    // The key is off until it is said, so `true` is the word that moves it (the row stood on the About page until b4532).
+    ("Press Return for me when I update an agent", "agent_update_return = true"),
     ("Fence OpenCode, omp and Pi", "fence_agents = true"),
     ("Draw visuals in replies", "draw_visuals = true"),
     ("Thread text size", "thread_text = \"large\""),
@@ -45,7 +47,7 @@ const MOVED: [(&str, &str); 28] = [
 ];
 
 /// What a file says when it says what is already so, in as many words: not a change.
-const SAID: [&str; 19] = [
+const SAID: [&str; 20] = [
     "",
     "diff_view = \"unified\"",
     "thread_text = \"normal\"",
@@ -64,6 +66,7 @@ const SAID: [&str; 19] = [
     "show_tips = true",
     "show_status_bar = true",
     "spell_check = false",
+    "agent_update_return = false",
     "[orchestration]\nenabled = true\nmax_depth = 1\nmax_children = 6",
 ];
 

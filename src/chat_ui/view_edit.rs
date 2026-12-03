@@ -73,7 +73,7 @@ impl ChatView {
 
     /// Rolls back both the conversation transcript to turn `ix` and the working tree checkpoint (or file patches) for the reverted turns.
     /// If dirty files on disk would conflict with a checkpoint, displays a confirmation pill first (`revert-confirm-{ix}`). It is two
-    /// halves with his words between them: the files (`revert_files`), his words into the field, and the cut of the list (`cut_to`).
+    /// halves with his words between them: the files (`revert_files_then`, which goes on with the rest when they are back), his words into the field, and the cut of the list (`cut_to`).
     /// The edit box (`edit_send`) takes the same two halves and says its own words after them instead.
     pub(crate) fn revert_to_here(&mut self, ix: usize, force_overwrite: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.terminal.read(cx).chat().is_some_and(|log| !log.over && (log.working.is_some() || log.asked().is_some())) {
@@ -84,32 +84,45 @@ impl ChatView {
         }
         // What he said is read before anything is changed: the cut takes it from the list.
         let user_restore = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix));
-        let Some(keep) = self.revert_files(ix, force_overwrite, cx) else { return };
-        self.editing = None;
-        if let Some((text, files)) = user_restore {
-            self.prior_draft = Some(self.draft(cx));
-            self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
-            self.composer.update(cx, |input, cx| {
-                input.replace_all(text.clone(), window, cx);
-                input.set_cursor_position(end_of(&text), window, cx);
-            });
-            self.empty = text.trim().is_empty();
-        }
-        self.cut_to(keep, cx);
-        if self.local {
-            cx.emit(ChatEvent::RestartFrom { keep, say: None });
-        } else {
-            let _ = self.terminal.read(cx).send_chat(&chat::Input::Truncate { keep });
-        }
+        self.revert_files_then(ix, force_overwrite, window, cx, move |this, keep, window, cx| {
+            this.editing = None;
+            if let Some((text, files)) = user_restore {
+                this.prior_draft = Some(this.draft(cx));
+                this.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+                this.composer.update(cx, |input, cx| {
+                    input.replace_all(text.clone(), window, cx);
+                    input.set_cursor_position(end_of(&text), window, cx);
+                });
+                this.empty = text.trim().is_empty();
+            }
+            this.cut_to(keep, cx);
+            if this.local {
+                cx.emit(ChatEvent::RestartFrom { keep, say: None });
+            } else {
+                let _ = this.terminal.read(cx).send_chat(&chat::Input::Truncate { keep });
+            }
+        });
     }
 
     /// The first half of taking the conversation back to the message at `ix`: the files of the turns that are cut go back to how they were
-    /// before it (from the checkpoints of the turns; where there are none, from the hunks of what the agent edited), on this computer.
-    /// Where dirty files would be overwritten and `force_overwrite` is not said, nothing is changed and the pill that asks is shown instead.
-    /// The place where the list is cut (`keep`) once the files are done, and the questions are let go of; none where a question was put,
-    /// or where there is no conversation.
-    pub(super) fn revert_files(&mut self, ix: usize, force_overwrite: bool, cx: &mut Context<Self>) -> Option<usize> {
-        let (cwd, keep, checkpoints, patch_hunks) = self.terminal.read(cx).chat().map(|log| {
+    /// before it (from the checkpoints of the turns; where there are none, from the hunks of what the agent edited), on this computer. Then `then` is
+    /// given the place where the list is cut (`keep`) once the files are done, and the questions are let go of. Where checkpoints are read, git is asked and
+    /// the files are written off the window's thread (b4843: a second press meanwhile does nothing, and `then` comes when they are done); where there are
+    /// none the files are the window's own few and `then` follows at once. Where dirty files would be overwritten and `force_overwrite` is not said,
+    /// nothing is changed and the pill that asks is shown instead; where the files could not be put back, the conversation is left as it is and the
+    /// chat says why (b4842). Nothing follows where a question was put, or where there is no conversation.
+    pub(super) fn revert_files_then(
+        &mut self,
+        ix: usize,
+        force_overwrite: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        if self.reverting {
+            return;
+        }
+        let Some((cwd, keep, checkpoints, patch_hunks)) = self.terminal.read(cx).chat().map(|log| {
             // The folder the agent works in as a path of the disk (`ChatLog::folder`: it SAYS `~/proj`, which as a path is a relative one and put the files of a
             // revert in a place that is not the Thread's), else the pane's own.
             let cwd = log.folder().or_else(|| self.terminal.read(cx).cwd.clone()).unwrap_or_default();
@@ -132,55 +145,62 @@ impl ChatView {
                 }
             }
             (cwd, keep, checkpoints, patch_hunks)
-        })?;
+        }) else {
+            return;
+        };
 
-        if self.local {
-            if !checkpoints.is_empty() {
-                // Check checkpoints from newest to oldest, accounting for changes undone by newer turns in the batch.
-                let readings = crate::chat_checkpoint::read_many(&checkpoints);
-                let mut all_conflicts = Vec::new();
-                for (_, reading) in &readings {
-                    for c in &reading.conflicts {
-                        if !all_conflicts.contains(c) {
-                            all_conflicts.push(c.clone());
+        if self.local && !checkpoints.is_empty() {
+            self.reverting = true;
+            cx.spawn_in(window, async move |this, cx| {
+                let done = cx.background_executor().spawn(async move { put_back_turns(&checkpoints, force_overwrite) }).await;
+                this.update_in(cx, |this, window, cx| {
+                    this.reverting = false;
+                    match done {
+                        Ok(()) => {
+                            this.revert_confirm = None;
+                            this.revert_ask = None;
+                            then(this, keep, window, cx);
                         }
-                    }
-                }
-                if !all_conflicts.is_empty() && !force_overwrite {
-                    self.revert_confirm = Some((ix, keep, all_conflicts));
-                    cx.notify();
-                    return None;
-                }
-                for (turn, reading) in readings {
-                    let overwrite = if force_overwrite { reading.conflicts.clone() } else { Vec::new() };
-                    let _ = crate::chat_checkpoint::undo(&turn.root, &reading.start, &reading.end, &overwrite);
-                }
-            } else if !patch_hunks.is_empty() {
-                let any_exists = patch_hunks.iter().any(|(fallback, hunk)| {
-                    hunk.path.as_deref().or(fallback.as_deref()).is_some_and(|raw| {
-                        let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
-                        let direct = Path::new(cleaned);
-                        // A share or a device of Windows is not asked about (the disk would be the network): the undo refuses it in its own words.
-                        if direct.is_absolute() { crate::os_fs::is_far_from(direct, Some(cwd.as_path())) || direct.exists() } else { cwd.join(direct).exists() }
-                    })
-                });
-                if any_exists {
-                    if !force_overwrite {
-                        if let Err(err) = chat_tools::revert_turn_hunks(&cwd, &patch_hunks) {
-                            self.revert_confirm = Some((ix, keep, vec![tr_f!("{err} (Go back in the Thread only)", err = err)]));
+                        Err(Stopped::Changed(conflicts)) => {
+                            this.revert_confirm = Some((ix, keep, conflicts));
                             cx.notify();
-                            return None;
                         }
-                    } else {
-                        let _ = chat_tools::revert_nonconflicting_turn_hunks(&cwd, &patch_hunks);
+                        Err(Stopped::Failed(why)) => {
+                            let words = tr_f!("The files were not put back: {why}", why = why);
+                            this.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                        }
                     }
+                })
+                .ok();
+            })
+            .detach();
+            return;
+        }
+        if self.local && !patch_hunks.is_empty() {
+            let any_exists = patch_hunks.iter().any(|(fallback, hunk)| {
+                hunk.path.as_deref().or(fallback.as_deref()).is_some_and(|raw| {
+                    let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
+                    let direct = Path::new(cleaned);
+                    // A share or a device of Windows is not asked about (the disk would be the network): the undo refuses it in its own words.
+                    if direct.is_absolute() { crate::os_fs::is_far_from(direct, Some(cwd.as_path())) || direct.exists() } else { cwd.join(direct).exists() }
+                })
+            });
+            if any_exists {
+                if !force_overwrite {
+                    if let Err(err) = chat_tools::revert_turn_hunks(&cwd, &patch_hunks) {
+                        self.revert_confirm = Some((ix, keep, vec![tr_f!("{err} (Go back in the Thread only)", err = err)]));
+                        cx.notify();
+                        return;
+                    }
+                } else {
+                    let _ = chat_tools::revert_nonconflicting_turn_hunks(&cwd, &patch_hunks);
                 }
             }
         }
 
         self.revert_confirm = None;
         self.revert_ask = None;
-        Some(keep)
+        then(self, keep, window, cx);
     }
 
     /// What is carried over when the pane's chat session is replaced in-place (`switch_agent_in_pane` / `restart_pane_from`).
@@ -234,6 +254,9 @@ impl ChatView {
     pub(super) fn cut_to(&mut self, keep: usize, cx: &mut Context<Self>) {
         self.kept_turns.retain(|&t, _| t < keep);
         self.edit_drafts.retain(|&at, _| at < keep);
+        if let Some(log) = self.terminal.read(cx).chat() {
+            super::view_hunks::marks_before(&mut self.hunk_states, &log.items, keep);
+        }
         self.cached_mcp_servers = (0, Vec::new());
         self.terminal.update(cx, |terminal, cx| {
             terminal.chat_spent(chat::ChatLog::TRUNCATE_TAG + keep, cx);
@@ -609,17 +632,25 @@ impl ChatView {
             self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
             return false;
         }
-        let keep = if put_back {
-            match self.revert_files(ix, force_overwrite, cx) {
-                Some(keep) => keep,
-                None => return false,
+        if put_back {
+            // The files go back first, and where git is asked that is off the window's thread: the rest follows when they are (`edit_cut`), and what is true of it is that it is going.
+            if self.reverting {
+                return false;
             }
-        } else {
-            let Some(plan) = self.terminal.read(cx).chat().map(|log| edit_box::edit_plan(&log.items, ix, self.local)) else { return false };
-            self.revert_confirm = None;
-            self.revert_ask = None;
-            plan.keep
-        };
+            self.revert_files_then(ix, force_overwrite, window, cx, move |this, keep, window, cx| {
+                this.edit_cut(ix, keep, words, files, window, cx);
+            });
+            return true;
+        }
+        let Some(plan) = self.terminal.read(cx).chat().map(|log| edit_box::edit_plan(&log.items, ix, self.local)) else { return false };
+        self.revert_confirm = None;
+        self.revert_ask = None;
+        self.edit_cut(ix, plan.keep, words, files, window, cx)
+    }
+
+    /// The second half of `edit_commit`, once the files are as they are to be: the list is cut at `keep`, the box is gone and the words are said. Whether it went.
+    fn edit_cut(&mut self, ix: usize, keep: usize, words: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let say = chat::Input::Say { text: words.clone(), files: files.clone() };
         if self.local {
             self.edit_drafts.remove(&ix);
             self.editing = None;
@@ -659,4 +690,33 @@ impl ChatView {
             Some(RevertAsk { ix, preview: Preview::Failed(why), .. }) => format!("revert asked at {ix}: failed: {why}"),
         }
     }
+}
+
+/// Why the files of the turns that a `Go back` cuts were not put back: files were changed since the turns ended (the pill under his message asks what to do with them), or they could not be (in git's
+/// own words, or the program's).
+enum Stopped {
+    Changed(Vec<String>),
+    Failed(String),
+}
+
+/// Reads what putting the turns back would do, and puts them back, newest first (`read_many`). This asks git and writes the files, so it is for a thread of its own and never the window's. Files that were
+/// changed since a turn ended are asked about before anything is written, unless `force_overwrite` says that they go too; the first turn that cannot be put back stops it, and what it said is why.
+fn put_back_turns(turns: &[crate::chat_checkpoint::Turn], force_overwrite: bool) -> Result<(), Stopped> {
+    let readings = crate::chat_checkpoint::read_many(turns);
+    let mut changed: Vec<String> = Vec::new();
+    for (_, reading) in &readings {
+        for file in &reading.conflicts {
+            if !changed.contains(file) {
+                changed.push(file.clone());
+            }
+        }
+    }
+    if !changed.is_empty() && !force_overwrite {
+        return Err(Stopped::Changed(changed));
+    }
+    for (turn, reading) in readings {
+        let overwrite = if force_overwrite { reading.conflicts.clone() } else { Vec::new() };
+        crate::chat_checkpoint::undo(&turn.root, &reading.start, &reading.end, &overwrite).map_err(Stopped::Failed)?;
+    }
+    Ok(())
 }

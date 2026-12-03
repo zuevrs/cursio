@@ -178,7 +178,6 @@ impl NotificationConfig {
     }
 
     /// The sound a state plays when its Sound cell is on, as the file has it: the one the state always had where the file says none (b3507).
-    #[cfg(any(feature = "gui", test))]
     pub fn tone_of(&self, state: State) -> super::SoundTone {
         match state {
             State::Working => self.working_tone,
@@ -189,7 +188,6 @@ impl NotificationConfig {
     }
 
     /// The four sounds, in the order of `STATES`: what the notifier is told once a tone is asked for (`Notifier::set_tones`).
-    #[cfg(any(feature = "gui", test))]
     pub fn tones(&self) -> [super::SoundTone; 4] {
         STATES.map(|state| self.tone_of(state))
     }

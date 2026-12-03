@@ -10,6 +10,10 @@ pub struct InstallWay {
     pub label: &'static str,
     /// The line, whole and on one line, with no Return at its end.
     pub line: &'static str,
+    /// ONE plain sentence that stands beside THIS line wherever it is shown (the first screen, the band of a Thread whose agent is not installed, the Agents page): what the line
+    /// needs of the computer and does not say itself, as an npm line that asks for a Node.js that a computer may not have. A way that is a `curl` or a `brew` line has none.
+    /// Written with `tr_const!` where it is a text. Shown and never typed; empty where there is nothing to add.
+    pub note: &'static str,
 }
 
 /// A window of versions of an agent's own program that is known not to work with Cursio, and what a person is told about it (A3). The program's own
@@ -72,17 +76,10 @@ pub struct FirstScreen {
     pub tells_by_itself: bool,
     /// What says that it is signed in.
     pub signed_in: SignedIn,
-    /// ONE plain sentence that stands beside the card's FIRST install line wherever that line is shown (the first screen, the band of a Thread whose agent is not
-    /// installed, the Agents page): what the line needs of the computer and does not say itself, as an npm line that asks for a newer Node than a computer may have.
-    /// Written with `tr_const!` where it is a text. Shown and never typed; empty where there is nothing to add.
-    pub install_note: &'static str,
-    /// The same sentence for the card's first line on a PC, where that is another line than on a Mac: Claude Code's and OpenCode's first line on a Mac is a `curl ... | bash` that needs nothing said, and their
-    /// only line on a PC is npm's, which needs Node.js. Empty where `install_note` is true on both systems (a card whose one line is npm's, or whose lines are `curl` ones on both).
-    pub install_note_windows: &'static str,
 }
 
 impl FirstScreen {
-    /// What most cards are: its hooks are set up, it says when it asks, its folder says it is here, nothing says it is signed in, and its install line needs nothing said.
+    /// What most cards are: its hooks are set up, it says when it asks, its folder says it is here, and nothing says it is signed in.
     pub const STANDARD: FirstScreen = FirstScreen {
         gives: "Shows when it works, waits for you or asks",
         tells_when_it_asks: true,
@@ -90,7 +87,5 @@ impl FirstScreen {
         home_marks: &[],
         tells_by_itself: false,
         signed_in: SignedIn::NOTHING,
-        install_note: "",
-        install_note_windows: "",
     };
 }

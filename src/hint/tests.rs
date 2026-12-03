@@ -71,7 +71,7 @@ fn the_line_that_asks_for_a_name_is_said_only_when_the_person_asked_for_it() {
     // Rex's words for it: the shape of the name, what is never a name, what is replaced, what is kept, when it changes, how loud it is.
     for needle in [
         "first request that names the work",
-        "`cursio name $CURSIO_PANE ",
+        "`cursio name \"$CURSIO_PANE\" ",
         "two to four lowercase words joined by hyphens",
         "never a generic label such as `claude`",
         "Replace a generated or generic label",

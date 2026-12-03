@@ -35,7 +35,7 @@ fn user(text: &str, files: &[&str]) -> Item {
 }
 
 fn ask(what: AskKind, title: &str, offers: &[&str], answer: Option<Answer>) -> Item {
-    Item::Ask(Ask { id: 1, what, title: title.into(), details: Vec::new(), offers: offers.iter().map(|offer| offer.to_string()).collect(), shape: Default::default(), answer })
+    Item::Ask(Box::new(Ask { id: 1, what, title: title.into(), details: Vec::new(), offers: offers.iter().map(|offer| offer.to_string()).collect(), shape: Default::default(), answer }))
 }
 
 fn step(what: &str, status: StepStatus) -> Step {

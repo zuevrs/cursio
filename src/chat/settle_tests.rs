@@ -2,7 +2,7 @@
 //! is not at work once its turn was stopped or failed, or once the agent is gone: the agent cannot say that it ended, and a row that says
 //! Running goes on saying it for good. `chat_tools::Tree::state` already shows a call of a turn that has a footer as stopped, but what does not
 //! go through the tree (the step that a tab says its agent is at, what a handoff carries, the words of the cards of edits) reads the log's own
-//! state, and a conversation that ends with no footer (the agent is gone in the middle of a turn) has nothing for the tree to go by.
+//! state, which `Event::Over` settles where the agent is gone in the middle of a turn (the turn gets a `Stopped` footer there too since b5041, but what is read from the log must not wait for it).
 
 use super::*;
 use crate::acp::plan::{AgentStatus, Subagent};
@@ -101,7 +101,7 @@ fn an_agent_that_is_gone_in_the_middle_of_a_turn_leaves_no_tool_at_work_and_no_w
     events.extend([ended("a", true, false), Event::Note { text: "the agent ended (exit code 3)".into(), bad: true }, Event::Over]);
     let log = told(events);
     assert!(log.working.is_none() && log.over);
-    assert_eq!(states(&log), [("a", ToolState::Done), ("b", ToolState::Stopped)], "no footer came for the turn, and the tool never will be ended");
+    assert_eq!(states(&log), [("a", ToolState::Done), ("b", ToolState::Stopped)], "the agent said no end for its tools, the end of the program ended the turn itself, and the tool never will be ended");
     // What the tab says its agent is at is not a command that cannot run.
     assert_eq!(log.doing().now, None, "{:?}", log.doing());
 }

@@ -17,7 +17,8 @@ use super::*;
 const MOST_PHASES: usize = 100;
 pub(crate) const MOST_TASKS: usize = 1000;
 const MOST_NOTES: usize = 20;
-const MOST_AGENTS: usize = 200;
+/// The most subagents that the roster keeps; the bridge says it, with how many were left out (`Roster::left_out_news`).
+pub(super) const MOST_AGENTS: usize = 200;
 const MOST_WORDS: usize = 2000;
 /// What a subagent's instructions are cut to: they are a whole brief, and a row shows the first of it.
 const MOST_ASSIGNMENT: usize = 600;
@@ -460,7 +461,9 @@ fn snapshot_of(value: &Value) -> Option<Subagent> {
         assignment: words(value, "assignment", MOST_ASSIGNMENT).unwrap_or_default(),
         session_file: words(value, "sessionFile", 1000).or_else(|| words(value, "session_file", 1000)),
         parent_call: words(value, "parentToolCallId", 200).or_else(|| words(value, "parent_call", 200)),
-        detached: false,
+        // The roster that the bridge tells the engine is this record in its own form, and it says of a helper that it runs apart from its turn: that must reach the
+        // engine's roster too, or the window stops the job at the end of the turn that began it.
+        detached: value.get("detached").and_then(Value::as_bool).unwrap_or(false),
         glance: value.get("progress").and_then(glance_of).or_else(|| value.get("glance").and_then(glance_told)),
         can_stop: false,
         task_type: None,
@@ -518,11 +521,31 @@ fn set(field: &mut String, told: Option<String>) {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Roster {
     agents: Vec<Subagent>,
+    /// How many subagents the list let go of to stay within `MOST_AGENTS` (the oldest that were over, else the oldest): they are no longer in `agents`.
+    left_out: usize,
+    /// The count, as a power of ten, that the Thread was last told (`left_out_news`).
+    told: usize,
 }
 
 impl Roster {
     pub fn agents(&self) -> &[Subagent] {
         &self.agents
+    }
+
+    /// How many subagents the list let go of to stay within its bound.
+    pub fn left_out(&self) -> usize {
+        self.left_out
+    }
+
+    /// The count of those left out, when it is time to tell it: once where it first passes one, ten, a hundred and so on, and not between those. The list keeps the newest, and a person
+    /// who reads a long session's list is told that it is not the whole of what ran (b2673).
+    pub fn left_out_news(&mut self) -> Option<usize> {
+        let order = self.left_out.checked_ilog10().map_or(0, |power| 10usize.pow(power));
+        if order <= self.told {
+            return None;
+        }
+        self.told = order;
+        Some(self.left_out)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -550,7 +573,9 @@ impl Roster {
     /// The host forgets what ended, or what was: a new session.
     #[cfg(test)]
     pub fn clear(&mut self) -> bool {
-        !std::mem::take(&mut self.agents).is_empty()
+        let had = !self.agents.is_empty();
+        *self = Roster::default();
+        had
     }
 
     /// A frame of omp's RPC: whether the roster changed. A frame that is not of subagents changes nothing.
@@ -647,15 +672,31 @@ impl Roster {
         changed
     }
 
+    /// omp says that no background work remains (`session_settled`): a helper that runs apart from its turn and was never told to end is not at work, and the frame
+    /// that would have said so was lost on the way (omp's own roster is known to invert or drop a terminal frame, and nothing asks it again). Each such row is marked
+    /// as stopped and never as completed, since nobody said that it was; a word of its own that comes later is still taken. The rows that were closed, as they are now:
+    /// nothing for a roster that has no helper of that kind at work.
+    pub fn close_apart(&mut self) -> Vec<Subagent> {
+        let mut closed = Vec::new();
+        for agent in &mut self.agents {
+            if agent.detached && matches!(agent.status, AgentStatus::Pending | AgentStatus::Running) {
+                agent.status = AgentStatus::Aborted;
+                closed.push(agent.clone());
+            }
+        }
+        closed
+    }
+
     /// The subagent with this id, made if it was not there, as the edit leaves it. Whether anything changed.
     fn touch(&mut self, id: &str, edit: impl FnOnce(&mut Subagent)) -> bool {
         let (at, created) = match self.agents.iter().position(|agent| agent.id == id) {
             Some(at) => (at, false),
             None => {
                 if self.agents.len() >= MOST_AGENTS {
-                    // The oldest of those that are over goes, else the oldest.
+                    // The oldest of those that are over goes, else the oldest; it is counted, for the Thread to be told (`left_out_news`).
                     let gone = self.agents.iter().position(|agent| agent.status.is_over()).unwrap_or(0);
                     self.agents.remove(gone);
+                    self.left_out += 1;
                 }
                 self.agents.push(Subagent { id: id.to_string(), ..Subagent::default() });
                 (self.agents.len() - 1, true)
@@ -697,6 +738,10 @@ pub fn describe_agents(agents: &[Subagent]) -> Vec<String> {
     }
     lines
 }
+
+/// What the Thread is told of the helpers that the list let go of (b2673).
+#[cfg(test)]
+mod left_out_tests;
 
 #[cfg(test)]
 mod tests {

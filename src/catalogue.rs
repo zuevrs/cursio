@@ -1252,8 +1252,7 @@ pub fn launch_of(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) ->
 
 /// The two requests of the handshake, as lines.
 fn request(id: u64, method: &str, params: Value) -> String {
-    #[cfg(any(test, feature = "offscreen"))]
-    crate::acp::strict::on_request(method, &params);
+    crate::host::strict_request(method, &params);
     json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string()
 }
 
@@ -2585,13 +2584,25 @@ mod tests {
     #[test]
     fn a_program_that_hangs_leaves_nothing_behind() {
         let dir = temp("hang");
-        let marker = dir.join("child-alive");
-        // It starts a child that would write a file after a while, and says nothing: ended with its group, the file never comes.
-        let hangs = stand_in(&dir, "hangs", &format!("(sleep 2; touch '{}') &\nsleep 30", marker.display()));
+        let (leader, marker) = (dir.join("leader"), dir.join("child-alive"));
+        // It says which program it is (it leads the group that `talk_within` makes for it), starts a child that would write a file after a long while, and says nothing:
+        // ended with its group, the program and its child are gone. What is waited for is that STATE, with a deadline that a slow machine stretches, and not a time on
+        // the wall clock that a stalled test would pass (a child that wrote its file after 2 s was told from a group that was ended in 0.3 s by 2.6 s of sleep).
+        let hangs = stand_in(&dir, "hangs", &format!("read question || exit 0\necho $$ > '{}'\n(sleep 30; touch '{}') &\nsleep 30", leader.display(), marker.display()));
+        crate::testkit::stage::first_run(&hangs);
         let reply = talk_within(&launch(&hangs, &[]), Duration::from_millis(300));
         assert_eq!(reply, Reply::Silent);
-        std::thread::sleep(Duration::from_millis(2600));
-        assert!(!marker.exists(), "what the agent started was ended with it");
+        // A machine so slow that the program did not get as far as saying who it is had nothing to leave behind: it was ended before it began.
+        let Some(group) = std::fs::read_to_string(&leader).ok().and_then(|said| said.trim().parse::<crate::os_process::Pid>().ok()) else {
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        };
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+        while crate::os_process::is_group_alive(group) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!crate::os_process::is_group_alive(group), "what the agent started was ended with it");
+        assert!(!marker.exists(), "the child of the agent ran to its end");
         let _ = std::fs::remove_dir_all(dir);
     }
 

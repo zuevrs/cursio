@@ -126,7 +126,7 @@ fn the_head_menu_of_a_thread_and_a_terminal_has_menu_pitch_within_each_group_and
     let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
     let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
 
-    // 1. Thread pane (82): head menu has Mark as read or unread, Paste | Split, Picture in picture, Zoom, Move to | Break out | Copy session ID, Fork, Make Manager | Close.
+    // 1. Thread pane (82): head menu has Mark as read or unread, Paste | Split, Float pane, Zoom, Move to | Break out | Copy session ID, Fork, Make Manager | Close.
     // The lines are asked for once the menu is open: opening it looks at the pane, and the mark line says what the pane is after the look.
     let thread_groups = cx
         .update_window(handle, |_, window, cx| {
@@ -257,7 +257,9 @@ fn the_pane_menu_has_no_hand_off_line(cx: &mut TestAppContext) {
             .map(str::to_string)
             .collect();
         assert!(!head_92.contains(&"handoff".to_string()), "the pane menu has no hand-off line: {head_92:?}");
-        assert!(!head_92.contains(&"fork".to_string()), "an agent that cannot fork has no fork line: {head_92:?}");
+        // Mended to the new fact: an agent that cannot fork has a Fork line too, once something was said in its Thread (a fork begins from a brief of it: `fork_by_brief_window_tests`); this
+        // Thread has nothing said in it, so it has nothing to fork from.
+        assert!(!head_92.contains(&"fork".to_string()), "a Thread that nothing was said in has no fork line: {head_92:?}");
 
         // The row of a session in the Sessions panel keeps both Fork and Hand off to.
         let row_keys: Vec<String> = ws.row_carry_lines(crate::sessions::Product::Claude, "sess-91", true).into_iter().map(|(_, key, _)| key).collect();

@@ -290,16 +290,25 @@ fn clock_for(deterministic: bool) -> (i64, i64) {
 
 /// The time now and how far the user's clock is ahead of UTC, as the cards say a reset (a scripted run has a fixed one).
 pub(crate) fn clock() -> (i64, i64) {
-    #[cfg(feature = "offscreen")]
-    let deterministic = crate::widgets::deterministic_clock();
-    #[cfg(not(feature = "offscreen"))]
-    let deterministic = false;
-    clock_for(deterministic)
+    clock_for(crate::motion_flags::deterministic_clock())
 }
 
 /// The time now, in Unix seconds.
 pub fn now() -> i64 {
     clock().0
+}
+
+/// How far the user's clock is ahead of UTC at a moment (Unix seconds). It is not what it is now for a moment after the clock changes (summer time): a reset that comes after the night it
+/// goes forward is said on the clock of its own day (`reset_clock_by`, b4927). A scripted run has the fixed clock of `clock`.
+pub(crate) fn offset_at(at: i64) -> i64 {
+    #[cfg(feature = "offscreen")]
+    if crate::widgets::deterministic_clock() {
+        return clock().1;
+    }
+    match u64::try_from(at) {
+        Ok(secs) => crate::sessions::utc_offset(UNIX_EPOCH + Duration::from_secs(secs)),
+        Err(_) => clock().1,
+    }
 }
 
 /// The rollouts of Codex under its `sessions` folder, as many as are needed to find the newest by when they were
@@ -851,7 +860,12 @@ static FEED: Mutex<Feed> = Mutex::new(Feed { shown: Shown { claude: None, codex:
 static FRONT: AtomicBool = AtomicBool::new(false);
 
 fn feed() -> std::sync::MutexGuard<'static, Feed> {
-    FEED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    lock(&FEED)
+}
+
+/// A feed's lock, taken also when a thread that held it panicked: what it holds is a few plain fields, and a panic in one read must not end the reading of the limits for all.
+fn lock(feed: &Mutex<Feed>) -> std::sync::MutexGuard<'_, Feed> {
+    feed.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub fn set_front(front: bool) {
@@ -873,18 +887,32 @@ pub fn shown() -> Shown {
 /// Reads the limits now, if they are due (see `due`): what a thread that is not the window's does. `None` when they
 /// were not due; else what was found, which is also what `shown` says from now on.
 pub fn poll() -> Option<Shown> {
+    poll_in(&FEED, in_front(), || read(now()))
+}
+
+/// `poll` on a feed that is handed in, with the answer to whether the window is in front and the read itself: a test has a feed and a read of its own.
+fn poll_in(feed: &Mutex<Feed>, front: bool, read: impl FnOnce() -> Shown) -> Option<Shown> {
     {
-        let mut feed = feed();
-        if !due(in_front(), feed.reading, feed.last, Instant::now()) {
+        let mut feed = lock(feed);
+        if !due(front, feed.reading, feed.last, Instant::now()) {
             return None;
         }
         feed.reading = true;
         feed.last = Some(Instant::now());
     }
-    let found = read(now());
-    let mut feed = feed();
-    feed.shown = found.clone();
-    feed.reading = false;
+    // The mark that a read is under way is taken back when the read is left, by its end or by a panic in it (b4927): `due` never says yes while it is set, so a mark that stayed ended the reading
+    // of the limits until the program was started afresh.
+    struct Free<'a>(&'a Mutex<Feed>);
+    impl Drop for Free<'_> {
+        fn drop(&mut self) {
+            lock(self.0).reading = false;
+        }
+    }
+    let found = {
+        let _free = Free(feed);
+        read()
+    };
+    lock(feed).shown = found.clone();
     Some(found)
 }
 
@@ -896,8 +924,7 @@ pub fn said_for(name: &str) -> Option<Said> {
     }
     let shown = shown();
     let told = shown.of(name)?;
-    let (now, offset) = clock();
-    said(told, now, offset)
+    said_by(told, clock().0, offset_at)
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -981,9 +1008,16 @@ pub fn reset_in(window: Window, now: i64) -> String {
 /// When it resets on the clock of the user, which is `offset` seconds ahead of UTC: `17:00` today, the day and the time
 /// another day (`Thu 09:00`).
 pub fn reset_clock(at: i64, now: i64, offset: i64) -> String {
+    reset_clock_by(at, now, |_| offset)
+}
+
+/// As `reset_clock`, where the offset of the user's clock is asked for at each of the two moments (`offset_at`): a reset that comes after the clock changes (summer time) is said on the clock
+/// of its own day, and not an hour off on the one of today (b4927).
+pub fn reset_clock_by(at: i64, now: i64, offset_at: impl Fn(i64) -> i64) -> String {
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    let (day, today) = ((at + offset).div_euclid(86_400), (now + offset).div_euclid(86_400));
-    let of_day = (at + offset).rem_euclid(86_400);
+    let (at_clock, now_clock) = (at + offset_at(at), now + offset_at(now));
+    let (day, today) = (at_clock.div_euclid(86_400), now_clock.div_euclid(86_400));
+    let of_day = at_clock.rem_euclid(86_400);
     let clock = format!("{:02}:{:02}", of_day / 3600, of_day % 3600 / 60);
     if day == today { clock } else { format!("{} {clock}", DAYS[(day + 4).rem_euclid(7) as usize]) }
 }
@@ -1030,6 +1064,11 @@ pub struct Said {
 /// What an agent's limits say at `now`, on a clock that is `offset` seconds ahead of UTC. A window that has reset is
 /// not said; nothing when both have.
 pub fn said(limits: &Limits, now: i64, offset: i64) -> Option<Said> {
+    said_by(limits, now, |_| offset)
+}
+
+/// As `said`, where the offset of the user's clock is asked for at each moment it is needed (`reset_clock_by`).
+pub fn said_by(limits: &Limits, now: i64, offset_at: impl Fn(i64) -> i64) -> Option<Said> {
     let limits = limits.live(now)?;
     let part = |window: Option<Window>, span: i64| {
         window.map(|window| Part {
@@ -1037,7 +1076,7 @@ pub fn said(limits: &Limits, now: i64, offset: i64) -> Option<Said> {
             fill: window.used / 100.0,
             pace: pace(window, span, now),
             resets_in: reset_in(window, now),
-            at: reset_clock(window.resets_at, now, offset),
+            at: reset_clock_by(window.resets_at, now, &offset_at),
         })
     };
     let (five, week, month) = (part(limits.five_hour, FIVE_HOURS), part(limits.week, WEEK), part(limits.month, MONTH));
@@ -2108,10 +2147,8 @@ pub mod near;
 mod antigravity_ask;
 mod codex_ask;
 // The agents whose own screen says what they used, and the commands that say it (b4767): the Subscriptions page names them; the window alone draws that card.
-#[cfg(feature = "gui")]
 pub mod own_usage;
 // The window's cards ask and say; the headless server has no card.
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use codex_ask::Ask;
 // Where asking Codex stands, for a window test of the Thread's limit line (`chat_ui/window_tests/left_card.rs`); a card asks by the agent's name (`ask_state_for`).
 #[cfg(all(test, feature = "offscreen"))]
@@ -2161,6 +2198,14 @@ mod hostile_times_tests;
 /// The switch that turns every bar from what is used to what is left (`limits_left`, b2780).
 #[cfg(test)]
 mod left_tests;
+
+/// A reset that lies past the clock's change to or from summer time is said on the clock of its own day (b4927).
+#[cfg(test)]
+mod dst_tests;
+
+/// A read of the limits that panics leaves the feed free (b4927).
+#[cfg(test)]
+mod poll_tests;
 
 // Which bash the status line of the person goes to on Windows, how a line written for bash is told from one that is not, and what the doctor needs of both.
 #[cfg(test)]

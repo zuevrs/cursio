@@ -234,7 +234,7 @@ pub fn document() -> Value {
     let adapters = crate::adapters::known();
     json!({
         "schema": SCHEMA,
-        "cursio": {"version": env!("CARGO_PKG_VERSION"), "build": crate::BUILD},
+        "cursio": {"version": env!("CARGO_PKG_VERSION"), "build": crate::build_stamp::build()},
         "acp_protocol": crate::acp::PROTOCOL,
         "agents": VendorId::ALL.iter().map(|id| card(id.spec(), &adapters)).collect::<Vec<_>>(),
     })

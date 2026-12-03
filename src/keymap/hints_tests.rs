@@ -6,7 +6,7 @@ use crate::config::KeysConfig;
 use crate::palette::Command;
 
 /// What `Command::shortcut` said before k2, from the hand-written table it had: one line for each command that had keys. The last five are the
-/// commands that were given keys after build83's base (Pop out pane and Return pane to split share one), written in the same hand-written way, and
+/// commands that were given keys after build83's base (Float pane and Dock pane share one), written in the same hand-written way, and
 /// the two that move a tab a row up and down in the list at the side (build96, t5) and Back and Forward (build99, t1) and F6 and Shift-F6 (build99, t2), whose keys were new then,
 /// and the last two, Go to your previous message and Go to your next message (the walk between a person's messages in a Thread): the Terminal's two prompt keys in the Thread's
 /// own context. The last two of all, Enter full screen and Insert recent path, had no key when this list was written and the table has given each one since: mended to the new fact,
@@ -158,7 +158,7 @@ fn the_lines_of_the_menus_say_the_keys_they_said_before() {
     assert_eq!(shown("find"), "\u{2318}F");
     assert_eq!(shown("zoom-pane"), "\u{21e7}\u{2318}\u{21a9}");
     assert_eq!(shown("open-settings"), "\u{2318},");
-    // The lines that the pane's menu got after build83's base: the split pair, Close pane, Picture in picture and Ask on the side.
+    // The lines that the pane's menu got after build83's base: the split pair, Close pane, Float pane and Ask on the side.
     assert_eq!(shown("split-right"), "\u{2318}D");
     assert_eq!(shown("split-down"), "\u{21e7}\u{2318}D");
     assert_eq!(shown("close-pane"), "\u{2318}W");

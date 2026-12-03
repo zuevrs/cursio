@@ -173,7 +173,6 @@ pub fn known() -> Vec<Adapter> {
 
 /// What the Thread calls an agent that is started through an adapter, by the name a start or a card knows it by (`claude`, `Claude Code`, in
 /// any case). None for an agent that has no adapter. Only the window says it (the session server and the command line have no card).
-#[cfg(feature = "gui")]
 pub fn display_of(agent: &str) -> Option<&'static str> {
     let lower = agent.trim().to_lowercase();
     known().into_iter().find(|adapter| lower == adapter.name || lower == adapter.display.to_lowercase()).map(|adapter| adapter.display)
@@ -1554,17 +1553,25 @@ pub fn proved(w: &Where, adapter: &Adapter, folder: &str) {
             }
         }
     }
+    // An answer is the end of the account of an end before it: the folder that answered did not go wrong for good (`distrust`).
+    remove_pointer(&w.home, adapter.name, "gone");
     forget_said(w, adapter);
 }
 
-/// The adapter that started from `folder` ended before it answered: that folder is not used again and not installed again, and the
-/// old one that works is what starts. A start that has no other folder has the `npx` line.
+/// The adapter that started from `folder` ended before it answered. A newer one that was on trial (`next`) is not used again and not installed again, at once. The folder that
+/// works (`current`) is kept through ONE such end, which is what a busy computer, a cut network or a sleep in the middle of a start does, and it is written down (`gone`): a pinned
+/// adapter that was skipped is not put in place again, so one end used to leave the person with the `npx` line for good. The second end of the same folder, with no answer between
+/// them (`proved` takes the note away), takes it away as before. A start that has no other folder has the `npx` line (the Thread that ended starts on it in any case).
 pub fn distrust(w: &Where, adapter: &Adapter, folder: &str) {
     let (next, current) = (read_folder(&w.home, adapter.name, "next"), read_folder(&w.home, adapter.name, "current"));
     if next.as_deref() == Some(folder) {
         remove_pointer(&w.home, adapter.name, "next");
     } else if current.as_deref() == Some(folder) {
+        if read_folder(&w.home, adapter.name, "gone").as_deref() != Some(folder) && write_pointer(&w.home, adapter.name, "gone", folder).is_ok() {
+            return;
+        }
         remove_pointer(&w.home, adapter.name, "current");
+        remove_pointer(&w.home, adapter.name, "gone");
     } else {
         return;
     }
@@ -1913,3 +1920,7 @@ mod reason_tests;
 #[cfg(test)]
 #[path = "adapters_own_tests.rs"]
 mod own_tests;
+
+#[cfg(test)]
+#[path = "adapters_gone_tests.rs"]
+mod gone_tests;

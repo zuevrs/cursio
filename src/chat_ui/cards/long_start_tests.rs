@@ -1,8 +1,14 @@
-//! What a start whose card calls it long says under its count (`long_start_words`): the card of Hermes Agent is the one that names a first start that takes long (its launcher syncs a new data
+//! What a start whose card calls it long says under its count (`long_start_card`, `first_start_words`): the card of Hermes Agent is the one that names a first start that takes long (its launcher syncs a new data
 //! root before it answers), the words are made from the card's own number of seconds, and no agent whose card says nothing of it is told it takes about a minute. The drawing of the line and
 //! its clock are `window_tests/silent_start.rs`'s.
 
 use super::*;
+use gpui_kit::TestAppContext;
+
+/// What the card of the Thread's agent says of its first start, when the card calls it long.
+fn long_start_words(who: &str, command: Option<&str>) -> Option<String> {
+    long_start_card(who, command).map(|card| first_start_words(card.typical_start_secs))
+}
 
 #[test]
 fn the_card_that_names_a_long_first_start_says_so_in_minutes_made_from_its_own_number() {
@@ -34,4 +40,18 @@ fn the_card_is_found_by_the_agents_own_program_as_the_silent_line_finds_it() {
     let hermes = crate::vendors::VendorId::Hermes.spec();
     let command = format!("\"$CURSIO_BIN\" acp --name \"A name of the person's own\" -- {}", hermes.binaries[0]);
     assert_eq!(long_start_words("A name of the person's own", Some(&command)).as_deref(), Some("The first start takes about a minute."));
+}
+
+/// The words say what a FIRST start is, so they are said once: the first Thread of an agent that waits as long as the count says has them, for as long as its start goes on, and no Thread of the same agent
+/// after it does (b4958). Another agent has its own first.
+#[gpui_kit::test]
+fn the_long_first_start_is_said_by_the_first_thread_of_an_agent_and_by_no_other(cx: &mut TestAppContext) {
+    let (first, second) = (cx.new(|_| ()).entity_id(), cx.new(|_| ()).entity_id());
+    cx.update(|cx| {
+        assert!(says_long_first_start("hermes", first, cx), "the first Thread to ask says it");
+        assert!(says_long_first_start("hermes", first, cx), "and says it again as the frames of its start follow one another");
+        assert!(!says_long_first_start("hermes", second, cx), "a second Thread of the same agent has the count alone");
+        assert!(!says_long_first_start("hermes", second, cx), "however often it asks");
+        assert!(says_long_first_start("another", second, cx), "an agent of its own has its own first");
+    });
 }

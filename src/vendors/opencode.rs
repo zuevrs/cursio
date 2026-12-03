@@ -167,16 +167,15 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `opencode acp` is started with its own question tool switched off (`acp/cli.rs`, `OPENCODE_ENABLE_QUESTION_TOOL`: ACP cannot answer one, and the agent would wait for
     // ever), so a Thread of it had no way to put a question to the person except in words. Cursio gives it its own, as it does dsh, Codex and Cursor Agent.
     lacks_question_tool: true,
+    // The `curl ... | bash` line needs nothing said; the npm line needs a Node.js, and a computer with no Node.js has no npm: it says so wherever it is shown, as the first line on a PC and as the second on a Mac.
     install: &[
-        super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://opencode.ai/install | bash" },
-        super::first_hour::InstallWay { label: "npm", line: "npm install -g opencode-ai" },
+        super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://opencode.ai/install | bash", note: "" },
+        super::first_hour::InstallWay { label: "npm", line: "npm install -g opencode-ai", note: tr_const!("OpenCode needs Node.js.") },
     ],
     sign_in: "opencode auth login",
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen {
         signed_in: super::first_hour::SignedIn { files: &[".local/share/opencode/auth.json"], ..super::first_hour::SignedIn::NOTHING },
-        // Its first line on a Mac is a `curl ... | bash` that needs nothing said; its only line on a PC is npm's, and a computer with no Node.js has no npm.
-        install_note_windows: tr_const!("OpenCode needs Node.js."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
@@ -214,7 +213,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its own `--help`: `-m, --model` (line 46). It names no flag for how much the model thinks.
-    terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
+    terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None, typed: &[] },
     forced_effort: None,
     // Native on Windows: the npm registry of 2026-11-10 lists `opencode-windows-x64`, `opencode-windows-arm64` and a baseline build for `opencode-ai` (the saved page that
     // said WSL2 only, which the plan's table had from it, was old). Its first line is for a Unix shell (`curl ... | bash`), so Windows is given the npm one, which a PowerShell,
@@ -228,18 +227,15 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     // No reader (build272): its list of sessions that run is `GET /session/status` of a server (`opencode serve`) whose address only the person's own
     // command line knows, and its sessions are rows of a database that Cursio has no reader for. Asking it would mean starting it.
-    #[cfg(feature = "gui")]
     running: None,
     mode_look: MODE_LOOK,
     // `opencode attach URL --session ID` is a screen onto a server that runs (`serve`, `web`, or a screen begun with `--port`): both read and type, any number of screens. The address is said by
     // the start line alone, and Cursio keeps none yet, so no session of OpenCode is listed and nothing is joined until the start of a server is remembered (`sessions::join::remembered`).
     // A server that was begun with a password asks for it in `OPENCODE_SERVER_PASSWORD`, which a screen reads from its own environment.
-    #[cfg(feature = "gui")]
     join: super::join::Door::Server { attach: &["attach", "{address}", "--session", "{id}"], password: Some("OPENCODE_SERVER_PASSWORD") },
     air: &[],
     // `opencode models` prints one `provider/model` on each line (its own `--help`) and starts no session. No one-shot: it keeps its sessions where only it can read them
     // and no wire of it is recorded.
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["models"], parse: super::model_list::Parse::Slugs },
     // The commands of OpenCode's own screen, but `/thinking`, which the window's own command answers first (`chat_offer::cannot`). OpenCode's ACP ends the turn with no answer
     // for a `/name` that it does not advertise (`compact` apart), so a line typed with one of these showed as sent and nothing came back. `agents` is the window's `/mode` where the
@@ -316,7 +312,7 @@ pub const REFUSAL: super::refusal::Refusal = super::refusal::Refusal::of(&["Reje
 /// from memory; its file may be `opencode.jsonc` with comments, which the sheet reads and never writes. Its Claude Code fallback,
 /// `CLAUDE.md`, is read only where there is no `AGENTS.md` (its rules page).
 const SHEET: SettingsSheet = SettingsSheet {
-    door: "OpenCode settings",
+    door: tr_const!("OpenCode settings"),
     file: Some(SettingsFile { names: &["opencode.json", "opencode.jsonc"], format: FileFormat::Jsonc }),
     keys: &[
         SettingKey { id: "model", label: "Model", about: "What a new Thread starts with", paths: &[&["model"]], kind: KeyKind::Text },

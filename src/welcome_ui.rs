@@ -51,9 +51,12 @@ mod window_tests;
 mod folders_page;
 use folders_page::Folders;
 
+// The title and the sentences of the first card are wrapped as `text-wrap: balance` wraps them.
+mod balance;
+
 // The short list of the keys that came along from another terminal.
 mod moved_keys;
-use crate::import::keys_apply::Moved;
+use crate::keymap::keys_apply::Moved;
 use crate::design::Shaped;
 
 /// When a failure was put in front of the person, and what the Continue that answers it does with a click. A double click on Continue
@@ -103,14 +106,61 @@ pub enum WelcomeEvent {
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
 
 /// What the card holds that is the person's and not the machine's, kept while a sign-in is gone through in a tab and put back when the
-/// card comes back: the switch. The card that comes back is a new one, asked again, and a switch that was turned off must not be on
+/// card comes back: the switch, and the agents whose sign-in was gone through. The card that comes back is a new one, asked again, and a switch that was turned off must not be on
 /// again behind the person's back (Continue writes into the agents' folders for the ones that are ready).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Left {
     on: bool,
+    went: Vec<Agent>,
 }
 
 const WIDTH: f32 = 560.0;
+
+/// How wide the card is in a window `window_width` points wide: `WIDTH`, and no wider than 94 % of the window.
+fn card_width(window_width: f32) -> f32 {
+    WIDTH.min(0.94 * window_width)
+}
+
+/// The room that the box of the switch keeps at each side of what it holds: less in a short window.
+fn box_pad(short: bool) -> f32 {
+    if short { 10.0 } else { controls::MD }
+}
+
+/// How wide the room for a paragraph of the body itself is: the card less what the body keeps at each side. The ring round the card is painted as a shadow and takes no room of its
+/// own (`widgets::card_of`), so the room is the whole of the width; a window test measures it. The title and the sentences are wrapped as `text-wrap: balance` wraps them
+/// (`balance`), which needs the room that they are given, before they are laid out: a room that is too small by a point would make a line that fits break.
+fn body_room(window_width: f32) -> f32 {
+    card_width(window_width) - 2.0 * controls::XL
+}
+
+/// How wide the room for a sentence is in the box of the switch: the room of the body without what the box keeps at each side.
+fn box_room(window_width: f32, short: bool) -> f32 {
+    body_room(window_width) - 2.0 * box_pad(short)
+}
+
+/// The gap between the title and the button that closes the card.
+const TITLE_GAP: f32 = 12.0;
+
+/// How wide the room for the title is: the card without what its head keeps at each side, the close button, and the gap before it.
+fn title_room(window_width: f32) -> f32 {
+    body_room(window_width) - controls::ICON_BUTTON - TITLE_GAP
+}
+
+/// The gap between the line that stands in the foot and Continue.
+const FOOT_GAP: f32 = 10.0;
+
+/// How wide the room for the line in the foot is: the foot, which is as wide as the body, less the gap and Continue, which is its word at 14 with 14 of room at each side (`widgets::button`).
+/// A point is left off each side of the button, so that the room is never less than what the layout gives (a room that is too small makes a line that fits break, and one that is a little
+/// too big only loses a little of the balance). In Russian the word is longer, and so the line has less.
+fn foot_room(window: &Window) -> f32 {
+    let label = balance::line_width(window, tr!("Continue"), 14.0, gpui_kit::FontWeight::MEDIUM);
+    body_room(design_width(window)) - FOOT_GAP - (label + 2.0 * 13.0)
+}
+
+/// How wide the window is in design points, the units that the card is laid out in (`scale`), so that what is worked out of it, the room of a sentence, is the room that the layout has.
+fn design_width(window: &Window) -> f32 {
+    f32::from(crate::scale::viewport(window).width)
+}
 
 /// A window lower than this is short: the card is given less air (a smaller head and foot, less between its parts and from the edge of the
 /// window, and lines of a set height), so that in 560 x 360 the marks, the line, one or two lines that ask to sign in, the switch with its
@@ -123,17 +173,27 @@ const WIDTH: f32 = 560.0;
 /// Continue, where it takes nothing from the body that the first view has to hold (build33_update_notices, u5).
 const SHORT: f32 = 540.0;
 
-/// A window lower than this has no line of the agents that are not here (`not_here_block`): the line, with the button under it, is 60 to 80 points of the body,
-/// and in the windows of `SMALL_SIZES` (the highest is 540) the switch, "What exactly?" and Continue stay in the first view with one or two agents to sign in
-/// (`fix14_welcome_small`, which a person saw lose them). The marks of those agents are dim in the row, the Agents page of Settings lists their lines, and the
-/// palette's `Set up agents` brings this screen back; from this height up the line is there, and a body that goes on does so under its fade, as it does for a third line to sign in.
-const NOT_HERE_FROM: f32 = 600.0;
-
 /// The leading of the update line where it stands in the foot beside Continue. The sentence names where each kind of agent is asked (about
 /// 125 characters), so in the narrowest foot it may take three lines, and three lines of 14.5 are 43.5 points, inside the 44 that a short
 /// window's foot has anyway: the foot and the body over it keep their height (the pins of `fix14_welcome_small`) whatever the font sets in
 /// two lines or three. Two lines of it (29 points) stay level with Continue, as they did.
 const FOOT_LEADING: f32 = 14.5;
+
+/// The leading of the same line in the foot of a roomy card, which is 56 high and not 44: three lines of 16 are 48, inside it, and the line is not packed as it is in a short foot (the sentences of the box have 18 for this size).
+const FOOT_LEADING_ROOMY: f32 = 16.0;
+
+/// How many rows that carry a step (an agent that says it is signed out, or that is only found) make a list too long for the box of the switch to keep the update line. The roomy card was drawn
+/// for two of them (see `SHORT`) and each one takes 26 points more: in a window 900 high (the card is 720 at the most) the box with the line at its foot and `What exactly?` under it are in the first
+/// view up to ten of them, with eleven `What exactly?` stood half under the fade and with thirteen 33 points under it (b4943). From this many the line stands in the foot beside Continue, as it does in
+/// a short window and where no agent is ready: it is about the app and not about an agent, it takes about 40 points from the body, and what the body is for (the switch, `What exactly?`) stays in the first view.
+const LONG_LIST: usize = 11;
+
+/// A roomy card lower than this (a window from 540 to 577 high: the card is 90 % of it) holds two rows that carry a step with the update line in its box and `What exactly?` under it, and no third:
+/// with a third row the box ended 9 points under the foot of the body (19 under what the fade leaves clear), as the third row of a 700 x 540 window (b4946). From the third row on the line is in the foot.
+const LOW_CARD: f32 = 520.0;
+
+/// What the text model of the card (`describe`) puts after a row that offers a `Sign in`, for the scripts that read it: said once, so that the row of the list and the line of a found agent never say it two ways.
+const SIGN_IN_MARK: &str = " [Sign in]";
 
 /// How big the mark of an agent is.
 const MARK: f32 = 36.0;
@@ -196,6 +256,23 @@ const SWITCH: (f32, f32) = (36.0, 20.0);
 /// answered, or of there being none.
 const LOOKING: &str = tr_const!("Looking for your agents");
 
+/// The least time that line stays once the card has asked. A machine that answers in a tenth of a second would show it for a tenth of a second, which is a flicker and not a
+/// line that was read; Cursor keeps its loading step for 1500 ms and its scan of the apps for 750, so that the step is seen. Ours is a line on the card and not a step of its own, and
+/// a person who has nothing to wait for should not wait, so it is held for 400 ms from the ask, which is long enough to be read as a state and short enough not to be felt as a wait.
+/// Programs that take longer than that are not made to wait at all.
+const LOOKING_LEAST: Duration = Duration::from_millis(400);
+
+/// How much longer the line is kept when the programs have answered `asked_for` after the card asked, if it stays `least` at the least: nothing once that has passed.
+fn kept_for(asked_for: Duration, least: Duration) -> Duration {
+    least.saturating_sub(asked_for)
+}
+
+/// The least that line stays for this run: `LOOKING_LEAST`, and nothing where nothing is shown to a person's eye (a scripted run takes its pictures of how things end, and a picture
+/// that is kept still has no line to hold). A test that wants the line kept says so on its card (`looking_least`); the cards of the others are told at once, as they were.
+fn looking_least() -> Duration {
+    if cfg!(test) || !widgets::fades() { Duration::ZERO } else { LOOKING_LEAST }
+}
+
 /// What "What exactly?" says under its table.
 const TABLE_NOTE: &str = tr_const!(
     "Watching tells Cursio when an agent waits. Skill and note teach the agent what Cursio can do. \
@@ -209,27 +286,49 @@ fn edges_of(offset: f32, most: f32) -> (bool, bool) {
     (at > 1.0, most - at > 1.0)
 }
 
-/// Fades over the top and the foot of the body where it goes on, from nothing to the card's own colour, so that a row that the edge
-/// cuts is seen to go on and not to end there. They are painted after the body is laid out, in the frame that laid it out: what a view
-/// reads of a scroll when it is built is the last frame's, and a click that makes the body longer would show no fade until the next
-/// thing moved. `seen` keeps what was drawn, for `describe`.
+/// How high the fade over an edge of the body is. Where the body goes on, a row that the edge cuts dissolves over this much of it, so that it is seen to go on and not to end at a
+/// line (Rex Beta's scroll edges fade over 40 points).
+const FADE: f32 = 40.0;
+
+/// How many bands the fade is painted in. A gradient has two colours, so the curve of `fade_left` is drawn as bands that are each a straight piece of it; they are `FADE / FADE_BANDS`
+/// points high, a whole number of points, so that no two of them leave a seam.
+const FADE_BANDS: usize = 8;
+
+/// How much of the card's own colour is left at `along` the fade, from 0 at the edge of the body, where the colour is whole, to 1 where it is gone. A straight line from the colour to
+/// nothing shows where it starts and where it ends (the eye is caught on the two corners of a ramp); a smooth curve through the same two points has neither, and the fade has no
+/// edge of its own to see.
+fn fade_left(along: f32) -> f32 {
+    let t = along.clamp(0.0, 1.0);
+    1.0 - t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
+/// Fades over the top and the foot of the body where it goes on, from the card's own colour to nothing, so that a row that the edge cuts is seen to go on and not to end there. They are
+/// painted after the body is laid out, in the frame that laid it out: what a view reads of a scroll when it is built is the last frame's, and a click that makes the body longer would
+/// show no fade until the next thing moved. `seen` keeps what was drawn, for `describe`.
 fn edge_fades(scroll: ScrollHandle, card: Hsla, seen: Rc<Cell<Option<(bool, bool)>>>) -> AnyElement {
     gpui_kit::canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let (above, below) = edges_of(f32::from(scroll.offset().y), f32::from(scroll.max_offset().y));
             seen.set(Some((above, below)));
-            let clear = Hsla { a: 0.0, ..card };
-            let band = gpui_kit::size(bounds.size.width, px(28.0).min(bounds.size.height));
-            let fade = |from: Hsla, to: Hsla| {
-                gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0))
+            // A body that is lower than the two fades together gives each of them half of it.
+            let high = px(FADE).min(bounds.size.height / 2.0);
+            let band = high / FADE_BANDS as f32;
+            let ink = |left: f32| Hsla { a: card.a * left, ..card };
+            let fade = |from: f32, to: f32| {
+                gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(ink(from), 0.0), gpui_kit::linear_color_stop(ink(to), 1.0))
             };
-            if above {
-                window.paint_quad(gpui_kit::fill(gpui_kit::Bounds::new(bounds.origin, band), fade(card, clear)));
-            }
-            if below {
-                let origin = gpui_kit::point(bounds.origin.x, bounds.bottom() - band.height);
-                window.paint_quad(gpui_kit::fill(gpui_kit::Bounds::new(origin, band), fade(clear, card)));
+            for ix in 0..FADE_BANDS {
+                // Where this band begins and ends along the fade, from the edge.
+                let (near, far) = (fade_left(ix as f32 / FADE_BANDS as f32), fade_left((ix + 1) as f32 / FADE_BANDS as f32));
+                if above {
+                    let origin = gpui_kit::point(bounds.origin.x, bounds.origin.y + band * ix as f32);
+                    window.paint_quad(gpui_kit::fill(gpui_kit::Bounds::new(origin, gpui_kit::size(bounds.size.width, band)), fade(near, far)));
+                }
+                if below {
+                    let origin = gpui_kit::point(bounds.origin.x, bounds.bottom() - band * (ix + 1) as f32);
+                    window.paint_quad(gpui_kit::fill(gpui_kit::Bounds::new(origin, gpui_kit::size(bounds.size.width, band)), fade(far, near)));
+                }
             }
         },
     )
@@ -315,9 +414,21 @@ pub struct WelcomeView {
     settling: Settling,
     /// What went wrong with something that is not an agent's folder (the settings could not be saved), until the next Continue.
     trouble: Option<String>,
-    /// Whether the programs are still being asked.
+    /// Whether the programs are still being asked, or have answered and the line that says so is being kept (`LOOKING_LEAST`).
     asking: bool,
     _asking: Option<Task<()>>,
+    /// Whether Continue was pressed while the programs were still being asked: the press is kept, and runs when they have answered (`heard`), for what it sets up is what they said.
+    continue_when_heard: bool,
+    /// The agents whose own sign-in the person has gone through from this card, or from one that this card came back from (`Left`). Cursio still cannot see whether such an agent is signed in, if it
+    /// is one that is only found, and the step that offered the sign-in is not offered again: the same quiet `Sign in` under the same words would say that the first did nothing, for as long as the
+    /// card stood (b4942). The first message of its Thread says it where the agent is not.
+    went: Vec<Agent>,
+    /// When the programs were asked last (`ask`).
+    asked_at: Instant,
+    /// How long the line that says so stays at the least, from then (`looking_least`).
+    looking_least: Duration,
+    /// The wait that keeps the line after the programs have answered, until it is time to take it away.
+    _holding: Option<Task<()>>,
     /// Where the agents' folders are, for what Continue writes (none: this Mac as it is).
     places: Option<Places>,
     /// Whether `node` was found, when the card opened (`Facts`).
@@ -329,8 +440,6 @@ pub struct WelcomeView {
     edges_seen: Rc<Cell<Option<(bool, bool)>>>,
     /// Whether the window of the last frame was short (see `SHORT`).
     short: bool,
-    /// Whether the window of the last frame was too low for the line of the agents that are not here (see `NOT_HERE_FROM`).
-    low: bool,
     /// The second page, of folders: what the history of the agents named, and which page is shown (`folders_page`).
     folders: Folders,
     /// The keys of the person's other terminals that are Cursio's now, up to five (`moved_keys`): none until the look is over, and none for a person who moved none.
@@ -422,13 +531,17 @@ impl WelcomeView {
             trouble: None,
             asking: false,
             _asking: None,
+            continue_when_heard: false,
+            went: Vec::new(),
+            asked_at: Instant::now(),
+            looking_least: looking_least(),
+            _holding: None,
             places: facts.places,
             node_found: facts.node_found,
             scroll: ScrollHandle::new(),
             exactly_at: 0,
             edges_seen: Rc::new(Cell::new(None)),
             short: false,
-            low: false,
             folders: Folders::new(),
             moved: Vec::new(),
             _moving: None,
@@ -452,6 +565,8 @@ impl WelcomeView {
             let _ = tell.unbounded_send(found);
         });
         self.asking = true;
+        self.asked_at = Instant::now();
+        self._holding = None;
         self._asking = Some(cx.spawn(async move |this, cx| {
             while let Some(found) = told.next().await {
                 let last = found == Found::Done;
@@ -475,7 +590,27 @@ impl WelcomeView {
                     row.here = true;
                 }
             }
-            Found::Done => self.asking = false,
+            Found::Done => {
+                let kept = kept_for(self.asked_at.elapsed(), self.looking_least);
+                if kept.is_zero() {
+                    self.finish_asking(cx);
+                } else {
+                    // The answers are in and the card keeps saying that it is looking until the line has been there long enough to be read.
+                    self._holding = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(kept).await;
+                        let _ = this.update(cx, |this, cx| this.finish_asking(cx));
+                    }));
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The programs have answered and the line that says they are being asked is gone: a Continue that was pressed meanwhile is answered now, with what they said (`press_continue`).
+    fn finish_asking(&mut self, cx: &mut Context<Self>) {
+        self.asking = false;
+        if std::mem::take(&mut self.continue_when_heard) {
+            self.continue_now(cx);
         }
         cx.notify();
     }
@@ -493,11 +628,12 @@ impl WelcomeView {
 
     /// What is kept of the card while the person is away from it for a sign-in.
     pub fn leaving(&self) -> Left {
-        Left { on: self.on }
+        Left { on: self.on, went: self.went.clone() }
     }
 
     /// The card is back from a sign-in, new and asking the agents again: what the person had set is as they left it.
     pub fn back_from(&mut self, left: Left, cx: &mut Context<Self>) {
+        self.went = left.went;
         self.turn(left.on, cx);
     }
 
@@ -533,6 +669,9 @@ impl WelcomeView {
         }
         let mut out = String::from("welcome: open\n");
         out.push_str(&format!("  footer: [{}]\n", tr!("Continue")));
+        if self.continue_when_heard {
+            out.push_str("  continue: waiting for the programs\n");
+        }
         // What the fades at the edges of the body say, as the last frame drew them.
         match self.edges_seen.get() {
             Some((true, true)) => out.push_str("  scroll: more above and below\n"),
@@ -549,7 +688,7 @@ impl WelcomeView {
                 // The words of the dots are the page's of Settings, Agents too (`welcome::stand`).
                 Dot::of_row(row).stand().plain()
             };
-            let sign_in = if !self.asking && matches!(Dot::of_row(row), Dot::NeedsSignIn | Dot::Found) { " [Sign in]" } else { "" };
+            let sign_in = if !self.asking && self.offers_sign_in(row.agent, Dot::of_row(row)) { SIGN_IN_MARK } else { "" };
             out.push_str(&format!("  {}: {word}{sign_in}\n", row.agent.title()));
         }
         let readiness = plan::readiness(&self.rows);
@@ -571,18 +710,11 @@ impl WelcomeView {
             // An agent that is here and that nothing says anything of has a row of its own, with its quiet step, and one sentence says why it is not ready.
             let found = self.not_failed(&readiness.found);
             for agent in &found {
-                out.push_str(&format!("  line: {} [Sign in]\n", plan::found_line(*agent)));
+                let step = if self.offers_sign_in(*agent, Dot::Found) { SIGN_IN_MARK } else { "" };
+                out.push_str(&format!("  line: {}{step}\n", plan::found_line(*agent)));
             }
-            if !found.is_empty() {
+            if !found.is_empty() && !self.short {
                 out.push_str(&format!("  note: {}\n", plan::found_note(found.len())));
-            }
-        }
-        // Some agents are here and some are not: the line that names the ones that are not, with its action and, once it is pressed, their lines
-        // (none in a window too low for it, `NOT_HERE_FROM`).
-        if !self.asking && !self.low && readiness.some_are_not_here() {
-            out.push_str(&format!("  not here: {} [Install…]\n", plan::not_here_line(&readiness.not_here).unwrap_or_default()));
-            if self.installing {
-                self.describe_install_lines(&mut out, Some(readiness.not_here.as_slice()));
             }
         }
         // Where a Thread is offered on a PC and `node` was not found: the line that says the Thread needs it.
@@ -605,7 +737,7 @@ impl WelcomeView {
             out.push_str(&format!("  switch: {} ({})\n", if self.on { "on" } else { "off" }, tr!(plan::SWITCH_WORDS)));
             out.push_str(&format!("  sentence: {}\n", tr!(plan::ONE_SENTENCE)));
             let all = plan::plan(&self.rows, true);
-            for line in all.exceptions() {
+            if let Some(line) = all.not_taught_line() {
                 out.push_str(&format!("  also: {line}\n"));
             }
             out.push_str(&format!("  exactly: {} [{}]\n", if self.exactly { "open" } else { "closed" }, tr!("What exactly?")));
@@ -614,13 +746,21 @@ impl WelcomeView {
                     let watching = if gets.watching == plan::Watching::Writes { "yes" } else { "itself" };
                     let yes = |on: bool| if on { "yes" } else { "no" };
                     let place = if gets.place.is_empty() { String::new() } else { format!(" ({})", gets.place) };
+                    let why = gets.why_not_taught().map(|why| format!("; {}", tr!(why))).unwrap_or_default();
                     out.push_str(&format!(
-                        "    {}: watching {watching}, skill {}, note {}{place}\n",
+                        "    {}: watching {watching}, skill {}, note {}{place}{why}\n",
                         gets.agent.title(),
                         yes(gets.skill),
                         yes(gets.note)
                     ));
                 }
+            }
+        }
+        // Some agents are here and some are not: the line that names the ones that are not, with its action and, once it is pressed, their lines (the last of the body, as it is drawn).
+        if !self.asking && readiness.some_are_not_here() {
+            out.push_str(&format!("  not here: {} [Install…]\n", plan::not_here_line(&readiness.not_here).unwrap_or_default()));
+            if self.installing {
+                self.describe_install_lines(&mut out, Some(readiness.not_here.as_slice()));
             }
         }
         out.push_str(&self.describe_moved());
@@ -685,7 +825,25 @@ impl WelcomeView {
     /// the agents asks again.
     fn sign_in(&mut self, agent: Agent, cx: &mut Context<Self>) {
         firstrun::forget(agent);
+        self.went_through(agent);
         cx.emit(WelcomeEvent::SignIn(agent));
+    }
+
+    /// The person has gone through the sign-in of `agent` (or is going): see `went`.
+    fn went_through(&mut self, agent: Agent) {
+        if !self.went.contains(&agent) {
+            self.went.push(agent);
+        }
+    }
+
+    /// Whether the row of an agent that is here and not ready carries the step that signs in. One that said it is signed out always does (that is a fact, and the step is the way to mend it); one that
+    /// is only found does until the person has gone through its sign-in (b4942).
+    fn offers_sign_in(&self, agent: Agent, dot: Dot) -> bool {
+        match dot {
+            Dot::NeedsSignIn => true,
+            Dot::Found => !self.went.contains(&agent),
+            Dot::Ready | Dot::NotInstalled => false,
+        }
     }
 
     /// A click on Continue (or Enter): each agent that is ready is given what its card says, when the switch is on. When something could
@@ -697,8 +855,20 @@ impl WelcomeView {
         if (!self.failed.is_empty() || self.trouble.is_some()) && !self.settling.takes(Instant::now(), clicks) {
             return;
         }
+        // The programs are still being asked, so nothing is known of who is ready: the press is not lost (it used to set nothing up, close the card with no word and mark the
+        // welcome seen), it waits, with the ring that turns beside Continue, and is done when they have answered (`heard`).
+        if self.asking {
+            self.continue_when_heard = true;
+            cx.notify();
+            return;
+        }
+        self.continue_now(cx);
+    }
+
+    /// What Continue does once the programs have answered: the agents that are ready are given what their cards say, as `press_continue` describes.
+    fn continue_now(&mut self, cx: &mut Context<Self>) {
         let note_failed = self.trouble.take().is_some();
-        let plan = plan::plan(&self.rows, self.on && !self.asking);
+        let plan = plan::plan(&self.rows, self.on);
         let places = self.places.clone().unwrap_or_else(Places::current);
         for agent in plan.agents() {
             if self.done.contains(&agent) {
@@ -716,7 +886,7 @@ impl WelcomeView {
         }
         // The adapter of each agent that is given a Thread is put on this computer now, while the person reads on, so that the first Thread of
         // it does not wait for the registry (`adapters`, fix105). It is quiet: a Thread that finds it not there installs it as it starts.
-        self.fetch_adapters(self.on && !self.asking);
+        self.fetch_adapters(self.on);
         if !self.failed.is_empty() && !self.tried {
             self.tried = true;
             self.settling.begin(Instant::now());
@@ -745,6 +915,8 @@ impl WelcomeView {
     /// Esc and the cross: the welcome goes, and sets nothing more up. What Continue had already set up before a failure kept it open is
     /// still said, once.
     fn close(&mut self, cx: &mut Context<Self>) {
+        // A Continue that was waiting for the programs is not wanted any more.
+        self.continue_when_heard = false;
         // On the page of folders Esc and the cross are Skip.
         if self.folders.on_page() {
             self.skip(cx);
@@ -832,6 +1004,16 @@ impl WelcomeView {
         if self.short { short } else { roomy }
     }
 
+    /// The ring that turns, which says that something is being done and that nothing is stuck: before the line that says the agents are being looked for, and beside Continue while it waits
+    /// for them. Named `{name}-spin` for a script, and the ring itself `{name}-ring`.
+    fn ring(&self, name: &'static str) -> impl IntoElement {
+        let theme = self.theme;
+        named(
+            div().relative().flex_none().size(px(controls::ICON_SMALL)).child(widgets::spinner(controls::ICON_SMALL, theme.text_dim, SharedString::from(format!("{name}-ring")))),
+            move || format!("{name}-spin"),
+        )
+    }
+
     /// A line of the status under the marks. In a short window its height is its own (20), not the font's, so that where it falls does not
     /// depend on the machine's fonts.
     fn line(&self, text: impl IntoElement) -> Div {
@@ -845,44 +1027,61 @@ impl WelcomeView {
             .child(text)
     }
 
-    /// The row of an agent that is here and not ready, with the small action that starts its own sign-in in a terminal tab: every agent that is not ready carries its one next
-    /// step on its own row. One that said it is signed out has its sentence in the tone of the screen and the step as a button; one that is only found has both quiet (dim
-    /// words, a step with nothing round it), for nothing says that it needs the step. In a short window the action is `HIT` high (not 28) and the row has the height of the action.
-    fn agent_row(&self, ix: usize, agent: Agent, stand: Stand, cx: &mut Context<Self>) -> Div {
+    /// The rows of the agents that are here and not ready, ONE list of two columns: the sentence of each, and its one next step, the small action that starts its own sign-in in a terminal tab. Every agent
+    /// that is not ready carries its step on its own row, and the steps stand in ONE column, at the end of the widest sentence, whatever the sentence is: they stood where each sentence ended, and twelve
+    /// `Sign in` were a ragged edge (b4947). One that said it is signed out has its sentence in the tone of the screen and the step as a button; one that is only found has both quiet (dim words, a step
+    /// with nothing round it), for nothing says that it needs the step. A sentence and its step are cells of one height, so that they stand level whatever the font sets the line at: the height of
+    /// the step (28, and `HIT` for a quiet step and in a short window, where the row has the height of the action). `below_marks` says that the first row is the line under the marks (nothing is ready).
+    fn agent_rows(&self, rows: &[(Agent, Stand)], below_marks: bool, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let slug = probe::slug(agent.title(), String::new);
-        let found = stand == Stand::Found;
-        let (words, tone, weight, kind) = if found {
-            (plan::found_line(agent), theme.text_dim, gpui_kit::FontWeight::NORMAL, Kind::Quiet)
-        } else {
-            (plan::sign_in_line(agent), theme.text, gpui_kit::FontWeight::MEDIUM, Kind::Secondary)
-        };
-        let mut action = widgets::button(("sign-in", ix), stand.action().unwrap_or_default(), kind, theme);
-        if found {
-            // A step that nothing says is needed is as short as the action of a short window (24, not 28) and has the colour of its own words, so that the rows of twelve agents that are
-            // only found are a list that is quiet and short enough to leave the switch on the screen, and not a wall of white `Sign in`.
-            action = action.h(px(controls::HIT)).text_color(theme.text_dim);
-        } else if self.short {
-            action = action.h(px(controls::HIT));
-        }
-        div()
-            .flex_none()
-            .pt(px(if found { self.gap(0.0, 2.0) } else { self.gap(2.0, 6.0) }))
-            .flex()
-            .items_center()
-            .gap(px(controls::MD))
-            .child(
-                div()
+        let mut words = div().flex_none().flex().flex_col();
+        let mut steps = div().flex_none().flex().flex_col().items_start();
+        for (ix, (agent, stand)) in rows.iter().copied().enumerate() {
+            let found = stand == Stand::Found;
+            let (said, tone, weight, kind) = if found {
+                (plan::found_line(agent), theme.text_dim, gpui_kit::FontWeight::NORMAL, Kind::Quiet)
+            } else {
+                (plan::sign_in_line(agent), theme.text, gpui_kit::FontWeight::MEDIUM, Kind::Secondary)
+            };
+            let height = if found || self.short { controls::HIT } else { 28.0 };
+            // The air above the row: the first of them is the line under the marks when nothing is ready.
+            let above = if below_marks && ix == 0 {
+                self.gap(10.0, 14.0)
+            } else if found {
+                self.gap(0.0, 2.0)
+            } else {
+                self.gap(2.0, 6.0)
+            };
+            let cell = || div().flex_none().pt(px(above)).h(px(height + above)).flex().items_center();
+            words = words.child(
+                cell()
+                    .whitespace_nowrap()
                     .text_size(px(13.5))
                     .when(self.short, |text| text.line_height(px(20.0)))
                     .font_weight(weight)
                     .text_color(tone)
-                    .child(SharedString::from(words)),
-            )
-            .child(named(
+                    .child(SharedString::from(said)),
+            );
+            // An agent whose sign-in was gone through and that Cursio still cannot see keeps its words and has no step: the cell is empty, and the column stays a column.
+            if !self.offers_sign_in(agent, if found { Dot::Found } else { Dot::NeedsSignIn }) {
+                steps = steps.child(cell());
+                continue;
+            }
+            let slug = probe::slug(agent.title(), String::new);
+            let mut action = widgets::button(("sign-in", ix), stand.action().unwrap_or_default(), kind, theme);
+            if found {
+                // A step that nothing says is needed is as short as the action of a short window (24, not 28) and has the colour of its own words, so that the rows of twelve agents that are
+                // only found are a list that is quiet and short enough to leave the switch on the screen, and not a wall of white `Sign in`.
+                action = action.h(px(controls::HIT)).text_color(theme.text_dim);
+            } else if self.short {
+                action = action.h(px(controls::HIT));
+            }
+            steps = steps.child(cell().child(named(
                 action.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.sign_in(agent, cx))),
                 move || format!("sign-in-{slug}"),
-            ))
+            )));
+        }
+        div().flex_none().flex().gap(px(controls::MD)).child(words).child(steps)
     }
 
     /// A line in the tone of the sentence under the switch (16 high in a short window, 18 otherwise).
@@ -890,10 +1089,16 @@ impl WelcomeView {
         div().text_size(px(12.5)).line_height(px(self.gap(16.0, 18.0))).text_color(self.theme.text_dim).child(text.into())
     }
 
+    /// A line in the tone of `said` that is wrapped as `text-wrap: balance` wraps it (`balance`): where it takes more than one line they are about as long as each other, and the
+    /// last is not one short word under a full line. `room` is the width that it is given where it stands.
+    fn said_balanced(&self, text: &str, room: f32, window: &Window) -> Div {
+        self.said(SharedString::from(text.to_string())).max_w(px(balance::width(window, text, 12.5, gpui_kit::FontWeight::NORMAL, room)))
+    }
+
     /// The one switch, with its words, and the one sentence under it (true of every agent), and a line for what the sentence does not say of
     /// an agent that is here: that it is watched and not taught, or that it tells Cursio by itself. A press on the words flips the switch as a
     /// press on the switch does, and the switch takes the keyboard (Space and Enter flip it).
-    fn switch_box(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn switch_box(&self, window: &Window, update_in_box: bool, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let on = self.on;
         let id: gpui_kit::ElementId = "welcome-switch".into();
@@ -931,10 +1136,12 @@ impl WelcomeView {
             || "welcome-switch".to_string(),
         );
         let all = plan::plan(&self.rows, true);
+        let room = box_room(design_width(window), self.short);
+        let sentence = tr!(plan::ONE_SENTENCE);
         div()
             .flex_none()
             .mt(px(self.gap(6.0, controls::LG)))
-            .p(px(self.gap(10.0, controls::MD)))
+            .p(px(box_pad(self.short)))
             .shaped(crate::design::Form::Card)
             .tone(&theme, Tone::Sunken)
             .flex()
@@ -949,26 +1156,35 @@ impl WelcomeView {
                     .gap(px(controls::SM))
                     .cursor_pointer()
                     .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
-                    .child(div().flex_1().text_size(px(13.5)).text_color(theme.text).child(tr!(plan::SWITCH_WORDS)))
+                    // The words may be narrower than they are long: in a narrow window, and in Russian, they take a second line and the switch stays in its box (it was pushed out of it).
+                    .child(div().flex_1().min_w_0().text_size(px(13.5)).text_color(theme.text).child(tr!(plan::SWITCH_WORDS)))
                     .child(switch),
                 || "welcome-switch-words".to_string(),
             ))
-            .child(self.said(tr!(plan::ONE_SENTENCE)))
-            .children(all.exceptions().into_iter().map(|line| self.said(SharedString::from(line))))
+            .child(named(self.said_balanced(sentence, room, window), || "welcome-sentence".to_string()))
+            // Who is not taught yet is ONE line (the reasons are in the table of "What exactly?").
+            .children(all.not_taught_line().map(|line| self.said_balanced(&line, room, window)))
             // The look for a newer Cursio, said last and in the same tone: it is about the app and not about an agent. A short window has it
-            // in the foot instead (`update_line`, `render`), for the body there is full to the point.
-            .when(!self.short, |column| column.child(self.update_line(false)))
+            // in the foot instead (`update_line`, `render`), for the body there is full to the point, and so has a long list of agents (`LONG_LIST`).
+            .when(update_in_box, |column| column.child(self.update_line(false, window)))
     }
 
     /// The one dim line that says Cursio asks GitHub, npm and the agents' download pages once a day which versions are newest and where that is
     /// turned off (`plan::UPDATE_LINE`): the last line of the box of the switch, or beside Continue (`in_foot`) where the window is short or
     /// no agent is ready to have a box. Beside Continue it is set on `FOOT_LEADING`, so that three lines of it, which a narrow foot may need,
     /// stay inside the foot's own height and move neither the foot nor the body over it.
-    fn update_line(&self, in_foot: bool) -> impl IntoElement {
+    fn update_line(&self, in_foot: bool, window: &Window) -> impl IntoElement {
         let words = if in_foot {
-            div().text_size(px(12.5)).line_height(px(FOOT_LEADING)).text_color(self.theme.text_dim).child(tr!(plan::UPDATE_LINE))
+            // Balanced as the same line in the box is, for the room that is left beside Continue: in Russian in the least window it took four lines and the last was one word.
+            let room = foot_room(window);
+            div()
+                .text_size(px(12.5))
+                .line_height(px(if self.short { FOOT_LEADING } else { FOOT_LEADING_ROOMY }))
+                .text_color(self.theme.text_dim)
+                .when(room >= 40.0, |line| line.max_w(px(balance::width(window, tr!(plan::UPDATE_LINE), 12.5, gpui_kit::FontWeight::NORMAL, room))))
+                .child(tr!(plan::UPDATE_LINE))
         } else {
-            self.said(tr!(plan::UPDATE_LINE))
+            self.said_balanced(tr!(plan::UPDATE_LINE), box_room(design_width(window), self.short), window)
         };
         named(words, || "welcome-update-line".to_string())
     }
@@ -1009,7 +1225,9 @@ impl WelcomeView {
                             .flex()
                             .flex_col()
                             .child(div().text_size(px(12.5)).text_color(theme.text).child(gets.agent.title()))
-                            .child(div().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(place))),
+                            .child(div().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(place)))
+                            // Why no skill is written for it (the standing of its card's skills cell), under the place, for the agents that are not taught.
+                            .children(gets.why_not_taught().map(|why| div().text_size(px(11.0)).text_color(theme.text_dim).child(tr!(why)))),
                     )
                     .child(cell(watching, watching_color))
                     .child(cell(skill, skill_color))
@@ -1049,8 +1267,9 @@ impl WelcomeView {
     }
 
     /// For when some agents are here and some are not: one quiet line under the rows says which are not on this computer, and has "Install…", which shows how each of
-    /// those is installed (the lines and the control of each that `install_block` has, for these agents only). Nothing is run from here.
-    fn not_here_block(&self, not_here: &[Agent], cx: &mut Context<Self>) -> Div {
+    /// those is installed (the lines and the control of each that `install_block` has, for these agents only). Nothing is run from here. The line is wrapped as the sentences of the box are
+    /// (`balance`): its lines are about as long as each other, and the second is not a short tail of names under a long first line.
+    fn not_here_block(&self, not_here: &[Agent], window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let button = named(
             widgets::button("welcome-install-more", tr!("Install…"), if self.installing { Kind::Secondary } else { Kind::Quiet }, theme)
@@ -1066,7 +1285,7 @@ impl WelcomeView {
             .flex()
             .flex_col()
             .items_start()
-            .child(named(self.said(said).w_full(), || "welcome-not-here".to_string()))
+            .child(named(self.said_balanced(&said, body_room(design_width(window)), window).w_full(), || "welcome-not-here".to_string()))
             .child(div().flex_none().ml(px(-14.0)).child(button))
             .when(self.installing, |column| column.child(self.install_lines(Some(not_here), cx)))
     }
@@ -1158,7 +1377,6 @@ impl Render for WelcomeView {
         let theme = self.theme;
         let viewport = crate::scale::viewport(window);
         self.short = f32::from(viewport.height) < SHORT;
-        self.low = f32::from(viewport.height) < NOT_HERE_FROM;
         let short = self.short;
         // The card stands 5 % down and is 90 % high; in a short window it takes what is left between two small margins.
         let (top, height) = if short {
@@ -1169,9 +1387,12 @@ impl Render for WelcomeView {
         let readiness = plan::readiness(&self.rows);
         let settled = !self.asking;
         let none = settled && readiness.none_found();
-        // The update line is in the box of the switch when there is one and the window is not short; otherwise it is in the foot.
-        let line_in_box = !short && settled && readiness.serves();
+        // The update line is in the box of the switch when there is one, the window is not short and the list of agents above it is not so long
+        // (`LONG_LIST`, `LOW_CARD`) that the box would be under the fold; otherwise it is in the foot.
+        let steps = readiness.needs_sign_in.len() + readiness.found.len();
+        let line_in_box = !short && settled && readiness.serves() && steps < LONG_LIST && !(steps >= 3 && height < LOW_CARD);
         let on_folders = self.folders.on_page();
+        let title = tr!("Welcome to Cursio");
 
         // The body, piece by piece: the child that "What exactly?" is, is remembered, for where the body goes when the table opens.
         // The marks stand in one row of the card, which is `WIDTH` wide and no wider than 94 % of the window.
@@ -1180,19 +1401,7 @@ impl Render for WelcomeView {
             vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks(mark, mark_gap)).into_any_element()];
         if !settled {
             // The ring that turns says that it is being done and that nothing is stuck; the words are as they were.
-            let looking = div()
-                .flex()
-                .items_center()
-                .gap(px(controls::SM))
-                .child(named(
-                    div()
-                        .relative()
-                        .flex_none()
-                        .size(px(controls::ICON_SMALL))
-                        .child(widgets::spinner(controls::ICON_SMALL, theme.text_dim, "welcome-looking-ring")),
-                    || "welcome-looking-spin".to_string(),
-                ))
-                .child(tr!(LOOKING));
+            let looking = div().flex().items_center().gap(px(controls::SM)).child(self.ring("welcome-looking")).child(tr!(LOOKING));
             parts.push(self.line(looking).text_color(theme.text_dim).into_any_element());
         } else if none {
             parts.push(self.line(plan::none_found()).into_any_element());
@@ -1203,23 +1412,18 @@ impl Render for WelcomeView {
             // Every agent that is here and not ready carries its one next step on its own row: first those that said they are signed out, then those that are only found,
             // and under the second the one sentence that says why they are not ready.
             let found = self.not_failed(&readiness.found);
-            let rows = readiness.needs_sign_in.iter().map(|agent| (*agent, Stand::SignIn)).chain(found.iter().map(|agent| (*agent, Stand::Found)));
-            for (ix, (agent, stand)) in rows.enumerate() {
-                let row = self.agent_row(ix, agent, stand, cx);
-                // The first of them is the line under the marks when nothing is ready.
-                parts.push(if readiness.ready.is_empty() && ix == 0 {
-                    row.pt(px(self.gap(10.0, 14.0))).into_any_element()
-                } else {
-                    row.into_any_element()
-                });
+            let rows: Vec<(Agent, Stand)> =
+                readiness.needs_sign_in.iter().map(|agent| (*agent, Stand::SignIn)).chain(found.iter().map(|agent| (*agent, Stand::Found))).collect();
+            if !rows.is_empty() {
+                parts.push(self.agent_rows(&rows, readiness.ready.is_empty(), cx).into_any_element());
             }
-            if !found.is_empty() {
-                parts.push(self.said(plan::found_note(found.len())).flex_none().pt(px(self.gap(4.0, 8.0))).into_any_element());
+            // The note is two lines in a card as narrow as a short window's and the body of that window has no line to spare for it: with two or three agents that are only found it pushed "What
+            // exactly?" 45 to 90 points under the fold (b4946). A short window leaves it out of the body, and it is still said where it is wanted: the mark of each of those agents says it when it is pointed at.
+            if !found.is_empty() && !self.short {
+                let note = plan::found_note(found.len());
+                let room = body_room(design_width(window));
+                parts.push(self.said_balanced(&note, room, window).flex_none().pt(px(self.gap(4.0, 8.0))).into_any_element());
             }
-        }
-        // Some agents are here and some are not: one quiet line says which are not, and has the way to install them (a window lower than `NOT_HERE_FROM` leaves it out).
-        if settled && !self.low && readiness.some_are_not_here() {
-            parts.push(self.not_here_block(&readiness.not_here, cx).into_any_element());
         }
         // Where a Thread is offered on a PC and `node` was not found, one line says that the Thread needs Node.js and where to get it.
         if settled && let Some(line) = plan::node_line(&readiness, cfg!(windows), self.node_found) {
@@ -1246,9 +1450,15 @@ impl Render for WelcomeView {
             parts.push(self.install_block(cx).into_any_element());
         }
         if settled && readiness.serves() {
-            parts.push(self.switch_box(window, cx).into_any_element());
+            parts.push(self.switch_box(window, line_in_box, cx).into_any_element());
             self.exactly_at = parts.len();
             parts.push(self.exactly_block(cx).into_any_element());
+        }
+        // Some agents are here and some are not: one quiet line says which are not, and has the way to install them. It is the LAST of the body, in every window: it is about what is not here, and the choice
+        // above it (the switch, "What exactly?", Continue) is what the first view is for. It stood under the rows and was left out of a window lower than 600 so as not to push them down (b4945); now a window
+        // that cannot hold it has it under its fade, as it does for a third line to sign in.
+        if settled && readiness.some_are_not_here() {
+            parts.push(self.not_here_block(&readiness.not_here, window, cx).into_any_element());
         }
         if settled {
             parts.extend(self.moved_block());
@@ -1309,7 +1519,7 @@ impl Render for WelcomeView {
                             .pb(px(if short { 2.0 } else { 12.0 }))
                             .flex()
                             .items_start()
-                            .gap(px(12.0))
+                            .gap(px(TITLE_GAP))
                             .child(
                                 div()
                                     .flex_1()
@@ -1320,7 +1530,17 @@ impl Render for WelcomeView {
                                     .when(short, |title| title.line_height(px(26.0)))
                                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                     .text_color(theme.text)
-                                    .child(tr!("Welcome to Cursio")),
+                                    // The words stand in a box of their own, as wide as `text-wrap: balance` makes them, so that the close button stays at the end of the head.
+                                    .child(named(
+                                        div().max_w(px(balance::width(
+                                            window,
+                                            title,
+                                            21.0,
+                                            gpui_kit::FontWeight::SEMIBOLD,
+                                            title_room(design_width(window)),
+                                        ))).child(title),
+                                        || "welcome-title".to_string(),
+                                    )),
                             )
                             .child(named(
                                 controls::icon_button("welcome-close", assets::CLOSE, theme)
@@ -1340,8 +1560,10 @@ impl Render for WelcomeView {
                             .flex()
                             .items_center()
                             .justify_end()
-                            .gap(px(10.0))
-                            .when(!line_in_box, |foot| foot.child(div().flex_1().min_w_0().child(self.update_line(true))))
+                            .gap(px(FOOT_GAP))
+                            .when(!line_in_box, |foot| foot.child(div().flex_1().min_w_0().child(self.update_line(true, window))))
+                            // Continue was pressed while the programs were still being asked: the same ring as the line under the marks says it is being done, and no second button is made for it.
+                            .when(self.continue_when_heard, |foot| foot.child(self.ring("welcome-continue")))
                             .child(named(
                                 widgets::button("welcome-next", tr!("Continue"), Kind::Primary, theme)
                                     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.press_continue(event.click_count(), cx))),
@@ -1378,6 +1600,18 @@ mod tests {
         }
     }
 
+    /// The fade is the card's colour at the edge and nothing where it ends, and never takes any of the colour back on the way in.
+    #[test]
+    fn the_fade_goes_from_the_whole_colour_to_none_and_never_comes_back() {
+        assert_eq!((fade_left(0.0), fade_left(1.0)), (1.0, 0.0));
+        let steps: Vec<f32> = (0..=64).map(|ix| fade_left(ix as f32 / 64.0)).collect();
+        assert!(steps.windows(2).all(|pair| pair[1] <= pair[0]), "{steps:?}");
+        // Outside the fade it is the colour before it and none after it.
+        assert_eq!((fade_left(-1.0), fade_left(2.0)), (1.0, 0.0));
+        // The bands are a whole number of points high where the fade has its whole height, so that none leaves a seam against the next.
+        assert_eq!(FADE % FADE_BANDS as f32, 0.0);
+    }
+
     #[test]
     fn a_failure_takes_no_continue_for_a_moment_and_never_the_second_click_of_a_double_click() {
         let at = Instant::now();
@@ -1391,6 +1625,20 @@ mod tests {
         // The second click of a double click is not an answer, however late it is read.
         assert!(!settling.takes(at + Duration::from_secs(5), 2));
         assert!(!Settling::default().takes(at, 2));
+    }
+
+    #[test]
+    fn the_line_that_says_the_programs_are_asked_is_kept_to_its_least_and_no_longer() {
+        let (least, ms) = (Duration::from_millis(400), Duration::from_millis);
+        assert_eq!(kept_for(ms(0), least), ms(400));
+        assert_eq!(kept_for(ms(150), least), ms(250));
+        assert_eq!(kept_for(ms(399), least), ms(1));
+        // Programs that took the time already are not made to wait for more, however long they took.
+        assert_eq!(kept_for(ms(400), least), Duration::ZERO);
+        assert_eq!(kept_for(Duration::from_secs(9), least), Duration::ZERO);
+        // A run that holds nothing takes the answer at once.
+        assert_eq!(kept_for(ms(0), Duration::ZERO), Duration::ZERO);
+        assert_eq!(LOOKING_LEAST, ms(400));
     }
 
     /// The one clause under the install lines says where the card comes back from by the word of the palette's own command, so that a command that is renamed is renamed in it too.

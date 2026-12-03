@@ -34,7 +34,7 @@ pub(crate) fn with_clause(hint: &str, cold: bool) -> String {
     if !cold {
         return hint.to_string();
     }
-    let clause = format!("{}.", super::words::COLD_RESUME);
+    let clause = format!("{}.", tr!(super::words::COLD_RESUME));
     if hint.is_empty() { clause } else { format!("{hint} {clause}") }
 }
 

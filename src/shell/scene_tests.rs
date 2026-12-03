@@ -48,8 +48,9 @@ fn pointed(cx: &mut TestAppContext, card: &Entity<SceneCard>) -> String {
     card.read_with(cx, |card, _| card.describe()).split("pointed ").nth(1).and_then(|rest| rest.split(',').next()).unwrap_or_default().to_string()
 }
 
-fn aurora() -> ThreadBackground {
-    ThreadBackground::from_word("aurora").expect("Aurora is one of the five")
+/// The second of the list, which the card has with no plugin's scene on: it differs from what the setting says, so a try shows.
+fn plain() -> ThreadBackground {
+    ThreadBackground::from_word("off").expect("Plain is one of the two")
 }
 
 #[gpui_kit::test]
@@ -103,12 +104,12 @@ fn what_the_pointer_is_on_is_worn_by_every_thread_and_nothing_is_written_and_put
     ask(cx, &o, |shell, window, cx| shell.open_scene_card(window, cx));
     let card = card_of(cx, &o).expect("the card is open");
     assert_eq!(backdrops::worn(), ThreadBackground::Glyphs, "before anything is tried the Threads wear the setting");
-    cx.update(|cx| card.update(cx, |card, cx| card.point_at(2, cx)));
-    assert_eq!(backdrops::preview(), Some(aurora()), "the third of the list is Aurora, and every Thread wears it from the next frame");
-    assert_eq!(backdrops::worn(), aurora());
+    cx.update(|cx| card.update(cx, |card, cx| card.point_at(1, cx)));
+    assert_eq!(backdrops::preview(), Some(plain()), "the second of the list is Plain, and every Thread wears it from the next frame");
+    assert_eq!(backdrops::worn(), plain());
     assert_eq!(o.shell.read_with(cx, |shell, _| shell.config.thread_background.clone()), ThreadBackground::Glyphs, "the setting is not touched by a try");
-    cx.update(|cx| card.update(cx, |card, cx| card.point_at(4, cx)));
-    assert_eq!(backdrops::worn(), ThreadBackground::from_word("dusk").expect("Dusk is one of the five"), "from one to the next, with none put back between");
+    cx.update(|cx| card.update(cx, |card, cx| card.point_at(0, cx)));
+    assert_eq!(backdrops::preview(), Some(ThreadBackground::Glyphs), "from one to the next, with none put back between");
     ask(cx, &o, |shell, window, cx| shell.close_scene_card(window, cx));
     assert_eq!(backdrops::preview(), None, "the card going away takes what it tried off");
     assert_eq!(backdrops::worn(), ThreadBackground::Glyphs, "the Threads wear the setting again");
@@ -152,11 +153,11 @@ fn a_choice_for_one_thread_is_kept_by_its_id_and_puts_the_card_away_with_nothing
     let o = opened(cx);
     ask(cx, &o, |shell, window, cx| shell.open_scene_card(window, cx));
     let card = card_of(cx, &o).expect("the card is open");
-    cx.update(|cx| card.update(cx, |card, cx| card.point_at(2, cx)));
-    assert_eq!(backdrops::preview(), Some(aurora()), "the card was trying one");
-    cx.update(|cx| card.update(cx, |_, cx| cx.emit(SceneCardEvent::SaveThread { thread: "session-one".to_string(), setting: aurora() })));
+    cx.update(|cx| card.update(cx, |card, cx| card.point_at(1, cx)));
+    assert_eq!(backdrops::preview(), Some(plain()), "the card was trying one");
+    cx.update(|cx| card.update(cx, |_, cx| cx.emit(SceneCardEvent::SaveThread { thread: "session-one".to_string(), setting: plain() })));
     assert!(card_of(cx, &o).is_none(), "a choice puts the card away");
-    assert_eq!(thread_scene::of("session-one"), Some(aurora()), "the Thread has it by its id");
+    assert_eq!(thread_scene::of("session-one"), Some(plain()), "the Thread has it by its id");
     assert_eq!(thread_scene::of("session-two"), None, "another Thread does not");
     assert_eq!(backdrops::preview(), None, "what the card tried is taken off");
     assert_eq!(o.shell.read_with(cx, |shell, _| shell.config.thread_background.clone()), ThreadBackground::Glyphs, "and the setting of the file was not written");
@@ -165,7 +166,7 @@ fn a_choice_for_one_thread_is_kept_by_its_id_and_puts_the_card_away_with_nothing
 #[gpui_kit::test]
 fn a_thread_that_follows_its_project_again_has_its_choice_taken_away_and_the_card_put_away(cx: &mut TestAppContext) {
     let _kept = Kept::new("shell-thread-scene-follow");
-    thread_scene::choose("session-one", &aurora()).expect("kept");
+    thread_scene::choose("session-one", &plain()).expect("kept");
     let o = opened(cx);
     ask(cx, &o, |shell, window, cx| shell.open_scene_card(window, cx));
     let card = card_of(cx, &o).expect("the card is open");

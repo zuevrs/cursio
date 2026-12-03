@@ -18,7 +18,7 @@
 //! in the layer's own listeners (a press that nothing took, and its release a few points from it), which store where it was and when and ask for one frame
 //! at once, so that the ring begins as the hand lifts; the pointer's going about is only an input (it keeps the field awake and wakes it from its rest) and
 //! makes no ring and asks for no frame (a frame is the Thread's whole render, and a hand reports itself ninety times a second), but for the one that wakes a
-//! field that rests and, where the background of the Thread is one that follows the pointer (`backdrops`: the dot grid), for one a thirtieth of a second after the
+//! field that rests and, where the background of the Thread is one that follows the pointer (a plugin's scene: `scene_paint`), for one a thirtieth of a second after the
 //! last that the pointer asked for (`FOLLOW_A_SECOND`) and for the one in which the pointer leaves the pane (`Heard::follow`).
 //!
 //! The clock is the executor's (`BackgroundExecutor::now`), the same clock that the task's timer sleeps by, so a frame that a task asked for never reads a
@@ -46,7 +46,7 @@ std::thread_local! {
     /// How many frames the field has asked the window for on this thread: the tests that say that the field asks for nothing read it, since a window
     /// has other reasons for frames (the working line's) that they must not be blamed for.
     pub static ASKED: Cell<u32> = const { Cell::new(0) };
-    /// How many of those the pointer asked for, for a background that follows it (`Heard::follow`): the tests of the dot grid read it.
+    /// How many of those the pointer asked for, for a background that follows it (`Heard::follow`): the tests of a scene read it.
     pub static FOLLOWED: Cell<u32> = const { Cell::new(0) };
 }
 
@@ -222,14 +222,14 @@ pub struct Heard {
     moving: Cell<bool>,
     /// The pane's size in points, as the last frame that painted the layer had it: what the frame of the field says of whether a ring has left the pane.
     pane: Cell<(f32, f32)>,
-    /// Whether the last frame drew a background that follows the pointer (the dot grid) in a pane that may move: only then does the pointer's going about ask for frames.
+    /// Whether the last frame drew a background that follows the pointer (a scene) in a pane that may move: only then does the pointer's going about ask for frames.
     follows: Cell<bool>,
     /// Where the pointer is over the pane, in points from its corner, as the last move heard says; none where it is out of the pane or the background does not follow it.
     pointer: Cell<Option<(f32, f32)>>,
     /// When the pointer last asked for a frame, which is what keeps it to `FOLLOW_A_SECOND` a second.
     pointed: Cell<Option<Instant>>,
     /// The moment that the last frame of a pane that could move drew: a pane that cannot move (the window behind another, the keyboard elsewhere) draws it again, so that a
-    /// picture that drifts (`backdrops`: Aurora) does not jump back to its first moment.
+    /// scene that moves on its own does not jump back to its first moment.
     kept: Cell<Option<Moment>>,
     /// The frame that a picture which is still on its way (a plugin's scene whose spring has not come to rest) has asked for, with when it is due: one at a time, dropped when it has been.
     settling: RefCell<Option<(Instant, Task<()>)>>,

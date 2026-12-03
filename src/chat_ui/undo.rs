@@ -15,6 +15,9 @@ pub(super) struct Undoing {
     id: u64,
     turn: Turn,
     stage: Stage,
+    /// Asked by `Undo all` on the card of the turn's changes: the card offers it while the agent works, as it always did, and where the checkpoints cannot be read the patches of the turn put
+    /// the files back instead (`revert_by_patches`). The line's `Undo` and the palette's command are not by the card.
+    by_card: bool,
 }
 
 enum Stage {
@@ -25,6 +28,42 @@ enum Stage {
     /// The files are being put back.
     Working,
     Failed(String),
+}
+
+/// What the card of a turn's changes stands at, by what was done with them: the ONE answer that its words (`Undone`, `Kept`, `Undoing…`), its two buttons and the presses of `Keep all` and
+/// `Undo all` all go by (b4924). Each of them read the mark of the turn, the marks of its hunks, the row that says what an undo did and the undo that is under way, and each said what it
+/// found: `Keep all` stood on a card where `Undone` stood and did nothing (b4840), and a second press of `Undo all` began the reading again while the first was at work (b4843).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Standing {
+    /// Nothing was decided: the changes are offered to be put back or kept.
+    Open,
+    /// The files are being read or put back: a press of either does nothing until that is done.
+    Putting,
+    /// They were kept. They can still be put back.
+    Kept,
+    /// They were put back: there is nothing left to keep, and nothing to put back.
+    PutBack,
+}
+
+impl Standing {
+    /// What the marks say. A turn that was put back is that whatever else was marked; one whose files are being put back is that until they are.
+    pub(super) fn of(marked: chat_tools::HunkState, put_back: bool, putting: bool) -> Standing {
+        use chat_tools::HunkState::{Accepted, Rejected};
+        if put_back || marked == Rejected {
+            Standing::PutBack
+        } else if putting {
+            Standing::Putting
+        } else if marked == Accepted {
+            Standing::Kept
+        } else {
+            Standing::Open
+        }
+    }
+
+    /// Whether the card offers its two ways, `Undo all` and `Keep all`, and they do something: not for what was put back, and not while its files are being put back.
+    pub(super) fn offers_ways(self) -> bool {
+        matches!(self, Standing::Open | Standing::Kept)
+    }
 }
 
 /// What a word on the line does when it is clicked.
@@ -62,9 +101,13 @@ fn put_back(items: &[Item], turn: u32, scope: &str) -> bool {
     items.iter().any(|item| matches!(item, Item::Undone { turn: n, scope: s, .. } if *n == turn && s == scope))
 }
 
-/// One answer for the rows and their buttons, so that an undo that a click began is refused again at the moment it would write.
-fn may_undo(this: &ChatView, cx: &App) -> bool {
+/// One answer for the rows and their buttons, so that an undo that a click began is refused again at the moment it would write. The card's `Undo all` (`by_card`) is offered while the agent
+/// works, as it always was: only the conversation being on another computer, or another undo being at its writing, refuses it.
+fn may_undo(this: &ChatView, by_card: bool, cx: &App) -> bool {
     let working = this.undo.as_ref().is_some_and(|going| matches!(going.stage, Stage::Working));
+    if by_card {
+        return this.local && !working;
+    }
     let Some(log) = this.terminal.read(cx).chat() else {
         return false;
     };
@@ -123,23 +166,10 @@ fn line_row(n: usize, line: Line, theme: Theme, view: &WeakEntity<ChatView>) -> 
     )
 }
 
-/// Whether the turn that ends at `footer_ix` has already been undone (`kept_turns` has `Rejected` or its checkpoint turn is in `put_back`).
-pub(super) fn footer_undone_in(this: &ChatView, footer_ix: usize, cx: &App) -> bool {
-    if this.turn_change_state(footer_ix) == chat_tools::HunkState::Rejected {
-        return true;
-    }
-    this.terminal.read(cx).chat().is_some_and(|log| {
-        matches!(log.items.get(footer_ix + 1), Some(Item::Checkpoint { turn, scope, .. }) if put_back(&log.items, *turn, scope))
-    })
-}
-
-pub(super) fn footer_undone(footer_ix: usize, view: &WeakEntity<ChatView>, cx: &App) -> bool {
-    view.read_with(cx, |this, cx| footer_undone_in(this, footer_ix, cx)).unwrap_or(false)
-}
-
 /// The active undo line for the turn that ends at `footer_ix`, when `checkpoint_row` yielded to `edits_card`.
 fn footer_line_for(items: &[Item], footer_ix: usize, state: chat_tools::HunkState, undo: Option<&Undoing>) -> Option<(usize, Line)> {
-    if state != chat_tools::HunkState::Pending {
+    // A card that stands at `Undone` says it itself and has no line; a kept card still has `Undo all`, so what that asks and what failed in it show here.
+    if state == chat_tools::HunkState::Rejected {
         return None;
     }
     let Some(Item::Checkpoint { turn, scope, root, .. }) = items.get(footer_ix + 1) else {
@@ -149,7 +179,11 @@ fn footer_line_for(items: &[Item], footer_ix: usize, state: chat_tools::HunkStat
         return None;
     }
     let going = undo.filter(|going| going.turn.n == *turn && going.turn.scope == *scope && going.turn.root == Path::new(root.as_str()))?;
-    Some((*turn as usize, going.line()))
+    // While it reads or writes the card says `Undoing…` where `Undo all` was (`Standing::Putting`): the line under its head says it only for what it asks and what failed.
+    match going.line() {
+        Line::Doing => None,
+        line => Some((*turn as usize, line)),
+    }
 }
 
 pub(super) fn footer_line(footer_ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<Div> {
@@ -177,7 +211,7 @@ pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, 
             let log = this.terminal.read(cx).chat();
             let last = log.is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Checkpoint { .. })) == Some(ix));
             let undone = log.is_some_and(|log| put_back(&log.items, turn.n, &turn.scope));
-            (last, !may_undo(this, cx) || undone, this.local, this.undo.as_ref().filter(|going| going.turn == turn).map(Undoing::line))
+            (last, !may_undo(this, false, cx) || undone, this.local, this.undo.as_ref().filter(|going| going.turn == turn).map(Undoing::line))
         })
         .unwrap_or((false, true, false, None));
     let n = turn.n as usize;
@@ -258,13 +292,52 @@ impl ChatView {
     }
 
     fn begin_undo(&mut self, turn: Turn, cx: &mut Context<Self>) {
-        if !may_undo(self, cx) || self.terminal.read(cx).chat().is_some_and(|log| put_back(&log.items, turn.n, &turn.scope)) {
+        self.begin_undo_as(turn, false, cx);
+    }
+
+    /// `Undo all` on the card of the turn's changes, for a turn that has checkpoints (`by_card`: see `Undoing`).
+    pub(super) fn begin_card_undo(&mut self, turn: Turn, cx: &mut Context<Self>) {
+        self.begin_undo_as(turn, true, cx);
+    }
+
+    /// What the card of the turn that ends at `footer_ix` stands at (`Standing`).
+    pub(super) fn turn_standing(&self, footer_ix: usize, cx: &App) -> Standing {
+        let marked = self.turn_change_state(footer_ix);
+        let Some(Item::Checkpoint { turn, scope, root, .. }) = self.terminal.read(cx).chat().and_then(|log| log.items.get(footer_ix + 1)) else {
+            return Standing::of(marked, false, false);
+        };
+        let put = self.terminal.read(cx).chat().is_some_and(|log| put_back(&log.items, *turn, scope));
+        let putting = self
+            .undo
+            .as_ref()
+            .is_some_and(|going| matches!(going.stage, Stage::Reading | Stage::Working) && going.turn.n == *turn && going.turn.scope == *scope && going.turn.root == Path::new(root.as_str()));
+        Standing::of(marked, put, putting)
+    }
+
+    /// Where the card of `turn` ends: the place of the footer that its checkpoint row follows.
+    fn footer_of(&self, turn: &Turn, cx: &App) -> Option<usize> {
+        self.terminal.read(cx).chat().and_then(|log| {
+            log.items
+                .iter()
+                .position(|item| matches!(item, Item::Checkpoint { turn: n, scope, root, .. } if *n == turn.n && *scope == turn.scope && Path::new(root.as_str()) == turn.root))
+                .and_then(|at| at.checked_sub(1))
+                .filter(|ix| matches!(log.items.get(*ix), Some(Item::Footer { .. })))
+        })
+    }
+
+    /// Begins the undo of `turn`: what it would do is read off the thread of the window (git is asked), and the line under the turn says what comes of it. A second press while the first is at
+    /// its reading or its writing does nothing (b4843).
+    fn begin_undo_as(&mut self, turn: Turn, by_card: bool, cx: &mut Context<Self>) {
+        if !may_undo(self, by_card, cx) || self.terminal.read(cx).chat().is_some_and(|log| put_back(&log.items, turn.n, &turn.scope)) {
+            return;
+        }
+        if self.undo.as_ref().is_some_and(|going| going.turn == turn && matches!(going.stage, Stage::Reading | Stage::Working)) {
             return;
         }
         let previous = self.undo.as_ref().map(|going| going.turn.clone());
         self.undid += 1;
         let id = self.undid;
-        self.undo = Some(Undoing { id, turn: turn.clone(), stage: Stage::Reading });
+        self.undo = Some(Undoing { id, turn: turn.clone(), stage: Stage::Reading, by_card });
         if let Some(previous) = previous.filter(|previous| *previous != turn) {
             self.remeasure_undo(&previous, cx);
         }
@@ -280,7 +353,7 @@ impl ChatView {
     /// The last turn of the conversation, when it can be taken back from here: it was kept and changed files, the files are on this
     /// computer, and the agent is at rest.
     fn last_turn_to_undo(&self, cx: &App) -> Option<Turn> {
-        if !may_undo(self, cx) {
+        if !may_undo(self, false, cx) {
             return None;
         }
         let log = self.terminal.read(cx).chat()?;
@@ -310,14 +383,21 @@ impl ChatView {
     }
 
     fn undo_read(&mut self, id: u64, read: Result<Reading, String>, cx: &mut Context<Self>) {
-        let Some(turn) = self.undo.as_ref().filter(|going| going.id == id).map(|going| going.turn.clone()) else {
+        let Some((turn, by_card)) = self.undo.as_ref().filter(|going| going.id == id).map(|going| (going.turn.clone(), going.by_card)) else {
             return;
         };
         match read {
+            // The card's own word is what says that the files are back already: it stands at `Undone`, and nothing is written or said.
+            Ok(reading) if reading.is_back() && by_card => {
+                self.undo = None;
+                if let Some(footer_ix) = self.footer_of(&turn, cx) {
+                    self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
+                }
+            }
             Ok(reading) if reading.is_back() => self.undo_failed(id, tr!("The files are as they were before this turn already").to_string()),
             // Nobody changed anything since: there is nothing to ask.
             Ok(reading) if reading.conflicts.is_empty() => {
-                if may_undo(self, cx) {
+                if may_undo(self, by_card, cx) {
                     self.undo_run(id, reading, cx);
                 } else {
                     self.undo = None;
@@ -326,6 +406,13 @@ impl ChatView {
             Ok(reading) => {
                 if let Some(going) = self.undo.as_mut() {
                     going.stage = Stage::Asked(Box::new(reading));
+                }
+            }
+            // The checkpoints of the turn cannot be read (they were cleared away, or git does not answer): nothing was written, and the card goes on by the turn's own patches, as it did.
+            Err(_) if by_card => {
+                self.undo = None;
+                if let Some(footer_ix) = self.footer_of(&turn, cx) {
+                    self.revert_by_patches(footer_ix, cx);
                 }
             }
             Err(error) => self.undo_failed(id, error),
@@ -357,6 +444,16 @@ impl ChatView {
         }
     }
 
+    /// What the line under the turn says now, for the tests of what an undo asks and of what it says when it fails.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn undo_said(&self) -> Option<String> {
+        self.undo.as_ref().map(|going| match going.line() {
+            Line::Doing => tr!("Undoing\u{2026}").to_string(),
+            Line::Asked { words, .. } => words,
+            Line::Failed(error) => error,
+        })
+    }
+
     /// Puts the line away, unless the files are being put back: that is done whatever the window does.
     fn close_undo(&mut self, cx: &mut Context<Self>) {
         if self.undo.as_ref().is_none_or(|going| matches!(going.stage, Stage::Working)) {
@@ -370,10 +467,10 @@ impl ChatView {
 
     /// "Undo the rest": the files that were not changed since go back, and the ones that were stay as they are.
     fn undo_go(&mut self, cx: &mut Context<Self>) {
-        if !may_undo(self, cx) {
+        let Some(going) = self.undo.as_ref() else { return };
+        if !may_undo(self, going.by_card, cx) {
             return;
         }
-        let Some(going) = self.undo.as_ref() else { return };
         if self.terminal.read(cx).chat().is_some_and(|log| {
             put_back(&log.items, going.turn.n, &going.turn.scope)
                 || log
@@ -383,7 +480,7 @@ impl ChatView {
                         matches!(item, Item::Checkpoint { turn: n, scope, root, .. } if *n == going.turn.n && *scope == going.turn.scope && Path::new(root.as_str()) == going.turn.root)
                     })
                     .and_then(|at| at.checked_sub(1))
-                    .is_some_and(|footer_ix| self.turn_change_state(footer_ix) != chat_tools::HunkState::Pending)
+                    .is_some_and(|footer_ix| self.turn_change_state(footer_ix) == chat_tools::HunkState::Rejected)
         }) {
             return;
         }
@@ -416,19 +513,14 @@ impl ChatView {
         match done {
             Ok((turn, report)) => {
                 self.undo = None;
-                if let Some(footer_ix) = self.terminal.read(cx).chat().and_then(|log| {
-                    log.items
-                        .iter()
-                        .position(|item| matches!(item, Item::Checkpoint { turn: n, scope, root, .. } if *n == turn.n && *scope == turn.scope && Path::new(root.as_str()) == turn.root))
-                        .and_then(|at| at.checked_sub(1))
-                        .filter(|ix| matches!(log.items.get(*ix), Some(Item::Footer { .. })))
-                }) {
+                if let Some(footer_ix) = self.footer_of(&turn, cx) {
                     self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
                 }
                 let said = Item::Undone { turn: turn.n, scope: turn.scope.clone(), again: false, words: kept::restored_words(&report), root: turn.root.to_string_lossy().into_owned(), around: None };
                 self.terminal.update(cx, |terminal, cx| terminal.chat_put(said, cx));
             }
-            Err(error) => self.undo_failed(id, error),
+            // Why, and no more: files that may be half put back are not put back again by another way (b4842).
+            Err(error) => self.undo_failed(id, tr_f!("The files were not put back: {why}", why = error)),
         }
         self.remeasure_undo(&turn, cx);
         cx.notify();
@@ -463,7 +555,26 @@ mod tests {
     }
 
     #[test]
-    fn footer_line_is_absent_when_the_edits_card_is_kept_or_undone() {
+    fn what_a_card_stands_at_is_one_answer_of_what_was_marked_what_was_put_back_and_what_is_under_way() {
+        use chat_tools::HunkState::{Accepted, Pending, Rejected};
+        for (marked, put_back, putting, want) in [
+            (Pending, false, false, Standing::Open),
+            (Pending, false, true, Standing::Putting),
+            (Accepted, false, false, Standing::Kept),
+            (Accepted, false, true, Standing::Putting),
+            (Rejected, false, false, Standing::PutBack),
+            (Pending, true, false, Standing::PutBack),
+            (Accepted, true, false, Standing::PutBack),
+            (Rejected, true, true, Standing::PutBack),
+        ] {
+            assert_eq!(Standing::of(marked, put_back, putting), want, "{marked:?}, put back {put_back}, putting {putting}");
+        }
+        assert!(Standing::Open.offers_ways() && Standing::Kept.offers_ways(), "a turn that is open or kept can be put back or kept");
+        assert!(!Standing::Putting.offers_ways() && !Standing::PutBack.offers_ways(), "what is being put back, and what was, offers neither");
+    }
+
+    #[test]
+    fn footer_line_shows_for_an_open_or_kept_card_and_is_absent_for_an_undone_one() {
         let kept_cp = Item::Checkpoint { turn: 1, scope: "chat-s".into(), root: "/r".into(), files: 2 };
         let footer = Item::Footer { how: chat::How::Fine, words: "done".into(), secs: 1 };
         let turn = Turn { root: PathBuf::from("/r"), scope: "chat-s".into(), n: 1 };
@@ -497,17 +608,22 @@ mod tests {
             conflicts: vec!["a.txt".into()],
             left: 0,
         };
-        let active = Some(Undoing { id: 1, turn, stage: Stage::Asked(Box::new(reading)) });
+        let active = Some(Undoing { id: 1, turn, stage: Stage::Asked(Box::new(reading)), by_card: false });
         let items = vec![footer, kept_cp.clone()];
 
         assert!(
             footer_line_for(&items, 0, chat_tools::HunkState::Pending, active.as_ref()).is_some(),
             "while pending, the conflict line is shown"
         );
+        // Mended to the new fact (b4842): the card's `Undo all` goes through this line now, and a kept card still has it, so a kept card shows the question and what failed.
         assert!(
-            footer_line_for(&items, 0, chat_tools::HunkState::Accepted, active.as_ref()).is_none(),
-            "a Kept card shows no conflict line"
+            footer_line_for(&items, 0, chat_tools::HunkState::Accepted, active.as_ref()).is_some(),
+            "a Kept card shows the conflict line of its `Undo all`"
         );
+        let failed = Some(Undoing { id: 2, turn: Turn { root: PathBuf::from("/r"), scope: "chat-s".into(), n: 1 }, stage: Stage::Failed("why".into()), by_card: true });
+        assert!(matches!(footer_line_for(&items, 0, chat_tools::HunkState::Accepted, failed.as_ref()), Some((1, Line::Failed(_)))), "what failed is said under the card");
+        let reading_now = Some(Undoing { id: 3, turn: Turn { root: PathBuf::from("/r"), scope: "chat-s".into(), n: 1 }, stage: Stage::Reading, by_card: true });
+        assert!(footer_line_for(&items, 0, chat_tools::HunkState::Pending, reading_now.as_ref()).is_none(), "while it reads, the card says `Undoing…` itself");
         assert!(
             footer_line_for(&items, 0, chat_tools::HunkState::Rejected, active.as_ref()).is_none(),
             "an Undone card shows no conflict line"

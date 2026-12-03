@@ -207,9 +207,10 @@ fn standing(folder: &Path) -> Hooked {
     hooks().is_installed_in(folder).0
 }
 
-/// What the command of Cursio's handler says, as a real install wrote it.
-fn our_command() -> String {
-    let (home, folder) = home("command");
+/// What the command of Cursio's handler says, as a real install wrote it. Each caller gives its own name: two tests run at once, and a folder that both of
+/// them made and removed was one that the install of the one found gone under it.
+fn our_command(whose: &str) -> String {
+    let (home, folder) = home(&format!("command-{whose}"));
     assert!(install(&folder).1.is_none());
     let command = read(&home)["cursio"]["Stop"][0]["command"].as_str().unwrap().to_string();
     let _ = std::fs::remove_dir_all(&home);
@@ -362,7 +363,7 @@ fn a_hook_of_the_person_under_the_name_cursio_keeps_its_own_handlers() {
 #[test]
 fn a_copy_in_the_wrong_layout_is_not_counted_and_is_mended() {
     let (home, folder) = home("wrong");
-    let command = our_command();
+    let command = our_command("wrong");
     let handler = json!({"type": "command", "command": command});
     let group = json!({"matcher": "*", "hooks": [handler.clone()]});
     // `PreToolUse` takes groups and has a handler; `Stop` takes handlers and has a group: the agent skips a file like that, so neither is a hook that works.
@@ -402,7 +403,7 @@ fn a_hook_that_is_turned_off_is_not_counted_and_an_install_turns_it_on() {
 #[test]
 fn an_older_copy_is_brought_up_to_date_where_it_stood_and_a_second_copy_goes() {
     let (home, folder) = home("old");
-    let command = our_command();
+    let command = our_command("old");
     let old = json!({"type": "command", "command": command.replace("hook antigravity", "hook antigravity --old")});
     let mine = json!({"type": "command", "command": "/bin/mine"});
     put(&home, &json!({"cursio": {"Stop": [mine.clone(), old.clone(), old.clone()]}}));

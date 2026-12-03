@@ -28,7 +28,6 @@ impl PaneSurface {
     }
 
     /// Whether the panes stand on one sheet.
-    #[cfg(any(feature = "gui", test))]
     pub fn is_sheet(self) -> bool {
         self == PaneSurface::Sheet
     }

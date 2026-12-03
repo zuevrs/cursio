@@ -22,14 +22,14 @@
 /// Whether the console is this program's alone: `programs` is how many programs `GetConsoleProcessList` says are attached to it. One is this program itself,
 /// so the console was made for it; none is a program that has no console to let go of; more is a console that a shell, or whatever started this program,
 /// still uses.
-#[cfg(any(all(windows, feature = "gui"), test))]
+#[cfg(any(windows, test))]
 fn is_alone(programs: u32) -> bool {
     programs == 1
 }
 
 /// Lets go of the console of the window when it is the window's alone, and of the standard handles that led to it. It is asked once, before anything else of
 /// the window starts, and writes nothing anywhere; a console that is shared, or none, is left as it is.
-#[cfg(all(windows, feature = "gui"))]
+#[cfg(windows)]
 pub fn let_go_when_alone() {
     use std::ffi::c_void;
 

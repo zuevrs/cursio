@@ -156,7 +156,7 @@ fn a_float_that_is_put_away_is_closed_from_the_menu_of_its_chip(cx: &mut TestApp
     cx.update(|cx| {
         let ws = view.read(cx);
         let says = ws.pane_menu.as_ref().map(|menu| menu.says.clone()).unwrap_or_default();
-        assert_eq!(says, "Show pane, Return to split, Close pane");
+        assert_eq!(says, "Show pane, Dock pane, Close pane");
         assert_eq!(ws.tabs[0].focused, 3, "opening the menu did not give the keyboard to a pane that is not drawn");
     });
     click(cx, handle, "pane-menu-", "pane-menu-close");
@@ -191,7 +191,7 @@ fn the_menu_of_a_chip_shows_the_pane_or_puts_it_back_in_the_split(cx: &mut TestA
     settle(cx, handle);
     cx.update(|cx| {
         let ws = view.read(cx);
-        assert!(ws.float.is_empty(), "Return to split takes it out of the floats");
+        assert!(ws.float.is_empty(), "Dock pane takes it out of the floats");
         assert_eq!(ws.tabs[0].root.leaves(), vec![1, 2, 3], "and puts it where it left");
     });
 }

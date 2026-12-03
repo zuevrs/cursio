@@ -35,6 +35,7 @@ pub mod extension;
 pub mod hook_words;
 pub mod own_log;
 pub mod launch_folder;
+pub mod logos;
 pub mod outer_session;
 pub mod own_files;
 pub mod rpc_ui;
@@ -43,6 +44,8 @@ pub mod draft_frame;
 pub mod customize;
 pub mod own_screen;
 pub mod terminal_picks;
+// The words of a start line that a person typed by hand which a card names, kept for the next time the agent is brought back.
+pub mod restore_flags;
 pub mod forced_effort;
 pub mod auto_nudge;
 // The briefing as a flag on the start line that Cursio makes, for the agents whose card names one (`delivery.flag`).
@@ -62,6 +65,8 @@ mod terminal_stop_tests;
 mod extension_files_tests;
 #[cfg(test)]
 mod pi_briefing_tests;
+#[cfg(test)]
+mod extension_program_gone_tests;
 #[cfg(test)]
 mod power_tests;
 #[cfg(test)]
@@ -193,7 +198,6 @@ pub mod mode_look;
 #[cfg(test)]
 mod mode_look_tests;
 // Whether an agent has a second screen onto a session that runs, and who keeps the session for it (`build273`): what `Join a session...` reads of a card.
-#[cfg(feature = "gui")]
 pub mod join;
 // What Cursor Agent's folder says that a person did on its screen (the chat's store, its `meta.json`, the config the menu writes) and how the options named by their ids are laid over.
 #[cfg(test)]
@@ -212,7 +216,6 @@ pub mod refusal;
 #[cfg(test)]
 mod refusal_tests;
 // How an agent's models are read with no Thread of it (`models_probe`, build322): what the first menu's tab of ANOTHER agent lists. Only the window reads it.
-#[cfg(feature = "gui")]
 pub mod model_list;
 // What the Grok card says of how it is started, updated, signed in to, installed and read: one test for each fact of the pages.
 #[cfg(test)]
@@ -376,10 +379,10 @@ mod gemini_replay_tests;
 #[cfg(test)]
 mod draft_frame_bar_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+#[allow(unused_imports)]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
 // The kinds are asked for by the window's mode rows (and by the tests), never by the headless server.
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+#[allow(unused_imports)]
 pub use mode_look::{ModeKind, ModeLook, NO_MODE_LOOK};
 pub use settings_sheet::SettingsSheet;
 use std::path::{Path, PathBuf};
@@ -552,17 +555,17 @@ pub struct VendorSpec {
     pub mcp_config_in_home_root: bool,
     /// Serialization shape of the agent's MCP configuration file.
     pub mcp_shape: Option<McpConfigShape>,
-    /// Whether stdio/http entries in `StandardMcpServers` include `"type": "stdio"` / `"type": "http"` (`Claude`, `Omp`).
+    /// Whether stdio/http entries in `StandardMcpServers` include `"type": "stdio"` / `"type": "http"` (`Claude`, `Droid`, `Omp`).
     pub mcp_entry_has_type: bool,
     /// JSON key used for a remote server's URL in `StandardMcpServers` or `CodexToml` (`"httpUrl"` for Gemini, `"url"` for the rest).
     pub mcp_remote_url_key: &'static str,
     /// Optional CLI subcommand specification for registering `cursio mcp` via the agent's own binary (`mcp_setup.rs`).
     pub mcp_cli_setup: Option<McpCliSetup>,
-    /// Project-relative MCP config paths scanned by `acp::tools::discover_native_agent_mcp`, in the order the agent reads them; for an agent with no
-    /// settings sheet (omp) they are also the files of a project that the Customize view lists servers from (`customize::server_files`).
+    /// Project-relative MCP config paths, in the order the agent reads them; for an agent with no settings sheet (omp) they are the files of a project that the
+    /// Customize view lists servers from (`customize::server_files`).
     pub mcp_project_discovery_rels: &'static [&'static str],
-    /// Home-relative MCP config paths scanned by `acp::tools::discover_native_agent_mcp`; for an agent with no settings sheet they are also the
-    /// person's files that the Customize view lists servers from besides `mcp_config_rel`.
+    /// Home-relative MCP config paths; for an agent with no settings sheet they are the person's files that the Customize view lists servers from
+    /// besides `mcp_config_rel` (`customize::server_files`).
     pub mcp_home_discovery_rels: &'static [&'static str],
     /// Whether the user-level MCP config file contains an embedded `"projects": { "<root>": { "mcpServers": ... } }` map (`Claude`).
     pub mcp_has_embedded_projects_table: bool,
@@ -723,7 +726,6 @@ pub struct VendorSpec {
     /// How to read what the agent says runs now, for the group `Running` of the Sessions panel (`sessions::Reader`, build272): the function and how often
     /// it is asked. It READS what the agent keeps, or asks a program that only lists, and never starts the agent, resumes or stops a session, or writes
     /// into the agent's folder. `None` where the agent has no list that can be had that way, and the card says why in a line over its `running`.
-    #[cfg(feature = "gui")]
     pub running: Option<crate::sessions::Reader>,
     /// What KIND each of the agent's modes is (`mode_look`, `design39`): asks first, edits only, plans, auto, full access, read only. The Thread's mode rows and the chip of
     /// the bar wear one picture for each kind (`chat_ui::mode_rows`); the agent's own line about a mode is never reworded. `NO_MODE_LOOK` where nobody has read the agent's
@@ -732,7 +734,6 @@ pub struct VendorSpec {
     /// Whether the agent has a second screen onto a session that runs (`join::Door`, build273): who keeps the session so that the agent's own screen can go to it, or why
     /// no door is there. `Join a session...` lists only what `running` finds and opens a door only where this card has one; it never starts a second agent on a session
     /// that runs, so an agent whose only way back is to start itself again says so in one line.
-    #[cfg(feature = "gui")]
     pub join: join::Door,
     /// The AIR extensions (`_meta.jetbrains.air`, `acp::air`) that the agent's ACP bridge takes when the client names them in `initialize`: the names of the capabilities that Cursio declares to it,
     /// and exactly the ones that something in the Thread reads (`build317`: `sessionFailure`, `recommendedValue`; b2482: `asyncTasks`, whose frames are rows of the roster; b2200: `diffPatch`, the exact patch of a change, which says where in its file the change is). Empty for an agent with no such bridge: its `initialize` is then byte for byte what it
@@ -741,7 +742,6 @@ pub struct VendorSpec {
     /// How the agent's models are read with no Thread of it (`model_list`, build322): a command of its own program that prints them, a one-shot connection that makes a session
     /// and lets go of it, one that goes no further than the answer to `initialize` where that lists the models (no session at all), or none, with the reason. The first menu's tab of this agent lists them when a Thread of it never did (`models_probe`); a way that would leave a
     /// session in a person's list is never put here.
-    #[cfg(feature = "gui")]
     pub model_list: model_list::ModelList,
     /// The commands that the agent's own screen has and that a Thread of it does not run, as its screen spells them (lower case, no slash). The Thread's `/` menu offers each one
     /// as a way to that screen once something is typed that it begins with, and a line typed with one of them says where the screen is instead of going to the model, which
@@ -1665,6 +1665,13 @@ pub trait VendorHooks: Send + Sync {
     fn screen_mark(&self, _report: &serde_json::Value) -> Option<crate::hooks::ScreenMark> {
         None
     }
+
+    /// The keys that a report of THIS agent has and a report of Claude Code's own has none of, for an agent that runs the commands in Claude Code's settings file as well as its own and hands the
+    /// command `cursio hook claude` its own report (Cursor Agent and Grok do). A report that has all of them as text is the agent's: `hooks::told_by` reads them from the cards, so that the next
+    /// agent of this kind is a line in its card (b4832). Empty for an agent that does not.
+    fn report_marks(&self) -> &'static [&'static str] {
+        &[]
+    }
 }
 
 impl std::fmt::Debug for &'static dyn VendorHooks {
@@ -1876,8 +1883,8 @@ pub fn with_tenth<R>(body: impl FnOnce() -> R) -> R {
 /// the Thread's footer gear is omp's alone.
 pub fn settings_door(vendor: VendorId) -> Option<&'static str> {
     match vendor {
-        VendorId::Omp => Some("omp settings"),
-        other => other.spec().settings_sheet.map(|sheet| sheet.door),
+        VendorId::Omp => Some(tr!("omp settings")),
+        other => other.spec().settings_sheet.map(|sheet| tr!(sheet.door)),
     }
 }
 

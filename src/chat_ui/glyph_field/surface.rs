@@ -20,6 +20,7 @@
 //! read the plan (`Plan::over`), which is what the canvas paints.
 
 use super::paint::{Inks, MIN_WIDTH};
+use crate::design::continuous::Radii;
 use crate::layout::Rect;
 use crate::scale;
 #[cfg(test)]
@@ -85,29 +86,14 @@ pub struct Rim {
 
 /// What the ground is, in a room of `size` points, with `fade` of it showing (the field's arrival and departure): the pieces that `layer` paints. The lift and the
 /// rim lie over `card`, the room and what the card has round it (in points from the room's corner: it is the room itself until `on_card` says otherwise), with
-/// `radius` for the corners of the lift.
+/// `radii` for the corners of the lift, each its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plan {
     pub size: (f32, f32),
     pub card: Rect,
-    pub radius: f32,
+    pub radii: Radii,
     pub lift: Ramp,
     pub rim: Rim,
-}
-
-/// The error function (Abramowitz and Stegun 7.1.26, off by under 1.5e-7).
-fn erf(x: f32) -> f32 {
-    let t = 1.0 / (1.0 + 0.327_591_1 * x.abs());
-    let tail = ((((1.061_405_4 * t - 1.453_152_1) * t + 1.421_413_7) * t - 0.284_496_72) * t + 0.254_829_6) * t * (-x * x).exp();
-    (1.0 - tail).copysign(x)
-}
-
-/// How much of a rectangle's own alpha a blur of `sigma` leaves at `u` from its middle along one axis, the rectangle being `half` either side of it: the
-/// two axes are one at a time (a blurred rectangle is the product of them), which is how the window's shader does it. The soft lights of `backdrops` are blurred rectangles too, and are
-/// read with this.
-pub fn spread(u: f32, half: f32, sigma: f32) -> f32 {
-    let scale = sigma * std::f32::consts::SQRT_2;
-    0.5 * (erf((u + half) / scale) - erf((u - half) / scale))
 }
 
 /// The ground of a pane of `size` points for `inks`, `fade` of it showing (0 to 1).
@@ -115,18 +101,29 @@ pub fn plan(inks: &Inks, size: (f32, f32), fade: f32) -> Plan {
     Plan {
         size,
         card: Rect::new(0.0, 0.0, size.0, size.1),
-        radius: 0.0,
+        radii: Radii::default(),
         lift: Ramp { ink: inks.neutral, top: inks.lift.0 * fade, foot: inks.lift.1 * fade },
         rim: Rim { ink: Hsla { a: inks.rim.a * fade, ..inks.rim }, high: RIM_HIGH, fade: RIM_FADE },
     }
 }
 
+/// The corners that the lift and the pictures of a Thread have over the card that `reach` says its room stands in: those of the card, `card` (the pane's own, in points: round at all four on a card
+/// and on a sheet only at the corners that are the sheet's, `Workspace::card_radii`), each less the one point that the card's line takes, where the card has gone past the room at all and square where it has not.
+pub fn corners_over(reach: Reach, card: Radii) -> Radii {
+    if reach == Reach::default() { Radii::default() } else { card.less(1.0) }
+}
+
+/// The corners of a quad as the painter takes them, for a point drawn `k` pixels long: each its own radius.
+pub fn painter_corners(radii: Radii, k: f32) -> Corners<Pixels> {
+    Corners { top_left: px(radii.top_left * k), top_right: px(radii.top_right * k), bottom_right: px(radii.bottom_right * k), bottom_left: px(radii.bottom_left * k) }
+}
+
 impl Plan {
     /// The same ground laid over the card that `reach` says the room stands in: the lift runs from the top of the card to its foot, the rim is along the card's top
-    /// edge, and the lift has the card's own corners (its line takes one point of the card's radius) where it has gone past the room at all.
-    pub fn on_card(mut self, reach: Reach) -> Plan {
+    /// edge, and the lift has the card's own corners, `card` (`corners_over`), where it has gone past the room at all.
+    pub fn on_card(mut self, reach: Reach, card: Radii) -> Plan {
         self.card = Rect::new(-reach.left, -reach.top, self.size.0 + reach.left + reach.right, self.size.1 + reach.top + reach.bottom);
-        self.radius = if reach == Reach::default() { 0.0 } else { crate::design::Form::Card.corner().points() - 1.0 };
+        self.radii = corners_over(reach, card);
         self
     }
 
@@ -175,7 +172,7 @@ fn paint(plan: &Plan, bounds: Bounds<Pixels>, window: &mut Window) {
     if plan.lift.top > 0.0 || plan.lift.foot > 0.0 {
         let tone = |alpha: f32| Hsla { a: alpha, ..plan.lift.ink };
         let ramp = linear_gradient(180.0, linear_color_stop(tone(plan.lift.top), 0.0), linear_color_stop(tone(plan.lift.foot), 1.0));
-        window.paint_quad(fill(area(card), ramp).corner_radii(Corners::all(px(plan.radius * k))));
+        window.paint_quad(fill(area(card), ramp).corner_radii(painter_corners(plan.radii, k)));
     }
     if plan.rim.ink.a > 0.0 {
         let (high, fade) = (plan.rim.high, plan.rim.fade.min(card.w / 2.0));
@@ -190,7 +187,7 @@ fn paint(plan: &Plan, bounds: Bounds<Pixels>, window: &mut Window) {
 /// The layer: a canvas over the whole room that paints the ground if the room is wide enough for it (`MIN_WIDTH`, as the field is), over the card the room stands in
 /// as far as the card lets it be seen (`reach`, read off the window's clip). It takes no room, and it is first in the Thread's root, so the field and the room are
 /// painted over it.
-pub fn layer(inks: Inks, fade: f32) -> AnyElement {
+pub fn layer(inks: Inks, fade: f32, card: Radii) -> AnyElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
@@ -199,7 +196,7 @@ pub fn layer(inks: Inks, fade: f32) -> AnyElement {
                 forget();
                 return;
             }
-            let plan = plan(&inks, pane, fade).on_card(reach(bounds, window.content_mask().bounds));
+            let plan = plan(&inks, pane, fade).on_card(reach(bounds, window.content_mask().bounds), card);
             paint(&plan, bounds, window);
             #[cfg(test)]
             LAST.with(|last| *last.borrow_mut() = Some(plan));
@@ -271,15 +268,38 @@ mod tests {
         for theme in the_house() {
             let inks = Inks::of(&theme, None);
             let alone = plan(&inks, (858.0, 600.0), 1.0);
-            let on_card = alone.on_card(reach(room, card));
+            let round = Radii::all(crate::design::Form::Card.corner().points());
+            let on_card = alone.on_card(reach(room, card), round);
             assert_eq!(on_card.card, Rect::new(-12.0, -36.0, 882.0, 646.0), "{:?}: the card, from the room's corner", theme.appearance);
-            assert_eq!(on_card.radius, crate::design::Form::Card.corner().points() - 1.0, "the card's own corner less its line");
-            assert_eq!((alone.card, alone.radius), (Rect::new(0.0, 0.0, 858.0, 600.0), 0.0), "on the room alone there is no card and no corner");
+            assert_eq!(on_card.radii, round.less(1.0), "the card's own corners, each less its line");
+            assert_eq!((alone.card, alone.radii), (Rect::new(0.0, 0.0, 858.0, 600.0), Radii::default()), "on the room alone there is no card and no corner");
+            assert_eq!(alone.on_card(reach(room, room), round).radii, Radii::default(), "a room that is the whole of its clip has no corner either");
             // The lift runs from the card's top to its foot, and the rim is the line along the card's top edge and not along the room's.
             assert!((on_card.lift_at(-36.0) - on_card.lift.top).abs() < 1e-6 && (on_card.lift_at(610.0) - on_card.lift.foot).abs() < 1e-6);
             assert!(on_card.rim_at(429.0, -35.5) > 0.0 && on_card.rim_at(429.0, -34.5) == 0.0 && on_card.rim_at(429.0, 0.5) == 0.0);
             assert!(on_card.rim_at(-12.0, -35.5) == 0.0 && on_card.rim_at(-5.0, -35.5) < 0.3 * inks.rim.a, "and it comes up from nothing at the card's corner");
         }
+    }
+
+    #[test]
+    fn the_lift_is_round_only_at_the_corners_that_the_card_is_round_at_and_on_a_sheet_that_is_the_sheets_own() {
+        let at = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
+        let (room, card) = (at(21.0, 81.0, 858.0, 600.0), at(9.0, 45.0, 882.0, 646.0));
+        let (reach, line) = (reach(room, card), 1.0);
+        let inks = Inks::of(&Theme::new(Appearance::Dark), None);
+        let point_of = crate::design::Form::Card.corner().points();
+        // The pane at the left of a sheet is round at the two corners that are the sheet's and square where it meets its neighbour; the one at the right the other way about.
+        let left = Radii { top_left: point_of, top_right: 0.0, bottom_right: 0.0, bottom_left: point_of };
+        let right = Radii { top_left: 0.0, top_right: point_of, bottom_right: point_of, bottom_left: 0.0 };
+        for pane in [left, right, Radii::all(0.0), Radii::all(point_of)] {
+            let plan = plan(&inks, (858.0, 600.0), 1.0).on_card(reach, pane);
+            assert_eq!(plan.radii, pane.less(line), "each corner of the lift is the pane's own, less the card's line: {pane:?}");
+            assert!((plan.radii.top_left > 0.0, plan.radii.top_right > 0.0, plan.radii.bottom_right > 0.0, plan.radii.bottom_left > 0.0) == (pane.top_left > 0.0, pane.top_right > 0.0, pane.bottom_right > 0.0, pane.bottom_left > 0.0), "round where the pane is round and square where it is square");
+        }
+        assert_eq!(corners_over(Reach::default(), left), Radii::default(), "a room with no card round it has no corner, whatever the pane's are");
+        // And the painter takes each as its own: a point is `k` pixels long.
+        let corners = painter_corners(left.less(line), 2.0);
+        assert_eq!((corners.top_left, corners.top_right, corners.bottom_right, corners.bottom_left), (px((point_of - line) * 2.0), px(0.0), px(0.0), px((point_of - line) * 2.0)));
     }
 
     #[test]

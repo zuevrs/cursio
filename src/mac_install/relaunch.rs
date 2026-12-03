@@ -19,7 +19,8 @@ use std::process::Stdio;
 const UP_WITHIN_SECONDS: u64 = 60;
 
 /// The helper. Parameters: this window's process, the program that opens an app, the app, the marker, the old app that was kept, the note, the version, where the new app goes back to, how many seconds the
-/// new build has, and the sentence of the note.
+/// new build has, and the sentence of the note. The old app is kept at the very place where the new one goes back to when the exchange could not move it into `previous` (`swap::replace`): `mv` of one folder
+/// onto another that is there puts it INSIDE, so then the two change places through a name that is free.
 const SCRIPT: &str = r#"pid=$1; open=$2; app=$3; pending=$4; backup=$5; note=$6; version=$7; aside=$8; up=$9; why=${10}
 n=0
 while kill -0 "$pid" 2>/dev/null; do
@@ -37,8 +38,16 @@ if "$open" -n "$app" >/dev/null 2>&1; then
   if [ ! -e "$pending" ]; then exit 0; fi
 fi
 rm -f "$pending"
-mv "$app" "$aside" || exit 1
-if ! mv "$backup" "$app"; then mv "$aside" "$app"; exit 1; fi
+if [ "$backup" = "$aside" ]; then
+  moving="$aside.moving"
+  rm -rf "$moving"
+  mv "$app" "$moving" || exit 1
+  if ! mv "$backup" "$app"; then mv "$moving" "$app"; exit 1; fi
+  mv "$moving" "$aside"
+else
+  mv "$app" "$aside" || exit 1
+  if ! mv "$backup" "$app"; then mv "$aside" "$app"; exit 1; fi
+fi
 printf '%s\n%s\n' "$version" "$why" > "$note"
 "$open" -n "$app" >/dev/null 2>&1
 exit 0

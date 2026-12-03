@@ -138,3 +138,15 @@ fn the_tools_that_stood_at_the_line_have_room_for_a_clause_and_say_what_moved_in
         assert!(words.contains(moved), "`{arg}` of {name} does not say `{moved}`, which the tool's text no longer does: {words}");
     }
 }
+
+/// b5039: `agent_start` stood at the line (698 of 700) because each of its sentences is held by a test of its own, so any clause that it needed failed the pin of the line, and
+/// the quick mend was to loosen the pin. The clause that only said where its answer is read is gone from it (`pane_read`, in the same group of tools, says it: "A helper's answer is
+/// read here once `pane_wait` says it is done"), and it has room for a clause as the three tools above have.
+#[test]
+fn agent_start_has_room_for_a_clause_too() {
+    const ROOM: usize = 40;
+    let tools = all_tools(&Options::default());
+    let tool = tools.iter().find(|tool| tool.name == "agent_start").expect("agent_start is a tool");
+    let spare = MOST_ABOUT.saturating_sub(tool.about.len());
+    assert!(spare >= ROOM, "agent_start is {} bytes: {spare} of the {MOST_ABOUT} to spare, and a clause needs {ROOM}. Drop a sentence that a pin holds only by habit, and mend the pin to say so", tool.about.len());
+}

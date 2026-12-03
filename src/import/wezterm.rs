@@ -745,7 +745,7 @@ fn action_of(value: &Value) -> Option<Result<&'static str, String>> {
     }
     Some(match keys::best(KEY_RULES, name, &words) {
         Some(rule) => Ok(rule.ours),
-        None => Err(format!("Cursio has no command for WezTerm's {}", keys::shown(name))),
+        None => Err(tr_f!("Cursio has no command for {source}'s {name}", source = "WezTerm", name = keys::shown(name))),
     })
 }
 

@@ -60,13 +60,11 @@ mod traffic;
 mod transcript;
 pub(crate) mod warm;
 mod wire;
-#[cfg(feature = "gui")]
 mod write;
 mod unknown_tool;
 #[cfg(any(test, feature = "offscreen"))]
 pub(crate) mod strict;
 // The models of an agent read over a connection of its own, with no Thread (`models_probe`, build322): what the first menu's tab of another agent lists.
-#[cfg(feature = "gui")]
 mod models_read;
 // One thing asked of an agent about one session it keeps, by the agent's own method (`session/delete`, `session/set_title`): the Sessions row's `Delete…` and its rename.
 #[cfg(feature = "gui")]
@@ -74,7 +72,6 @@ mod keeping;
 // What a helper of Claude Code said, read back from the file that Claude Code keeps of it, for the chip `Transcript` of its card (`engine::helper_record`).
 mod claude_helper;
 // Signing out of an agent that says it can (ACP `logout`) over a connection of its own, with no Thread: `Sign out` on the Accounts page.
-#[cfg(feature = "gui")]
 mod sign_out;
 
 use std::collections::{HashMap, VecDeque};
@@ -99,7 +96,7 @@ pub use self::cli::command;
 pub(crate) use self::cli::exit_words;
 pub(crate) use self::cli::program_text;
 // The band of a Thread reads the code back from the note that the engine made of it.
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub(crate) use self::cli::exit_code_of;
 // The server's tests ask whether a saved session would draw a report of a helper as a message of the person (`server::wake_words_tests`).
 #[cfg(test)]
@@ -127,18 +124,19 @@ pub(crate) use self::options::{Options, folder_line, parse_args};
 pub(crate) use self::wire::parse;
 #[cfg(all(test, feature = "gui"))]
 pub(crate) use self::wire::usage_of;
-#[cfg(any(test, feature = "gui"))]
 pub(crate) use self::wire::file_uri;
 pub use self::transcript::{Detail, Step, StepStatus};
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use self::write::{ModelUsed, write_within_as};
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use self::models_read::{Heard, read_models_from_initialize_within, read_models_heard_within};
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use self::sign_out::{SignedOut, sign_out_within};
 #[cfg(feature = "gui")]
 pub use self::keeping::{Chore, Kept, WITHIN as KEEPING_WITHIN, keep_within};
 pub(crate) use self::tools::scope_reads_threads;
+#[cfg(feature = "gui")]
+pub(crate) use self::auth::who_of_sign_in_question;
 
 use self::ask::*;
 use self::auth::*;

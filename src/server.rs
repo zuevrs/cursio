@@ -1593,6 +1593,8 @@ impl Pane {
             restarted_from: None,
             heard_secs: inner.heard_ago(Instant::now()).map(|ago| ago.as_secs()),
             wake_mode: self.told_wake_mode(),
+            // The same word that `interrupt` and the power of a helper use for "a Thread that has not ended".
+            thread: self.chat.is_some() && !inner.chat_over,
         }
     }
 
@@ -1901,6 +1903,8 @@ pub struct Server {
     banners: Mutex<crate::notify_verb::Pace>,
     /// What the windows said of themselves with `Request::Away`, for the count of the others that each is told (`server_presence`).
     presence: presence::Presence,
+    /// The ground that each window said it is drawn on, and the ground that the programs chose their colours for (`server_appearance`).
+    appearances: appearance::Appearances,
 }
 
 #[derive(Default)]
@@ -2019,6 +2023,17 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
     ) {
         let cfg = config::Config::load().0;
         (cfg.enabled_plugins_set(), cfg.plugin_user_configs())
+    }
+
+    /// What the host acts on: the config only where its file was read to its end (`Config::load_whole`), so that a file a person is in the middle of typing stops no plugin (b4838).
+    fn read_config(
+        &self,
+    ) -> Option<(
+        std::collections::HashSet<String>,
+        std::collections::BTreeMap<String, crate::plugin_host::PluginUserConfig>,
+    )> {
+        let cfg = config::Config::load_whole()?;
+        Some((cfg.enabled_plugins_set(), cfg.plugin_user_configs()))
     }
 
     fn set_enabled_in_config(&self, id: &str, enabled: bool) -> Result<(), String> {
@@ -2191,6 +2206,7 @@ impl Server {
             notes: server_manager_notes::Notes::default(),
             banners: Mutex::new(crate::notify_verb::Pace::default()),
             presence: presence::Presence::default(),
+            appearances: appearance::Appearances::default(),
         })
     }
 
@@ -2213,6 +2229,19 @@ impl Server {
         });
         *guard = Some(handle.clone());
         handle
+    }
+
+    /// The plugin host of this server if it has been started, and none if it has not: a question that must not be the one that starts it.
+    fn started_plugin_host(&self) -> Option<crate::plugin_host::Handle> {
+        lock(&self.plugins).clone()
+    }
+
+    /// Tells every window what is installed, as the host says it. A host that does not answer in time says nothing, and the windows keep the list that they have: a list of no plugins that the
+    /// window was given for a slow host emptied what it showed until the next change (b4915).
+    fn tell_plugin_list(self: &Arc<Self>) {
+        if let Some(plugins) = self.plugin_host().try_list() {
+            self.tell_everyone(&Reply::Plugins { plugins });
+        }
     }
 
     /// Sends a server event to the plugin host if it has been started.
@@ -5582,11 +5611,12 @@ impl Server {
                     }
                 }
             }
-            Request::Palette { colors } => {
+            Request::Palette { colors, dark } => {
                 *lock(&self.palette) = colors
                     .into_iter()
                     .map(|[r, g, b]| Rgb { r, g, b })
                     .collect();
+                self.palette_given(client, dark);
             }
             Request::List => {
                 client.reply(&Reply::Panes(self.infos()));
@@ -5693,8 +5723,11 @@ impl Server {
                 }
             }
             Request::PluginList => {
-                let plugins = self.plugin_host().list();
-                client.reply(&Reply::Plugins { plugins });
+                match self.plugin_host().try_list() {
+                    Some(plugins) => client.reply(&Reply::Plugins { plugins }),
+                    // A host that did not answer has no list to give: an empty one would be taken for "no plugins" (b4915).
+                    None => client.reply(&Reply::Error { pane: None, message: PLUGIN_HOST_SILENT.to_string() }),
+                };
             }
             Request::PluginSetEnabled { id, enabled, from_pane } => {
                 let via = if client.outside { "window" } else { "cli" };
@@ -5860,8 +5893,7 @@ impl Server {
                 let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, false);
                 match crate::plugin_install::install_plugin(&source, ref_.as_deref(), build, &opts) {
                     Ok(out) => {
-                        let plugins = server.plugin_host().list();
-                        server.tell_everyone(&Reply::Plugins { plugins });
+                        server.tell_plugin_list();
                         let first_line = format!("Installed {} ({}) \u{b7} OFF", out.manifest.name, out.id);
                         client.reply(&Reply::PluginProgress {
                             what: format!("install:{}", out.id),
@@ -5908,8 +5940,7 @@ impl Server {
                         });
                     }
                     Err(err) => {
-                        let plugins = server.plugin_host().list();
-                        server.tell_everyone(&Reply::Plugins { plugins });
+                        server.tell_plugin_list();
                         client.reply(&Reply::PluginProgress {
                             what: format!("update:{id}"),
                             text: err,
@@ -5925,8 +5956,7 @@ impl Server {
         let server = self.clone();
         if let Some(target_id) = id.strip_prefix("clear:") {
             let _ = crate::plugin_host::clear_rolled_back(&config::data_dir(), target_id);
-            let plugins = server.plugin_host().list();
-            server.tell_everyone(&Reply::Plugins { plugins });
+            server.tell_plugin_list();
             client.reply(&Reply::PluginProgress {
                 what: format!("rollback:{target_id}"),
                 text: String::new(),
@@ -5949,8 +5979,7 @@ impl Server {
                 match crate::plugin_install::rollback_plugin(&id, &opts) {
                     Ok(src) => {
                         let _ = server.plugin_host().reload(&id);
-                        let plugins = server.plugin_host().list();
-                        server.tell_everyone(&Reply::Plugins { plugins });
+                        server.tell_plugin_list();
                         client.reply(&Reply::PluginProgress {
                             what: format!("rollback:{id}"),
                             text: crate::plugin_toast::rolled_back(&id, &src),
@@ -5985,8 +6014,7 @@ impl Server {
                 let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, false);
                 let entries = crate::plugin_install::outdated_plugins(&opts);
                 let behind_count = entries.iter().filter(|e| e.behind).count();
-                let plugins = server.plugin_host().list();
-                server.tell_everyone(&Reply::Plugins { plugins });
+                server.tell_plugin_list();
                 let text = if entries.is_empty() {
                     "No plugins with a git source to check".to_string()
                 } else if behind_count == 0 {
@@ -6074,7 +6102,7 @@ impl Server {
             wake: crate::wake::local_wake_info(),
             park: true,
             reads: wire::reads(),
-            build: Some(crate::BUILD.to_string()),
+            build: Some(crate::build_stamp::build().to_string()),
         });
         lock(&self.clients).push(client.clone());
         // What was seated or ended while the welcome was made and the window was put among the windows was told to the windows that were there, and not to this one.
@@ -6133,8 +6161,11 @@ impl Server {
             if !list.is_empty() {
                 client.reply(&Reply::Elsewhere(list));
             }
-            let plugins = self.plugin_host().list();
-            client.reply(&Reply::Plugins { plugins });
+            // The host is asked only where it runs: a server that starts its host on the first plugin request (`embedded_private`) is not made to start one by a window that joins, and a host
+            // that does not answer leaves the window with no list, which says less than a list of no plugins does (b4915).
+            if let Some(plugins) = self.started_plugin_host().and_then(|host| host.try_list()) {
+                client.reply(&Reply::Plugins { plugins });
+            }
             // And what each panel of a plugin holds (told under the lock that `broadcast_panel` takes, so that this is never older
             // than what that said just before).
             for ((plugin, panel), news) in lock(&self.plugin_surfaces).kept.clone() {
@@ -6173,6 +6204,7 @@ impl Server {
         self.forget_workflows_of(client.id);
         lock(&self.clients).retain(|other| other.id != client.id);
         self.forget_presence(&client);
+        self.forget_appearance(&client);
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         for pane in panes {
             self.leave_pane(&pane, client.id);
@@ -6891,10 +6923,33 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
 
 // ---- running ---------------------------------------------------------------
 
-/// A server inside this process, for one window.
+/// What a window is told when it asks for the list of plugins and the host does not answer: the list is not made up of nothing.
+const PLUGIN_HOST_SILENT: &str = "the plugin host did not answer in time";
+
+/// A server inside this process, for one window. It hosts the plugins at once, as the standalone server does: where it is the only server (a scripted run, `CURSIO_PERSIST=0`, the fallback of a
+/// standalone server that was not there) the plugins that are on run in it from the start.
 pub fn embedded() -> UnixStream {
+    serve_inside(inside_server(true))
+}
+
+/// A server inside this process for a window that has the standalone server beside it (the Quick Terminal's panel), which hosts the plugins. A second host over the same folder would start every
+/// enabled plugin with a program a second time, and the two would write one `kv.json`, `log.txt` and `approved.json` over each other: this one starts its host on the first plugin request and
+/// not before (`plugin_host`), and a window that joins does not make it start (`started_plugin_host`).
+pub fn embedded_private() -> UnixStream {
+    serve_inside(inside_server(false))
+}
+
+/// The server of `embedded` and `embedded_private`, before anything serves it: with its plugin host started when `plugins_at_once`.
+fn inside_server(plugins_at_once: bool) -> Arc<Server> {
     let server = Server::new(false);
-    let _ = server.plugin_host();
+    if plugins_at_once {
+        let _ = server.plugin_host();
+    }
+    server
+}
+
+/// Serves one window from a server inside this process; the window's end of the line.
+fn serve_inside(server: Arc<Server>) -> UnixStream {
     let (window, serving) = UnixStream::pair().expect("a socket pair");
     start_watching(&server);
     std::thread::Builder::new()
@@ -7056,9 +7111,11 @@ pub fn run_daemon() -> std::io::Result<()> {
     // The schedules of the config are kept by this server: it is the one that runs when no window is open.
     crate::scheduler::standing();
 
-    // Ends itself once nothing is left to keep: no panes, no window and no schedule that is on.
+    // Ends itself once nothing is left to keep: no panes, no window and no schedule that is on; or no pane while the program file of this server is gone.
     {
         let server = server.clone();
+        // The file this server was started from, asked for once: where it was is where it is looked for again (a program that is taken away is no longer at the place the system gave it).
+        let program = std::env::current_exe().ok();
         std::thread::Builder::new()
             .name("idle".into())
             .spawn(move || {
@@ -7068,7 +7125,7 @@ pub fn run_daemon() -> std::io::Result<()> {
                     // The panes are copied first: a pane's lock is waited for, and the list is not held meanwhile.
                     let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
                     let live = panes.iter().any(|pane| lock(&pane.inner).exited.is_none());
-                    let empty = !live && lock(&server.clients).is_empty() && !crate::scheduler::keeps_server();
+                    let empty = nothing_to_keep(live, !lock(&server.clients).is_empty(), crate::scheduler::keeps_server(), program_is_gone(program.as_deref()));
                     idle = if empty { idle + 1 } else { 0 };
                     if idle >= 5 {
                         let _ = server.flush_all_atomic(&config::data_dir());
@@ -7106,6 +7163,23 @@ pub fn run_daemon() -> std::io::Result<()> {
     }
     ended
 }
+
+/// Whether the server has nothing left to keep at this look. No pane that runs is what it keeps first of all: a pane is the person's work and is never ended by this. Where none runs, the server
+/// is kept by a window that is connected and by a schedule that is on, unless its program file is gone: a person who took Cursio away is left otherwise with a server that holds the sockets and
+/// runs schedules of a program that is not there.
+fn nothing_to_keep(pane_runs: bool, window_connected: bool, schedule_on: bool, program_gone: bool) -> bool {
+    !pane_runs && (program_gone || (!window_connected && !schedule_on))
+}
+
+/// Whether the file that this server was started from is not there any more. A file that cannot be asked about (the answer is an error, not "no such file") and a path that is not known are
+/// not a program that is gone: the server stays where it cannot tell.
+fn program_is_gone(program: Option<&std::path::Path>) -> bool {
+    program.is_some_and(|program| matches!(program.try_exists(), Ok(false)))
+}
+
+#[cfg(test)]
+#[path = "server_program_gone_tests.rs"]
+mod program_gone_tests;
 
 /// How long the loop that takes connections rests after the first accept that failed, and the most that it rests after any: the rest doubles for each accept in a row that fails. An accept that
 /// fails because the system has no descriptor to give (too many files open) fails again at once, and a loop that does not rest is a whole processor spent on it; one that has to wait for a
@@ -7443,6 +7517,15 @@ mod presence;
 #[cfg(test)]
 #[path = "server_presence_tests.rs"]
 mod presence_tests;
+
+/// Which ground the programs chose their colours for, and which windows are drawn on the other one: the windows that say their ground with their palette are told (b4939).
+#[path = "server_appearance.rs"]
+mod appearance;
+
+/// What each window is told of that ground, when, and that a window that says none is told nothing.
+#[cfg(test)]
+#[path = "server_appearance_tests.rs"]
+mod appearance_tests;
 
 /// A shell that is started anew in the place of the pane that held it (`build81`, f6, `Request::Restart`): the folder, the name, the parent and the
 /// helpers of the old pane go to the new one, and what the old one showed stays above a quiet mark.
@@ -7846,6 +7929,11 @@ mod daemon_log_tests;
 #[path = "server_plugin_closed_tests.rs"]
 mod plugin_closed_tests;
 
+/// That a server made for a window that has the standalone server beside it starts no plugin host with it, and that no list of plugins is told for a host that did not answer (b4882, b4915).
+#[cfg(test)]
+#[path = "server_plugin_host_start_tests.rs"]
+mod plugin_host_start_tests;
+
 /// What a Thread Manager is told of a quiet helper whose Thread has not come up: how far its start got.
 #[cfg(test)]
 #[path = "server_quiet_thread_tests.rs"]
@@ -8188,7 +8276,7 @@ impl Line {
     /// Whether the server is of the very build that this program is: what a command asks before it types a line that only this build reads (a
     /// `cursio` of an older build, which the server's panes would run, does not know the flag, and its line would not start anything).
     pub fn same_build(&self) -> bool {
-        self.build.as_deref() == Some(crate::BUILD)
+        self.build.as_deref() == Some(crate::build_stamp::build())
     }
 
     /// Makes a request and waits for its answer.

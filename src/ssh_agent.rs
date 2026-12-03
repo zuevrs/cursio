@@ -29,7 +29,6 @@ impl Choice {
     }
 
     /// The choices that this computer has: the agent that a Mac runs is a thing of macOS.
-    #[cfg(feature = "gui")]
     pub fn offered() -> &'static [Choice] {
         if cfg!(target_os = "macos") {
             &[Choice::System, Choice::Mac, Choice::Custom]
@@ -104,6 +103,16 @@ pub fn apply(command: &mut std::process::Command) {
     apply_choice(command, config.ssh_agent, &config.ssh_agent_path, mac_socket().as_deref());
 }
 
+/// What ssh is given to print the settings that it would use for a computer (`-G`: read from its configuration, with no connection made): `-G`, the computer's own `ssh_args`,
+/// the end of the options and its host, which comes after that end so that a host that begins with a dash is a name and no option (as in `remote::ssh_args`).
+pub fn settings_args(machine: &crate::config::MachineConfig) -> Vec<String> {
+    let mut args = vec!["-G".to_string()];
+    args.extend(machine.ssh_args.iter().cloned());
+    args.push("--".to_string());
+    args.push(machine.host.trim().to_string());
+    args
+}
+
 /// `apply` for a choice that is given.
 pub fn apply_choice(command: &mut std::process::Command, choice: Choice, custom: &str, mac: Option<&str>) {
     if let Some(socket) = socket_for(choice, custom, mac) {
@@ -111,9 +120,8 @@ pub fn apply_choice(command: &mut std::process::Command, choice: Choice, custom:
     }
 }
 
-#[cfg(feature = "gui")]
 mod page;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use page::*;
 
 #[cfg(test)]

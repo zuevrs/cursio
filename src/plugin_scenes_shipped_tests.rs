@@ -12,7 +12,7 @@ fn shipped(key: &str) -> SceneData {
     let scratch = Scratch::new("halftone-waves");
     let own = scratch.create().join("own");
     std::fs::create_dir_all(&own).expect("the person's folder");
-    let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
+    let plugins = crate::testkit::tree::root().join("plugins");
     let roots = Roots { own, included: Some(plugins.clone()) };
     let approvals = ApprovalStore::default().with_included(Some(plugins.as_path()));
     let on = plugin_included::on(&Config::parse("").expect("an empty file"), &roots);

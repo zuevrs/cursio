@@ -2,10 +2,8 @@
 //! account. The words are read as text, as the other pins of this audit read them, and the numbers in them are the engine's own, so that a limit that moves is a sentence to mend and not a
 //! quiet edit.
 
-use std::path::Path;
-
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
+    std::fs::read_to_string(crate::testkit::tree::root().join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
 }
 
 /// A text as one line of single spaces, in lower case: what a paragraph says does not depend on where its lines break.

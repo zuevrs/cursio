@@ -86,7 +86,8 @@ fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_it
     assert!(said_of("On this computer").starts_with("2 of the 13 agents Cursio knows are on this computer\nNot here: "), "{}", said_of("On this computer"));
     assert!(said_of("On this computer").contains("Grok") && !said_of("On this computer").contains("Claude Code"), "the names of the agents that are away: {}", said_of("On this computer"));
     assert_eq!(said_of("Claude Code"), "2.1.9 is out, you have 2.1.2\nHooks are partly installed: 6 of 9");
-    assert!(said_of("Codex").starts_with("0.5.1 is the newest\nHooks are installed and not trusted yet"), "{}", said_of("Codex"));
+    // MENDED to the new fact (b4529, rule 8): the word at the right of the row says that the hooks are not trusted yet, so the line under it no longer begins with the same state.
+    assert!(said_of("Codex").starts_with("0.5.1 is the newest\n") && !said_of("Codex").contains("installed and not trusted yet"), "{}", said_of("Codex"));
     let server = said_of("Session server");
     assert!(server.starts_with("running, with 3 panes\nFolder: "), "{server}");
     assert!(said_of("Logs").contains("window.log: when the window started"), "{}", said_of("Logs"));

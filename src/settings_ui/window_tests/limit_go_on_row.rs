@@ -1,4 +1,4 @@
-//! The switch `Go on when a limit resets` of Notifications (`limit_go_on`, build137 t3): off until the file says on, a row of the page whether
+//! The switch `Continue when a limit resets` of Notifications (`limit_go_on`, build137 t3): off until the file says on, a row of the page whether
 //! the banners are on or off (it needs none: the Thread says by its own line that it went on), found by the search by the words a person would
 //! use, and a press picks the other end of its own key and no other. What the window does at a limit's reset is in
 //! `workspace/limit_go_on_window_tests.rs`.
@@ -91,11 +91,11 @@ fn the_search_finds_it_by_the_words_a_person_would_use_banners_on_or_off(cx: &mu
     for banners in [true, false] {
         let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config(banners, false));
         let entries = cx.update(|cx| view.read(cx).searchable_of(Page::Notifications));
-        let row = entries.iter().find(|entry| entry.0 == "Go on when a limit resets").unwrap_or_else(|| panic!("banners {banners}: the row is in the table: {entries:?}"));
+        let row = entries.iter().find(|entry| entry.0 == "Continue when a limit resets").unwrap_or_else(|| panic!("banners {banners}: the row is in the table: {entries:?}"));
         assert!(row.1.contains("continue") && row.1.contains("by itself") && row.1.contains("if the agent said when"), "what it says: {}", row.1);
         for typed in ["overnight", "unattended", "quota", "go on by itself", "limit reset"] {
             let found = search_titles(cx, handle, &view, typed);
-            assert!(found.iter().any(|(page, title)| *page == Page::Notifications && *title == "Go on when a limit resets"), "banners {banners}, {typed}: {found:?}");
+            assert!(found.iter().any(|(page, title)| *page == Page::Notifications && *title == "Continue when a limit resets"), "banners {banners}, {typed}: {found:?}");
         }
     }
 }

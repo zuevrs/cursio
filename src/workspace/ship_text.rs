@@ -138,9 +138,9 @@ fn piece(section: &str) -> Piece<'_> {
     // What the name says of the file is read from the whole of it: the name that is given is cut to `NAME_CHARS` from its start, and for a deep folder
     // that is the end, the file's own name, that goes.
     let whole = header_name(first).unwrap_or_default();
-    let name = safe_name(&whole);
     let (mut status, mut binary, mut in_hunk) = ('M', false, false);
     let (mut added, mut removed) = (0, 0);
+    let (mut from, mut to) = (None, None);
     for line in section.lines().skip(1) {
         if in_hunk {
             match line.as_bytes().first() {
@@ -154,16 +154,51 @@ fn piece(section: &str) -> Piece<'_> {
             status = 'A';
         } else if line.starts_with("deleted file mode") {
             status = 'D';
+        } else if let Some(name) = line.strip_prefix("rename from ") {
+            (status, from) = ('R', Some(moved_name(name)));
+        } else if let Some(name) = line.strip_prefix("copy from ") {
+            (status, from) = ('C', Some(moved_name(name)));
+        } else if let Some(name) = line.strip_prefix("rename to ").or_else(|| line.strip_prefix("copy to ")) {
+            to = Some(moved_name(name));
         } else if line.starts_with("Binary files ") || line.starts_with("GIT binary patch") {
             binary = true;
         }
     }
-    let secret = looks_secret(&whole);
+    // A file that git moved or copied has two names in its part, and the header gives the first of them where they differ (the branch's diff looks for
+    // renames), but the lines are the new file's: a file moved TO the name of a secret store is one, and so is a secret store moved to a plain name,
+    // whose lines were a store's a moment ago. Either name says it.
+    let (old, new) = match (from, to) {
+        (Some(from), Some(to)) => (from, to),
+        _ => (whole.clone(), whole),
+    };
+    let name = if old == new { safe_name(&new) } else { format!("{} -> {}", safe_name(&old), safe_name(&new)) };
+    let secret = looks_secret(&old) || looks_secret(&new);
     Piece { name, text: section, status, added, removed, binary, secret }
 }
 
+/// A name in a `rename from` or a `copy to` line: as it is, or in quotes with the escapes that git writes where the name has a character that is no
+/// plain ASCII (the escapes stay in it, as `header_name` leaves them).
+fn moved_name(text: &str) -> String {
+    let text = text.trim_end_matches('\r');
+    let Some(quoted) = text.strip_prefix('"') else {
+        return text.to_string();
+    };
+    let mut chars = quoted.char_indices();
+    while let Some((at, ch)) = chars.next() {
+        match ch {
+            '\\' => {
+                chars.next();
+            }
+            '"' => return quoted[..at].to_string(),
+            _ => {}
+        }
+    }
+    quoted.to_string()
+}
+
 /// The name in the first line of a file's part of a diff: `diff --git a/NAME b/NAME`, or the same with each name in quotes where
-/// it has a character that git writes escaped. The diff is made with no renames, so the two are one name.
+/// it has a character that git writes escaped. The two are one name unless the diff looks for renames (a branch's does), and then it is the
+/// first of the two: `piece` reads the other from the lines `rename to` and `copy to`.
 fn header_name(first: &str) -> Option<String> {
     let rest = first.strip_prefix("diff --git ")?.trim_end_matches('\r');
     if let Some(quoted) = rest.strip_prefix('"') {
@@ -215,13 +250,28 @@ fn looks_secret(name: &str) -> bool {
     if file == ".env" || (file.starts_with(".env.") && !example) {
         return true;
     }
-    const ENDINGS: [&str; 9] = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk", ".gpg", ".asc"];
-    const NAMES: [&str; 8] = [".netrc", ".npmrc", ".pypirc", ".pgpass", "credentials", "credentials.json", "auth.json", "token.json"];
-    const STARTS: [&str; 5] = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "service-account"];
+    // `.p8` is an Apple key, `.kdbx` a KeePass store, `.tfvars` and `.tfstate` the values and the state of a Terraform run (a state holds every secret that the
+    // run read), `.kubeconfig` a cluster's login.
+    const ENDINGS: &[&str] = &[
+        ".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk", ".gpg", ".asc", ".p8", ".kdbx", ".kubeconfig", ".tfvars", ".tfvars.json", ".tfstate", ".tfstate.backup",
+    ];
+    const NAMES: &[&str] = &[
+        ".netrc", ".npmrc", ".pypirc", ".pgpass", "credentials", "credentials.json", "auth.json", "token.json", ".git-credentials", ".vault-token", ".htpasswd", "kubeconfig",
+    ];
+    const STARTS: &[&str] = &["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "service-account"];
     if ENDINGS.iter().any(|end| file.ends_with(end)) || NAMES.contains(&file.as_str()) {
         return true;
     }
     if STARTS.iter().any(|start| file.starts_with(start)) && !file.ends_with(".pub") {
+        return true;
+    }
+    // A cloud's key file under the names that its tools give it: `client_secret_1234.json`, `gcp-credentials.json`.
+    if (file.starts_with("client_secret") && file.ends_with(".json")) || file.ends_with("-credentials.json") || file.ends_with("_credentials.json") {
+        return true;
+    }
+    // A store that only the folder it lies in tells from any other file: a cluster's login and Docker's registry logins have the plain names `config` and `config.json`.
+    let path = format!("/{}", name.to_ascii_lowercase());
+    if path.ends_with("/.kube/config") || path.ends_with("/.docker/config.json") {
         return true;
     }
     // `secrets.json`, `secret.yml`: a data file named for what it holds (a source file named `secrets.rs` is code).
@@ -779,3 +829,6 @@ pub(super) fn run(command: &[String], root: &Path, kind: &Kind, cancel: &AtomicB
 
 #[cfg(test)]
 mod tests;
+// What the question never carries by the name of a file that the older list did not know, and by the second name of a file that was moved (b4923).
+#[cfg(test)]
+mod secret_names_tests;

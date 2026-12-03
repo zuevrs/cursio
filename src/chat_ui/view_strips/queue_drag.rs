@@ -170,7 +170,8 @@ impl ChatView {
     /// The pointer moved while the line `carried` is carried, and `inside` says whether it is on the line at `place`: that line has the blue line, and the one that had it
     /// has not. A line is never lit over itself or over a line of the other group.
     fn queue_over_moved(&mut self, place: usize, carried: &Carried, inside: bool, cx: &mut Context<Self>) {
-        let here = inside.then(|| landing(carried.place, carried.group, place)).flatten();
+        // A line that is not at the place the hand took it from any more (the program moved it, the agent took it to run) is let go nowhere (`queue_dropped`), so no blue line promises it a move.
+        let here = inside.then(|| landing(carried.place, carried.group, place)).flatten().filter(|_| self.still_waits_at(carried.place, &carried.text, cx));
         match here {
             Some(here) if self.queue_over != Some(here) => {
                 self.queue_over = Some(here);

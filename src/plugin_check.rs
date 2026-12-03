@@ -221,3 +221,5 @@ mod example_tests;
 mod shipped_tests;
 #[cfg(test)]
 mod scenes_tests;
+#[cfg(test)]
+mod claude_set_tests;

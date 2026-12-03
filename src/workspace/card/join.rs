@@ -107,7 +107,7 @@ impl Workspace {
             let readings = match select(all, executor.timer(SLOW)).await {
                 Either::Left((readings, _)) => readings,
                 Either::Right((_, all)) => {
-                    let _ = this.update_in(cx, |this, _, cx| this.say_here(words::READING.to_string(), false, cx));
+                    let _ = this.update_in(cx, |this, _, cx| this.say_here(tr!(words::READING).to_string(), false, cx));
                     all.await
                 }
             };

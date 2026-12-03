@@ -3,7 +3,7 @@
 //! system is watched by `system_look.rs` and told to the window by `Shell::system_look_changed`; here is what one window does with it.
 
 use super::*;
-use crate::theme::Appearance;
+use crate::theme::{Appearance, SchemeOf};
 
 /// What the system is in now: dark for its dark looks, light for every other.
 pub(crate) fn system_appearance(cx: &gpui_kit::App) -> Appearance {

@@ -32,7 +32,7 @@ fn tool(id: &str, title: &str) -> Item {
 }
 
 fn allowed(title: &str) -> Item {
-    Item::Ask(Ask {
+    Item::Ask(Box::new(Ask {
         id: 1,
         what: AskKind::Permission,
         title: title.into(),
@@ -40,7 +40,7 @@ fn allowed(title: &str) -> Item {
         offers: vec!["Allow".into()],
         shape: Default::default(),
         answer: Some(chat::Answer { label: Some("Allowed".into()), ok: true }),
-    })
+    }))
 }
 
 fn footer() -> Item {
@@ -113,7 +113,7 @@ fn rows_set_again_from_the_last_turn_are_the_rows_set_from_the_start() {
 /// The select of an extension (pi's `Extension UI`) reaches the window as a permission, with a head. It is a question: what the user picked is
 /// theirs and stays as a line of its own, and the call that stands before it is not paired with the pick.
 fn extension_select(title: &str, picked: &str) -> Item {
-    Item::Ask(Ask {
+    Item::Ask(Box::new(Ask {
         id: 2,
         what: AskKind::Permission,
         title: title.into(),
@@ -125,7 +125,7 @@ fn extension_select(title: &str, picked: &str) -> Item {
             ..Default::default()
         },
         answer: Some(chat::Answer { label: Some(picked.into()), ok: true }),
-    })
+    }))
 }
 
 #[test]

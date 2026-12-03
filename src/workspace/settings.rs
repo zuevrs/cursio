@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::SchemeIn;
 
 impl Workspace {
     // ---- what is kept for next time -----------------------------------------

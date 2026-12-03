@@ -329,6 +329,18 @@ pub(super) fn plan_with_bare(width: f32, items: &[Item], bare: Option<f32>) -> P
     }
 }
 
+/// A plan whose chain is cut, made again for the chain's picture alone (`Entry::compact`, `picture` points wide): a fixed word of the window is whole or not there, never cut in the
+/// middle, and the room that the picture does not take goes to the chips after the chain (the place, what the Thread was given) as it does where the chain stands whole. The plan that is
+/// drawn, and whether it is the picture's; the plan as it was where the chain is not cut, or the picture would not stand either.
+pub(super) fn replanned_with_picture(plan: Plan, width: f32, items: &[Item], bare: Option<f32>, picture: f32) -> (Plan, bool) {
+    if plan.chain.is_none() {
+        return (plan, false);
+    }
+    let again: Vec<Item> = items.iter().map(|item| if item.slot == Slot::Where { Item { slot: item.slot, width: picture } } else { *item }).collect();
+    let second = plan_with_bare(width, &again, bare);
+    if second.chain.is_none() && second.rows.iter().any(|row| row.contains(&Slot::Where)) { (second, true) } else { (plan, false) }
+}
+
 /// How wide the one row of a plan is, the controls as wide as the plan makes them (the model cut or without its word, the chain cut) with the gaps between them.
 fn row_width(plan: &Plan, items: &[Item], bare: Option<f32>) -> f32 {
     let wide = |slot: Slot| items.iter().find(|item| item.slot == slot).map_or(0.0, |item| item.width);
@@ -806,6 +818,8 @@ impl Element for Bar {
         let compact = at(Slot::Mode)
             .and_then(|ix| self.entries[ix].compact.as_mut())
             .map(|compact| f32::from(compact.layout_as_root(natural, window, cx).width) / factor);
+        // The chain of a narrow Thread in a worktree, whose last word is a fixed one, also has its picture alone (`branch_chip::where_entry`): drawn where the word does not fit.
+        let picture = at(Slot::Where).and_then(|ix| self.entries[ix].compact.as_mut()).map(|picture| f32::from(picture.layout_as_root(natural, window, cx).width) / factor);
         let width = f32::from(bounds.size.width) / factor;
         // The chip of the access that has no room for its words and has for its picture says the picture alone (`compact_helps`). The one row is the bar of chips that all
         // stand whole, so it is never compact there; what the card remembers of the bar (`Measured`) is the chips whole in both.
@@ -826,6 +840,10 @@ impl Element for Bar {
             plan
         } else {
             plan_with_bare(width, &planned, bare)
+        };
+        let (plan, picture_chain) = match picture {
+            Some(picture) => replanned_with_picture(plan, width, &planned, bare, picture),
+            None => (plan, false),
         };
         *self.behind.borrow_mut() = plan.behind.clone();
         self.remember(Measured { width, items: items.clone(), bare, short, chain: plan.rows.iter().any(|row| row.contains(&Slot::Where)) }, window);
@@ -862,6 +880,14 @@ impl Element for Bar {
         if let (Some(cut), Some(ix)) = (plan.model, at(Slot::Model)) {
             let room = size(AvailableSpace::Definite(gpui_kit::px(cut * factor)), AvailableSpace::MaxContent);
             sizes[ix] = self.entries[ix].element.layout_as_root(room, window, cx);
+        }
+        // The chain that has its picture alone, where the plan was made for the picture, is drawn as the picture.
+        if picture_chain
+            && let Some(ix) = at(Slot::Where)
+            && let Some(picture) = self.entries[ix].compact.take()
+        {
+            self.entries[ix].element = picture;
+            sizes[ix] = self.entries[ix].element.layout_as_root(natural, window, cx);
         }
         // The chain that is wider than the room it was left is made as wide as the room: its parts give up their letters, the branch first.
         if let (Some(cut), Some(ix)) = (plan.chain, at(Slot::Where)) {

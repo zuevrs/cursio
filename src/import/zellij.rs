@@ -371,7 +371,7 @@ fn action_of(action: &Node) -> Result<&'static str, String> {
     }
     match keys::best(RULES, &action.name, &action.args) {
         Some(rule) => Ok(rule.ours),
-        None => Err(format!("Cursio has no command for zellij's {}", keys::shown(&action.name))),
+        None => Err(tr_f!("Cursio has no command for {source}'s {name}", source = "zellij", name = keys::shown(&action.name))),
     }
 }
 

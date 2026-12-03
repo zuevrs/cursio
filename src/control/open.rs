@@ -434,7 +434,6 @@ const LINK_TOO_LONG: &str = "that link is too long to be handed to the window fr
 // A link is read by the window's own code (`deeplink`), which the headless build does not have, so what serves a link for an agent is the window's build alone: the headless one says so (`agent_link`).
 
 /// What the server is asked for when an agent opens something: a tab behind the front one, the sessions of the agents that this computer keeps, and the panes that it has. A test says its own.
-#[cfg(feature = "gui")]
 pub(super) trait Behind {
     /// The panes that the server has, to see whether one holds a Thread already.
     fn panes(&mut self) -> Result<Vec<PaneInfo>, String>;
@@ -447,10 +446,8 @@ pub(super) trait Behind {
 }
 
 /// The server and the sessions of this computer, as they are.
-#[cfg(feature = "gui")]
 struct RealBehind;
 
-#[cfg(feature = "gui")]
 impl Behind for RealBehind {
     fn panes(&mut self) -> Result<Vec<PaneInfo>, String> {
         connect(false).and_then(|mut line| panes_of(&mut line))
@@ -471,7 +468,6 @@ impl Behind for RealBehind {
 
 /// What an agent may ask of a link: a folder to open, or a Thread that the person already has to go back to. Nothing else of what a link can do is an agent's (`Link::an_agent_may_open`).
 #[derive(Debug, PartialEq, Eq)]
-#[cfg(feature = "gui")]
 enum ForAnAgent {
     Folder(String),
     Thread { agent: String, session: String },
@@ -479,7 +475,6 @@ enum ForAnAgent {
 
 /// `ForAnAgent` of what a link says, or the sentence that says why it is not an agent's. Every kind of link is named, none by a wildcard, so that a kind that is added has to be put on one side of this
 /// line or the other.
-#[cfg(feature = "gui")]
 fn read_for_an_agent(link: &str) -> Result<ForAnAgent, String> {
     use crate::deeplink::{self, Link};
     match deeplink::parse(link) {
@@ -493,26 +488,21 @@ fn read_for_an_agent(link: &str) -> Result<ForAnAgent, String> {
     }
 }
 
-/// What a link that an agent opens comes to: `open_link_behind` where the build has a window to read links, and else the sentence that says it has none (it serves the window of another computer).
-#[cfg(feature = "gui")]
+/// What a link that an agent opens comes to: `open_link_behind` where the program has a window to read links, and else the sentence that says it has none (it serves the window of another computer).
 fn agent_link(link: &str, focus: bool) -> Done {
+    if !crate::flavour::has_window() {
+        return Err("this Cursio has no window of its own to read links (it serves the window of another computer), so no link was opened".to_string());
+    }
     open_link_behind(link, &mut RealBehind, env_pane(), focus)
 }
 
-#[cfg(not(feature = "gui"))]
-fn agent_link(_: &str, _: bool) -> Done {
-    Err("this Cursio has no window of its own to read links (it serves the window of another computer), so no link was opened".to_string())
-}
-
 /// Why a link that is not a folder and not a Thread is not an agent's.
-#[cfg(feature = "gui")]
 const AN_AGENT_NEVER_TAKES_THE_REST: &str =
     "a link of that kind is for a person, in the window: an agent may open a folder or a Thread that the person already has, and does not take the window";
 
 /// A link of ours for an agent: a folder opens as `cursio open PATH` does for one, and a Thread that the person already has is gone back to, both as a tab BEHIND the front one with a note and a Go
 /// button (`--focus` asks for the front, which the window gives only where `agents_may_focus` allows it). A Thread that a pane holds already is not opened twice: the pane is said, and with `--focus` its
 /// tab is asked for. Every other link is refused in a sentence. The start of the agent is judged by the server like any other start of an agent (the power of the one that asked, the caps of `[orchestration]`).
-#[cfg(feature = "gui")]
 fn open_link_behind(link: &str, behind: &mut dyn Behind, caller: Option<u32>, focus: bool) -> Done {
     if !open_door::link_fits(link) {
         return Err(LINK_TOO_LONG.to_string());
@@ -530,14 +520,12 @@ fn open_link_behind(link: &str, behind: &mut dyn Behind, caller: Option<u32>, fo
 }
 
 /// The pane among `panes` that has the session `session` of its agent, as the agent said it (`PaneStatus::session`): the Thread is open there already, in either form of the pane.
-#[cfg(feature = "gui")]
 fn pane_that_holds(panes: &[PaneInfo], session: &str) -> Option<(u32, Option<u32>)> {
     panes.iter().find(|pane| pane.status.as_ref().and_then(|status| status.session.as_deref()) == Some(session)).map(|pane| (pane.id, pane.tab))
 }
 
 /// Goes back to a session of an agent that this computer keeps, as the window does for a link of a Thread (`Workspace::open_thread_link`): a pane that holds it is not opened again; else a tab in the folder that
 /// the session was in, with the line that carries on from it typed in its shell, as a Thread where the agent has one and on the agent's own screen where it has not.
-#[cfg(feature = "gui")]
 fn open_thread_behind(agent: &str, session: &str, behind: &mut dyn Behind, caller: Option<u32>, focus: bool) -> Done {
     let product = crate::sessions::Product::all().iter().copied().find(|product| product.key() == agent).ok_or_else(|| format!("{agent} is not an agent that keeps sessions, so nothing was opened"))?;
     if let Some((pane, tab)) = pane_that_holds(&behind.panes()?, session) {

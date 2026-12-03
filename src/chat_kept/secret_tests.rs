@@ -11,7 +11,7 @@ const SECRET: &str = "ghp_Zq9XkLm2NvB7rT4wYd8sPa3UeCh6JfG1oI5";
 
 fn a_card(label: &str, hostile: bool) -> Item {
     let value = || hostile.then(|| SECRET.to_string());
-    Item::Ask(Ask {
+    Item::Ask(Box::new(Ask {
         id: 7,
         what: AskKind::Question,
         title: format!("Enter your GitHub token{}", value().map(|value| format!(" ({value})")).unwrap_or_default()),
@@ -19,7 +19,7 @@ fn a_card(label: &str, hostile: bool) -> Item {
         offers: value().into_iter().collect(),
         shape: Shape { free: Some("Type the answer".to_string()), secret: true, typed: value(), ..Shape::default() },
         answer: Some(Answer { label: Some(label.to_string()), ok: true }),
-    })
+    }))
 }
 
 #[test]

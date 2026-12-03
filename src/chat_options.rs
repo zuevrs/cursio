@@ -228,20 +228,10 @@ pub fn model_chip_label(name: &str, room: usize) -> String {
     short(trimmed, room)
 }
 
+/// Whether the name of a model or of its provider is one that has a logo: what the card of an agent or the table of the other programs says (`vendors::logos`), as the marks of
+/// the window read it.
 fn has_known_logo(kind: &str) -> bool {
-    #[cfg(feature = "gui")]
-    {
-        crate::mark::auto_logo(kind).is_some()
-    }
-    #[cfg(not(feature = "gui"))]
-    {
-        const INSIDE: [&str; 9] = ["claude", "codex", "gemini", "opencode", "openhands", "deepseek", "copilot", "cursor", "mistral"];
-        const WORD: [&str; 13] = ["grok", "qwen", "kimi", "goose", "cline", "devin", "junie", "trae", "amp", "vibe", "dsh", "pi", "omp"];
-        let name = kind.trim().to_lowercase();
-        name.chars().filter(|ch| ch.is_alphanumeric()).collect::<String>().contains("ohmypi")
-            || INSIDE.iter().any(|word| name.contains(word))
-            || WORD.iter().any(|short| name.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == *short))
-    }
+    crate::vendors::logos::known(kind).is_some()
 }
 
 fn strip_level_prefix(text: &str) -> &str {

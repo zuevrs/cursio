@@ -24,7 +24,8 @@ use std::time::Duration;
 
 mod run;
 mod store;
-mod terminal_agent;
+// The words that the agent under a pane's shell was started with are read for the layout too (`restore_line`).
+pub(in crate::workspace) mod terminal_agent;
 
 pub(in crate::workspace) use run::{Looking, LoopView};
 

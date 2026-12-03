@@ -58,13 +58,16 @@ pub(super) fn tab_width(room: f32, count: usize) -> f32 {
     ((room - TAB_GAP * (count - 1.0)) / count).clamp(LEAST_TAB, TAB_BOX)
 }
 
-/// The most tabs a row holds, the star and the `+` among them: Cursor's picker holds nine and puts the rest behind its one door, and a row of more is a strip of marks too small to tell apart (with
-/// fifteen agents ready they were 17 points wide). The agents that have no tab are the first rows of the `+` (`More::ready`).
+/// The most AGENTS' tabs a row holds: Cursor's picker holds nine and puts the rest behind its one door, and a row of more is a strip of marks too small to tell apart (with fifteen agents ready they
+/// were 17 points wide). The star and the `+` are no agents and take no place of the nine (`FRAME_TABS`): counted among them, eight agents ready were seven tabs and one row under the `+`, in a
+/// card that has the width for ten tabs. The agents that have no tab are the first rows of the `+` (`More::ready`).
 pub(super) const MOST_TABS: usize = 9;
+/// The tabs of the row that are no agent's: the star at its head and the `+` at its end.
+pub(super) const FRAME_TABS: usize = 2;
 
-/// How many tabs a row `room` points wide holds, every one of them at its narrowest (`LEAST_TAB`) with a gap between each two, and never more than `MOST_TABS`.
+/// How many tabs a row `room` points wide holds, every one of them at its narrowest (`LEAST_TAB`) with a gap between each two, and never more than `MOST_TABS` agents' with the star and the `+`.
 fn tabs_that_fit(room: f32) -> usize {
-    (((room + TAB_GAP) / (LEAST_TAB + TAB_GAP)).floor().max(0.0) as usize).min(MOST_TABS)
+    (((room + TAB_GAP) / (LEAST_TAB + TAB_GAP)).floor().max(0.0) as usize).min(MOST_TABS + FRAME_TABS)
 }
 
 /// An agent of the row of tabs.
@@ -195,7 +198,7 @@ impl Tabs {
         // The two that never go first, then the agents from the head of the list while the row has a place: the star's and the `+`'s are not among the places that agents have.
         let mut stay: Vec<usize> = [self.own, lit_at].into_iter().filter(|&ix| is_agent(ix)).collect();
         stay.dedup();
-        let places = tabs_that_fit(row).saturating_sub(2).max(stay.len());
+        let places = tabs_that_fit(row).saturating_sub(FRAME_TABS).max(stay.len());
         for ix in (0..self.items.len()).filter(|&ix| is_agent(ix)) {
             if stay.len() >= places {
                 break;
@@ -301,7 +304,7 @@ impl Door {
         match self {
             Door::Agent { who, .. } | Door::Ready(who) => &who.name,
             Door::Terminal => tr!("Terminal"),
-            Door::Add => tr!("Add an agent"),
+            Door::Add => tr!("Add an agent\u{2026}"),
         }
     }
 }
@@ -358,6 +361,8 @@ fn own(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
     let stars = who.key.map(|key| (facts.starred)(key)).unwrap_or_default();
     let lines = model_search::plan(facts.own, query);
     let lines = if stars.is_empty() { lines } else { model_stars::starred_first(lines, &stars) };
+    // A catalogue of hundreds draws its first rows, the model in use and the starred ones (`model_search::capped`): the list says how many it left out, and what is typed finds them.
+    let (lines, left) = model_search::capped(lines, &|row| row.current || stars.contains(&row.value));
     let out: Vec<Entry> = lines
         .into_iter()
         .filter_map(|line| match line {
@@ -369,9 +374,14 @@ fn own(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
             // The levels, the sizes of the window and the note are the foot under the list, made by one function for every tab (`model_menu::rows`, from the live Thread's settings under its own tab and
             // from what the agent said the last time under another: `model_menu::next_foot`): the plan of the models has none of them.
             Line::Level(_) | Line::Context(_) | Line::Note(_) => None,
+            // `capped` says it with `left`, below, as the quiet line that the other cut of this list is.
+            Line::More(_) => None,
         })
         .collect();
     let mut out = if out.is_empty() { vec![Entry::Quiet(tr!(NO_MODELS))] } else { out };
+    if left > 0 {
+        out.push(Entry::Said { words: model_search::more_words(left), probe: "chat-model-more" });
+    }
     // The agent listed more models than a window takes and the list has the first of them (`ask_fit::fit_list`): the list says so once, as its last quiet line, whatever was typed, for the
     // model that was looked for may be in what was left out (and `No model matches` alone would say that the agent has none).
     out.extend(facts.cut.map(|(offered, held)| Entry::Said { words: cut_words(offered, held), probe: "chat-model-cut" }));
@@ -395,7 +405,7 @@ pub(crate) fn no_list_words() -> String {
 pub(super) fn no_list_words_of(who: &Who) -> String {
     let command = who.key.and_then(crate::vendors::by_key).and_then(|vendor| vendor.spec().menu_notes().list_command);
     match command {
-        Some(command) => tr_f!("Models appear when a Thread opens. Cursio has not run `{command}`.", command = command),
+        Some(command) => tr_f!("Models appear when a Thread opens. Cursio has not run “{command}”.", command = command),
         None => no_list_words(),
     }
 }
@@ -427,7 +437,10 @@ fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
     let (first, rest): (Vec<&ModelRow>, Vec<&ModelRow>) = rows.iter().partition(|row| stars.contains(&row.value));
     // A list from an earlier run says when it was seen: the agent may list other models now.
     let dated = who.key.and_then(|key| (facts.when)(key)).map(|ago| Entry::Said { words: tr_f!("As {} listed them {ago}", who.name, ago = ago), probe: "chat-model-dated" });
-    dated.into_iter().chain(first.into_iter().chain(rest).map(|row| Entry::Model(pick_of(who, row)))).collect()
+    // The same cap as the Thread's own list has (`model_search::capped`): the starred ones stand first, so they are among the rows that are drawn.
+    let left = rows.len().saturating_sub(model_search::MOST_DRAWN);
+    let more = (left > 0).then(|| Entry::Said { words: model_search::more_words(left), probe: "chat-model-more" });
+    dated.into_iter().chain(first.into_iter().chain(rest).take(model_search::MOST_DRAWN).map(|row| Entry::Model(pick_of(who, row)))).chain(more).collect()
 }
 
 /// What the `+` tab lists for `query`: the ready agents that have no tab for want of room (first, in the order of the window's list), the Terminal (for a Thread that has said nothing), the

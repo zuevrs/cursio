@@ -323,15 +323,17 @@ struct Kept {
 static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
 
 /// The files of the project at `root` as `disk::index` lists them: the list that an earlier look made, when it was made less than `LISTING_KEPT`
-/// before `now`, and else one made now (which the looks that follow use).
-fn listing(root: &Path, now: Instant) -> std::sync::Arc<Vec<String>> {
+/// before `now`, and else one made now (which the looks that follow use). The lists are the ones in `lists`: `KEPT` for the program, and a test's own
+/// for a test that pins how they are kept (the tests that run at once would otherwise share the `LISTINGS` places of `KEPT`, and one that asks as of a
+/// later time would take the lists that the others just made for old).
+fn listing(lists: &Mutex<Vec<Kept>>, root: &Path, now: Instant) -> std::sync::Arc<Vec<String>> {
     let fresh = |held: &Kept| held.root == root && now.saturating_duration_since(held.at) < LISTING_KEPT;
-    if let Some(held) = KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().find(|held| fresh(held)) {
+    if let Some(held) = lists.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().find(|held| fresh(held)) {
         return held.files.clone();
     }
     // The folders are walked with the lists unlocked: a look of another project does not wait for the walk.
     let files = std::sync::Arc::new(crate::disk::index(root));
-    let mut kept = KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut kept = lists.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     kept.retain(|held| held.root != root && now.saturating_duration_since(held.at) < LISTING_KEPT);
     if kept.len() >= LISTINGS {
         kept.remove(0);
@@ -344,8 +346,13 @@ fn listing(root: &Path, now: Instant) -> std::sync::Arc<Vec<String>> {
 /// read), the list being the one that the look before this made if that was a moment ago (`listing`). `stop` says that the answer is not wanted any more
 /// (the person typed on): it is asked between runs of files.
 pub fn find(root: &Path, words: &str, stop: &dyn Fn() -> bool) -> Found {
+    find_with(&KEPT, root, words, stop)
+}
+
+/// `find`, the lists of the looks before it being the ones in `lists`.
+fn find_with(lists: &Mutex<Vec<Kept>>, root: &Path, words: &str, stop: &dyn Fn() -> bool) -> Found {
     let Some(needle) = Needle::new(words) else { return Found::default() };
-    find_in(root, &listing(root, Instant::now()), &needle, stop)
+    find_in(root, &listing(lists, root, Instant::now()), &needle, stop)
 }
 
 /// `find` over the files that are listed already: their paths from `root`, in the order of the names.

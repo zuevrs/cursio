@@ -261,7 +261,7 @@ fn the_old_word_finds_the_row_that_has_the_new_one_in_the_settings(cx: &mut Test
         // Thread has its capital (fix6_thread_capital). The calm Tools page (build6_settings_pages2) has no row for the Threads of its own:
         // the card of the list that has the switch of the Threads is what a search lists, as `Threads in Cursio and each agent`.
         ("chat", "tools/Threads in Cursio and each agent"),
-        ("chat", "agents/Add a Thread agent"),
+        ("chat", "agents/Add an agent\u{2026}"),
     ] {
         let seen = search(cx, typed);
         assert!(seen.contains(row), "{typed:?} must find {row:?}: {seen}");

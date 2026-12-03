@@ -28,7 +28,7 @@ fn call(id: &str, title: &str, kind: &str, lines: usize) -> Item {
 }
 
 fn ask(id: u64, title: &str, call_id: &str, answer: Option<(&str, bool)>) -> Item {
-    Item::Ask(Ask {
+    Item::Ask(Box::new(Ask {
         id,
         what: AskKind::Permission,
         title: title.into(),
@@ -36,7 +36,7 @@ fn ask(id: u64, title: &str, call_id: &str, answer: Option<(&str, bool)>) -> Ite
         offers: vec!["Yes, and manually approve edits".into(), "No, keep planning".into()],
         shape: chat::Shape { call: Some(call_id.into()), ways: vec!["allow_once".into(), "reject_once".into()], ..Default::default() },
         answer: answer.map(|(label, ok)| chat::Answer { label: Some(label.into()), ok }),
-    })
+    }))
 }
 
 fn footer() -> Item {

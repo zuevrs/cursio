@@ -60,3 +60,23 @@ fn a_job_of_its_own_keeps_the_roster_after_the_turn_and_stopping_it_takes_the_ro
     let boxes = drawn(cx, handle, &view);
     assert!(!has_roster(&boxes), "the job that was stopped is not at work, and the turn is over: {:?}", names_with(&boxes, "chat-subagent"));
 }
+
+#[gpui_kit::test]
+fn a_stop_is_forgotten_with_the_subagent_that_left_the_roster_so_that_an_id_that_comes_again_is_not_shown_stopped(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, a_turn_with_two_subagents_at_work());
+    drawn(cx, handle, &view);
+    view.update(cx, |view, _| {
+        view.cancelled_subagents.insert("a-1".to_string());
+    });
+    hear(cx, handle, &terminal, &view, vec![Event::Subagents { items: vec![child("a-1", AgentStatus::Running, false), child("a-2", AgentStatus::Running, false)] }]);
+    drawn(cx, handle, &view);
+    assert!(cx.update(|cx| view.read(cx).cancelled_subagents.contains("a-1")), "a stop stays for as long as the subagent is in the roster");
+    // The agent tells the roster again with the stopped one gone: the stop goes with it.
+    hear(cx, handle, &terminal, &view, vec![Event::Subagents { items: vec![child("a-2", AgentStatus::Running, false)] }]);
+    drawn(cx, handle, &view);
+    assert!(!cx.update(|cx| view.read(cx).cancelled_subagents.contains("a-1")), "the stop of a subagent that is not in the roster is forgotten");
+    // A subagent of the same id that comes later is another's, and is not taken for the one that was stopped.
+    hear(cx, handle, &terminal, &view, vec![Event::Subagents { items: vec![child("a-1", AgentStatus::Running, false), child("a-2", AgentStatus::Running, false)] }]);
+    drawn(cx, handle, &view);
+    assert!(!cx.update(|cx| view.read(cx).cancelled_subagents.contains("a-1")), "it is not shown stopped");
+}

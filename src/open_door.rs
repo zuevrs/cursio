@@ -113,7 +113,7 @@ pub fn ask_at(path: &Path, question: &str) -> Door {
 ///
 /// A window is not asked for until it has opened its door, a second or two after its start begins, so a second start that came within that time found no door and opened a window of its
 /// own (b2596). The window that opens holds a claim on the home while it runs (`StartClaim`), and a start that meets none at the door but finds the claim held waits for the door.
-#[cfg(any(all(windows, feature = "gui"), test))]
+#[cfg(any(windows, test))]
 pub enum Start {
     /// This start opens the window. It holds the claim until it ends, where it could be had: `None` where another start holds it and its window cannot be asked to come forward (or it
     /// does not come up in time, or it is leaving and does not end in time), and where the folder of the claim cannot be written.
@@ -124,13 +124,13 @@ pub enum Start {
 
 /// The claim on opening the window of one home: an exclusive lock on a file of the data folder, held as long as this is. The system lets it go when the process ends, however it ends (a
 /// window that was killed leaves no claim behind), and the programs that a pane starts do not have it (the handle is not inherited).
-#[cfg(any(all(windows, feature = "gui"), test))]
+#[cfg(any(windows, test))]
 pub struct StartClaim {
     _file: std::fs::File,
 }
 
 /// What the claim on a home came to.
-#[cfg(any(all(windows, feature = "gui"), test))]
+#[cfg(any(windows, test))]
 enum Claim {
     Got(StartClaim),
     /// Another start holds it: a window is on its way up, or is up.
@@ -140,7 +140,7 @@ enum Claim {
 }
 
 /// The claim on the home whose data folder is `folder`, if no other start holds it.
-#[cfg(any(all(windows, feature = "gui"), test))]
+#[cfg(any(windows, test))]
 fn claim_at(folder: &Path) -> Claim {
     let _ = std::fs::create_dir_all(folder);
     let Ok(file) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(folder.join("start.lock")) else {
@@ -154,18 +154,18 @@ fn claim_at(folder: &Path) -> Claim {
 }
 
 /// How long a start waits for the door of a window that another start is bringing up: that window opens its door a second or two after it begins, and longer on a slow disk.
-#[cfg(all(windows, feature = "gui"))]
+#[cfg(windows)]
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// The start of Cursio for this home (`start_at` for its data folder and its door), with the right to the front passed on to the window that is asked to come forward.
-#[cfg(all(windows, feature = "gui"))]
+#[cfg(windows)]
 pub fn start() -> Start {
     pass_on_the_front();
     start_at(&crate::config::data_dir(), &door_path(), PATIENCE)
 }
 
 /// What a start comes to for the home whose data folder is `folder` and whose window listens at `door`, waiting for a window that is on its way up for `patience` at the most.
-#[cfg(any(all(windows, feature = "gui"), test))]
+#[cfg(any(windows, test))]
 pub fn start_at(folder: &Path, door: &Path, patience: Duration) -> Start {
     let until = std::time::Instant::now() + patience;
     loop {
@@ -193,7 +193,7 @@ pub fn start_at(folder: &Path, door: &Path, patience: Duration) -> Start {
 }
 
 /// What the window at a door does when it is asked to come forward.
-#[cfg(any(all(windows, feature = "gui"), test))]
+#[cfg(any(windows, test))]
 enum Reply {
     /// It came forward: its own word says so, and nothing else does.
     Forward,
@@ -206,7 +206,7 @@ enum Reply {
 }
 
 /// Asks the window at `door` to come forward (`Asked::Show`), and tells what it did.
-#[cfg(any(all(windows, feature = "gui"), test))]
+#[cfg(any(windows, test))]
 fn asked_to_come_forward(door: &Path) -> Reply {
     match ask_at(door, &question(&Asked::Show)) {
         Door::Answered(text) => match Said::read(&text) {
@@ -222,7 +222,7 @@ fn asked_to_come_forward(door: &Path) -> Reply {
 /// Windows lets only the program that had the last input take the front, so a window that is asked to come forward by another program would only flash its button. A second Cursio is
 /// started by a person's act and may pass that right on to the first (`AllowSetForegroundWindow`, to any program: the first is not known by its number here), as the system's own advice
 /// is for a program that asks another to show itself. Where it is refused nothing is lost: the button flashes, as it would.
-#[cfg(all(windows, feature = "gui"))]
+#[cfg(windows)]
 fn pass_on_the_front() {
     #[link(name = "user32")]
     unsafe extern "system" {
@@ -244,24 +244,20 @@ pub fn first_comes_forward_at(path: &Path) -> bool {
 
 /// What the window says to a second Cursio that asks it to come forward: that it does, or, while it is leaving for a new build that is starting already, that it does not, so that the
 /// new one is not sent away by the one that is going.
-#[cfg(any(feature = "gui", test))]
 pub fn said_to_a_second(leaving: bool) -> Said {
     if leaving { Said::Refused("this window is leaving for a new build".to_string()) } else { Said::Forward }
 }
 
 /// Whether this window has begun to leave for a new build (`leaving`).
-#[cfg(feature = "gui")]
 static LEAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// This window begins to leave for a new build that it has started (an update from the window), or stays after all (the new build could not be started): while it leaves it does not
 /// come forward for a second Cursio, which is the new build.
-#[cfg(feature = "gui")]
 pub fn leaving(yes: bool) {
     LEAVING.store(yes, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// Whether this window is leaving for a new build.
-#[cfg(feature = "gui")]
 pub fn is_leaving() -> bool {
     LEAVING.load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -299,7 +295,6 @@ pub fn link_fits(link: &str) -> bool {
 
 /// What a line asks, or none when it is not a question of this kind (the rail's `status` is another one's, and a line that is cut or
 /// has no path in it is nobody's).
-#[cfg(any(feature = "gui", test))]
 pub fn parse(line: &str) -> Option<Asked> {
     // The one question that is a word and no more.
     if line.trim() == "show" {
@@ -331,13 +326,11 @@ pub fn encode(path: &Path) -> String {
 
 /// The path that `encode` made a word of. A `%` that is not followed by two hex digits is no word of ours, and so is a path that has a
 /// NUL in it (no system call can name one).
-#[cfg(any(feature = "gui", test))]
 pub fn decode(word: &str) -> Option<PathBuf> {
     let bytes = unescape(word)?;
     (!bytes.contains(&0)).then(|| PathBuf::from(crate::os_fs::os_str_from_bytes(&bytes).into_owned()))
 }
 
-#[cfg(any(feature = "gui", test))]
 fn unescape(word: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(word.len());
     let mut bytes = word.bytes();
@@ -355,7 +348,6 @@ fn unescape(word: &str) -> Option<Vec<u8>> {
 
 /// The folder or file that a `file:` address names, as Finder and the Dock give it (`file:///Users/me/My%20App/`): the host must be none
 /// or `localhost`, a trailing `/` is dropped, and anything that is not a `file:` address of this Mac gives none.
-#[cfg(any(feature = "gui", test))]
 pub fn path_of_url(url: &str) -> Option<PathBuf> {
     let rest = url.trim().strip_prefix("file://")?;
     let path = rest.strip_prefix("localhost").unwrap_or(rest);
@@ -387,7 +379,6 @@ pub enum Said {
 
 impl Said {
     /// The line that goes back: one line, whatever the words of a refusal were.
-    #[cfg(any(feature = "gui", test))]
     pub fn line(&self) -> String {
         match self {
             Said::Opened => "opened\n".to_string(),

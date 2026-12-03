@@ -186,7 +186,7 @@ impl Render for RegionView {
                                             .text_size(px(16.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme.text)
-                                            .child(region::ACCESS_TITLE),
+                                            .child(tr!(region::ACCESS_TITLE)),
                                     ),
                                 )
                                 .child(
@@ -194,7 +194,7 @@ impl Render for RegionView {
                                         .text_size(px(13.0))
                                         .line_height(px(19.0))
                                         .text_color(theme.text_dim)
-                                        .child(region::ACCESS_TODO),
+                                        .child(tr!(region::ACCESS_TODO)),
                                 ),
                         )
                         // The buttons are the foot of the card: a hairline from edge to edge over them, as a dialog has.

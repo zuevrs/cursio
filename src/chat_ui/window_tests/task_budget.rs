@@ -3,7 +3,7 @@
 //! folder that git would call a linked worktree of Cursio's, and what the window tells the agent is read where `tell` is called.
 
 use super::*;
-use crate::chat::{Cost, Event, Input};
+use crate::chat::{Cost, Event, How, Input};
 use std::path::{Path, PathBuf};
 
 type Seen = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
@@ -43,6 +43,16 @@ fn costs(cx: &mut TestAppContext, terminal: &Entity<Terminal>, spent: f64) {
         terminal.update(cx, |terminal, cx| {
             terminal.hears(&[Event::Usage { used: 13_000, size: 200_000, cost: Some(Cost { amount: spent, currency: "USD".into() }) }], cx);
             // `hears` stands for what the pane read, and the pane tells the window that it changed after it has read: the Thread looks at the news then (`sync`).
+            cx.notify();
+        })
+    });
+}
+
+/// The agent ends its turn of itself.
+fn ends_the_turn(cx: &mut TestAppContext, terminal: &Entity<Terminal>) {
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::Done { how: How::Fine, words: "done".into(), secs: 1 }], cx);
             cx.notify();
         })
     });
@@ -137,6 +147,27 @@ fn a_stop_that_did_not_go_through_is_asked_again_at_the_next_look_until_it_does(
     assert_eq!(cancels(), asked + 3, "a stop that went through is not asked again: {:?}", said_so());
     let line = cx.update(|cx| terminal.read(cx).chat().map(|log| log.items.iter().filter(|item| matches!(item, crate::chat::Item::Note { text, .. } if text.starts_with("Stopped: this Task cost"))).count()));
     assert_eq!(line, Some(1), "the line that says why is one line");
+}
+
+/// The agent that was told to stop, and did not hear it (the link was down), ends its turn of itself: nothing is at work to stop any more, so no look asks again, and a link that comes back
+/// has no stop to carry out on an agent that waits for its next word.
+#[gpui_kit::test]
+fn a_stop_that_was_owed_is_let_go_of_once_the_agent_has_ended_its_turn(cx: &mut TestAppContext) {
+    let _usage = crate::thread_usage::use_test_dir("budget-window-ended");
+    let folder = task("ended");
+    let (_guard, handle, terminal, view) = chat_window(cx, false, at_work_in(&folder, Some(12.0)));
+    forget_told();
+    budget(cx, &view, Some(10));
+    let asked = cancels();
+    assert!(asked >= 1, "asked at the crossing: {:?}", said_so());
+    assert!(card_is_up(&redrawn(cx, handle, &view)), "the card stands though the stop did not go");
+
+    ends_the_turn(cx, &terminal);
+    costs(cx, &terminal, 12.5);
+    assert_eq!(cancels(), asked, "an agent that is not at work is not asked to stop: {:?}", said_so());
+    let _link = crate::terminal::pretend_link_up();
+    costs(cx, &terminal, 13.0);
+    assert_eq!(cancels(), asked, "and a link that comes back has no stop to send it: {:?}", said_so());
 }
 
 /// A Thread whose Task has cost nothing that it knows of (an agent that says nothing of its cost), a Thread that is not in a Task, and a Task that is under its budget are left alone.

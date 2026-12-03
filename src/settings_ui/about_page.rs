@@ -87,13 +87,6 @@ pub(super) fn channel_detail(channel: crate::config::UpdateChannel) -> &'static 
 }
 pub(super) const CHANNEL_WORDS: &str = "update channel stable preview pre-release prerelease beta alpha release feed versions newest releases";
 
-/// What the row `Press Return for me when I update an agent` says: what `Open in Terminal` (the way of an update that needs the person) does with the line it types, what the switch adds, and where.
-pub(super) const AGENT_RETURN_TITLE: &str = tr_const!("Press Return for me when I update an agent");
-pub(super) const AGENT_RETURN_DETAIL: &str =
-    tr_const!("Open in Terminal types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch");
-pub(super) const AGENT_RETURN_WORDS: &str =
-    "update agent agents return enter press run line tab terminal automatic automatically newer version type typed switch";
-
 /// What a search for the row `Look for updates` is matched against besides what it says; `Check now` is found by the same words.
 pub(super) const LOOK_WORDS: &str =
     "update updates check look now github npm agents agent release version versions newest newer once a day start automatic network ask off on switch";
@@ -107,7 +100,7 @@ pub(super) const UPDATE_WORDS: &str = "check for updates update updates now last
 pub(super) const NEWER_WORDS: &str = "update newer new version download release latest available upgrade";
 
 /// The line on About that says where the updates are, and the button that goes there: the rows moved to the card that opens General, and a person who looks for them on About is told.
-pub(super) const UPDATES_ON_GENERAL: &str = tr_const!("Updates, the daily look for a newer version and the update channel are on the General page");
+pub(super) const UPDATES_ON_GENERAL: &str = tr_const!("The daily look for a newer version and the update channel are on the General page");
 pub(super) const OPEN_GENERAL: &str = tr_const!("Open General");
 
 /// The version that runs, as ONE word: what comes before the first space, so that a version that is ever written with its build after it (`0.1.0 (4c2f9a1)`) is said without it. About keeps the
@@ -401,10 +394,6 @@ impl SettingsView {
         // The look for a newer Cursio, the download, the install and the channel are in the card that opens General now: one door, not two. This line says so and takes you there; a search
         // does not list it, the rows are found where they are.
         items.push(self.pointer(tr!(UPDATE_CARD), tr!(UPDATES_ON_GENERAL), "link-updates-on-general", tr!(OPEN_GENERAL), Page::General, cx));
-        // The agents' own Update (the mark's list and the Agents page) is not Cursio's download, and stays as it was unless this is turned on: it types the
-        // line and the person runs it. The switch is off until it is turned on, in every state of the look.
-        let press = self.switch("settings-agent-update-return", self.config.agent_update_return(), Pick::AgentUpdateReturn, cx);
-        items.push(self.row(tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL), AGENT_RETURN_WORDS, press));
         // The path is not written on the page: it is the person's own folder (and a throwaway one in a script), so a picture of the page would
         // change with the machine. The button puts it on the clipboard.
         let copy = named(
@@ -720,7 +709,6 @@ impl SettingsView {
     pub(super) fn about_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let mut entries = vec![(tr!("Version"), tr!(UPDATE_BY_HAND).to_string(), "about version build number cursio release which", None)];
         entries.push((tr!("Server"), self.about.server_words(), SERVER_WORDS, None));
-        entries.push((tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL).to_string(), AGENT_RETURN_WORDS, None));
         entries.push((tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL).to_string(), SETTINGS_FILE_WORDS, None));
         entries.push((tr!(leave::MAC_TITLE), tr!(leave::MAC_ABOUT).to_string(), leave::MAC_WORDS, None));
         entries.extend(SettingsView::about_links_searchable());

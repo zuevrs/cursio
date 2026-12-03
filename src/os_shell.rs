@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 #[cfg(any(windows, test))]
 pub(crate) mod profile;
 // The shells that a PC has, to open a new tab in (b2507): the rows `New Tab: SHELL` of the palette and the lines of the `+` menu. The window is the only caller.
-#[cfg(any(feature = "gui", test))]
 pub(crate) mod list;
 
 /// How the line of a shell is written and handed over.
@@ -600,15 +599,12 @@ pub(crate) trait Typed {
     fn and_then(&self, first: &str, second: &str) -> String;
     /// The line that runs `command` with the variable `name` set to `value`. A POSIX shell sets it for that one program (`env`); PowerShell and
     /// `cmd` have no `env`, so they set it first, and it stays set in that shell. None where `value` has no spelling (see `quote`).
-    #[cfg(any(feature = "gui", test))]
     fn with_variable(&self, name: &str, value: &str, command: &str) -> Option<String>;
 }
 
 /// sh, bash, zsh and the shells that read as they do: a word in `'` with a `'` inside it written as `'\''`, and a plain path as it is.
-#[cfg(any(feature = "gui", test))]
 pub(crate) struct Posix;
 
-#[cfg(any(feature = "gui", test))]
 impl Typed for Posix {
     fn quote(&self, text: &str) -> Option<String> {
         if text.chars().any(|ch| ch.is_ascii_control()) {
@@ -673,7 +669,6 @@ impl Typed for PowerShell {
         format!("{first}; if ($?) {{ {second} }}")
     }
 
-    #[cfg(any(feature = "gui", test))]
     fn with_variable(&self, name: &str, value: &str, command: &str) -> Option<String> {
         Some(format!("$env:{name}={}; {command}", Self::single_quoted(value)?))
     }
@@ -705,7 +700,6 @@ impl Typed for Cmd {
         format!("{first} && {second}")
     }
 
-    #[cfg(any(feature = "gui", test))]
     fn with_variable(&self, name: &str, value: &str, command: &str) -> Option<String> {
         // `set "NAME=value"` is read to its closing quote whatever the value holds (a space, `&`, `|`, `^`), and a `\` before that quote is the value's own:
         // `quote` writes it twice for a program that is started, and `set` is none. A `"` is the one thing that has no spelling in it.
@@ -718,7 +712,7 @@ impl Typed for Cmd {
 
 /// The spelling of the shell that `shell` is. Only the window of a Windows asks (`typed_form`) and the tests, which try every shell on every system: a Unix
 /// types into the POSIX shell always, so this stands behind that `cfg` and not behind `allow(dead_code)` (`dead_rules`).
-#[cfg(any(all(windows, feature = "gui"), test))]
+#[cfg(any(windows, test))]
 pub(crate) fn form_of(shell: &Path) -> &'static dyn Typed {
     match dialect_of(shell) {
         Dialect::Posix => &Posix,
@@ -730,7 +724,6 @@ pub(crate) fn form_of(shell: &Path) -> &'static dyn Typed {
 /// The spelling of what is typed into the shell that a new pane starts: on a Unix always the POSIX one, as every line was written before; on
 /// Windows that of the shell the pane is started with (`pty::user_shell`: the `SHELL` that Git Bash or MSYS set, else the first of PowerShell 7,
 /// Windows PowerShell and `cmd` that is there), so that a line typed into a Git Bash pane is not spelt for PowerShell.
-#[cfg(any(feature = "gui", test))]
 pub(crate) fn typed_form() -> &'static dyn Typed {
     #[cfg(unix)]
     {

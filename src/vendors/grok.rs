@@ -258,7 +258,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The ACP registry's entry for Grok runs the npm package `@xai-official/grok` through `npx`, and `npm install` of that package gave the `grok` program that every other
     // line of this card starts (it answered `initialize` in a private folder on 2026-11-18). No other line is on a page that was read, so no other is written: a curl line of
     // its own, if there is one, is not guessed. Nothing is said for Windows (`windows` below): the line is shown there as it is, and that it works there is not known.
-    install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @xai-official/grok" }],
+    install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @xai-official/grok", note: tr_const!("Grok needs Node.js.") }],
     // The enterprise page: `grok login` opens the browser (OIDC); `grok login --device-auth` is for a machine with no browser (ssh, a container) and has no place in this one
     // line; `XAI_API_KEY` or `model.api_key` in `~/.grok/config.toml` are other ways in, and `grok logout` ends one. A command that ends brings the first screen back by itself.
     sign_in: "grok login",
@@ -273,8 +273,6 @@ pub const SPEC: VendorSpec = VendorSpec {
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks, once its folder is trusted",
         signed_in: super::first_hour::SignedIn { vars: &["XAI_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
-        // Its one line is npm's, and a computer with no Node.js has no npm; no version is named, for nothing that Cursio keeps says which one the package asks for.
-        install_note: tr_const!("Grok needs Node.js."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     // `-m, --model <MODEL>` is an option of the TOP-LEVEL command: `grok agent stdio -m X` is an error (`unexpected argument '-m' found`, SEEN), so the flag goes on the line of a screen and never on a Thread's.
@@ -322,26 +320,23 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The real help of 1.0.89 names `-m, --model <MODEL>  Model ID to use` (`terminal_model_flag` above), and the id was SEEN to be the Thread's own: a screen started with `-m glm-5.3-flash` drew `glm-5.3-flash` in
     // the border of its input box, and that is one of the ids that `session/new` lists as a model. So the model of a Thread goes on the line of its SCREEN (`grok --model ID --resume SESSION`). The level does not: the help
     // names `--reasoning-effort <EFFORT>` (alias `--effort`) and lists no level, and the `session/new` that was seen offers the model alone, so no word of a level is the card's (owed: the levels, from a run of a model that reasons).
-    terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
+    terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None, typed: &[] },
     // No page says that a setting of Grok forces a level of thinking on every session; the pages that were read name only `model.api_key` and `model.env_key` under `[model]`.
     forced_effort: None,
     // The plan's table (section 4) did not check Grok on Windows: nothing is written.
     windows: super::windows::OnWindows::UNKNOWN,
     session_picks: super::session_picks::NO_PICKS,
     // No reader (build272): Grok keeps no list of what runs that a program which only looks can read.
-    #[cfg(feature = "gui")]
     running: None,
     // None: the `session/new` of 1.0.89 lists no mode (SEEN: `modes` is absent and `configOptions` has the model alone), and the 1.0.41 capture (a third party's) listed none either. Its SCREEN has modes of its own
     // (`Shift+Tab:mode`, and the input box read `deepseek · auto-review` in a real window), and the permission mode of its hooks said `default`: none of those words reaches a Thread, so a mode is a quiet dot and
     // the table is empty (`--always-approve` is a flag of its start and not a mode: its row is in the power table).
     mode_look: super::mode_look::NO_MODE_LOOK,
     // No command of Grok CLI opens a second screen onto a session that runs (`screens.tsv` of build273).
-    #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Grok CLI on it" },
     air: &[],
     // Grok's answer to `initialize` lists the models itself (`_meta.modelState`, SEEN with 1.0.89 and typed in `acp/tests/grok_real_wire.rs`: the same eight that its `session/new` gave), so they are read
     // from that answer and no session is made. Its `grok models` is not used: nothing that it printed was recorded.
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Initialize,
     // The commands of Grok CLI's own screen, from the table of its docs page of commands (as a study saved it: the names and the aliases that sit beside them, in the page's order), but the ones that the
     // window answers first (`/new`, `/clear`, `/fork`, `/undo`, `/model`, `/effort`, `/plan`, `/btw`, ...) and the names of the common list (`chat_offer::TERMINAL_ONLY`: `/settings`, `/hooks`,
@@ -371,6 +366,12 @@ pub const SPEC: VendorSpec = VendorSpec {
 impl VendorHooks for GrokHooks {
     fn parse_hook_stdin(&self, report: &Value) -> Verdict {
         grok(report)
+    }
+
+    /// Grok is the one that writes its keys in camel case: `hookEventName` and `sessionId` beside the keys of Claude Code's shape that it adds for the commands of Claude Code's settings
+    /// (Claude Code writes `hook_event_name` and `session_id`, and no other agent's report says these two).
+    fn report_marks(&self) -> &'static [&'static str] {
+        &["hookEventName", "sessionId"]
     }
 
     fn folder(&self) -> PathBuf {

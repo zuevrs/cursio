@@ -168,7 +168,7 @@ fn cost_row(said: String, tip: String, theme: Theme) -> AnyElement {
             .truncate()
             .text_size(px(11.5))
             .text_color(theme.text_dim)
-            .tooltip(widgets::tip_with(words::PAID_PER_USE_TITLE.to_string(), tip, theme))
+            .tooltip(widgets::tip_with(tr!(words::PAID_PER_USE_TITLE).to_string(), tip, theme))
             .child(SharedString::from(said)),
         || "card-usage-cost".to_string(),
     )

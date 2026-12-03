@@ -131,7 +131,7 @@ fn the_scenes_are_read_again_when_the_plugins_or_a_plugins_own_table_change_and_
     other_plugin.plugin.insert("river".to_string(), PluginEntryConfig::default());
     assert!(scenes_may_differ(&with_deep, &other_plugin), "a table of another plugin is a change of the plugins' tables too");
     let mut elsewhere = with_deep.clone();
-    elsewhere.thread_background = crate::config::ThreadBackground::Aurora;
+    elsewhere.thread_background = crate::config::ThreadBackground::Off;
     assert!(!scenes_may_differ(&with_deep, &elsewhere), "a setting that is not a plugin's changes no scene");
     assert!(!scenes_may_differ(&with_deep, &with_deep.clone()), "the same file is the same scenes");
 }

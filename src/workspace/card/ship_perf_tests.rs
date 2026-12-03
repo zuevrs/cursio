@@ -49,7 +49,9 @@ fn setup_workspace_with_500_changes(ws: &mut Workspace) {
             more: 0,
         },
         branch_changes: None,
-        at: Instant::now(),
+        // A read is believed for six seconds of the wall clock and then git is asked again (`ship_follow`): a test that is held up for longer (a loaded
+        // machine) would find git asked in the middle of its frames, hence the read is dated an hour ahead, as `rules_tests/hit_tests.rs` does.
+        at: Instant::now() + std::time::Duration::from_secs(3600),
         of: changes,
         settled: Vec::new(),
     });

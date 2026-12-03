@@ -159,6 +159,31 @@ fn copy_out(programs: &Programs, source: &Path, to: &Path) -> Result<(), String>
     }
 }
 
+/// How the wait for the stage came out.
+enum Turn {
+    /// This window may make the copy; the lock is let go when the value is.
+    Mine(crate::update_check::download::Lock),
+    /// The copy is whole already (another window made it while this one waited).
+    Done,
+    /// Another window still holds the stage after the whole wait.
+    Busy,
+    Failed(std::io::Error),
+}
+
+/// Takes the lock of the stage, waiting up to `wait` for the window that holds it. A copy that stands whole under its name is the end of the wait whoever holds the lock.
+fn its_turn(root: &Path, copy: &Path, wait: Duration) -> Turn {
+    let until = Instant::now() + wait;
+    loop {
+        match crate::update_check::download::take(&install_dir(root)) {
+            Ok(Some(lock)) => return if copy.is_dir() { Turn::Done } else { Turn::Mine(lock) },
+            Ok(None) if copy.is_dir() => return Turn::Done,
+            Ok(None) if Instant::now() >= until => return Turn::Busy,
+            Ok(None) => std::thread::sleep(STAGE_LOOK.min(until.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)))),
+            Err(error) => return Turn::Failed(error),
+        }
+    }
+}
+
 /// Takes away what an earlier try left that nothing holds: every stage (the folder keeps one copy, and this try is making it), and the folders that were made to attach an image at (an image that is
 /// still attached there is let go first, and a folder that is still not empty after that is left).
 fn sweep(programs: &Programs, root: &Path) {
@@ -172,15 +197,35 @@ fn sweep(programs: &Programs, root: &Path) {
     }
 }
 
+/// How long a window waits for another that is putting the new build in the stage before it says so: the stage has one maker at a time, as the download has (`update_check::download`), because the
+/// sweep of one window takes away the folders that another is copying into and the image that it has open.
+const STAGE_WAIT: Duration = Duration::from_secs(180);
+
+/// How often a window that waits for the stage looks again.
+const STAGE_LOOK: Duration = Duration::from_millis(250);
+
 /// Puts the copy of the new build in the stage: the dmg at `dmg` is opened, its one app is copied out, and the image is let go. The copy is where `staged` says (named like `app`, the app that runs), and
-/// that path is given. A copy that is there already is the one that an earlier try made whole and is not made again: `check` says whether it is the build that was meant.
+/// that path is given. A copy that is there already is the one that an earlier try made whole and is not made again: `check` says whether it is the build that was meant. Where another window is making
+/// it, this one waits for that window to end and takes its copy.
 pub fn stage(programs: &Programs, root: &Path, app: &Path, version: &str, dmg: &Path) -> Result<PathBuf, String> {
+    stage_waiting(programs, root, app, version, dmg, STAGE_WAIT)
+}
+
+/// `stage` with how long to wait for another window given.
+pub(super) fn stage_waiting(programs: &Programs, root: &Path, app: &Path, version: &str, dmg: &Path, wait: Duration) -> Result<PathBuf, String> {
     let copy = staged(root, app, version).ok_or_else(|| tr!("the version of the new Cursio is not one that can be put in a folder").to_string())?;
     if copy.is_dir() {
         return Ok(copy);
     }
     let made = |error: std::io::Error| io_words::why(&error);
     std::fs::create_dir_all(install_dir(root)).map_err(made)?;
+    // One window at a time: the lock is let go when this function ends, whatever way it does.
+    let _turn = match its_turn(root, &copy, wait) {
+        Turn::Mine(lock) => lock,
+        Turn::Done => return Ok(copy),
+        Turn::Busy => return Err(tr!("another window is putting the new Cursio in its folder, and it has not ended").to_string()),
+        Turn::Failed(error) => return Err(made(error)),
+    };
     sweep(programs, root);
     let unique = format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let (mount, incoming) = (install_dir(root).join(format!("mount-{unique}")), stage_dir(root).join(format!(".incoming-{unique}")));

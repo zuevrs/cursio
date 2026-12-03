@@ -10,7 +10,7 @@ use crate::chat_ui::agent_list::{AgentList, AgentRow};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// How far the card's rows stand inside it (`model_menu::PAD`): the last tab ends this far from the card's edge, or before.
+/// How far the card's rows stand inside it (`model_menu::PAD`): the first tab begins this far from the card's left edge, or later.
 const PAD: f32 = 4.0;
 /// The mark of an agent's tab: no tab is narrower than it.
 const MARK: f32 = 16.0;
@@ -73,7 +73,7 @@ fn numbers(names: &[String], prefix: &str) -> Vec<usize> {
 }
 
 #[gpui_kit::test]
-fn every_tab_of_the_strip_stands_inside_the_card_with_room_at_its_right_for_fifteen_agents_and_for_thirty(cx: &mut TestAppContext) {
+fn every_tab_of_the_strip_stands_inside_the_card_for_fifteen_agents_and_for_thirty(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
     for count in [15usize, 30] {
         told(cx, &view, &crowd(count));
@@ -87,7 +87,9 @@ fn every_tab_of_the_strip_stands_inside_the_card_with_room_at_its_right_for_fift
             assert_eq!(tabs.last().map(|(name, _)| name.as_str()), Some("more"), "{at}: the plus is the last: {tabs:?}");
             for (name, tab) in &tabs {
                 assert!(tab.0 >= card.0 + PAD - 0.5, "{at}: the tab {name} begins inside the card: {tab:?} in {card:?}");
-                assert!(tab.0 + tab.2 <= card.0 + card.2 - PAD + 0.5, "{at}: the tab {name} ends inside the card, with its room at the right: {tab:?} in {card:?}");
+                // MENDED to the new fact (b4861): the room at the right (`PAD`) was a pin of a gap. A row that holds eleven tabs is full to the last point of its room and is laid out in whole points, so the last tab
+                // can end a point into that padding; what stays is what the owner saw (A1163f), that no tab runs past the card.
+                assert!(tab.0 + tab.2 <= card.0 + card.2 + 0.5, "{at}: the tab {name} ends inside the card: {tab:?} in {card:?}");
                 assert!(tab.2 >= MARK, "{at}: the tab {name} is as wide as its mark at least: {tab:?}");
             }
             for pair in tabs.windows(2) {
@@ -159,7 +161,8 @@ fn the_lit_tab_stays_a_tab_when_the_card_gets_narrower_and_the_agents_that_it_ma
     click(cx, handle, &format!("chat-model-tab-stand-in-{last:02}"));
     let lit = seen(cx, handle);
     assert_eq!(lit_tab(&lit), [format!("stand-in-{last:02}")], "{lit:?}");
-    // Mended to the new fact: a row never holds more than `MOST_TABS` (nine), and a card of 226 still has the room of nine, so the card is made narrower than that: 180 holds eight.
+    // Mended to the new fact: a row never holds more than nine agents' tabs with the star and the `+` (`MOST_TABS`, `FRAME_TABS`: eleven places), and a card of 226 still has the room of eleven, so the card is
+    // made narrower than that: 180 holds eight.
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(180.0), px(760.0)));
         window.bounds_changed(cx);

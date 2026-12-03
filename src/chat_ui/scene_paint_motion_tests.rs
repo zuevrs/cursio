@@ -213,7 +213,7 @@ fn the_scenes_that_ship_all_move_and_ask_for_thirty_frames_a_second_at_the_most_
     let scratch = crate::testkit::scratch::Scratch::new("scenes-budget");
     let own = scratch.create().join("own");
     std::fs::create_dir_all(&own).expect("the person's folder");
-    let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
+    let plugins = crate::testkit::tree::root().join("plugins");
     let roots = Roots { own, included: Some(plugins.clone()) };
     let approvals = ApprovalStore::default().with_included(Some(plugins.as_path()));
     let on = plugin_included::on(&Config::parse("").expect("an empty file"), &roots);
@@ -266,7 +266,8 @@ fn the_scenes_that_ship_all_move_and_ask_for_thirty_frames_a_second_at_the_most_
         "open-scenes/vector-range",
     ];
     let mut busy = Vec::new();
-    for scene in ours {
+    // A scene that a program draws asks for the frames its table says (`fps`), which the program's own tests hold to the same ceiling; its layers do not move.
+    for scene in ours.into_iter().filter(|scene| scene.shader.is_none()) {
         let (normal, calm, off, twice) = (minute(scene, Pace::Normal, 1920.0), minute(scene, Pace::Calm, 1920.0), minute(scene, Pace::Off, 1920.0), minute(scene, Pace::Normal, 3840.0));
         eprintln!("frames in a minute {:<34} normal {normal:>5} calm {calm:>5} off {off} twice the pixels {twice:>5}", scene.key());
         assert!(scene.moves(), "{} has a layer that moves", scene.key());
@@ -298,7 +299,7 @@ fn koi_mosaic_and_aurora_as_they_ship_are_in_three_poses_at_nought_two_and_four_
     let scratch = crate::testkit::scratch::Scratch::new("scenes-behind-a-conversation");
     let own = scratch.create().join("own");
     std::fs::create_dir_all(&own).expect("the person's folder");
-    let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
+    let plugins = crate::testkit::tree::root().join("plugins");
     let roots = Roots { own, included: Some(plugins.clone()) };
     let approvals = ApprovalStore::default().with_included(Some(plugins.as_path()));
     let on = plugin_included::on(&Config::parse("").expect("an empty file"), &roots);

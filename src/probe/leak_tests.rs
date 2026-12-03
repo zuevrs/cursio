@@ -1,6 +1,6 @@
 //! A window test that leaves a flag of the PROCESS turned fails by itself, with its own name (b667).
 //!
-//! `widgets::ASKED_FOR_LESS` is one flag for the whole test process. A window test that turns it ("the system asked for less motion") and does not put it
+//! `motion_flags::ASKED_FOR_LESS` is one flag for the whole test process. A window test that turns it ("the system asked for less motion") and does not put it
 //! back leaves every window test that runs after it in the same process with motion gone, and the victims are other files' tests: in r155 build124's
 //! `sidebar_hide_tests` left it, six tests of `split_motion_window_tests` and `tab_bounce_tests` failed with `an ask hops: 0`, the sharded gate passed
 //! once on the order of its deal, and the alone pass, which runs the failed tests in ONE process in alphabetical order, found them. `probe::lock_window`
@@ -109,7 +109,8 @@ fn a_test_that_leaves_a_process_flag_turned_is_the_one_that_fails_and_the_tests_
     assert_eq!(verdict_of(&said, leaker).as_deref(), Some("FAILED"), "the test that left motion off must be the one that fails{}", shown());
     let block = block_of(&said, leaker);
     assert!(block.contains(&format!("{leaker} left the process's flags turned when it let go of the window lock")), "it fails with its own name{}", shown());
-    assert!(block.contains("widgets::ASKED_FOR_LESS"), "and says which flag{}", shown());
+    // The flag moved from `widgets` to `motion_flags` (the engine reads it), so the failure names it there.
+    assert!(block.contains("motion_flags::ASKED_FOR_LESS"), "and says which flag{}", shown());
 
     let both = "proof_2_a_test_that_fails_by_itself_with_motion_turned_off";
     assert_eq!(verdict_of(&said, both).as_deref(), Some("FAILED"), "a test that fails by itself still fails{}", shown());

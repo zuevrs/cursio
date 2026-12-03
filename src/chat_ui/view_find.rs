@@ -352,6 +352,7 @@ impl ChatView {
             // one whose choice came while it was not caught up (`set_hide_calls`). Said as it is already, these two do nothing.
             self.find.leave_out_thoughts(self.thought_rows == Thoughts::Off, &log.items);
             self.find.leave_out_calls(self.hide_calls, &log.items);
+            self.find.told_again(log.history, &log.items);
             change(&mut self.find, &log.items);
             self.find_told = log.told;
         }
@@ -552,7 +553,14 @@ impl ChatView {
             self.hold_move(from, to, first, cx);
             return;
         }
-        if from == to || !self.tell(&chat::Input::QueueMove { from, to }, cx) {
+        if from == to {
+            return;
+        }
+        // The words of the line that moves go with the places (b4841): the queue may move on the way, and the program finds the line by them.
+        let text = self.terminal.read(cx).chat().and_then(|log| {
+            log.items.iter().filter_map(|item| if let Item::User { text, queued: true, .. } = item { Some(text.clone()) } else { None }).nth(from)
+        });
+        if !self.tell(&chat::Input::QueueMove { from, to, text }, cx) {
             return;
         }
         let packed = chat::ChatLog::QUEUE_SWAP_TAG + ((from & 0xfff) << 12) + (to & 0xfff);

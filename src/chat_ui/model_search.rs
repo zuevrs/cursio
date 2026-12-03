@@ -68,6 +68,8 @@ pub(super) enum Line<'a> {
     Fast(&'a chat_options::OtherControl),
     /// What a query that no model has says.
     Nothing,
+    /// How many models the list leaves out (`capped`), as its last line.
+    More(usize),
 }
 
 /// The words of a query: lower case, apart at any space. A query of nothing but spaces has none, and every row stays.
@@ -83,6 +85,10 @@ pub(super) fn searching(query: &str) -> bool {
 /// Whether a model is one that the words ask for: every word is somewhere in its name, in its value (what an agent calls it, which is
 /// often `provider/id`) or in the name of its group, so that `anthropic` finds the models of a group and `4.5 son` finds a Sonnet.
 pub(super) fn matches(row: &chat_options::ModelRow, words: &[String]) -> bool {
+    // A list that is drawn at every frame asks this of every row with nothing typed: it must not build and fold a text for each of six hundred.
+    if words.is_empty() {
+        return true;
+    }
     let hay = crate::fold::lower(&format!("{} {} {}", row.title, row.value, row.group));
     words.iter().all(|word| hay.contains(word.as_str()))
 }
@@ -113,6 +119,40 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
         out.push(Line::Nothing);
     }
     out
+}
+
+/// The most models that a list draws at once. A row of the list is an element of the window like any other (about 0.07 ms of a frame each), and a catalogue of six hundred models (what OpenRouter
+/// lists, behind OpenCode or pi) made the frame that draws the open list 36 ms where five rows take 6, and a key typed into its field 50 ms where five take 15 (b4282): the rows past these are not
+/// drawn, so that the frame stays under the 16.7 ms of a display's refresh with room to spare, the list says how many it left out, and a word typed into its field finds them. A list that has no
+/// more than this is drawn whole, as it always was.
+pub(super) const MOST_DRAWN: usize = 80;
+
+/// `lines` with no more than `MOST_DRAWN` models, and how many were left out: the first of them in the order they are drawn, and wherever they stand the rows that `keep` says must stay (the
+/// model in use, the starred ones: a person who looks for them must find them). A label of a group goes with the first of its rows that stays, and is not told for a group that has none.
+pub(super) fn capped<'a>(lines: Vec<Line<'a>>, keep: &dyn Fn(&chat_options::ModelRow) -> bool) -> (Vec<Line<'a>>, usize) {
+    if lines.iter().filter(|line| matches!(line, Line::Model(_))).count() <= MOST_DRAWN {
+        return (lines, 0);
+    }
+    let (mut out, mut drawn, mut left) = (Vec::with_capacity(lines.len().min(MOST_DRAWN * 2)), 0, 0);
+    let mut label = None;
+    for line in lines {
+        match line {
+            Line::Group(_) => label = Some(line),
+            Line::Model(row) if drawn < MOST_DRAWN || keep(row) => {
+                out.extend(label.take());
+                drawn += 1;
+                out.push(line);
+            }
+            Line::Model(_) => left += 1,
+            other => out.push(other),
+        }
+    }
+    (out, left)
+}
+
+/// What the last line of a list says where `capped` left `left` models out.
+pub(super) fn more_words(left: usize) -> String {
+    tr_f!("{} more models; type to narrow the list", crate::diff::thousands(left))
 }
 
 /// How many presses of the arrow down light the model in use in a list that opens with no row lit and the model in use out of the first rows (`FIRST_SCREEN`): the first press goes to the
@@ -234,6 +274,8 @@ pub(super) fn clear_button(field: &Entity<Field>, theme: &Theme, cx: &App) -> Op
 }
 
 #[cfg(test)]
+mod cap_tests;
+#[cfg(test)]
 mod text_folding_tests;
 
 #[cfg(test)]
@@ -313,6 +355,7 @@ mod tests {
                 Line::Note(note) => format!("\"{note}\""),
                 Line::Fast(_) => "(fast)".to_string(),
                 Line::Nothing => "<none>".to_string(),
+                Line::More(left) => format!("+{left}"),
             })
             .collect()
     }

@@ -5,6 +5,7 @@
 use super::key_files::{KeyFound, KeySource, keys_found, read_keys};
 use super::keys::{KeyPlan, KeyRead, PrefixPlan};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// What was asked of one file and what came of it.
 pub struct Block {
@@ -18,29 +19,42 @@ pub fn read_all(found: &[KeyFound]) -> Vec<Block> {
     found.iter().map(|one| Block { source: one.source, path: one.path.clone(), read: read_keys(one.source, &one.path) }).collect()
 }
 
-/// What becomes of each key, in the words of a row, where the window's keys are known (the headless build has no table of commands, so it says
-/// nothing of what a person has set).
-#[cfg(feature = "gui")]
-fn remarks(blocks: &[Block]) -> Vec<Vec<Option<String>>> {
-    let (config, _) = crate::config::Config::load();
-    let reads: Vec<&KeyRead> = blocks.iter().filter_map(|block| block.read.as_ref().ok()).collect();
-    let judged = super::keys_apply::judge(&reads, &config.keys);
-    let mut ok = judged.fates.into_iter();
-    blocks
-        .iter()
-        .map(|block| match &block.read {
-            Ok(read) => {
-                let fates = ok.next().unwrap_or_default();
-                read.plans.iter().zip(fates).map(|(_, fate)| fate.and_then(|fate| fate.remark())).collect()
-            }
-            Err(_) => Vec::new(),
-        })
-        .collect()
+/// How the window words what becomes of each key (`keymap::keys_apply::remarks`): the table of commands that a key can be given to is the window's,
+/// so the program that has one tells it here (`set_remarks`, at its start), and one that has none says nothing of what a person has set.
+pub type Remarks = fn(&[Block]) -> Vec<Vec<Option<String>>>;
+
+static REMARKS: OnceLock<Remarks> = OnceLock::new();
+
+/// Tells how the keys are worded. The first word stands.
+pub fn set_remarks(remarks: Remarks) {
+    let _ = REMARKS.set(remarks);
 }
 
-#[cfg(not(feature = "gui"))]
+/// What a program finds that was told nothing: nothing in a program of its own, and what the window says in a test of a build that has one.
+#[cfg(not(test))]
+fn untold() -> Option<Remarks> {
+    None
+}
+
+#[cfg(test)]
+fn untold() -> Option<Remarks> {
+    #[cfg(feature = "gui")]
+    {
+        Some(crate::keymap::keys_apply::remarks)
+    }
+    #[cfg(not(feature = "gui"))]
+    {
+        None
+    }
+}
+
+/// What becomes of each key, in the words of a row, where the window's keys are known (a program that has none says nothing of what a person
+/// has set).
 fn remarks(blocks: &[Block]) -> Vec<Vec<Option<String>>> {
-    blocks.iter().map(|block| block.read.as_ref().map(|read| vec![None; read.plans.len()]).unwrap_or_default()).collect()
+    match REMARKS.get().copied().or_else(untold) {
+        Some(remarks) => remarks(blocks),
+        None => blocks.iter().map(|block| block.read.as_ref().map(|read| vec![None; read.plans.len()]).unwrap_or_default()).collect(),
+    }
 }
 
 /// The prefix of a file in a line: what it is there and what it comes to.
@@ -141,7 +155,7 @@ pub fn command(from: Option<KeySource>, file: Option<&Path>, json: bool) -> i32 
                 eprintln!("cursio import: no home folder is known");
                 return 1;
             };
-            let found: Vec<KeyFound> = super::key_files::keys_found_in(&home, super::xdg_config().as_deref()).into_iter().filter(|one| one.source == source).collect();
+            let found: Vec<KeyFound> = super::key_files::keys_found_with(&home, super::xdg_config().as_deref(), &super::AppData::here(&home)).into_iter().filter(|one| one.source == source).collect();
             if found.is_empty() {
                 eprintln!("cursio import: no keys of {} were found (--file PATH reads a file from another place)", source.title());
                 return 1;

@@ -10,6 +10,17 @@ const SECURE_LOCK_LEAST: f32 = 200.0;
 /// How far under the pane's head the lock stands.
 const SECURE_LOCK_TOP: f32 = 8.0;
 
+/// The lines of scrollback that the pane of a Thread keeps, at the most. What a person reads of a Thread is its rows; the pane's own terminal is the agent's screen that the
+/// icon of the head goes to, and ten thousand lines of it are tens of megabytes in the window and as much again in the server that holds the pane (`Terminal::lighten`): about 81 MB
+/// less in a window with two agents and a Browser, as it was measured. The side's pane has had this number from the start (`side_maker`).
+pub(super) const THREAD_SCROLLBACK: usize = 2_000;
+
+/// The scrollback a new pane is made with: what the settings say, and for a pane that starts a Thread no more than `THREAD_SCROLLBACK`. A setting lower than that is kept as the
+/// person set it, and a Terminal is always what the settings say.
+pub(super) fn scrollback_for(configured: usize, starts_a_thread: bool) -> usize {
+    if starts_a_thread { configured.min(THREAD_SCROLLBACK) } else { configured }
+}
+
 impl Workspace {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -334,6 +345,7 @@ impl Workspace {
             moved: Vec::new(),
             giving: Default::default(),
             added_folders: Vec::new(),
+            typed_by_hand: Default::default(),
         }
     }
 
@@ -690,7 +702,7 @@ impl Workspace {
             self.scroll_to_tab(self.active);
         }
         if mended.count() > 0 {
-            self.say_here(crate::config::mend::LINE.to_string(), false, cx);
+            self.say_here(tr!(crate::config::mend::LINE).to_string(), false, cx);
         }
         // A page that was saved unanswered is the page again where its Thread is up already (a program that carried on shows its conversation at once); the others are shown as
         // their Threads come (`chat_changed`).
@@ -740,7 +752,6 @@ impl Workspace {
         let id = self.session.new_pane_id();
         let session = self.session.clone();
         let palette = self.theme.term;
-        let scrollback = self.config.terminal.scrollback;
         let history_at_once = self.config.terminal.history_at_once;
         let shell_integration = self.config.terminal.shell_integration;
         // A chat that is started from here is given the tools the settings say for its folder: `panes` where nothing says otherwise (`ToolsSet::default()`), which is `cursio mcp` with
@@ -751,6 +762,7 @@ impl Workspace {
         let tsp = crate::tsp::wanted(&self.config.tsp_agents, input.as_deref());
         // A line that starts a Thread is put on the clock of starts (`switch_timeline`); a switch that made the pane says it again at its press.
         let thread_agent = input.as_deref().and_then(Self::thread_agent_of);
+        let scrollback = scrollback_for(self.config.terminal.scrollback, thread_agent.is_some());
         let pressed = switch_timeline::Pressed::now();
         let terminal = cx.new(|cx| {
             let mut terminal = Terminal::spawn(&session, id, cwd, input, scrollback, palette, cx);
@@ -819,6 +831,7 @@ impl Workspace {
         let smooth_resize = self.config.terminal.smooth_resize;
         let anchor = self.config.terminal.grid_anchor;
         let min_contrast = self.config.terminal.terminal_min_contrast;
+        let raised_contrast = self.session.programs_on_other_ground();
         let paste_confirm = self.config.terminal.paste_confirm;
         let (wheel_speed, smooth_scroll, overscroll) =
             (self.config.terminal.scroll_speed, self.config.terminal.smooth_scroll, self.config.terminal.overscroll);
@@ -858,6 +871,7 @@ impl Workspace {
             view.flash_copies = flash_copies;
             view.force_palette = force_palette;
             view.min_contrast = min_contrast;
+            view.raised_contrast = raised_contrast;
             view.paste_confirm = paste_confirm;
             view.set_scrolling(wheel_speed, smooth_scroll, overscroll);
             view.padding = padding;
@@ -970,7 +984,7 @@ impl Workspace {
                     TerminalViewEvent::Copied(chars) => this.note_copy(id, *chars, cx),
                     TerminalViewEvent::Menu(at) => this.open_pane_menu(id, *at, window, cx),
                     TerminalViewEvent::Dropped(files) => this.upload_dropped(id, files, cx),
-                    TerminalViewEvent::NotTyped => this.say(id, crate::view::NOT_TYPED.to_string(), true, cx),
+                    TerminalViewEvent::NotTyped => this.say(id, tr!(crate::view::NOT_TYPED).to_string(), true, cx),
                     TerminalViewEvent::Said(words) => this.say(id, words.clone(), false, cx),
                     TerminalViewEvent::AskAgent(text) => {
                         this.ask_agent_with(id, text.clone(), window, cx);
@@ -1095,6 +1109,8 @@ impl Workspace {
         self.agent_update_pane_gone(id);
         // What the Thread said of its tool servers is kept to put its next words with: a pane that is closed says no more, and its notice stays in the list.
         self.notices_list.told.remove(&id);
+        // The place that the Tab key stops at in this pane's head is kept by the pane's name (`card_stop_handle`): a pane that is gone needs none, and the focus it was given goes with it.
+        self.files.card.stops.borrow_mut().remove(&format!("pane-head-{id}"));
         // The folder made for a Thread that said nothing (`scratch_threads`) is asked before its pane goes, and taken away after.
         let scratch = self.scratch_of_silent_pane(id, cx);
         if let Some(pane) = self.panes.remove(&id) {

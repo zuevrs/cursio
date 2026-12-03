@@ -147,7 +147,6 @@ pub fn data_dir() -> PathBuf {
 }
 
 /// The name of the file of the marks of the Sessions panel (names, pins, groups, what was archived) in the state folder (`data_dir`).
-#[cfg(feature = "gui")]
 pub const SESSION_MARKS_FILE: &str = "session-marks.json";
 
 /// The marks of the Sessions panel that an earlier window test left are gone: the state folder of a test process is one for all of its tests (`data_dir`), and a group that one made is a head
@@ -329,28 +328,6 @@ impl ThemeChoice {
             ThemeChoice::Scheme(id) => id,
         }
     }
-
-    /// The look this asks for, when the system is in `system`. Only a build with a window has looks to give.
-    #[cfg(feature = "gui")]
-    pub fn scheme(self, system: crate::theme::Appearance) -> &'static crate::theme::Scheme {
-        use crate::theme::{Appearance, schemes};
-        match self {
-            ThemeChoice::Auto => schemes::default_for(system),
-            ThemeChoice::Light => schemes::default_for(Appearance::Light),
-            ThemeChoice::Dark => schemes::default_for(Appearance::Dark),
-            ThemeChoice::Scheme(id) => schemes::find(id).unwrap_or_else(|| schemes::default_for(system)),
-        }
-    }
-
-    /// `scheme`, with `auto` moving between the two looks of the pair (`theme_light`, `theme_dark`; Cursio's own for a side that is not said).
-    /// Any other choice is as it was: a named look is fixed, and the pair is not read.
-    #[cfg(feature = "gui")]
-    pub fn scheme_in(self, system: crate::theme::Appearance, pair: ThemePair) -> &'static crate::theme::Scheme {
-        match self {
-            ThemeChoice::Auto => pair.scheme(system),
-            other => other.scheme(system),
-        }
-    }
 }
 
 impl<'de> Deserialize<'de> for ThemeChoice {
@@ -374,28 +351,13 @@ impl ThemePair {
     pub fn is_set(self) -> bool {
         self.light != ThemeChoice::Auto || self.dark != ThemeChoice::Auto
     }
-
-    /// What is worn while the system is in `system`: the side for it, which is Cursio's own look when it is not said or when the
-    /// scheme it names is gone (an imported look whose file was taken away).
-    #[cfg(feature = "gui")]
-    pub fn scheme(self, system: crate::theme::Appearance) -> &'static crate::theme::Scheme {
-        match system {
-            crate::theme::Appearance::Light => self.light.scheme(system),
-            crate::theme::Appearance::Dark => self.dark.scheme(system),
-        }
-    }
 }
 
-/// A word in the log about what the file says that was put right. The log is the window's: the server on another
+/// A word in the log about what the file says that was put right. The log is the window's (`host`): the server on another
 /// computer has none, and keeps the words to itself.
 macro_rules! note {
     ($($arg:tt)*) => {{
-        #[cfg(feature = "gui")]
-        log::warn!($($arg)*);
-        #[cfg(not(feature = "gui"))]
-        {
-            let _ = format_args!($($arg)*);
-        }
+        $crate::host::warn(module_path!(), format_args!($($arg)*));
     }};
 }
 
@@ -512,7 +474,6 @@ impl<'de> Deserialize<'de> for FontWeight {
     }
 }
 
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use crate::font_cells::{BoldItalic, CELL_WIDTH_PERCENT, CellWidth, StrokeWeight, Thicken, Thin};
 pub use crate::resize_look::ResizeRewrap;
 
@@ -2323,7 +2284,6 @@ pub enum SoundTone {
 impl SoundTone {
     /// The eight, in the order that the list of Settings shows them: the four that the states had, then the four more. Only what keeps one sound for each of them
     /// (`notify::tone::kept`, for Windows), the list of Settings and the tests walk it, so a build with no window has no use for it.
-    #[cfg(any(feature = "gui", test))]
     pub const ALL: [SoundTone; 8] = [
         SoundTone::Tick,
         SoundTone::Rise,
@@ -2637,13 +2597,12 @@ impl TabIconCount {
 }
 
 /// What stands behind the Threads (`thread_background`): `glyphs` is a field of letters and digits in the
-/// quietest ink, re-rolled over time, in which soft patches light and travel while the person is at the window (`chat_ui::glyph_field`), `off` is
-/// the plain ground, and `aurora` (slow soft colour), `dots` (a grid of dots that come up near the pointer) and `dusk` (a violet top down to a warm foot)
-/// are the three that `chat_ui::backdrops` draws (b2636, a list of entries each with its key, its name and its way of being drawn). A file that says
-/// nothing gets `glyphs`; a word that is none of them is a fault of the file and the key falls back to `glyphs` (`Config::load`). The three and a plugin's scene stay behind a
-/// Thread that has messages in it, under a stronger veil (A1145); the field of letters is the empty Thread's alone and the first message takes it away. A run that does not move (reduced motion) draws the
-/// field of letters not at all and each of the three as the one still picture. A project may say its own (`[projects."/folder"]`, `config::project::Key::ThreadBackground`).
-/// New words go at the END, so that no number of a variant moves.
+/// quietest ink, re-rolled over time, in which soft patches light and travel while the person is at the window (`chat_ui::glyph_field`), and `off` is the plain ground; the two are what the card
+/// of backgrounds calls `No theme`. A scene that a plugin gives is the rest (below). A file that says nothing gets `glyphs`; a word that is none of these is a fault of the file and the key falls
+/// back to `glyphs` (`Config::load`), but for `aurora`, `dots` and `dusk`: the three small pictures that the window used to draw itself are gone, and a file that still names one is read as `glyphs`
+/// with no fault. A scene stays behind a Thread that has messages in it, under a stronger veil (A1145); the field of letters is the empty Thread's alone and the first message takes it away. A run
+/// that does not move (reduced motion) draws the field of letters not at all and a scene as its one still picture. A project may say its own (`[projects."/folder"]`,
+/// `config::project::Key::ThreadBackground`). New words go at the END, so that no number of a variant moves.
 ///
 /// A plugin may give scenes too (b2695, data only, `[[backgrounds]]` of its `plugin.toml`): the file then says the scene's key, `plugin-id/scene-id`, which the strict reader takes as
 /// it stands whether or not that plugin is there, so that turning a plugin off does not lose the person's choice. It is looked for only when the Thread is drawn
@@ -2653,34 +2612,27 @@ pub enum ThreadBackground {
     #[default]
     Glyphs,
     Off,
-    Aurora,
-    Dots,
-    Dusk,
     /// A scene that a plugin gives, by its key (`plugin_scenes::parse_key` says what a key is).
     Scene(String),
 }
 
 impl ThreadBackground {
-    /// The word the file has for it: one of the five, or the scene's key.
+    /// The word the file has for it: one of the two, or the scene's key.
     pub fn word(&self) -> &str {
         match self {
             ThreadBackground::Glyphs => "glyphs",
             ThreadBackground::Off => "off",
-            ThreadBackground::Aurora => "aurora",
-            ThreadBackground::Dots => "dots",
-            ThreadBackground::Dusk => "dusk",
             ThreadBackground::Scene(key) => key,
         }
     }
 
-    /// The setting that a word of the file says: one of the five as it is spelled, or a key written as a scene's is (`plugin-id/scene-id`), whatever plugins there are. None for any other word.
+    /// The setting that a word of the file says: one of the two as it is spelled, or a key written as a scene's is (`plugin-id/scene-id`), whatever plugins there are. The three words of the small pictures
+    /// that the window used to draw itself read as the field of letters, as a file written before they went says them. None for any other word.
     pub fn from_word(word: &str) -> Option<ThreadBackground> {
         Some(match word {
             "glyphs" => ThreadBackground::Glyphs,
             "off" => ThreadBackground::Off,
-            "aurora" => ThreadBackground::Aurora,
-            "dots" => ThreadBackground::Dots,
-            "dusk" => ThreadBackground::Dusk,
+            "aurora" | "dots" | "dusk" => ThreadBackground::Glyphs,
             other => {
                 crate::plugin_scenes::parse_key(other)?;
                 ThreadBackground::Scene(other.to_string())
@@ -2690,12 +2642,12 @@ impl ThreadBackground {
 }
 
 impl<'de> Deserialize<'de> for ThreadBackground {
-    /// One of the five words or a scene's key; any other word is a fault of that key alone (the strict reader leaves it out and the key has its default).
+    /// One of the two words or a scene's key; any other word is a fault of that key alone (the strict reader leaves it out and the key has its default).
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let word = String::deserialize(deserializer)?;
         ThreadBackground::from_word(&word).ok_or_else(|| {
             <D::Error as serde::de::Error>::custom(format!(
-                "unknown variant `{word}`, expected one of `glyphs`, `off`, `aurora`, `dots`, `dusk` or the key of a plugin's scene (`plugin-id/scene-id`)"
+                "unknown variant `{word}`, expected `glyphs`, `off` or the key of a plugin's scene (`plugin-id/scene-id`)"
             ))
         })
     }
@@ -4248,6 +4200,13 @@ pub(crate) fn rig_word(name: &str) -> String {
         .collect()
 }
 
+/// A schedule's name as the file compares names: the word of a pane (`rig_word`: a space or a slash is a dash) in the one form of the letters (`fold::lower`). The reader's check of a second schedule
+/// of that name and the writer's find of the entry to change (`config_edit`) both ask it, so that what one calls the same name the other does too. It is not `fold::held`, which joins the words of a name and
+/// lets a slash be: a schedule's name is a part of the name of a pane, which a slash would cut in two.
+pub(crate) fn rig_held(name: &str) -> String {
+    crate::fold::lower(&rig_word(name))
+}
+
 // ---- schedules -------------------------------------------------------------------
 
 /// What is done when a run is due while the one before it is still going.
@@ -4457,7 +4416,7 @@ impl Schedules {
             } else {
                 entry.mistake(legacy_rigs.contains(&n), machines)
             };
-            let wrong = wrong.or_else(|| (!names.insert(crate::fold::lower(&entry.name))).then(|| "is a second schedule of that name".to_string()));
+            let wrong = wrong.or_else(|| (!names.insert(rig_held(&entry.name))).then(|| "is a second schedule of that name".to_string()));
             match wrong {
                 Some(why) => self.problems.push(format!("{label}: {why}")),
                 None => {
@@ -5628,8 +5587,8 @@ pub struct Config {
     /// How a pane with no agent in it is drawn on its tab and at the head of the pane (`build117`, t5; `mark::head_tile`): `drawn` unless the file
     /// says `plain`, which is one quiet prompt for every pane that has no agent.
     pub shell_icons: ShellIcons,
-    /// What stands behind the Threads (`chat_ui::glyph_field`, `chat_ui::backdrops`): `glyphs` unless the file says `off` (the plain ground), `aurora`, `dots` or
-    /// `dusk`, or the key of a scene that a plugin gives (`plugin-id/scene-id`).
+    /// What stands behind the Threads (`chat_ui::glyph_field`, `chat_ui::backdrops`): `glyphs` unless the file says `off` (the plain ground) or the key of a scene
+    /// that a plugin gives (`plugin-id/scene-id`).
     pub thread_background: ThreadBackground,
     /// How the icon of a file is drawn in the Files tree and in the Changes list (`build148`; `file_icon_colour.rs`): `calm` unless the file says
     /// `colour`. Nothing about either list moves in `calm`.
@@ -6439,6 +6398,26 @@ impl Config {
         }
     }
 
+    /// The config as it was read to its END, for what must not act on a guess: the plugin host turns plugins on and off by what the file says. None where the file was not read whole: it could
+    /// not be read, its text is not TOML (a file that a person is in the middle of typing is not, for a moment, and `load` gives the defaults then, which say that no plugin is on), or a value of
+    /// `plugin` or `plugins`, where the plugins are said, was left out (`parse_keeping_the_good_keys`). A file that is not there is whole: what a person has until they write one is the
+    /// defaults, and the plugins that come with the app start by them (b4838).
+    pub fn load_whole() -> Option<Config> {
+        Config::load_whole_from(&config_path())
+    }
+
+    /// `load_whole` for the file at `path`: all that it does is done here, so that a test can give it a file of its own.
+    pub(crate) fn load_whole_from(path: &std::path::Path) -> Option<Config> {
+        let text = match crate::os_fs::read_text(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(Config::default()),
+            Err(_) => return None,
+        };
+        let (config, left_out) = Config::parse_keeping_the_good_keys(&text).ok()?;
+        let of_plugins = |key: &str| ["plugin", "plugins"].iter().any(|table| key == *table || key.strip_prefix(*table).is_some_and(|rest| rest.starts_with(['.', '['])));
+        left_out.iter().all(|left| !of_plugins(&left.key)).then_some(config)
+    }
+
     /// What is wrong with the text of a config file, in a line: where, and what. A path of Windows in a string in double quotes (`"C:\Users\me"`) is told in words of its own and at its
     /// backslash (`backslash_that_begins_an_escape`): TOML says what the escape that it found lacks, and not that a backslash begins one there (b2462).
     pub fn mistake_in(text: &str, error: &toml::de::Error) -> String {
@@ -6931,13 +6910,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # What stands behind the Threads: "glyphs" (a field of letters and digits in the
 # quietest ink, re-rolled over time, in which soft patches light and travel while you are at the window; they take the
-# agent's own colour when agent_icons is "colour" and a brighter grey when it is "plain"), "off" (the plain ground), "aurora"
-# (three soft colours that drift very slowly), "dots" (a grid of small dots that come up near the pointer) or "dusk" (a violet
-# top that goes down to a warm foot), or the key of a scene that a plugin gives ("plugin-id/scene-id"; the key stays as it is
-# written while that plugin is off, and the Thread has the field of letters for as long). All but the letters stay behind a
-# Thread that has messages in it, under a stronger veil; the letters are for an empty Thread only. A project may have its own
-# (see below). It rests after twenty seconds without a key, the pointer or a scroll, and a window asked for less motion draws
-# the letters not at all and each of the others as a still picture.
+# agent's own colour when agent_icons is "colour" and a brighter grey when it is "plain"), "off" (the plain ground), or the
+# key of a scene that a plugin gives ("plugin-id/scene-id"; the key stays as it is written while that plugin is off, and the
+# Thread has the field of letters for as long). A scene stays behind a Thread that has messages in it, under a stronger veil;
+# the letters are for an empty Thread only. A project may have its own (see below). It rests after twenty seconds without a
+# key, the pointer or a scroll, and a window asked for less motion draws the letters not at all and a scene as a still picture.
 # thread_background = "glyphs"
 
 # How the icon of a file is drawn in the Files tree and in the Changes list: "calm" (the quiet grey of the row, as it always
@@ -8374,6 +8351,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 /// template said in the words that Windows has (`windows_template.rs`). A test reads `TEMPLATE`, whatever the system.
 pub(crate) fn template() -> std::borrow::Cow<'static, str> {
     windows_template::template_for(windows_template::here())
+}
+
+/// `template` for a system that a test names: the file of a Windows, asked for on a Mac.
+#[cfg(test)]
+pub(crate) fn template_for(windows: bool) -> std::borrow::Cow<'static, str> {
+    windows_template::template_for(windows)
 }
 
 /// Makes sure a config file exists to be edited, and says where it is.
@@ -10991,7 +10974,7 @@ mod tests {
     #[cfg(feature = "gui")]
     #[test]
     fn the_ids_the_file_is_read_against_are_those_of_the_catalog_and_choices_give_its_looks() {
-        use crate::theme::{Appearance, schemes};
+        use crate::theme::{Appearance, SchemeOf, schemes};
         let catalog: Vec<&str> = schemes::all().iter().map(|scheme| scheme.id).collect();
         assert_eq!(catalog, SCHEME_IDS, "the list in config.rs has fallen out of step with theme::schemes");
         assert_eq!(ThemeChoice::Auto.scheme(Appearance::Dark).id, "dark");
@@ -11953,14 +11936,14 @@ mod language_tests;
 mod profile;
 pub use profile::ProfileConfig;
 // The limits of a profile's words are read by the settings card, which a headless build has not.
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use profile::{MOST_PROFILES, MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROFILE_WORD};
 #[cfg(test)]
 mod profile_tests;
 // What a new Thread of each agent starts with, `[agent_start.NAME]` (the page of one agent).
 mod agent_start;
 pub use agent_start::{AgentStart, StartWord};
-#[cfg(any(test, feature = "gui"))]
+#[allow(unused_imports)]
 pub use agent_start::card_of_line;
 #[cfg(test)]
 mod agent_start_tests;
@@ -11987,6 +11970,10 @@ mod two_writers_tests;
 
 #[cfg(test)]
 mod bad_value_tests;
+
+/// Whether the file was read to its end, for what must not act on defaults that a half-typed file gives (b4838).
+#[cfg(test)]
+mod half_typed_tests;
 
 #[cfg(test)]
 mod restore_deep_tests;
@@ -12073,9 +12060,9 @@ pub use app_icon_art::AppIconArt;
 mod pane_look;
 pub use pane_look::{FADE_DEFAULT, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, LINE_OPACITY_DEFAULT};
 // What the settings page and the window read: the headless server has neither (the tests read the two functions).
-#[cfg(any(feature = "gui", test))]
+#[allow(unused_imports)]
 pub use pane_look::{fade_amount_of, fade_step, line_opacity_of, line_opacity_step};
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use pane_look::FADE_STEPS;
 
 // What the panes of a tab stand on, and how a sheet draws its lines (b3440).

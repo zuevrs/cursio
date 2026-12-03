@@ -12,9 +12,10 @@ fn has_a_macs_key(text: &str) -> bool {
 
 #[test]
 fn the_row_of_the_tab_numbers_tells_a_person_to_hold_the_key_of_the_system() {
-    assert_eq!(numbers_row().1, "Hold \u{2318} for a moment and the first nine tabs show the number of the key that goes to them");
+    // MENDED (b4532, rule 8): the line was pinned whole and ended on `them` alone at 860 points; it is shorter, and what stays pinned is the logic: the key that it names is the system's own.
+    assert!(numbers_row().1.starts_with("Hold \u{2318} for a moment"), "{}", numbers_row().1);
     as_a_pc(|| {
-        assert_eq!(numbers_row().1, "Hold Ctrl for a moment and the first nine tabs show the number of the key that goes to them");
+        assert!(numbers_row().1.starts_with("Hold Ctrl for a moment"), "{}", numbers_row().1);
         assert!(!has_a_macs_key(numbers_row().1));
     });
 }
@@ -43,7 +44,7 @@ fn the_keys_that_settings_tells_on_a_pc_are_a_pcs_words() {
             menu_bar_about(),
             super::visits::back_keys(),
             super::visits::forward_keys(),
-            crate::typeahead::words::about(),
+            crate::keymap::typeahead_keys::about(),
         ];
         for line in said {
             assert!(!has_a_macs_key(line), "{line}");

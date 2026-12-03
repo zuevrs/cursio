@@ -886,7 +886,7 @@ impl PickerSheet {
                     .justify_end()
                     .font_family(self.mono.clone())
                     .text_size(px(12.0))
-                    .text_color(if fact == tr!("free") { theme.ok } else { theme.text_dim })
+                    .text_color(fact_ink(item, ix, &theme))
                     .child(SharedString::from(fact)),
             );
         }
@@ -1178,9 +1178,20 @@ fn tag(badge: &Badge, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
+/// The colour of the fact `ix` of a row: the good colour where the row says that the place tells good news (`Item::good_facts`: the price of a model that costs nothing), the dim one otherwise. The row's own flag
+/// says it and never the words, which another language says another way and which a fact of another kind may also be (b4888).
+fn fact_ink(item: &Item, ix: usize, theme: &Theme) -> Hsla {
+    if item.good_facts.contains(&ix) { theme.ok } else { theme.text_dim }
+}
+
+/// The colour of a chip: the good one for the chip that says the model is in use (`Chip::current`), the dim one for a role, whatever the role is called.
+fn chip_ink(chip: &Chip, theme: &Theme) -> Hsla {
+    if chip.current { theme.ok } else { theme.text_dim }
+}
+
 /// A role that a model is set for: a box with a solid outline when the person set it, a dashed one when omp chose it.
 fn chip_view(chip: &Chip, theme: &Theme) -> AnyElement {
-    let ink = if chip.text == tr!("current") { theme.ok } else { theme.text_dim };
+    let ink = chip_ink(chip, theme);
     div()
         .flex_none()
         .px(px(5.0))
@@ -1242,3 +1253,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "ink_tests.rs"]
+mod ink_tests;

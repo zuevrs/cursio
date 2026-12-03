@@ -81,6 +81,7 @@ gui = [
     "dep:image",
     "dep:log",
     "dep:markdown",
+    "dep:metal",
     "dep:notify",
     "dep:regex",
     "dep:block2",
@@ -116,6 +117,9 @@ native-browser = ["gui", "gpui-kit/gpui-fast", "dep:webview2-com", "dep:windows"
 # window.
 core-foundation = "0.10"
 core-graphics = { version = "0.25", features = ["highsierra"] }
+# The scenes that a program draws by the pixel on the graphics card (`src/chat_ui/shader_scenes/`). The window's own libraries (`gpui-pre-apple`) have this crate in the build already, at this
+# version, and it was in `Cargo.lock` before it was listed here.
+metal = { version = "0.33", optional = true }
 block2 = { version = "0.6", optional = true }
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = [

@@ -181,7 +181,7 @@ pub(super) const CELL_WIDTH: (&str, &str) = (
 );
 /// What the row `Font style` says under its title (`font.style`), and what the search matches it against: a face of the family by its name, whose weight the row `Stroke weight` goes on from.
 pub(super) const FONT_STYLE: (&str, &str) = (
-    tr_const!("A face of the family by name; Stroke weight goes on top of it"),
+    tr_const!("A face of the family by name"),
     "font style face italic oblique slant lean regular book light medium bold named typeface terminal weight font-style rex",
 );
 
@@ -485,6 +485,12 @@ pub(super) const ANIMATION_STYLE_WORDS: &str = "animation animations animate ani
 pub(super) fn animation_disabled(style: config::AnimationStyle, reduce: config::ReduceMotion, system_asks_for_less: bool) -> bool {
     style == config::AnimationStyle::Off || crate::access::motion_reduced(reduce, system_asks_for_less)
 }
+/// What a press on a word of `Animation style` takes out of the file besides the style: `reduce_motion = "on"`. The row is the one place for how much the window moves and the key is still read as it
+/// always was, so a file that says On holds every animation still with the caption telling so and no row to turn it off. A person who presses a word of the row says how much the window moves, and
+/// that older word is let go, as the other rows that took the place of a key let it go. `off` stays (it holds nothing still) and `auto` is what a file with no line says.
+pub(super) fn frees_motion(pick: &Pick, config: &Config) -> Option<Pick> {
+    (matches!(pick, Pick::AnimationStyle(_)) && config.reduce_motion == config::ReduceMotion::On).then(|| Pick::ResetRow(vec![("", "reduce_motion")]))
+}
 /// What the row `Animation style` says under its title: the sentence it always said and, while the animation is disabled, a second line that says so. The row and the search's table share it, so
 /// that a search finds the row by the words the row has; `motion_less` is what the window was told of motion when it opened and when the file was taken up (`SettingsView::motion_less`).
 pub(super) fn animation_style_words(config: &Config, motion_less: bool) -> String {
@@ -511,10 +517,10 @@ pub(super) const DIFF_COLOURS_WORDS: &str =
     "diff colours colors changes added removed deleted green red plus minus colour blind colourblind colorblind deuteranopia protanopia tritanopia red green blue orange high contrast accessibility lines review";
 /// What the row `Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`, b2636): the page's row and the
 /// search's table share them. The line says what the row is for, in the page's one sentence: no full stop, no more than 72 letters; it names the scene behind the whole Thread because a scene
-/// stays behind it (A1145), and says where the field of letters stays: the window's word for a conversation is Thread. The words are those of the five choices (the field of glyphs, Plain, Aurora, Dot grid and Dusk), those a
+/// stays behind it (A1145), and says where the field of letters stays: the window's word for a conversation is Thread. The words are those of the two looks that are no scene (the field of glyphs and Plain), those a
 /// person looks for a scene or a backdrop by, and the title that the row had before (`empty thread background`).
 pub(super) const THREAD_BACKGROUND_ABOUT: &str = tr_const!("The scene behind the whole Thread; letters are for an empty one only");
-pub(super) const THREAD_BACKGROUND_WORDS: &str = "thread background empty thread background scene scenes conversation glyphs letters characters field texture pattern ripple rings matrix new thread room backdrop wallpaper animation motion off plain none aurora colour color lights soft drift dot dots grid pointer mouse dusk gradient sunset violet warm";
+pub(super) const THREAD_BACKGROUND_WORDS: &str = "thread background empty thread background scene scenes conversation glyphs letters characters field texture pattern ripple rings matrix new thread room backdrop wallpaper animation motion off plain none theme dark light windows";
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = tr_const!("Colour tints the icon of a file by its type and puts one before each name in Changes");
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
@@ -919,6 +925,9 @@ impl SettingsView {
             let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Thread background"))).map_or(items.len(), |row| row + 1);
             items.splice(at..at, follow);
         }
+        // The switches of the extended palette stand inside the block of the looks, each in the card of its mode (`theme_pair.rs`, b5001): the page lists them there, right after the block.
+        let at = items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == tr!("Color schemes"))).map_or(items.len(), |block| block + 1);
+        items.splice(at..at, self.palette_items());
         // The looks of a person's own with the field that narrows them (b3509): the last of what is about the look, in the card of the rows before it and with the import still a group of its own after.
         // Mended to the new fact (b3521, the stacked landing of 2026-11-24, rule 8): the import card begins at its head `Import` now and no `Break` stands before it, so the list was put at the end of the
         // page, under the import, and the table of the search (which says it comes before the import) and the page disagreed.
@@ -1153,7 +1162,7 @@ impl SettingsView {
         );
         let speed = self.segments_said(
             "scroll-speed",
-            &SCROLL_SPEED_CHOICES,
+            &SCROLL_SPEED_CHOICES.map(|(label, step)| (tr!(label), step)),
             config::scroll_speed_step(config.terminal.scroll_speed),
             Pick::ScrollSpeed,
             cx,
@@ -1286,7 +1295,7 @@ impl SettingsView {
             self.command_line_item(cx),
             self.row(
                 tr!("Show the rest of a command"),
-                crate::typeahead::words::about(),
+                crate::keymap::typeahead_keys::about(),
                 "suggest autosuggest complete history inline grey continue warp fish",
                 suggest,
             ),
@@ -1474,9 +1483,6 @@ impl SettingsView {
         let head = self.switch("match-program-head", self.config.terminal.match_program_head, Pick::MatchProgramHead, cx);
         let head_matters = self.config.terminal.match_program_background;
         let head = if head_matters { head } else { Switched { el: head.el.opacity(controls::DISABLED), flip: head.flip } };
-        // One switch for each family of looks (b3499); a file that has only `extended_palette` shows both on or both off.
-        let extended_dark = self.switch("extended-palette-dark", self.config.terminal.extended_palette_for(true), Pick::ExtendedPaletteDark, cx);
-        let extended_light = self.switch("extended-palette-light", self.config.terminal.extended_palette_for(false), Pick::ExtendedPaletteLight, cx);
         let p3 = self.switch("display-p3", self.config.terminal.display_p3, Pick::DisplayP3, cx);
         let padding = self.segments(
             "padding-colour",
@@ -1494,8 +1500,6 @@ impl SettingsView {
             self.row(tr!("Match the program's background"), tr!(MATCH_BACKGROUND.0), MATCH_BACKGROUND.1, matched),
             self.row(tr!("Match the head"), self.match_head_words(), MATCH_HEAD.1, head),
             self.row(tr!("Padding colour"), tr!(PADDING_COLOUR.0), PADDING_COLOUR.1, padding),
-            self.row(tr!("Extended palette in dark themes"), tr!(EXTENDED_PALETTE_DARK.0), EXTENDED_PALETTE_DARK.1, extended_dark),
-            self.row(tr!("Extended palette in light themes"), tr!(EXTENDED_PALETTE_LIGHT.0), EXTENDED_PALETTE_LIGHT.1, extended_light),
             self.row(tr!("Use Display P3"), tr!(DISPLAY_P3.0), DISPLAY_P3.1, p3),
         ]
     }

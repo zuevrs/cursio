@@ -278,7 +278,7 @@ fn source_files(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
 
 #[test]
 fn the_words_of_the_facts_are_written_in_this_file_only_and_no_other_place_has_a_sentence_of_its_own() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root = crate::testkit::tree::root().join("src");
     let mut files = Vec::new();
     source_files(&root, &mut files);
     assert!(files.len() > 500, "the test looks at the source: {} files", files.len());
@@ -311,7 +311,7 @@ fn the_words_of_the_facts_are_written_in_this_file_only_and_no_other_place_has_a
 fn the_code_that_puts_the_words_together_names_no_agent() {
     // What is worded for an agent comes from its card as data (`vendors::delivery`, `lacks_question_tool`, `acp_quirks`); a branch on a name is a hardcode, and it is the thing that left an agent
     // without words before. The places that build or send the words: no `VendorId::` variant and no key of a card in what is code.
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root = crate::testkit::tree::root().join("src");
     let keys: Vec<&str> = VendorId::ALL.into_iter().map(|agent| agent.spec().key).collect();
     for file in ["briefing.rs", "hint.rs", "acp/system_paragraph.rs", "acp/engine/paragraph.rs"] {
         let code = code_of(&std::fs::read_to_string(root.join(file)).expect("a file of the source"));

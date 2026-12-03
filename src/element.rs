@@ -502,7 +502,7 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        let (terminal, theme, font_size, family, marked_text, look, min_contrast, cursor_keys, shift, force_palette) = {
+        let (terminal, theme, font_size, family, marked_text, look, min_contrast, cursor_keys, shift, force_palette, raised) = {
             let view = self.view.read(cx);
             (
                 view.terminal.clone(),
@@ -515,13 +515,16 @@ impl Element for TerminalElement {
                 view.cursor.keys,
                 view.scroll_shift(),
                 view.force_palette,
+                view.raised_contrast,
             )
         };
         let palette = theme.term;
         // The theme's sixteen with their distances worked out, for a pane that holds its text to them (`force_palette`); none otherwise, and the
         // minimum contrast is then included whatever its own switch says: it is applied to the colour that the mapping left.
         let forced = force_palette.then(|| crate::forced_palette::Forced::of(&palette));
-        let min_contrast = min_contrast || force_palette;
+        let min_contrast = min_contrast || force_palette || raised;
+        // The gentle floor, or the higher one where the programs chose their colours for the other ground than this window's (`raised_contrast`, b4939).
+        let contrast_floor = if raised { crate::theme::RAISED_MIN_CONTRAST } else { crate::theme::TERMINAL_MIN_CONTRAST };
         let focused = self.focus.is_focused(window);
         // What a selection looks like (`selection_look`): the person's corners and colours where they were said and where they read, the look's own
         // where not. With nothing said, this is the look's selection, square, and the cells' own text.
@@ -787,7 +790,7 @@ impl Element for TerminalElement {
                     fg = match last_contrast {
                         Some((in_fg, in_bg, out_fg)) if in_fg == fg && in_bg == cell_bg => out_fg,
                         _ => {
-                            let out_fg = crate::theme::readable(fg, cell_bg, crate::theme::TERMINAL_MIN_CONTRAST);
+                            let out_fg = crate::theme::readable(fg, cell_bg, contrast_floor);
                             last_contrast = Some((fg, cell_bg, out_fg));
                             out_fg
                         }

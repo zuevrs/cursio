@@ -97,3 +97,5 @@ mod animation_caption;
 mod sheet_room;
 // The line `Last checked`: a number of seconds in the file of the check that no clock reaches is no time, and the line is not said for it.
 mod last_checked_reach;
+// A setting that a block draws inside itself is found by a search as a row is (b5001).
+mod within_items;

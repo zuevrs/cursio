@@ -50,13 +50,12 @@ pub mod viewer;
 mod win;
 #[cfg(feature = "gui")]
 pub mod native;
-#[cfg(feature = "gui")]
 pub mod profile;
 
 pub use standing::{Standing, place_of, standing};
-#[cfg(any(feature = "gui", test))]
+#[allow(unused_imports)]
 pub use standing::Found;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use standing::{CHROME_PAGE, installed};
 #[cfg(test)]
 pub use standing::WINDOWS_BROWSER_PORTED;
@@ -347,7 +346,6 @@ fn shot_place() -> (u32, PathBuf, u128) {
 
 /// Keeps a picture that a window made of a part of the page (the Area button of the browser) where `cursio browser shot` keeps
 /// its own: in a folder that is the user's alone, since what is on a page may be private. The path comes back.
-#[cfg(feature = "gui")]
 pub fn keep_picture(png: &[u8]) -> Result<PathBuf, String> {
     let (uid, dir, stamp) = shot_place();
     save_shot_to(None, &dir, uid, stamp, png)
@@ -493,20 +491,19 @@ pub fn start(profile: &str) -> Result<(), String> {
 /// `start`, giving up when the browser has not answered within `within`: the test of the card in Settings waits a few seconds, a command of an
 /// agent a minute. A browser that was started and did not answer in time is put away, so that a test that gave up leaves none behind it.
 /// It is built where the card is, and not in a test: a test of a window never starts a browser.
-#[cfg(all(feature = "gui", not(test)))]
+#[cfg(not(test))]
 pub fn start_within(profile: &str, within: Duration) -> Result<(), String> {
     ensure_within(profile, false, 30.0, within)
 }
 
 /// What the browser of `profile` says it is (`Chrome/131.0.6778.204`), asked of the process that has it: how a person is told that it works.
-#[cfg(all(feature = "gui", not(test)))]
+#[cfg(not(test))]
 pub fn product(profile: &str) -> Result<String, String> {
     let answer = send(profile, &Cmd::Status).map_err(|error| format!("the browser did not answer: {}", crate::io_words::why(&error)))?;
     product_of(answer)
 }
 
 /// What a person is told by the answer of `status`: which browser it is; that it works, without saying which, when it is at work for an agent (`BUSY`); or why it does not.
-#[cfg(any(test, feature = "gui"))]
 fn product_of(answer: Answer) -> Result<String, String> {
     if answer.ok {
         Ok(product_in(&answer.text).to_string())

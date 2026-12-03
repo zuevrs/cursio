@@ -6,7 +6,7 @@
 
 use super::*;
 use serde_json::json;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crate::testkit::small::ms;
 
 // ---- the arithmetic of the wait --------------------------------------------------------------------------
@@ -300,9 +300,16 @@ fn the_first_of_several_deadlines_is_the_one_owed() {
 pub(super) struct Probe {
     enabled: Mutex<HashSet<String>>,
     broadcasts: Mutex<Vec<(Instant, Vec<PluginSummary>)>>,
+    /// While it is set the config file is one that was saved in the middle of a line: `read_config` says it was not read whole (b4838).
+    half_typed: AtomicBool,
 }
 
 impl Probe {
+    /// A person saves the config half typed (`true`), and finishes the line (`false`).
+    pub(super) fn half_typed(&self, on: bool) {
+        self.half_typed.store(on, Ordering::Relaxed);
+    }
+
     /// What the host said of one plugin's status, one entry for each broadcast that had it, in order.
     pub(super) fn statuses(&self, id: &str) -> Vec<(Instant, PluginStatus)> {
         let broadcasts = self.broadcasts.lock().unwrap();
@@ -328,6 +335,9 @@ impl HostBackend for Arc<Probe> {
     fn broadcast_toast(&self, _plugin: String, _level: String, _title: String, _sub: Option<String>) {}
     fn load_config(&self) -> (HashSet<String>, BTreeMap<String, PluginUserConfig>) {
         (self.enabled.lock().unwrap().clone(), BTreeMap::new())
+    }
+    fn read_config(&self) -> Option<(HashSet<String>, BTreeMap<String, PluginUserConfig>)> {
+        if self.half_typed.load(Ordering::Relaxed) { None } else { Some(self.load_config()) }
     }
     fn set_enabled_in_config(&self, id: &str, on: bool) -> Result<(), String> {
         let mut enabled = self.enabled.lock().unwrap();

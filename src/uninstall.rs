@@ -134,7 +134,7 @@ pub const PLACES: &[Row] = &[
     ),
     row("panes", After::Stays, Place::Folder(panes_folder), tr_const!("The link that Cursio's own panes use for the cursio command"), &["~/.cursio/bin"]),
     Row {
-        how: "delete the ones you do not want; the one that `hooks uninstall` leaves is your own file as it was before Cursio changed it",
+        how: "delete the ones you do not want; the one that `hooks uninstall` leaves is your own file as it was before Cursio first changed it (of a file that Cursio made itself, which was none before, it is the file as it stood just before its hooks were taken out, with the hooks in it)",
         ..row(
             "backups",
             After::Stays,
@@ -236,6 +236,17 @@ pub const PLACES: &[Row] = &[
         way_words: &["tccutil reset All dev.cursio.terminal"],
         how: "run `tccutil reset All dev.cursio.terminal` in Terminal, or take each one out in System Settings, Privacy & Security",
         ..row("privacy", After::Stays, Place::Spread, tr_const!("What macOS keeps of your Privacy answers, under the name of the app"), &["Privacy & Security"])
+    },
+    Row {
+        on_a_mac_only: true,
+        how: "press Clear browsing data in the Browser settings of a Browser pane before you delete the app, or delete ~/Library/WebKit/dev.cursio.terminal/WebsiteDataStore by hand",
+        ..row(
+            "browser",
+            After::Stays,
+            Place::Spread,
+            tr_const!("The logins and cookies of the pages you opened in Cursio's own Browser, which macOS keeps under the name of the app"),
+            &["~/Library/WebKit/dev.cursio.terminal/WebsiteDataStore", "Clear browsing data"],
+        )
     },
     // Its line is `app_away()`: a Mac drags the app to the Trash and a PC deletes the folder of the program, so the words are not in the table.
     row("app", After::Stays, Place::App, tr_const!("The app"), &["drag Cursio from Applications"]),
@@ -545,7 +556,17 @@ fn the_command_link(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, S
     let gathered = &ctx.host.gathered;
     let path: Option<Vec<PathBuf>> = gathered.path.as_ref().map(|dirs| dirs.iter().filter(|dir| Some(*dir) != ctx.host.pane_bin.as_ref()).cloned().collect());
     let know = command_link::Know { binary: gathered.binary.as_deref(), path: path.as_deref(), home: &gathered.home };
-    let gone = if dry { command_link::remove(&know, &Looking(&*ctx.host.disk))? } else { command_link::remove(&know, &*ctx.host.disk)? };
+    let done = if dry { command_link::remove_some(&know, &Looking(&*ctx.host.disk)) } else { command_link::remove_some(&know, &*ctx.host.disk) };
+    let gone = match done {
+        Ok(gone) => gone,
+        Err(refused) => {
+            // The person asked for the link to go and part of it went: Cursio does not make it again by itself at its next start, as after a Remove of Settings that took every one.
+            if !dry && refused.taken > 0 {
+                first_run::write(&ctx.host.data, Marker::Removed);
+            }
+            return Err(refused.words);
+        }
+    };
     if gone.is_empty() {
         let _ = writeln!(out, "There is no link of Cursio's to take away.");
         return Ok(Told::Nothing);
@@ -838,9 +859,15 @@ fn size_said(measured: (u64, bool)) -> String {
 
 /// The line that takes a folder away, for the shell of this system.
 fn take_folder_away(folder: &Path) -> String {
+    take_folder_away_in(cfg!(windows), folder)
+}
+
+/// `take_folder_away` for the shell of a Windows or of a Unix, so that a test on either asks for both. `-LiteralPath` and not `-Path`: PowerShell reads `[`, `]` and `*` in a `-Path` as a
+/// pattern, and a folder called `[old]` is not found by its own name (the same line as `Set-Location -LiteralPath` of `os_shell`).
+fn take_folder_away_in(windows: bool, folder: &Path) -> String {
     let path = folder.display().to_string();
-    if cfg!(windows) {
-        format!("Remove-Item -Recurse -Force {}", crate::completions::powershell_quoted(&path))
+    if windows {
+        format!("Remove-Item -Recurse -Force -LiteralPath {}", crate::completions::powershell_quoted(&path))
     } else {
         format!("rm -r {}", crate::completions::single_quoted(&path))
     }

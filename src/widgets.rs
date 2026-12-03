@@ -22,11 +22,21 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::OnceLock;
 #[cfg(not(test))]
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use crate::design::{Corner, Form, Shaped};
-#[cfg(test)]
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+/// The flags of motion live in the engine (`motion_flags`): it reads some of them. The window's callers say them here.
+pub use crate::motion_flags::{MotionMode, deterministic_clock, fades, moves, parse_motion_mode, step_mode, still};
+#[cfg(test)]
+pub use crate::motion_flags::asked_for_less_in_test;
+
+/// The way back from `follow_the_system` for a window test that turned the flag (the flag is `motion_flags`'). It is a function here and not a re-export because
+/// `probe::flag_rules` reads this file after its first `#[cfg(test)]` as test code, `follow_the_system` with it, and wants the name of a way back in the same file.
+#[cfg(test)]
+pub fn forget_the_ask_for_less_in_test() {
+    crate::motion_flags::forget_the_ask_for_less_in_test();
+}
 
 /// How much a button matters. There is no outlined kind: a button is told from what it is on by a tone, and not by a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,35 +293,10 @@ pub fn scrolling_both(area: impl IntoElement, handle: &ScrollHandle) -> Div {
     div().relative().flex_1().min_h_0().flex().flex_col().child(area).scrollbar(handle, ScrollbarAxis::Both)
 }
 
-/// Whether the system was asked for less motion ("Reduce motion", under Accessibility, Display).
-static ASKED_FOR_LESS: AtomicBool = AtomicBool::new(false);
-
-/// How `CURSIO_MOTION` asks the window to move in a scripted run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MotionMode {
-    /// Motion is off in a scripted run (`CURSIO_MOTION` unset, empty, or `"0"`).
-    Off,
-    /// Motion runs on wall-clock `Instant::now()` (`CURSIO_MOTION=1`).
-    Wall,
-    /// Motion runs on the virtual clock advanced by `tick` (`CURSIO_MOTION=step`).
-    Step,
-}
-
-/// Parses `CURSIO_MOTION` into a [`MotionMode`].
-pub fn parse_motion_mode(var: Option<&str>) -> MotionMode {
-    match var.map(str::trim) {
-        Some("step") => MotionMode::Step,
-        Some(s) if !s.is_empty() && s != "0" && !s.eq_ignore_ascii_case("false") && !s.eq_ignore_ascii_case("no") && !s.eq_ignore_ascii_case("off") => {
-            MotionMode::Wall
-        }
-        _ => MotionMode::Off,
-    }
-}
-
 /// Takes what the system says of motion, which the library has read into the app: at the start, and each time the
 /// window is brought up, since macOS tells no one when it is switched. In `CURSIO_MOTION=step`, `cx.reduce_motion()`
 /// is turned on so GPUI's own `with_animation` renders its steady end state rather than sampling wall-clock `Instant::now()`,
-/// while `ASKED_FOR_LESS` stays false so `moves()`, `Eased` and `Shimmer` step with `widgets::now()`.
+/// while `motion_flags::ASKED_FOR_LESS` stays false so `moves()`, `Eased` and `Shimmer` step with `widgets::now()`.
 pub fn follow_the_system(cx: &mut App) {
     // How hot the system says it is decides the pace of the loops that never end (`pace`); the platform tells when that changes.
     pace::watch_thermal(cx);
@@ -324,61 +309,8 @@ pub fn follow_the_system(cx: &mut App) {
     // `auto` leaves it as it was read.
     let reduced = crate::access::motion_reduced(crate::access::motion_setting(), cx.reduce_motion());
     cx.set_reduce_motion(reduced);
-    ASKED_FOR_LESS.store(reduced, Ordering::Relaxed);
+    crate::motion_flags::ask_for_less(reduced);
     crate::theme::sync_scrollbar_motion(cx);
-}
-
-/// Whether what comes up on the screen moves as it does. It does not for someone who asked the system for less
-/// motion. A scripted run takes its pictures a moment after, and wants them of how things end up, so there it
-/// does not either, unless `CURSIO_MOTION` is set (`1` or `step`) to see the motion itself.
-pub fn moves() -> bool {
-    shown_in_this_run() && !ASKED_FOR_LESS.load(Ordering::Relaxed) && !held_still()
-}
-
-/// Whether what comes up may FADE, which is more than `moves()` says (b3406): for someone who asked for less motion the window keeps its fades and takes away what travels (Cursor's rule for
-/// reduced motion keeps opacity and drops position), so a card comes up clear and does not rise, and a busy mark pulses slowly where it stands (`quiet`). It is false where `moves()` is false for
-/// another cause: a picture that is kept still (`still`) and a run that shows no motion (a scripted one, unless `CURSIO_MOTION` is set).
-pub fn fades() -> bool {
-    shown_in_this_run() && !held_still()
-}
-
-/// Whether this run shows motion at all (`CURSIO_SCRIPT`, `CURSIO_MOTION`), whatever the person asked for.
-fn shown_in_this_run() -> bool {
-    static SHOWN: OnceLock<bool> = OnceLock::new();
-    *SHOWN.get_or_init(|| {
-        let scripted = std::env::var_os("CURSIO_SCRIPT").is_some();
-        let mode = parse_motion_mode(std::env::var("CURSIO_MOTION").ok().as_deref());
-        shows_motion(scripted, mode != MotionMode::Off)
-    })
-}
-
-/// Whether what is laid out and painted now is a picture that is kept still (`still`).
-fn held_still() -> bool {
-    HELD_STILL.with(std::cell::Cell::get)
-}
-
-std::thread_local! {
-    /// Whether what is being laid out and painted now is a picture that is kept still (`still`): `moves()` says no for it. A window is one thread.
-    static HELD_STILL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Runs `f` as the layout or the painting of a picture that is kept still, such as the Thread that stands under the card of a switch (`workspace::switch_picture`): in it
-/// `moves()` is false, so what would turn, pulse or glide stands as it ends and none of it asks for another frame. What was begun before stays as it is.
-pub fn still<R>(f: impl FnOnce() -> R) -> R {
-    struct Back(bool);
-    impl Drop for Back {
-        fn drop(&mut self) {
-            HELD_STILL.with(|still| still.set(self.0));
-        }
-    }
-    let _back = Back(HELD_STILL.with(|still| still.replace(true)));
-    f()
-}
-
-/// Whether the run is stepping the motion clock by hand (`CURSIO_MOTION=step`).
-pub fn step_mode() -> bool {
-    static STEP: OnceLock<bool> = OnceLock::new();
-    *STEP.get_or_init(|| parse_motion_mode(std::env::var("CURSIO_MOTION").ok().as_deref()) == MotionMode::Step)
 }
 
 static CLOCK_START: OnceLock<Instant> = OnceLock::new();
@@ -420,21 +352,6 @@ pub fn step_clock_in_test() -> TestStepClockGuard {
         prev
     });
     TestStepClockGuard { prev, _wall: crate::sessions::pin_wall_in_test(crate::sessions::test_noon()) }
-}
-
-/// Puts the process's flag for "the system was asked for less motion" back to where a process starts, which is what a window test that does not
-/// ask for anything finds (the hop of a tab, the glide of a split). The flag outlives the app of the test that turned it, so a test that turns
-/// it calls this when it ends, well or not, while it still holds the window lock.
-#[cfg(test)]
-pub fn forget_the_ask_for_less_in_test() {
-    ASKED_FOR_LESS.store(false, Ordering::Relaxed);
-}
-
-/// Whether the process's flag for "the system was asked for less motion" is turned. `probe::lock_window` reads it when a window test takes the lock
-/// and again when the test lets it go, so that the test that LEAVES the flag turned is the one that fails (b667); a test reads it to say what it found.
-#[cfg(test)]
-pub fn asked_for_less_in_test() -> bool {
-    ASKED_FOR_LESS.load(Ordering::Relaxed)
 }
 
 fn virtual_ns() -> u64 {
@@ -489,22 +406,6 @@ pub fn advance_clock(delta: Duration) -> u64 {
 #[cfg(any(feature = "offscreen", test))]
 pub fn clock_ms() -> u64 {
     virtual_ns() / 1_000_000
-}
-
-/// Whether a run shows motion at all: a scripted one does not, unless it was asked to.
-fn shows_motion(scripted: bool, wanted: bool) -> bool {
-    !scripted || wanted
-}
-
-/// Whether the current offscreen run is taking deterministic golden or ui-kit pictures.
-#[cfg(feature = "offscreen")]
-pub fn deterministic_clock() -> bool {
-    static DET: OnceLock<bool> = OnceLock::new();
-    *DET.get_or_init(|| {
-        step_mode()
-            || std::env::var_os("CURSIO_GOLDEN").is_some_and(|v| !v.is_empty() && v != "0")
-            || std::env::var_os("PATH").is_some_and(|p| p.to_string_lossy().contains("ui-kit/"))
-    })
 }
 
 /// The animation of what pulses or turns while something is going on: one `Motion::PULSE` long, repeated, and drawn `Motion::PULSE_FPS` times a
@@ -2935,13 +2836,6 @@ mod tests {
         assert!(said.chars().count() <= TIP_LINE_CHARS && said.ends_with('\u{2026}'), "{said}");
         assert_eq!(tip_words("Close the tab", TIP_LINE_CHARS), "Close the tab");
         assert_eq!(tip_words(long, TIP_CHARS), long);
-    }
-
-    #[test]
-    fn a_scripted_run_shows_no_motion_unless_it_was_asked_to() {
-        assert!(shows_motion(false, false));
-        assert!(!shows_motion(true, false));
-        assert!(shows_motion(true, true));
     }
 
     #[test]

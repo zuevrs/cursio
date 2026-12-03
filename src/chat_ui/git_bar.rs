@@ -15,7 +15,7 @@ pub enum GitStep {
     Commit,
     /// What was committed goes to the remote: the Changes panel's own push, with its guards (a branch that follows nothing is pushed, and follows it).
     Push,
-    /// What was pushed has no pull request: the sheet of the Changes panel in which one is made (nothing is made before its own button).
+    /// What was pushed has no pull request: the sheet of the Changes panel in which one is created (nothing is created before its own button).
     CreatePullRequest,
 }
 
@@ -44,7 +44,7 @@ impl GitStep {
             GitStep::Commit => (tr!("Commit what the agent changed"), Some(tr!("Opens the commit box with its files in it"))),
             // The words of the Changes panel's own push (`ship_view`): what the first push does is said once, here.
             GitStep::Push => (tr!("Push to the remote"), Some(tr!("The first push sets what this branch follows"))),
-            GitStep::CreatePullRequest => (tr!("Make the pull request"), Some(tr!("Opens the sheet to write it: nothing is made before you press Create"))),
+            GitStep::CreatePullRequest => (tr!("Create a pull request from this branch"), Some(tr!("Opens the sheet to write it: nothing is created before you press Create"))),
         }
     }
 }

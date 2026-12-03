@@ -85,6 +85,9 @@ pub(super) fn price_leg(value: f64) -> String {
     if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_string() } else { text }
 }
 
+/// Where the price stands among the facts of a row: the last of the four columns (intelligence, speed, window, price).
+pub(super) const PRICE_COLUMN: usize = 3;
+
 /// Whether the model costs nothing: omp says so (`free`), or it gives a price of zero for both what goes in and what comes out.
 pub(super) fn is_free(fact: &ModelFact) -> bool {
     match fact.pricing.as_str() {
@@ -136,7 +139,7 @@ pub(super) fn price_detail(fact: &ModelFact) -> String {
 
 /// The roles that this model is set for, as chips in the order of `roles`.
 fn chips_of(fact: &ModelFact, roles: &[Role]) -> Vec<Chip> {
-    roles.iter().filter(|role| role.model == fact.value || role.model == fact.id).map(|role| Chip { text: role.name.clone(), by_hand: true }).collect()
+    roles.iter().filter(|role| role.model == fact.value || role.model == fact.id).map(|role| Chip { text: role.name.clone(), by_hand: true, current: false }).collect()
 }
 
 /// What is said of a model under the list: its name, the facts one after the other, the roles it is set for, and a warning where the
@@ -165,7 +168,7 @@ fn glance_of(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>)
     }
     let mut chips = Vec::new();
     if current {
-        chips.push(Chip { text: tr!("current").to_string(), by_hand: true });
+        chips.push(Chip { text: tr!("current").to_string(), by_hand: true, current: true });
     }
     chips.extend(chips_of(fact, roles));
     let warn = match (used, fact.window) {
@@ -215,6 +218,8 @@ fn row(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>, lead:
             fact.window.map(count_words).unwrap_or_default(),
             price_words(fact),
         ],
+        // The price, which is the last of the facts, is good news where the model costs nothing.
+        good_facts: if is_free(fact) { vec![PRICE_COLUMN] } else { Vec::new() },
         badges,
         chips: chips_of(fact, roles),
         group: 0,
@@ -429,7 +434,7 @@ mod tests {
         let p = props(&catalog(), "anthropic/claude-x", &[], None);
         assert_eq!(p.items.iter().filter(|item| item.current).count(), 1);
         assert!(p.items[1].current);
-        assert_eq!(p.items[1].glance.as_ref().unwrap().chips[0], Chip { text: "current".into(), by_hand: true });
+        assert_eq!(p.items[1].glance.as_ref().unwrap().chips[0], Chip { text: "current".into(), by_hand: true, current: true });
     }
 
     #[test]

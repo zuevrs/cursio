@@ -234,17 +234,19 @@ fn make(kind: Visual, code: &str, colors: Option<&mermaid::Colors>) -> Preview {
             let Some(colors) = colors else { return Preview::Off(tr!("No colours to draw in").to_string()) };
             match mermaid::draw(code, colors) {
                 Ok(drawing) => {
+                    // The kind is the English key of a row (`mermaid::kind_of` asks for the same words): it is told in the language of the window as the counts after it are.
+                    let kind = tr!(drawing.kind);
                     let counts = if drawing.kind == "sequence diagram" {
                         format!(
                             "{} \u{b7} {} \u{b7} {}",
-                            drawing.kind,
+                            kind,
                             tr_n!(drawing.nodes, "{count} person", "{count} people", count = crate::diff::thousands(drawing.nodes)),
                             tr_n!(drawing.edges, "{count} message", "{count} messages", count = crate::diff::thousands(drawing.edges))
                         )
                     } else {
                         format!(
                             "{} \u{b7} {} \u{b7} {}",
-                            drawing.kind,
+                            kind,
                             tr_n!(drawing.nodes, "{count} node", "{count} nodes", count = crate::diff::thousands(drawing.nodes)),
                             tr_n!(drawing.edges, "{count} link", "{count} links", count = crate::diff::thousands(drawing.edges))
                         )
@@ -1039,6 +1041,8 @@ mod hostile_tests;
 mod html_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod html_hostile_tests;
+#[cfg(test)]
+mod head_words_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

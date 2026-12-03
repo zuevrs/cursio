@@ -345,6 +345,14 @@ fn thinking_words(items: &[Item]) -> Option<String> {
 /// The first word of what the line says while the agent thinks, as the row of a thought says it too (`rows::thought_words`).
 const THINKING: &str = tr_const!("Thinking");
 
+/// What the line says while the agent waits for the person: a thought that waits has the title `Waiting for your response`, which the notice that comes after `WAITS_FROM` says in
+/// full words and with what to do, so the title is not said beside `Thinking` too and a narrow pane keeps its room for the notice. The words are those of the window, so the
+/// first of them is found as the window says it (`i18n::text`), not as the code spells it.
+pub(super) fn untitled_while_waiting(words: String, waits: bool) -> String {
+    let thinking = crate::i18n::text(THINKING);
+    if waits && words.starts_with(thinking) { thinking.to_string() } else { words }
+}
+
 /// What a turn knows while no call goes on and no thought is its last word: `Planning next moves` where nothing has come since the message that began
 /// the turn or the last row is the result of a call that ended. None for the rest (a plan, a note, an answered question), which the line says as `Working`, and for the
 /// agent's own text, which it says as nothing (`writing`; it said `Writing` until b2493). A message that waits to be sent is no part of the turn (the log keeps it at the end
@@ -623,7 +631,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         .or_else(|| doing_in(&log.items, Some(log)).filter(|words| !(is_between_steps(words) && engine_speaks(told))))
         // A thought that says it waits for the person is titled with that wait (`Waiting for your response`), which the notice that comes after `WAITS_FROM` says in full words
         // and with what to do: its title is not said beside `Thinking` too, so that a narrow pane keeps its room for the notice.
-        .map(|words| if waits && words.starts_with(THINKING) { THINKING.to_string() } else { words });
+        .map(|words| untitled_while_waiting(words, waits));
     // The agent's own text is the last word and nothing else has words: the line is silent and keeps its room (`Facts::writes`, b2493). The engine's own words (a stop that is on its
     // way, a compaction) are the pill's, and the line then says `Working` as it did.
     let writes = doing.is_none() && writing(&log.items) && !engine_speaks(told);

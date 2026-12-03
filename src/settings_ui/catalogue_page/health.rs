@@ -83,7 +83,7 @@ pub(in crate::settings_ui) fn said_without(health: &Health, head: &Head, held: O
     let fact = health.worst_where(|of| !head.says(of) && Some(of) != held)?;
     Some(Said {
         kind: fact.kind,
-        words: fact.grade.why()?.to_string(),
+        words: agents_health::window_words(fact.grade.why()?),
         missing: matches!(fact.grade, Grade::Missing(_)),
         fix: fact.fix.clone().filter(|fix| !head.does(fix)),
     })

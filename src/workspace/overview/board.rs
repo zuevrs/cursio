@@ -74,7 +74,7 @@ impl Act {
     pub(super) fn reading(self) -> &'static str {
         match self {
             Act::FixCi | Act::FixReview => tr!("Reading\u{2026}"),
-            Act::Stop => stop::STOPPING,
+            Act::Stop => tr!(stop::STOPPING),
             Act::BringBack => tr!("Bringing back\u{2026}"),
             other => other.label(),
         }

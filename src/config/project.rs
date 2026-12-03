@@ -686,7 +686,6 @@ impl Config {
     /// date and id on the disk, the two words that every place says for it (`thread_scratch::display_name`).
     pub fn project_name(&self, folder: &Path) -> String {
         self.projects.entry_of(folder).and_then(|entry| entry.table.about.name.clone()).unwrap_or_else(|| {
-            #[cfg(feature = "gui")]
             if let Some(words) = crate::thread_scratch::display_name(folder) {
                 return words;
             }

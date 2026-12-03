@@ -436,16 +436,7 @@ pub fn slug(label: &str, instead: impl FnOnce() -> String) -> String {
     letters_of(crate::i18n::source(label), instead)
 }
 
-/// The letters and digits of a text as a name, whatever language the window speaks: the table that `i18n::source` reads the English of a text from is made
-/// of these names, and asking `source` for them from there would ask it about itself.
-pub fn letters_of(label: &str, instead: impl FnOnce() -> String) -> String {
-    let slug: String = label
-        .chars()
-        .map(|ch| if ch.is_ascii_alphanumeric() { ch.to_ascii_lowercase() } else { '-' })
-        .collect();
-    let slug = slug.trim_matches('-');
-    if slug.is_empty() { instead() } else { slug.to_string() }
-}
+pub use crate::i18n::letters_of;
 
 /// A card is about to be drawn again: what was known of its controls is not
 /// to be believed any more.
@@ -578,7 +569,7 @@ pub fn all_in(window: u64) -> String {
     })
 }
 
-/// The flags of the PROCESS that a window test may turn and that the tests after it would find (b667). `widgets::ASKED_FOR_LESS` is one flag for the whole test process: a test that
+/// The flags of the PROCESS that a window test may turn and that the tests after it would find (b667). `motion_flags::ASKED_FOR_LESS` is one flag for the whole test process: a test that
 /// turns it and does not put it back leaves motion off for every window test that runs after it in the same process and asks for nothing (r155: build124's `sidebar_hide_tests` left it, and
 /// six tests of two other files failed, only in the order that one process gave them).
 ///
@@ -606,7 +597,7 @@ impl Flag {
     /// What the failure says of it: the flag, and the call that gives it back.
     fn words(self) -> &'static str {
         match self {
-            Flag::AskedForLess => "`widgets::ASKED_FOR_LESS` (motion asked away; give it back with `widgets::forget_the_ask_for_less_in_test()`)",
+            Flag::AskedForLess => "`motion_flags::ASKED_FOR_LESS` (motion asked away; give it back with `widgets::forget_the_ask_for_less_in_test()`)",
         }
     }
 

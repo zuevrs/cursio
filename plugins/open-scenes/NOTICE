@@ -8,11 +8,13 @@ The scenes of this plugin are adapted from the scenes of the theme-examples plug
 
 All fourteen scene files of that plugin are used (from classic.ts the three scenes aurora, deep water and ember, and none of its nine still pictures), and they give the twenty scenes of this one: where a scene was made for a light window and for a dark one, each is a scene here.
 The names are theirs with the look added in brackets.
+The nine moving scenes of that plugin (the folders hooks/scenes/duck-pond, falling-sand, field-lines, garden-beetles, koi-pond, ripple-tank, sea-sparkle, semicolony and star-chart, each with its scene.ts and its still.ts)
+give the other eighteen, each for a light window and for a dark one, so that this plugin lists the thirty-eight of the original.
 
 What was changed (section 4(b) of the licence):
 
-  - Each of their scenes is a TypeScript function that returns an SVG whose motion is CSS. Here each function was run once, the SVG was settled at its first frame (at rest, in the colours
-    of one look of the window), rendered at 1920 by 1080 and written as WebP pictures. None of their code is in this folder or runs in Cursio: the window moves the pictures.
+  - Each of their painted scenes is a TypeScript function that returns an SVG whose motion is CSS. Here each function was run once, the SVG was settled at its first frame (at rest, in the colours
+    of one look of the window), rendered at 1920 by 1080 and written as WebP pictures. None of the code of these twenty is in this folder or runs in Cursio: the window moves the pictures.
   - Each scene was cut into layers (at most sixty-four). For eighteen of the scenes a tool reads their stylesheet element by element, cuts out each element that it animates (a flipper, a tail, a petal, a
     flake of snow, a letter of a board) as a picture of its own on the canvas of the scene, and gives it a table of motion of Cursio's own: a loop of keys, each a shift, a turn about a pivot, a growth, a shear
     and an opacity, written from what their stylesheet does to the same element. A part that is carried by another (a flipper on a turtle that swims) follows it, as it does in their drawing, and parts that do the same
@@ -23,6 +25,12 @@ What was changed (section 4(b) of the licence):
   - Where their drawing moves a part in a way that a table cannot say, the part stands still or moves in the nearest way that it can: a line that a dash runs along in the other scenes (the beam along the
     ridges of vector-range, the trail of the comet of blueprint), a ring of dots whose radius swells, the slow turn of the sky of braille-stars, and a fish whose body bends along its path (here a few stiff
     pieces that follow the path a little apart). tools/auto_scenes.py says for each scene what was left out and why.
+  - Each of the nine moving scenes is a program in the plugin's own TypeScript dialect for the graphics card (scene.ts: passes over buffers, each pass a function of the pixel). Here each was rewritten as a program for
+    Metal (src/chat_ui/shader_scenes/programs/NAME.metal, with the table of its passes in NAME.prog) that Cursio's own runner (src/chat_ui/shader_scenes/) draws on the Mac's graphics card: the passes, the formulas and the numbers
+    of the look follow the original's, so these programs are adaptations of theirs and are under this licence; the language, the table, the pointer's hand and the rows that tell the Koi Pond what the Thread behind it is
+    doing are Cursio's. The programs are in the app and not in this folder, and each says in its first lines that it is adapted. Nothing of the sound that the original gives two of them was taken.
+  - Their still drawings of the nine (still.ts of each folder, once with the light colours of the window and once with the dark) were drawn once at 1920 by 1200 and written as WebP (img/NAME-still.webp and
+    img/NAME-night-still.webp): a tile of the card shows one, and it stands in while the program is not drawn or the window asks for less motion.
   - The tools that do it (tools/render_open_scenes.py, parts.py, css_motion.py, stages.py, auto_scenes.py, open_scenes_table.py and scene_answers.py) are Cursio's own. They read their files from a folder that is
     not part of this one, and they copy none of them.
 

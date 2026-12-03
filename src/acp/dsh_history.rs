@@ -427,14 +427,17 @@ pub fn parse_jsonl(text: &str, max_messages: usize) -> Option<History> {
                         .filter(|s| !s.is_empty())
                         .map(str::to_string)
                         .unwrap_or_else(|| format!("user-{seq}"));
-                    if from_superagent {
-                        mandate = Some(updates.len());
-                    }
-                    updates.push(json!({
+                    let mut update = json!({
                         "sessionUpdate": "user_message_chunk",
                         "messageId": msg_id,
                         "content": { "type": "text", "text": user_text }
-                    }));
+                    });
+                    // The mandate carries a mark, so that the engine says it as a quiet note and not as a message of the person's (`Event::Mandate`, b3851).
+                    if from_superagent {
+                        mandate = Some(updates.len());
+                        update["mandate"] = json!(true);
+                    }
+                    updates.push(update);
                 }
             }
             "assistant/message" => {

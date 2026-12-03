@@ -1419,14 +1419,17 @@ fn collect_loose_refs(
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        if name.starts_with('.') || name == "HEAD" || name.chars().any(char::is_control) {
-            continue;
-        }
         let full = if prefix.is_empty() {
             name.clone()
         } else {
             format!("{prefix}/{name}")
         };
+        // The `HEAD` of a remote (`origin/HEAD`) points at a branch that is listed by its own name, and is no ref to offer. A branch that is called `HEAD` at the end of a
+        // longer name (`team/HEAD`, `origin/team/HEAD`) is one like any other.
+        let points = name == "HEAD" && (full == name || group == "remotes" && crate::gitops::is_remote_head(&full));
+        if name.starts_with('.') || points || name.chars().any(char::is_control) {
+            continue;
+        }
         // A link is no ref and no folder of refs: one that leads back to a folder above it would be walked without end.
         let Ok(kind) = entry.file_type() else {
             continue;
@@ -1896,6 +1899,8 @@ mod mode_tests;
 mod git_verbs_tests;
 #[cfg(test)]
 mod windows_programs_tests;
+#[cfg(test)]
+mod head_refs_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

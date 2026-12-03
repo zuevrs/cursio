@@ -26,3 +26,12 @@ fn the_guide_names_the_button_beside_copy_the_chip_that_brings_the_card_back_and
         "the guide says that nothing of the side is added to the Thread, where the button quotes an answer into its field"
     );
 }
+
+#[test]
+fn the_guide_says_that_a_thread_of_omp_asks_omp_itself_and_forks_nothing() {
+    let said = about_the_side();
+    let omp = crate::vendors::by_key("omp").expect("omp has a card");
+    assert!(omp.spec().side.is_some_and(|way| way.answers_itself), "omp's card no longer says that it answers a side question itself: the sentence of the guide about it is one to change");
+    assert!(said.contains("omp itself") && said.contains("nothing is forked"), "the guide does not say that the side question of a Thread of omp goes to omp itself and forks nothing");
+    assert!(said.contains("while the Thread is at work"), "the guide does not say that omp may be asked while the Thread is at work, which its card allows (`asked_of_itself`)");
+}

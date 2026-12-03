@@ -39,7 +39,7 @@ fn number_said(number: u32) -> String {
 /// one function.
 pub(super) fn count_about(count: u32) -> String {
     if count == 0 {
-        tr!("Off: nothing is taken away by itself").to_string()
+        tr!("Off: no limit on the number of Worktrees a Project keeps").to_string()
     } else {
         tr_f!(
             "On: a Project with more than {count} Worktrees of Tasks loses the one used longest ago, if Archive Task would take it without asking. A Worktree with changes, a tab open in it, or used in the last day stays. The branch stays",
@@ -51,7 +51,7 @@ pub(super) fn count_about(count: u32) -> String {
 /// What stands under the title of the second row.
 pub(super) fn gb_about(gb: u32) -> String {
     if gb == 0 {
-        tr!("Off: nothing is taken away by itself").to_string()
+        tr!("Off: no limit on the room the Worktrees take together").to_string()
     } else {
         tr_f!("On: over {gb} GB together, the Worktree of a Task used longest ago goes first, with the same care as for the number of Worktrees. The branch stays", gb = gb)
     }
@@ -122,6 +122,7 @@ mod tests {
         // What the words are is the table's; that a cap that is on says its own number, and that one that is off says what is true of it, is the logic.
         assert_ne!(count_about(0), count_about(25));
         assert_ne!(gb_about(0), gb_about(50));
+        assert_ne!(count_about(0), gb_about(0), "two rows of one card do not say one sentence: each cap off says its own limit");
         assert!(count_about(25).contains("25") && !count_about(25).contains("{count}"), "{}", count_about(25));
         assert!(gb_about(50).contains("50") && !gb_about(50).contains("{gb}"), "{}", gb_about(50));
         assert_ne!(count_about(25), count_about(50), "each number says its own");

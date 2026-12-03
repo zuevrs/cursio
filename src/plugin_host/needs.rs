@@ -13,7 +13,7 @@ pub const CAPABILITIES_MOST: usize = 24;
 pub const CAPABILITY_LONGEST: usize = 40;
 
 /// The quiet words that stand with the declared ones, on the card and in a terminal.
-pub const NOT_ENFORCED: &str = "declared, not enforced";
+pub const NOT_ENFORCED: &str = tr_const!("declared, not enforced");
 
 /// The quiet words that stand with a declared word that Cursio keeps (`ENFORCED_WORDS`).
 pub const ENFORCED: &str = tr_const!("declared, enforced");

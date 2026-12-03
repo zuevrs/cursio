@@ -6,6 +6,7 @@
 //! No ssh and no Cursio is started: a stand-in is a small `sh` program in a folder of the test (`Stand`), staged whole before it is run
 //! (`testkit::stage`), and it goes away with the test. Nothing here opens a pseudo-terminal or a window.
 
+mod far_words_plain;
 mod login;
 mod not_there;
 mod ssh_words;

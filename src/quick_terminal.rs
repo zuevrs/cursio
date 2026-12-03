@@ -90,6 +90,37 @@ impl Display {
     }
 }
 
+/// Gives each display that another display of the same name and size is too a name of its own, as the system's own list of displays does (`Studio`, `Studio (2)`): the one that stands furthest to the left, then
+/// the highest, keeps the name the system gave, so that what is kept for a lone display or for the first of two is kept still, and the others say their place among the like. `key` is a name and a size,
+/// so two monitors of one make and size were one display and one's drag was the other's; where a display stands is not what it is, so a desk that is put the other way round gives each its own back
+/// only by the order it is in. The list keeps its order (the one with the menu bar first).
+pub fn distinguish(mut displays: Vec<Display>) -> Vec<Display> {
+    let mut taken: std::collections::BTreeSet<String> = displays.iter().map(Display::key).collect();
+    let keys: Vec<String> = displays.iter().map(Display::key).collect();
+    for key in keys.iter().collect::<std::collections::BTreeSet<_>>() {
+        let mut like: Vec<usize> = (0..displays.len()).filter(|at| keys[*at] == **key).collect();
+        if like.len() < 2 {
+            continue;
+        }
+        like.sort_by(|a, b| displays[*a].whole.x.total_cmp(&displays[*b].whole.x).then(displays[*a].whole.y.total_cmp(&displays[*b].whole.y)).then(a.cmp(b)));
+        let mut place = 1;
+        for at in like.into_iter().skip(1) {
+            // The next number that no display of this desk has the key of already (a monitor that is itself called `Studio (2)` is not taken for the second of two `Studio`).
+            let mut named = displays[at].clone();
+            loop {
+                place += 1;
+                named.name = format!("{} ({place})", displays[at].name);
+                if !taken.contains(&named.key()) {
+                    break;
+                }
+            }
+            taken.insert(named.key());
+            displays[at] = named;
+        }
+    }
+    displays
+}
+
 /// Whether the point is in the rectangle (its left and bottom edges are in, its right and top are not, so that two displays side by side never both hold a point).
 fn holds(frame: &Frame, at: (f64, f64)) -> bool {
     at.0 >= frame.x && at.0 < frame.x + frame.w && at.1 >= frame.y && at.1 < frame.y + frame.h
@@ -270,7 +301,7 @@ pub fn displays(scripted: bool) -> Vec<Display> {
     if !scripted {
         let found = crate::macos::displays();
         if !found.is_empty() {
-            return found;
+            return distinguish(found);
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -323,3 +354,6 @@ pub fn key_problem(key: &crate::quick_entry::WantedKey, error: &str) -> Option<S
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod distinct_tests;

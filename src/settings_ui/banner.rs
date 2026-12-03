@@ -74,7 +74,7 @@ impl SettingsView {
             ink: self.theme.danger,
             title: title.into(),
             words: lines.into_iter().map(SharedString::from).collect(),
-            actions: vec![self.config_link("keys-banner-config", Tone::Ground, false, cx)],
+            actions: vec![self.config_link("keys-banner-config", Tone::Ground, false, None, cx)],
         }))
     }
 }

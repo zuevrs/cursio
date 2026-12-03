@@ -503,7 +503,7 @@ fn keep_a_note(talk: &mut Talk) {
 }
 
 fn move_in_the_queue(talk: &mut Talk) {
-    talk.says(chat::Input::QueueMove { from: 0, to: 1 });
+    talk.says(chat::Input::QueueMove { from: 0, to: 1, text: None });
 }
 
 fn end_a_program_the_agent_left(talk: &mut Talk) {

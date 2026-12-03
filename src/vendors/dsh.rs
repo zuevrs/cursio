@@ -157,14 +157,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     lacks_question_tool: true,
     // The line of an npm package, SEEN 2026-11-21 in the registry: `@deepseek-ai/dsh` (MIT) gives the program `dsh`, so `npm install -g @deepseek-ai/dsh` is how it is put on a computer that has
     // npm. Shown, copied or typed into a tab by the first run, and run by the person's own `Update` when a newer one is out (`update_line`). NEVER a `brew` line: `brew info dsh` is another program (Dancer's shell), not this one.
-    install: &[super::first_hour::InstallWay { label: "npm", line: NPM_LINE }],
+    install: &[super::first_hour::InstallWay { label: "npm", line: NPM_LINE, note: tr_const!("dsh needs Node 24.22.3 or later in 24.x, or 26.13.1 or later.") }],
     sign_in: "dsh",
     known_bad: &[],
     // The Node that dsh runs on, as the notes of its release 0.2.3-alpha.2 name it: 24.22.3 or later within 24.x, or 26.13.1 or later. It is said beside its npm line, where a person with an older Node
-    // would otherwise first meet dsh's own refusal, under `Details` of the ended band. What dsh prints in that case has not been read, so no word of it is quoted here.
+    // would otherwise first meet dsh's own refusal, under `Details` of the ended band (the `note` of its way). What dsh prints in that case has not been read, so no word of it is quoted here.
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks, and what it answered",
-        install_note: tr_const!("dsh needs Node 24.22.3 or later in 24.x, or 26.13.1 or later."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: None,
@@ -205,17 +204,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::DshLog), mode: None },
     // It says what it has when it is asked (`session/list`) and has no list of what runs: a session of it runs while its own log is written to, which the
     // reader looks at again by the file's time (`file_clock`) whenever the window has the list that it said.
-    #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: dsh_running }),
     mode_look: MODE_LOOK,
     // Its `session/list` says what sessions it has and not which run, and no command opens a second screen onto one that does (`screens.tsv` of build273).
-    #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another dsh on it" },
     air: &[],
     // Its `session/new` answers the models, but the session it makes is a folder on disk at once (`src/asked.rs`, `src/sessions/no_turn_tests.rs`) and dsh can close a session and
     // not delete one: a read leaves ONE empty session in dsh's own history. That cost was taken on 19 November 2026 over a tab with no models until a Thread of dsh is open: the read is
     // made once for a home, where no list is known, and kept (`OneShotOnce`). Cursio's own list of Sessions leaves a session with no turn out (`dsh_session_has_no_turn`).
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::OneShotOnce {
         why: "its session/new writes a session folder at once and it can close a session but not delete one, so the read leaves one empty session in its own history; it is made once and its list kept, as chosen on 19 November 2026 over a tab with no models",
     },
@@ -234,7 +230,6 @@ const MODE_LOOK: super::mode_look::ModeLook = {
 };
 
 /// dsh's reader of what runs now: what it said it had, and the clock of its log (`sessions::asked_clock`).
-#[cfg(feature = "gui")]
 fn dsh_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
     crate::sessions::asked_clock(crate::sessions::Product::Dsh, look)
 }
@@ -344,7 +339,7 @@ impl Drop for TestHome {
 /// What the settings sheet says of dsh (`agent_sheet`): its folder holds sessions and a plugin list and no settings file that Cursio knows of,
 /// so the page offers the folder and nothing is read.
 const SHEET: SettingsSheet = SettingsSheet {
-    door: "dsh settings",
+    door: tr_const!("dsh settings"),
     file: None,
     keys: &[],
     counted: &[],
@@ -709,8 +704,8 @@ pub(crate) fn dsh_uninstall(patch: &Path, plugin: &Path, dry: bool) -> (Vec<Stri
 }
 
 /// Takes Cursio's block out of the patch file. A file that has nothing else in it was Cursio's to make, and is removed
-/// (as it was, it is kept beside); a link is not removed, but left a list of nothing, which dsh starts with and an
-/// empty file it does not.
+/// (as it was, it is kept beside, unless a copy from before is there: that one is the person's file as it was before Cursio's first change, and it stays, b4894); a link is not removed,
+/// but left a list of nothing, which dsh starts with and an empty file it does not.
 fn dsh_unpatch(patch: &Path, dry: bool) -> Result<String, String> {
     let is_link = std::fs::symlink_metadata(patch).is_ok_and(|metadata| metadata.file_type().is_symlink());
     let before = read_for_status(patch)?;
@@ -723,17 +718,18 @@ fn dsh_unpatch(patch: &Path, dry: bool) -> Result<String, String> {
             ));
         }
         let backup = backup_path(patch);
-        // The file as it is now is kept whole and on the disk before it is removed (`atomic_file::keep_copy`), so that the removal can
-        // never take the only whole copy of the person's file; a copy that is there from an earlier change is replaced by it.
-        std::fs::read(patch)
-            .and_then(|bytes| crate::atomic_file::keep_copy(patch, &backup, &bytes))
-            .and_then(|()| std::fs::remove_file(patch))
-            .map_err(|error| crate::io_words::cannot("remove", patch.display(), &error))?;
-        return Ok(format!(
-            "took Cursio's plugin out of {}: nothing else was in it, so the file is gone (as it was, it is kept in {})",
-            shown(patch),
-            shown(&backup)
-        ));
+        // A copy that is there is the one of the FIRST change: the file as the person had it before Cursio touched it (`change_keeping_first` keeps it in the other changes too). The file that goes now
+        // holds Cursio's block and nothing else, so the copy stays and is not replaced by it (b4894). Where there is none, the file as it is now is kept whole and on the disk before it is removed
+        // (`atomic_file::keep_copy`), so that the removal can never take the only whole copy of the person's file.
+        let earlier_copy = backup.is_file();
+        let removed = if earlier_copy {
+            std::fs::remove_file(patch)
+        } else {
+            std::fs::read(patch).and_then(|bytes| crate::atomic_file::keep_copy(patch, &backup, &bytes)).and_then(|()| std::fs::remove_file(patch))
+        };
+        removed.map_err(|error| crate::io_words::cannot("remove", patch.display(), &error))?;
+        let kept = if earlier_copy { "the copy from before Cursio's first change is kept in" } else { "as it was, it is kept in" };
+        return Ok(format!("took Cursio's plugin out of {}: nothing else was in it, so the file is gone ({kept} {})", shown(patch), shown(&backup)));
     }
     let done = change_keeping_first(patch, dry, |text| {
         plugins::dsh::remove(text).map(|after| after.map(|after| if after.trim().is_empty() { "[]\n".to_string() } else { after }))

@@ -32,7 +32,7 @@ const LONE: [(&str, &str, &str); 22] = [
     ("Open Config File", "Open config file", "the palette row that stands in for the menu line"),
     ("Release Notes", "Release notes", "the palette"),
     ("Copy Version Info", "Copy version info", "the palette"),
-    ("Copy Diagnostics", "Copy diagnostics", "the palette"),
+    ("Copy Recent Events", "Copy recent events", "the palette"),
 ];
 
 /// The submenus of choices in the View menu (b3181): each line of one is a way of picking what the submenu names, ticked while it is the one in force, so it is no command of its own

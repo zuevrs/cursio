@@ -169,7 +169,7 @@ fn the_switch_of_an_agents_own_screen_is_in_the_same_place(cx: &mut TestAppConte
     assert!(offsets.iter().all(|offset| near(*offset, offsets[0])), "{offsets:?}");
 }
 
-/// The head's right group in a roomy head, from the left: Find, Zoom, Split right, Split down, Picture in picture, the switch, the `...` and
+/// The head's right group in a roomy head, from the left: Find, Zoom, Split right, Split down, Float pane, the switch, the `...` and
 /// Close, each one button and a gap from the next, so that nothing stands alone in the middle of the head.
 #[gpui_kit::test]
 fn the_right_group_of_a_roomy_head_is_one_run_of_buttons_that_ends_with_the_switch_the_menu_and_close(cx: &mut TestAppContext) {

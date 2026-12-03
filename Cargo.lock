@@ -1280,6 +1280,7 @@ dependencies = [
  "libc",
  "log",
  "markdown",
+ "metal",
  "mlua",
  "notify",
  "objc2 0.6.4",

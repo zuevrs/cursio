@@ -27,7 +27,7 @@ fn control_command_t_is_switch_thread_and_terminal_a_row_that_a_person_can_chang
 #[test]
 fn no_other_row_has_the_chord_and_it_clashes_with_nothing_in_a_default_file() {
     let rows: Vec<&str> = ROWS.iter().filter(|row| row.default_chords().contains(&"ctrl-cmd-t")).map(|row| row.id).collect();
-    assert_eq!(rows, ["switch-form"], "no second row has the chord (`⌥⌘T` is New Terminal and `⌃⌘P` Pop out pane: this is the third of the letters)");
+    assert_eq!(rows, ["switch-form"], "no second row has the chord (`⌥⌘T` is New Terminal and `⌃⌘P` Float pane: this is the third of the letters)");
     let pairs: Vec<String> = clashes(&KeysConfig::default())
         .into_iter()
         .filter(|(first, second, _)| first.id == "switch-form" || second.id == "switch-form")

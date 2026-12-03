@@ -89,7 +89,7 @@ impl Workspace {
             return;
         }
         let Some(line) = cd_command(folder) else {
-            self.say_here(crate::view::NOT_TYPED.to_string(), true, cx);
+            self.say_here(tr!(crate::view::NOT_TYPED).to_string(), true, cx);
             return;
         };
         self.put_on_line(&line, true, cx);

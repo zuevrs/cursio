@@ -36,8 +36,8 @@ source = "plugins/reviewer"
 [[plugin]]
 id = "open-scenes"
 name = "Open Scenes"
-version = "0.3.0"
-description = "Twenty painted scenes in parts that move as the originals do, each part in its own way, quietly, and drift with the pointer, adapted from the theme-examples plugin of Anthropic (Apache-2.0); each can wear an effect of the field of letters"
+version = "0.4.0"
+description = "Thirty-eight scenes for behind the Threads: twenty painted in parts that move as the originals do and drift with the pointer, and nine, each by day and by night, that the app draws by the pixel and that answer the hand, adapted from the theme-examples plugin of Anthropic (Apache-2.0)"
 author = "Anthropic, adapted for Cursio"
 license = "Apache-2.0"
 capabilities = ["places"]

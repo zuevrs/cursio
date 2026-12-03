@@ -137,7 +137,7 @@ impl SettingsView {
         );
         let strength = self.segments_said(
             "focus-border-strength",
-            &FocusBorderStrength::ALL.map(|strength| (strength.label(), strength)),
+            &FocusBorderStrength::ALL.map(|strength| (tr!(strength.label()), strength)),
             self.config.focus_border_strength,
             Pick::FocusBorderStrength,
             cx,
@@ -183,7 +183,7 @@ impl SettingsView {
             Item::Heading(tr!("Pane in front")),
             self.row(tr!("Highlight the pane in front"), tr!(BORDER_ON_ABOUT), BORDER_ON_WORDS, line_switch),
             self.row(tr!("Line round the pane in front"), tr!(BORDER_COLOUR.0), BORDER_COLOUR.1, colour),
-            self.row(tr!("Strength of the line"), tr!(BORDER_STRENGTH.0), BORDER_STRENGTH.1, strength),
+            self.row(tr!("Thickness of the line"), tr!(BORDER_STRENGTH.0), BORDER_STRENGTH.1, strength),
             self.row(tr!("Opacity of the line"), tr!(BORDER_OPACITY_ABOUT), BORDER_OPACITY_WORDS, opacity),
             self.row(tr!("Movement of the line"), border_animation_about(), BORDER_ANIMATION.1, animation),
             self.row(tr!("Rim light on the line"), tr!(BORDER_SHEEN_ABOUT), BORDER_SHEEN_WORDS, sheen),

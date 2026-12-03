@@ -56,29 +56,29 @@ const GITHUB_PAGES: &[&str] = &[
 pub fn address(text: &str) -> Result<Address, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err("Type an address, like https://github.com/owner/repo, or owner/repo".to_string());
+        return Err(tr!("Type an address, like https://github.com/owner/repo, or owner/repo").to_string());
     }
     if text.chars().count() > MOST_ADDRESS {
-        return Err("That is too long for an address".to_string());
+        return Err(tr!("That is too long for an address").to_string());
     }
     // First, because a line that begins with a dash is an option whatever follows it, and that is what is said of it.
     if text.starts_with('-') {
-        return Err("An address does not begin with a dash".to_string());
+        return Err(tr!("An address does not begin with a dash").to_string());
     }
     if text.chars().any(|ch| ch.is_whitespace() || ch.is_control() || crate::graphemes::is_unseen(ch)) {
-        return Err("An address has no spaces or line breaks in it".to_string());
+        return Err(tr!("An address has no spaces or line breaks in it").to_string());
     }
     if let Some(rest) = scheme(text, "https://") {
         return web(rest);
     }
     if scheme(text, "http://").is_some() {
-        return Err("An address that begins with http:// is not safe for a repository: use https://".to_string());
+        return Err(tr!("An address that begins with http:// is not safe for a repository: use https://").to_string());
     }
     if let Some(rest) = scheme(text, "ssh://") {
         return ssh_url(rest);
     }
     if text.contains("://") || text.starts_with("file:") || text.starts_with("ext:") {
-        return Err("Only https, ssh or owner/repo addresses are opened here".to_string());
+        return Err(tr!("Only https, ssh or owner/repo addresses are opened here").to_string());
     }
     // A repository that is a path without a scheme: `github.com/owner/repo` as the address bar shows it.
     if let Some((first, rest)) = text.split_once('/')
@@ -126,10 +126,10 @@ fn is_github(host: &str) -> bool {
 
 /// `owner/repo`.
 fn short(text: &str) -> Result<Address, String> {
-    let (owner, repo) = text.split_once('/').ok_or_else(|| "That is not an address. Try https://github.com/owner/repo or owner/repo".to_string())?;
+    let (owner, repo) = text.split_once('/').ok_or_else(|| tr!("That is not an address. Try https://github.com/owner/repo or owner/repo").to_string())?;
     let repo = repo.strip_suffix(".git").unwrap_or(repo);
     if !github_owner_ok(owner) || !github_repo_ok(repo) {
-        return Err("That is not an address. Try https://github.com/owner/repo or owner/repo".to_string());
+        return Err(tr!("That is not an address. Try https://github.com/owner/repo or owner/repo").to_string());
     }
     Ok(Address { url: format!("https://github.com/{owner}/{repo}.git"), name: repo.to_string(), github: Some(format!("{owner}/{repo}")), short: true })
 }
@@ -138,9 +138,9 @@ fn short(text: &str) -> Result<Address, String> {
 fn web(rest: &str) -> Result<Address, String> {
     // What a page of the browser adds after the repository is not part of it.
     let rest = rest.split(['#', '?']).next().unwrap_or(rest);
-    let (authority, path) = rest.split_once('/').ok_or_else(|| "That address has no repository in it".to_string())?;
+    let (authority, path) = rest.split_once('/').ok_or_else(|| tr!("That address has no repository in it").to_string())?;
     if authority.contains('@') {
-        return Err("An address with a name or a password in it is not taken: sign in with gh or git instead".to_string());
+        return Err(tr!("An address with a name or a password in it is not taken: sign in with gh or git instead").to_string());
     }
     let (host, port) = host_and_port(authority)?;
     let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
@@ -154,13 +154,13 @@ fn web(rest: &str) -> Result<Address, String> {
 
 /// What follows `ssh://`: `[user@]host[:port]/path`.
 fn ssh_url(rest: &str) -> Result<Address, String> {
-    let (authority, path) = rest.split_once('/').ok_or_else(|| "That address has no repository in it".to_string())?;
+    let (authority, path) = rest.split_once('/').ok_or_else(|| tr!("That address has no repository in it").to_string())?;
     let (user, authority) = match authority.split_once('@') {
         Some((user, authority)) => (Some(user), authority),
         None => (None, authority),
     };
     if user.is_some_and(|user| !user_ok(user)) {
-        return Err("That address has a user name that cannot be one".to_string());
+        return Err(tr!("That address has a user name that cannot be one").to_string());
     }
     let (host, port) = host_and_port(authority)?;
     let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
@@ -177,13 +177,13 @@ fn ssh_url(rest: &str) -> Result<Address, String> {
 
 /// `user@host:path`, the form that ssh and GitHub's own page give.
 fn scp_form(front: &str, path: &str) -> Result<Address, String> {
-    let (user, host) = front.split_once('@').ok_or_else(|| "That is not an address".to_string())?;
+    let (user, host) = front.split_once('@').ok_or_else(|| tr!("That is not an address").to_string())?;
     if !user_ok(user) {
-        return Err("That address has a user name that cannot be one".to_string());
+        return Err(tr!("That address has a user name that cannot be one").to_string());
     }
     let (host, port) = host_and_port(host)?;
     if port.is_some() {
-        return Err("That address has a port in a form that git does not read: write it as ssh://host:port/owner/repo".to_string());
+        return Err(tr!("That address has a port in a form that git does not read: write it as ssh://host:port/owner/repo").to_string());
     }
     let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
     let (name, github) = if is_github(&host) {
@@ -198,14 +198,14 @@ fn scp_form(front: &str, path: &str) -> Result<Address, String> {
 /// The owner and the repository of an address on GitHub, with the page of the repository that may follow them.
 fn github_path(parts: &[&str]) -> Result<Address, String> {
     let [owner, repo, more @ ..] = parts else {
-        return Err("That address has no repository in it".to_string());
+        return Err(tr!("That address has no repository in it").to_string());
     };
     let repo = repo.strip_suffix(".git").unwrap_or(repo);
     if !github_owner_ok(owner) || !github_repo_ok(repo) {
-        return Err("That is not the address of a repository on GitHub".to_string());
+        return Err(tr!("That is not the address of a repository on GitHub").to_string());
     }
     if more.first().is_some_and(|page| !GITHUB_PAGES.contains(page)) {
-        return Err("That is a page of GitHub that is not a repository's: give the address of the repository".to_string());
+        return Err(tr!("That is a page of GitHub that is not a repository's: give the address of the repository").to_string());
     }
     Ok(Address { url: format!("https://github.com/{owner}/{repo}.git"), name: repo.to_string(), github: Some(format!("{owner}/{repo}")), short: false })
 }
@@ -213,12 +213,12 @@ fn github_path(parts: &[&str]) -> Result<Address, String> {
 /// The path of a repository on another host: the owner (or the owners) and the name, each a plain word. Gives the name.
 fn generic_path(parts: &[&str]) -> Result<String, String> {
     if parts.len() < 2 || !parts.iter().all(|part| generic_part_ok(part)) {
-        return Err("That address is not a repository's: after the host it needs an owner and a name, as in owner/repo".to_string());
+        return Err(tr!("That address is not a repository's: after the host it needs an owner and a name, as in owner/repo").to_string());
     }
     let last = parts[parts.len() - 1];
     let name = last.strip_suffix(".git").unwrap_or(last);
     if name.is_empty() || name == "." || name == ".." {
-        return Err("That address has no name of a repository in it".to_string());
+        return Err(tr!("That address has no name of a repository in it").to_string());
     }
     Ok(name.to_string())
 }
@@ -258,7 +258,7 @@ fn user_ok(user: &str) -> bool {
 fn host_and_port(authority: &str) -> Result<(String, Option<u16>), String> {
     let (host, port) = match authority.rsplit_once(':') {
         Some((host, port)) => {
-            let number = port.parse::<u16>().ok().filter(|number| *number > 0).ok_or_else(|| "That address has a port that is not a number".to_string())?;
+            let number = port.parse::<u16>().ok().filter(|number| *number > 0).ok_or_else(|| tr!("That address has a port that is not a number").to_string())?;
             (host, Some(number))
         }
         None => (authority, None),
@@ -267,7 +267,7 @@ fn host_and_port(authority: &str) -> Result<(String, Option<u16>), String> {
         !word.is_empty() && word.len() <= 63 && !word.starts_with('-') && !word.ends_with('-') && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
     });
     if host.is_empty() || host.len() > 253 || !words_ok {
-        return Err("That address has a host that cannot be one".to_string());
+        return Err(tr!("That address has a host that cannot be one").to_string());
     }
     Ok((host.to_ascii_lowercase(), port))
 }
@@ -352,10 +352,10 @@ pub fn calm(line: &str) -> Option<String> {
     let line = line.strip_prefix("remote:").map_or(line, str::trim_start);
     let (phase, rest) = line.split_once(':')?;
     let step = match phase.trim() {
-        "Enumerating objects" | "Counting objects" | "Compressing objects" => "counting",
-        "Receiving objects" => "downloading",
-        "Resolving deltas" => "unpacking",
-        "Updating files" | "Checking out files" => "writing the files",
+        "Enumerating objects" | "Counting objects" | "Compressing objects" => tr!("counting"),
+        "Receiving objects" => tr!("downloading"),
+        "Resolving deltas" => tr!("unpacking"),
+        "Updating files" | "Checking out files" => tr!("writing the files"),
         // A repository of Git LFS: its large files come down in the filter that checks them out, after every object is there.
         "Filtering content" => tr!("downloading the large files"),
         _ => return None,
@@ -371,22 +371,22 @@ pub fn calm(line: &str) -> Option<String> {
 /// the cause, in plain words, and what to do where there is one. `shown` is what the repository is called in the line.
 pub fn why(error: &Error, shown: &str) -> String {
     match error {
-        Error::Cancelled => "it was stopped".to_string(),
-        Error::Exists { path } => format!("{path} is there already: give a folder that is not"),
-        Error::BadAddress { .. } => "that is not an address that can be opened".to_string(),
+        Error::Cancelled => tr!("it was stopped").to_string(),
+        Error::Exists { path } => tr_f!("{path} is there already: give a folder that is not", path = path),
+        Error::BadAddress { .. } => tr!("that is not an address that can be opened").to_string(),
         Error::Auth { .. } | Error::GhNotSignedIn => {
-            format!("{shown} needs a login that this computer does not have. Sign in with `gh auth login`, or set up an ssh key, in a terminal, then try again")
+            tr_f!("{shown} needs a login that this computer does not have. Sign in with `gh auth login`, or set up an ssh key, in a terminal, then try again", shown = shown)
         }
-        Error::Offline { .. } | Error::GhUnreachable { .. } => "the server cannot be reached: is there a network?".to_string(),
-        Error::NoGit => "git is not installed".to_string(),
-        Error::Timeout { secs } => format!("the server did not answer in {}: try again", crate::elapsed::span(*secs)),
+        Error::Offline { .. } | Error::GhUnreachable { .. } => tr!("the server cannot be reached: is there a network?").to_string(),
+        Error::NoGit => tr!("git is not installed").to_string(),
+        Error::Timeout { secs } => tr_f!("the server did not answer in {}: try again", crate::elapsed::span(*secs)),
         Error::Failed { output, .. } | Error::GhFailed { output, .. } => {
             let low = output.to_lowercase();
             if let Some(kind) = io_kind(&low) {
                 return crate::io_words::why(&std::io::Error::from(kind));
             }
             if ["not found", "could not resolve to a repository", "does not exist", "not exist", "does not appear to be a git repository"].iter().any(|words| low.contains(words)) {
-                return format!("there is no repository {shown}, or it is private and needs a login. Sign in with `gh auth login` and try again");
+                return tr_f!("there is no repository {shown}, or it is private and needs a login. Sign in with `gh auth login` and try again", shown = shown);
             }
             error.to_string()
         }

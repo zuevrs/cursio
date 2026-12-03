@@ -218,3 +218,43 @@ fn a_version_that_is_not_a_folder_a_data_folder_that_cannot_be_made_and_a_progra
     assert!(said.contains("hdiutil") && !said.contains("os error"), "{said}");
     assert!(!staged(&world.root, &world.app, VERSION).unwrap().exists());
 }
+
+#[test]
+fn a_window_that_finds_the_stage_held_by_another_says_so_when_it_has_waited_and_takes_nothing_away_from_it() {
+    let world = world("mac-stage-held", &["Cursio.app"]);
+    let programs = world.programs(Hdiutil { refuses: false, busy: 0 }, Ditto::Copies);
+    std::fs::create_dir_all(install_dir(&world.root)).unwrap();
+    // Another window is copying: its lock is held, and the folder it copies into stands in the stage.
+    let theirs = crate::update_check::download::take(&install_dir(&world.root)).unwrap().expect("the lock is free");
+    let their_folder = super::stage_dir(&world.root).join(".incoming-1-1");
+    std::fs::create_dir_all(&their_folder).unwrap();
+    let said = super::image::stage_waiting(&programs, &world.root, &world.app, VERSION, &world.dmg, Duration::ZERO).unwrap_err();
+    assert!(said.contains("another window"), "{said}");
+    assert!(their_folder.is_dir(), "the sweep of this window took away what the other one copies into");
+    assert!(world.log().is_empty(), "no program was started while another window had the stage: {:?}", world.log());
+    // Once the other window is done the same call makes the copy, and the lock is let go behind it.
+    drop(theirs);
+    let copy = world.stage(&programs).expect("the stage is free");
+    assert!(copy.is_dir());
+    assert!(!install_dir(&world.root).join(".lock").exists(), "the lock stays no longer than the call");
+}
+
+#[test]
+fn a_window_that_waits_for_the_stage_takes_the_copy_that_the_other_window_made_and_starts_no_program() {
+    let world = world("mac-stage-waits", &["Cursio.app"]);
+    let programs = world.programs(Hdiutil { refuses: false, busy: 0 }, Ditto::Copies);
+    std::fs::create_dir_all(install_dir(&world.root)).unwrap();
+    let theirs = crate::update_check::download::take(&install_dir(&world.root)).unwrap().expect("the lock is free");
+    let expected = staged(&world.root, &world.app, VERSION).unwrap();
+    let whole = expected.clone();
+    let other = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        // The other window ends well: its copy stands whole under its name, and then its lock goes.
+        std::fs::create_dir_all(&whole).unwrap();
+        drop(theirs);
+    });
+    let got = super::image::stage_waiting(&programs, &world.root, &world.app, VERSION, &world.dmg, Duration::from_secs(30)).expect("the copy of the other window");
+    other.join().unwrap();
+    assert_eq!(got, expected);
+    assert!(world.log().is_empty(), "the copy that stood whole was taken, and no program was started: {:?}", world.log());
+}

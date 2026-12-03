@@ -1,6 +1,6 @@
 //! The switch "Remove agent Co-Authored-By line" of the Projects page (`merge_drop_agent_line`, pack_wv_set_links item 9): whether a merge leaves the line that names an agent as a co-author out of the message
-//! of the commit it makes. It is off until the file says it is on, which is what a merge always did: the message is what GitHub makes of the commits. The row stands with the rows of the Worktrees, after the
-//! clean-up of merged Tasks, which is the other thing that happens after a merge. What the key does to a merge is `gitops::MergeAs` and `gitops::gh::merge_line`; the window asks for it when a Task is merged
+//! of the commit it makes. It is off until the file says it is on, which is what a merge always did: the message is what GitHub makes of the commits. The row stands under the head `After a merge`, after the
+//! clean-up of merged Tasks, which is the other thing that a merge brings (it stood under `Clean up` with the rules that clean Worktrees away, and is none of them: b4532). What the key does to a merge is `gitops::MergeAs` and `gitops::gh::merge_line`; the window asks for it when a Task is merged
 //! (`workspace/tasks/sheet/merge.rs`) and when the loop of a pull request merges (`workspace/pr_loop/run.rs`).
 
 use super::*;

@@ -57,8 +57,9 @@ pub const DEFAULT_TOOL_TIMEOUT_MS: u64 = 5_000;
 /// Maximum timeout in milliseconds a plugin tool may declare (`30000`).
 pub const MAX_TOOL_TIMEOUT_MS: u64 = 30_000;
 
-/// Maximum number of background scenes a single plugin may declare in `[[backgrounds]]` of `plugin.toml` (b2697; sixteen, and thirty-two since the twenty scenes of Open Scenes are all in one plugin).
-pub const MAX_BACKGROUNDS: usize = 32;
+/// Maximum number of background scenes a single plugin may declare in `[[backgrounds]]` of `plugin.toml` (b2697; sixteen, thirty-two since the twenty scenes of Open Scenes are all in one plugin, and
+/// sixty-four since its nine more, each by day and by night, made thirty-eight).
+pub const MAX_BACKGROUNDS: usize = 64;
 /// Maximum number of layers of one scene. A part that moves on its own is a layer (a limb, a leaf, a ring), and a part that only carries others (a node) is one too, so a scene made of parts has many.
 /// Sixty-four until the paper garden stirred every one of its sixty-one groups and the koi bent in many pieces; ninety-six is what those need, and the window's cost grows with the pixels they cover
 /// (`MAX_SCENE_PIXELS`) and with the poses that change in a frame, not with this number.
@@ -674,6 +675,18 @@ pub struct PluginBackgroundSpec {
     /// pictures has no use for it (the first picture's own shape is the canvas); a scene with a part or a node must say it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canvas: Option<f32>,
+    /// The name of a program of the app that draws the scene by the pixel over its first layer, one of those the window carries (`chat_ui::shader_scenes`): none by default. A plugin ships no program; a name
+    /// the window does not carry, and a computer that cannot run one, leave the first layer as it lies, so the scene is a still picture there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shader: Option<String>,
+    /// Whether the scene is made for a dark window (`true`) or a light one (`false`): the card of scenes stands it under that kind of window, and a program is told which of its two looks to draw. Not said:
+    /// the card measures the first picture, as it did before the word was there, and a program draws its light look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark: Option<bool>,
+    /// The id of the scene of this plugin that is the same scene made for the other kind of window (a scene for a light window and its twin for a dark one): the card names it under the scene's tile.
+    /// Not said: the scene has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub twin: Option<String>,
 }
 
 /// What the window draws over a scene where the hand is in the margins beside the reading column (`pointer = "ripples"`): a press or a drag raises rings that spread, cross and fade (`ripples`), a press

@@ -162,13 +162,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     windows: super::windows::OnWindows::UNKNOWN,
     session_picks: super::session_picks::NO_PICKS,
     // A card of a test build: no reader.
-    #[cfg(feature = "gui")]
     running: None,
     mode_look: super::mode_look::NO_MODE_LOOK,
-    #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another tenth on it" },
     air: &[],
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "a card that exists for the tests only has no program to ask for its models" },
     screen_only: &[],
     sign_in_route: super::SignInRoute::InThread,

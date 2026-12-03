@@ -913,12 +913,12 @@ mod elsewhere {
         PathBuf::new()
     }
     // Asked by the window's `may_hold` (`workspace/warm_watch.rs`), which a build for a test replaces with one that is told yes; the tests that ask it are for Unix.
-    #[cfg(all(feature = "gui", not(test)))]
+    #[cfg(not(test))]
     pub(crate) fn never_warm(_command: &[String], _omp_rpc: bool) -> Option<String> {
         Some("no adapter is held on this system".to_string())
     }
     // Run by the window's `spawn_holder`, which a build for a test replaces with one that starts nothing; the test that runs it is for Unix.
-    #[cfg(all(feature = "gui", not(test)))]
+    #[cfg(not(test))]
     pub(crate) fn login_command(_program: &std::path::Path, _args: &[String], _folder: &std::path::Path) -> Option<std::process::Command> {
         None
     }

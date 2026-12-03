@@ -172,7 +172,7 @@ pub fn computers_with_an_agent(computers: &[crate::config::MachineConfig]) -> Ve
             .iter()
             .filter(|machine| {
                 let mut command = crate::os_exec::command(&program);
-                command.arg("-G").args(&machine.ssh_args).arg(machine.host.trim()).env("SSH_AUTH_SOCK", PROBE);
+                command.args(super::settings_args(machine)).env("SSH_AUTH_SOCK", PROBE);
                 run_for(command, Duration::from_secs(5)).is_some_and(|(code, printed)| code == Some(0) && names_an_agent(&printed))
             })
             .map(|machine| machine.name.trim().to_string())

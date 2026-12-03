@@ -6,7 +6,7 @@ use super::*;
 /// A name as the file reads it: its words joined by a dash, in lower case and in the one form of the letters (`fold::lower`, which a letter written as itself and as a letter and its mark apart,
 /// and `İ` and `i`, are one letter to). Only what is compared: the name that the file keeps is the one that was typed.
 pub(super) fn word(text: &str) -> String {
-    crate::fold::lower(&text.split_whitespace().collect::<Vec<_>>().join("-"))
+    crate::fold::held(text)
 }
 
 /// Renames the computer `from` to `to` in `doc`: its `[[machine]]` entry, the `machine` and the name (`box:3000`) of its `[[forward]]`s, the `machine` of the `[[schedule]]`s that run on it and its
@@ -16,17 +16,17 @@ pub(super) fn machine(doc: &mut DocumentMut, from: &str, to: &str) -> Result<(),
     let fresh = word(to);
     let root = doc.as_table_mut();
     let Some(Item::ArrayOfTables(machines)) = root.get_mut("machine") else {
-        return Err(format!("no [[machine]] in the config is called {from}"));
+        return Err(tr_f!("no [[{array}]] in the config is called {name}", array = "machine", name = from));
     };
     let names: Vec<String> = machines.iter().map(|table| table.get("name").and_then(Item::as_str).unwrap_or_default().to_string()).collect();
     let Some(at) = names.iter().position(|name| word(name) == wanted) else {
-        return Err(format!("no [[machine]] in the config is called {from}"));
+        return Err(tr_f!("no [[{array}]] in the config is called {name}", array = "machine", name = from));
     };
     if fresh.is_empty() {
-        return Err("a computer needs a name".to_string());
+        return Err(tr!("a computer needs a name").to_string());
     }
     if names.iter().enumerate().any(|(other, name)| other != at && word(name) == fresh) {
-        return Err(format!("a [[machine]] called {to} is in the config already"));
+        return Err(tr_f!("a [[machine]] called {name} is in the config already", name = to));
     }
     if names[at] == to {
         return Ok(());

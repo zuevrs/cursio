@@ -37,12 +37,12 @@ impl Why {
     /// The one line for the window, in its words: what was wrong, and what started in its place.
     pub fn words(&self) -> String {
         match self {
-            Why::TooLong => "The terminal command is too long, so your login shell started".to_string(),
-            Why::TooManyWords => "The terminal command has too many words, so your login shell started".to_string(),
-            Why::OpenQuote => "The terminal command has a quote that is never closed, so your login shell started".to_string(),
-            Why::Control => "The terminal command has a character that cannot be typed, so your login shell started".to_string(),
-            Why::NotFound(name) => format!("Terminal command {} was not found, so your login shell started", shown(name)),
-            Why::NotAProgram(name) => format!("Terminal command {} is not a program that can run, so your login shell started", shown(name)),
+            Why::TooLong => tr!("The terminal command is too long, so your login shell started").to_string(),
+            Why::TooManyWords => tr!("The terminal command has too many words, so your login shell started").to_string(),
+            Why::OpenQuote => tr!("The terminal command has a quote that is never closed, so your login shell started").to_string(),
+            Why::Control => tr!("The terminal command has a character that cannot be typed, so your login shell started").to_string(),
+            Why::NotFound(name) => tr_f!("Terminal command {} was not found, so your login shell started", shown(name)),
+            Why::NotAProgram(name) => tr_f!("Terminal command {} is not a program that can run, so your login shell started", shown(name)),
         }
     }
 }

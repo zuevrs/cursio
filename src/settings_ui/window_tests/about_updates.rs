@@ -202,7 +202,7 @@ fn the_rows_are_found_by_a_search_and_stand_in_the_card_that_opens_general_in_th
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::General));
     let titles: Vec<&str> = rows.iter().map(|row| row.0).collect();
     // MENDED to the new fact (the rows moved from About to General with the Software Update card): the card is `Updates`, the look, the download and the channel, and the first row of the card
-    // under it follows. `Press Return for me when I update an agent` (build139, t3) stays on About, between the line that points to General and the file's row (`about.rs`).
+    // under it follows. `Press Return for me when I update an agent` (build139, t3) is a row of `More` on the Agents page since b4532 (`agent_update_return_row.rs`).
     assert_eq!(titles[..5], ["Updates", "Look for updates", "Download updates", "Update channel", "New tab opens"]);
     let words = |title: &str| rows.iter().find(|row| row.0 == title).unwrap().2;
     for (title, typed) in [("Look for updates", "check now"), ("Download updates", "checksum"), ("Download updates", "finder"), ("Update channel", "preview"), ("Update channel", "pre-release")] {

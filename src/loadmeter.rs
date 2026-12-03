@@ -303,12 +303,12 @@ impl Sampler {
 
     /// Creates a sampler for this computer. In unit tests, never reads the real machine.
     pub fn here() -> Self {
-        #[cfg(any(test, feature = "offscreen"))]
-        if let Some(path) = std::env::var_os("CURSIO_FAKE_LOAD_LOCAL_FILE").or_else(|| std::env::var_os("CURSIO_FAKE_LOAD_FILE")) {
+        if crate::flavour::scripted()
+            && let Some(path) = std::env::var_os("CURSIO_FAKE_LOAD_LOCAL_FILE").or_else(|| std::env::var_os("CURSIO_FAKE_LOAD_FILE"))
+        {
             return Self::new(Box::new(FileSource::new(PathBuf::from(path))));
         }
-        #[cfg(feature = "offscreen")]
-        if crate::widgets::deterministic_clock() {
+        if crate::motion_flags::deterministic_clock() {
             return Self::new(Box::new(FakeSource::steady()));
         }
         #[cfg(test)]
@@ -323,12 +323,12 @@ impl Sampler {
 
     /// Creates a sampler for `cursio --far`. In unit tests, never reads the real machine.
     pub fn far() -> Self {
-        #[cfg(any(test, feature = "offscreen"))]
-        if let Some(path) = std::env::var_os("CURSIO_FAKE_LOAD_FILE") {
+        if crate::flavour::scripted()
+            && let Some(path) = std::env::var_os("CURSIO_FAKE_LOAD_FILE")
+        {
             return Self::new(Box::new(FileSource::new(PathBuf::from(path))));
         }
-        #[cfg(feature = "offscreen")]
-        if crate::widgets::deterministic_clock() {
+        if crate::motion_flags::deterministic_clock() {
             return Self::new(Box::new(FakeSource::steady()));
         }
         #[cfg(test)]
@@ -394,12 +394,6 @@ pub struct Ring {
 }
 
 impl Ring {
-    // The page gets its rings with `or_default` and fills them with `push`; a ring made with `new` is for a scripted picture and for tests.
-    #[cfg(any(test, feature = "offscreen"))]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     pub fn push(&mut self, reading: Reading) {
         self.fault = None;
         if self.readings.len() >= RING_LEN {
@@ -458,8 +452,7 @@ fn clock_offset(_at: i64) -> i64 {
 
 #[cfg(all(not(test), unix))]
 fn clock_offset(at: i64) -> i64 {
-    #[cfg(feature = "offscreen")]
-    if crate::widgets::deterministic_clock() {
+    if crate::motion_flags::deterministic_clock() {
         return 0;
     }
     if (0..86_400).contains(&at) {
@@ -490,8 +483,7 @@ fn windows_clock_offset(at: i64) -> i64 {
 
 #[cfg(all(not(test), windows))]
 fn clock_offset(at: i64) -> i64 {
-    #[cfg(feature = "offscreen")]
-    if crate::widgets::deterministic_clock() {
+    if crate::motion_flags::deterministic_clock() {
         return 0;
     }
     if (0..86_400).contains(&at) {
@@ -502,21 +494,18 @@ fn clock_offset(at: i64) -> i64 {
 
 /// Current Unix timestamp in seconds (fixed to `12:58:47` when `deterministic_clock()` is active).
 pub fn now_unix() -> i64 {
-    #[cfg(feature = "offscreen")]
-    if crate::widgets::deterministic_clock() {
+    if crate::motion_flags::deterministic_clock() {
         return 12 * 3600 + 58 * 60 + 47;
     }
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Fake `Source` for unit and window tests; never touches the real machine.
-#[cfg(any(test, feature = "offscreen"))]
 pub struct FakeSource {
     steps: VecDeque<(Ticks, f32, f32)>,
     current: (Ticks, f32, f32),
 }
 
-#[cfg(any(test, feature = "offscreen"))]
 impl FakeSource {
     pub fn new(steps: impl IntoIterator<Item = (Ticks, f32, f32)>) -> Self {
         let steps: VecDeque<_> = steps.into_iter().collect();
@@ -533,7 +522,6 @@ impl FakeSource {
     }
 }
 
-#[cfg(any(test, feature = "offscreen"))]
 impl Source for FakeSource {
     fn ticks(&mut self) -> Option<Ticks> {
         if let Some(next) = self.steps.pop_front() {
@@ -555,13 +543,11 @@ impl Source for FakeSource {
 }
 
 /// Offscreen/test seam that reads `busy total memory disk [age_secs]` from a file rewritten between renders.
-#[cfg(any(test, feature = "offscreen"))]
 pub struct FileSource {
     path: PathBuf,
     last_age: Option<i64>,
 }
 
-#[cfg(any(test, feature = "offscreen"))]
 impl FileSource {
     pub fn new(path: PathBuf) -> Self {
         Self { path, last_age: None }
@@ -580,7 +566,6 @@ impl FileSource {
     }
 }
 
-#[cfg(any(test, feature = "offscreen"))]
 impl Source for FileSource {
     fn ticks(&mut self) -> Option<Ticks> {
         self.read_line().map(|(ticks, _, _)| ticks)
@@ -853,7 +838,7 @@ Shmem:            50000 kB
 
     #[test]
     fn ring_keeps_last_ten_and_computes_freshness_with_fake_clock() {
-        let mut ring = Ring::new();
+        let mut ring = Ring::default();
         assert_eq!(ring.state_at(1000), MeterState::Waiting);
 
         // First reading has cpu: None -> still Waiting for metrics.
@@ -910,7 +895,7 @@ Shmem:            50000 kB
         }
         let mut sampler = Sampler::new(Box::new(Blind));
         assert_eq!(sampler.sample_at(1000), None);
-        assert_eq!(Ring::new().state_at(1000), MeterState::Waiting);
+        assert_eq!(Ring::default().state_at(1000), MeterState::Waiting);
         assert_eq!(disk_used_percent(0, 0), None);
     }
 }

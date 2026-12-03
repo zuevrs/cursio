@@ -221,8 +221,7 @@ impl Scribe {
     /// that says "always"; where there is none, the way ACP has to say the question is dropped), and anything else is a
     /// method this client does not have.
     fn refuse_request(&mut self, id: &Value, method: &str, params: &Value) -> String {
-        #[cfg(any(test, feature = "offscreen"))]
-        super::strict::heard(id, method);
+        crate::host::strict_heard(id, method);
         self.refused += 1;
         if method != "session/request_permission" {
             return refuse(id, NO_SUCH_METHOD, NOT_ASKED);

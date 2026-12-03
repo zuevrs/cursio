@@ -8,6 +8,7 @@ use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -16,6 +17,10 @@ use std::time::{Duration, Instant};
 /// The most that is listed of one folder: a folder with more has the rest
 /// said as a number.
 pub const MOST: usize = 1500;
+
+/// How many entries of one folder are looked at, in all. A folder that has more (a spool of a million files) is still read to its end, so that the number past
+/// the last row is its own, but what is past this is only counted: its names are not turned into text, asked of the ignore files or sorted.
+const MOST_LOOKED_AT: usize = 100_000;
 
 /// What is never listed, whatever the ignore files say.
 const NEVER: &[&str] = &[".git", ".DS_Store"];
@@ -53,30 +58,41 @@ pub fn list(dir: &Path) -> Listing {
 /// What is in a folder, with what the ignore files leave out listed too when `show_ignored` says so (the key `show_ignored_files`): the
 /// same order, the same most, and still not `.git` or `.DS_Store`. With it off this is [`list`].
 pub fn list_with(dir: &Path, show_ignored: bool) -> Listing {
+    list_within(dir, show_ignored, MOST_LOOKED_AT)
+}
+
+/// [`list_with`] that looks at no more than `looked_at` entries of the folder: the rest are counted into `more`, ignore files or not.
+fn list_within(dir: &Path, show_ignored: bool, looked_at: usize) -> Listing {
     let Ok(found) = std::fs::read_dir(dir) else {
         return Listing { entries: Vec::new(), more: 0 };
     };
     // The ignore files are not read when what they leave out is asked for.
     let rules = (!show_ignored).then(|| Rules::of(dir));
-    let mut entries: Vec<Entry> = found
-        .flatten()
-        .filter_map(|found| {
-            let name = found.file_name().to_string_lossy().into_owned();
-            if NEVER.contains(&name.as_str()) {
-                return None;
-            }
-            // A link is not followed: one to a folder is listed as a file, and as a link (a junction is one too: the system tells it by what it is, and not by what it leads to).
-            let kind = found.file_type().ok();
-            let is_dir = kind.is_some_and(|kind| kind.is_dir());
-            if rules.as_ref().is_some_and(|rules| rules.leaves_out(&name, is_dir)) {
-                return None;
-            }
-            Some(Entry { path: found.path(), name, dir: is_dir, link: kind.is_some_and(|kind| kind.is_symlink()) })
-        })
-        .collect();
+    let mut entries: Vec<Entry> = Vec::new();
+    let (mut seen, mut past) = (0usize, 0usize);
+    for found in found.flatten() {
+        seen += 1;
+        if seen > looked_at {
+            past += 1;
+            continue;
+        }
+        // The ignore files are asked about the name that the disk has: the text of it, which the row shows, has a mark in the place of a byte that is no letter.
+        let on_disk = found.file_name();
+        let name = on_disk.to_string_lossy().into_owned();
+        if NEVER.contains(&name.as_str()) {
+            continue;
+        }
+        // A link is not followed: one to a folder is listed as a file, and as a link (a junction is one too: the system tells it by what it is, and not by what it leads to).
+        let kind = found.file_type().ok();
+        let is_dir = kind.is_some_and(|kind| kind.is_dir());
+        if rules.as_ref().is_some_and(|rules| rules.leaves_out(&on_disk, is_dir)) {
+            continue;
+        }
+        entries.push(Entry { path: found.path(), name, dir: is_dir, link: kind.is_some_and(|kind| kind.is_symlink()) });
+    }
     // By name as a dictionary has the names, `ё` beside `е` (`fold::order_key`); what stands alike keeps the order the folder gave.
     entries.sort_by_cached_key(|a| (!a.dir, crate::fold::order_key(&a.name)));
-    let more = entries.len().saturating_sub(MOST);
+    let more = entries.len().saturating_sub(MOST) + past;
     entries.truncate(MOST);
     Listing { entries, more }
 }
@@ -107,7 +123,7 @@ impl Rules {
     }
 
     /// Whether the ignore files leave out what has this name in the folder.
-    fn leaves_out(&self, name: &str, is_dir: bool) -> bool {
+    fn leaves_out(&self, name: &OsStr, is_dir: bool) -> bool {
         let path = self.base.join(name);
         // What an `.ignore` file says is before what a `.gitignore` says, and that is before
         // `.git/info/exclude`; in each, the nearest folder that has a say has it.
@@ -1636,3 +1652,7 @@ mod disk_ignored_tests;
 #[path = "disk_link_tests.rs"]
 mod disk_link_tests;
 
+// The work of a listing is bounded for a folder of a million entries, and the ignore files are asked about the name the disk has (b4923).
+#[cfg(test)]
+#[path = "disk_listing_bounds_tests.rs"]
+mod disk_listing_bounds_tests;

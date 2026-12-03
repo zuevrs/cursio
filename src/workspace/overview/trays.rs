@@ -266,6 +266,9 @@ enum FootInk {
     /// The card of a helper that has a remark to make (`Face::quiet`, `Remark`: `Quiet 15 min`, `Same file as NAME`): its words take `warn`, the colour
     /// that reads as TEXT for a state (`waiting` is for dots and fills), and its dot stays what its state says.
     Hush,
+    /// The card of a run that stopped at a limit of its agent's plan (`Face::limit`, `limit_mark`): it ends by itself, or another agent goes on with it, so it is no broken thing and is not in the red of a
+    /// failure: its words take `warn`, as the head of its pane, the second line of its tab and a line of the list of what goes on do for the same stop.
+    Limit,
 }
 
 impl FootInk {
@@ -273,10 +276,10 @@ impl FootInk {
         if asks { FootInk::Asks } else { FootInk::Quiet }
     }
 
-    /// The ink of a card of the Board: what `of` says, and the red for a card that failed and asks nothing.
-    fn of_card(asks: bool, failed: bool, quiet: bool) -> FootInk {
+    /// The ink of a card of the Board: what `of` says, and for a card that failed and asks nothing the red of a failure, or the amber of a stop at a limit (`limit`, which is only asked of a card that failed).
+    fn of_card(asks: bool, failed: bool, limit: bool, quiet: bool) -> FootInk {
         if failed && !asks {
-            FootInk::Failed
+            if limit { FootInk::Limit } else { FootInk::Failed }
         } else if quiet && !asks {
             FootInk::Hush
         } else {
@@ -291,6 +294,7 @@ impl FootInk {
             FootInk::Failed => "failed",
             FootInk::Quiet => "quiet",
             FootInk::Hush => "hush",
+            FootInk::Limit => "limit",
         }
     }
 
@@ -300,7 +304,7 @@ impl FootInk {
             FootInk::Asks => readable_ink(theme, theme.waiting),
             FootInk::Failed => readable_ink(theme, theme.danger),
             FootInk::Quiet => theme.text_dim,
-            FootInk::Hush => theme.warn,
+            FootInk::Hush | FootInk::Limit => theme.warn,
         }
     }
 }
@@ -516,6 +520,8 @@ struct Face {
     asks: bool,
     /// It stopped with an error.
     failed: bool,
+    /// The error is a limit of its agent's plan (`card_limit`): its foot says `Limit · back in 2h` in place of `stopped 5m ago`, and its words are not in the red of a failure.
+    limit: bool,
     /// How the agent that the card tells of stands: what asks, failed or works, else its own look at rest (`Done`, or `Idle` when it has said
     /// nothing and there is no turn behind it). None for a card with no agent in it. The foot's words and picture say it.
     state: Option<rail::Look>,
@@ -609,6 +615,7 @@ impl Workspace {
         };
         with_family.then(|| match self.card_remark(ix, stand, agents) {
             Some(remark) => remark.words(),
+            None if self.card_limit(ix, stand, agents).is_some() => tr!("Limit").to_string(),
             None => steps::state_word(stand.look, self.card_rest(ix, stand, agents)).to_string(),
         })
     }
@@ -667,6 +674,7 @@ impl Workspace {
         let glance = self.board_glance(ix, column, &stand, agents, overview, cx);
         let agent = self.card_agent(self.card_pane(ix, &stand), agents);
         let failed = stand.look == Some(rail::Look::Error);
+        let limit = self.card_limit(ix, &stand, agents).is_some();
         let state = stand.look.or(self.card_rest(ix, &stand, agents));
         let foot = self.card_foot(ix, column, &kin, laid, &stand, agents);
         let word = self.card_word(ix, &kin, laid, &stand, agents);
@@ -696,6 +704,7 @@ impl Workspace {
             how: agent.and_then(|agent| agent.how.clone()),
             asks: stand.asks,
             failed,
+            limit,
             state,
             reading: overview.board.reading(tab.id),
             family,
@@ -719,6 +728,17 @@ impl Workspace {
         })
     }
 
+    /// What the card of the tab at `ix` says when its run stopped at a limit of its agent's plan (`rail::stopped_at_limit`: the failure is worded as one): `Limit · back in 2h`, or `Limit` where nothing
+    /// certain is said of when it is over (`limit_mark`, the words of the head of the pane, the tab and the list of what goes on). It is still a failure to everything that counts and orders; only how it
+    /// is worded and inked differs. None for a card that did not fail, or failed for another reason.
+    fn card_limit(&self, ix: usize, stand: &Stand, agents: &[rail::Agent]) -> Option<String> {
+        if stand.look? != rail::Look::Error {
+            return None;
+        }
+        let said = self.card_agent(self.card_pane(ix, stand), agents)?.message.as_deref()?;
+        crate::workspace::limit_mark::words(said, crate::limits::now())
+    }
+
     /// What the foot of the card of the tab at `ix` says beside its picture: how long its agent has been as it is, and after that how far its
     /// plan has come where it is a Thread with a plan at work (`Working for 4m · Plan 3/7`); except for the head of a family that no cards stand under
     /// to say it, which counts the panes it began where the others say how long they have been so (`counts_in_foot`).
@@ -730,6 +750,10 @@ impl Workspace {
         }
         if let Some(remark) = self.card_remark(ix, stand, agents) {
             return remark.words();
+        }
+        // A run that stopped at a limit of its plan says so and when it is over, as the head of its pane does (`limit_mark`), where the others say that they stopped.
+        if let Some(limit) = self.card_limit(ix, stand, agents) {
+            return limit;
         }
         let agent = self.card_agent(self.card_pane(ix, stand), agents);
         // What the agent says when nothing in the tab asks, failed or works decides between `Done` and `Idle`: an agent that has said
@@ -759,7 +783,8 @@ impl Workspace {
     pub(in crate::workspace) fn foot_ink_words(&self, ix: usize, agents: &[rail::Agent]) -> String {
         let stand = self.card_stand(ix, agents);
         let failed = stand.look == Some(rail::Look::Error);
-        let ink = FootInk::of_card(stand.asks, failed, self.card_remark(ix, &stand, agents).is_some());
+        let limit = self.card_limit(ix, &stand, agents).is_some();
+        let ink = FootInk::of_card(stand.asks, failed, limit, self.card_remark(ix, &stand, agents).is_some());
         format!("{} {}", ink.word(), hex_of(over(ink.colour(&self.theme), design::fill(&self.theme, Tone::Raised))))
     }
 
@@ -857,9 +882,9 @@ impl Workspace {
         // The keys are on it: it is lit as a picked thing is, and a quiet button on it goes a step further than that.
         let keyed = picked && overview.inbox.keyed.get();
         let kid = face.kin == Kin::Kid;
-        let ink = FootInk::of_card(face.asks, face.failed, face.quiet).colour(&theme);
+        let ink = FootInk::of_card(face.asks, face.failed, face.limit, face.quiet).colour(&theme);
         // The picture beside the words keeps what the state says: only the WORDS of a quiet helper take the amber of text.
-        let picture_ink = FootInk::of_card(face.asks, face.failed, false).colour(&theme);
+        let picture_ink = FootInk::of_card(face.asks, face.failed, face.limit, false).colour(&theme);
         // How high it is, from the one place that says it: the same at rest, under the pointer and with the keys on it, except that a card
         // that asks with something to press has its decision under its foot.
         let (height, decides) = {
@@ -1817,3 +1842,8 @@ mod family_banner_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_front_tests.rs"]
 mod front_tests;
+
+/// A run that stopped at a limit of its agent's plan: the foot of its card says `Limit · back in 2h`, the word of a helper says `Limit`, and both take the ink of a state word, not the red of a failure (b5054).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_limit_tests.rs"]
+mod limit_tests;

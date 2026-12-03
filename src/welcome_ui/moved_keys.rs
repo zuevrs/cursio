@@ -6,7 +6,7 @@
 //! the config, nothing is written). A card of a test reads nothing of this Mac; a test gives it a list (`set_moved`).
 
 use super::*;
-use crate::import::keys_apply::{self, Moved};
+use crate::keymap::keys_apply::{self, Moved};
 
 /// The most keys the card lists.
 pub(crate) const MOST: usize = 5;

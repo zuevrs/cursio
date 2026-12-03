@@ -63,7 +63,7 @@ pub(in crate::chat_ui) fn row(ix: usize, failure: &Failure, theme: Theme, mono: 
     let more = has_details.then(|| {
         let handle = view.read_with(cx, |this, cx| this.stop_handle(&format!("chat-failure-more-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
         let view = view.clone();
-        let label = if expanded { chat_states::words::LESS } else { chat_states::words::MORE };
+        let label = tr!(if expanded { chat_states::words::LESS } else { chat_states::words::MORE });
         let toggle = div()
             .id(("chat-failure-more", ix))
             .flex_none()

@@ -61,3 +61,26 @@ fn plugin_is_offered_with_every_subcommand_it_has_and_its_skill_flag() {
     }
     assert!(plugin.flags.contains(&"--skill"), "{:?}", plugin.flags);
 }
+
+/// The flags of `plugin new` (`--rust`, `--python`, `--node`, `--description`), of `build` (`--release`), `install` (`--ref`, `--build`), `update` (`--all`) and
+/// `search` (`--refresh`) were in the usage text and not in the completions, which offered six words after `plugin`. The usage is read for every word that
+/// starts with two dashes, and the completions must offer each of them and no word that the usage does not say (`--help` is the one the command takes and
+/// the usage does not name).
+#[test]
+fn plugin_is_offered_with_every_flag_its_usage_names_and_no_other() {
+    let plugin = verb_named("plugin");
+    let usage = crate::plugin_cmd::usage_on(false);
+    let mut named: Vec<&str> = usage
+        .split(|ch: char| !(ch == '-' || ch.is_ascii_alphanumeric()))
+        .filter(|word| word.starts_with("--") && word.len() > 2)
+        .collect();
+    named.sort_unstable();
+    named.dedup();
+    assert!(named.len() >= 12, "the usage was not read: {named:?}");
+    for flag in &named {
+        assert!(plugin.flags.contains(flag), "`{flag}` is in the usage of `cursio plugin` and is not offered after `plugin`: {:?}", plugin.flags);
+    }
+    for flag in plugin.flags {
+        assert!(named.contains(flag) || *flag == "--help", "`{flag}` is offered after `plugin` and its usage does not name it: {named:?}");
+    }
+}

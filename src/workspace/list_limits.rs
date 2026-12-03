@@ -12,6 +12,7 @@
 
 use super::sidebar::FOOT_SIDE;
 use super::*;
+use crate::chrome_buttons;
 use crate::controls::limits_card;
 use crate::design::{self, Tone};
 use crate::limits::{self, Part, Said};
@@ -104,6 +105,13 @@ impl Workspace {
     /// The lines the foot has in this frame: none where the person turned the strip off (`limits_in_list`) or where no agent told.
     pub(super) fn list_limit_lines(&self) -> Vec<Line> {
         if self.config.limits_in_list { plan(&told_agents()) } else { Vec::new() }
+    }
+
+    /// Whether the list says the plans of the agents itself in this frame: the strip is on (`limits_in_list`) and the list stands beside the panes (the drawer that comes over them for a moment
+    /// does not count). The Thread asks it (`ChatView::set_list_limits_source`) and then leaves out its own line under the field, which says the same words of the same agent: the plan is said in
+    /// one place, the list's while the list is there, the Thread's where it is not. Where the window has not been drawn yet its width is not known and the list is not there.
+    pub(super) fn list_says_limits(&self) -> bool {
+        self.config.limits_in_list && self.door_column(self.sidebar.window_now) == chrome_buttons::Column::Shown
     }
 
     /// The strip over the foot: a line for each of `lines`, named `side-limits` and, for each agent, `side-limits-AGENT`, with `-meter`, `-words` and `-window-N` of it. None where there is no line, and then no

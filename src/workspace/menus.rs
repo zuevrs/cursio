@@ -115,7 +115,7 @@ pub(super) struct PaneFacts {
     pub taker: Option<Taker>,
     /// "Zoom pane" or "Unzoom pane".
     pub zoom: Option<MenuLine>,
-    /// "Picture in picture" for a tiled pane, "Return to split" for a float; greyed with its reason where the pane cannot pop out.
+    /// "Float pane" for a tiled pane, "Dock pane" for a float; greyed with its reason where the pane cannot pop out.
     pub float: Option<MenuLine>,
     /// "New floating pane" (b2273), the line after it; greyed with its reason where the tab keeps three floats already.
     pub new_float: Option<MenuLine>,
@@ -283,7 +283,7 @@ pub(super) fn link_lines(link: &crate::links::Link) -> Vec<MenuLine> {
 
 /// The lines of the menu `kind` of a pane, in the order of one list for both: the link or the path under the pointer, for the screen's menu only (Show in Finder for a
 /// path, Preview for a web address: b3453) | the text (Copy and Ask agent while something is selected,
-/// Paste, Select all) | the pane (Split right, Split down, Picture in picture or Return to split, New floating pane, Zoom, Move to, Rename pane…) | the screen of a
+/// Paste, Select all) | the pane (Split right, Split down, Float pane or Dock pane, New floating pane, Zoom, Move to, Rename pane…) | the screen of a
 /// Terminal (Find, Open scrollback in editor, Clear screen, Reset terminal, Restart shell) | Close pane and, where the pane has company, Close other panes at the very end. The menu of the head has all of that, and
 /// between the screen's lines and Close what the head alone has: Break pane out, what its head had no room for, Mark as read or as unread (b3705), what carries its session
 /// on and what is said to managers. Nothing is only in the right button's menu but the lines for a link under the pointer, and a Thread keeps the lines that apply to it. None of the bar's lines is in it: where a
@@ -391,7 +391,7 @@ pub(super) fn pictured(line: MenuLine) -> MenuLine {
 
 /// Whether a line of the menu of a pane is drawn, on a system that is Windows (`windows`) or is not. A Mac draws a line that cannot be used greyed and says why when it is rested on;
 /// a PC's menu leaves that line out, for its reason is a tip that waits for a pointer at rest, and a grey line that says no word on why only puzzles: the line comes back where it
-/// can be used. The one rule for every line that greys (Picture in picture, Open scrollback in editor, Restart shell), whatever the reason.
+/// can be used. The one rule for every line that greys (Float pane, Open scrollback in editor, Restart shell), whatever the reason.
 pub(super) fn drawn_as(windows: bool, line: &MenuLine) -> bool {
     line.enabled || !windows
 }
@@ -1129,7 +1129,7 @@ impl Workspace {
         let root = tree.root().to_path_buf();
         let inside = path.strip_prefix(&root).unwrap_or(path).to_string_lossy();
         let Some(line) = changes_line(&inside, mark == files::Mark::Untracked) else {
-            self.say_here(crate::view::NOT_TYPED.to_string(), true, cx);
+            self.say_here(tr!(crate::view::NOT_TYPED).to_string(), true, cx);
             return;
         };
         self.open_tab(Some(root), Some(line), window, cx);
@@ -1376,7 +1376,7 @@ mod tests {
 
     /// The line that pops a pane out, as `Workspace::move_lines` makes it for a pane that can.
     fn float_line() -> MenuLine {
-        MenuLine::new("Picture in picture", "float", "\u{2303}\u{2318}P", LineDo::Pane(PaneDo::Float))
+        MenuLine::new("Float pane", "float", "\u{2303}\u{2318}P", LineDo::Pane(PaneDo::Float))
     }
 
 
@@ -1482,7 +1482,7 @@ mod tests {
         // An agent's thread keeps what applies to it: Paste, the pane's lines and Close; it has no screen to select all of, to find in, to read
         // as a file or to clear.
         assert_eq!(pane_menu_lines(PaneMenuKind::Screen, thread_pane()).keys(), [vec!["paste"], TERMINAL_PANE_GROUP.to_vec(), vec!["close"]]);
-        // The only pane of a tab: no zoom (it has all of the tab), Picture in picture is there, greyed, and Close says that the tab goes with it.
+        // The only pane of a tab: no zoom (it has all of the tab), Float pane is there, greyed, and Close says that the tab goes with it.
         let lone = pane_menu_lines(PaneMenuKind::Screen, lone_pane());
         assert_eq!(
             lone.keys(),
@@ -1768,7 +1768,7 @@ mod tests {
         let menu = pane_menu_lines(PaneMenuKind::Screen, facts);
         assert_eq!(
             menu.says(),
-            "Copy, Ask agent (not now), Paste, Select all, Split right, Split down, Picture in picture, Zoom pane, Find, Open scrollback in editor (not now), \
+            "Copy, Ask agent (not now), Paste, Select all, Split right, Split down, Float pane, Zoom pane, Find, Open scrollback in editor (not now), \
              Clear screen, Restart shell, Close pane"
         );
         assert_eq!(pane_menu_lines(PaneMenuKind::Screen, lone_pane()).says().rsplit(", ").next(), Some("Close pane (closes tab)"));

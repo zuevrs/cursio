@@ -75,3 +75,34 @@ fn while_the_programs_are_asked_the_line_has_the_ring_that_turns_and_it_is_gone_
     cx.update(|cx| view.update(cx, |view, cx| view.heard(Found::Done, cx)));
     assert!(!is_drawn(cx, handle, "welcome-looking-spin"), "they have answered: the line and its ring are gone");
 }
+
+/// The programs of a fast machine answer in a tenth of a second, and the line that says they are asked would be a flicker: it is kept to its least from the ask (a test says so on its
+/// card, as the cards of the others take the answer at once), and programs that took the time already are not made to wait for more.
+#[gpui_kit::test]
+fn the_line_that_says_the_programs_are_asked_is_kept_to_its_least_when_they_answer_at_once_and_not_when_they_took_the_time(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), signed_out(Agent::Codex)], None, WIDE);
+    let ask = |cx: &mut TestAppContext, asked_ago: Duration| {
+        cx.update(|cx| {
+            view.update(cx, |view, cx| {
+                view.looking_least = LOOKING_LEAST;
+                view.asking = true;
+                view.asked_at = Instant::now() - asked_ago;
+                cx.notify();
+            })
+        });
+    };
+    // They answer the moment they are asked: the line is still there, with its ring, and the answers wait behind it.
+    ask(cx, Duration::ZERO);
+    cx.update(|cx| view.update(cx, |view, cx| view.heard(Found::Done, cx)));
+    assert!(is_drawn(cx, handle, "welcome-looking-spin"), "the line is kept for its least");
+    assert!(!is_drawn(cx, handle, "welcome-switch"), "the card shows what it is looking for and not yet what it found");
+    // The least has passed: the line is gone and the card is as it is when it is settled.
+    cx.executor().advance_clock(LOOKING_LEAST + Duration::from_millis(50));
+    cx.run_until_parked();
+    assert!(!is_drawn(cx, handle, "welcome-looking-spin"), "the least has passed: the line and its ring are gone");
+    assert!(is_drawn(cx, handle, "welcome-switch"), "{:?}", drawn(cx, handle));
+    // The programs took longer than the least: nothing is held back.
+    ask(cx, LOOKING_LEAST + Duration::from_millis(100));
+    cx.update(|cx| view.update(cx, |view, cx| view.heard(Found::Done, cx)));
+    assert!(!is_drawn(cx, handle, "welcome-looking-spin"), "they took the time already: the line is gone at once");
+}

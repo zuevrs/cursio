@@ -677,7 +677,7 @@ impl Workspace {
                 let terminal = pane.terminal.read(cx);
                 // A pane that is switched keeps the name it had until the other form has drawn (`switch_cover`). A tab whose panes are all pages that nothing was chosen on is a
                 // `New tab`: their Threads are warm under them, and an agent's name is the tab's only when a tile is chosen.
-                let name = if self.is_new_tab(tab) { crate::chat_ui::start_page::NEW_TAB.to_string() } else { pane.held().map_or_else(|| terminal.heading(), |held| held.name.clone()) };
+                let name = if self.is_new_tab(tab) { tr!(crate::chat_ui::start_page::NEW_TAB).to_string() } else { pane.held().map_or_else(|| terminal.heading(), |held| held.name.clone()) };
                 let folder = terminal.folder().filter(|folder| *folder != name);
                 (name, folder)
             })

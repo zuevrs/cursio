@@ -497,7 +497,21 @@ pub fn install(know: &Know, disk: &dyn Disk) -> Result<Done, String> {
 /// Takes away the links of Cursio's: the one the shell finds, and any other in the four places. Only a symbolic link that goes to a Cursio
 /// app is taken; what else stands under the name is left. Returns what was removed. A link that cannot be taken (a folder that is not the person's to write in) does not keep the ones
 /// behind it from being taken: the answer is then the words of each that was refused, and of the ones that were taken.
+#[cfg(test)]
 pub fn remove(know: &Know, disk: &dyn Disk) -> Result<Vec<PathBuf>, String> {
+    remove_some(know, disk).map_err(|refused| refused.words)
+}
+
+/// A removal that was refused, whole or in part: what it says, and how many links it took away all the same. A removal that took one is a removal that was asked for, and a place that keeps
+/// the person's word (the mark of `first_run`) keeps it for that, and not only for a removal that went whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub words: String,
+    pub taken: usize,
+}
+
+/// `remove`, with the number of links that were taken away kept next to the words that refuse the rest.
+pub fn remove_some(know: &Know, disk: &dyn Disk) -> Result<Vec<PathBuf>, Refused> {
     let mut dirs: Vec<PathBuf> = know.path.unwrap_or_default().to_vec();
     dirs.extend(places(know.home));
     let mut seen = Vec::new();
@@ -517,7 +531,7 @@ pub fn remove(know: &Know, disk: &dyn Disk) -> Result<Vec<PathBuf>, String> {
         let at = dir.join(LINK_FILE);
         match disk.unlink(&at) {
             Ok(()) => gone.push(at),
-            Err(error) => refused.push(format!("Cursio could not remove the link at {}: {}.", shown(&at, Some(know.home)), crate::io_words::why(&error))),
+            Err(error) => refused.push(tr_f!("Cursio could not remove the link at {at}: {why}.", at = shown(&at, Some(know.home)), why = crate::io_words::why(&error))),
         }
     }
     if refused.is_empty() {
@@ -525,11 +539,12 @@ pub fn remove(know: &Know, disk: &dyn Disk) -> Result<Vec<PathBuf>, String> {
     }
     let taken: Vec<String> = gone.iter().map(|at| shown(at, Some(know.home))).collect();
     let refused = refused.join(" ");
-    Err(match taken.as_slice() {
+    let words = match taken.as_slice() {
         [] => refused,
-        [one] => format!("{refused} The link at {one} was taken away."),
-        many => format!("{refused} The links at {} were taken away.", many.join(", ")),
-    })
+        [one] => tr_f!("{refused} The link at {one} was taken away.", refused = refused, one = one),
+        many => tr_f!("{refused} The links at {many} were taken away.", refused = refused, many = many.join(", ")),
+    };
+    Err(Refused { words, taken: taken.len() })
 }
 
 // ---- what this process knows ------------------------------------------------------------------------------------------------------
@@ -545,8 +560,15 @@ pub struct Gathered {
 impl Gathered {
     /// The program of this app and the home folder: quick, nothing is started. The folders of the PATH are not asked.
     pub fn of_this_app() -> Gathered {
-        let home = crate::procinfo::home().unwrap_or_default();
-        let binary = std::env::current_exe().ok().and_then(|exe| linkable_binary(&exe, Some(&home)));
+        Gathered::from_process(crate::procinfo::home(), std::env::current_exe().ok())
+    }
+
+    /// `of_this_app` with what the process says given. A home that is not known is the folder of the account (`os_paths::home_dir`) and never an empty one:
+    /// the places of `places` are written under it, and under an empty home they are `.local/bin` and `bin`, which are the folders of wherever the program
+    /// happens to be running.
+    pub(crate) fn from_process(home: Option<PathBuf>, exe: Option<PathBuf>) -> Gathered {
+        let home = home.unwrap_or_else(crate::os_paths::home_dir);
+        let binary = exe.and_then(|exe| linkable_binary(&exe, Some(&home)));
         Gathered { binary, path: None, home }
     }
 
@@ -581,3 +603,5 @@ mod pane_tests;
 mod first_run_tests;
 #[cfg(test)]
 mod windows_words_tests;
+#[cfg(test)]
+mod home_tests;

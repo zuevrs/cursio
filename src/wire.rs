@@ -270,7 +270,7 @@ pub fn tidy_name(name: &str) -> Option<String> {
         .filter(|c| !is_turning(*c))
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
-    let name = name.split_whitespace().collect::<Vec<_>>().join("-");
+    let name = crate::fold::dashed(&name);
     let name = crate::graphemes::head(&name, MAX_NAME).to_string();
     (!name.is_empty() && name.parse::<u32>().is_err()).then_some(name)
 }
@@ -508,8 +508,13 @@ pub enum Request {
     },
     /// End a pane: its program gets a hang-up and the pane is forgotten.
     Close { pane: u32 },
-    /// The window's colours, which programs may ask for.
-    Palette { colors: Vec<[u8; 3]> },
+    /// The window's colours, which programs may ask for. `dark` is the ground that the window is drawn on (`ground_is_dark` of the colours, b4939): a window that says it says by it that it reads `Reply::ProgramsFor`, which
+    /// the server tells to such windows and to no other. A reader from before ignores the key (`Request` has no `deny_unknown_fields`), and a window from before says none.
+    Palette {
+        colors: Vec<[u8; 3]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dark: Option<bool>,
+    },
     List,
     /// An agent in a pane says how it is; no state is it saying it is not
     /// anything in particular any more.
@@ -1027,6 +1032,17 @@ pub fn reads() -> Vec<String> {
     ]
 }
 
+/// Where the background of a palette is among the colours of `Request::Palette` (`TermPalette::indexed`).
+const PALETTE_BACKGROUND: usize = 257;
+
+/// Whether the ground that a palette is drawn on is dark: what a window says of itself with the palette it sends (`Request::Palette::dark`, b4939), and the ground that the programs' colours are told as (`Reply::ProgramsFor`).
+/// None for colours that stop short of a background: a window that cannot say says nothing, and is told nothing.
+pub fn ground_is_dark(colors: &[[u8; 3]]) -> Option<bool> {
+    let [red, green, blue] = *colors.get(PALETTE_BACKGROUND)?;
+    // The weights of Rec. 709 on the plain bytes, and the middle of the range as the line: the same for a window and for the palette that it is compared with.
+    Some(0.2126 * f32::from(red) + 0.7152 * f32::from(green) + 0.0722 * f32::from(blue) < 127.5)
+}
+
 /// When a helper wakes the Manager that started it: what `cursio agent start --notify` says, and what the row of a helper in a window can change. A wake is the report
 /// that the Manager's agent is given (it is typed to it, or starts a turn of it); the person sees the helper's end in the Thread, the roster and the Board either way.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1264,6 +1280,12 @@ pub struct PaneInfo {
     /// reader from before ignores the key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wake_mode: Option<WakeMode>,
+    /// The server made this pane to run a Thread: it holds the Thread's key (`Pane::chat`), and the Thread has not said that it is over. The command line asks it
+    /// where it must tell a Thread from a program in its own screen (`agent start --prompt` and `agent prompt` wait for a Thread's ready line, which a screen does not
+    /// print) and used to guess from the name of the program in front, `cursio` or the build that a Computer's link points at. A server from before says false, and the name
+    /// is the guess then; a reader from before ignores the key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub thread: bool,
 }
 
 /// What a test says of a pane when it is not what the test is about: a shell with the process id 1, 80 by 24 with a scrollback of 100,
@@ -1295,6 +1317,7 @@ pub(crate) fn pane_info_for_test(id: u32) -> PaneInfo {
         restarted_from: None,
         heard_secs: None,
         wake_mode: None,
+        thread: false,
     }
 }
 
@@ -1655,6 +1678,13 @@ pub enum Reply {
         away: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         away_for_ms: Option<u64>,
+    },
+    /// The ground that the programs of this server chose their colours for, dark or not (b4939): the ground of the window that sent the palette last (`Request::Palette`). Told to each window that said its own ground with its
+    /// palette, when it says it for the first time and whenever the ground changes; never to a window that has not, since one of an older build cannot read it. A window whose own ground is the other raises the contrast of the text of its
+    /// terminals until its person uses one.
+    ProgramsFor {
+        #[serde(default)]
+        dark: bool,
     },
     /// A plugin asks the person (`ui.input`, `ui.pick`, b2918): the question `prompt`, to be drawn in the one search. Unlike the replies above it is told only to a window that said
     /// `Request::PluginPrompts`, so a window of an older build is never sent what it cannot read. The window answers with `Request::PluginPromptAnswer` for the same `prompt`.
@@ -2993,6 +3023,14 @@ mod turn_hold_tests;
 #[cfg(test)]
 mod away_tests;
 
+/// What a window says of the ground it is drawn on and what the server tells of the ground that its programs chose for (`Request::Palette::dark`, `Reply::ProgramsFor`; b4939).
+#[cfg(test)]
+mod ground_tests;
+
 /// The workflow runs (`Request::Workflow`, `Reply::Workflow`; b2778): every verb read back as it was written, and what a peer leaves out.
 #[cfg(test)]
 mod workflow_tests;
+
+/// The word that says a pane was made to run a Thread (`PaneInfo::thread`; b5050): told only where it is true, read back as said, and read as false from a server before it.
+#[cfg(test)]
+mod pane_thread_tests;

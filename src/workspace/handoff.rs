@@ -43,6 +43,8 @@ pub(super) struct Source {
     pub name: String,
     /// The pane it is in, when it is in one: a conversation there is left a note.
     pub pane: Option<PaneId>,
+    /// The brief that is made of it is for the same agent to go on from, as a fork, and not for another agent: the new tab is called as a fork is, and the session it came from is not left a note.
+    pub fork: bool,
 }
 
 /// How long a chat that was started for a hand-off is waited for before its first message is given up on.
@@ -66,7 +68,7 @@ impl Workspace {
             .find(|tab| tab.focused == id)
             .and_then(|tab| tab.name.clone())
             .unwrap_or_else(|| switch.product.name().to_string());
-        Some(Source { product: switch.product, session: switch.session, cwd: switch.cwd, name, pane: Some(id) })
+        Some(Source { product: switch.product, session: switch.session, cwd: switch.cwd, name, pane: Some(id), fork: false })
     }
 
     /// How the agent in a pane forks its session, when it does: what a chat knows is what its agent said it can do.
@@ -76,20 +78,38 @@ impl Workspace {
         handoff::fork_route(source.product, chat, session)
     }
 
-    /// The lines that a menu of a pane has for carrying its session on: a fork where the agent has a way (the hand-off door is opened from
-    /// the agent's name in the head or from the palette, not from the pane's menu). Nothing for a pane that has no agent in it.
+    /// The lines that a menu of a pane has for carrying its session on: a fork where the agent has a way, or where a brief of the session can be read to begin one (the hand-off
+    /// door is opened from the agent's name in the head or from the palette, not from the pane's menu). Nothing for a pane that has no agent in it.
     pub(super) fn carry_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, Carry)> {
         let Some(source) = self.source_of_pane(id, cx) else { return Vec::new() };
-        let fork = self.pane_fork_route(id, &source, cx).is_some().then_some(tr!("Fork this session"));
-        carry_rows(fork, false)
+        let forks = self.pane_fork_route(id, &source, cx).is_some() || self.can_fork_by_brief(id, &source, cx);
+        carry_rows(forks.then_some(tr!("Fork this session")), false)
     }
 
-    /// The same for the row of a session that is over: its agent's own ways to fork, which need no conversation to ask, and the door of a
-    /// hand-off where the file that holds it is on this computer to be read.
+    /// The same for the row of a session that is over: its agent's own ways to fork, which need no conversation to ask, a fork from a brief where the file that holds the session is
+    /// on this computer to be read, and the door of a hand-off in the same case.
     pub(super) fn row_carry_lines(&self, product: Product, id: &str, readable: bool) -> Vec<(String, String, Carry)> {
-        let fork = handoff::fork_route(product, None, id).is_some().then_some(tr!("Fork"));
+        let by_brief = readable && self.machine.is_none() && self.can_start_here(product);
+        let fork = (handoff::fork_route(product, None, id).is_some() || by_brief).then_some(tr!("Fork"));
         let door = readable && self.machine.is_none() && !self.hand_off_targets(Some(product)).is_empty();
         carry_rows(fork, door)
+    }
+
+    /// Whether `product` is installed and can be started in a new tab here, in the form that suits it (`hand_off_targets`).
+    fn can_start_here(&self, product: Product) -> bool {
+        self.hand_off_targets(None).iter().any(|target| target.product == product)
+    }
+
+    /// Whether an agent that has no fork of its own can go on in a new tab that begins from a brief of this session: it can be started here, and there is something to make the brief
+    /// of: what was said in its Thread, or the file that holds its session, where that is on this computer and the list of sessions has it.
+    fn can_fork_by_brief(&self, id: PaneId, source: &Source, cx: &gpui_kit::App) -> bool {
+        if !self.can_start_here(source.product) {
+            return false;
+        }
+        match self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()) {
+            Some(log) => log.items.iter().any(|item| matches!(item, chat::Item::User { .. })),
+            None => self.machine.is_none() && source.session.as_deref().and_then(|session| self.listed_session(source.product, session)).is_some_and(|past| past.file.is_some()),
+        }
     }
 
     /// Does what a line of a menu of a pane that carries its session on says, and closes the menu. `at` is where the menu was: the door of
@@ -134,10 +154,26 @@ impl Workspace {
             return;
         }
         let Some(route) = self.pane_fork_route(id, &source, cx) else {
-            self.say_why(id, tr_f!("{} cannot fork this session", source.product.name()), true, cx);
+            self.fork_by_brief(id, source, window, cx);
             return;
         };
         self.fork_from(source, route, window, cx);
+    }
+
+    /// An agent that has no fork of its own goes on in a new tab that begins from a brief of this session, as a hand-off to another agent does, and nothing else changes: the session it
+    /// came from is left as it was. A Thread is forked from its last turn, as `/fork` does it (its rows go along); the screen of an agent, and a Thread that nothing was said in, are read
+    /// from the file that holds the session, where the list of sessions has it.
+    fn fork_by_brief(&mut self, id: PaneId, source: Source, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(target) = self.hand_off_targets(None).into_iter().find(|target| target.product == source.product) else {
+            self.say_why(id, tr_f!("{} cannot be started here", source.product.name()), true, cx);
+            return;
+        };
+        let last_said = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).and_then(|log| log.items.iter().rposition(|item| matches!(item, chat::Item::User { .. })));
+        if let Some(ix) = last_said {
+            self.fork_pane_from(id, ix, window, cx);
+            return;
+        }
+        self.hand_off_pane_to(id, Source { fork: true, ..source }, target, window, cx);
     }
 
     /// Branches a new chat pane seeded up to turn `ix` (`Fork from here`). When `ix` is in the last turn and the agent supports native
@@ -414,11 +450,17 @@ impl Workspace {
 
     /// The same for a session that is over, from its row in the list.
     pub(super) fn fork_row(&mut self, past: &sessions::Past, window: &mut Window, cx: &mut Context<Self>) {
+        let mut source = Source { product: past.product, session: Some(past.id.clone()), cwd: Some(past.cwd.clone()), name: past.title.clone(), pane: None, fork: false };
         let Some(route) = handoff::fork_route(past.product, None, &past.id) else {
-            cx.emit(WorkspaceEvent::Tell(tr_f!("{} cannot fork a session that is over", past.product.name())));
+            // The agent has no fork of its own: a new tab of the same agent begins from a brief that is read from the file that holds the session.
+            let Some(target) = self.hand_off_targets(None).into_iter().find(|target| target.product == past.product) else {
+                cx.emit(WorkspaceEvent::Tell(tr_f!("{} cannot be started here", past.product.name())));
+                return;
+            };
+            source.fork = true;
+            self.hand_off_file(source, past.clone(), target, window, cx);
             return;
         };
-        let source = Source { product: past.product, session: Some(past.id.clone()), cwd: Some(past.cwd.clone()), name: past.title.clone(), pane: None };
         self.fork_from(source, route, window, cx);
     }
 
@@ -464,6 +506,11 @@ impl Workspace {
             self.say_why(id, tr_f!("{} cannot be started here", to.name()), true, cx);
             return;
         };
+        self.hand_off_pane_to(id, source, target, window, cx);
+    }
+
+    /// The brief of the session in pane `id` is made, for `target` to begin from: a hand-off to another agent, or (`source.fork`) a fork of the same agent that has none of its own.
+    fn hand_off_pane_to(&mut self, id: PaneId, source: Source, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         let carry = self.handoff_choice(id, cx);
         let folder = source.cwd.clone().unwrap_or_default();
         let origin = |session: Option<String>| Origin {
@@ -479,7 +526,8 @@ impl Workspace {
         });
         match from_chat {
             Some(brief) if brief.asks == 0 && brief.last.is_empty() => {
-                self.say_why(id, tr!("Nothing was said in this session yet: there is nothing to hand off").to_string(), true, cx);
+                let words = if source.fork { tr!("Nothing was said in this session yet: there is nothing to fork") } else { tr!("Nothing was said in this session yet: there is nothing to hand off") };
+                self.say_why(id, words.to_string(), true, cx);
             }
             Some(brief) => self.hand_off_now(source, brief, true, carry, target, window, cx),
             None => match source.session.clone().and_then(|session| self.listed_session(source.product, &session)) {
@@ -495,7 +543,7 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Tell(tr_f!("{} cannot be started here", to.name())));
             return;
         };
-        let source = Source { product: past.product, session: Some(past.id.clone()), cwd: Some(past.cwd.clone()), name: past.title.clone(), pane: None };
+        let source = Source { product: past.product, session: Some(past.id.clone()), cwd: Some(past.cwd.clone()), name: past.title.clone(), pane: None, fork: false };
         self.hand_off_file(source, past.clone(), target, window, cx);
     }
 
@@ -617,14 +665,15 @@ impl Workspace {
         self.open_tab(source.cwd.clone(), Some(format!("{line}\r")), window, cx);
         let pane = self.tabs.get(self.active).map(|tab| tab.focused);
         if let Some(tab) = self.tabs.get_mut(self.active) {
-            tab.name = Some(format!("{} \u{2190} {from}", target.label));
+            tab.name = Some(if source.fork { handoff::forked_name(&source.name) } else { format!("{} \u{2190} {from}", target.label) });
         }
         if let (true, Some(pane)) = (target.chat, pane) {
             self.say_when_up(pane, prompt, unsent_brief_words(saved.as_deref()), window, cx);
         }
-        // The original keeps its conversation as it was: a line says where the work went.
-        let words = tr_f!("Handed off to {}", target.label);
-        let note = source.pane.and_then(|pane| self.panes.get(&pane)).map(|pane| pane.terminal.clone()).filter(|terminal| terminal.read(cx).chat().is_some());
+        // The original keeps its conversation as it was: a line says where the work went. A fork says so in the window's own words and leaves the conversation as it is, as a fork of an agent that
+        // has its own way is told (`fork_from`).
+        let words = if source.fork { tr_f!("Forked {} into a new tab, from a brief of the session", from) } else { tr_f!("Handed off to {}", target.label) };
+        let note = source.pane.filter(|_| !source.fork).and_then(|pane| self.panes.get(&pane)).map(|pane| pane.terminal.clone()).filter(|terminal| terminal.read(cx).chat().is_some());
         match note {
             Some(terminal) => {
                 // A chat that cannot be told now (its link is down, or it is signing in) gets the line in the window's own words instead.

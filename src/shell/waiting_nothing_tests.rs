@@ -1,4 +1,4 @@
-//! The jump key (`Go to the next agent that waits for you`) with no agent that waits for the person: it stays where it is and says so on the pill, in the words of
+//! The jump key (`Next agent that waits, on any computer`) with no agent that waits for the person: it stays where it is and says so on the pill, in the words of
 //! `rail::jump_nowhere_words` (it did nothing and said nothing, so that a person could not tell it from a broken key). The shell is GPUI's test platform over a
 //! session that is closed, so no agent is on the rail; where one waits the key goes to it, which `rail::Jumped` pins beside the rail.
 

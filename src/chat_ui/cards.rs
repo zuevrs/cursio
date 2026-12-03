@@ -101,6 +101,15 @@ impl SilentBad {
             SilentBad::Unasked | SilentBad::Looking => None,
         }
     }
+
+    /// The state once the look at the program's version came back with `words`: told, when the start that asked is still the one that waits for the answer. A start that is over
+    /// has put it back to `Unasked` (`render`), and an answer that comes after that is of a start that is gone: the next start asks for itself.
+    pub(super) fn answered(self, words: Option<&'static str>) -> SilentBad {
+        match self {
+            SilentBad::Looking => SilentBad::Told(words),
+            other => other,
+        }
+    }
 }
 
 impl ChatView {
@@ -129,7 +138,7 @@ impl ChatView {
         cx.spawn(async move |this, cx| {
             let words = cx.background_executor().spawn(async move { crate::catalogue::known_bad_in(card) }).await;
             let _ = this.update(cx, |this, cx| {
-                this.silent_bad = SilentBad::Told(words);
+                this.silent_bad = this.silent_bad.answered(words);
                 cx.notify();
             });
         })
@@ -192,13 +201,26 @@ pub(super) fn starting_words_at(who: &str, preparing: Option<u32>, waited: Durat
     format!("{words} {}", crate::elapsed::took_secs(waited.as_secs()))
 }
 
-/// What a start whose card says it is long says under its count, so that a person who reads `Starting Hermes Agent… 14s` is told it is not stuck: where the card names a start that takes long
-/// (`VendorSpec::initialize_within_secs`: the launcher of Hermes Agent syncs a new data root before it answers, 20 to 82 s) the first start takes about as long as the card's own number of
-/// seconds (`typical_start_secs`), told in minutes. None for an agent whose card says nothing of a long start. `command` finds the card as the clock of a start finds it.
-pub(super) fn long_start_words(who: &str, command: Option<&str>) -> Option<String> {
+/// The card of the agent whose first start is long, when the Thread's agent is one, so that a person who reads `Starting Hermes Agent… 14s` is told it is not stuck: where the card names a start
+/// that takes long (`VendorSpec::initialize_within_secs`: the launcher of Hermes Agent syncs a new data root before it answers, 20 to 82 s) the first start takes about as long as the card's own
+/// number of seconds (`typical_start_secs`), told in minutes by `first_start_words`. None for an agent whose card says nothing of a long start. `command` finds the card as the clock of a start finds it.
+fn long_start_card(who: &str, command: Option<&str>) -> Option<&'static crate::vendors::VendorSpec> {
     let card = crate::vendors::acp_vendor(&program_words(command), who, false)?;
     card.initialize_within_secs?;
-    Some(first_start_words(card.typical_start_secs))
+    Some(card)
+}
+
+/// Which Thread said the long first start of each agent in this run of the app: the card's key, and the view that drew the line. The words say what a FIRST start is, so a person is told once, by the
+/// first Thread of the agent that waits as long as the count says; that Thread says them for as long as its start goes on (they come back with its frames), and the Threads of the same agent that
+/// follow have the count alone (b4958: the second Thread of a day was told `The first start takes about a minute` too, under the count of every start that went past 6 seconds).
+#[derive(Default)]
+struct SaidLong(std::collections::HashMap<&'static str, gpui_kit::EntityId>);
+
+impl gpui_kit::Global for SaidLong {}
+
+/// Whether the Thread drawn by `view` is the one that says the long first start of the agent with this card `key`: the first to ask says it, and is the only one that does.
+fn says_long_first_start(key: &'static str, view: gpui_kit::EntityId, cx: &mut App) -> bool {
+    *cx.default_global::<SaidLong>().0.entry(key).or_insert(view) == view
 }
 
 /// `The first start takes about a minute.` for a start of `typical` seconds, and the same in the window's own way of saying a time (`2m`) for a longer one.
@@ -491,9 +513,13 @@ impl RenderOnce for Starting {
             })
             .detach();
         }
-        // A start that the card calls long (`long_start_words`) says so under the count from the moment the count begins, so that the seconds do not read as a hang; it is told of the
+        // A start that the card calls long (`long_start_card`) says so under the count from the moment the count begins, so that the seconds do not read as a hang; it is told of the
         // agent and not of the time that went by, so a picture that takes no count has none of it.
-        let long = long_start_words(&self.who, self.command.as_deref()).filter(|_| waited >= COUNT_FROM);
+        // The words are those of a FIRST start, so only the first Thread of the agent that waits this long says them (`says_long_first_start`); the next has the count alone.
+        let long = long_start_card(&self.who, self.command.as_deref())
+            .filter(|_| waited >= COUNT_FROM)
+            .filter(|card| says_long_first_start(card.key, window.current_view(), cx))
+            .map(|card| first_start_words(card.typical_start_secs));
         if waited < after {
             return match (slow, long) {
                 (true, _) => stacked(line, under(tr!(SLOW_SHELL).to_string())),
@@ -1527,7 +1553,7 @@ pub(super) fn retry_button_as(primary: bool, theme: Theme, view: &WeakEntity<Cha
     // The one chain of every button of a way out (`error_button_as`): it gives the filled one its fill as well as its ink, where the kit alone laid the fill at a fifth of its
     // strength and left the words of `Try again` (the ink of a filled pill) on a washed ground, 2.3 to 1.
     named(
-        error_button_as(Button::new("chat-retry").label(chat_states::words::TRY_AGAIN), primary, theme, cx)
+        error_button_as(Button::new("chat-retry").label(tr!(chat_states::words::TRY_AGAIN)), primary, theme, cx)
             .key_context(crate::controls::stop_context("chat-retry"))
             .on_click(move |_: &ClickEvent, _, cx| {
                 // The card of a failed turn has done what it was for once the question is said (`error_card`), so the view is drawn again at once.
@@ -1762,7 +1788,7 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
     let copy_id = request_id.map(|_| {
         let (raw, agent) = (words.to_string(), who.to_string());
         named(
-            thread_card::action(("chat-error-copy-id", ix), "chat-error-copy-request-id", chat_states::words::COPY_REQUEST_ID, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
+            thread_card::action(("chat-error-copy-id", ix), "chat-error-copy-request-id", tr!(chat_states::words::COPY_REQUEST_ID), dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(crate::chat_msgs::failure_copy(&raw, &agent, crate::limits::now())));
             }),
             || "chat-error-copy-request-id".to_string(),
@@ -1788,7 +1814,7 @@ pub(super) fn dismiss_error_button(ix: usize, theme: Theme, view: &WeakEntity<Ch
 /// (`ChatView::stop_handle`), which the caller asks of the view because the card is drawn while the view is being drawn and cannot be read through its handle.
 pub(super) fn failure_more(ix: usize, name: &'static str, handle: FocusHandle, expanded: bool, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let view = view.clone();
-    let label = if expanded { chat_states::words::LESS } else { chat_states::words::MORE };
+    let label = tr!(if expanded { chat_states::words::LESS } else { chat_states::words::MORE });
     let toggle = div()
         .id((name, ix))
         .flex_none()
@@ -2143,7 +2169,7 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         };
         let can_edit = by_user && edit_box::editable(actual, &chat_msgs::Now::of(log));
         let over = !by_user && this.slots.get(ix).is_some_and(|slot| slot.over);
-        let lineless = over && super::list_slots::work_follows(&log.items, &this.slots, ix);
+        let lineless = over && super::list_slots::work_follows(&log.items, log.history, &this.slots, ix);
         let running = by_user && chat_msgs::turn_runs(log, ix);
         let reviewing = if actions.contains(&Action::Review) { this.review_going_at(ix, cx) } else { None };
         Some(StripFacts { actions, copied, over, lineless, focus, confirm, stamp, stamped_at, worked, asking, then, can_edit, running, reviewing })
@@ -2842,10 +2868,10 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     let dim = dim(theme);
     let more_key = format!("edits-more-{ix}");
     let (more_open, moving) = view.read_with(cx, |this, _| this.disclosure(&more_key, false, thread_card::EASE)).unwrap_or((false, None));
-    let turn_state = view.read_with(cx, |this, _| this.turn_change_state(ix)).unwrap_or_default();
+    // What the card stands at is one answer (`undo::Standing`): its words and its two buttons are read from it, and so are the presses of them.
+    let standing = view.read_with(cx, |this, cx| this.turn_standing(ix, cx)).unwrap_or(undo::Standing::Open);
     let (keep_view, revert_view, review) = (view.clone(), view.clone(), view.clone());
-    let kept = turn_state == chat_tools::HunkState::Accepted;
-    let reverted = turn_state == chat_tools::HunkState::Rejected || undo::footer_undone(ix, view, cx);
+    let kept = standing == undo::Standing::Kept;
     let ground = seat.ground(theme);
     // The mark of the row that says what is left unsaid, and its words, are a step under the quiet ink (`Row::faint`).
     let faint = legible_on(theme.text_dim, ground, theme);
@@ -2868,14 +2894,15 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     .into_any_element();
     let undo = named(
         named(
-            div().child(if reverted {
-                thread_card::said(("turn-revert", ix), tr!("Undone"), red(theme)).into_any_element()
-            } else {
-                thread_card::action(("turn-revert", ix), format!("turn-revert-{ix}"), tr!("Undo all"), dim)
+            div().child(match standing {
+                undo::Standing::PutBack => thread_card::said(("turn-revert", ix), tr!("Undone"), red(theme)).into_any_element(),
+                // The files are being read and put back: the word of it stands where the button was, and there is no second press to make.
+                undo::Standing::Putting => thread_card::said(("turn-revert", ix), tr!("Undoing\u{2026}"), dim).into_any_element(),
+                undo::Standing::Open | undo::Standing::Kept => thread_card::action(("turn-revert", ix), format!("turn-revert-{ix}"), tr!("Undo all"), dim)
                     .on_click(move |_: &ClickEvent, window, cx| {
                         revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
                     })
-                    .into_any_element()
+                    .into_any_element(),
             }),
             move || format!("turn-revert-{ix}"),
         ),
@@ -2969,8 +2996,10 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
             .mark(name)
     });
     let undo_line = undo::footer_line(ix, theme, view, cx).map(|line| div().w_full().px(px(seat.measures().side)).pb(px(S1)).child(line));
+    // Nothing is left to keep of what was put back, and nothing is kept while the files are being put back: the card has no `Keep all` then (b4840).
+    let ways: Vec<AnyElement> = if standing.offers_ways() { vec![undo, keep, review] } else { vec![undo, review] };
     let head = Head::new(("edits", ix), turn::changed_words(files.len()))
-        .actions([undo, keep, review])
+        .actions(ways)
         .press(
             move |_: &ClickEvent, _, cx| {
                 all_view.update(cx, |this, cx| this.toggle_all(&diff_keys, ix, cx)).ok();
@@ -3273,7 +3302,8 @@ fn read_weight(path: &Path) -> Option<KeptWeight> {
 pub(super) fn bytes_shown(bytes: u64) -> String {
     match bytes {
         0..=1023 => tr_f!("{bytes} B", bytes = bytes),
-        1024..=1_048_575 => tr_f!("{size} KB", size = format!("{:.0}", bytes as f64 / 1024.0)),
+        // Up to the size whose kilobytes still round to less than 1024: a size just under a megabyte is said in megabytes (1,048,575 B is not `1024 KB`).
+        1024..=1_048_063 => tr_f!("{size} KB", size = format!("{:.0}", bytes as f64 / 1024.0)),
         _ => tr_f!("{size} MB", size = format!("{:.1}", bytes as f64 / 1_048_576.0)),
     }
 }

@@ -367,8 +367,8 @@ impl Workspace {
             if local {
                 palette.with_way(
                     "palette-open-folder",
-                    projects::OPEN_FOLDER,
-                    projects::WHAT_A_PROJECT_IS,
+                    tr!(projects::OPEN_FOLDER),
+                    tr!(projects::WHAT_A_PROJECT_IS),
                     Choice::Command(Command::OpenFolder),
                 )
             } else {

@@ -1,8 +1,8 @@
 //! The card that chooses what stands behind the Threads: `Scene...` of the palette and the row `Thread background` of Settings open this one card (A1145: the scenes were chosen in
 //! Settings with the Thread covered, and "Settings must be closed to see which is which").
 //!
-//! Every background of the list is a live thumbnail: the five of ours first, then the pictures of the plugins under the kind of look each is made for (`made_for`, measured from the
-//! picture itself). The pointer or an arrow key PREVIEWS the one it is on behind the card, as a colour scheme is tried on a look (`Shell::try_looks`): nothing is written, and the
+//! Every background of the list is a live thumbnail: the looks that are no scene first (`No theme`), then the scenes under the kind of window each says it is made for (`dark` of its manifest; one that
+//! says nothing is measured from its picture, `made_for`), and a scene that has a twin for the other kind of window names it under the list while it is pointed at. The pointer or an arrow key PREVIEWS the one it is on behind the card, as a colour scheme is tried on a look (`Shell::try_looks`): nothing is written, and the
 //! Threads of every window wear it at once (`backdrops::set_preview`). Return or a click chooses it and writes it; Escape or the close button puts the old one back. The card is a card
 //! at the right of the window with no scrim, as the editor of a colour scheme is (`theme_editor_ui`): a card that stood over the middle would hide what it is for.
 //!
@@ -19,7 +19,7 @@ use crate::config::ThreadBackground;
 use crate::config_edit::{Change, Pick};
 use crate::controls;
 use crate::design::{self, Surface as _, Tone};
-use crate::picture_cache::{self, Picture};
+use crate::picture_cache::Picture;
 use crate::plugin_scenes::SceneData;
 use crate::probe::named;
 use crate::scale::px;
@@ -34,11 +34,22 @@ use gpui_kit::{
 };
 use crate::design::{Form, Shaped};
 
+mod small;
 mod thumb;
+
+/// What the tests that say which pictures a card keeps ask: the files that it holds and the size each is kept at, whether it has anything of a file, and how many bytes of pixels it holds (`small`).
+#[cfg(test)]
+pub(crate) use small::{held as pictures_held, holds as holds_picture, weight as pictures_weight};
+
+/// The room of a tile in pixels on a screen of `scale` pixels to a point: what the tests that say what a card keeps compare the size of a picture to.
+#[cfg(test)]
+pub(crate) fn tile_room(scale: f32) -> (u32, u32) {
+    small::room_in_pixels(TILE, scale)
+}
 
 // ---- what a picture is made for --------------------------------------------------------------------------------
 
-/// What kind of look a background is made for: the five of ours take the inks of whichever look is worn, and a picture of a plugin is dark or light and is best on a look that is.
+/// What kind of window a background is made for: the looks that are no scene take the inks of whichever look is worn, and a scene is made for a dark window or a light one and is best on a look that is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Made {
     Anywhere,
@@ -47,18 +58,23 @@ pub enum Made {
 }
 
 impl Made {
-    /// The words over its group of the card.
+    /// The words over its group of the card: the original's own heads for the two kinds of window.
     pub fn heading(self) -> &'static str {
         match self {
-            Made::Anywhere => tr!("Built in"),
-            Made::ForDark => tr!("For a dark theme"),
-            Made::ForLight => tr!("For a light theme"),
+            Made::Anywhere => tr!("No theme"),
+            Made::ForDark => tr!("For dark windows"),
+            Made::ForLight => tr!("For light windows"),
         }
+    }
+
+    /// The kind that a scene says it is made for (`SceneData::dark`).
+    fn of_window(dark: bool) -> Made {
+        if dark { Made::ForDark } else { Made::ForLight }
     }
 }
 
-/// The mean brightness (`luma`, 0 to 255) from which a picture counts as made for a light look. The eight scenes of the plugin that Cursio carries measure under 20 or over 215, so the
-/// line is near none of them; a plugin whose picture lies between has the side it is nearer to.
+/// The mean brightness (`luma`, 0 to 255) from which a picture counts as made for a light look, for a scene that does not say which window it is made for. The scenes that Cursio carries all say it; a
+/// scene that does not has the side its picture is nearer to.
 pub const LIGHT_FROM: f32 = 128.0;
 
 /// Which look a picture is made for, from the colours of its blocks (`scene_paint::tones_of`: the alpha of a block is how much of it the picture covers, and counts for as much). None where
@@ -237,16 +253,21 @@ const MARGIN: f32 = 12.0;
 /// How tall the picture of a tile is, and how far apart the tiles stand.
 const THUMB_HEIGHT: f32 = 62.0;
 const GAP: f32 = 8.0;
+/// How big the picture of a tile is, in points before the interface's own scale: what is left of the card's width after its padding and the gaps, shared by the `COLUMNS` tiles of a row, and `THUMB_HEIGHT`
+/// tall. The row of Settings draws a scene smaller than this. A picture is kept at no more than this size, whatever size its file has (`small`).
+const TILE: (f32, f32) = ((WIDTH - 2.0 * design::LG - (COLUMNS as f32 - 1.0) * GAP) / COLUMNS as f32, THUMB_HEIGHT);
 /// What the card holds besides its list, in points: the head, the line under it and the room round them.
 const CHROME: f32 = 112.0;
 /// What the row of the two choices adds where a project is there: the track and the gap above it.
 const SCOPE_ROW: f32 = 38.0;
+/// How tall the line is that names the twin of the scene pointed at, with the gap above it; the list is that much shorter where the card has the line.
+const TWIN_LINE: f32 = 16.0;
 
 pub struct SceneCard {
     focus: FocusHandle,
     scroll: ScrollHandle,
     theme: Theme,
-    /// Every background there was when the card opened, and what each is called (`backdrops::labels`).
+    /// Every background there was when the card opened, or when the plugins last changed under it (`scenes_changed`), and what each is called (`backdrops::labels`).
     list: Vec<Backdrop>,
     names: Vec<SharedString>,
     /// The kind of look each is made for: none while a picture of a scene is still being read.
@@ -268,7 +289,14 @@ impl SceneCard {
     pub fn new(theme: Theme, general: ThreadBackground, front: Option<Front>, cx: &mut Context<Self>) -> Self {
         let list = backdrops::all();
         let names = backdrops::labels(&list);
-        let made = list.iter().map(|entry| if matches!(entry.draw, Draw::Scene(_)) { None } else { Some(Made::Anywhere) }).collect();
+        let made = list
+            .iter()
+            .map(|entry| match &entry.draw {
+                // A scene that says which window it is made for stands there at once; one that does not is measured from its picture (`measure`).
+                Draw::Scene(scene) => scene.dark.map(Made::of_window),
+                _ => Some(Made::Anywhere),
+            })
+            .collect();
         let mut card = SceneCard { focus: cx.focus_handle(), scroll: ScrollHandle::new(), theme, list, names, made, general, front, thread: None, scope: Scope::All, at: 0 };
         card.scope = card.opening_scope();
         card.at = card.worn_at().unwrap_or(0);
@@ -306,6 +334,44 @@ impl SceneCard {
     /// The keyboard goes to the card, where the arrows, Return and Escape are heard.
     pub fn take_keyboard(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.focus, cx);
+    }
+
+    /// The plugins that give scenes changed while the card was open (one was turned on or off or taken away, or its pictures were drawn again): the list is made again from the backgrounds there are now, where it
+    /// was the ones there were when the card opened (b4917). What was told of a scene that is still there as it was (the kind of look it is made for) is kept, so that its picture is not read again; the entry
+    /// that the pointer is on stays under it, and where that entry is gone the pointer goes to the one that stands, and nothing that was tried stays worn.
+    pub fn scenes_changed(&mut self, cx: &mut Context<Self>) {
+        let list = backdrops::all();
+        let same = |before: &Backdrop, now: &Backdrop| {
+            before.key == now.key
+                && match (&before.draw, &now.draw) {
+                    (Draw::Scene(before), Draw::Scene(now)) => before == now,
+                    (Draw::Scene(_), _) | (_, Draw::Scene(_)) => false,
+                    _ => true,
+                }
+        };
+        if list.len() == self.list.len() && list.iter().zip(&self.list).all(|(now, before)| same(before, now)) {
+            return;
+        }
+        let held = self.list.get(self.at).map(|entry| entry.key.clone());
+        let made = list
+            .iter()
+            .map(|entry| match self.list.iter().position(|before| same(before, entry)) {
+                Some(place) => self.made[place],
+                None if matches!(entry.draw, Draw::Scene(_)) => None,
+                None => Some(Made::Anywhere),
+            })
+            .collect();
+        self.names = backdrops::labels(&list);
+        self.list = list;
+        self.made = made;
+        match held.and_then(|key| self.list.iter().position(|entry| entry.key == key)) {
+            Some(at) => self.at = at,
+            None => {
+                self.at = self.worn_at().unwrap_or(0);
+                cx.emit(SceneCardEvent::Try(None));
+            }
+        }
+        cx.notify();
     }
 
     /// The window's colours changed: the card is drawn in them.
@@ -419,7 +485,7 @@ impl SceneCard {
         }
     }
 
-    /// Reads the kind of every scene whose first picture has been read (the same picture the tile draws, from the same bounded cache), so a scene stands in its group as soon as it can be told.
+    /// Reads the kind of every scene whose first picture has been read (the same picture the tile draws, from the same cache at the size of a tile), so a scene stands in its group as soon as it can be told.
     fn measure(&mut self, window: &mut Window, cx: &mut App) {
         for at in 0..self.list.len() {
             if self.made[at].is_some() {
@@ -442,8 +508,30 @@ impl SceneCard {
         captions(&plain, &self.names, &self.kinds())
     }
 
+    /// Whether any scene of the list has a twin, so that the card keeps a line for it.
+    fn has_twins(&self) -> bool {
+        self.list.iter().any(|entry| matches!(&entry.draw, Draw::Scene(scene) if scene.twin.is_some()))
+    }
+
+    /// The words that name the twin of the entry `at` for the other kind of window, as the original's card names it under a scene's row (`For light windows: Halftone Dawn`): none where the scene has no
+    /// twin, or its twin is not in the list now (its plugin has changed).
+    fn twin_line(&self, at: usize) -> Option<SharedString> {
+        let Draw::Scene(scene) = &self.list.get(at)?.draw else { return None };
+        let twin = scene.twin.as_deref()?;
+        let kinds = self.kinds();
+        let (found, name) = self
+            .list
+            .iter()
+            .enumerate()
+            .find_map(|(found, entry)| matches!(&entry.draw, Draw::Scene(other) if other.plugin == scene.plugin && other.id == twin).then(|| (found, entry.label())))?;
+        Some(SharedString::from(match kinds[found] {
+            Made::ForDark => tr_f!("For dark windows: {name}", name = name),
+            _ => tr_f!("For light windows: {name}", name = name),
+        }))
+    }
+
     /// What the card says of itself, for a script and for tests: the one that stands, the one that is pointed at, the tiles in the order they are drawn, and the names that stand under them in the order of
-    /// the list (a scene that reads like another of its group says its plugin).
+    /// the list (a scene that reads like another of its group says its plugin), and the twin of the one that is pointed at where it has one.
     pub fn describe(&self) -> String {
         let key = |at: usize| self.list.get(at).map_or_else(String::new, |entry| entry.key.to_string());
         // One item for each group: its heading and then its tiles, the rows of a group one after another.
@@ -487,6 +575,9 @@ impl SceneCard {
             rows.join(" | "),
             names.join(" | ")
         );
+        if let Some(twin) = self.twin_line(self.at) {
+            said.push_str(&format!("  scene card twin: {twin}\n"));
+        }
         said.push_str(&scope);
         said.push_str(&thread);
         said
@@ -556,7 +647,7 @@ impl SceneCard {
             .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.point_at(at, cx)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose(at, cx)))
             .child(frame)
-            .child(div().w_full().truncate().text_center().text_size(px(11.5)).text_color(if pointed { theme.text } else { theme.text_dim }).child(caption));
+            .child(div().w_full().line_clamp(2).text_ellipsis().text_center().text_size(px(11.5)).text_color(if pointed { theme.text } else { theme.text_dim }).child(caption));
         named(tile, move || name).into_any_element()
     }
 
@@ -606,10 +697,11 @@ impl SceneCard {
     }
 }
 
-/// The kind of look a scene is made for, from its first picture, which is the back of it: none while the picture is being read, and the dark side where it cannot be read or has no colour to tell.
+/// The kind of look a scene is made for, from its first picture, which is the back of it (the picture as the card keeps it, at the size of a tile: the blocks that it is told by are the same): none while
+/// the picture is being read, and the dark side where it cannot be read or has no colour to tell.
 fn made_of(scene: &SceneData, window: &mut Window, cx: &mut App) -> Option<Made> {
     let Some(layer) = scene.layers.first() else { return Some(Made::ForDark) };
-    match picture_cache::loaded_layer(&layer.file, window, cx) {
+    match small::covering(&layer.file, window, cx) {
         Picture::Reading => None,
         Picture::Unreadable => Some(Made::ForDark),
         Picture::Ready(image) => {
@@ -635,7 +727,7 @@ pub fn thumbnail(entry: &Backdrop, theme: &Theme) -> AnyElement {
             .iter()
             .filter(|layer| layer.rest > 0.0)
             .map(|layer| {
-                img(picture_cache::layer_source(layer.file.clone()))
+                img(small::cover(layer.file.clone()))
                     .absolute()
                     .inset_0()
                     .size_full()
@@ -646,7 +738,6 @@ pub fn thumbnail(entry: &Backdrop, theme: &Theme) -> AnyElement {
                     .into_any_element()
             })
             .collect(),
-        Draw::Pieces { plan, .. } => vec![backdrops::thumbnail_of(*plan, *theme)],
         Draw::Field => vec![letters(theme)],
         Draw::Nothing => Vec::new(),
     };
@@ -680,7 +771,9 @@ impl Render for SceneCard {
         let captions = self.captions();
         let viewport = window.viewport_size();
         let top = BAR_HEIGHT + MARGIN;
-        let chrome = CHROME + if self.front.is_some() || self.thread.is_some() { SCOPE_ROW } else { 0.0 };
+        let twins = self.has_twins();
+        let scope = if self.front.is_some() || self.thread.is_some() { SCOPE_ROW } else { 0.0 };
+        let chrome = CHROME + scope + if twins { TWIN_LINE + 10.0 } else { 0.0 };
         let list_most = (f32::from(viewport.height) - top - MARGIN - chrome).max(120.0);
         let body: Vec<AnyElement> = lines
             .iter()
@@ -718,6 +811,8 @@ impl Render for SceneCard {
         });
         let hint = div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(tr!("Point at one to see it behind the Thread. Return chooses it, Escape puts the old one back")));
         let list = div().id("scene-card-list").flex().flex_col().gap(px(GAP)).max_h(gpui_kit::px(list_most)).overflow_y_scroll().track_scroll(&self.scroll).children(body);
+        // The twin of the scene that is pointed at, on a line of its own that stands where it is whether it has words or not, so that the list does not move under the pointer; a card of scenes that have no twins has none.
+        let twin = twins.then(|| div().h(px(TWIN_LINE)).flex_none().truncate().text_size(px(11.5)).text_color(theme.text_dim).children(self.twin_line(self.at)));
         let card = widgets::card_of(theme, design::CARD)
             .w(px(WIDTH))
             .max_w_full()
@@ -730,7 +825,8 @@ impl Render for SceneCard {
             .child(head)
             .children(scope_row)
             .child(hint)
-            .child(list);
+            .child(list)
+            .children(twin);
         // Over the window with NO scrim and at the right, as the editor of a colour scheme stands: the Thread behind is what the card is for, so it is seen whole beside the card, and a press
         // on the window beside it does nothing (Escape and the close button put the card away).
         div()

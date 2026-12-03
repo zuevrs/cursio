@@ -72,15 +72,53 @@ fn a_week_of_screenshots_drawn_a_thousand_times_faster_never_holds_more_than_the
         for picture in &mut held {
             picture.1 += Duration::from_secs(3);
         }
-        held.push((SCREENSHOT, Duration::ZERO));
+        // What a screenshot weighs held: its pixels and the texture of them (`held_weight`), so that the bound is the memory that the pictures take.
+        held.push((held_weight(SCREENSHOT), Duration::ZERO));
         let gone = how_many_go(&held, ROOM);
         held.drain(..gone);
         most_held = most_held.max(held.len());
         most_weight = most_weight.max(held.iter().map(|picture| picture.0).sum::<usize>());
     }
     assert!(most_held <= MOST, "{most_held} pictures were held at the most");
+    // The last `SAFE` are never let go for their weight (what is on the screen has to stay loaded), so what is held is the bound, or those newest, whichever is more. With the texture
+    // counted twelve Retina screenshots are 475 MiB, over the bound: they are the screenful, and the thirteenth is what the bound lets go.
+    let screenful = SAFE * held_weight(SCREENSHOT);
+    assert!(most_weight <= MOST_BYTES.max(screenful), "{most_weight} bytes were held at the most, over {}", MOST_BYTES.max(screenful));
+    assert_eq!(held.len(), SAFE.max(MOST_BYTES / held_weight(SCREENSHOT)), "the screenful stays, and nothing else of that weight");
+}
+
+/// A picture of one megapixel decoded: 4 MB of pixels.
+const PHOTO: usize = 1000 * 1000 * 4;
+
+#[test]
+fn a_week_of_pictures_of_a_few_megabytes_is_bound_by_their_pixels_and_their_textures_together() {
+    // Pictures beyond the screenful are held up to the bound, and the bound is what the memory takes: pixels and texture, so 33 of these where it let 67 stay when it counted the
+    // pixels alone (and held twice the 256 MiB that it said).
+    const DRAWN: usize = 150_000;
+    let mut held: Vec<(usize, Duration)> = Vec::new();
+    let mut most_weight = 0;
+    for _ in 0..DRAWN {
+        for picture in &mut held {
+            picture.1 += Duration::from_secs(3);
+        }
+        held.push((held_weight(PHOTO), Duration::ZERO));
+        let gone = how_many_go(&held, ROOM);
+        held.drain(..gone);
+        most_weight = most_weight.max(held.iter().map(|picture| picture.0).sum::<usize>());
+    }
     assert!(most_weight <= MOST_BYTES, "{most_weight} bytes were held at the most, over {MOST_BYTES}");
-    assert_eq!(held.len(), MOST_BYTES / SCREENSHOT, "the bytes are what bound screenshots: {} of them fit", MOST_BYTES / SCREENSHOT);
+    assert_eq!(held.len(), MOST_BYTES / held_weight(PHOTO));
+    assert_eq!(held.len(), 33, "of 8 MB each, texture counted, in 256 MiB");
+}
+
+#[test]
+fn a_picture_weighs_its_pixels_and_the_texture_that_the_card_keeps_of_them() {
+    // Mended to the new fact (the bound counts the texture): a picture of 3 x 2 pixels is 24 bytes of pixels, and drawing it makes a texture of 24 more that is given back only
+    // with the picture, so it weighs 48; a GIF counts every frame the same way.
+    let one = RenderImage::new(vec![Frame::new(RgbaImage::new(3, 2))]);
+    assert_eq!(weight_of(&one), 48, "pixels and texture");
+    let gif = RenderImage::new(vec![Frame::new(RgbaImage::new(3, 2)), Frame::new(RgbaImage::new(3, 2)), Frame::new(RgbaImage::new(3, 2))]);
+    assert_eq!(weight_of(&gif), 3 * 48, "every frame of it");
 }
 
 #[test]

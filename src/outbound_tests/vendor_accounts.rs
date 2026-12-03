@@ -309,7 +309,7 @@ const CREDENTIAL_NAME_LINES: &[(&str, usize, &str)] = &[
     ("vendors/gemini.rs", 2, "`oauth_creds.json`: the sign-in check of the card, and one of the marks that a folder is Gemini CLI's own (`folder_is_its_own`), each asked as a file that is there"),
     ("vendors/opencode.rs", 1, "the sign-in check of the card: `~/.local/share/opencode/auth.json`, asked as a file that is there"),
     ("vendors/pi.rs", 1, "the sign-in check of the card: `~/.pi/agent/auth.json`, asked as a file that is there"),
-    ("workspace/ship_text.rs", 1, "a deny list: a file with such a name is never given as text, whatever it holds"),
+    ("workspace/ship_text.rs", 2, "a deny list in two lines (the plain names, and the names that a cloud's tools give a key file, `gcp-credentials.json`): a file with such a name is never given as text, whatever it holds"),
 ];
 
 /// The lines that name a file of a login.

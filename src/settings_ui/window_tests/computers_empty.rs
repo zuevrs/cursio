@@ -1,6 +1,7 @@
 //! Settings, Computers, where there is no computer but this Mac (Rex Beta's Remote Hosts page has a card of that kind): the card of the list says in a picture, a sentence and a line what a
-//! computer is for and shows an address as a real one looks, the one button that takes the person to the field stands under the card, and the block `SSH agent` stands too, so that a person who
-//! has no computer yet can see that ssh reaches their keys before the first is added.
+//! computer is for and shows an address as a real one looks, the field that adds one stands under the card with the words `Add a computer` over it and no button of the same words between them
+//! (b4532: the button only took the person to a field that was drawn right below it; its test, which pressed it, went with it), and the block `SSH agent` stands too, so that a person who has no
+//! computer yet can see that ssh reaches their keys before the first is added.
 
 use super::*;
 use crate::ssh_agent::{Standing, say_in_test};
@@ -11,34 +12,24 @@ fn with_a_computer() -> Config {
 }
 
 #[gpui_kit::test]
-fn a_list_with_only_this_mac_says_what_it_is_for_in_its_card_and_has_one_button_under_the_card(cx: &mut TestAppContext) {
+fn a_list_with_only_this_mac_says_what_it_is_for_in_its_card_and_the_field_that_adds_one_is_under_it_with_no_button_between(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Computers, &Config::default());
     let boxes = drawn(cx, handle);
-    for name in ["machine-list", "computers-empty", "computers-add-first"] {
+    for name in ["machine-list", "computers-empty", "machine-host"] {
         assert!(boxes.has(name), "{name} is drawn: {:?}", boxes.0.keys().filter(|name| name.starts_with("machine") || name.starts_with("computers")).collect::<Vec<_>>());
     }
-    let (card, empty, button) = (boxes.at("machine-list"), boxes.at("computers-empty"), boxes.at("computers-add-first"));
+    let (card, empty, field) = (boxes.at("machine-list"), boxes.at("computers-empty"), boxes.at("machine-host"));
     assert!(empty.y >= card.y && empty.bottom() <= card.bottom() + 1.0 && empty.x >= card.x - 1.0 && empty.right() <= card.right() + 1.0, "the words are in the card: {empty:?} in {card:?}");
-    assert!(button.y >= card.bottom() - 1.0, "the button stands under the card: {button:?} under {card:?}");
+    assert!(field.y >= card.bottom() - 1.0, "the field that adds one stands under the card: {field:?} under {card:?}");
+    assert!(!boxes.has("computers-add-first"), "a button of the same words as the block under it is the same thing twice: {:?}", boxes.0.keys().filter(|name| name.starts_with("computers")).collect::<Vec<_>>());
 }
 
 #[gpui_kit::test]
-fn a_list_with_a_computer_has_neither_the_words_nor_the_button(cx: &mut TestAppContext) {
+fn a_list_with_a_computer_has_not_the_words(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Computers, &with_a_computer());
     let boxes = drawn(cx, handle);
     assert!(boxes.has("machine-list"));
-    assert!(!boxes.has("computers-empty") && !boxes.has("computers-add-first"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("computers")).collect::<Vec<_>>());
-}
-
-#[gpui_kit::test]
-fn the_button_puts_the_keyboard_in_the_field_where_ssh_goes_and_picks_nothing(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
-    let (picked, _listening) = listen(cx, &view);
-    super::keyboard_page::touch(cx, handle, &view, "computers-add-first");
-    drawn(cx, handle);
-    let in_field = cx.update_window(handle, |_, window, cx| view.read(cx).machine_host.read(cx).focus.is_focused(window)).expect("the window is open");
-    assert!(in_field, "the keyboard is in the field for the address");
-    assert!(picked.borrow().is_empty(), "nothing is written by the button ({:?})", picked.borrow());
+    assert!(!boxes.has("computers-empty"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("computers")).collect::<Vec<_>>());
 }
 
 #[gpui_kit::test]

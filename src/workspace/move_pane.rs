@@ -62,7 +62,7 @@ pub(super) struct Moves {
     /// One line for each other tab the pane can go to, in the order of the row.
     pub tabs: Vec<MenuLine>,
     pub break_out: Option<MenuLine>,
-    /// `Picture in picture` for a tiled pane, `Return to split` for a float (`float::Hand`).
+    /// `Float pane` for a tiled pane, `Dock pane` for a float (`float::Hand`).
     pub float: Option<MenuLine>,
     /// `New floating pane` (b2273, `float/fresh.rs`): greyed with its reason where the tab keeps three floats already.
     pub new_float: Option<MenuLine>,

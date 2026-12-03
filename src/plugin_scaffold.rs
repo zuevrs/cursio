@@ -104,7 +104,7 @@ pub const SCAFFOLD_RUST_VERSION: &str = "1.88";
 /// line, which says which methods the copy has), and the build. `comment` is the line comment of the language (`//`, and `#` in Python), which the stamp begins with.
 fn stamp_sdk_source(raw: &str, comment: &str) -> String {
     let version = env!("CARGO_PKG_VERSION");
-    let build = option_env!("CURSIO_BUILD").unwrap_or("dev");
+    let build = crate::build_stamp::build();
     let prefix = format!("{comment} cursio-plugin-sdk:");
     let stamped = raw.split_once('\n').and_then(|(first, rest)| Some((first.strip_prefix(prefix.as_str())?, rest)));
     let (number, rest) = match stamped {

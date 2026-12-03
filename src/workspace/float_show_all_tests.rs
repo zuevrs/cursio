@@ -164,11 +164,11 @@ fn the_menu_of_a_chip_starts_with_show_all_while_two_or_more_are_put_away_and_th
     let (handle, view) = (scene.1, scene.2.clone());
     // One put away: the menu is what it was.
     run(cx, handle, &view, |ws, window, cx| assert!(ws.minimize_float(12, window, cx)));
-    assert_eq!(chip_menu(cx, &scene, 12), "Show pane, Return to split, Close pane");
+    assert_eq!(chip_menu(cx, &scene, 12), "Show pane, Dock pane, Close pane");
     // Two put away, one of them by hand and one with the minus too: the first line is Show all.
     run(cx, handle, &view, |ws, window, cx| assert!(ws.minimize_float(13, window, cx)));
-    assert_eq!(chip_menu(cx, &scene, 12), "Show all, Show pane, Return to split, Close pane");
-    assert_eq!(chip_menu(cx, &scene, 13), "Show all, Show pane, Return to split, Close pane");
+    assert_eq!(chip_menu(cx, &scene, 12), "Show all, Show pane, Dock pane, Close pane");
+    assert_eq!(chip_menu(cx, &scene, 13), "Show all, Show pane, Dock pane, Close pane");
     // The line brings back every float of the tab that is away, and the keyboard stays where it was.
     let kept = cx.update(|cx| view.read(cx).tabs[0].focused);
     run(cx, handle, &view, |ws, window, cx| ws.pane_menu_do(PaneDo::ShowAll, 12, window, cx));

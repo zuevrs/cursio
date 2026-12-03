@@ -17,8 +17,8 @@ use std::collections::BTreeMap;
 pub(in crate::chat_ui) struct NextFoot {
     /// The agent's control as its next Thread would start: its levels, with the one that the start word names lit. A blank control where nothing is known, which has nothing to draw.
     pub(in crate::chat_ui) control: chat_options::ModelControl,
-    /// A quiet line stands under the tab's models in place of a foot: nothing is known of the agent's levels (no Thread of it and no read that opened a session has said them), or its card says why it has no Effort row at all
-    /// (`MenuNotes::no_effort`). A tab that has models says that its settings appear when a Thread opens, or that reason (a tab with none says its own sentence alone).
+    /// A quiet line stands under the tab's models in place of a foot: nothing is known of the agent's levels (no Thread of it and no read that opened a session has said them), or it said none the last time, or its card
+    /// says why it has no Effort row at all (`MenuNotes::no_effort`). A tab that has models says that reason, or that it offered none, or that its settings appear when a Thread opens (a tab with none says its own sentence alone).
     pub(in crate::chat_ui) unknown: bool,
 }
 
@@ -46,7 +46,8 @@ fn blank() -> chat_options::ModelControl {
 
 impl ChatView {
     /// The foot of the tab of the agent with this card's `key` and `name`, from what that agent said of its levels the last time (`small_jobs::levels_of`) and what the person said that its next Thread
-    /// starts with (`starts`). An agent that was never heard has no foot and `unknown`; one that was heard and has no levels has no foot and says nothing.
+    /// starts with (`starts`). An agent that was never heard has no foot and `unknown`; one that was heard and has no levels has no foot and `unknown` too, for a tab that shows models and no row of levels
+    /// and says nothing of why leaves a person to wonder whether something hid it.
     pub(in crate::chat_ui) fn next_foot(&self, key: &str, name: &str, cx: &App) -> NextFoot {
         let mut foot = self.heard_foot(key, name, cx);
         // An agent whose card says why it has no Effort row has that reason under its tab whatever it said of its levels: there is nothing to draw, and the line is what the tab says in its place.
@@ -59,9 +60,8 @@ impl ChatView {
 
     /// `next_foot` as the agent's own words make it, before its card's reason for a missing row is put in.
     fn heard_foot(&self, key: &str, name: &str, cx: &App) -> NextFoot {
-        let heard = crate::small_jobs::levels_of(key);
-        let unknown = heard.is_none();
-        let Some(mut levels) = heard.flatten() else { return NextFoot { control: blank(), unknown } };
+        // An agent that was never heard and one that was heard with no levels both have the quiet line (`ModelMenu::foot_words` says which of the two it is).
+        let Some(mut levels) = crate::small_jobs::levels_of(key).flatten() else { return NextFoot { control: blank(), unknown: true } };
         // The word that the next Thread starts with is the level that is on, where the agent lists it: a word that it does not list (it said other levels since) is no level of its, and what it last had is shown.
         if let Some(word) = self.starts.get(key).and_then(|start| start.effort.as_deref()).filter(|word| levels.choices.iter().any(|choice| choice.value == *word)) {
             levels.current = word.to_string();

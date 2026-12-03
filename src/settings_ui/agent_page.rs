@@ -775,10 +775,9 @@ impl SettingsView {
                             .text_color(theme.text)
                             .child(SharedString::from(hint.command.clone())),
                     )
-                    // What the card's own first line needs of the computer and does not say (dsh's npm line asks for a newer Node), as one plain sentence under it.
+                    // What THIS way needs of the computer and does not say (dsh's npm line asks for a newer Node, Claude Code's second way is npm's), as one plain sentence under it.
                     .children(
-                        crate::firstrun::install_note(agent)
-                            .filter(|_| crate::firstrun::install_line(agent) == Some(hint.command.as_str()))
+                        crate::firstrun::install_note_of_line(agent, &hint.command)
                             .map(|note| named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(tr!(note))), || "agent-page-install-note".to_string())),
                     )
                     .child(div().flex().child(named(

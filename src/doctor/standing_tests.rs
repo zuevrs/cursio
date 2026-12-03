@@ -3,7 +3,7 @@
 //! the computer or runs a program: what was found is given.
 
 use super::standing::{AgentStanding, Hooks, Look, PluginLine, away, report_text, sample_look};
-use crate::agents_health::{Found, Newest};
+use crate::agents_health::{Found, Kind, Newest};
 use crate::plugin_proto::{PluginStatus, PluginSummary};
 use crate::vendors::VendorId;
 use crate::welcome::Standing as Is;
@@ -93,6 +93,38 @@ fn an_agent_is_told_by_its_version_against_the_newest_and_by_how_its_hooks_stand
     assert_eq!(unread.lines()[0], "Version not known; the newest is not known yet");
     assert_eq!(unread.hooks, None, "a look that did not read the hooks says nothing of them");
     assert_eq!(unread.hooks_phrase(), None);
+}
+
+#[test]
+fn under_its_word_a_row_says_what_follows_from_the_hooks_and_not_how_they_stand_a_second_time() {
+    // The row of the Diagnostics page has how the hooks stand for its word (`hooks_phrase`), so the sentence under it that began with the same state is left with what follows from it.
+    // Where the word is a shorter name for a state that the sentence tells more of (`Hooks out of date` over `partly installed: 6 of 9`) the sentence stays whole, and the report
+    // and `cursio doctor`, which have no word beside the lines, keep `lines` as it was.
+    let table = [
+        (Is::Open, true),
+        (Is::Untrusted, true),
+        (Is::Trouble("cannot read it".to_string()), true),
+        (Is::Some(6, 9), false),
+        (Is::Old, false),
+        (Is::Done, false),
+        (Is::Itself, false),
+    ];
+    for (standing, drops_the_state) in table {
+        let row = agent(VendorId::Codex, here("0.5.1", Some(standing.clone()), Some(("0.5.1", "0.5.1"))));
+        let (whole, under) = (row.lines(), row.lines_under_word());
+        assert_eq!(whole.len(), under.len(), "no line goes, a sentence only loses what the word has said: {standing:?}");
+        assert_eq!(whole[0], under[0], "the version is said the same under the word: {standing:?}");
+        let note = row.health.fact(Kind::Hooks).note.clone();
+        if drops_the_state {
+            assert_eq!(under.last(), Some(&note), "{standing:?}: {under:?}");
+            assert!(whole.last().is_some_and(|line| line.ends_with(&note) && line.len() > note.len()), "{standing:?}: the whole sentence is the state and then what follows: {whole:?}");
+        } else {
+            assert_eq!(under, whole, "{standing:?}");
+        }
+    }
+    // A row with no word (the look did not read the hooks) is the whole of the lines too.
+    let unread = agent(VendorId::Codex, Found { here: true, ..Found::default() });
+    assert_eq!(unread.lines_under_word(), unread.lines());
 }
 
 #[test]

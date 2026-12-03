@@ -399,3 +399,48 @@ fn a_long_name_and_a_long_path_leave_the_page_whole_at_both_sizes(cx: &mut TestA
         finish(&scene.home);
     }
 }
+
+/// The page that follows Continue was English in a Russian window: its title and line, the row that opens the system's dialog, Skip and Start, and the age at the end of
+/// each row (`just now`, `yesterday`, `1h ago`). With English the words are the old ones, and the description keeps its labels and its order in both.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn with_russian_the_page_of_folders_and_the_ages_of_its_rows_are_russian_and_with_english_they_are_the_old_words(cx: &mut TestAppContext) {
+    let page = |cx: &mut TestAppContext, name: &str| {
+        let scene = first_run(cx, three(), name, WIDE);
+        click(cx, scene.handle, &scene.view, "welcome-next");
+        let said = describe(cx, &scene.view);
+        finish(&scene.home);
+        said
+    };
+    let english = page(cx, "folders-words-en");
+    for line in [
+        "  footer: [Skip] [Start]\n",
+        "  line: Pick a folder to start in\n",
+        "  folder 1: alpha, /work/alpha, Claude Code, 1h ago [ticked]\n",
+        "  folder 2: beta, /work/beta, Codex, yesterday\n",
+        "  other: [Choose another folder\u{2026}]\n",
+    ] {
+        assert!(english.contains(line), "{line:?} is not in\n{english}");
+    }
+    let said = {
+        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        page(cx, "folders-words-ru")
+    };
+    for line in [
+        "  footer: [Пропустить] [Начать]\n",
+        "  line: Выберите папку, с которой начать\n",
+        "  said: Папки, в которых работали ваши агенты, сначала новые.\n",
+        // The units of an age are Russian too now (`1ч`, and it read `1h` at first), written as the one place that spells a time writes them: no space after the number.
+        "  folder 1: alpha, /work/alpha, Claude Code, 1ч назад [ticked]\n",
+        "  folder 2: beta, /work/beta, Codex, вчера\n",
+        "  other: [Выбрать другую папку\u{2026}]\n",
+    ] {
+        assert!(said.contains(line), "{line:?} is not in\n{said}");
+    }
+    assert!(said.contains("5д назад"), "the third row says its age in Russian: {said}");
+    for old in ["Skip", "Start", "Pick a folder", "Folders your agents", "Choose another", " ago", "yesterday"] {
+        assert!(!said.contains(old), "{old:?} is still in {said}");
+    }
+    let labels = |said: &str| said.lines().map(|line| line.split(": ").next().unwrap_or_default().trim().split(' ').next().unwrap_or_default().to_string()).collect::<Vec<_>>();
+    assert_eq!(labels(&said), labels(&english), "the same lines in the same order in both languages:\n{said}\n{english}");
+}

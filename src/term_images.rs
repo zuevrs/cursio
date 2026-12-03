@@ -6,7 +6,7 @@
 //! and evicts the least recently used image (along with its placements) whenever a new image
 //! would exceed either limit.
 
-#[cfg(feature = "gui")]
+use std::any::Any;
 use std::sync::{Arc, OnceLock};
 
 mod files;
@@ -63,8 +63,7 @@ pub struct StoredImage {
     /// (4 bytes a pixel, at the size that the picture's own head says; `insert_image`).
     pub byte_len: usize,
     last_used: u64,
-    #[cfg(feature = "gui")]
-    render_cache: Arc<OnceLock<Option<Arc<gpui_kit::RenderImage>>>>,
+    render_cache: Arc<OnceLock<Option<Drawn>>>,
 }
 
 impl PartialEq for StoredImage {
@@ -80,33 +79,15 @@ impl PartialEq for StoredImage {
 
 impl Eq for StoredImage {}
 
-impl StoredImage {
-    /// Decodes and caches a `RenderImage` on first paint so subsequent frames reuse the atlas texture.
-    #[cfg(feature = "gui")]
-    pub fn render_image(&self, cx: &gpui_kit::App) -> Option<Arc<gpui_kit::RenderImage>> {
-        self.render_cache
-            .get_or_init(|| {
-                let format = guess_gpui_format(&self.png_bytes);
-                gpui_kit::Image::from_bytes(format, self.png_bytes.clone())
-                    .to_image_data(cx.svg_renderer())
-                    .ok()
-            })
-            .clone()
-    }
-}
+/// What the window drew a picture as (a texture of its own kind, which only the window knows): the store keeps it with the picture and gives it back when the picture leaves, and
+/// holds it as a box of any kind, so that the engine that keeps the store names nothing of the window (`picture_cache::RenderSlot` fills it and reads it).
+pub type Drawn = Arc<dyn Any + Send + Sync>;
 
-#[cfg(feature = "gui")]
-fn guess_gpui_format(bytes: &[u8]) -> gpui_kit::ImageFormat {
-    if bytes.starts_with(b"\xff\xd8\xff") {
-        gpui_kit::ImageFormat::Jpeg
-    } else if bytes.starts_with(b"GIF8") {
-        gpui_kit::ImageFormat::Gif
-    } else if bytes.starts_with(b"BM") {
-        gpui_kit::ImageFormat::Bmp
-    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        gpui_kit::ImageFormat::Webp
-    } else {
-        gpui_kit::ImageFormat::Png
+impl StoredImage {
+    /// What the window drew this picture as: `draw` makes it from the PNG the first time (none if the PNG cannot be drawn, which is kept as the answer) and the frames after it are given the
+    /// same one, so that they reuse the atlas texture.
+    pub fn drawn_with(&self, draw: impl FnOnce(&[u8]) -> Option<Drawn>) -> Option<Drawn> {
+        self.render_cache.get_or_init(|| draw(&self.png_bytes)).clone()
     }
 }
 
@@ -223,8 +204,7 @@ pub struct ImageStore {
     refused: Option<(String, bool)>,
     /// What the window drew of the images that have left the store, until it takes them (`take_retired`): there are never more than
     /// the images that were drawn between two frames, which are at most `MAX_IMAGES` and the ones they replaced.
-    #[cfg(feature = "gui")]
-    retired: Vec<Arc<gpui_kit::RenderImage>>,
+    retired: Vec<Drawn>,
 }
 
 impl ImageStore {
@@ -322,18 +302,14 @@ impl ImageStore {
     /// graphics card for as long as the window lives: a program that sends a picture after picture fills it without an end. An image
     /// that was never drawn has no texture, and is just let go.
     fn retire(&mut self, image: StoredImage) {
-        #[cfg(feature = "gui")]
         if let Some(Some(drawn)) = image.render_cache.get() {
             self.retired.push(drawn.clone());
         }
-        #[cfg(not(feature = "gui"))]
-        drop(image);
     }
 
-    /// The pictures of the images that have left the store since the last call: the window drops their textures
-    /// (`App::drop_image`) at the next frame.
-    #[cfg(feature = "gui")]
-    pub fn take_retired(&mut self) -> Vec<Arc<gpui_kit::RenderImage>> {
+    /// What was drawn of the images that have left the store since the last call: the window drops their textures
+    /// (`App::drop_image`) at the next frame (`picture_cache::RetiredTextures::take_retired`).
+    pub fn take_retired_drawn(&mut self) -> Vec<Drawn> {
         std::mem::take(&mut self.retired)
     }
 
@@ -483,7 +459,6 @@ impl ImageStore {
             png_bytes,
             byte_len,
             last_used: self.clock,
-            #[cfg(feature = "gui")]
             render_cache: Arc::new(OnceLock::new()),
         });
         Some(assigned_id)

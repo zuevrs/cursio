@@ -75,9 +75,10 @@ fn hold(entry: &str, allowed: &[&str], gives: impl Fn(&str) -> Option<String>) {
 #[cfg(feature = "gui")]
 #[test]
 fn the_name_of_a_tab_and_the_title_of_a_program_leave_only_what_is_for_the_eye_but_for_the_tags_and_the_soft_hyphen() {
-    // Left: what `graphemes::is_unseen` does not name (a tag character, a soft hyphen). The joiners are in it, so a family of emoji is four people.
-    hold("tab name", &["soft hyphen", "tag"], crate::tabs::clean_name);
-    hold("program title", &["soft hyphen", "tag"], crate::tabs::clean_title);
+    // Left: what `graphemes::is_unseen` does not name (a tag character, a soft hyphen), and the joiners that hold two letters or two emoji together (`graphemes::without_unseen_keeping_joiners`: the
+    // half-space of a Persian word, the family). Mended to the new fact (b4904, rule 8): every joiner went, so a family of emoji was four people and the Persian word another word.
+    hold("tab name", &["soft hyphen", "tag", "unseen"], crate::tabs::clean_name);
+    hold("program title", &["soft hyphen", "tag", "unseen"], crate::tabs::clean_title);
 }
 
 #[test]
@@ -136,17 +137,17 @@ fn the_name_of_a_file_with_a_control_or_an_override_in_it_reaches_the_tree_as_th
 const PERSIAN: &str = "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}";
 
 #[test]
-fn the_same_persian_name_is_three_different_texts_in_the_places_that_tidy_a_name() {
-    // Pinned as it is today (the report asks): a pane's name and a session's title keep the half-space, a plugin's line makes it a blank, and a tab's
-    // name takes it out so that the letters join into another word, as it takes the joiners out of a family of emoji.
+fn the_same_persian_name_is_kept_by_the_pane_the_session_and_the_tab_and_is_a_blank_in_a_plugin_line() {
+    // Mended to the new fact (b4904, rule 8): a tab's name took the half-space out so that the letters joined into another word, as it took the joiners out of a family of emoji, and the
+    // pin said it was three different texts. A pane's name, a session's title and a tab's name keep the half-space now; a plugin's line makes it a blank.
     assert_eq!(crate::wire::tidy_name(PERSIAN).as_deref(), Some(PERSIAN));
     assert_eq!(crate::sessions::title_of(PERSIAN).as_deref(), Some(PERSIAN));
     assert_eq!(crate::plugin_proto::shown(PERSIAN, 300), PERSIAN.replace('\u{200c}', " "));
     #[cfg(feature = "gui")]
     {
-        assert_eq!(crate::tabs::clean_name(PERSIAN), Some(PERSIAN.replace('\u{200c}', "")));
+        assert_eq!(crate::tabs::clean_name(PERSIAN), Some(PERSIAN.to_string()), "the half-space is the word's own");
         let family = "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}";
-        assert_eq!(crate::tabs::clean_name(family), Some(family.replace('\u{200d}', "")), "a family of emoji is four people in a tab's name");
+        assert_eq!(crate::tabs::clean_name(family), Some(family.to_string()), "a family of emoji is one picture in a tab's name");
     }
 }
 

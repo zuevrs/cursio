@@ -14,8 +14,15 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-/// How long the program has to print its table. It is run in the background, after the protocol's own list was asked, and a start of it is a second or two on a warm home.
+/// How long the program has to print its table, at most. It is run in the background, after the protocol's own list was asked, and a start of it is a second or two on a warm home.
+/// The asker's own time is not to be run over by it: what is left of that time is what the program has when that is less (`room_for_the_table`).
 const WITHIN: Duration = Duration::from_secs(8);
+
+/// How long a program that did not end in its time is given to end by the request before it is killed (`run`).
+const ENDING: Duration = Duration::from_secs(2);
+
+/// The least time that is worth a start of the program: its start alone is a second or two, so a table that is asked for less than this is not asked for.
+const LEAST: Duration = Duration::from_secs(1);
 
 /// How many sessions of one folder are asked for (`--limit`).
 const MOST_ROWS: &str = "60";
@@ -278,7 +285,7 @@ fn run(program: &Path, args: &[&str], within: Duration) -> Result<String, String
         }
         if began.elapsed() >= within {
             let _ = crate::os_process::terminate(pid);
-            let until = Instant::now() + Duration::from_secs(2);
+            let until = Instant::now() + ENDING;
             while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -314,15 +321,25 @@ pub(crate) fn screen_sessions_in(program: &Path, root: &Path, now: u64, within: 
     found
 }
 
+/// How long the table may take when `left` of the time that the asker was given is still there: `WITHIN` at most, and less the time that the program is given to end after its
+/// own (`ENDING`), so that the table ends with the asker's time and not after it. None when that is under `LEAST`: a start that cannot print anything is not made. The table comes
+/// after the protocol's own list, which may have used all of the asker's time, and before this a screen of Hermes could hold its pane for `WITHIN` and the end of the program on top.
+pub(crate) fn room_for_the_table(left: Duration) -> Option<Duration> {
+    let within = left.checked_sub(ENDING)?.min(WITHIN);
+    (within >= LEAST).then_some(within)
+}
+
 /// What an answer of `session/list` for the folder `root` leaves out, put into it: the sessions that Hermes's screen began. `argv` is the command line that the asker runs for the agent; only Hermes's
 /// own program with `acp` after it is asked this (a wrapper, an alias or a package runner that stands in its place is not asked a question of Hermes's), and a session that the protocol listed is not added twice.
-pub(crate) fn add_screen_sessions(said: &mut Vec<Said>, argv: &[String], root: &Path) {
+/// `left` is what remains of the time that the asker was given once the protocol had answered: the table has no more of it than `room_for_the_table` says, and none when that is not enough.
+pub(crate) fn add_screen_sessions(said: &mut Vec<Said>, argv: &[String], root: &Path, left: Duration) {
     let [program, acp, ..] = argv else { return };
     if acp != "acp" || !matches!(crate::os_paths::last_part(program), "hermes" | "hermes.exe") {
         return;
     }
+    let Some(within) = room_for_the_table(left) else { return };
     let Some(found) = crate::agents::way_to(program, &crate::agents::search_dirs()) else { return };
-    for session in screen_sessions_in(&found, root, crate::asked::unix_now(), WITHIN) {
+    for session in screen_sessions_in(&found, root, crate::asked::unix_now(), within) {
         if !said.iter().any(|known| known.id == session.id) {
             said.push(session);
         }

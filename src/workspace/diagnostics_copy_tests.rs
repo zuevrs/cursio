@@ -1,4 +1,4 @@
-//! `Copy diagnostics` (b2577) in a window: the one text goes on the clipboard and the window says so, the text names the pane that has the keyboard and says whether the keyboard
+//! `Copy recent events` (b2577) in a window: the one text goes on the clipboard and the window says so, the text names the pane that has the keyboard and says whether the keyboard
 //! is in it, what the agents said and the end of a program are noted by the agent's key and never by its words, and every key that reaches a window is counted and none is stopped.
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{drawn, window};
@@ -47,7 +47,7 @@ fn scene(cx: &mut TestAppContext, ids: &[PaneId], thread: Option<(PaneId, &str)>
     (guard, handle, workspace)
 }
 
-/// The text that `Copy diagnostics` puts on the clipboard.
+/// The text that `Copy recent events` puts on the clipboard.
 fn copied(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace: &Entity<Workspace>) -> String {
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.copy_diagnostics(window, cx))).unwrap();
     clipboard(cx).expect("the text was copied")
@@ -67,7 +67,7 @@ fn the_text_goes_on_the_clipboard_once_and_the_window_says_so(cx: &mut TestAppCo
     assert!(text.starts_with(&crate::version_info::copy_line()), "the first line is the version line: {text}");
     assert!(line_of(&text, "Window:").ends_with("1 tab, 1 pane"), "{text}");
     assert!(line_of(&text, "Keyboard:").starts_with("Keyboard: tab 1, pane 41, "), "{text}");
-    assert_eq!(*heard.borrow(), [tr!("Copied the diagnostics")], "and the window says so, once");
+    assert_eq!(*heard.borrow(), [tr!("Copied the recent events")], "and the window says so, once");
     assert!(workspace.read_with(cx, |ws, _| ws.palette.is_none()), "no list was opened");
 }
 
@@ -75,7 +75,7 @@ fn the_text_goes_on_the_clipboard_once_and_the_window_says_so(cx: &mut TestAppCo
 fn the_palette_finds_it_by_its_own_words_and_return_copies_it(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = scene(cx, &[41], None);
     cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("what I copied".to_string())));
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_one("copy diagnostics", window, cx))).unwrap();
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_one("copy recent events", window, cx))).unwrap();
     drawn(cx, handle, "palette-");
     assert_eq!(clipboard(cx).as_deref(), Some("what I copied"), "opening the list copies nothing");
     handle.update(cx, |_, window, cx| window.dispatch_keystroke(Keystroke::parse("enter").expect("a key"), cx)).expect("the window is open");

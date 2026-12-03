@@ -419,6 +419,31 @@ pub fn hooks_done(extension: bool) -> &'static str {
     if extension { tr!("The extension is installed") } else { tr!("Hooks are installed") }
 }
 
+/// A line of a fact of the hooks, in the words of the window. The facts say it in English: it is what the doctor's table and its JSON hold (pasted into reports), so the window says it again
+/// from here, each sentence whole for each of the two cases (`hooks_words`), as `hooks_going` does. A line that is none of these (what another fact says, with a number or a name in it) is
+/// shown as the fact worded it.
+pub fn window_words(line: &str) -> String {
+    match line {
+        "It is not installed" => tr!("It is not installed"),
+        "Not looked at" => tr!("Not looked at"),
+        "Cursio's hooks are in place" => tr!("Cursio's hooks are in place"),
+        "Cursio's extension is in place" => tr!("Cursio's extension is in place"),
+        "It tells Cursio how it is by itself" => tr!("It tells Cursio how it is by itself"),
+        "Its folder is not on this computer" => tr!("Its folder is not on this computer"),
+        "Hooks are not installed" => tr!("Hooks are not installed"),
+        "The extension is not installed" => tr!("The extension is not installed"),
+        "Hooks are partly installed" => tr!("Hooks are partly installed"),
+        "The extension is partly installed" => tr!("The extension is partly installed"),
+        "Hooks are installed and not trusted yet" => tr!("Hooks are installed and not trusted yet"),
+        "The extension is installed and not trusted yet" => tr!("The extension is installed and not trusted yet"),
+        "An older Cursio's extension is installed" => tr!("An older Cursio's extension is installed"),
+        "Its settings file cannot be read" => tr!("Its settings file cannot be read"),
+        "Signed out" => tr!("Signed out"),
+        other => other,
+    }
+    .to_string()
+}
+
 fn hooks(card: &VendorSpec, found: &Found) -> Fact {
     use welcome::Standing as Is;
     if !found.here {

@@ -49,6 +49,8 @@ appearance	-	Thread background
 appearance	-	Pane glass
 appearance	-	Text contrast
 appearance	-	Color schemes
+appearance	-	Extended palette in light themes
+appearance	-	Extended palette in dark themes
 appearance	-	Import theme
 appearance	-	Import from another terminal
 appearance	-	Button order
@@ -73,21 +75,21 @@ notifications	-	Say how it ended
 notifications	-	An agent that goes quiet
 notifications	-	Buttons on banners
 notifications	-	Tell me when a limit resets
-notifications	-	Go on when a limit resets
+notifications	-	Continue when a limit resets
 notifications	-	Warn when a limit is near
 notifications	-	Sound on an error
 notifications	-	Sound when done
 notifications	-	Sound when it needs you
 notifications	-	Sound when working
 notifications	-	Test notification
-notifications	-	Notice position
+notifications	-	Notification position
 shortcuts	-	Show Cursio
 shortcuts	-	Quick Entry
 shortcuts	-	Click on the menu bar icon
 shortcuts	-	Answer agents
+shortcuts	-	Next agent that waits
 shortcuts	-	Point at the screen
 shortcuts	-	Talk after the picture
-shortcuts	-	Next agent that waits
 shortcuts	-	Quick Terminal
 shortcuts	-	Show Quick Terminal
 shortcuts	-	Opens on
@@ -188,8 +190,6 @@ terminal	-	Cursor glow
 terminal	-	Cursor preview
 terminal	-	Match the program's background
 terminal	-	Padding colour
-terminal	-	Extended palette in dark themes
-terminal	-	Extended palette in light themes
 terminal	-	Use Display P3
 terminal	-	Round selection corners
 terminal	-	Reversed selection
@@ -203,7 +203,7 @@ terminal	-	Fade panes when the window is in the back
 terminal	-	Put-away windows
 terminal	-	Highlight the pane in front
 terminal	-	Line round the pane in front
-terminal	-	Strength of the line
+terminal	-	Thickness of the line
 terminal	-	Opacity of the line
 terminal	-	Movement of the line
 terminal	-	Rim light on the line
@@ -266,12 +266,13 @@ agents	agents	Pin the message at the top
 agents	agents	Pin the to-dos at the top
 agents	agents	Show the windows the agent looks at
 agents	agents	Carry on agents after a restart
+agents	agents	Press Return for me when I update an agent
 agents	agents	Draw visuals in replies
 agents	agents	Show tips in a new Thread
 agents	agents	Folder for a Thread with no project
 agents	agents	Show the status bar in a Thread
 agents	agents	Check spelling while typing
-agents	agents	Add a Thread agent
+agents	agents	Add an agent…
 agents	agents	Programs to follow
 agents	agents	Agents in the palette
 agents	agents	Offer to compact a quiet Thread
@@ -303,7 +304,6 @@ computers	-	Only online
 computers	-	SSH agent
 about	-	Version
 about	-	Server
-about	-	Press Return for me when I update an agent
 about	-	Settings file
 about	-	Remove Cursio from this Mac…
 about	-	Guide

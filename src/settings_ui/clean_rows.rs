@@ -25,8 +25,12 @@ pub(super) fn task_about(how: TaskWorktree) -> &'static str {
     }
 }
 
-/// The word over the card of the rows that clean Worktrees away by themselves (the two rules, the two caps and the line of a merge's message). The rows before it are the card of the Editor row: the
-/// page's cards hold two to eight rows each, and one card of all of them would hold more.
+/// The word over the card of what a merge brings (b4532: the line of a merge's message stood under `Clean up` with the rules that clean Worktrees, and is no clean-up): the clean-up of the Worktree of
+/// a merged Task some days after it, and the line that names an agent in the message of the commit the merge makes. The rows before it are the card of the Editor row.
+pub(super) const MERGE_HEAD: &str = tr_const!("After a merge");
+
+/// The word over the card of the rows that clean Worktrees away by themselves whether or not a merge came: the rule for a Task that nobody has used and the two caps (`cap_items`). The page's cards hold
+/// two to eight rows each, and one card of all of them would hold more.
 pub(super) const CLEAN_HEAD: &str = tr_const!("Clean up");
 
 /// The title of the switch's row and the words that find it.
@@ -57,7 +61,7 @@ pub(super) const DAY_STEPS: [u32; 13] = [1, 2, 3, 5, 7, 10, 14, 21, 30, 60, 90, 
 /// with this one function.
 pub(super) fn clean_about(days: u32) -> String {
     if days == 0 {
-        tr!("Off: the Worktree of a Task stays until you archive the Task").to_string()
+        tr!("Off: the Worktree of a merged Task stays until you archive the Task").to_string()
     } else {
         tr_f!(
             "On: {} after its pull request is merged, the Worktree is cleaned away if Archive Task would take it without asking. The branch stays",
@@ -69,7 +73,7 @@ pub(super) fn clean_about(days: u32) -> String {
 /// What stands under the switch of the idle rule: what it does when it is on and what happens when it is not. The row and the search's table say it with this one function.
 pub(super) fn idle_about(days: u32) -> String {
     if days == 0 {
-        tr!("Off: the Worktree of a Task stays until you archive the Task").to_string()
+        tr!("Off: the Worktree of an idle Task stays until you archive the Task").to_string()
     } else {
         tr_f!(
             "On: a Worktree that nobody has used for {days}, merged or not, is cleaned away if Archive Task would take it without asking. The branch stays",
@@ -92,8 +96,8 @@ pub(super) fn neighbours(days: u32) -> (Option<u32>, Option<u32>) {
 
 impl SettingsView {
     /// The row of how a new Task starts and the row of the folder that the Worktrees are made in (`worktree_folder_row`) stand in the card of the row of the editor above them (a head over one row
-    /// is gone, build170 p5). Under the head `Clean up` stand the switch of each rule and, with it on, its number's row, and the switch of the agent's line in the message of a merge last
-    /// (`merge_line_row`); the page's rows are cards of two to eight.
+    /// is gone, build170 p5). Under the head `After a merge` stand the switch of the clean-up of merged Tasks and, with it on, its number's row, and the switch of the agent's line in the message of
+    /// a merge (`merge_line_row`); under `Clean up` the switch of the rule for a Task that nobody has used and, with it on, its number's row, and then the two caps (`cap_items`). The page's rows are cards of two to eight.
     pub(super) fn clean_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         // Where `This project` is chosen the four rows of the clean-up show the project's own days (`project_scope.rs`); the one before them is a general setting.
         let view = self.shown();
@@ -110,7 +114,7 @@ impl SettingsView {
         let mut items = vec![
             self.row(tr!(TASK_TITLE), task_about(how), TASK_WORDS, start),
             self.worktree_folder_row(cx),
-            Item::Heading(tr!(CLEAN_HEAD)),
+            Item::Heading(tr!(MERGE_HEAD)),
             self.differing(&view, Key::WorktreeCleanDays, self.row_told(tr!(CLEAN_TITLE), told(clean_about(days)), CLEAN_WORDS, on), cx),
         ];
         if days > 0 {
@@ -118,6 +122,10 @@ impl SettingsView {
             let stepper = self.stepper_walk("clean-days", days.to_string(), Some(Pick::CleanMergedAfter(days)), down.map(Pick::CleanMergedAfter), up.map(Pick::CleanMergedAfter), number_drag::Walk::along(DAY_STEPS.iter().map(|days| f64::from(*days)).collect(), f64::from(days), |days| Pick::CleanMergedAfter(days as u32)), cx);
             items.push(self.may_differ(self.row(tr!(DAYS_TITLE), tr!(DAYS_ABOUT), DAYS_WORDS, stepper)));
         }
+        // What a merge leaves in its message: with the clean-up of what was merged, the other thing that a merge brings.
+        items.push(self.merge_line_row(cx));
+        // The rule for a Task that nobody has used does not wait for a merge: it begins the card that the two caps go on in.
+        items.push(Item::Heading(tr!(CLEAN_HEAD)));
         let idle_on = self.switch("clean-idle", idle > 0, |on| Pick::CleanIdleAfter(if on { CLEAN_DAYS_ON } else { 0 }), cx);
         items.push(self.differing(&view, Key::WorktreeIdleDays, self.row_told(tr!(IDLE_TITLE), told(idle_about(idle)), IDLE_WORDS, idle_on), cx));
         if idle > 0 {
@@ -125,8 +133,6 @@ impl SettingsView {
             let stepper = self.stepper_walk("idle-days", idle.to_string(), Some(Pick::CleanIdleAfter(idle)), down.map(Pick::CleanIdleAfter), up.map(Pick::CleanIdleAfter), number_drag::Walk::along(DAY_STEPS.iter().map(|days| f64::from(*days)).collect(), f64::from(idle), |days| Pick::CleanIdleAfter(days as u32)), cx);
             items.push(self.may_differ(self.row(tr!(IDLE_DAYS_TITLE), tr!(IDLE_DAYS_ABOUT), IDLE_DAYS_WORDS, stepper)));
         }
-        // What a merge leaves in its message: after the clean-up of what was merged, the other thing that happens after a merge.
-        items.push(self.merge_line_row(cx));
         items
     }
 
@@ -141,12 +147,12 @@ impl SettingsView {
         if days > 0 {
             rows.push((tr!(DAYS_TITLE), tr!(DAYS_ABOUT).to_string(), DAYS_WORDS, None));
         }
+        rows.push(self.merge_line_searchable());
         let idle = self.config.worktree_idle_days;
         rows.push((tr!(IDLE_TITLE), idle_about(idle), IDLE_WORDS, None));
         if idle > 0 {
             rows.push((tr!(IDLE_DAYS_TITLE), tr!(IDLE_DAYS_ABOUT).to_string(), IDLE_DAYS_WORDS, None));
         }
-        rows.push(self.merge_line_searchable());
         rows
     }
 
@@ -181,7 +187,9 @@ mod tests {
 
     #[test]
     fn the_row_says_what_happens_with_the_switch_off_and_on_in_the_same_words_of_the_row_and_the_search() {
-        assert_eq!(clean_about(0), "Off: the Worktree of a Task stays until you archive the Task");
+        // MENDED to the new fact (b4532): the two switches, off, said one sentence twice one under the other; each names the Tasks it is about.
+        assert_eq!(clean_about(0), "Off: the Worktree of a merged Task stays until you archive the Task");
+        assert_eq!(idle_about(0), "Off: the Worktree of an idle Task stays until you archive the Task");
         assert!(clean_about(1).starts_with("On: 1 day after"), "{}", clean_about(1));
         assert!(clean_about(7).starts_with("On: 7 days after") && clean_about(7).ends_with("The branch stays"), "{}", clean_about(7));
     }

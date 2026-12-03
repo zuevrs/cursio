@@ -132,7 +132,7 @@ pub(crate) fn tell(slow: Option<f64>) {
 /// the line is made on a Mac. Only the build that the scripts use reads it; the one that ships never does.
 fn stand_in() -> Option<f64> {
     use std::env::var;
-    if !cfg!(feature = "offscreen") {
+    if !crate::flavour::offscreen() {
         return None;
     }
     var("CURSIO_PACE_STANDIN").ok()?.trim().parse().ok().filter(|times: &f64| *times > 0.0)

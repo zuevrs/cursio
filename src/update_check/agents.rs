@@ -289,9 +289,7 @@ pub fn newer(record: &Record) -> Vec<Newer> {
 
 /// The whole look on a record in hand, with no window: when it is `due`, each candidate in `dirs` is looked at in turn with `pause`
 /// between two of them, and the record is given back as it is after. The window does the same by hand (it must wait for an agent at
-/// work between two looks); the picture run of the offscreen build and the tests use this one, so a plain build does not have it (a
-/// function that nothing there calls is a warning of the build, `fix114`).
-#[cfg(any(test, feature = "offscreen"))]
+/// work between two looks); the picture run of the scripted app and the tests use this one.
 pub fn check(curl: &OsStr, dirs: &[PathBuf], record: Record, now: u64, pause: Duration) -> Record {
     if !due(&record, now) {
         return record;

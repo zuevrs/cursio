@@ -72,6 +72,19 @@ fn a_heartbeat_and_what_is_not_json_change_nothing_and_tell_nobody(cx: &mut Test
 }
 
 #[gpui_kit::test]
+fn an_agent_that_could_not_be_opened_tells_its_window_once_for_the_whole_of_its_card(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_session, terminal, told) = pane(84, cx);
+    let before = told.get();
+    let events = crate::chat_states::not_brought_back_events("Claude", "/w", &crate::chat_states::NotBroughtBack::NotInstalled("claude".into()));
+    assert!(events.len() > 1, "the card is several events: {events:?}");
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.fail_to_open(&events, Some("claude"), cx)));
+    cx.run_until_parked();
+    assert_eq!(told.get() - before, 1, "the card is drawn when it is made (`hear_chat` tells nobody), and its events are one drawing");
+    assert!(cx.update(|cx| terminal.read(cx).chat().is_some()), "and the Thread stands");
+}
+
+#[gpui_kit::test]
 fn an_idle_thread_that_hears_a_heartbeat_ten_times_a_second_is_told_once_for_each_batch_and_no_more(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_session, terminal, told) = pane(83, cx);

@@ -71,7 +71,7 @@ fn moves_told() -> Vec<(usize, usize)> {
     said_so()
         .into_iter()
         .filter_map(|input| match input {
-            Input::QueueMove { from, to } => Some((from, to)),
+            Input::QueueMove { from, to, .. } => Some((from, to)),
             _ => None,
         })
         .collect()

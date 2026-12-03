@@ -217,6 +217,52 @@ fn the_pane_that_has_the_keyboard_has_its_line_over_a_sheet_even_at_the_defaults
     assert_eq!(drawn(cx, handle, "pane-focus-line"), ["pane-focus-line"], "and the cards have their one line again");
 }
 
+/// A Thread in each of the panes `ids`, as a window that has them would (the stand-in panes of `open` have none).
+pub(super) fn give_threads(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, ids: &[PaneId]) {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| {
+            for id in ids {
+                let terminal = ws.panes[id].terminal.clone();
+                let chat = cx.new(|cx| ChatView::new(terminal.clone(), ws.theme, "Menlo".into(), true, window, cx));
+                ws.panes.get_mut(id).expect("a pane of the window").chat = Some(chat);
+            }
+            cx.notify();
+        });
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// b3936: the backdrop of a Thread lies over the card of its pane with the card's own corners, so the Thread is told them in every frame that its pane is drawn: round at all four on a card and, on a
+/// sheet, only at the corners that are the sheet's (the Thread at the left of two has its left ones, the one at the right its right ones), and it is told again when the choice goes back.
+#[gpui_kit::test]
+fn the_backdrop_of_a_thread_has_the_corners_that_its_pane_has_on_a_sheet_and_all_four_on_cards(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _restore) = open(cx, PaneSurface::Cards, &[A, B]);
+    give_threads(cx, handle, &view, &[A, B]);
+    let told = |cx: &mut TestAppContext, id: PaneId| -> (Radii, Radii) {
+        cx.update(|cx| {
+            let ws = view.read(cx);
+            (ws.card_radii(id), ws.panes[&id].chat.as_ref().expect("the pane has a Thread").read(cx).card_radii())
+        })
+    };
+    let round = CARD_RADIUS;
+    for id in [A, B] {
+        let (card, thread) = told(cx, id);
+        assert_eq!((card, thread), (Radii::all(round), Radii::all(round)), "on cards the Thread's backdrop is round at all four, as its card is");
+    }
+    choose(cx, handle, &view, |config| config.pane_surface = PaneSurface::Sheet);
+    let (left_card, left) = told(cx, A);
+    let (right_card, right) = told(cx, B);
+    assert_eq!(left, left_card, "the Thread at the left of the sheet is told the corners that its pane has");
+    assert_eq!(right, right_card, "and so is the one at the right");
+    assert_eq!(left, Radii { top_left: round, top_right: 0.0, bottom_right: 0.0, bottom_left: round }, "the left Thread is round at the left corners of the sheet and square where it meets the other");
+    assert_eq!(right, Radii { top_left: 0.0, top_right: round, bottom_right: round, bottom_left: 0.0 }, "the right one at the right corners");
+    choose(cx, handle, &view, |config| config.pane_surface = PaneSurface::Cards);
+    for id in [A, B] {
+        assert_eq!(told(cx, id).1, Radii::all(round), "back on cards the Thread is round at all four again");
+    }
+}
+
 /// His A1085g: what a card holds is clipped by a box one point inside the card's corners (`sheet_look::inside_the_border`) and not by the card's own box, whose line lies over the point of border
 /// and which a renderer that clips at the padding edge would clip away. A corner that is square (a pane of a sheet is round only where the sheet is) stays square.
 #[test]

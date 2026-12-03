@@ -169,17 +169,23 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Where the code of strict mode is named in what is shipped, and how many times: each of them is a statement that stands under the line that keeps it
-/// out of the app and the headless server. A new place that names strict mode comes here with its reason.
-const NAMED_IN: [(&str, usize); 5] = [
-    ("src/acp/wire.rs", 4),           // the four builders
-    ("src/acp/engine/updates.rs", 1), // the engine hears the agent's requests
-    ("src/acp/write.rs", 1),          // so does the writer of sessions
-    ("src/acp/keeping.rs", 1),        // and so does the one-off conversation that deletes or renames a session
-    ("src/catalogue.rs", 1),          // the handshake that reads what an agent offers builds its two requests itself
+// MENDED to the new fact (the engine asks `host::strict_*` and names nothing of the module): the places that build a line for an agent or hear one no longer name
+// strict mode, and only the two places that tell `host` do.
+/// Where the code of strict mode is named in what is shipped, and how many times: each of them stands in an item under a line that keeps it out of the app that
+/// people run and the headless server. A new place that names strict mode comes here with its reason.
+const NAMED_IN: [(&str, usize); 2] = [
+    ("src/host.rs", 1),     // what a test finds without being told
+    ("src/host_gui.rs", 1), // what the scripted app tells at its start
 ];
 
-const KEPT_OUT_BY: &str = "#[cfg(any(test, feature = \"offscreen\"))]";
+/// The lines that keep strict mode out of the app that people run: the module is declared under the first, and a place that names it is in an item under one of the three.
+const KEPT_OUT_BY: [&str; 3] = ["#[cfg(any(test, feature = \"offscreen\"))]", "#[cfg(test)]", "#[cfg(feature = \"offscreen\")]"];
+
+/// The attribute lines over the function that holds line `n` (every place here is a function at the left edge of its file).
+fn attributes_over<'a>(lines: &[&'a str], n: usize) -> Vec<&'a str> {
+    let start = (0..=n).rev().find(|&at| lines[at].starts_with("fn ") || lines[at].starts_with("pub fn ")).expect("the place is in a function");
+    lines[..start].iter().rev().take_while(|line| line.trim_start().starts_with("#[")).map(|line| line.trim()).collect()
+}
 
 #[test]
 fn the_strict_code_is_named_in_no_build_but_the_tests_and_the_scripted_app() {
@@ -188,7 +194,7 @@ fn the_strict_code_is_named_in_no_build_but_the_tests_and_the_scripted_app() {
     let acp = std::fs::read_to_string(root.join("src/acp.rs")).unwrap();
     let lines: Vec<&str> = acp.lines().collect();
     let at = lines.iter().position(|line| line.trim() == "pub(crate) mod strict;").expect("src/acp.rs declares the module");
-    assert_eq!(lines[at - 1].trim(), KEPT_OUT_BY, "the module is declared under the line that keeps it out of the app");
+    assert_eq!(lines[at - 1].trim(), KEPT_OUT_BY[0], "the module is declared under the line that keeps it out of the app");
     // Each place that names it.
     let mut files = Vec::new();
     rust_files(&root.join("src"), &mut files);
@@ -206,8 +212,8 @@ fn the_strict_code_is_named_in_no_build_but_the_tests_and_the_scripted_app() {
             let code = line.split("//").next().unwrap_or_default();
             if code.contains("acp::strict") || code.contains("super::strict") {
                 count += 1;
-                let before = lines[..n].iter().rev().find(|line| !line.trim().is_empty()).map(|line| line.trim());
-                assert_eq!(before, Some(KEPT_OUT_BY), "{relative}, line {}: strict mode is named with nothing to keep it out of the app: {line}", n + 1);
+                let kept = attributes_over(&lines, n);
+                assert!(kept.iter().any(|attribute| KEPT_OUT_BY.contains(attribute)), "{relative}, line {}: strict mode is named in an item with nothing over it to keep it out of the app: {line}", n + 1);
             }
             assert!(!code.contains("acp-strict"), "{relative}, line {}: the words of a violation belong to strict mode's own files: {line}", n + 1);
         }

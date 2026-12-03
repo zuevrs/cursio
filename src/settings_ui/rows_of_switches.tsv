@@ -54,5 +54,5 @@ notify-commands	Say how it ended
 told-buttons	Buttons on banners
 told-limit-reset	Tell me when a limit resets
 told-focus-mute	Stay quiet in a Focus
-settings-limit-go-on	Go on when a limit resets
+settings-limit-go-on	Continue when a limit resets
 settings-limit-near	Warn when a limit is near

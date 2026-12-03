@@ -355,34 +355,6 @@ fn the_pointer_in_the_strip_brings_the_pill_with_its_buttons_over_the_head(cx: &
     assert!(said.contains("pill up (1.00)") && said.contains("lights 1.00"), "{said}");
 }
 
-/// design60 (the owner's A900d, from the window's lights): the plates of the top row are one family. Each capsule of the pill is as tall as a plate
-/// (`design::rhythm::PLATE`), its middle is the middle of the mark in the head of the first card (the tile stands on the same line), and the two buttons in the second one are
-/// discs of the plate (`design::rhythm::PLATE_DISC`, which the plate holds flush), so they run round in it (`IconButton::in_plate`; mended by the capsule-size pack, they were a control's height).
-#[gpui_kit::test]
-fn the_plates_of_the_top_row_are_one_height_and_the_mark_of_the_head_stands_on_their_line(cx: &mut TestAppContext) {
-    let (_guard, handle, _workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
-    names(cx, handle);
-    let seen = bring(cx, handle);
-    let tile = seen["pane-head-tile-100"];
-    let middle = tile[1] + tile[3] / 2.0;
-    let plates: Vec<&str> = ["chrome-pill-lights", "chrome-pill-buttons"].into_iter().filter(|name| seen.contains_key(*name)).collect();
-    assert!(plates.contains(&"chrome-pill-buttons"), "the plate of the buttons is drawn: {seen:?}");
-    for name in plates {
-        let [_, top, _, height] = seen[name];
-        // (A probe's box is read to whole points, and is the box inside the plate's rim, a point at each side.)
-        let inside = crate::design::rhythm::PLATE - 2.0 * crate::design::EDGE_WIDTH;
-        assert!((height - inside).abs() < 1.5, "{name} is as tall as a plate (less its rim): {height}, not {inside}");
-        assert!((top + height / 2.0 - middle).abs() < 1.5, "{name}: its middle {} is the middle of the mark of the head, {middle}", top + height / 2.0);
-    }
-    let [_, plate_top, _, plate_height] = seen["chrome-pill-buttons"];
-    // The plate's second button is the plus (`new-tab`) since `build311_horizontal_project_chip` (his A914c): the Sessions button is drawn nowhere, so this pin follows the new fact.
-    for name in ["side-show", "new-tab"] {
-        let [_, top, _, height] = seen[name];
-        assert!((height - crate::design::rhythm::PLATE_DISC).abs() < 1.5, "{name} is a disc of the plate: {height}");
-        assert!((top + height / 2.0 - (plate_top + plate_height / 2.0)).abs() < 1.5, "{name} stands in the middle of its plate");
-    }
-}
-
 // Mended to the new fact (his A1044a-b, rule 8): the strip was 160 points wide at the top left, and the top right and the middle of the top row brought nothing; Rex's band is as wide as
 // the window, so they bring it now, and what is under the band (the margin that only keeps a pill) still brings nothing.
 #[gpui_kit::test]
@@ -732,17 +704,20 @@ fn the_command_is_offered_with_a_list_says_the_state_it_goes_to_and_writes_the_o
 fn the_buttons_shown_again_are_put_where_they_belong_once_more() {
     let mut state = super::sidebar::SidebarState::new(None, false);
     let middle = 22.0;
-    assert!(!state.one_row.lights_need_placing(state.one_row.lights.get()), "at rest the place is known and nothing is asked");
+    let thick = state.one_row.lights_thick.get();
+    assert!(!state.one_row.lights_need_placing(state.one_row.lights.get(), thick), "at rest the place is known and nothing is asked");
     assert!(state.note_lights(0.0), "away");
     state.one_row.lights.set(middle);
-    assert!(!state.one_row.lights_need_placing(middle), "hidden buttons are not asked for their place");
+    assert!(!state.one_row.lights_need_placing(middle, thick), "hidden buttons are not asked for their place");
     assert!(state.note_lights(0.5), "part way in");
-    assert!(state.one_row.lights_need_placing(middle), "shown again: the place is asked for once more, though the middle has not moved");
+    assert!(state.one_row.lights_need_placing(middle, thick), "shown again: the place is asked for once more, though the middle has not moved");
     state.one_row.lights.set(middle);
     assert!(!state.note_lights(0.5), "the same clearness changes nothing");
-    assert!(!state.one_row.lights_need_placing(middle));
+    assert!(!state.one_row.lights_need_placing(middle, thick));
     assert!(state.note_lights(1.0), "all the way in");
-    assert!(state.one_row.lights_need_placing(middle), "and on the last frame of the glide too");
+    assert!(state.one_row.lights_need_placing(middle, thick), "and on the last frame of the glide too");
+    state.one_row.lights.set(middle);
+    assert!(state.one_row.lights_need_placing(middle, thick + 8.0), "the capsule behind them is part of the place: a thicker one puts the first button further in");
 }
 
 /// fix422, A865 (his picture of the window with the pill up, at 2x): the system draws its three buttons 14 points across on a pitch of 23, and the numbers took 12 and 20, so the circles stood
@@ -788,9 +763,9 @@ fn lights_whose_frame_is_higher_than_it_is_wide_are_centred_down_their_capsule_b
     }
 }
 
-/// fix422: the pill's first capsule is as wide as the buttons need, whatever size the window has read the system's to be (the test platform has none to ask, so it keeps the usual one),
-/// and the second capsule follows it (the band that brings the pill is the window's whole width, and so reaches past both). On a window of another system there is no capsule of the window's
-/// own buttons at all.
+/// fix422: the room of the window's own buttons is as wide as the buttons need, whatever size the window has read the system's to be (the test platform has none to ask, so it keeps the usual one),
+/// and the corner's buttons stand where they stand at rest (the band that brings the pill is the window's whole width, and so reaches past both). On a window of another system there is no room
+/// of the window's own buttons at all.
 #[gpui_kit::test]
 fn the_pill_is_made_for_the_size_the_system_draws_the_windows_buttons(cx: &mut TestAppContext) {
     use crate::sidebar::reveal::LightsSize;
@@ -805,7 +780,10 @@ fn the_pill_is_made_for_the_size_the_system_draws_the_windows_buttons(cx: &mut T
         let (usual_width, drawn_width) = (2.0 * 20.0 + reveal::CAPSULE, 2.0 * 23.0 + reveal::CAPSULE);
         assert!((usual_lights.1 * scale - usual_width).abs() < 0.01 && (drawn_lights.1 * scale - drawn_width).abs() < 0.01, "two pitches and the thickness for the usual size and for 14 on 23: {usual_lights:?} {drawn_lights:?}");
         assert_eq!(usual_lights.0, drawn_lights.0, "the capsule begins where it did");
-        assert!((drawn.right - usual.right - (drawn_width - usual_width) / scale).abs() < 0.01, "the second capsule moves by what the first one grew: {} then {}", usual.right, drawn.right);
+        // Mended to the new fact (b4484, rule 8): the pill has no capsules, and its buttons stand where the corner puts them at rest, after the room of the window's buttons whatever the system draws those at, so the
+        // size of the system's buttons moves nothing of them.
+        assert_eq!(usual.buttons, drawn.buttons, "the corner's buttons stand where they did");
+        assert_eq!(usual.right, drawn.right, "and the pill ends where it did: the head keeps the same room clear");
         // Mended to the new fact (his A1044a-b, rule 8): the strip was as wide as the pill and a margin; the band is the window's width now, which reaches the pill and a margin and more.
         let band = read(cx, &workspace, |ws| ws.chrome_zone()).width;
         assert_eq!(band, 900.0, "the band is as wide as the window");

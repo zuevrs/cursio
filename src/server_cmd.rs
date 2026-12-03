@@ -75,7 +75,7 @@ pub fn command(args: &[String]) -> i32 {
 }
 
 fn usage() -> String {
-    crate::usage_of("server").unwrap_or_default()
+    crate::cli_hooks::usage_of("server").unwrap_or_default()
 }
 
 /// `status`, `start` and `stop` take no word and no option.

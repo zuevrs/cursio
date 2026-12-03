@@ -20,7 +20,7 @@ use std::path::Path;
 pub const MOST: usize = crate::handoff::DEFAULT_LIMIT;
 
 /// The words on the hairline over a new session, under what stays of the old one.
-pub const EARLIER_SESSION: &str = "Earlier session";
+pub const EARLIER_SESSION: &str = tr_const!("Earlier session");
 
 /// The last line of a summary: it asks the agent to go on from where the earlier session stopped.
 pub const CARRY_ON: &str = "Carry on from where it stopped.";
@@ -320,7 +320,7 @@ pub fn kept_rows(items: &[Item]) -> Vec<Item> {
         .cloned()
         .collect();
     if !kept.is_empty() {
-        kept.push(Item::Note { text: EARLIER_SESSION.to_string(), bad: false });
+        kept.push(Item::Note { text: tr!(EARLIER_SESSION).to_string(), bad: false });
     }
     kept
 }

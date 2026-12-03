@@ -299,19 +299,27 @@ impl SettingsView {
                     return;
                 };
                 let home = world.home().to_path_buf();
+                // A Remove that took one link and was refused the next is a Remove all the same: the person said it, so it is kept for that too.
+                let mut partly = false;
                 let said = if press == Press::Remove {
-                    world.remove().map(|gone| match gone.as_slice() {
-                        [] => tr!("There was no link of Cursio's to remove.").to_string(),
-                        [one] => tr_f!("Removed the link at {}.", command_link::shown(one, Some(&home))),
-                        many => tr_f!("Removed {} links of Cursio's.", many.len()),
-                    })
+                    world
+                        .remove()
+                        .map(|gone| match gone.as_slice() {
+                            [] => tr!("There was no link of Cursio's to remove.").to_string(),
+                            [one] => tr_f!("Removed the link at {}.", command_link::shown(one, Some(&home))),
+                            many => tr_f!("Removed {} links of Cursio's.", many.len()),
+                        })
+                        .map_err(|refused| {
+                            partly = refused.taken > 0;
+                            refused.words
+                        })
                 } else {
                     world.install().map(|done| done.says(Some(&home)))
                 };
                 let standing = world.state();
                 line.standing = Some(standing);
                 // What the person did is kept: a Remove is the word that Cursio makes no link by itself again, and an Install or a Repair makes the link theirs.
-                if said.is_ok() {
+                if said.is_ok() || partly {
                     line.keep(if press == Press::Remove { Marker::Removed } else { Marker::Asked });
                 }
                 line.said = Some(match said {

@@ -89,7 +89,6 @@ pub fn default_mono() -> &'static str {
 /// The families that the sign of a key (`↵`, `⇥`) is looked for in before the text system's own choice, for the words of a key cap and of a line of keys, when the family of the
 /// words has not the sign. A Mac and the rest name none: the text system finds the sign itself, as it always has. Windows is given Lucida Sans Unicode, which comes with it: the
 /// text system there falls to Segoe UI Symbol for these signs, and its Enter and Tab are a speck of four points in a cap, where Lucida's are as tall as the words.
-#[cfg(feature = "gui")]
 pub fn key_sign_families(target: Target) -> &'static [&'static str] {
     match target {
         Target::Windows => &["Lucida Sans Unicode"],
@@ -98,18 +97,14 @@ pub fn key_sign_families(target: Target) -> &'static [&'static str] {
 }
 
 /// The families that the choice of the window's own font (`ui_font`) offers on a Mac, and on Windows, after the system's own: the ones that machine's own apps are drawn in.
-#[cfg(feature = "gui")]
 const WINDOW_OWN_MAC: &[&str] = &["Helvetica Neue", "Avenir Next", "Helvetica", "Gill Sans", "Optima", "Lucida Grande"];
-#[cfg(feature = "gui")]
 const WINDOW_OWN_WINDOWS: &[&str] = &["Segoe UI Variable", "Segoe UI", "Calibri", "Candara", "Corbel", "Bahnschrift"];
 /// The families of both that are offered wherever the system lists them, among them the ones that people install for the look of a window.
-#[cfg(feature = "gui")]
 const WINDOW_COMMON: &[&str] = &["Arial", "Verdana", "Tahoma", "Trebuchet MS", "Inter", "Roboto", "Open Sans", "Noto Sans", "Source Sans 3", "Lato", "Fira Sans", "IBM Plex Sans", "Atkinson Hyperlegible"];
 
 /// The families that a person may choose for the words of the window on `target`, in the order they are offered: those of that system's own list and of the common one that `installed` lists, each as
 /// the system writes it and none twice. The list is short on purpose: a family of signs and pictures among them would make the words of the window, and this list, unreadable. A machine that lists none of
 /// them is offered none, and the system's own family, which is not in this list, is the choice.
-#[cfg(feature = "gui")]
 pub fn window_choices(target: Target, installed: &[String]) -> Vec<String> {
     let own: &[&str] = match target {
         Target::Windows => WINDOW_OWN_WINDOWS,

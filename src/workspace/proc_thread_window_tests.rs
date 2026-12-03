@@ -312,3 +312,5 @@ mod own_machinery_tests;
 mod engine_list_tests;
 /// What the agent keeps for itself is one line of the tray and a word in none of the other three places (b2648).
 mod own_line_tests;
+/// A pointer that comes to the first row of the list at the side lights it and brings the card of its tab: what the list puts away at rest must not take the row from under it.
+mod list_hover_tests;

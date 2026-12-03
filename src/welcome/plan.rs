@@ -12,8 +12,8 @@ use crate::agents_health::{self, Found, Grade, Health, Kind};
 use crate::firstrun::{self, Row};
 
 /// What the screen says once, under the switch. It is true of every agent that can be in the plan: an agent that Cursio cannot teach is
-/// still watched, one that tells Cursio by itself is still taught, and what is written is in the agent's own folder (`exceptions` says
-/// the rest of each of those two, in a line of its own).
+/// still watched, one that tells Cursio by itself is still taught, and what is written is in the agent's own folder (`Plan::not_taught_line` says
+/// who is not taught yet, in one line, and the table of "What exactly?" says why of each and how each is watched).
 pub const ONE_SENTENCE: &str = tr_const!(
     "Cursio watches your agents to tell you when one needs you, and teaches them to use it. \
     It changes only their own settings folders, and you can undo it in Settings."
@@ -33,7 +33,6 @@ pub const SWITCH_WORDS: &str = tr_const!("Let Cursio watch and teach my agents")
 
 /// The line under the marks when no program of an agent is on this computer: a PC says PC where a Mac says Mac (`os_words`). Only the window says it
 /// (`os_words` is the window's), so the session server, which has no first screen, has no such line.
-#[cfg(feature = "gui")]
 pub fn none_found() -> &'static str {
     tr!(crate::os_words::system_words(tr_const!("No agent found on this Mac")))
 }
@@ -146,6 +145,23 @@ impl Gets {
         }
         less
     }
+
+    /// Why no skill is written for this agent, as one sentence for its row of the table of "What exactly?": one of the three standings of the card's skills cell (`Less`), each true of the
+    /// agents it is said of and of no others (the one line that said "there is no skills folder to teach in" of all of them was not true of an agent that has such a folder and is only not given a
+    /// skill in it). None where the agent is taught. The text is English, as the cell gives it, and the place that draws it asks `tr!` for it.
+    pub fn why_not_taught(&self) -> Option<&'static str> {
+        if self.skill {
+            return None;
+        }
+        let less = self.less();
+        Some(if less.contains(&Less::NoSkillsFolder) {
+            tr!("It has no skills folder that Cursio knows of.")
+        } else if less.contains(&Less::SkillsNotRead) {
+            tr!("Cursio does not read its skills.")
+        } else {
+            tr!("Cursio has not seen it load a linked skill.")
+        })
+    }
 }
 
 /// Which agents Continue is for and what each is given.
@@ -219,69 +235,18 @@ impl Plan {
         Plan { gets: self.gets.iter().filter(|gets| agents.contains(&gets.agent)).cloned().collect() }
     }
 
-    /// What the one sentence does not say of the agents of this plan, a line for each thing: the ones that are watched and not taught,
-    /// and the ones that tell Cursio by themselves, with what is written for them all the same (`tells_itself`, from what each is given
-    /// here, so that a card that changes changes the line). None for an agent that is given all of it, so that Claude Code alone has no
-    /// line.
-    pub fn exceptions(&self) -> Vec<String> {
-        let named = |keep: &dyn Fn(&Gets) -> bool| -> Vec<&'static str> {
-            self.gets.iter().filter(|gets| keep(gets)).map(|gets| gets.agent.title()).collect()
-        };
-        // The agents that are watched and not taught are said by the reason: a line for each of the three that the card's skills cell gives (`Less`), each true of the agents it names and of
-        // no others. The one line that said "there is no skills folder to teach in" of all of them was not true of an agent that has such a folder and is only not given a skill in it.
-        let untaught = |cause: Less| named(&|gets| gets.less().contains(&cause) && gets.watching == Watching::Writes);
-        let mut lines = Vec::new();
-        match untaught(Less::NoSkillsFolder).as_slice() {
-            [] => {}
-            [one] => lines.push(tr_f!("Cursio watches {one} but cannot teach it yet: it has no skills folder that Cursio knows of.", one = one)),
-            many => lines.push(tr_f!("Cursio watches {names} but cannot teach them yet: they have no skills folder that Cursio knows of.", names = firstrun::and_list(many))),
-        }
-        match untaught(Less::SkillsNotRead).as_slice() {
-            [] => {}
-            [one] => lines.push(tr_f!("Cursio watches {one} but cannot teach it yet: Cursio does not read its skills.", one = one)),
-            many => lines.push(tr_f!("Cursio watches {names} but cannot teach them yet: Cursio does not read their skills.", names = firstrun::and_list(many))),
-        }
-        match untaught(Less::SkillsNotLinked).as_slice() {
-            [] => {}
-            [one] => lines.push(tr_f!("Cursio watches {one} but cannot teach it yet: Cursio has not seen it load a linked skill.", one = one)),
-            many => lines.push(tr_f!("Cursio watches {names} but cannot teach them yet: Cursio has not seen them load a linked skill.", names = firstrun::and_list(many))),
-        }
-        // A line for each thing that is written for the ones that tell Cursio by themselves: they are given the same, or they are said apart.
-        let mut written: Vec<(bool, bool)> = Vec::new();
-        for gets in self.gets.iter().filter(|gets| gets.less().contains(&Less::TellsItself)) {
-            if !written.contains(&(gets.skill, gets.note)) {
-                written.push((gets.skill, gets.note));
-            }
-        }
-        for (skill, note) in written {
-            let agents = named(&|gets| gets.less().contains(&Less::TellsItself) && (gets.skill, gets.note) == (skill, note));
-            lines.push(tells_itself(&agents, skill, note));
-        }
-        lines
+    /// The agents of this plan that are given no skill, in the order of the rows: Cursio watches them (or they tell it by themselves) and cannot teach them yet. Each has its own reason in the table of
+    /// "What exactly?" (`Gets::why_not_taught`).
+    pub fn untaught(&self) -> Vec<&'static str> {
+        self.gets.iter().filter(|gets| !gets.skill).map(|gets| gets.agent.title()).collect()
     }
-}
 
-/// The line for agents that tell Cursio how they are by themselves: Cursio writes nothing to watch them, and says what it writes for them
-/// all the same (the skill, the note at the start of a session, or nothing). The drawing of this screen said "nothing is written for it" of
-/// omp, which is true only of an agent with no skill: omp is given its skill.
-fn tells_itself(agents: &[&str], skill: bool, note: bool) -> String {
-    let names = firstrun::and_list(agents);
-    // A whole sentence for each case, and not pieces put together: a language has its own order and its own endings for them. A note comes with a skill (`Gets::of`), so
-    // `(false, true)` is never given; it is said all the same, for a plan that is made by hand.
-    if agents.len() > 1 {
-        match (skill, note) {
-            (false, false) => tr_f!("{names} tell Cursio by themselves: nothing is written for them.", names = names),
-            (true, false) => tr_f!("{names} tell Cursio by themselves: only their skills are written for them.", names = names),
-            (false, true) => tr_f!("{names} tell Cursio by themselves: only the note at the start of a session is written for them.", names = names),
-            (true, true) => tr_f!("{names} tell Cursio by themselves: only their skills and the note at the start of a session are written for them.", names = names),
-        }
-    } else {
-        match (skill, note) {
-            (false, false) => tr_f!("{names} tells Cursio by itself: nothing is written for it.", names = names),
-            (true, false) => tr_f!("{names} tells Cursio by itself: only its skill is written for it.", names = names),
-            (false, true) => tr_f!("{names} tells Cursio by itself: only the note at the start of a session is written for it.", names = names),
-            (true, true) => tr_f!("{names} tells Cursio by itself: only its skill and the note at the start of a session are written for it.", names = names),
-        }
+    /// The ONE line under the sentence of the switch, for what the sentence does not say: who is not taught yet. It names the agents and gives no reasons: the box had five lines of them (one for each
+    /// standing of the card's skills cell, one for each thing that is written for an agent that tells Cursio by itself, and the update line after them), and with every agent here `What exactly?` stood
+    /// under the fold of a window 900 high. The table says why of each agent and how it is watched. None where every agent of the plan is given its skill, so that Claude Code alone has no line.
+    pub fn not_taught_line(&self) -> Option<String> {
+        let names = self.untaught();
+        (!names.is_empty()).then(|| tr_f!("Not taught yet: {names}.", names = firstrun::and_list(&names)))
     }
 }
 
@@ -557,8 +522,9 @@ mod tests {
         // ONE line that names Devin (a pin of the sentence's words is a pin of look: the reason itself, `Less::SkillsNotLinked`, is pinned in the table of `each_of_the_nine_gets_what_its_card_says_and_each_reason_for_less_is_named`).
         let plan = plan(&[row(devin, true, None)], true);
         assert_eq!(plan.agents(), [devin]);
-        let said = plan.exceptions();
-        assert!(said.len() == 1 && said[0].contains("Devin"), "{said:?}");
+        // Mended to the NEW fact (b4943): the line is ONE for every agent that is not taught, and it names Devin; the reason is Devin's own, in the table (`why_not_taught`).
+        assert!(plan.not_taught_line().is_some_and(|line| line.contains("Devin")), "{:?}", plan.not_taught_line());
+        assert!(plan.gets()[0].why_not_taught().is_some(), "Devin is given no skill, and the table says why");
     }
 
     /// b4742: the agents that are not here are named in the order of the marks, by a line that exists only where some other agent is here: with none here the screen has its one action
@@ -627,77 +593,77 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_with_gemini_cli_says_it_is_watched_and_not_taught_and_claude_code_alone_says_nothing_of_the_kind() {
-        // Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the sentences are not pinned word for word (a pin of look), the lines are: which agents each names, and how many.
+    fn a_plan_with_gemini_cli_says_it_is_not_taught_in_one_line_and_claude_code_alone_says_nothing_of_the_kind() {
+        // Mended to the NEW fact (b4943): there is ONE line, which names the agents that are not taught and gives no reason (the table of `What exactly?` gives each its own, `why_not_taught`). The line is not pinned word
+        // for word (a pin of look): which agents it names is.
         let with_gemini = plan(&[row(Agent::Claude, true, Some(true)), row(Agent::Gemini, true, None)], true);
-        let said = with_gemini.exceptions();
-        // Mended to the new fact (b4750: the lines say "Cursio watches Gemini CLI but cannot teach it yet", where they began with the agent's name): the line is found by the agents it names.
-        assert!(said.len() == 1 && said[0].contains("Gemini CLI"), "{said:?}");
-        // dsh stands among them on purpose: it was one of the three until `p3_11_dsh_skills` (it reads `~/.dsh/skills`), and is given all of it now. Gemini CLI and Grok were two lines (the cell of the first was
-        // `Not`, the cell of the second `Unknown`: two reasons) and are ONE now (mended to the NEW fact, b4756: both cells are `Unknown`, Cursio has not read where either keeps its skills).
+        let said = with_gemini.not_taught_line().expect("Gemini CLI is not taught");
+        assert!(said.contains("Gemini CLI") && !said.contains("Claude Code"), "{said:?}");
+        // dsh stands among them on purpose: it was one of the three until `p3_11_dsh_skills` (it reads `~/.dsh/skills`), and is given all of it now. Gemini CLI and Grok stand in the one line.
         let several = plan(&[row(Agent::Gemini, true, None), row(Agent::Grok, true, None), row(Agent::Dsh, true, None)], true);
-        let said = several.exceptions();
-        assert!(said.len() == 1 && said[0].contains("Gemini CLI") && said[0].contains("Grok"), "{said:?}");
-        assert!(said.iter().all(|line| !line.contains("dsh")), "dsh is given all of it: {said:?}");
-        assert!(plan(&[row(Agent::Claude, true, Some(true))], true).exceptions().is_empty());
+        let said = several.not_taught_line().expect("two of them are not taught");
+        assert!(said.contains("Gemini CLI") && said.contains("Grok") && !said.contains("dsh"), "dsh is given all of it: {said:?}");
+        assert_eq!(said.lines().count(), 1, "one line: {said:?}");
+        assert_eq!(plan(&[row(Agent::Claude, true, Some(true))], true).not_taught_line(), None);
         // One that is not ready is not watched at all, so the line is not said of it.
-        assert!(plan(&[row(Agent::Claude, true, Some(true)), row(Agent::Gemini, true, Some(false))], true).exceptions().is_empty());
+        assert_eq!(plan(&[row(Agent::Claude, true, Some(true)), row(Agent::Gemini, true, Some(false))], true).not_taught_line(), None);
     }
 
     #[test]
-    fn the_agents_that_are_watched_and_not_taught_are_one_line_for_each_reason_in_the_order_of_the_cells_and_omp_comes_last() {
-        // All thirteen are ready. Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the agents of the standings of the cell are a line each, each naming
-        // the agents of its standing in the order of the marks, and the one that tells Cursio by itself is said after them. This pins which agents stand in which line, never the words.
-        // Mended again to the NEW fact (b4756): Gemini CLI's cell is `Unknown` like Grok's and Hermes Agent's, so no card stands as `Not` any more: the three standings were three lines and are two.
-        let said = plan(&all_ready(), true).exceptions();
-        assert_eq!(said.len(), 3, "{said:?}");
-        // Mended to the new fact (b4750: each of the first two begins "Cursio watches ..." and no longer with the names): the names stand in each line in the order of the marks.
-        let names = ["Gemini CLI, Grok and Hermes Agent", "Droid, Antigravity and Devin"];
-        for (line, names) in said.iter().zip(names) {
-            assert!(line.contains(names), "{line:?} should name {names:?}");
+    fn with_every_agent_ready_the_agents_that_are_not_taught_are_one_line_in_the_order_of_the_marks_and_each_has_its_own_reason_in_the_table() {
+        // All thirteen are ready. Mended to the NEW fact (b4943): the lines were one for each standing of the card's skills cell and one for omp, five sentences in the box of the switch; they are ONE line that names
+        // the six agents that are given no skill, in the order of the marks, and the reason is each agent's own, in the table (`Gets::why_not_taught`, the standing of the cell, which the table of
+        // `each_of_the_nine_gets_what_its_card_says_and_each_reason_for_less_is_named` pins). This pins which agents stand in the line, never the words.
+        let all = plan(&all_ready(), true);
+        let said = all.not_taught_line().expect("six agents are not taught");
+        assert_eq!(said.lines().count(), 1, "{said:?}");
+        let names = ["Gemini CLI", "Grok", "Hermes Agent", "Droid", "Antigravity", "Devin"];
+        let at: Vec<usize> = names.iter().map(|name| said.find(name).unwrap_or_else(|| panic!("{said:?} should name {name:?}"))).collect();
+        assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "the order of the marks: {said:?}");
+        // No agent that is given the skill is named, omp, which tells Cursio by itself, among them.
+        for given in ["Claude Code", "Codex", "Cursor Agent", "dsh", "OpenCode", "omp", "pi"] {
+            assert!(!said.contains(given), "{given} is taught: {said:?}");
         }
-        assert!(said[2].starts_with("omp "), "{:?}", said[2]);
-        // No agent that is given the skill is named in any of the lines of the first two.
-        for line in &said[..2] {
-            assert!(["Claude Code", "Codex", "Cursor Agent", "dsh", "OpenCode"].iter().all(|given| !line.contains(given)), "{line:?}");
+        assert_eq!(all.untaught(), names);
+        // Each agent that is not taught has a reason of its own for its row of the table, and each that is taught has none.
+        for gets in all.gets() {
+            assert_eq!(gets.why_not_taught().is_some(), !gets.skill, "{}", gets.agent.title());
         }
+        // The reasons are the three standings of the cell: Gemini CLI, Grok and Hermes Agent share one, Droid, Antigravity and Devin another.
+        let why = |title: &str| all.gets().iter().find(|gets| gets.agent.title() == title).and_then(Gets::why_not_taught);
+        assert_eq!(why("Gemini CLI"), why("Grok"));
+        assert_eq!(why("Gemini CLI"), why("Hermes Agent"));
+        assert_eq!(why("Droid"), why("Antigravity"));
+        assert_eq!(why("Droid"), why("Devin"));
+        assert_ne!(why("Gemini CLI"), why("Droid"));
     }
 
     #[test]
-    fn omps_line_says_what_its_plan_writes_for_it_and_follows_the_plan_when_the_plan_changes() {
-        // omp as its card has it: it tells Cursio by itself, it is given its skill, and it takes no note.
+    fn omp_is_not_named_while_its_plan_gives_it_its_skill_and_the_line_follows_the_plan_when_the_plan_changes() {
+        // omp as its card has it: it tells Cursio by itself, it is given its skill, and it takes no note. Mended to the NEW fact (b4943): it has no sentence of its own any more ("omp tells Cursio by itself: only its
+        // skill is written for it" was one of five lines in the box of the switch); the table says `itself` in its Watching cell, and the line of who is not taught names it only when its plan gives it no skill.
         let omp = plan(&[row(Agent::Omp, true, None)], true);
         let gets = omp.gets()[0].clone();
         assert_eq!((gets.watching, gets.skill, gets.note), (Watching::Itself, true, false));
-        assert_eq!(omp.exceptions(), ["omp tells Cursio by itself: only its skill is written for it."]);
+        assert_eq!(omp.not_taught_line(), None);
+        assert_eq!(gets.why_not_taught(), None);
 
-        // The line is read from the plan and not kept beside it: it says each thing that the plan gives, and none that it does not. What
-        // an agent that tells Cursio by itself is never given is a way to watch it, whatever else it is given.
+        // The line is read from the plan and not kept beside it: it names an agent exactly when its plan gives it no skill, whatever else it is given.
         for (skill, note) in [(false, false), (true, false), (true, true)] {
             let changed = Plan { gets: vec![Gets { skill, note, ..gets.clone() }] };
-            let [line] = <[String; 1]>::try_from(changed.exceptions()).expect("one line for one agent");
-            assert!(line.starts_with("omp tells Cursio by itself: "), "{line}");
-            assert_eq!(line.contains("skill"), skill, "{line}");
-            assert_eq!(line.contains("the note at the start of a session"), note, "{line}");
-            assert_eq!(line.contains("nothing is written for it"), !skill && !note, "{line}");
-            assert!(!line.contains("watch it") && !line.contains("hook"), "{line}");
+            assert_eq!(changed.not_taught_line().is_some_and(|line| line.contains("omp")), !skill, "skill {skill}, note {note}");
+            assert_eq!(changed.gets()[0].why_not_taught().is_some(), !skill);
         }
 
-        // Agents that are given the same are one line, said of them all; agents that are given different things are a line each.
+        // Agents that are not given a skill are one line, said of them all, whatever each is told by.
         let like_omp = |agent: Agent, skill: bool| Gets { agent, skill, ..gets.clone() };
-        let both = Plan { gets: vec![like_omp(Agent::Omp, true), like_omp(Agent::Pi, true)] };
-        assert_eq!(both.exceptions(), ["omp and pi tell Cursio by themselves: only their skills are written for them."]);
-        let apart = Plan { gets: vec![like_omp(Agent::Omp, true), like_omp(Agent::Dsh, false)] };
-        assert_eq!(
-            apart.exceptions(),
-            ["omp tells Cursio by itself: only its skill is written for it.", "dsh tells Cursio by itself: nothing is written for it."]
-        );
-        // An agent that is watched by what is written for it is not said to tell Cursio by itself, and one that is watched and not taught
-        // is said apart from it (Gemini CLI here: dsh was this one until `p3_11_dsh_skills`, and is taught now).
-        let mixed = plan(&[row(Agent::Gemini, true, None), row(Agent::Omp, true, None)], true).exceptions();
-        assert_eq!(mixed.len(), 2, "{mixed:?}");
-        // Mended to the new fact (b4750): the words "is watched and not taught" are gone; the line is found by the agent it names.
-        assert!(mixed[0].contains("Gemini CLI") && !mixed[0].contains("omp") && mixed[1].starts_with("omp tells Cursio by itself"), "{mixed:?}");
+        let apart = Plan { gets: vec![like_omp(Agent::Omp, true), like_omp(Agent::Dsh, false), like_omp(Agent::Pi, false)] };
+        let said = apart.not_taught_line().expect("two are not taught");
+        assert!(said.contains("dsh") && said.contains("pi") && !said.contains("omp"), "{said:?}");
+        assert_eq!(said.lines().count(), 1, "{said:?}");
+        // An agent that is watched by what is written for it and one that tells Cursio by itself are the same to this line: it says who is not taught, and the table says how each is watched.
+        let mixed = plan(&[row(Agent::Gemini, true, None), row(Agent::Omp, true, None)], true);
+        assert!(mixed.not_taught_line().is_some_and(|line| line.contains("Gemini CLI") && !line.contains("omp")), "{:?}", mixed.not_taught_line());
     }
 
     #[test]

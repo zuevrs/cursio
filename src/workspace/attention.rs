@@ -547,6 +547,8 @@ impl Workspace {
             News::PluginPlace { plugin, place, chip } => self.plugin_place(plugin, place, chip, cx),
             // Who else is attached to the server: one quiet line at the foot of the Sessions list (b3716).
             News::Attached { others, away, away_for } => self.attached_told(others, away, away_for, cx),
+            // The programs of the server chose their colours for the ground of another window: the terminals here hold their text to a higher floor, and one line says why (b4939).
+            News::ProgramsFor { dark, other_ground } => self.programs_for_told(dark, other_ground, cx),
             News::PluginPrompt { prompt, plugin, spec } => self.plugin_prompt_told(prompt, plugin, spec, window, cx),
             News::PluginPromptClosed(prompt) => self.plugin_prompt_closed(prompt, window, cx),
             // The runs that agents keep changed: the card of the agents of each Thread is drawn again, in this window and in the windows that hold an agent each.

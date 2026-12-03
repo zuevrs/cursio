@@ -1,4 +1,4 @@
-//! The adapter that is held from the moment the agent's own screen is up (`warm_on_screen`, fix471, his A986b), as data (`warm::plan`): it needs no quiet, is held for thirty
+//! The adapter that is held from the moment the agent's own screen is up (`warm_on_screen`, fix471, his A986b), as data (`warm::plan`): it needs no quiet, is held for ten
 //! minutes and not three, goes with the pane, and is asked of the card. The rule reads no clock, so every test says the time as a number and nothing waits.
 use super::warm::*;
 use crate::sessions::Product;
@@ -75,12 +75,14 @@ fn a_card_that_says_it_and_gives_no_time_holds_nothing_yet() {
 }
 
 #[test]
-fn it_is_held_for_thirty_minutes_and_not_for_three() {
+fn it_is_held_for_ten_minutes_and_not_for_three() {
+    // The sleep of a big agent's adapter is ten minutes (it was thirty): the number itself is the fact that this test holds.
+    assert_eq!(SCREEN_HOLD, Duration::from_secs(600), "the adapter of an agent that is held from its screen's first look goes after ten minutes");
     // The screen has been quiet since a little before the adapter answered, as a screen that nobody has touched is: it asks for no adapter of its own the moment one is let go of.
     let at = |product: Product, ago: u64| plan_at(2_000, &[screen(product, ago + 5)], &[held(product, ready_since(2_000 - ago))]);
     assert!(at(OPENCODE, UNUSED_AFTER.as_secs()).is_empty(), "three minutes after it answered it is held");
-    assert!(at(OPENCODE, SCREEN_HOLD.as_secs() - 1).is_empty(), "and until just before thirty minutes");
-    assert_eq!(at(OPENCODE, SCREEN_HOLD.as_secs()), [Action::Drop { product: OPENCODE, why: Why::Unused }], "nobody took it in thirty minutes");
+    assert!(at(OPENCODE, SCREEN_HOLD.as_secs() - 1).is_empty(), "and until just before ten minutes");
+    assert_eq!(at(OPENCODE, SCREEN_HOLD.as_secs()), [Action::Drop { product: OPENCODE, why: Why::Unused }], "nobody took it in ten minutes");
     // Claude Code's, which is held after a quiet, keeps its three minutes.
     assert!(at(CLAUDE, UNUSED_AFTER.as_secs() - 1).is_empty());
     assert_eq!(at(CLAUDE, UNUSED_AFTER.as_secs()), [Action::Drop { product: CLAUDE, why: Why::Unused }]);
@@ -113,7 +115,7 @@ fn a_thread_of_the_agent_that_runs_in_the_window_has_its_own_adapter_and_none_is
 #[test]
 fn the_one_held_for_the_next_thread_keeps_its_three_minutes_whatever_the_card_says() {
     // Held for the Thread opened last, which is older than that by now, and nothing runs but a screen of the agent in the folder: it is not let go of for the Thread, and
-    // is let go of as unused after three minutes, and not thirty (the thirty are for the screen's own). The same look starts the screen's.
+    // is let go of as unused after three minutes, and not ten (the ten are for the screen's own). The same look starts the screen's.
     let last = Last { product: OPENCODE, folder: folder(), at: secs(1_000) };
     let for_last = Held { for_last: true, ..held(OPENCODE, ready_since(1_800)) };
     assert_eq!(

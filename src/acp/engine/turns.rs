@@ -1089,7 +1089,8 @@ impl Engine {
         for path in files {
             let file = Path::new(&path);
             let name = file.file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
-            // A file that is not there is not sent either, and says nothing: it is as it was.
+            // A file that is not there stays in the list as it was written: the row of the Thread has its name, `file_block` gives it no block, and a message that is left with none says its path
+            // in words. Nothing is said here, for nothing can be mended from this side.
             let Some(size) = std::fs::metadata(file).ok().filter(|meta| meta.is_file()).map(|meta| meta.len()) else {
                 kept.push(path);
                 continue;

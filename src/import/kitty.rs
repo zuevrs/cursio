@@ -92,12 +92,12 @@ fn action_of(words: &[String]) -> Option<Result<&'static str, String>> {
         "new_window" | "new_window_with_cwd" => {
             return Some(Err("kitty puts the new window where its layout says, and Cursio splits to the right or below: set the one you want".to_string()));
         }
-        "new_os_window" | "new_os_window_with_cwd" | "close_os_window" => return Some(Err("Cursio has no command for a window of its own".to_string())),
+        "new_os_window" | "new_os_window_with_cwd" | "close_os_window" => return Some(Err(tr!("Cursio has no command for a window of its own").to_string())),
         _ => {}
     }
     Some(match keys::best(RULES, name, args) {
         Some(rule) => Ok(rule.ours),
-        None => Err(format!("Cursio has no command for kitty's {}", keys::shown(name))),
+        None => Err(tr_f!("Cursio has no command for {source}'s {name}", source = "kitty", name = keys::shown(name))),
     })
 }
 

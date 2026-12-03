@@ -1,5 +1,5 @@
 //! `Warn when a limit is near` (the row of the Notifications page, `limit_near`, b2780): one line in the Thread, once for each window of a plan, when 80 per cent of it is used. The row stands
-//! after `Go on when a limit resets`, needs no banner (it stays when the banners are off), a press on it picks the key (the other way when the file says off), its sentence says the number that
+//! after `Continue when a limit resets`, needs no banner (it stays when the banners are off), a press on it picks the key (the other way when the file says off), its sentence says the number that
 //! the line is told at, and the page's search finds it. The windows are GPUI's test platform: nothing is read or written.
 
 use super::agent_list::{found, scrolled_to};

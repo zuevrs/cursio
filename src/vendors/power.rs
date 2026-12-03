@@ -377,7 +377,7 @@ fn is_cursio(word: &str) -> bool {
 }
 
 /// The agent a word names: its program (`claude`, `/usr/local/bin/claude`) or the package an `npx` runs (`@anthropic-ai/claude-code@latest`).
-fn vendor_of(word: &str) -> Option<VendorId> {
+pub(super) fn vendor_of(word: &str) -> Option<VendorId> {
     let word = match word.rfind('@') {
         Some(at) if at > 0 && !word[at..].contains('/') => &word[..at],
         _ => word,

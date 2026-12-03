@@ -860,14 +860,7 @@ pub(super) fn decode_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     if let Some(decoded) = decode_png_rgba(bytes) {
         return Some(decoded);
     }
-    #[cfg(feature = "offscreen")]
-    {
-        if let Ok(img) = image::load_from_memory(bytes) {
-            let rgba = img.to_rgba8();
-            return Some((rgba.width(), rgba.height(), rgba.into_raw()));
-        }
-    }
-    None
+    crate::host::decode_image(bytes)
 }
 
 fn decode_png_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {

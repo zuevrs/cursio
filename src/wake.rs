@@ -18,7 +18,6 @@ pub const WAKE_SENT_MESSAGE: &str =
     "Sent. A computer takes up to a minute to wake; Cursio keeps trying to connect.";
 
 /// Honest one-line tooltip on the "Wake" button explaining when Wake-on-LAN works.
-#[cfg(feature = "gui")]
 pub const WAKE_TOOLTIP: &str =
     "Wake-on-LAN sends a broadcast packet on the local network. It works when the sleeping computer is on Ethernet on the same LAN (or a router forwards it), and has Wake for network access enabled.";
 
@@ -57,7 +56,6 @@ pub fn clear_sent(machine: &str) {
 }
 
 /// Whether "Wake" has been pressed for `machine` during its current failure episode.
-#[cfg(feature = "gui")]
 pub fn wake_sent(machine: &str) -> bool {
     let name = machine.trim();
     !name.is_empty()

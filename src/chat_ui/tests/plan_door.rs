@@ -159,8 +159,8 @@ fn an_ask_with_no_plan_or_a_blank_one_has_no_words() {
 #[test]
 fn the_words_of_a_row_are_the_steps_of_a_plan_card_or_the_plan_of_an_ask_and_nothing_else() {
     assert_eq!(text_of(&Item::Plan(pending(&["a", "b"]))).as_deref(), Some("1. a\n2. b"));
-    assert_eq!(text_of(&Item::Ask(approve(Some("1. a")))).as_deref(), Some("1. a"));
-    assert_eq!(text_of(&Item::Ask(approve(None))), None);
+    assert_eq!(text_of(&Item::Ask(Box::new(approve(Some("1. a"))))).as_deref(), Some("1. a"));
+    assert_eq!(text_of(&Item::Ask(Box::new(approve(None)))), None);
     assert_eq!(text_of(&Item::Said("1. a".into())), None);
     assert_eq!(text_of(&Item::Plan(Vec::new())), None);
 }

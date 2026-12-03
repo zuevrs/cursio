@@ -1,0 +1,13 @@
+# What a command was remembered by before its title changed, after the rows of `RENAMED` in `goto.rs` (read with it, `goto::renamed`): the old key, a tab, the key of today.
+# A pick under the old key is the pick of the command that has the new one, so what was picked lately is still there after the change.
+# One name for one thing: the float command, the two copies of a report, the two jumps, adding an agent and the rows that open a page of Settings each have one name now.
+cmd:Pop out pane	cmd:Float pane
+cmd:Return pane to split	cmd:Dock pane
+cmd:Copy diagnostics	cmd:Copy recent events
+cmd:Copy debug info	cmd:Copy diagnostics report
+cmd:Next pane that needs you	cmd:Next pane that needs you in this window
+cmd:Go to the next agent that waits for you	cmd:Next agent that waits, on any computer
+cmd:Add a Thread agent...	cmd:Add an agent…
+cmd:Settings: open plugins page	cmd:Open plugins
+cmd:Usage and limits	cmd:Open usage and limits
+cmd:Tools for agents	cmd:Open tools for agents

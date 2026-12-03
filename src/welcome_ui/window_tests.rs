@@ -160,6 +160,12 @@ mod left_alone;
 mod first_moments;
 mod install_more;
 mod skip_fetch;
+mod continue_asking;
+mod found_went;
+mod not_here_last;
+mod found_short;
+mod long_list;
+mod rooms;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
@@ -420,7 +426,7 @@ fn an_agent_that_needs_sign_in_says_so_beside_a_small_sign_in_and_the_switch_sta
 }
 
 #[gpui_kit::test]
-fn agents_that_are_watched_and_not_taught_are_named_in_one_honest_line_and_omp_is_said_as_it_is(cx: &mut TestAppContext) {
+fn agents_that_are_not_taught_are_named_in_one_line_and_omp_is_said_as_it_is_in_the_table(cx: &mut TestAppContext) {
     // Gemini CLI and Grok are given no skill: they are watched, and not taught. dsh was named here too, and is not of them
     // any more: it reads `~/.dsh/skills` (its own docs, `p3_11_dsh_skills`), so it is given the skill and the note and has no line.
     // Mended to the new fact (2026-12-01, the first screen reads the card's skills cell): the two were a line each, since their cells said different things (Gemini CLI's was `Not`, Grok's `Unknown`),
@@ -442,17 +448,20 @@ fn agents_that_are_watched_and_not_taught_are_named_in_one_honest_line_and_omp_i
     assert!(!describe(cx, &alone).contains("  also:"), "{}", describe(cx, &alone));
     drop(alone);
 
-    // omp tells Cursio by itself and is still taught: the line says that its skill is written, and not that nothing is written for it.
-    let (_handle, omp) = open_welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Omp)], None, WIDE);
+    // omp tells Cursio by itself and is still taught: Mended to the NEW fact (b4943): it has no sentence of its own any more (it was one of five lines in the box of the switch), so no line names it; the table says how it
+    // is watched (`itself`) and that its skill is written, and never that nothing is written for it.
+    let (handle, omp) = open_welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Omp)], None, WIDE);
     let said = describe(cx, &omp);
-    assert!(said.contains("  also: omp tells Cursio by itself: only its skill is written for it.\n"), "{said}");
-    assert_eq!(said.lines().filter(|line| line.starts_with("  also:") && line.contains("omp")).count(), 1, "one line names omp, the one that says what is written for it: {said}");
+    assert!(!said.contains("  also:"), "both are taught, so nothing is said apart: {said}");
+    click(cx, handle, &omp, "welcome-exactly");
+    let said = describe(cx, &omp);
+    assert!(said.contains("    omp: watching itself, skill yes"), "{said}");
     assert!(!said.contains("nothing is written for it"), "{said}");
 }
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_line_for_omp_is_the_plans_and_the_plan_is_what_continue_writes_its_skill_and_nothing_to_watch_it(cx: &mut TestAppContext) {
+fn the_row_of_omp_is_the_plans_and_the_plan_is_what_continue_writes_its_skill_and_nothing_to_watch_it(cx: &mut TestAppContext) {
     // Claude Code stands beside it: the agent that is watched by what is written for it, to show what is in its folder that is not in omp's.
     let (home, places) = home_of("omp-line");
     let rows = vec![ready(Agent::Claude), ready(Agent::Omp)];
@@ -464,10 +473,12 @@ fn the_line_for_omp_is_the_plans_and_the_plan_is_what_continue_writes_its_skill_
     let plan = plan::plan(&rows, true);
     let gets = plan.gets().iter().find(|gets| gets.agent == Agent::Omp).expect("omp is in the plan");
     assert_eq!((gets.watching, gets.skill, gets.note), (plan::Watching::Itself, true, false));
+    // Mended to the NEW fact (b4943): the sentence that said it in the box of the switch is gone, and the table says it, in the row of omp.
+    click(cx, handle, &view, "welcome-exactly");
     let said = describe(cx, &view);
-    let line = said.lines().find(|line| line.starts_with("  also: omp")).unwrap_or_else(|| panic!("{said}"));
-    assert_eq!(line.contains("skill"), gets.skill, "{line}");
-    assert_eq!(line.contains("note"), gets.note, "{line}");
+    let line = said.lines().find(|line| line.starts_with("    omp: ")).unwrap_or_else(|| panic!("{said}"));
+    let yes = |on: bool| if on { "yes" } else { "no" };
+    assert!(line.contains("watching itself") && line.contains(&format!("skill {}", yes(gets.skill))) && line.contains(&format!("note {}", yes(gets.note))), "{line}");
     // ...and what Continue writes is what the plan gives it: its skill is in its folder, and nothing else is, for nothing is written to
     // watch an agent that tells Cursio by itself. Claude Code, which is watched by what Cursio writes, has its hooks.
     click(cx, handle, &view, "welcome-next");
@@ -949,7 +960,8 @@ fn in_a_low_window_the_body_scrolls_under_a_fixed_footer_and_says_so_with_a_fade
     let [_, next_y, _, next_h] = at_rest["welcome-next"];
     assert!(next_y + next_h <= LOW.1, "Continue is inside the window: {:?}", at_rest["welcome-next"]);
     let most = cx.update(|cx| f32::from(view.read(cx).scroll.max_offset().y));
-    assert!(most > 40.0, "the body has more than it shows: {most}");
+    // How much more it has is a look (40 points and more before the polish of the card made the body shorter: 34 now); that it has more than it shows is what the scrolling stands on.
+    assert!(most > 0.0, "the body has more than it shows: {most}");
     scroll_to(cx, handle, &view, most / 2.0);
     assert!(describe(cx, &view).contains("  scroll: more above and below\n"), "{}", describe(cx, &view));
     scroll_to(cx, handle, &view, most);
@@ -969,14 +981,14 @@ fn in_a_low_window_the_body_scrolls_under_a_fixed_footer_and_says_so_with_a_fade
 }
 
 #[gpui_kit::test]
-fn the_mix_of_the_drawing_with_omps_line_is_in_the_first_view_at_the_least_window_and_says_so_with_no_fade(cx: &mut TestAppContext) {
+fn the_mix_of_the_drawing_is_in_the_first_view_at_the_least_window_and_says_so_with_no_fade(cx: &mut TestAppContext) {
     // fix14_welcome_small: the mix went on under a fade at 560 x 360 (the pin of this test was `scroll: more below`); the short card is
-    // lower now, so the two extra lines, omp's among them, and What exactly? are in the first view and nothing says there is more.
+    // lower now, so the extra line and What exactly? are in the first view and nothing says there is more. Mended to the NEW fact (b4943): the extra lines are ONE (who is not taught), and omp has none of its own.
     let rows = vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini), ready(Agent::Dsh), ready(Agent::Omp)];
     let (_guard, handle, view) = welcome_window(cx, rows, None, LOW);
     let at_rest = spots(cx, handle);
     let said = describe(cx, &view);
-    assert!(said.contains("  also: omp tells Cursio by itself: only its skill is written for it.\n"), "{said}");
+    assert!(said.lines().any(|line| line.starts_with("  also: ") && line.contains("Gemini CLI") && !line.contains("omp")), "{said}");
     assert!(!said.contains("  scroll:"), "{said}");
     let (top, bottom) = seen_through(cx, &view);
     let [_, y, _, h] = at_rest["welcome-exactly"];
@@ -1098,11 +1110,16 @@ fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_either_size_in_a
             let spots = spots(cx, handle);
             let [x, _, w, _] = spots["welcome-close"];
             let side = x + w;
-            // What is in the head and the foot of the card is not in the body that scrolls, and may be drawn where the body would be. The
+            // What is in the head and the foot of the card is not in the body that scrolls, and may be drawn where the body would be: the
+            // title is the head's, and the body is under it when it has been taken to the table. The
             // update line is the foot's where the window is short or no agent is ready (build33_update_notices, u5: the new fact of this
             // test), and it ends before Continue begins.
             let line_in_foot = size.1 < SHORT || !plan::readiness(rows).serves();
-            let card: Vec<&str> = if line_in_foot { vec!["welcome-close", "welcome-next", "welcome-update-line"] } else { vec!["welcome-close", "welcome-next"] };
+            let card: Vec<&str> = if line_in_foot {
+                vec!["welcome-close", "welcome-title", "welcome-next", "welcome-update-line"]
+            } else {
+                vec!["welcome-close", "welcome-title", "welcome-next"]
+            };
             if line_in_foot {
                 let [line_x, _, line_w, _] = spots["welcome-update-line"];
                 assert!(line_x + line_w <= spots["welcome-next"][0], "{state} at {size:?}: the line in the foot ends at {} and Continue begins at {}", line_x + line_w, spots["welcome-next"][0]);

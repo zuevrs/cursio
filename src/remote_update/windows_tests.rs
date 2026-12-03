@@ -167,7 +167,7 @@ fn the_app_of_a_mac_sends_a_windows_computer_the_file_that_bundle_sh_puts_in_its
     let sent = program_for("me@pc", &theirs, &ours, &exe, &dirs).unwrap();
     assert_eq!(std::fs::read(sent).unwrap(), b"MZ");
     // The name that the window looks for and the name that the script that makes the app gives the file are written in two places: they are one.
-    let bundle = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/bundle.sh")).unwrap();
+    let bundle = std::fs::read_to_string(crate::testkit::tree::root().join("bundle.sh")).unwrap();
     assert!(bundle.contains(&format!("{}.exe", theirs.file())), "bundle.sh does not name {}.exe", theirs.file());
 }
 

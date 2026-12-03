@@ -645,9 +645,10 @@ fn the_adapter_held_for_an_opencode_screen_is_a_process_that_is_gone_when_the_pa
     seed(cx, &workspace, Product::OpenCode, "/w/one", true);
     workspace.update(cx, |ws, _| ws.warm.run_last_as(child));
     look(cx, handle, &workspace);
-    widgets::advance_clock(Duration::from_secs(25 * 60));
+    // Mended to the new fact: the hold of a screen's adapter is ten minutes (`warm::SCREEN_HOLD`, it was thirty), so the time that this test lets pass at the screen is nine and not twenty-five.
+    widgets::advance_clock(Duration::from_secs(9 * 60));
     look(cx, handle, &workspace);
-    assert_eq!(held(cx, &workspace).0, [(Product::OpenCode, true)], "twenty-five minutes at the screen: it is still held");
+    assert_eq!(held(cx, &workspace).0, [(Product::OpenCode, true)], "nine minutes at the screen: it is still held");
     assert!(crate::os_process::is_alive(pid as crate::os_process::Pid), "and it runs");
     // The pane is closed: the program on it ends, and the pane is a shell again.
     cx.update(|cx| {
@@ -666,15 +667,16 @@ fn the_adapter_held_for_an_opencode_screen_is_a_process_that_is_gone_when_the_pa
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_adapter_held_for_an_opencode_screen_that_nobody_took_is_let_go_of_after_thirty_minutes(cx: &mut TestAppContext) {
+fn the_adapter_held_for_an_opencode_screen_that_nobody_took_is_let_go_of_after_ten_minutes(cx: &mut TestAppContext) {
+    // Mended to the new fact: the hold of a screen's adapter is ten minutes (`warm::SCREEN_HOLD`, it was thirty), so nine are still held and the tenth lets it go.
     let _front = Front::is_here();
     let (_guard, handle, workspace) = screens(cx, &[(91, "opencode", "/w/one")]);
     seed(cx, &workspace, Product::OpenCode, "/w/one", true);
     look(cx, handle, &workspace);
-    widgets::advance_clock(Duration::from_secs(29 * 60));
-    age(cx, &workspace, 91, Duration::from_secs(29 * 60));
+    widgets::advance_clock(Duration::from_secs(9 * 60));
+    age(cx, &workspace, 91, Duration::from_secs(9 * 60));
     look(cx, handle, &workspace);
-    assert_eq!(held(cx, &workspace).0, [(Product::OpenCode, true)], "twenty-nine minutes: still held, where an adapter of a quiet screen is let go of after three");
+    assert_eq!(held(cx, &workspace).0, [(Product::OpenCode, true)], "nine minutes: still held, where an adapter of a quiet screen is let go of after three");
     widgets::advance_clock(Duration::from_secs(61));
     age(cx, &workspace, 91, Duration::from_secs(61));
     look(cx, handle, &workspace);

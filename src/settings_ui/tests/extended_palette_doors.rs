@@ -8,8 +8,10 @@ use crate::settings_ui::rows;
 /// `Enable extended palette`, and Return on it opened Settings in place of turning the table on (found by `schemes_swipe_walk_gui` in a window, 2026-11-24).
 #[test]
 fn the_rows_of_the_extended_palette_have_no_door_that_would_stand_before_the_command() {
+    // MENDED to the new fact (b5001): the two rows stand on the Appearance page, in the card of each mode (Light first, as the strips are), so the table lists them in that order.
     let titles: Vec<&str> = rows::doors().iter().map(|door| door.title).filter(|title| title.to_lowercase().contains("extended palette")).collect();
-    assert_eq!(titles, ["Extended palette in dark themes", "Extended palette in light themes"], "the two rows are in the table of doors");
+    assert_eq!(titles, ["Extended palette in light themes", "Extended palette in dark themes"], "the two rows are in the table of doors");
+    assert!(rows::doors().iter().filter(|door| door.title.to_lowercase().contains("extended palette")).all(|door| door.page == crate::settings_ui::Page::Appearance), "and the table puts them on the page that draws them");
     let listed: Vec<&str> = rows::listed().iter().map(|door| door.title).collect();
     for title in titles {
         assert!(!listed.contains(&title), "{title}: a switch is the door to the row already, so the palette lists no second line for it");

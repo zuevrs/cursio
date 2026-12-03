@@ -117,6 +117,56 @@ fn the_line_that_says_why_there_is_no_list_is_one_line_for_a_long_name_as_for_a_
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }
 
+/// The window's list with Gemini CLI ready too: its card names the command that would list its models, so the line over its row is the plain sentence and a second one.
+fn with_gemini() -> AgentList {
+    let mut list = agents();
+    list.rows.push(ready("Gemini CLI", false));
+    list
+}
+
+/// A picture of the Gemini CLI tab showed the row that goes on cut across its middle by the foot of its list: the line over the row runs to two lines and the box was as tall as one row and
+/// a line. What is pinned is that what the tab holds is inside the box that holds it, the box following what it holds and no size of its own.
+#[gpui_kit::test]
+fn the_row_that_goes_on_is_whole_inside_its_list_when_the_line_over_it_runs_to_two_lines(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
+    crate::small_jobs::forget(key_of("Gemini CLI"));
+    tell(cx, &view, with_gemini);
+    opened(cx, handle, &terminal, &view);
+    click(cx, handle, "chat-model-tab-gemini-cli");
+    let boxes = settled(cx, handle);
+    let drawn = names_with(&boxes, "chat-model-");
+    assert_eq!(lit_tab(&boxes), ["gemini-cli"], "{drawn:?}");
+    let line = boxes.get("chat-model-nolist").copied().unwrap_or_else(|| panic!("the line that says why is drawn: {drawn:?}"));
+    let row = boxes.get("chat-model-continue-gemini-cli").copied().unwrap_or_else(|| panic!("the row that goes on is drawn: {drawn:?}"));
+    let list = boxes.get("chat-model-inline-list").copied().unwrap_or_else(|| panic!("the list that holds them is drawn: {drawn:?}"));
+    assert!(line.3 >= 2.0 * crate::chat_ui::META, "the premise: the card's sentence is two lines here, or this proves nothing: {line:?}");
+    assert!(row.1 + row.3 <= list.1 + list.3 + 0.5, "the row that goes on is whole inside the list that holds it: {row:?} in {list:?}");
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+/// b4862: a tab with no list holds the card at the height of the Thread's own tab, so that the strip stays where it was, and a sentence of two lines and one row stood over about two thirds of
+/// blank air. The sentence stands under the strip and the row that goes on with the agent at the foot of the card, near the composer, as the row under a list stands; the card is as it was.
+#[gpui_kit::test]
+fn the_row_that_goes_on_stands_at_the_foot_of_the_card_and_the_line_that_says_why_under_the_strip(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
+    crate::small_jobs::forget(key_of("Gemini CLI"));
+    tell(cx, &view, with_gemini);
+    let open = opened(cx, handle, &terminal, &view);
+    let reached = reach(&open);
+    click(cx, handle, "chat-model-tab-gemini-cli");
+    let boxes = settled(cx, handle);
+    let drawn = names_with(&boxes, "chat-model-");
+    let get = |name: &str| boxes.get(name).copied().unwrap_or_else(|| panic!("{name} is drawn: {drawn:?}"));
+    let (line, row, rule, menu) = (get("chat-model-nolist"), get("chat-model-continue-gemini-cli"), get("chat-model-tabs-rule"), get("chat-model-menu"));
+    let (between, over_line, under_row) = (row.1 - (line.1 + line.3), line.1 - (rule.1 + rule.3), menu.1 + menu.3 - (row.1 + row.3));
+    assert!(line.1 >= rule.1 - 0.5 && over_line < between, "the line that says why stands right under the strip, nearer to it than to the row: {line:?} under {rule:?}");
+    assert!(row.1 >= line.1 + line.3 - 0.5, "the row that goes on is under the line: {row:?} {line:?}");
+    assert!(under_row < between, "the row that goes on stands at the foot of the card, nearer to it than to the line, and not under the line with the air below it: {row:?} in {menu:?}");
+    let now = reach(&boxes);
+    assert!((now.0 - reached.0).abs() <= 0.5 && (now.1 - reached.1).abs() <= 0.5, "and the card is the height and the place that it had, so that the strip stays where it was: {reached:?} against {now:?}");
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
 #[gpui_kit::test]
 fn with_no_field_drawn_escape_still_closes_the_menu_and_return_takes_the_row_that_is_lit(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
@@ -175,4 +225,96 @@ fn the_same_tab_has_its_field_once_a_list_is_kept_and_left_and_right_walk_the_ta
     let drawn = names_with(&walked, "chat-model-");
     assert!(walked.contains_key("chat-model-nolist") && walked.contains_key("chat-model-continue-codex") && !walked.contains_key("chat-model-search"), "{drawn:?}");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+/// The window's list with every agent whose tab has no list ready too: the ones whose card names the command that would list their models (a second sentence, so two lines), dsh and Codex, whose sentence is
+/// the plain one, and one that Cursio has no card for.
+fn with_every_tab_that_has_no_list() -> AgentList {
+    let mut list = agents();
+    for name in ["Gemini CLI", "Antigravity", "Devin", "Droid", LONG_NAME] {
+        list.rows.push(ready(name, false));
+    }
+    list
+}
+
+/// The screens of `83_models_gemini` showed the row that goes on cut across its middle under a sentence that ran to two lines, and a note that grows on any other tab would cut its row the same way. The card is the
+/// card of the Thread's own tab, at the width it has there, and on EVERY tab that has no list the sentence and the row under it are whole inside it.
+#[gpui_kit::test]
+fn on_every_tab_that_has_no_list_the_sentence_and_the_row_that_goes_on_are_whole_inside_the_card(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
+    let names = ["dsh", "Codex", "Gemini CLI", "Antigravity", "Devin", "Droid", LONG_NAME];
+    for name in names {
+        if let Some(card) = crate::vendors::by_name(name) {
+            crate::small_jobs::forget(card.spec().key);
+        }
+    }
+    tell(cx, &view, with_every_tab_that_has_no_list);
+    let own = opened(cx, handle, &terminal, &view);
+    let (top, foot) = reach(&own);
+    let width = own["chat-model-menu"].2;
+    let mut two_lines = 0;
+    for name in names {
+        let slug = crate::catalogue::slug(name);
+        click(cx, handle, &format!("chat-model-tab-{slug}"));
+        let boxes = settled(cx, handle);
+        let drawn = names_with(&boxes, "chat-model-");
+        assert_eq!(lit_tab(&boxes), [slug.as_str()], "{name}: {drawn:?}");
+        let get = |what: &str| boxes.get(what).copied().unwrap_or_else(|| panic!("{name}: {what} is drawn: {drawn:?}"));
+        let (line, row, menu) = (get("chat-model-nolist"), get(&format!("chat-model-continue-{slug}")), get("chat-model-menu"));
+        assert!((menu.2 - width).abs() <= 0.5, "{name}: the card is the one of the Thread's own tab, {width} wide: {menu:?}");
+        assert!(line.1 >= menu.1 && line.0 >= menu.0 && line.0 + line.2 <= menu.0 + menu.2 + 0.5, "{name}: the sentence is inside the card: {line:?} in {menu:?}");
+        assert!(row.1 >= line.1 + line.3 - 0.5, "{name}: the row stands under the sentence: {row:?} {line:?}");
+        assert!(row.0 >= menu.0 && row.0 + row.2 <= menu.0 + menu.2 + 0.5 && row.1 + row.3 <= menu.1 + menu.3 + 0.5, "{name}: the row is whole inside the card: {row:?} in {menu:?}");
+        let (shown_top, shown_foot) = reach(&boxes);
+        assert!(shown_foot - shown_top <= foot - top + 0.5, "{name}: the card is no taller than the Thread's own tab makes it: {top} {foot} against {shown_top} {shown_foot}");
+        two_lines += usize::from(line.3 >= 2.0 * crate::chat_ui::META);
+    }
+    assert!(two_lines >= 4, "the premise: the four tabs whose card names a command have a sentence of two lines, or this proves nothing: {two_lines}");
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+    for name in names {
+        if let Some(card) = crate::vendors::by_name(name) {
+            crate::small_jobs::forget(card.spec().key);
+        }
+    }
+}
+
+/// The window's list with the agents whose tab can show models and no Effort row, each with a quiet note under its models.
+fn with_every_tab_that_has_a_note_under_its_models() -> AgentList {
+    let mut list = AgentList { rows: vec![ready("Claude Code", true)], current: "Claude Code".into(), ..AgentList::default() };
+    for name in ["Cursor Agent", "Gemini CLI", "Devin", "Droid", "Codex"] {
+        list.rows.push(ready(name, false));
+    }
+    list
+}
+
+/// The same for a tab that has models: the quiet note under them, the card's own reason or the one that says the agent offered no levels, is whole inside the card on every tab that shows one.
+#[gpui_kit::test]
+fn on_every_tab_with_models_and_a_note_under_them_the_note_is_whole_inside_the_card(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
+    let names = ["Cursor Agent", "Gemini CLI", "Devin", "Droid", "Codex"];
+    for name in names {
+        let key = key_of(name);
+        crate::small_jobs::forget(key);
+        crate::small_jobs::seen(key, vec![("m1".to_string(), "Model One".to_string()), ("m2".to_string(), "Model Two".to_string())]);
+        crate::small_jobs::heard(key, None);
+    }
+    tell(cx, &view, with_every_tab_that_has_a_note_under_its_models);
+    let own = opened(cx, handle, &terminal, &view);
+    let width = own["chat-model-menu"].2;
+    for name in names {
+        let slug = crate::catalogue::slug(name);
+        click(cx, handle, &format!("chat-model-tab-{slug}"));
+        let boxes = settled(cx, handle);
+        let drawn = names_with(&boxes, "chat-model-");
+        assert_eq!(lit_tab(&boxes), [slug.as_str()], "{name}: {drawn:?}");
+        let get = |what: &str| boxes.get(what).copied().unwrap_or_else(|| panic!("{name}: {what} is drawn: {drawn:?}"));
+        let (note, menu) = (get("chat-model-foot-unknown"), get("chat-model-menu"));
+        assert!((menu.2 - width).abs() <= 0.5, "{name}: the card is the one of the Thread's own tab, {width} wide: {menu:?}");
+        assert!(note.0 >= menu.0 && note.0 + note.2 <= menu.0 + menu.2 + 0.5, "{name}: the note is inside the card across: {note:?} in {menu:?}");
+        assert!(note.1 >= menu.1 && note.1 + note.3 <= menu.1 + menu.3 + 0.5, "{name}: the note is whole inside the card down: {note:?} in {menu:?}");
+    }
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+    for name in names {
+        crate::small_jobs::forget(key_of(name));
+    }
 }

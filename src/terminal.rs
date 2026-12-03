@@ -10,6 +10,7 @@ use crate::config::ClipboardOsc52;
 use crate::marks;
 use crate::notify::{self, Activity};
 use crate::osc::{Finished, Notice};
+use crate::picture_cache::RetiredTextures;
 use crate::procinfo::{home, is_shell};
 use crate::session::{GridSize, Incoming, Proxy, Session, Sink};
 use crate::theme::TermPalette;
@@ -1217,14 +1218,14 @@ impl Terminal {
     /// front after it said so (`chat_states::did_not_open`), it is what `Try again` replaces, and nothing of the person's is in it.
     pub fn resume_refusal(&self) -> Option<&'static str> {
         if self.lost || self.reconnecting {
-            return Some(crate::chat_states::NOT_RESUMED_RECONNECTING);
+            return Some(tr!(crate::chat_states::NOT_RESUMED_RECONNECTING));
         }
         let replaceable = self
             .chat
             .as_ref()
             .is_some_and(|log| crate::chat_states::did_not_open(log) || crate::chat_states::waiting_for_holder(log));
         let busy = !replaceable && self.exited.is_none() && self.process.as_deref().is_some_and(|process| !is_shell(process));
-        busy.then_some(crate::chat_states::NOT_RESUMED_BUSY)
+        busy.then_some(tr!(crate::chat_states::NOT_RESUMED_BUSY))
     }
 
     /// An ask of the conversation is being answered from somewhere else than the chat (see `ChatLog::answered_elsewhere`).
@@ -1412,6 +1413,12 @@ impl Terminal {
         self.initial_command.as_deref()
     }
 
+    /// The lines of scrollback that the pane was made with, for a test of what the window asked for.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn scrollback_lines(&self) -> usize {
+        self.scrollback
+    }
+
     /// Whether the pane's launch is held back waiting for its stagger slot (`workspace/carry_on`).
     #[cfg(all(test, feature = "offscreen"))]
     pub fn is_held_for_stagger(&self) -> bool {
@@ -1475,6 +1482,9 @@ impl Terminal {
                 self.hear_chat(&json, cx);
             }
         }
+        // `hear_chat` tells nobody: a batch of the pane's pump ends with the one `notify` (`handle_events`), and this is no batch of it. The card is drawn when it is made and not when something
+        // else happens to ask the window for a frame, as the quiet line of the same place is (`note_quiet_line`).
+        cx.notify();
     }
 
     /// Feeds one quiet selectable line into the terminal screen and keeps it across initial scrollback replay.
@@ -3055,7 +3065,8 @@ impl Terminal {
         }
     }
 
-    /// The last part of the working directory; `~` for the home directory, and the two words of a folder that was made for a Thread with no project (`thread_scratch::display_name`).
+    /// The last part of the working directory; `~` for the home directory, and the two words of a folder that was made for a Thread with no project (`thread_scratch::display_name`). A root has no
+    /// last part and is its own word: `/`, and on Windows the disk (`C:\`) or the share, as `short_dir` says it.
     pub fn folder(&self) -> Option<String> {
         let cwd = self.cwd.as_ref()?;
         if home().as_deref() == Some(cwd.as_path()) {
@@ -3066,7 +3077,7 @@ impl Terminal {
         }
         cwd.file_name()
             .map(|name| name.to_string_lossy().into_owned())
-            .or_else(|| Some("/".to_string()))
+            .or_else(|| Some(cwd.display().to_string()))
     }
 
     /// The working directory with the home directory written as `~`.

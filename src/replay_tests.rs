@@ -99,6 +99,16 @@ fn the_right_end_is_now_and_asks_nothing() {
 }
 
 #[test]
+fn the_first_place_of_the_last_hundredth_is_now_and_the_place_just_before_it_is_not() {
+    let t0 = Instant::now();
+    let mut replay = open(t0);
+    assert_eq!(replay.drag_to(NOW_EDGE, t0), None, "the edge itself is Now");
+    assert!(!replay.back());
+    assert!(replay.drag_to(NOW_EDGE - 0.005, t0).is_some(), "a place before the edge is a place in the past");
+    assert!(replay.back());
+}
+
+#[test]
 fn a_picture_that_comes_after_the_return_to_now_is_not_kept() {
     let t0 = Instant::now();
     let mut replay = open(t0);
@@ -243,6 +253,15 @@ fn a_box_letter_is_a_shape_on_its_cell_and_a_blank_in_the_text() {
 fn a_screen_is_never_larger_than_the_most_a_pane_can_be_whatever_the_server_says() {
     assert_eq!(screen("x", u16::MAX, 2).cols, usize::from(MOST_COLS));
     assert_eq!(screen("x", 2, u16::MAX).rows.len(), usize::from(MOST_ROWS));
+}
+
+#[test]
+fn a_screen_is_never_smaller_than_two_cells_by_one_row_whatever_the_server_says() {
+    // A letter of two cells needs two to stand in: a moment that says fewer is drawn on the least a grid can be.
+    for (cols, rows) in [(0, 0), (1, 1), (0, 4), (6, 0)] {
+        let drawn = screen("\u{65e5}x", cols, rows);
+        assert_eq!((drawn.cols, drawn.rows.len()), (usize::from(cols).max(2), usize::from(rows).max(1)), "{cols} by {rows}");
+    }
 }
 
 #[test]

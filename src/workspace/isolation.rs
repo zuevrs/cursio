@@ -396,7 +396,7 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| this.isolation_made(token, &plan, made, window, cx));
         });
         if let Some(held) = self.isolation.panes.get_mut(&id) {
-            held.making = Some(Making { token, stop, step: Step::Git, words: ISOLATION_MAKING.to_string(), said, files, work });
+            held.making = Some(Making { token, stop, step: Step::Git, words: tr!(ISOLATION_MAKING).to_string(), said, files, work });
         }
         cx.notify();
     }
@@ -427,8 +427,8 @@ impl Workspace {
         }
         making.stop.ask();
         making.words = match making.step {
-            Step::Git => STOPPING_GIT,
-            Step::Setup => STOPPING_SETUP,
+            Step::Git => tr!(STOPPING_GIT),
+            Step::Setup => tr!(STOPPING_SETUP),
         }
         .to_string();
         cx.notify();

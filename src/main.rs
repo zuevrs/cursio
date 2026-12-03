@@ -22,6 +22,7 @@ mod i18n;
 // The session server, and the protocol it is spoken to in.
 mod accounts;
 mod acp;
+mod appearance;
 mod activity;
 mod agent_sense;
 mod agent_page;
@@ -31,12 +32,14 @@ mod agents_health;
 mod ask;
 mod asked;
 mod browser;
+mod build_stamp;
 mod chat;
 mod chat_kept;
 mod chat_options;
 mod chat_restart;
 mod checkpoint;
 mod chrome_buttons;
+mod cli_hooks;
 mod closed_pipe;
 mod cmdblocks;
 mod codex_bridge;
@@ -55,7 +58,9 @@ mod facts;
 mod far;
 mod far_path;
 mod firstrun;
+mod flavour;
 mod fold;
+mod fuzzy;
 mod font_cells;
 mod font_face;
 mod resize_look;
@@ -72,8 +77,12 @@ mod briefing;
 mod hint;
 mod history;
 mod hooks;
+mod host;
+#[cfg(feature = "gui")]
+mod host_gui;
 mod import;
 mod install;
+mod issue_ref;
 mod io_words;
 mod error_line;
 #[cfg(test)]
@@ -113,6 +122,7 @@ mod mcp;
 mod mcp_http;
 mod mcp_setup;
 mod menu;
+mod motion_flags;
 mod osc;
 mod outside;
 mod pane_tape;
@@ -171,7 +181,6 @@ mod shellint;
 mod snapshot;
 mod ssh_agent;
 // What ssh asks while a Computer is reached, answered in the window: the hub, and the program that ssh runs in place of a terminal (b4036).
-#[cfg(feature = "gui")]
 mod ssh_ask;
 #[cfg(feature = "gui")]
 mod ssh_ask_ui;
@@ -301,6 +310,8 @@ mod controls;
 mod copy_flash;
 #[cfg(feature = "gui")]
 mod copy_mode;
+#[cfg(feature = "gui")]
+mod tsp_cards_view;
 #[cfg(feature = "gui")]
 mod tsp_view;
 #[cfg(feature = "gui")]
@@ -450,7 +461,6 @@ mod settings_search;
 mod session_notes;
 #[cfg(feature = "gui")]
 mod settings_ui;
-#[cfg(feature = "gui")]
 mod small_jobs;
 #[cfg(feature = "gui")]
 mod model_line;
@@ -487,7 +497,6 @@ mod strip_nest;
 mod speech;
 #[cfg(feature = "gui")]
 mod spelling;
-#[cfg(feature = "gui")]
 mod git_pace;
 #[cfg(feature = "gui")]
 mod summon;
@@ -572,7 +581,7 @@ mod size_note;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod system_look;
 mod version_info;
-// The window's short diary that Help > Copy Diagnostics puts on the clipboard (b2577): where the keyboard was, how many keys reached it, what the agents did lately.
+// The window's short diary that Help > Copy Recent Events puts on the clipboard (b2577): where the keyboard was, how many keys reached it, what the agents did lately.
 #[cfg(feature = "gui")]
 mod diary;
 mod terminal_command;
@@ -901,6 +910,17 @@ fn verb_of(word: &str) -> &str {
 fn main() {
     // Before anything else is started: a program that Windows will not run is an error that Cursio words, and never a window of the system that waits for a click (b2823).
     os_exec::fail_with_a_code_and_no_window();
+    // What kind of program this is, for the engine to ask while it works (`flavour`): told before anything is read (the call above asks nothing of it).
+    flavour::set(flavour::Flavour { offscreen: cfg!(feature = "offscreen"), window: cfg!(feature = "gui") });
+    // What only a program with a window has (the log, the languages of the system, the regular expressions of a page, the listening to a plugin's folder) is handed to the engine in one call (`host`).
+    #[cfg(feature = "gui")]
+    host::set(host_gui::hooks());
+    // The number of this build and the two tables of the command line are the root's, and the engine asks them where it needs them (`build_stamp`, `cli_hooks`).
+    build_stamp::set(BUILD);
+    cli_hooks::register(usage_of, |verb| far_verb(verb).is_some());
+    // What `cursio import --keys` says of the keys a person has set already is worded by the table of commands, which only a program with a window has: it hands the function over.
+    #[cfg(feature = "gui")]
+    import::keys_cli::set_remarks(keymap::keys_apply::remarks);
     // ssh runs this program in place of a terminal to put a question to the window (`ssh_ask`): that is all it does then, and no word of it is a verb.
     #[cfg(feature = "gui")]
     if let Some(code) = ssh_ask::askpass_run() {
@@ -1295,6 +1315,9 @@ mod hover_rules;
 mod look_rules;
 
 #[cfg(test)]
+mod core_rules;
+
+#[cfg(test)]
 mod settings_kit_rules;
 
 #[cfg(test)]
@@ -1393,7 +1416,6 @@ mod dock_menu;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod spotlight;
 // The `cursio://` links that the system hands to the app (`b3637`): the words of a prompt for a new Thread, a pull request to review, and an MCP server for the form of Customize that adds one.
-#[cfg(feature = "gui")]
 mod deeplink;
 #[cfg(all(test, feature = "gui"))]
 mod deeplink_tests;
@@ -1409,7 +1431,6 @@ mod deeplink_services_tests;
 #[cfg(all(test, feature = "gui"))]
 mod open_paths_links_tests;
 // The folder that a Thread with no project works in (`scratch_threads`): where it is, how it is named, made and taken away.
-#[cfg(feature = "gui")]
 mod thread_scratch;
 // What the list of tabs at the side remembers of each tab for its sorts (`list_sort`).
 #[cfg(feature = "gui")]
@@ -1499,9 +1520,12 @@ mod tests {
             for word in verb.then {
                 assert!(block.contains(word), "{}: the usage text does not say `{word}`", verb.name);
             }
-            // A flag the completions know is a flag the command line has, said somewhere in the usage text.
+            // A flag the completions know is a flag the command line has, said somewhere in the usage text, or in the text that the usage sends the reader to:
+            // for `plugin` it names the subcommands and says that `cursio plugin --help` has the flags of each, so that text counts as well. Mended to the new
+            // fact (b5058): the completions offer the flags of `plugin new`, `build`, `install`, `update` and `search` since, and the usage says them there only.
+            let sent_to = if verb.name == "plugin" { plugin_cmd::usage_on(win_help::here()) } else { String::new() };
             for flag in verb.flags {
-                assert!(tokens(&usage).contains(flag), "{}: no `{flag}` in the usage text", verb.name);
+                assert!(tokens(&usage).contains(flag) || tokens(&sent_to).contains(flag), "{}: no `{flag}` in the usage text", verb.name);
             }
             // And every flag the usage text gives a verb is offered for it.
             for word in block.iter().filter(|word| word.starts_with("--") && word.len() > 2 && **word != verb.name) {

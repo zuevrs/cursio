@@ -188,6 +188,9 @@ pub enum News {
     /// Who else is attached to the server (`Reply::Attached`): how many other windows, how many of those are away, and for how long the one that went away first has been, as of the
     /// moment the server told it (the window adds the time since from its own clock). Told after this window said that it is away or here (`Session::tell_away`) and whenever that changes.
     Attached { others: u32, away: u32, away_for: Option<Duration> },
+    /// The ground that the programs of the server chose their colours for (`Reply::ProgramsFor`; `dark`), and whether that is not the ground that this window sent with its palette (`other_ground`): a window of the
+    /// other mode holds the text of its terminals to a higher floor of contrast until the person uses one (b4939). Told after the window sent its palette, and whenever the ground that the programs chose for changes.
+    ProgramsFor { dark: bool, other_ground: bool },
     /// A plugin asks the person a question (`Reply::PluginPrompt`, `ui.input` and `ui.pick`): the window draws it in the one search and answers with `Session::answer_plugin_prompt`. The server
     /// tells a window that joins the question that is open, so it is not kept for a window that is not listening.
     PluginPrompt { prompt: u64, plugin: String, spec: crate::plugin_proto::prompt::PromptSpec },
@@ -517,8 +520,7 @@ impl Sink {
 /// of the window for as long as its parse.
 const FEED_PIECE: usize = 64 << 10;
 
-/// How a window gets a connection to a server.
-pub type Connector = Arc<dyn Fn() -> std::io::Result<UnixStream> + Send + Sync>;
+pub use crate::remote::Connector;
 
 /// How long a window keeps looking for its server before it concludes that
 /// the server is gone. A server that is up answers at once; this is for one
@@ -863,6 +865,9 @@ struct Shared {
     plugin_places: Mutex<std::collections::BTreeMap<(String, String), crate::plugin_proto::PlaceChip>>,
     /// What this window last said of itself to the server (`Request::Away`: away or here), none until it has said: said again to a server that a mended link brings, which has forgotten it.
     away: Mutex<Option<bool>>,
+    /// Whether the programs of the server chose their colours for the other ground than this window's, as the server last told it (`Reply::ProgramsFor`): the next key typed here gives the palette again (`Session::input`), and
+    /// a terminal that is opened here starts with its text held to the raised floor (`Session::programs_on_other_ground`).
+    other_ground: AtomicBool,
     /// Whether this window said that it draws the questions of plugins (`Request::PluginPrompts`): a new connection to the server says it again, for the server forgets a window with its connection.
     prompts: AtomicBool,
     /// The workflow runs that the server last told this window (`Reply::Workflow` with no `id`), newest first: what the card of the agents of each chat shows of the run of its agent.
@@ -1027,6 +1032,15 @@ impl Session {
         }
     }
 
+    /// A private server inside this process for a window that has the standalone server beside it (the Quick Terminal's panel): its plugin host starts on the first plugin request and not with the
+    /// server, so that the plugins of the standalone server are not started a second time over the same folders (`server::embedded_private`).
+    pub fn connect_private() -> std::io::Result<Session> {
+        let session = Session::over(crate::server::embedded_private(), false, None)?;
+        #[cfg(test)]
+        ends_with_the_test(&session);
+        Ok(session)
+    }
+
     /// A session on another machine, over ssh. Blocks until the machine has
     /// answered, or has been given up on. With `asks`, what ssh asks while it
     /// is reached (a passphrase, a password, a host's key) is put to the window
@@ -1132,6 +1146,7 @@ impl Session {
             plugin_surfaces: Mutex::new(std::collections::BTreeMap::new()),
             plugin_places: Mutex::new(std::collections::BTreeMap::new()),
             away: Mutex::new(None),
+            other_ground: AtomicBool::new(false),
             prompts: AtomicBool::new(false),
             workflows: Mutex::new(Vec::new()),
             watching: AtomicBool::new(false),
@@ -1467,6 +1482,7 @@ impl Session {
                 plugin_surfaces: Mutex::new(std::collections::BTreeMap::new()),
                 plugin_places: Mutex::new(std::collections::BTreeMap::new()),
                 away: Mutex::new(None),
+                other_ground: AtomicBool::new(false),
                 prompts: AtomicBool::new(false),
                 workflows: Mutex::new(Vec::new()),
                 watching: AtomicBool::new(false),
@@ -1859,7 +1875,7 @@ impl Session {
         *lock(&self.shared.build) = open.build.clone();
         *lock(&self.shared.stream) = Some(open.stream);
         if let Some(colors) = lock(&self.shared.palette).clone() {
-            let _ = open.writer.send(wire::control(&Request::Palette { colors }));
+            let _ = open.writer.send(wire::control(&Request::Palette { dark: wire::ground_is_dark(&colors), colors }));
         }
         // And whether this window is away, where the new server reads it: it knows nothing of what the old one was told.
         let away = *lock(&self.shared.away);
@@ -1879,7 +1895,21 @@ impl Session {
         if sent && matches!(self.shared.reach, Some(Reach { pace: Pace::Far { .. }, .. })) {
             ask_after_key(&self.shared);
         }
+        // The person uses a terminal here while the programs chose their colours for the other ground: they are given this window's palette, which the server answers with the ground that they now chose for
+        // (`Reply::ProgramsFor`), and the raised contrast of this window ends with that answer (b4939).
+        if sent && self.shared.other_ground.swap(false, Ordering::AcqRel) {
+            let colors = lock(&self.shared.palette).clone();
+            if let Some(colors) = colors {
+                self.request(&Request::Palette { dark: wire::ground_is_dark(&colors), colors });
+            }
+        }
         sent
+    }
+
+    /// Whether the programs of the server chose their colours for the other ground than this window's, as the server last said it (`Reply::ProgramsFor`): a terminal that is opened here starts with its text held to the
+    /// raised floor of contrast.
+    pub fn programs_on_other_ground(&self) -> bool {
+        self.shared.other_ground.load(Ordering::Acquire)
     }
 
     /// Says that this window is away (another program has the keyboard, or it is hidden) or back, to a server that reads it (`Request::Away`): by it the server knows that this window
@@ -1904,7 +1934,7 @@ impl Session {
             })
             .collect();
         *lock(&self.shared.palette) = Some(colors.clone());
-        self.request(&Request::Palette { colors });
+        self.request(&Request::Palette { dark: wire::ground_is_dark(&colors), colors });
     }
 
     /// Ends the server and everything it runs. When the conversation is down
@@ -2409,7 +2439,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         _ => Vec::new(),
     };
     if let Some(colors) = lock(&shared.palette).clone() {
-        let _ = writer.send(wire::control(&Request::Palette { colors }));
+        let _ = writer.send(wire::control(&Request::Palette { dark: wire::ground_is_dark(&colors), colors }));
     }
     // And whether this window is away, where the server reads it: a server that was started anew has not been told, and one that was there counts the old connection as gone.
     let away = *lock(&shared.away);
@@ -2755,6 +2785,13 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::TurnHold { pane, hold }) => bring_news(shared, News::TurnHold { pane, hold }),
             Outgoing::Reply(Reply::Attached { others, away, away_for_ms }) => {
                 bring_news(shared, News::Attached { others, away, away_for: away_for_ms.map(Duration::from_millis) });
+            }
+            // The ground that the programs chose for, against the ground that this window sent with its palette: where they differ, the first key typed here takes the palette over (`Session::input`).
+            Outgoing::Reply(Reply::ProgramsFor { dark }) => {
+                let own = lock(&shared.palette).as_deref().and_then(wire::ground_is_dark);
+                let other_ground = own.is_some_and(|own| own != dark);
+                shared.other_ground.store(other_ground, Ordering::Release);
+                bring_news(shared, News::ProgramsFor { dark, other_ground });
             }
             Outgoing::Reply(Reply::PluginPrompt { prompt, plugin, spec }) => bring_news(shared, News::PluginPrompt { prompt, plugin, spec }),
             Outgoing::Reply(Reply::PluginPromptClosed { prompt }) => bring_news(shared, News::PluginPromptClosed(prompt)),
@@ -5150,6 +5187,7 @@ sleep 30
 
     /// What a window does with a link that was lost while it was away, when it comes to the front (`Session::pick_up_if_lost`).
     mod front;
+    mod appearance;
 }
 
 /// What a window is asked while a program prints a great deal (r3 of `build82_terminal_feel`): one wake for a burst, and nothing lost.

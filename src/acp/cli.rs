@@ -531,7 +531,9 @@ const CLAUDE_EXECUTABLE: &str = "CLAUDE_CODE_EXECUTABLE";
 /// `--initialize-fields=settings`). A Thread that this gives the person's `claude` therefore always takes the flag way: the env of an enabled Library server and a gateway's settings stay on `claude`'s
 /// command line, as they did with the adapter at 0.102.0 (before `vendors::claude` pinned 0.112.0), and a frame of a Cursio Thread is no proof of the stdin way. A client's own `_meta.claudeCode.options.mcpServersDelivery`
 /// and `settingsDelivery` win over the adapter's rule, so stdin may be asked for once a version of `claude` that takes it is known (`claude --version`, read on one real check, and a gate on it): never
-/// blind, for an older `claude` fails the session at its start. Only `options.tools` is sent today (`one_off_session_meta`).
+/// blind, for an older `claude` fails the session at its start. So the Thread's requests that begin a session say `"argv"` for both keys wherever this gave the program
+/// (`Engine::delivers_by_argv`, `session.rs`: `with_argv_delivery`), and a move of the adapter to a version that sends them over stdin to every program changes nothing for the
+/// person; where they set `CLAUDE_CODE_EXECUTABLE` themselves nothing is said, and the hidden one-off session sends `options.tools` alone (`one_off_session_meta`).
 pub(super) fn own_program_env(command: &[String], omp_rpc: bool, own: &dyn Fn(&str) -> bool, dirs: &[PathBuf]) -> Option<(&'static str, PathBuf)> {
     own_program_env_with(command, omp_rpc, own, |binary| crate::agents::find(binary, dirs))
 }
@@ -723,6 +725,8 @@ pub(super) struct Agent {
     /// engine lets go of the agent (the thread that writes to it ends: `SharedGuard::let_go_at_end`), which is before anything of Cursio's own asks after the group
     /// or signals it, and `retire` keeps it for the two seconds that it gives.
     held: os_process::SharedGuard,
+    /// Whether it was given the person's own `claude` to run (`Built::own_program`).
+    pub(super) own_program: bool,
 }
 
 impl Agent {
@@ -859,6 +863,9 @@ pub(super) struct Built {
     pub(super) account: Option<PathBuf>,
     /// The socket that Codex's steering is told by, for an adapter of Codex.
     pub(super) steer_sock: Option<PathBuf>,
+    /// Whether the adapter was given the person's own `claude` to run (`own_program_env`), where the person named none: the engine then asks the adapter to hand that
+    /// program its MCP servers and its settings as flags (`Engine::delivers_by_argv`).
+    pub(super) own_program: bool,
 }
 
 /// How the agent of `start` is run, and nothing is run: what `start_agent_logged` spawns, and what the holder of a warm adapter spawns as well, so that the two
@@ -888,7 +895,8 @@ pub(super) fn agent_command(start: &Start) -> Built {
     // below, are not among the names.
     crate::vendors::outer_session::forget(&mut cmd);
     // A Claude Code adapter runs the person's own `claude` where it is found and they named none (fix215): the Thread and the agent's own screen are one program.
-    if let Some((name, program)) = own_program_env(command, omp_rpc, own, &crate::agents::search_dirs()) {
+    let own_program = own_program_env(command, omp_rpc, own, &crate::agents::search_dirs());
+    if let Some((name, program)) = &own_program {
         cmd.env(name, program);
     }
     // The account in use is put in the environment of the agent, once, here: what the person set in theirs is theirs. What was put is kept for
@@ -937,7 +945,7 @@ pub(super) fn agent_command(start: &Start) -> Built {
         Some(words) => fenced(cmd, &words, cwd),
         None => cmd,
     };
-    Built { cmd, bin_dir, account, steer_sock }
+    Built { cmd, bin_dir, account, steer_sock, own_program: own_program.is_some() }
 }
 
 /// What the environment of `cmd` holds under `name`: what was set on it, nothing where it was taken out of it, and what this process has where it was not told.
@@ -1007,7 +1015,7 @@ pub(super) fn start_agent_logged(
             (None, (pid, Box::new(stdin), Box::new(from_agent), Box::new(errors), wait), held)
         }
     };
-    let Built { account, steer_sock, .. } = built;
+    let Built { account, steer_sock, own_program, .. } = built;
     let retired = Arc::new(AtomicBool::new(false));
     let bridge = omp_rpc.then(|| Arc::new(std::sync::Mutex::new(super::omp_rpc::OmpRpcBridge::for_command(command))));
 
@@ -1170,7 +1178,7 @@ pub(super) fn start_agent_logged(
             let _ = end_tx.send(Ev::Gone(code));
         }
     });
-    Ok(Agent { pid, to, retired, account, held })
+    Ok(Agent { pid, to, retired, account, held, own_program })
 }
 
 /// An agent whose output is shut and that is not gone: after `MUTE_WAIT` it is told gone, once (the guard is the one that its own end
@@ -1493,7 +1501,6 @@ pub(crate) fn exit_words(code: i32) -> String {
 
 /// The code that `exit_words` put first in `text`, as the number it was (what follows it up to the closing bracket is its name, and is let go of): the one place that reads
 /// back what `exit_words` wrote, so that the band of a Thread still has the code of a program that Windows ended.
-#[cfg(any(test, feature = "gui"))]
 pub(crate) fn exit_code_of(text: &str) -> Option<i32> {
     let number = text.split([',', ')']).next()?.trim();
     match number.strip_prefix("0x") {
@@ -1747,6 +1754,9 @@ fn run(mut options: Options) -> i32 {
     let mut engine = Engine::new(options);
     if by_npx {
         engine.starts_by_npx();
+    }
+    if agent.as_ref().is_some_and(|agent| agent.own_program) {
+        engine.delivers_by_argv();
     }
     // The door of a Thread that has one puts the questions of Cursio's own question tool to the person through the engine's event channel.
     engine.listen_for_tools(tx.clone());
@@ -2007,7 +2017,8 @@ fn run(mut options: Options) -> i32 {
             continue;
         }
         // An adapter that was started from its folder and ended before it answered `initialize` is not trusted again: the line that was
-        // given runs for this Thread, and the next start does not begin with the folder either (`adapters`, fix105).
+        // given runs for this Thread, and the next start does not begin with a newer folder that ended so, nor with the folder that works once it has ended so twice
+        // with no answer between (`adapters::distrust`, fix105, b4836).
         if let Some(in_use) = direct.take_if(|_| matches!(ev, Ev::Gone(_)) && engine.initializing()) {
             super::direct::distrust(&in_use);
             if let Ok(fresh) = start_agent_with(&command, &cwd, &tx, &backlog, omp_rpc, false) {

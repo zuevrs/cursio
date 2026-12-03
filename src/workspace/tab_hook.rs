@@ -109,7 +109,7 @@ impl Why {
         let said = |note: String| note.strip_prefix("refused: ").unwrap_or(&note).to_string();
         match self {
             Why::NotAgent => tr!("Not added: there is no agent in that tab").to_string(),
-            Why::NotManager => super::managers::OLDER_SERVER_SHORT.to_string(),
+            Why::NotManager => tr!(super::managers::OLDER_SERVER_SHORT).to_string(),
             Why::Already { lead, child } => tr_f!("{child} is under {lead} already", child = child, lead = lead),
             Why::Circle { lead, child } => tr_f!("Not added: {lead} is under {child}", lead = lead, child = child),
             Why::TooDeep { lead, levels, .. } => tr_f!("Not added to {lead}: {}", said(family::refusal_note(&format!("max_depth = {levels}"))), lead = lead),
@@ -840,6 +840,7 @@ impl Workspace {
             restarted_from: None,
             heard_secs: None,
             wake_mode: None,
+            thread: false,
         };
         let Some((into, target, axis)) = self.beside_its_parent(&told, window) else { return };
         let Some(from) = self.tab_of_pane(pane) else { return };

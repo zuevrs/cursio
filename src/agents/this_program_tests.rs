@@ -15,9 +15,15 @@ use crate::os_fs::symlink;
 /// on purpose and that is nevertheless the program that runs.
 fn this_program() -> String {
     let path = std::env::current_exe().expect("the test program has a path").to_string_lossy().into_owned();
-    assert!(!path.contains(char::is_whitespace), "{path}: a path with a space is not one word of a command line");
+    // MENDED to the new fact (b4837): the old pin refused to run in a folder with a blank in its name, because a path with a blank was cut into two words. It is one quoted word now
+    // (`spaced_program_tests`), and every line below spells the path as a shell is told it (`quoted`), so a checkout or a TEMP with a blank in it is no reason to refuse.
     assert!(!crate::remote_update::is_cursio_path(&path), "{path}: the rule of names alone refuses a test program, as it must");
     path
+}
+
+/// A path as a line that is typed in a shell has it: bare where every letter is plain, in single quotes where it is not (a person's own folder may have a blank in its name).
+fn quoted(path: &Path) -> String {
+    crate::handoff::shell_word(&path.display().to_string())
 }
 
 #[test]
@@ -47,16 +53,16 @@ fn the_same_program_by_a_link_of_another_name_is_this_program_and_a_stranger_cal
     symlink(this_program(), &link).unwrap();
     symlink(&link, &chain).unwrap();
     for path in [&link, &chain] {
-        assert_eq!(acp_command_of(&format!("{} acp -- agent", path.display())), Some("agent"), "{}", path.display());
+        assert_eq!(acp_command_of(&format!("{} acp -- agent", quoted(path))), Some("agent"), "{}", path.display());
     }
     // A file that is another program is not this one, however it is called; nor is a link that leads to it.
     let (stranger, to_stranger) = (dir.join("cursio_offscreen_i9"), dir.join("cursio_offscreen_i10"));
     std::fs::write(&stranger, "#!/bin/sh\nexit 0\n").unwrap();
     symlink(&stranger, &to_stranger).unwrap();
     for path in [&stranger, &to_stranger] {
-        assert_eq!(acp_command_of(&format!("{} acp -- agent", path.display())), None, "{}", path.display());
-        assert_eq!(form_of(&format!("{} acp -- agent", path.display())), Form::Terminal);
-        assert_ne!(level_by(&format!("{} acp --approve all -- claude", path.display())), Level::Full, "a stranger's `--approve all` is not Cursio's");
+        assert_eq!(acp_command_of(&format!("{} acp -- agent", quoted(path))), None, "{}", path.display());
+        assert_eq!(form_of(&format!("{} acp -- agent", quoted(path))), Form::Terminal);
+        assert_ne!(level_by(&format!("{} acp --approve all -- claude", quoted(path))), Level::Full, "a stranger's `--approve all` is not Cursio's");
     }
 }
 
@@ -102,7 +108,7 @@ const ASKED: &str = "CURSIO_THIS_PROGRAM_ASKED";
 #[test]
 fn a_copy_of_the_program_that_runs_under_another_name_takes_its_own_command_for_a_thread() {
     let exe = std::env::current_exe().expect("the test program has a path");
-    let line = format!("{} acp --name \"omp\" -- omp acp", exe.display());
+    let line = format!("{} acp --name \"omp\" -- omp acp", quoted(&exe));
     if let Some(answer) = std::env::var_os(ASKED) {
         // The copy: what it says of the command that starts it.
         std::fs::write(answer, format!("{:?} {:?}", form_of(&line), acp_command_of(&line))).expect("the answer is written");

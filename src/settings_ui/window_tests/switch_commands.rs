@@ -11,15 +11,24 @@ use crate::settings_ui::switches;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The on and off controls that the Terminal and Notifications pages build for these settings: each by its name, with what its two states pick
-/// and the state it was drawn in.
+/// and the state it was drawn in. The two rows of the extended palette stand under the strips of the Appearance page, which draws more switches than the table has
+/// (Tab status, Pane glass ... have no command), so of that page only the names that the table has are kept.
 fn built_switches(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> BTreeMap<String, (Pick, Pick, bool)> {
+    let table: BTreeSet<String> = switches::ids().into_iter().collect();
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             BUILT_SWITCHES.with(|built| built.borrow_mut().clear());
             for page in [Page::Terminal, Page::Notifications] {
                 let _ = view.items(page, window, cx);
             }
-            BUILT_SWITCHES.with(|built| built.borrow_mut().drain(..).map(|(name, on, off, drawn)| (name, (on, off, drawn))).collect())
+            let mut drawn: BTreeMap<String, (Pick, Pick, bool)> =
+                BUILT_SWITCHES.with(|built| built.borrow_mut().drain(..).map(|(name, on, off, drawn)| (name, (on, off, drawn))).collect());
+            let _ = view.items(Page::Appearance, window, cx);
+            let beside: Vec<(String, (Pick, Pick, bool))> = BUILT_SWITCHES.with(|built| {
+                built.borrow_mut().drain(..).filter(|(name, ..)| table.contains(name)).map(|(name, on, off, drawn)| (name, (on, off, drawn))).collect()
+            });
+            drawn.extend(beside);
+            drawn
         })
     })
     .expect("the window is open")
@@ -50,8 +59,9 @@ fn every_switch_that_the_terminal_and_notifications_pages_draw_is_a_row_of_the_t
     );
     // Mended to the NEW fact (build209, n6): the dock badge is no Mac's alone (its number is on the button of the taskbar), so the Notifications page draws its
     // switch on Windows too and there is no row of the table that a page leaves out there.
+    // And to the new fact again: the two rows of the extended palette moved under the strips of the Appearance page, which `built_switches` reads for the names of the table.
     let unseen: Vec<&String> = table.difference(&drawn).collect();
-    assert!(unseen.is_empty(), "rows of `settings_ui/switches.rs` that neither page draws (a row to take out, or a name that changed): {unseen:?}");
+    assert!(unseen.is_empty(), "rows of `settings_ui/switches.rs` that no page draws (a row to take out, or a name that changed): {unseen:?}");
     assert!(drawn.len() > 40, "the two pages were built: {} switches", drawn.len());
     // Mended to the NEW fact (fix163, t1): Option as Meta is a choice of five since build116 (Alt, Special, Left, Right, Auto), so it is no On and Off choice and
     // no switch (its door is the command `Change option key behavior`), and no other choice of the two pages is On and Off: what is still held here is that

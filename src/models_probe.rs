@@ -19,7 +19,6 @@
 //! A list that an earlier version kept, with no word of the levels, is read once more for a card whose read opens a session (`known_for_reads`), so that the tab has its foot without a Thread.
 //!
 //! The window is what asks, so the whole module is of the window's build (the session server of a computer far away never reads a list).
-#![cfg(feature = "gui")]
 
 use crate::acp::Heard;
 use crate::vendors::VendorSpec;
@@ -553,7 +552,7 @@ pub(crate) fn enabled() -> bool {
     }
     #[cfg(not(test))]
     {
-        !cfg!(feature = "offscreen") || std::env::var_os("CURSIO_MODEL_READ").is_some_and(|value| !value.is_empty() && value != "0")
+        !crate::flavour::offscreen() || std::env::var_os("CURSIO_MODEL_READ").is_some_and(|value| !value.is_empty() && value != "0")
     }
 }
 

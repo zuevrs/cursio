@@ -1365,7 +1365,7 @@ impl Workspace {
                     Funnel::States => {
                         menu = menu.separator();
                         menu = menu.item(
-                            PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("State"), theme), || "sessions-funnel-states".to_string()))
+                            PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("Status"), theme), || "sessions-funnel-states".to_string()))
                                 .disabled(true),
                         );
                     }
@@ -2184,6 +2184,10 @@ impl Workspace {
             }
             "enter" | "space" => {
                 cx.stop_propagation();
+                // A held key repeats, and a repeat is nobody's second press: an Enter held on `More sessions` listed another batch at every repeat, and opened what was under it.
+                if event.is_held {
+                    return;
+                }
                 if let Some(line) = running.get(pick) {
                     if key == "space"
                         && let super::family_rows::Role::Head { folded, .. } = &line.role
@@ -3222,3 +3226,7 @@ mod family_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_agent_tests.rs"]
 mod session_agent_tests;
+// A key that is held repeats and a repeat is nobody's second press: an Enter held on `More sessions` lists one batch (b5259).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "held_key_tests.rs"]
+mod held_key_tests;

@@ -103,7 +103,9 @@ fn the_block_stands_after_the_rows_of_the_look_and_before_the_import_and_the_sea
     assert!(matches!(&items[at + 1], Item::Heading(heading) if *heading == "Import"), "the import is a card of its own after it, under its head");
     // MENDED to the new fact (rule 8, A1051a: no pin of which row it is): the rows of the look that other packs added come before it, so the test asks for a row and not for a title.
     // MENDED again (his A1119 and A1128, `theme_modes_block.rs`): the looks are ONE block, `Color schemes`, with a strip for each mode, and the list of the person's own follows it, where it followed a row.
-    assert!(matches!(&items[at - 1], Item::Block { label, .. } if *label == "Color schemes"), "after the block of the looks");
+    // MENDED again (b5001, his A1119): the two switches of the extended palette are listed right after the block, each drawn inside the card of its mode, so the block is three places before the list.
+    assert!(matches!(&items[at - 3], Item::Block { label, .. } if *label == "Color schemes"), "after the block of the looks");
+    assert!(matches!((&items[at - 2], &items[at - 1]), (Item::Within { .. }, Item::Within { .. })), "and its two switches, which the block draws in its cards");
     for query in ["your schemes", "custom themes", "own colours", "filter schemes"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {

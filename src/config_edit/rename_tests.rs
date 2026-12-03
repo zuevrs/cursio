@@ -87,3 +87,16 @@ fn a_rename_of_a_file_with_no_order_and_no_forward_is_the_entry_alone() {
     let after = apply(text, &Pick::RenameMachine { from: "box".into(), to: "tower".into() }.changes()).expect("renamed");
     assert_eq!(after, "[[machine]]\nname = \"tower\"\nhost = \"me@box.example\"\n", "no key is added for a name: {after}");
 }
+
+#[test]
+fn the_three_refusals_of_a_rename_are_said_in_the_language_of_the_window() {
+    use crate::i18n::{self, Lang};
+    assert_eq!(renamed("nowhere", "tower").expect_err("no such computer"), "no [[machine]] in the config is called nowhere");
+    assert_eq!(renamed("box", "  ").expect_err("a name of blanks is none"), "a computer needs a name");
+    assert_eq!(renamed("box", "Studio").expect_err("another computer has it"), "a [[machine]] called Studio is in the config already");
+
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    assert_eq!(renamed("nowhere", "tower").expect_err("no such computer"), "в файле настроек нет [[machine]] с именем nowhere");
+    assert_eq!(renamed("box", "  ").expect_err("a name of blanks is none"), "У компьютера должно быть имя");
+    assert_eq!(renamed("box", "Studio").expect_err("another computer has it"), "[[machine]] с именем Studio уже есть в файле настроек");
+}

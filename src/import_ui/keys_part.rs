@@ -4,11 +4,11 @@
 //! keys`, that writes them into `[keys]`. A key a person has set already is never replaced, and its row says so. The files are read in the
 //! background when the dialog opens (they are only read: no program is run), and read again after the keys are added.
 //!
-//! What is read and decided is `import::keys_cli` and `import::keys_apply`; this file is how it looks.
+//! What is read and decided is `import::keys_cli` and `keymap::keys_apply`; this file is how it looks.
 
 use super::{ImportEvent, ImportView, tail};
 use crate::import::keys_agent::{self, AgentChoice};
-use crate::import::keys_apply::{self, Judged};
+use crate::keymap::keys_apply::{self, Judged};
 use crate::import::keys_cli::{self, Block};
 use crate::import::{KeyFound, KeyPlan, KeyRead};
 use crate::keymap::chord::Chord;
@@ -272,7 +272,8 @@ impl ImportView {
     /// it does not simply come along.
     fn key_row(&self, plan: &KeyPlan, remark: Option<String>, prefix: Option<&Chord>) -> Div {
         let theme = self.theme;
-        let command = plan.ours.and_then(row_of).map_or_else(|| plan.ours.unwrap_or_default().to_string(), |row| row.words.to_string());
+        // The command is called as the Keyboard page calls it (`Row::title`: in the language of the window, and as the system says it), not by the English words of the table.
+        let command = plan.ours.and_then(row_of).map_or_else(|| plan.ours.unwrap_or_default().to_string(), |row| row.title().to_string());
         let glyphs = plan.line.as_deref().and_then(Token::parse).map(|token| token.glyphs_after(prefix)).unwrap_or_default();
         let kept = remark.is_some();
         let tone = if kept { theme.text_dim } else { theme.text };

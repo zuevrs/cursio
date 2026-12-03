@@ -698,7 +698,24 @@ impl Engine {
             }
         }
         self.with_system_paragraph(&mut params);
+        self.with_argv_delivery(&mut params);
         params
+    }
+
+    /// Where Cursio handed the adapter of Claude Code the person's own `claude` (`cli::own_program_env`), the request says that the adapter gives that program its MCP
+    /// servers and its settings as flags, which every version of `claude` takes. The adapter's own rule from 0.114.0 is to send both to the program over stdin, which
+    /// an older `claude` refuses (2.1.323 does not know `--initialize-fields=settings`), and the keys that a client sends win over the rule, so the move of the adapter
+    /// changes nothing for the person. A program that the person named themselves (`CLAUDE_CODE_EXECUTABLE`) is theirs: nothing is said, and no other agent is told any of it.
+    fn with_argv_delivery(&self, params: &mut Value) {
+        if self.argv_delivery && self.vendor().is_some_and(|card| card.id == crate::vendors::VendorId::Claude) {
+            // Built key by key: these are the adapter's own protocol words, not text that a person reads.
+            let (mut options, mut claude, mut meta) = (serde_json::Map::new(), serde_json::Map::new(), serde_json::Map::new());
+            options.insert("mcpServersDelivery".to_string(), json!("argv"));
+            options.insert("settingsDelivery".to_string(), json!("argv"));
+            claude.insert("options".to_string(), Value::Object(options));
+            meta.insert("claudeCode".to_string(), Value::Object(claude));
+            params["_meta"] = Value::Object(meta);
+        }
     }
 
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {

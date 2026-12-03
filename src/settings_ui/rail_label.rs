@@ -1,5 +1,5 @@
 //! The label of a page in the list of pages at the side of the window (`SettingsView::sidebar`). A row of the list is 24 points high, so a label is one line; where the words that a
-//! language gives a page (`Использование и лимиты`) are wider than the room that the row leaves them, the label ends at a whole word and an ellipsis, and the list is as wide as it
+//! language gives a page (the Russian `Использование и лимиты` was one, before its row said `Лимиты и расход`) are wider than the room that the row leaves them, the label ends at a whole word and an ellipsis, and the list is as wide as it
 //! was. The room is measured with the label set as it is drawn: a count of letters is not a width (a wide letter is wide, `i` is narrow, and a language has its own), and the cut of a
 //! person's text keeps whole clusters (`graphemes`).
 
@@ -34,8 +34,33 @@ fn room(badge: bool, found: bool) -> f32 {
 
 /// How wide `text` is when it is set on one line as a label is, in the real points it is drawn at.
 fn width_of(window: &Window, text: &str) -> f32 {
+    width_at(window, text, SIZE)
+}
+
+/// How wide `text` is when it is set on one line at `size` design points, in the real points it is drawn at.
+fn width_at(window: &Window, text: &str, size: f32) -> f32 {
     let run = window.text_style().to_run(text.len());
-    f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(SIZE), &[run], None).width)
+    f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(size), &[run], None).width)
+}
+
+/// The size that the words of a link at the foot of the list are set at (`keys::foot_link`), in design points.
+const FOOT_SIZE: f32 = 12.5;
+
+/// How much of the row of the foot of the wide list is for the words of the way to the file, in design points: the row is the width of the list less the room round it, the way to the docs (the
+/// picture alone, a control wide) and the gap before it are taken, and the link's own padding, its picture and the gap after the picture. A language whose name for the file is longer than that
+/// pushed the way to the docs out of the list, and its picture was cut by the list's edge.
+fn foot_room() -> f32 {
+    let row = SIDEBAR - 2.0 * controls::MD;
+    let docs = controls::CONTROL + controls::XS;
+    let link = 2.0 * controls::SM + controls::ICON + controls::SM;
+    (row - docs - link).max(0.0)
+}
+
+/// The words of the way to the file as the foot of the wide list writes them: the whole name where the row has room for it, else its longest start of whole words with an ellipsis, so
+/// that the way to the docs beside it always stands whole (the tip of the link says the whole name). The room is measured with the words set as they are drawn.
+pub(super) fn foot_words(window: &Window, name: &str) -> String {
+    let room = crate::scale::lens(foot_room());
+    words_to_fit(name, |text| width_at(window, text, FOOT_SIZE) <= room + 0.5)
 }
 
 /// The label of the page as its row draws it, in the words of the window's language: the whole title where the row has room for it, else its longest start of whole words with an

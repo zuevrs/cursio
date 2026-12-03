@@ -40,16 +40,23 @@ fn the_file_that_goes_is_kept_whole_with_its_mode_and_is_on_the_disk_before_it_i
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// MENDED to the new fact (b4894): a copy that is there from an earlier change STAYS when the file that goes is removed. The old pin said that it was replaced by the whole
+// file that goes, which is Cursio's block and nothing else: the copy that was there is the one of the first change, the file as the person had it before Cursio touched it,
+// and the rule everywhere else in this file is that the first copy is the one that is kept (`the_copy_beside_a_patch_file_that_stays_is_the_one_of_the_first_change_...`).
 #[test]
-fn a_copy_that_is_there_from_an_earlier_change_is_replaced_by_the_whole_one_of_the_file_that_goes() {
+fn a_copy_that_is_there_from_an_earlier_change_stays_when_the_file_that_holds_only_cursios_block_goes() {
     let dir = kit::folder("dsh-kept-again");
     let patch = dir.join(plugins::dsh::PATCH_FILE);
     std::fs::write(&patch, plugins::dsh::block()).unwrap();
-    std::fs::write(backup_path(&patch), "\n").unwrap();
-    let (_, problem) = dsh_command_in(&dir, "uninstall", false);
+    std::fs::write(backup_path(&patch), THEIRS).unwrap();
+    let (lines, problem) = dsh_command_in(&dir, "uninstall", false);
     assert!(problem.is_none(), "{problem:?}");
     assert!(!patch.exists());
-    assert_eq!(std::fs::read_to_string(backup_path(&patch)).unwrap(), plugins::dsh::block(), "the copy is of the file as it was when it went");
+    assert_eq!(std::fs::read_to_string(backup_path(&patch)).unwrap(), THEIRS, "the copy of the first change is the one that is kept");
+    // The line does not say that the copy is the file as it was now: it is the file as it was before the first change.
+    assert!(lines[0].contains("nothing else was in it, so the file is gone"), "{lines:?}");
+    assert!(lines[0].contains("the copy from before Cursio's first change is kept in"), "{lines:?}");
+    assert!(!lines[0].contains("as it was, it is kept"), "{lines:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

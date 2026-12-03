@@ -222,7 +222,9 @@ fn keeps_files(name: &str) -> bool {
     Product::named(name).is_some_and(Product::keeps_files)
 }
 
-/// The words of a command line that is run without a shell: quotes group, and a backslash makes the next letter plain. A
+/// The words of a command line that is run without a shell: quotes group, and a backslash makes the next letter plain, outside quotes; inside double quotes it does so
+/// before `"`, `\`, `$` and a backtick only and is a letter before any other, as a shell reads it, so that the path of a Windows program in double quotes keeps its backslashes
+/// (`"C:\Program Files\Tool\tool.exe"`, b4837). A
 /// line that a shell would do more with (a variable, a pipe, a glob, a command in it) is none, and so is a quote that is
 /// not shut, and a line that begins with a variable that is set for it.
 fn words_of(line: &str) -> Option<Vec<String>> {
@@ -234,7 +236,13 @@ fn words_of(line: &str) -> Option<Vec<String>> {
     while let Some(ch) = chars.next() {
         match (quote, ch) {
             (Some(q), c) if c == q => quote = None,
-            (Some('"'), '\\') => word.push(chars.next()?),
+            (Some('"'), '\\') => match chars.clone().next() {
+                Some(escaped @ ('"' | '\\' | '$' | '`')) => {
+                    word.push(escaped);
+                    chars.next();
+                }
+                _ => word.push('\\'),
+            },
             (Some('"'), '$' | '`') => return None,
             (Some(_), c) => word.push(c),
             (None, '\'' | '"') => {
@@ -629,6 +637,7 @@ fn keep(dir: &Path, machine: Option<&str>, root: &Path, asker: &Asker, said: Res
 /// Asks the agent which sessions it has in the project, by running the command (`command_for`), and keeps what it says in
 /// `dir`. What went wrong is the error, and what was kept stays as it was.
 pub fn refresh(dir: &Path, command: Command, root: &Path, asker: &Asker, within: Duration) -> Result<Cache, String> {
+    let began = Instant::now();
     let mut said = ask_with(command, within);
     if asker.name == DSH
         && let Ok(said) = &mut said
@@ -636,23 +645,25 @@ pub fn refresh(dir: &Path, command: Command, root: &Path, asker: &Asker, within:
         dsh_times(&dsh_sessions(), said);
         dsh_without_empty_logs(&dsh_sessions(), said);
     }
-    with_the_screens_sessions(asker, root, &mut said);
+    with_the_screens_sessions(asker, root, &mut said, within.saturating_sub(began.elapsed()));
     keep(dir, None, root, asker, said)
 }
 
 /// What `session/list` leaves out, put into an answer that was given: Hermes lists only the sessions that a protocol run began, and the sessions that its own screen began are in the table of
-/// `hermes sessions list` (`hermes_sessions.rs`). Only an answer that was given is added to, so that a failure of the protocol is shown as it was and not as a shorter list.
-fn with_the_screens_sessions(asker: &Asker, root: &Path, said: &mut Result<Vec<Said>, String>) {
+/// `hermes sessions list` (`hermes_sessions.rs`). Only an answer that was given is added to, so that a failure of the protocol is shown as it was and not as a shorter list. `left` is what
+/// remains of the time that the asker was given: the table is asked for after the protocol's list, and is not given more than is left (b5064).
+fn with_the_screens_sessions(asker: &Asker, root: &Path, said: &mut Result<Vec<Said>, String>, left: Duration) {
     if let Ok(said) = said
         && Product::named(&asker.name) == Some(Product::Hermes)
     {
-        crate::vendors::hermes_sessions::add_screen_sessions(said, &asker.argv, root);
+        crate::vendors::hermes_sessions::add_screen_sessions(said, &asker.argv, root, left);
     }
 }
 
 /// Asks `asker.argv` directly in `root` via [`acp::list_within`] (without spawning an intermediate `cursio` process) and
 /// keeps what it says in `dir`.
 pub fn refresh_direct(dir: &Path, root: &Path, asker: &Asker, within: Duration) -> Result<Cache, String> {
+    let began = Instant::now();
     let mut said = acp::list_within(&asker.argv, root, within)
         .map(|listed| listed.into_iter().map(said_of).collect::<Vec<_>>());
     if asker.name == DSH
@@ -661,7 +672,7 @@ pub fn refresh_direct(dir: &Path, root: &Path, asker: &Asker, within: Duration) 
         dsh_times(&dsh_sessions(), said);
         dsh_without_empty_logs(&dsh_sessions(), said);
     }
-    with_the_screens_sessions(asker, root, &mut said);
+    with_the_screens_sessions(asker, root, &mut said, within.saturating_sub(began.elapsed()));
     keep(dir, None, root, asker, said)
 }
 
@@ -1147,6 +1158,8 @@ mod hostile_root_tests;
 mod link_tests;
 #[cfg(test)]
 mod mode_tests;
+#[cfg(test)]
+mod quoted_program_tests;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]

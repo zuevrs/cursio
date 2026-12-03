@@ -44,6 +44,9 @@
 //! it kept, so a row that was measured in the first frame of a move (a run that opens, a card) or before it changed held that height until the reader reached it, and the page jumped by the
 //! difference in the frame in which he did (`window_tests/scroll_walks.rs`).
 //!
+//! And a press on a row keeps that row where it is (`press`): the list lets go of the end that it follows for as long as the row moves, so that the card that the press opens grows below the row and
+//! does not carry it up out of sight. The list follows the end again when the reader scrolls to it (`scroller/press_tests.rs`).
+//!
 //! And the scrollbar knows how tall the Thread is (`hints`, b2477). The list counts the rows that it has measured and no others, so the content that the thumb of a Thread of thousands of
 //! rows stands for was a few screens tall and grew as the reader climbed; the heights that rows had when they were drawn are kept by the width of the pane and the scrollbar is told those, and
 //! the mean of them for the rows that were never drawn. The list is not told: no row, no page and no jump of it moves by this (`window_tests/scroll_walks/thumb.rs`).
@@ -76,6 +79,8 @@ pub(in crate::chat_ui) mod wheel;
 
 #[cfg(test)]
 mod hints_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod press_tests;
 
 use hints::{Hints, Spot};
 use jump::{Pager, Way};
@@ -217,6 +222,8 @@ pub struct MessageScrollerState {
     hints: Rc<RefCell<Hints>>,
     /// How many times a hand has moved the list, and when it did last (`Touch`).
     touch: Touch,
+    /// A press on a row has let go of the end and holds the list where it stands while the row moves (`press`): until when, and how many times a hand had moved the list at the press.
+    held: Option<(Instant, u32)>,
 }
 
 impl MessageScrollerState {
@@ -238,7 +245,7 @@ impl MessageScrollerState {
         });
 
         let hints = Rc::new(RefCell::new(Hints::new(item_count)));
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints, touch: Touch::default() }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints, touch: Touch::default(), held: None }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -321,6 +328,7 @@ impl MessageScrollerState {
         self.jumps.replaced_from(0);
         self.settling.clear();
         self.wheel.cancel();
+        self.held = None;
         self.reflow.borrow_mut().clear();
         self.hints.borrow_mut().reset(item_count);
         cx.notify();
@@ -448,6 +456,7 @@ impl MessageScrollerState {
         self.list_state.scroll_to(ListOffset { item_ix: index, offset_in_item: px(inset.max(0.0)) });
         self.jumps.excuse();
         self.wheel.cancel();
+        self.held = None;
         cx.notify();
         true
     }
@@ -457,6 +466,39 @@ impl MessageScrollerState {
     pub fn pause_following(&mut self, cx: &mut Context<Self>) {
         self.list_state.pause_following_tail();
         cx.notify();
+    }
+
+    /// A press on a row that opens or shuts something under it: the list lets go of the end that it follows, so that the pressed row stays where the pointer is and what it opens grows
+    /// below it. A list that follows its end keeps the END where it stands and carries the row up by whatever grows under it, out of sight or under what sticks to the top, where a second press
+    /// has nothing to land on. Cursor's list does what this does: before a row's disclosure changes it swaps the pin to the bottom for an anchor on that row, at its distance from the top of the box,
+    /// and the pin comes back only when the reader scrolls to the bottom. A list that does not follow has nothing to let go of and stays as it is.
+    ///
+    /// The list takes the end back at the end of any layout that stands at the bottom of the rows, and the first frames of a card that opens do (it is no taller yet than the row was). So where motion is
+    /// wanted the list is held off the end in each frame for as long as the row moves (`SETTLE`, as long as `keep_fresh` measures the rows again), and in the frame in which that time is up too: the
+    /// frame before it may have taken the end at a card that had not grown, and a frame that comes late (a stall, a stepped clock) finds the card whole. A hand that moves the list, or a way to
+    /// the end (`scroll_to_end`), lets the hold go; once it has, the list follows the end again wherever the end is in view (the card is shut, or fits), and nowhere else.
+    pub fn press(&mut self, cx: &mut Context<Self>) {
+        self.list_state.pause_following_tail();
+        self.held = crate::widgets::moves().then(|| (crate::widgets::now() + SETTLE, self.touch.0.get().0));
+        cx.notify();
+    }
+
+    /// Before a frame is laid out: while a press holds the list (`press`) it does not follow its end in this frame either, whatever the layout before it did. True while the hold has more frames to
+    /// ask for. The frame in which the time is up is held as well and is the last: the layout before it took the end if it stood at the bottom with the card not yet grown, and this one finds the
+    /// card as it is by now, so that the row stays and the end is out of sight unless the card fits. The frame after it is laid out with the list free to take the end, so that a Thread that
+    /// stands at its end once the row has settled follows it. A hand that moved the list has the list: nothing is held for it.
+    fn keep_held(&mut self, now: Instant) -> bool {
+        let Some((until, hand)) = self.held else { return false };
+        if self.touch.0.get().0 != hand {
+            self.held = None;
+            return false;
+        }
+        self.list_state.pause_following_tail();
+        if now >= until {
+            self.held = None;
+            return false;
+        }
+        true
     }
 
     /// The list is taken `distance` points on, later in the conversation when it is more than nothing, earlier when it is less (which also ends the follow of
@@ -482,6 +524,7 @@ impl MessageScrollerState {
         self.list_state.scroll_to_end();
         self.jumps.excuse();
         self.wheel.cancel();
+        self.held = None;
         cx.notify();
     }
 
@@ -1093,11 +1136,13 @@ impl RenderOnce for MessageScroller {
             state.padding = padding;
             state.blank = blank;
             let more = state.wheel_frame(crate::widgets::now());
+            // A press on a row holds the list off its end while the row moves (`press`), before the list is read: the layout that ended the frame before may have taken the end again.
+            let held = state.keep_held(crate::widgets::now());
             // The rows in sight as the last frame laid them out, moved by what the hand gave since: a page that jumped is told to the record (`scroll_jumps`), with the kind of its row.
             state.jumps.look(&state.list_state, padding, &root_id, &|row| kind.as_ref().map_or("other", |kind| kind(row, cx)));
             state.keep_fresh(crate::widgets::now());
             // Which rows this frame lays out for the overdraw only, as the list stands now that the hand and the glide have moved it.
-            (more, state.rows_in_sight())
+            (more || held, state.rows_in_sight())
         });
         if more && !crate::widgets::step_mode() {
             window.request_animation_frame();

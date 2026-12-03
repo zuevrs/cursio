@@ -72,15 +72,27 @@ impl LightsSize {
 
     /// The room between the capsule's edge and the window's own buttons at each end of it, in real points: the first button's left edge stands this far inside the capsule's left edge (the
     /// window puts it at `EDGE` and this) and the last button's right edge as far inside its right edge, so that the three are centred in their capsule along it and the first is as far from
-    /// the end as it is from the top: half of what the capsule has over a button's frame.
+    /// the end as it is from the top: half of what the capsule has over a button's frame. This is the pill's capsule (the pill has none to draw since b4484; the tests keep its thickness as the one
+    /// the lights' placement is read against); the bar's row asks `pad_in` for its own.
+    #[cfg(test)]
     pub fn pad(self) -> f32 {
-        ((CAPSULE - self.diameter) / 2.0).max(0.0)
+        self.pad_in(CAPSULE)
+    }
+
+    /// `pad` for a capsule that is `thick` across: the capsule of the bar's row along the top is the row's own, 34 or 32, thicker than the pill's (`thick` is taken for real points as `CAPSULE` is).
+    pub fn pad_in(self, thick: f32) -> f32 {
+        ((thick - self.diameter) / 2.0).max(0.0)
     }
 
     /// How wide the capsule behind the three buttons is, in real points: the buttons themselves (two pitches and a diameter) and `pad` at each end, which is two pitches and the capsule's own
     /// thickness.
     pub fn capsule(self) -> f32 {
-        2.0 * self.pitch + self.diameter + 2.0 * self.pad()
+        self.capsule_in(CAPSULE)
+    }
+
+    /// `capsule` for a capsule that is `thick` across: two pitches and `thick`, whatever the buttons' diameter is, as long as the capsule is the thicker of the two.
+    pub fn capsule_in(self, thick: f32) -> f32 {
+        2.0 * self.pitch + self.diameter + 2.0 * self.pad_in(thick)
     }
 }
 

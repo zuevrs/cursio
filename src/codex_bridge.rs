@@ -734,11 +734,9 @@ fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> 
 /// The end of what `find_socket` says when no place has a socket at all: no shared server runs, so there is nobody to ask. The window's `Join a session...` tells it from the
 /// other reasons that a server could not be asked (`sessions::join::held_answer`), and it is told by these words, so they are said once. Only `find_socket` on a Unix and
 /// the window's door (the `gui` build, where `sessions::join` is) say it, so it is not built where neither does.
-#[cfg(any(unix, feature = "gui"))]
 pub const NONE_RUNNING: &str = "none is running";
 /// The end of what `find_socket` says on Windows, where this program does not go to the server's Unix socket yet (`WINDOWS_WHY` says why). Only `find_socket` on a Windows and the
 /// window's door say it.
-#[cfg(any(windows, feature = "gui"))]
 pub const NOT_ON_WINDOWS: &str = "is not available on Windows yet";
 
 /// What is so of `cursio app-server` on Windows, said once for the two places that tell it: the line that `cursio doctor` lists for it (`doctor::windows::NOT_YET`) and the one the command
@@ -879,7 +877,6 @@ fn daemon_holds(target: &Target, thread: &str) -> Result<Option<PathBuf>, String
 /// second screen of a thread that the server holds rejoins it, and on a thread that it does not hold a screen begins a program of its own, which is what a join never does.
 /// Nothing is started: a connection to a socket that is there, and then `codex app-server proxy` through it, which begins no agent. `Err` says why there is nobody to ask
 /// (`NONE_RUNNING`, `NOT_ON_WINDOWS`, or what else was the matter, in one line). It waits for the server, so the window asks it off its own thread.
-#[cfg(feature = "gui")]
 pub fn shared_server_holds(thread: &str) -> Result<bool, String> {
     daemon_holds(&Target::here(), thread).map(|socket| socket.is_some())
 }

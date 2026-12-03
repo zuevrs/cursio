@@ -1,0 +1,9 @@
+# Duck Pond: the flock, the pond, the art drawn small (one texel an art pixel, 6 points wide), and the picture.
+fps 30
+state flock rgba32f fixed 8 3
+state pond rgba16f cells 6
+state art rgba8 cells 6
+pass fs_duck_flock target flock reads flock
+pass fs_duck_pond target pond reads pond flock
+pass fs_duck_art target art reads pond flock
+pass fs_duck_view target screen reads art

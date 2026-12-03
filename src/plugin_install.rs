@@ -73,129 +73,7 @@ impl InstallOptions {
     }
 }
 
-#[cfg(feature = "gui")]
-use crate::palette::goto::{Cand as RankCand, rank as rank_cands};
-
-#[cfg(not(feature = "gui"))]
-#[path = "."]
-mod headless_rank {
-    // One letter for one, as the window's palette holds them (`goto.rs`): `fold::letter` also takes the sigma that ends a word for the sigma of the middle, so a name that ends in
-    // one is found by its capitals and by either small spelling (b2849).
-    fn lower(ch: char) -> char {
-        crate::fold::letter(ch)
-    }
-
-    fn boundary(ch: char) -> bool {
-        !ch.is_alphanumeric()
-    }
-
-    pub fn firm(title: &str, matched: &[usize]) -> bool {
-        let chars: Vec<char> = title.chars().collect();
-        let run = matched.windows(2).all(|pair| pair[1] == pair[0] + 1);
-        if run && matched.len() >= 3 {
-            return true;
-        }
-        matched.iter().enumerate().all(|(at, &place)| {
-            place == 0
-                || boundary(chars[place - 1])
-                || (at > 0 && matched[at - 1] + 1 == place)
-        })
-    }
-
-    pub fn loose(query: &str, text: &str) -> Option<i32> {
-        let wanted: String = query
-            .chars()
-            .filter(|ch| !ch.is_whitespace())
-            .collect();
-        if wanted.is_empty() {
-            return Some(0);
-        }
-        // Both in the one form, as the window's palette holds them (a letter and its mark, typed, are the letter that is one character in a name). The query is made small as a whole
-        // text and not letter by letter, so that the capital sigma at the end of a word is the sigma that ends it, as in the name (b2849).
-        let text = crate::fold::lower(text);
-        let wanted = crate::fold::lower(&wanted);
-        if text
-            .split(|ch: char| !ch.is_alphanumeric())
-            .any(|word| word.starts_with(&wanted))
-        {
-            return Some(10);
-        }
-        (wanted.chars().count() >= 3 && text.contains(&wanted)).then_some(4)
-    }
-
-    // Both texts are in the one form (`fold::form`) when they get here: `goto.rs` takes them through it, as the window's palette does.
-    pub fn fuzzy_folded(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
-        let wanted: Vec<char> = query
-            .chars()
-            .filter(|ch| !ch.is_whitespace())
-            .map(lower)
-            .collect();
-        if wanted.is_empty() {
-            return Some((0, Vec::new()));
-        }
-        let chars: Vec<char> = text.chars().collect();
-        let folded: Vec<char> = chars.iter().copied().map(lower).collect();
-        if folded.len() < wanted.len() {
-            return None;
-        }
-        let mut best: Option<(i32, Vec<usize>)> = None;
-        for start in 0..folded.len() {
-            if folded[start] != wanted[0] {
-                continue;
-            }
-            let mut positions = vec![start];
-            let mut from = start + 1;
-            let mut complete = true;
-            for &letter in &wanted[1..] {
-                match folded[from.min(folded.len())..].iter().position(|&ch| ch == letter) {
-                    Some(offset) => {
-                        positions.push(from + offset);
-                        from += offset + 1;
-                    }
-                    None => {
-                        complete = false;
-                        break;
-                    }
-                }
-            }
-            if !complete {
-                break;
-            }
-            let mut score = 0;
-            let mut previous: Option<usize> = None;
-            for &at in &positions {
-                score += 2;
-                if at == 0 {
-                    score += 9;
-                } else if boundary(chars[at - 1]) {
-                    score += 7;
-                }
-                if let Some(before) = previous {
-                    if at == before + 1 {
-                        score += 6;
-                    } else {
-                        score -= ((at - before - 1) as i32).min(4);
-                    }
-                }
-                previous = Some(at);
-            }
-            if positions[0] == 0 {
-                score += 4;
-            }
-            score -= (chars.len() as i32) / 10;
-            if best.as_ref().is_none_or(|(top, _)| score > *top) {
-                best = Some((score, positions));
-            }
-        }
-        best
-    }
-
-    #[path = "palette/goto.rs"]
-    pub mod goto;
-}
-
-#[cfg(not(feature = "gui"))]
-use headless_rank::goto::{Cand as RankCand, rank as rank_cands};
+use crate::fuzzy::{Cand as RankCand, rank as rank_cands};
 
 /// Result of a completed `install_plugin` operation.
 #[derive(Clone, Debug)]
@@ -1874,7 +1752,7 @@ fn load_one_catalog(
     parse_catalog_index(&raw, s)
 }
 
-/// Ranks catalog entries against `query` using `src/palette/goto.rs`'s `rank`.
+/// Ranks catalog entries against `query` using `fuzzy::rank`.
 pub fn rank_catalog_entries(query: &str, entries: &[CatalogEntry]) -> Vec<CatalogEntry> {
     let q = query.trim();
     if q.is_empty() || entries.is_empty() {
@@ -2524,7 +2402,7 @@ tags = ["ci", "actions"]
         let mut opts = test_opts(&root);
         opts.catalogs = vec![cat1.to_string_lossy().into_owned()];
 
-        // 1. Search ranks matching entries first via `palette::goto::rank`.
+        // 1. Search ranks matching entries first via `fuzzy::rank`.
         let (results, warnings) = search_catalogs("ci", &opts, false);
         assert!(warnings.is_empty());
         assert_eq!(results[0].id, "ci-watch");

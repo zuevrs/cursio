@@ -255,7 +255,7 @@ pub static ROWS: &[Row] = &[
     row("zoom-pane", tr_const!("Zoom pane"), Group::Panes, || Box::new(ZoomPane), &[at(WORKSPACE, &["cmd-shift-enter"])]),
     // Option-Command-Shift-T draws the head of every pane whole for a few seconds (`workspace/glance.rs`): the same chord as Option-Command-B (the top bar's) with Shift.
     row("glance-at-heads", tr_const!("Show the pane heads for a few seconds"), Group::Panes, || Box::new(GlanceAtHeads), &[at(WORKSPACE, &["alt-cmd-shift-t"])]),
-    Row { quiet: false, ..row("next-attention", tr_const!("Next pane that needs you"), Group::GoTo, || Box::new(NextAttention), &[at(WORKSPACE, &["cmd-j"])]) },
+    Row { quiet: false, ..row("next-attention", tr_const!("Next pane that needs you in this window"), Group::GoTo, || Box::new(NextAttention), &[at(WORKSPACE, &["cmd-j"])]) },
     row("next-computer", tr_const!("Next computer"), Group::GoTo, || Box::new(NextMachine), &[at(WORKSPACE, &["ctrl-cmd-]"])]),
     row("previous-computer", tr_const!("Previous computer"), Group::GoTo, || Box::new(PreviousMachine), &[at(WORKSPACE, &["ctrl-cmd-["])]),
     // Looks.
@@ -346,11 +346,11 @@ pub static ROWS: &[Row] = &[
     Row { rebindable: false, ..row("context-menu", tr_const!("Open the context menu"), Group::App, || Box::new(ContextMenu), &[at(WORKSPACE, &["shift-f10", "menu"])]) },
     // Shift-Command-' shows the pictures of the Thread in front side by side in one sheet, the newest first (`chat_ui/gallery.rs`): a picture that scrolled out of sight is a press from view.
     row("open-gallery", tr_const!("Show the pictures of this Thread"), Group::App, || Box::new(OpenGallery), &[at(WORKSPACE, &["cmd-shift-'"])]),
-    // Picture in picture (Tern's key): the pane pops out of the split as a float, and the same key puts a float back.
+    // Float pane (Tern's picture in picture key): the pane pops out of the split as a float, and the same key puts a float back (the palette and the menus say `Dock pane` then).
     // Option-Command-Return floats a pane as well, the key that a terminal app gives a pane over the layout; Control-Command-P stays the first chord.
-    row("pop-out-pane", tr_const!("Pop out pane"), Group::Panes, || Box::new(PopOutPane), &[at(WORKSPACE, &["ctrl-cmd-p", "alt-cmd-enter"])]),
+    row("pop-out-pane", tr_const!("Float pane"), Group::Panes, || Box::new(PopOutPane), &[at(WORKSPACE, &["ctrl-cmd-p", "alt-cmd-enter"])]),
     // The head's switch between a Thread and the agent's own screen, as a key (`build133` t5): `⌃⌘T`, T for Thread and Terminal, beside `⌥⌘T` (New
-    // Terminal) and `⌃⌘P` (Pop out pane). Nothing in this table or in `old_keys.txt` has it, a chord with ⌘ in it costs a program in a pane nothing
+    // Terminal) and `⌃⌘P` (Float pane). Nothing in this table or in `old_keys.txt` has it, a chord with ⌘ in it costs a program in a pane nothing
     // (`edit::care`), and every layout of `layout_fixtures_tests` types it as it is written. It does what the head's button does for the pane that has
     // the keyboard, and nothing in a pane that has no other form.
     row("switch-form", tr_const!("Switch Thread and Terminal"), Group::Panes, || Box::new(SwitchForm), &[at(WORKSPACE, &["ctrl-cmd-t"])]),

@@ -17,7 +17,7 @@ use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
 
 /// The pane that shows the parent.
-const PANE: PaneId = 94;
+pub(super) const PANE: PaneId = 94;
 
 fn choice(value: &str) -> Choose {
     Choose { value: value.to_string(), name: value.to_string(), note: String::new(), group: String::new() }
@@ -40,7 +40,7 @@ fn defaults() -> Vec<Setting> {
 
 /// A window with one tab whose pane is a Thread of Claude Code in the project folder of a made home: the person asked, the agent answered and the turn ended
 /// well, the agent named the session `title` (an OSC 2) and the Thread has the options `chosen` says. The agent cannot fork, so `Fork from here` seeds a new tab.
-fn after_a_turn(cx: &mut TestAppContext, name: &str, title: &str, forkable: bool) -> Scene {
+pub(super) fn after_a_turn(cx: &mut TestAppContext, name: &str, title: &str, forkable: bool) -> Scene {
     after_a_turn_with(cx, name, title, forkable, chosen())
 }
 

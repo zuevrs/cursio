@@ -28,10 +28,12 @@ fn a_pane_line_with_a_word_the_reader_does_not_know_reads_as_the_line_without_it
     let before: PaneInfo = serde_json::from_str(&oldest_line("")).unwrap();
     assert!(before.status.is_none() && before.name.is_none() && before.ports.is_empty() && before.children.is_empty());
     assert_eq!((before.parent, before.manager, before.tab), (None, false, None));
-    // A build to come may say a word of its own, such as a flag that the pane is a Thread. This reader has never refused a word it did
-    // not know (no type of the wire is `deny_unknown_fields`), so the line reads as it did, in `PaneInfo` and in each reply that carries
-    // a pane. That is what lets a flag be added with no new version of the wire (`wire::VERSION` is checked for equality at `Hello`).
-    let later = oldest_line(r#","thread":true,"another":{"a":[1,2,3]}"#);
+    // A build to come may say a word of its own, such as a flag of the pane (the flag that the pane is a Thread was one: `PaneInfo::thread`, b5050; a reader
+    // from before it read the line as it did). This reader has never refused a word it did not know (no type of the wire is `deny_unknown_fields`), so the
+    // line reads as it did, in `PaneInfo` and in each reply that carries a pane. That is what lets a flag be added with no new version of the wire
+    // (`wire::VERSION` is checked for equality at `Hello`). Mended to the new fact (b5050): the word `thread` is a field of `PaneInfo` now, so the word that stands
+    // for one to come is `a_flag_to_come`.
+    let later = oldest_line(r#","a_flag_to_come":true,"another":{"a":[1,2,3]}"#);
     assert_eq!(serde_json::from_str::<PaneInfo>(&later).unwrap(), before);
     let reply = |text: String| -> Reply { serde_json::from_str(&text).unwrap() };
     assert_eq!(reply(format!(r#"{{"Panes":[{later}]}}"#)), Reply::Panes(vec![before.clone()]));

@@ -420,11 +420,9 @@ pub fn upload_dropped(ssh: &dyn Ssh, host: &str, files: &[PathBuf], folder: &str
 
 /// The sendings of dropped files that are on their way, ended together by the computer they go to: every sending to a computer is given the same flag, which the
 /// window sets when the person lets go of that computer (cancels its connecting, or closes its tab). A sending that starts after that has a flag of its own.
-#[cfg(feature = "gui")]
 #[derive(Default)]
 pub struct Sendings(std::collections::HashMap<String, std::sync::Arc<AtomicBool>>);
 
-#[cfg(feature = "gui")]
 impl Sendings {
     /// The flag for a sending to `machine`: the one that the sendings on their way to it have.
     pub fn flag(&mut self, machine: &str) -> std::sync::Arc<AtomicBool> {

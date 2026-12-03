@@ -58,9 +58,10 @@ pub(crate) fn kind_of(machine: &MachineConfig) -> &'static str {
     }
 }
 
-/// A Computer's name as it is said: cut where a whole cluster ends, and a line break or a tab in it is a space.
+/// A Computer's name as it is said: the marks that turn a line round are left out (they are not counted), it is cut where a whole cluster ends, and a line break or a tab in it is a space.
 fn name_of(machine: &MachineConfig) -> String {
-    crate::graphemes::head(machine.name.trim(), NAME_MOST).chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+    let name = crate::wire::without_turning(&machine.name);
+    crate::graphemes::head(name.trim(), NAME_MOST).chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
 /// The list as JSON: one object for each Computer with the same keys whatever the data (`ready` and `why` are `null` while nobody asked). `answers`

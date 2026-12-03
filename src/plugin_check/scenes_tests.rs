@@ -1,6 +1,6 @@
 //! The scenes of the plugin folders of the repository, the two that give painted pictures (`project-grounds`, which is Cursio's own, and `open-scenes`, which is adapted from the work of other
 //! people): every scene is within the limits that the host holds a plugin to, counted here from the manifest and the files and not from what the reader lets through; every picture that a layer
-//! names is there; the scenes of the two plugins stand in the list together, each with a label of its own, also where two of them have one name; and a folder that adapts the work of other
+//! names is there; the scenes that come with the app stand in the list after the looks that are no scene, each with a label of its own, also where two of them have one name; and a folder that adapts the work of other
 //! people says whose it is and under which licence in each place that a person can read (the Apache License asks for a copy of itself and for a statement of what was changed).
 //! Nothing here reads what a picture looks like.
 
@@ -63,8 +63,8 @@ fn every_scene_of_every_plugin_folder_is_within_the_limits_of_the_host_and_every
 }
 
 #[test]
-fn open_scenes_comes_with_the_app_the_way_project_grounds_does_and_the_catalog_lists_it_with_its_licence() {
-    assert!(shipped().iter().any(|name| name == "open-scenes"), "plugins/SHIPPED names the plugin, so that the app carries it as it carries project-grounds");
+fn open_scenes_comes_with_the_app_and_the_catalog_lists_it_with_its_licence() {
+    assert!(shipped().iter().any(|name| name == "open-scenes"), "plugins/SHIPPED names the plugin, so that the app carries it");
     let raw = fs::read_to_string(plugins().join("index.toml")).expect("the catalog of the first-party plugins");
     let catalog: toml::Table = raw.parse().expect("the catalog is TOML");
     let row = catalog["plugin"].as_array().expect("the rows of the catalog").iter().find(|row| row["id"].as_str() == Some("open-scenes")).expect("a row for open-scenes in the catalog");
@@ -111,7 +111,7 @@ fn open_scenes_says_whose_work_it_adapts_and_under_which_licence_in_each_place_a
 
 #[cfg(feature = "gui")]
 #[test]
-fn the_scenes_of_both_plugins_are_in_the_list_together_each_with_a_label_of_its_own() {
+fn the_scenes_that_come_with_the_app_are_in_the_list_after_the_looks_that_are_no_scene_each_with_a_label_of_its_own() {
     use super::shipped_tests::bundled;
     use crate::chat_ui::backdrops;
     use crate::config::Config;
@@ -132,9 +132,8 @@ fn the_scenes_of_both_plugins_are_in_the_list_together_each_with_a_label_of_its_
     let base = scratch.create();
     let (own, app) = (base.join("own"), base.join("app"));
     fs::create_dir_all(&own).expect("the person's folder");
-    let both = ["project-grounds", "open-scenes"];
-    for name in both {
-        assert!(shipped().iter().any(|shipped| shipped == name), "{name} comes with the app");
+    let both: Vec<String> = shipped();
+    for name in &both {
         bundled(&plugins().join(name), &app.join(name));
     }
     let roots = Roots { own, included: Some(app.clone()) };
@@ -143,16 +142,16 @@ fn the_scenes_of_both_plugins_are_in_the_list_together_each_with_a_label_of_its_
     let found = scenes_in(&roots, &on, &approvals, false, &|_| None);
     assert!(found.skipped.is_empty(), "{:?}", found.skipped);
     let expected: usize = both.iter().map(|name| manifest_of(&plugins().join(name)).backgrounds.len()).sum();
-    assert_eq!(found.scenes.len(), expected, "every scene of both plugins is read");
-    for name in both {
-        assert!(found.scenes.iter().any(|scene| scene.plugin == name), "{name} gives scenes to the list");
+    assert_eq!(found.scenes.len(), expected, "every scene of the plugins that come with the app is read");
+    for name in &both {
+        assert!(found.scenes.iter().any(|scene| scene.plugin == *name), "{name} gives scenes to the list");
     }
 
     let _given = Given;
     backdrops::set_scenes(found.scenes.iter().cloned().map(std::sync::Arc::new).collect());
     let list = backdrops::all();
     let labels = backdrops::labels(&list);
-    assert_eq!(list.len(), backdrops::LIST.len() + expected, "the five of the window and then every scene");
+    assert_eq!(list.len(), backdrops::LIST.len() + expected, "the looks of the window that are no scene and then every scene");
     let distinct: BTreeSet<String> = labels.iter().map(|label| label.to_string()).collect();
     assert_eq!(distinct.len(), labels.len(), "two entries of the list never read alike, where the scenes of two plugins have one name too: {labels:?}");
     let keys: BTreeSet<String> = list.iter().map(|entry| entry.key.to_string()).collect();

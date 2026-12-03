@@ -15,7 +15,6 @@ use std::time::SystemTime;
 pub(crate) const MOST_BYTES: u64 = 512 << 20;
 
 /// Where the pictures that were pasted into a field, dropped on one or put on a card are kept (`pasted-HASH.png`).
-#[cfg(feature = "gui")]
 pub(crate) fn pasted_dir() -> PathBuf {
     crate::config::data_dir().join("pasted")
 }
@@ -27,7 +26,6 @@ pub(crate) fn images_dir() -> PathBuf {
 
 /// Where pasted pictures were kept before they were moved to the folder of the data: the system's temporary folder. A message that was sent then still names a
 /// file there, so it is still known as a pasted picture (`chat_ui::is_pasted`) and its picture is drawn for as long as the system has not tidied it.
-#[cfg(feature = "gui")]
 pub(crate) fn old_pasted_dir() -> PathBuf {
     std::env::temp_dir().join("cursio-pasted")
 }

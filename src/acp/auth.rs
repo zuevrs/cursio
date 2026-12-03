@@ -112,6 +112,14 @@ pub(super) fn sign_in_question(who: &str) -> String {
     format!("{} is not signed in", if who.is_empty() { "The agent" } else { who })
 }
 
+/// `sign_in_question` the other way round, for the window that says the question in its own language: `Some(Some(name))` for `pi is not signed in`, `Some(None)` for the agent with no name
+/// (`The agent is not signed in`), and none for words that are not that question, which are the agent's own.
+#[cfg(feature = "gui")]
+pub(crate) fn who_of_sign_in_question(title: &str) -> Option<Option<&str>> {
+    let who = title.strip_suffix(" is not signed in")?.trim();
+    Some(Some(who).filter(|who| !who.is_empty() && *who != "The agent"))
+}
+
 /// What a person is told when the only way to sign in is a terminal that the agent's own program runs: the words of the offer, in place of the
 /// agent's (`Launch pi in the terminal` is a command, and a person asked what to do is not asked to launch anything).
 pub(super) const SIGN_IN_AT_A_TERMINAL: &str = "Sign in in a terminal";
@@ -520,6 +528,17 @@ mod tests {
             assert!(!said.contains('?') && !said.ends_with('.') && !said.contains("Sign in to"), "{said}");
         }
         assert_eq!(sign_in_question("  "), "The agent is not signed in", "an agent with no name is not named by nothing");
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_name_in_a_sign_in_question_is_the_one_it_was_made_from_and_none_for_an_agent_with_no_name() {
+        for vendor in crate::vendors::all() {
+            let name = vendor.spec().display_name;
+            assert_eq!(who_of_sign_in_question(&sign_in_question(name)), Some(Some(name)));
+        }
+        assert_eq!(who_of_sign_in_question(&sign_in_question("  ")), Some(None));
+        assert_eq!(who_of_sign_in_question("Which folder is the work in?"), None);
     }
 
     fn words(line: &str) -> Vec<String> {

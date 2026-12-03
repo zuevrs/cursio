@@ -1,0 +1,58 @@
+//! The plan is said in ONE place (`limits_strip`, `Workspace::list_says_limits`): where the tab list beside the panes says it at its own foot, in the same words of the same agent, the line under
+//! the field of a Thread is not drawn; where the list does not say it (it is away, the window is too narrow for it, the tabs lie along the top or the foot's line is turned off) the line is the one
+//! place. The window answers by a closure, so here the answer is a switch of the test's own; no agent runs, the Thread is told by hand, and what the agent told of its plan is what the test says.
+
+use super::message_time::{boxes, pass, size_to};
+use super::*;
+use crate::chat_options::fixtures;
+use std::cell::Cell;
+use std::rc::Rc;
+
+fn hello(who: &str) -> Event {
+    Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
+}
+
+/// A plan with plenty left, so that the chip of the bar does not say it and the line under the field would.
+fn plenty() -> crate::limits::Said {
+    let part = |percent: u32| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace: crate::limits::Pace::On, resets_in: "3h 30m".into(), at: "17:00".into() };
+    crate::limits::Said { five: Some(part(46)), week: Some(part(71)), month: None, resets: Some("17:00".into()), old: None }
+}
+
+#[gpui_kit::test]
+fn the_line_under_the_field_stands_down_while_the_list_says_the_plan_and_is_there_again_when_it_does_not(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let _told = crate::limits::told_in_test("Claude Code", plenty());
+    let said = Event::User { text: "hello".into(), queued: false, files: Vec::new() };
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, said]);
+    size_to(cx, handle, 860.0, 760.0);
+    let list_says = Rc::new(Cell::new(false));
+    let asked = list_says.clone();
+    cx.update(|cx| view.update(cx, |view, _| view.set_list_limits_source(Rc::new(move |_: &gpui_kit::App| asked.get()))));
+
+    pass(cx, handle, &view, 500);
+    assert!(boxes(cx, handle).contains_key("chat-limits"), "no list says the plan: the line under the field is the one place");
+
+    list_says.set(true);
+    pass(cx, handle, &view, 500);
+    let found = boxes(cx, handle);
+    assert!(!found.contains_key("chat-limits"), "the list says it: no second line under the field: {:?}", found.keys().filter(|name| name.starts_with("chat-limit")).collect::<Vec<_>>());
+    assert!(!found.contains_key("chat-plan-left"), "and no chip of the bar stands in its place, the plan has plenty left: {:?}", found.keys().filter(|name| name.starts_with("chat-plan")).collect::<Vec<_>>());
+
+    list_says.set(false);
+    pass(cx, handle, &view, 500);
+    assert!(boxes(cx, handle).contains_key("chat-limits"), "the list went away: the line is back");
+}
+
+#[gpui_kit::test]
+fn a_plan_that_is_nearly_gone_still_has_its_chip_in_the_bar_when_the_list_says_the_plan(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let part = |percent: u32| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace: crate::limits::Pace::On, resets_in: "3h 30m".into(), at: "17:00".into() };
+    let _told = crate::limits::told_in_test("Claude Code", crate::limits::Said { five: Some(part(95)), week: Some(part(45)), month: None, resets: Some("17:00".into()), old: None });
+    let said = Event::User { text: "hello".into(), queued: false, files: Vec::new() };
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, said]);
+    size_to(cx, handle, 860.0, 760.0);
+    cx.update(|cx| view.update(cx, |view, _| view.set_list_limits_source(Rc::new(|_: &gpui_kit::App| true))));
+    pass(cx, handle, &view, 500);
+    let found = boxes(cx, handle);
+    assert!(found.contains_key("chat-plan-left"), "a plan that is nearly gone is a warning in the bar, and the list's line does not take it away: {:?}", found.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
+}

@@ -171,8 +171,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     install: &[
-        super::first_hour::InstallWay { label: "npm", line: NPM_LINE },
-        super::first_hour::InstallWay { label: "brew", line: "brew install gemini-cli" },
+        super::first_hour::InstallWay { label: "npm", line: NPM_LINE, note: tr_const!("Gemini CLI needs Node.js.") },
+        super::first_hour::InstallWay { label: "brew", line: "brew install gemini-cli", note: "" },
     ],
     sign_in: "gemini",
     // The fault of its hooks over ACP (see `can_take_session_start_hint`; the source is `github.com/google-gemini/gemini-cli/issues/30129`), for the ONE version in which it was first seen. The window stops
@@ -200,8 +200,6 @@ pub const SPEC: VendorSpec = VendorSpec {
         // `GEMINI.md` is left out: it is the rules file of the folder, and nothing says that no other program reads it.
         home_marks: &["tmp", "oauth_creds.json", "settings.json"],
         signed_in: super::first_hour::SignedIn { files: &[".gemini/oauth_creds.json"], vars: &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"], ..super::first_hour::SignedIn::NOTHING },
-        // Its first line is npm's, and a computer with no Node.js has no npm; no version is named, for nothing that Cursio keeps says which one the package asks for.
-        install_note: tr_const!("Gemini CLI needs Node.js."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     // `-m, --model` of the real help (0.68.0, 2026-11-21): "Model  [string]".
@@ -257,14 +255,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     windows: super::windows::OnWindows { install_with: Some("npm"), ..super::windows::OnWindows::UNKNOWN },
     session_picks: super::session_picks::NO_PICKS,
     // No reader (build272): Gemini CLI keeps no list of what runs that a program which only looks can read.
-    #[cfg(feature = "gui")]
     running: None,
     mode_look: MODE_LOOK,
     // No command of Gemini CLI opens a second screen onto a session that runs (`screens.tsv` of build273).
-    #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Gemini CLI on it" },
     air: &[],
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "its help names two ways to list the models, `gemini models` and `--list-models` (0.68.0, 2026-11-21), and neither was run to see what it prints; a session made only to read them has no way back, for its `initialize` lists no `sessionCapabilities` and `session/list` answers -32601" },
     // The commands of Gemini CLI's own screen, from the table of its page of commands (the docs of its main branch, as a study saved them: the names and the aliases that sit beside
     // them, in the page's order, less `?`, which is a mark and no name), but the ones that the window answers first (`/clear`, `/extensions`, `/model`, `/plan`, `/settings`, ...) and the names of the common list
@@ -440,7 +435,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
 /// What the settings sheet says of Gemini CLI (`agent_sheet`). The file is real (a real 0.68.0 read `general.enableAutoUpdate` and `general.enableAutoUpdateNotification` from it on 2026-11-21, and its hooks are
 /// in it), but the key of this sheet is not seen: `theme` is from its documentation, from memory, and newer builds keep it under `ui`, so both places are read.
 const SHEET: SettingsSheet = SettingsSheet {
-    door: "Gemini CLI settings",
+    door: tr_const!("Gemini CLI settings"),
     file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
     keys: &[SettingKey {
         id: "theme",

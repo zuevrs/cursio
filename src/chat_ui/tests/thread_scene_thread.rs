@@ -7,6 +7,11 @@ use crate::testkit::scratch::Scratch;
 use std::cell::Cell;
 use std::path::PathBuf;
 
+/// A scene of the Open Scenes plugin as a setting: the stand-in for a look that is not the field and not the plain ground.
+fn scene(word: &str) -> ThreadBackground {
+    ThreadBackground::Scene(format!("open-scenes/{word}"))
+}
+
 /// What the file says of the projects, and a folder of its own for the Threads' choices, for the length of a test; everything is put back when the guard goes.
 struct Told {
     _folder: Scratch,
@@ -33,7 +38,7 @@ impl Drop for Told {
     }
 }
 
-const PROJECTS: &str = "thread_background = \"dots\"\n[projects.\"/work/alpha\"]\nthread_background = \"aurora\"\n";
+const PROJECTS: &str = "thread_background = \"open-scenes/dots\"\n[projects.\"/work/alpha\"]\nthread_background = \"open-scenes/aurora\"\n";
 
 fn worn(thread: Option<&str>, folder: &str) -> ThreadBackground {
     backdrops::worn_in(|| thread.map(str::to_string), || Some(PathBuf::from(folder)))
@@ -42,20 +47,20 @@ fn worn(thread: Option<&str>, folder: &str) -> ThreadBackground {
 #[test]
 fn a_thread_that_chose_wears_its_scene_over_its_project_and_the_setting_and_another_thread_follows_its_project() {
     let _told = Told::new(PROJECTS);
-    thread_scene::choose("one", &ThreadBackground::Dusk).expect("kept");
-    assert_eq!(worn(Some("one"), "/work/alpha"), ThreadBackground::Dusk, "its own, over the table of its project");
-    assert_eq!(worn(Some("one"), "/work/beta"), ThreadBackground::Dusk, "and over the setting");
-    assert_eq!(worn(Some("two"), "/work/alpha"), ThreadBackground::Aurora, "a Thread that chose none follows its project");
-    assert_eq!(worn(Some("two"), "/work/beta"), ThreadBackground::Dots, "or the setting where its project says none");
-    assert_eq!(worn(None, "/work/alpha"), ThreadBackground::Aurora, "a Thread whose agent has not told the session has no id and follows its project");
+    thread_scene::choose("one", &scene("dusk")).expect("kept");
+    assert_eq!(worn(Some("one"), "/work/alpha"), scene("dusk"), "its own, over the table of its project");
+    assert_eq!(worn(Some("one"), "/work/beta"), scene("dusk"), "and over the setting");
+    assert_eq!(worn(Some("two"), "/work/alpha"), scene("aurora"), "a Thread that chose none follows its project");
+    assert_eq!(worn(Some("two"), "/work/beta"), scene("dots"), "or the setting where its project says none");
+    assert_eq!(worn(None, "/work/alpha"), scene("aurora"), "a Thread whose agent has not told the session has no id and follows its project");
 }
 
 #[test]
 fn what_the_card_tries_is_worn_over_a_thread_s_own_and_the_thread_s_own_is_back_when_the_card_is_put_away() {
     let _told = Told::new(PROJECTS);
     thread_scene::choose("one", &ThreadBackground::Off).expect("kept");
-    backdrops::set_preview(Some(ThreadBackground::Dusk));
-    assert_eq!(worn(Some("one"), "/work/alpha"), ThreadBackground::Dusk, "the card shows what it tries on every Thread");
+    backdrops::set_preview(Some(scene("dusk")));
+    assert_eq!(worn(Some("one"), "/work/alpha"), scene("dusk"), "the card shows what it tries on every Thread");
     backdrops::set_preview(None);
     assert_eq!(worn(Some("one"), "/work/alpha"), ThreadBackground::Off, "put away: the Thread's own again, nothing was written");
 }
@@ -63,9 +68,9 @@ fn what_the_card_tries_is_worn_over_a_thread_s_own_and_the_thread_s_own_is_back_
 #[test]
 fn a_thread_that_follows_its_project_again_wears_what_its_project_says() {
     let _told = Told::new(PROJECTS);
-    thread_scene::choose("one", &ThreadBackground::Dusk).expect("kept");
+    thread_scene::choose("one", &scene("dusk")).expect("kept");
     thread_scene::forget("one").expect("kept");
-    assert_eq!(worn(Some("one"), "/work/alpha"), ThreadBackground::Aurora);
+    assert_eq!(worn(Some("one"), "/work/alpha"), scene("aurora"));
 }
 
 #[test]
@@ -79,7 +84,7 @@ fn where_no_thread_chose_a_scene_no_id_is_asked_for() {
         },
         || Some(PathBuf::from("/work/alpha")),
     );
-    assert_eq!(wore, ThreadBackground::Aurora);
+    assert_eq!(wore, scene("aurora"));
     assert_eq!(asked.get(), 0, "a frame of a person who never chose a scene for a Thread spends nothing on the id");
 }
 

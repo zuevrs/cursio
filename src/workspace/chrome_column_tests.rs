@@ -386,7 +386,9 @@ fn the_mark_in_the_foot_keeps_its_chip_for_four_things_and_more_and_is_the_dot_a
         if dot {
             assert!(near(mark[2], controls::CONTROL), "{what}: the dot is a button of the bar's size: {mark:?}");
         } else {
-            assert!(near_a_point(mark[2], crate::workspace::update_notice::chip_width(count, crate::workspace::update_notice::Shown::Count)), "{what}: the chip: {mark:?}");
+            // The chip is the form that the column's room gives it (`foot_shown`: the word where the field of the filter still has the room for its own, the count where not): a column of 380 has the word.
+            let shown = crate::workspace::update_notice::foot_shown(count, column, false);
+            assert!(near_a_point(mark[2], crate::workspace::update_notice::chip_width(count, shown)), "{what}: the chip in the form {shown:?}: {mark:?}");
         }
         let foot: Vec<(&str, [f32; 4])> = ["side-eye", "update-mark", "side-more", "new-tab"].into_iter().map(|name| (name, seen[name])).collect();
         for (at, (name, one)) in foot.iter().enumerate() {

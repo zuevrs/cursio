@@ -4,6 +4,7 @@
 //! plays a video in the terminal, a file manager's previews) would fill the graphics card for as long as the window lives.
 
 use super::*;
+use crate::picture_cache::{RenderSlot, RetiredTextures};
 use gpui_kit::TestAppContext;
 
 /// A 4 x 4 picture of raw pixels, which the store turns into a PNG.

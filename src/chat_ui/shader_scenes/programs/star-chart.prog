@@ -1,0 +1,8 @@
+# Star Chart: what the pointers have inked at each star, how far the drawing hands have ruled each star's figure line, and the picture.
+fps 60
+pixels 2000000   # the most costly picture of the nine by the pixel: drawn at about a 1500 by 1330 picture and enlarged on a larger window
+state glow rgba16f fixed 16 16
+state figs rgba32f fixed 16 16
+pass fs_chart_glow target glow reads glow
+pass fs_chart_figs target figs
+pass fs_chart_view target screen reads glow figs

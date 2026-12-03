@@ -405,6 +405,41 @@ fn remove_takes_the_links_of_cursios_and_nothing_else() {
     assert_eq!(state(&mac.know(&path), &RealDisk), State::Elsewhere { at: usr.join(COMMAND) });
 }
 
+/// The real disk inside a scratch home and nothing outside it, but for one link that it will not take away: `remove` always looks in `/usr/local/bin` and
+/// `/opt/homebrew/bin`, which are the real ones, and a test must never take a link of whoever runs it.
+#[cfg(unix)]
+struct OnlyHere {
+    home: PathBuf,
+    refuse: PathBuf,
+}
+
+#[cfg(unix)]
+impl Disk for OnlyHere {
+    fn entry(&self, dir: &Path) -> Entry {
+        if dir.starts_with(&self.home) { RealDisk.entry(dir) } else { Entry::Nothing }
+    }
+
+    fn writable(&self, dir: &Path) -> bool {
+        dir.starts_with(&self.home) && RealDisk.writable(dir)
+    }
+
+    fn link(&self, to: &Path, at: &Path) -> io::Result<()> {
+        RealDisk.link(to, at)
+    }
+
+    fn unlink(&self, at: &Path) -> io::Result<()> {
+        if at == self.refuse { Err(io::ErrorKind::PermissionDenied.into()) } else { RealDisk.unlink(at) }
+    }
+
+    fn make_dir(&self, dir: &Path) -> io::Result<()> {
+        RealDisk.make_dir(dir)
+    }
+
+    fn mine(&self, dir: &Path) -> bool {
+        RealDisk.mine(dir)
+    }
+}
+
 /// The real disk, but for one link that it will not take away (a folder that is not the person's to write in).
 #[cfg(unix)]
 struct Refusing(PathBuf);
@@ -452,6 +487,32 @@ fn a_link_that_is_refused_does_not_keep_the_links_behind_it_from_being_taken() {
     assert!(words.contains(&named(&local)), "and the one that was taken is named too, so that nobody has to look: {words}");
     assert!(std::fs::symlink_metadata(system.join(COMMAND)).is_ok(), "the refused link is as it was");
     assert!(std::fs::symlink_metadata(local.join(COMMAND)).is_err(), "the link behind it is taken away all the same");
+}
+
+// Stays on Unix for the reason of the test above: a symbolic link is made.
+#[cfg(unix)]
+#[test]
+fn the_three_sentences_of_a_refused_link_are_said_in_the_language_of_the_window() {
+    use crate::i18n::{self, Lang};
+    let mac = Mac::new("link-remove-refused-words");
+    let (system, local, bin) = (mac.dir("usr/local/bin"), mac.dir(".local/bin"), mac.dir("bin"));
+    for dir in [&system, &local] {
+        symlink(&mac.binary, dir.join(COMMAND)).unwrap();
+    }
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    let disk = OnlyHere { home: mac.home.clone(), refuse: system.join(COMMAND) };
+    let Err(one) = remove(&mac.know(std::slice::from_ref(&system)), &disk) else { panic!("one link was refused") };
+    assert!(one.contains("Cursio не смог убрать ссылку в"), "the refusal is said in Russian: {one}");
+    assert!(one.contains("Ссылка в") && one.contains("убрана"), "and so is the one link that was taken: {one}");
+    // Two links behind the refused one are the plural.
+    for dir in [&local, &bin] {
+        symlink(&mac.binary, dir.join(COMMAND)).unwrap();
+    }
+    let Err(many) = remove(&mac.know(std::slice::from_ref(&system)), &disk) else { panic!("one link was refused") };
+    assert!(many.contains("Ссылки в") && many.contains("убраны"), "two links that were taken are said in the plural: {many}");
+    for words in [&one, &many] {
+        assert!(!words.contains("could not remove") && !words.contains("taken away"), "no English is left in the sentence: {words}");
+    }
 }
 
 // Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).

@@ -372,50 +372,38 @@ fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<Re
 /// What the Thread's frame gives the room's background: the moment to draw is worked out (and the one task that asks for the next frame is set,
 /// `rhythm::Glyphs::frame`) and the layers are made: the ground (`surface`) and over it the field. `room` says what this frame is (`backdrops::Room`) and the setting where its background stands
 /// (`backdrops::Stands`): the field of letters is the empty room's, a plain empty Thread whose agent is up, and where the room is not one, no layer is made at all (but for the 400 ms in which a
-/// field that was on dissolves, and the ground with it), so no mark is put in the tree. A picture of `backdrops` (b2636) and a plugin's scene stand behind a conversation too, calmer there
-/// (`backdrops::calm_of`); a state or a sheet over the pane takes them away. The moment is worked out the same way for all of them, by the same clock, and the one layer is theirs: neither the
-/// ground nor the letters are made.
+/// field that was on dissolves, and the ground with it), so no mark is put in the tree. A plugin's scene stands behind a conversation too, calmer there
+/// (`backdrops::calm_of`); a state or a sheet over the pane takes it away. The moment is worked out the same way for the field and for a scene, by the same clock, and the one layer is the scene's:
+/// neither the ground nor the letters are made.
 pub fn room(view: &mut ChatView, room: backdrops::Room, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
-    // What the setting asks for (`backdrops::LIST`): the letters with the ground under them, one of the pictures that `backdrops` draws, or nothing (`off`, the plain ground). The
-    // letters and the pictures live by the one clock of `rhythm`, so a change from one to the other goes on from the same moment. What is drawn is what the card that chooses a background
+    // What the setting asks for (`backdrops::LIST`): the letters with the ground under them, a plugin's scene, or nothing (`off`, the plain ground). The
+    // letters and the scenes live by the one clock of `rhythm`, so a change from one to the other goes on from the same moment. What is drawn is what the card that chooses a background
     // is on while one is open (`backdrops::worn_in`), else the one that the Thread chose for itself, else the one that the table of the Thread's project says (A1145), else the setting.
     let draw = backdrops::drawing(backdrops::worn_in(|| view.scene_thread(cx), || view.scene_folder(cx)));
     let calm = backdrops::calm_of(draw.stands(), room);
     let on = calm.is_some();
-    let (setting, picture, scene) = match draw {
-        backdrops::Draw::Field => (true, None, None),
-        backdrops::Draw::Nothing => (false, None, None),
-        backdrops::Draw::Pieces { plan, follows } => (false, Some((plan, follows)), None),
-        // A plugin's scene is data, painted by the one painter of `scene_paint` for every scene, by the same clock as the pictures above.
-        backdrops::Draw::Scene(data) => (false, None, Some(data)),
+    let (setting, scene) = match draw {
+        backdrops::Draw::Field => (true, None),
+        backdrops::Draw::Nothing => (false, None),
+        // A plugin's scene is data, painted by the one painter of `scene_paint` for every scene, by the same clock as the field.
+        backdrops::Draw::Scene(data) => (false, Some(data)),
     };
-    let clocked = setting || picture.is_some() || scene.is_some();
+    let clocked = setting || scene.is_some();
     let moves = crate::widgets::moves();
     // In front by the window's own word, or by a script's (`active yes`): an offscreen window is never in front. Every Thread asks this in every frame, so a Thread that has
     // nothing behind its room spends nothing on it: no focus is looked at and no pane id read.
     let keyed = on && clocked && moves && crate::notify::window_active(window) && rhythm::keyboard_is_here(view, window, cx);
     // A run that may not move draws no letters, and the setting `off` draws nothing: the field is simply gone, with no dissolving.
     let shown = if on && clocked && moves { view.glyphs.frame(true, true, keyed, cx) } else { view.glyphs.frame(false, clocked && moves, false, cx) };
-    if let Some((plan, follows)) = picture {
-        // A picture of the list stands where the field and its ground stood: neither is in this frame, nor is the name of either.
-        surface::forget();
-        probe::forget_exact(MARK);
-        #[cfg(test)]
-        {
-            LAST.with(|last| *last.borrow_mut() = None);
-            scene_paint::forget_record();
-        }
-        return backdrops::layers(view, plan, follows, on, calm, keyed, shown, cx);
-    }
     if let Some(data) = scene {
-        // A plugin's scene stands where the field and its ground stood, as a picture of the list does.
+        // A plugin's scene stands where the field and its ground stood: neither is in this frame, nor is the name of either.
         surface::forget();
         probe::forget_exact(MARK);
         #[cfg(test)]
         LAST.with(|last| *last.borrow_mut() = None);
         return scene_paint::layers(view, data, on, calm, keyed, shown, cx);
     }
-    // And the letters, or nothing, stand where a picture stood: its name goes.
+    // And the letters, or nothing, stand where a scene stood: its name goes.
     backdrops::forget();
     // The ground is the room's whenever the setting is Glyphs, whether the letters move, rest or may not be drawn at all (design63: a window that asked for
     // less motion and a scripted run show the ground a moving window shows, and nothing in it is of the clock); it comes and goes with the field where there is one.
@@ -431,7 +419,7 @@ pub fn room(view: &mut ChatView, room: backdrops::Room, who: &str, window: &mut 
         return Vec::new();
     };
     let inks = Inks::of(&view.theme, light_of(who, crate::widgets::agent_icons()));
-    let mut layers = vec![surface::layer(inks, ground)];
+    let mut layers = vec![surface::layer(inks, ground, view.card_radii())];
     match shown {
         Some(shown) => {
             let seed = u64::from(view.terminal.read(cx).pane_id());

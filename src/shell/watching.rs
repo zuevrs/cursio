@@ -483,7 +483,7 @@ impl Shell {
         self.rail_pending = Some(pending_for_send_far(held, spec.is_some()));
         let Some(spec) = spec else {
             // The computer is not in the config any more: nothing is sent, and the ask that was taken for it is given back.
-            self.asks.unsent(&key, "that computer is not in the config", false);
+            self.asks.unsent(&key, tr!("that computer is not in the config"), false);
             self.refresh_rail(window, cx);
             return;
         };
@@ -664,7 +664,7 @@ fn pending_for_send_far(held: rail::Pending, configured: bool) -> rail::Pending 
     let stage = if configured {
         rail::Stage::Sending
     } else {
-        rail::Stage::Failed("that computer is not in the config".to_string())
+        rail::Stage::Failed(tr!("that computer is not in the config").to_string())
     };
     rail::Pending { stage, ..held }
 }

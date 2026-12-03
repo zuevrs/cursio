@@ -116,6 +116,74 @@ fn the_system_that_runs_the_program_is_the_one_it_was_built_for_and_the_name_fol
     assert_eq!(intel_dmg_name("1.2.3"), "Cursio-1.2.3-x86_64.dmg");
 }
 
+/// A release carries its dmg and its zip once more under a name with no version in it (`release/stable_names.sh` makes the copies), because GitHub sends
+/// `releases/latest/download/NAME` to the file called NAME in the newest release, and so a Download button of the site can start the download by itself. A person's browser asks
+/// for those names and no program does: the update check asks a release for the file of its own version, by that name, and takes the sum from the `.sha256` beside it. A name
+/// function that gave a stable name would fetch whatever the newest release holds and not the version that the notice named, and check it against a sum written for another file.
+/// The script, the draft job of `release.yml` and the page for whoever makes a release name the same two files, so that none of the three is renamed alone.
+#[test]
+fn no_name_function_of_the_update_check_gives_a_name_that_never_changes_and_what_makes_the_copies_names_the_same_files() {
+    type NameOf = fn(&str) -> String;
+    const STABLE: [(&str, NameOf); 2] = [("Cursio-arm64.dmg", dmg_name), ("cursio-windows-x64.zip", zip_name)];
+    // A version that is a part of a stable name, an empty one and one that is only a hyphen are in the list too: no way of putting a version into a name makes a stable one.
+    let versions = ["0.1.0-alpha.8", "1.2.3", "0.0.0", "10.20.30-rc.1+build.5", "", "-", "arm64", "windows-x64", "latest", "x86_64", "Cursio", "dmg"];
+    for version in versions {
+        let given = [
+            ("dmg_name", dmg_name(version)),
+            ("intel_dmg_name", intel_dmg_name(version)),
+            ("zip_name", zip_name(version)),
+            ("System::Mac", System::Mac.file_name(version)),
+            ("System::MacIntel", System::MacIntel.file_name(version)),
+            ("System::Windows", System::Windows.file_name(version)),
+            ("asset_name", asset_name(version)),
+        ];
+        for (which, name) in &given {
+            // The sum is asked for as `NAME.sha256` (`download.rs` makes that name where it fetches), so the name of a sum counts as well.
+            for asked in [name.clone(), format!("{name}.sha256")] {
+                for (stable, _) in STABLE {
+                    assert_ne!(asked, stable, "{which}({version:?}) gives {asked}, a name that never changes");
+                    assert_ne!(asked, format!("{stable}.sha256"), "{which}({version:?}) gives {asked}, the sum of a name that never changes");
+                }
+            }
+            assert!(name.contains(&format!("-{version}-")), "{which}({version:?}) = {name}: a name that the program asks for has its version in it");
+        }
+    }
+    // A stable name is the versioned one with its version taken out, so a change of the pattern of the one is a change of the other.
+    for (stable, versioned) in STABLE {
+        for version in versions {
+            assert_eq!(versioned(version).replacen(&format!("-{version}"), "", 1), stable, "{} with the version taken out is not {stable}", versioned(version));
+        }
+    }
+    // What makes the copies, what uploads them and what says so name the same two files, and the script's versioned names are the program's own: a rename on one side only would
+    // make a button of the site answer 404 or copy a file that the program does not ask for.
+    let (script, page) = (read("release/stable_names.sh"), read("docs/RELEASE.md"));
+    for (stable, versioned) in STABLE {
+        let make = format!("make_copy \"{}\" \"{stable}\"", versioned("$version"));
+        assert!(script.contains(&make), "release/stable_names.sh has no line `{make}`");
+        assert!(page.contains(&format!("`{stable}`")), "docs/RELEASE.md does not name `{stable}`");
+    }
+    assert!(page.contains("never renamed") && page.contains("release/stable_names.sh"), "docs/RELEASE.md does not say that the names are never renamed and who makes them");
+    let workflow = read(RELEASE_YML).replace("\r\n", "\n");
+    let (dmg_job, draft_job) = workflow.split_once("\n  draft:\n").expect("the draft job follows the dmg job");
+    let (dmg_code, draft_code) = (code_of(dmg_job), code_of(draft_job));
+    assert_eq!(dmg_code.matches(r#"sh release/stable_names.sh dist "$VERSION""#).count(), 1, "the dmg job calls release/stable_names.sh once");
+    let (sums, call) = (dmg_code.find("> SHA256SUMS").expect("the dmg job makes SHA256SUMS"), dmg_code.find("release/stable_names.sh").expect("the dmg job calls the script"));
+    assert!(sums < call, "the copies are made after SHA256SUMS, which the script adds to");
+    assert!(dmg_code.contains("shasum -a 256 --ignore-missing -c SHA256SUMS"), "the notes no longer say the check line that passes for a person who has only one of the two names");
+    let needed = draft_code.lines().find(|line| line.contains("for f in ")).expect("the draft job lists the files it needs");
+    let upload = draft_code.lines().find(|line| line.contains("gh release create")).expect("the draft job makes the release");
+    for (what, line) in [("needs", needed), ("uploads", upload)] {
+        assert!(line.contains(&format!(" {}", STABLE[0].0)), "the draft job does not {what} `{}`: {line}", STABLE[0].0);
+    }
+    // Nothing of the program asks for them: no line of code of the update check writes a stable name or the address of "the latest download".
+    for file in ["src/update_check.rs", "src/update_check/download.rs"] {
+        let code = read(file).lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        for needle in ["latest/download", STABLE[0].0, STABLE[1].0] {
+            assert!(!code.contains(needle), "{file} has `{needle}` in its code: the program reads no name that never changes");
+        }
+    }
+}
+
 #[test]
 fn a_pc_is_told_there_is_no_file_for_it_in_the_words_of_a_pc() {
     assert_eq!(System::Mac.computer(), "Mac");

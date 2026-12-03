@@ -242,7 +242,7 @@ impl Workspace {
         match self.update.standing.clone() {
             Standing::Whole(zip) => self.update_inside_open(zip, cx),
             Standing::Failed(words) => self.update_inside_failed(words, cx),
-            _ => self.update_inside_failed("the download did not come, so try again in a minute".to_string(), cx),
+            _ => self.update_inside_failed(tr!("the download did not come, so try again in a minute").to_string(), cx),
         }
     }
 
@@ -339,7 +339,7 @@ impl Workspace {
     /// found out before anything is ended.
     fn update_inside_go(&mut self, install: &crate::win_install::Install, end_panes: bool, cx: &mut Context<Self>) {
         if !install.stub().is_file() {
-            self.update_inside_failed(format!("{} is not beside the builds, so run the setup again", crate::win_install::STUB), cx);
+            self.update_inside_failed(tr_f!("{stub} is not beside the builds, so run the setup again", stub = crate::win_install::STUB), cx);
             return;
         }
         if end_panes {

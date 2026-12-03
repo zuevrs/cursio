@@ -67,6 +67,8 @@ impl Workspace {
             let resume = workspace.clone();
             // Whether a quiet Thread that holds a lot offers to compact (`offer_compact`, `chat_ui/compact_offer.rs`).
             let compact = workspace.clone();
+            // Whether the tab list at the side says the plans itself in this frame: then the Thread leaves out its own line under the field (`chat_ui::limits_strip`).
+            let list_limits = workspace.clone();
             // How many Threads a restart cut and that are offered to go on: with two or more the strip of each says `Continue all 3` (`chat_ui::continue_where`).
             let cut = workspace.clone();
             chat.update(cx, |chat, cx| {
@@ -87,6 +89,7 @@ impl Workspace {
                 );
                 chat.set_age_source(std::rc::Rc::new(move |cx: &gpui_kit::App, session: &str| quiet_for.upgrade()?.read(cx).session_age_of(session)), cx);
                 chat.set_compact_source(std::rc::Rc::new(move |cx: &gpui_kit::App| compact.upgrade().is_some_and(|workspace| workspace.read(cx).config.offer_compact)));
+                chat.set_list_limits_source(std::rc::Rc::new(move |cx: &gpui_kit::App| list_limits.upgrade().is_some_and(|workspace| workspace.read(cx).list_says_limits())));
                 chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_head_door(id, cx))));
                 chat.set_menu_source(std::rc::Rc::new(move |cx: &gpui_kit::App| open.upgrade().is_some_and(|workspace| workspace.read(cx).pane_menu_is_open(id))));
                 chat.set_agents_source(std::rc::Rc::new(move |cx: &gpui_kit::App| agents.upgrade()?.read(cx).agent_list_for(id, cx)));
@@ -349,7 +352,7 @@ impl Workspace {
     /// is not `spawn_pane`: the tools that the settings give a new Thread are not to be put into a side's line (`--tools none`). The Thread has no
     /// session of its own to do this with, so the maker holds what this window has, and borrows nothing of it.
     pub(super) fn side_maker(&self) -> crate::chat_ui::side::Maker {
-        let (session, palette, scrollback) = (self.session.clone(), self.theme.term, self.config.terminal.scrollback.min(2_000));
+        let (session, palette, scrollback) = (self.session.clone(), self.theme.term, self.config.terminal.scrollback.min(super::panes::THREAD_SCROLLBACK));
         std::rc::Rc::new(move |cx: &mut gpui_kit::App, start: crate::chat_ui::side::Start| {
             let id = session.new_pane_id();
             // The line is typed into the pane's shell as any start of a Thread is, so it ends with the Return that enters it.

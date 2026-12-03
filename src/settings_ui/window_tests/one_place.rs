@@ -36,6 +36,8 @@ fn walk(items: &[Item], held: &mut Held) {
                 }
             }
             Item::Advanced(inner) => walk(&inner.items, held),
+            // A setting that a block draws inside itself (b5001) has a title that no other page may share, as a row has.
+            Item::Within { title, .. } => held.titles.push(title),
             Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Banner(_) | Item::Note(_) => {}
         }
     }

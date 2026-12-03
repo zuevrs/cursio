@@ -157,10 +157,20 @@ pub(super) struct Chip {
     pub lead: bool,
 }
 
+/// How wide a whole pill is drawn, in points, given its words and whether a dot or a glyph stands before them. The row in a window asks the font (`foot_chips::pill_width`); `width_of` is the
+/// planner's own guess, which the tests use.
+pub(super) type Measure<'a> = &'a dyn Fn(&str, bool) -> f32;
+
 impl Chip {
-    /// How wide the chip is drawn, in points, as the planner takes it: its words at the size of a chip's words and its room at the sides, and the dot.
+    /// How wide the chip is drawn, in points, as the planner takes it where nothing has measured its words (`width_of`): its words at the size of a chip's words and its room at the sides, and the dot.
+    #[cfg(test)]
     pub(super) fn width(&self) -> f32 {
-        width_of(&self.text, self.dot.is_some() || self.lead)
+        self.width_by(&width_of)
+    }
+
+    /// How wide the chip is drawn when `measure` tells.
+    pub(super) fn width_by(&self, measure: Measure) -> f32 {
+        measure(&self.text, self.dot.is_some() || self.lead)
     }
 }
 
@@ -171,6 +181,7 @@ pub(super) const LABEL: f32 = super::ROW;
 /// in; measured on the pills of the row, the words `Queue 2` are 45 wide at 11 and 48 at 12, and 7 letters of 7.2 are 50), and what a dot of 7 points or a glyph takes with the 8 points
 /// after it.
 pub(super) const SIDE: f32 = 10.0;
+#[cfg(test)]
 const LETTER: f32 = 0.6 * LABEL;
 pub(super) const LEAD: f32 = 15.0;
 /// What is between two chips: 4, as in Cursor's row of pills over its follow-up field (`ScrollingPillRow`, `row: gap: var(--cursor-spacing-1)`, ui_kit/m03933, the row of the follow-up header,
@@ -179,6 +190,10 @@ pub(super) const GAP: f32 = 4.0;
 /// What the working line keeps of the row when it stands in it: it shrinks to this and no further before a chip is folded.
 pub(super) const PILL_LEAST: f32 = 116.0;
 
+/// The planner's guess of a pill's width where nobody has measured its words: a count of letters at `LETTER` each, the room at the sides and the dot. It is over what the face has on purpose, so
+/// that a pill that the planner kept is never cut by the room it was kept in; the row in a window does not use it (`plan_by` is given the font's own widths: a guess that is a letter too wide
+/// in every pill folded `Files 3` into `+1` at 410 points where the four pills take 290 of the 320), and the tests that need a width of their own do.
+#[cfg(test)]
 fn width_of(text: &str, lead: bool) -> f32 {
     2.0 * SIDE + text.chars().count() as f32 * LETTER + if lead { LEAD } else { 0.0 }
 }
@@ -198,8 +213,13 @@ impl More {
         format!("+{}", self.count)
     }
 
+    #[cfg(test)]
     pub(super) fn width(&self) -> f32 {
-        width_of(&self.text(), self.dot.is_some())
+        self.width_by(&width_of)
+    }
+
+    pub(super) fn width_by(&self, measure: Measure) -> f32 {
+        measure(&self.text(), self.dot.is_some())
     }
 }
 
@@ -281,16 +301,23 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     chips
 }
 
-/// The row for these facts in `room` points, where the working line has `pill` points of the line for itself (it is the first thing of the line, where it is
-/// drawn at all: none where it is not). What does not fit is folded from the end of the order, one chip after another, into `+N`, until what is left and
-/// `+N` fit: it is never a second row. A room that holds nothing still has `+N` for what there is, as the row is never taller than it is.
+/// The row for these facts in `room` points with the planner's own guess of every width (`width_of`): what the tests use.
+#[cfg(test)]
 pub(super) fn plan(facts: &Facts, room: f32, pill: Option<f32>) -> Row {
+    plan_by(facts, room, pill, &width_of)
+}
+
+/// The row for these facts in `room` points, where the working line has `pill` points of the line for itself (it is the first thing of the line, where it is
+/// drawn at all: none where it is not), and `measure` tells how wide each pill is drawn: the row of a window gives the font's own widths, so a pill is folded only when it truly does not fit and not on a guess.
+/// What does not fit is folded from the end of the order, one chip after another, into `+N`, until what is left and `+N` fit: it is never a second row. A room that holds nothing still has `+N` for what
+/// there is, as the row is never taller than it is.
+pub(super) fn plan_by(facts: &Facts, room: f32, pill: Option<f32>, measure: Measure) -> Row {
     let all = chips(facts);
     if all.is_empty() {
         return Row::default();
     }
     let room = room - pill.map_or(0.0, |pill| pill + GAP);
-    let width_of_all = |chips: &[Chip]| chips.iter().map(Chip::width).sum::<f32>() + GAP * chips.len().saturating_sub(1) as f32;
+    let width_of_all = |chips: &[Chip]| chips.iter().map(|chip| chip.width_by(measure)).sum::<f32>() + GAP * chips.len().saturating_sub(1) as f32;
     if width_of_all(&all) <= room {
         return Row { chips: all, folded: Vec::new(), more: None };
     }
@@ -298,7 +325,7 @@ pub(super) fn plan(facts: &Facts, room: f32, pill: Option<f32>) -> Row {
     loop {
         kept -= 1;
         let more = more_of(&all[kept..]);
-        let fits = width_of_all(&all[..kept]) + if kept > 0 { GAP } else { 0.0 } + more.width() <= room;
+        let fits = width_of_all(&all[..kept]) + if kept > 0 { GAP } else { 0.0 } + more.width_by(measure) <= room;
         if fits || kept == 0 {
             return Row { chips: all[..kept].to_vec(), folded: all[kept..].to_vec(), more: Some(more) };
         }
@@ -678,6 +705,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_row_that_is_given_the_widths_of_the_font_folds_only_what_does_not_fit() {
+        // The busiest turn at 410 points has a room of 320. The face sets a letter of a pill at about 5.3 points (the real pills of that turn are 67, 86, 68 and 57 wide, 290 with the three gaps), and the planner's guess
+        // is 7.2 a letter, which takes about 30 more and sent `Files 3` behind `+1` where it fitted.
+        let four = Facts { changes: None, ports: None, ..all_facts() };
+        let guess = plan(&four, 320.0, None);
+        assert!(guess.more.is_some(), "the guess does not fit the four pills in 320: {guess:?}");
+        let face = |text: &str, lead: bool| 2.0 * SIDE + text.chars().count() as f32 * 5.3 + if lead { LEAD } else { 0.0 };
+        let measured = plan_by(&four, 320.0, None, &face);
+        assert!(measured.more.is_none() && measured.folded.is_empty(), "the four pills fit in 320 as the face sets them: {measured:?}");
+        assert_eq!(kinds(&measured.chips), [Kind::Plan, Kind::Agents, Kind::Queue, Kind::Files]);
+        // What does not fit by the face's own widths is still folded from the end.
+        let tight = plan_by(&four, 250.0, None, &face);
+        assert_eq!(kinds(&tight.chips).len() + tight.folded.len(), 4, "nothing is lost or twice: {tight:?}");
+        assert!(!tight.folded.is_empty() && tight.chips.first().is_some_and(|chip| chip.kind == Kind::Plan), "the last are folded: {tight:?}");
     }
 
     #[test]

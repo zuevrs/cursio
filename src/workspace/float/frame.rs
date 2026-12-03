@@ -336,7 +336,7 @@ impl Workspace {
             controls::icon_button(("float-return-button", id), assets::PIP_BACK, theme)
                 .chrome()
                 .shown_with(group.clone())
-                .tooltip(widgets::tip(tr!("Return to split"), None, crate::keymap::live::tip_keys("pop-out-pane", "\u{2303}\u{2318}P"), theme))
+                .tooltip(widgets::tip(tr!("Dock pane"), None, crate::keymap::live::tip_keys("pop-out-pane", "\u{2303}\u{2318}P"), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.return_to_split(id, window, cx);

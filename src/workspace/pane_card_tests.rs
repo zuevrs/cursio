@@ -114,3 +114,20 @@ fn resting_on_the_head_of_a_pane_opens_its_card_after_a_short_rest_and_not_befor
     let rows = drawn(cx, handle, "tab-card-proc-0-");
     assert_eq!(rows, ["tab-card-proc-0-0"], "and it is the card of that pane: its worker only, not what the first pane runs: {rows:?}");
 }
+
+/// A pane that is a plain shell in a folder on the default branch with nothing changed says nothing of itself that its head does not: a card with its name alone is noise, so it has none. On another branch it has a
+/// fact (the `Branch` row), and so a card.
+#[gpui_kit::test]
+fn a_pane_whose_only_fact_is_the_default_branch_has_no_card_and_one_on_another_branch_has_one(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[FIRST, SECOND], "one", window, cx);
+        let root = std::path::PathBuf::from("/tmp/work/cursio");
+        ws.panes.get_mut(&FIRST).expect("the first pane").project = Some(crate::projects::Found::new(root.clone(), Some("main".to_string())));
+        ws.panes.get_mut(&SECOND).expect("the second pane").project = Some(crate::projects::Found::new(root, Some("feature/hover".to_string())));
+        ws
+    });
+    let has_a_card = |cx: &mut TestAppContext, pane: PaneId| cx.update(|cx| workspace.update(cx, |ws, cx| ws.pane_card(pane, cx).is_some()));
+    assert!(!has_a_card(cx, FIRST), "the first pane is on the default branch and has no program: the card would be its name alone");
+    assert!(has_a_card(cx, SECOND), "the second pane is on another branch, which the card says");
+}

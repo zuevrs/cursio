@@ -9,6 +9,7 @@
 //! `span_fine` is the ladder with a second unit (`2h 5m`, `3d 4h`) for a plan, a countdown or a limit: it never says seconds after the first
 //! minute, since a plan that is told to the second is wrong by the time it is read. `took` keeps the seconds for what ran, to ten minutes.
 
+use std::fmt::Display;
 use std::time::{Duration, SystemTime};
 
 const MINUTE: u64 = 60;
@@ -26,24 +27,50 @@ fn whole(secs: impl Into<i128>) -> u64 {
     secs.into().clamp(0, i128::from(u64::MAX)) as u64
 }
 
+/// The units of the ladder. Each is a row of the table (`{n}s`, `{n}m` ...), so that a language writes its own letters: Russian says
+/// `с мин ч д нед мес г`, and still with no space after the number.
+#[derive(Clone, Copy)]
+enum Unit {
+    Second,
+    Minute,
+    Hour,
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+/// A number and its unit, with no space between them.
+fn put(number: impl Display, unit: Unit) -> String {
+    match unit {
+        Unit::Second => tr_f!("{n}s", n = number),
+        Unit::Minute => tr_f!("{n}m", n = number),
+        Unit::Hour => tr_f!("{n}h", n = number),
+        Unit::Day => tr_f!("{n}d", n = number),
+        Unit::Week => tr_f!("{n}w", n = number),
+        Unit::Month => tr_f!("{n}mo", n = number),
+        Unit::Year => tr_f!("{n}y", n = number),
+    }
+}
+
 /// The number and the unit that say `secs`: seconds under a minute, then minutes, hours, days up to two weeks, weeks up to two months,
 /// months up to a year, and years.
-fn ladder(secs: u64) -> (u64, &'static str) {
+fn ladder(secs: u64) -> (u64, Unit) {
     match secs {
-        0..MINUTE => (secs, "s"),
-        MINUTE..HOUR => (secs / MINUTE, "m"),
-        HOUR..DAY => (secs / HOUR, "h"),
-        DAY..TWO_WEEKS => (secs / DAY, "d"),
-        TWO_WEEKS..TWO_MONTHS => (secs / WEEK, "w"),
-        TWO_MONTHS..YEAR => (secs / MONTH, "mo"),
-        _ => (secs / YEAR, "y"),
+        0..MINUTE => (secs, Unit::Second),
+        MINUTE..HOUR => (secs / MINUTE, Unit::Minute),
+        HOUR..DAY => (secs / HOUR, Unit::Hour),
+        DAY..TWO_WEEKS => (secs / DAY, Unit::Day),
+        TWO_WEEKS..TWO_MONTHS => (secs / WEEK, Unit::Week),
+        TWO_MONTHS..YEAR => (secs / MONTH, Unit::Month),
+        _ => (secs / YEAR, Unit::Year),
     }
 }
 
 /// A length of time: `42s`, `5m`, `2h`, `3d`, `3w`, `4mo`, `1y`.
 pub fn span(secs: impl Into<i128>) -> String {
     let (number, unit) = ladder(whole(secs));
-    format!("{number}{unit}")
+    put(number, unit)
 }
 
 /// A length of time to its second unit where it has one: `42s`, `5m`, `2h 5m`, `3d 4h`; an even hour or day has none (`2h`, `3d`). Seconds
@@ -52,12 +79,12 @@ pub fn span_fine(secs: impl Into<i128>) -> String {
     let secs = whole(secs);
     let (days, hours, minutes) = (secs / DAY, secs % DAY / HOUR, secs % HOUR / MINUTE);
     match (days, hours, minutes) {
-        (0, 0, 0) => format!("{secs}s"),
-        (0, 0, minutes) => format!("{minutes}m"),
-        (0, hours, 0) => format!("{hours}h"),
-        (0, hours, minutes) => format!("{hours}h {minutes}m"),
-        (days, 0, _) => format!("{days}d"),
-        (days, hours, _) => format!("{days}d {hours}h"),
+        (0, 0, 0) => put(secs, Unit::Second),
+        (0, 0, minutes) => put(minutes, Unit::Minute),
+        (0, hours, 0) => put(hours, Unit::Hour),
+        (0, hours, minutes) => format!("{} {}", put(hours, Unit::Hour), put(minutes, Unit::Minute)),
+        (days, 0, _) => put(days, Unit::Day),
+        (days, hours, _) => format!("{} {}", put(days, Unit::Day), put(hours, Unit::Hour)),
     }
 }
 
@@ -67,13 +94,14 @@ pub fn span_fine(secs: impl Into<i128>) -> String {
 pub fn took(took: Duration) -> String {
     let secs = took.as_secs();
     match secs {
-        0 => "<1s".to_string(),
+        0 => tr!("<1s").to_string(),
         1..=9 => match took.as_millis() / 100 {
-            tenths if tenths % 10 == 0 => format!("{}s", tenths / 10),
-            tenths => format!("{}.{}s", tenths / 10, tenths % 10),
+            tenths if tenths % 10 == 0 => put(tenths / 10, Unit::Second),
+            // The tenth is a row of its own: Russian writes the decimal point as a comma.
+            tenths => tr_f!("{whole}.{tenth}s", whole = tenths / 10, tenth = tenths % 10),
         },
-        10..MINUTE => format!("{secs}s"),
-        MINUTE..=599 if !secs.is_multiple_of(MINUTE) => format!("{}m {}s", secs / MINUTE, secs % MINUTE),
+        10..MINUTE => put(secs, Unit::Second),
+        MINUTE..=599 if !secs.is_multiple_of(MINUTE) => format!("{} {}", put(secs / MINUTE, Unit::Minute), put(secs % MINUTE, Unit::Second)),
         _ => span_fine(secs),
     }
 }
@@ -87,7 +115,7 @@ pub fn took_secs(secs: impl Into<i128>) -> String {
 /// (`cursor_blink_interval`): the number a person presses toward must read as the file says it, so it is never turned into tenths of a second
 /// (`took` cuts tenths, and says `<1s` for all that is under a second).
 pub fn millis(ms: impl Into<i128>) -> String {
-    format!("{}ms", whole(ms))
+    tr_f!("{n}ms", n = whole(ms))
 }
 
 /// How long since: `just now` for less than a minute, `5m ago`, `2h ago`, `yesterday` for the day after the first, then `3d ago`, `3w ago`,
@@ -95,15 +123,34 @@ pub fn millis(ms: impl Into<i128>) -> String {
 pub fn ago(secs: impl Into<i128>) -> String {
     let secs = whole(secs);
     match secs {
-        0..MINUTE => "just now".to_string(),
-        DAY..TWO_DAYS => "yesterday".to_string(),
-        _ => format!("{} ago", span(secs)),
+        0..MINUTE => tr!("just now").to_string(),
+        DAY..TWO_DAYS => tr!("yesterday").to_string(),
+        _ => tr_f!("{span} ago", span = span(secs)),
     }
 }
 
 /// `ago` of the whole seconds from `then` to `now`; a time that is ahead of this clock (two clocks that differ) is just now.
 pub fn ago_at(now: SystemTime, then: SystemTime) -> String {
     ago(now.duration_since(then).map_or(0, |gone| gone.as_secs()))
+}
+
+/// A span of the ladder of `span` (`5m`, `2h`, `3d`, `3w`, `4mo`, `1y`, the number of an `ago`) in the language of the window: each unit is a text of its own, written short, for the end of a row
+/// has little room and a short word has no plural to get wrong. English says it as it came. A span that is none of these is given back as it came.
+pub fn span_words(span: &str) -> String {
+    let unit_at = span.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(span.len());
+    let (number, unit) = span.split_at(unit_at);
+    let Ok(n) = number.parse::<u64>() else {
+        return span.to_string();
+    };
+    match unit {
+        "m" => tr_f!("{n}m", n = n),
+        "h" => tr_f!("{n}h", n = n),
+        "d" => tr_f!("{n}d", n = n),
+        "w" => tr_f!("{n}w", n = n),
+        "mo" => tr_f!("{n}mo", n = n),
+        "y" => tr_f!("{n}y", n = n),
+        _ => span.to_string(),
+    }
 }
 
 /// How long since, as the end of a row of Cursor's list says it (b3721; the ladder was read in its bundle and not copied): a number and a unit and no word after it, minutes
@@ -113,12 +160,12 @@ pub fn ago_at(now: SystemTime, then: SystemTime) -> String {
 pub fn short(secs: impl Into<i128>) -> String {
     let secs = whole(secs);
     match secs {
-        0..HOUR => format!("{}m", (secs / MINUTE).max(1)),
-        HOUR..DAY => format!("{}h", secs / HOUR),
+        0..HOUR => put((secs / MINUTE).max(1), Unit::Minute),
+        HOUR..DAY => put(secs / HOUR, Unit::Hour),
         _ => match secs / DAY {
-            days @ 0..30 => format!("{days}d"),
-            days @ 30..365 => format!("{}mo", days / 30),
-            days => format!("{}y", days / 365),
+            days @ 0..30 => put(days, Unit::Day),
+            days @ 30..365 => put(days / 30, Unit::Month),
+            days => put(days / 365, Unit::Year),
         },
     }
 }
@@ -132,6 +179,8 @@ pub fn short_at(now: SystemTime, then: SystemTime) -> String {
 mod hostile_tests;
 #[cfg(test)]
 mod millis_tests;
+#[cfg(test)]
+mod ru_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

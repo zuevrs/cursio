@@ -69,7 +69,7 @@ fn where_two_bindings_share_a_key_and_a_context_the_same_one_comes_last(cx: &mut
 #[test]
 fn the_old_list_is_the_one_the_task_dumped() {
     // The fixture is frozen: its size and its first and last lines are the facts that say it was not edited to fit.
-    // 200 lines were dumped for the task; ten came after its base (New Terminal, Pop out pane, Ask on the side and Next unviewed file with their quiet keys
+    // 200 lines were dumped for the task; ten came after its base (New Terminal, Float pane, Ask on the side and Next unviewed file with their quiet keys
     // of the palette, and the Tab rule of the card of a side), put in the place where the hand-written list bound them, and seventeen since
     // (`build96`: t7, the settings key in the Settings' own context, which closes the settings; t5, the two keys that move a tab up and down
     // and the quiet line of each in the palette; `build99` t1: Back and Forward with their quiet keys of the palette, two lines each; `build99` t2:
@@ -78,7 +78,7 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact in `fix180_thread_quality` t5 (b509): one line more, `cmd-l` for Add to prompt in the context of the change and the file that
     // are looked at, put beside Quote's line where the table binds it: 227 + 1 = 228, and the last line is the one that it always was, one place later.
     // Mended again to the new fact in `build133` t5: two lines more, `ctrl-cmd-t` for Switch Thread and Terminal in the Workspace and its quiet line in
-    // the Palette, put beside Pop out pane's: 228 + 2 = 230, and the last line is still the one that it always was, two places later.
+    // the Palette, put beside Float pane's: 228 + 2 = 230, and the last line is still the one that it always was, two places later.
     // Mended again to the new fact in the walk between the person's messages: two lines more, `cmd-up` and `cmd-down` for Go to your previous and your next
     // message in the context of the Thread, put beside the Terminal's two prompt lines where the table binds them: 230 + 2 = 232, and the last line is still the one
     // that it always was, two places later.
@@ -91,7 +91,7 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Thread's page up, page down, start and end in the context of the Thread, put beside the two prompt lines where the table binds them (the field's own
     // are in the deeper context `Input` and win while it has the keyboard): 234 + 4 = 238, and the last line is still the one that it always was, four places later.
     // Mended again to the new fact in the keys of the two references that the window had a command for and no chord: eight lines more,
-    // each put where the table binds it: `cmd-n` for New Thread, `cmd-e` for Show what changed and `alt-cmd-enter` for Pop out pane (the last two with their quiet line in the
+    // each put where the table binds it: `cmd-n` for New Thread, `cmd-e` for Show what changed and `alt-cmd-enter` for Float pane (the last two with their quiet line in the
     // Palette), `ctrl-cmd-i` for Insert recent path (not quiet, so one line), `ctrl-cmd-f` for the full screen and `cmd-enter` for the split along the longer side of a
     // terminal pane: 238 + 8 = 246, and the last line is still the one that it always was, eight places later.
     // Mended again to the new fact in b3544 (Quick Look of the links on the screen): two lines more, `cmd-y` for Quick Look in the Workspace and its quiet line in the

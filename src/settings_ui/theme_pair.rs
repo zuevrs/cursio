@@ -4,7 +4,9 @@
 //! and a strip that each said it again: a card in a strip is a look of that strip's mode, the one lit is what that mode wears, and a press on a card writes what a press on
 //! it has always written (`pick_for`). The heading of the mode that the window is in carries `Active` and the name of the look it wears.
 //!
-//! The strips are drawn by `theme_carousel.rs`; this file is what they stand on: which look is lit, what a press writes, which mode is the window's, and the block.
+//! The strips are drawn by `theme_carousel.rs`; this file is what they stand on: which look is lit, what a press writes, which mode is the window's, and the block. The card of each mode holds one
+//! setting under its strip (b5001): whether the terminals' colours 16 to 255 are made from the looks of that mode (`extended_palette_dark`, `extended_palette_light`), the switch that sits under the
+//! strip it is about as Rex Beta draws it. The page lists those two as `Item::Within`: they lay out nothing of their own, and a search that finds one takes the page to the block.
 
 use super::*;
 use crate::theme::{Appearance, Scheme};
@@ -120,6 +122,20 @@ pub(super) fn mode_word(mode: Appearance) -> &'static str {
 /// The two modes in the order of the block: Light over Dark, as Rex Beta has them.
 pub(super) const MODES: [Appearance; 2] = [Appearance::Light, Appearance::Dark];
 
+/// What `palette_of` says of one switch, in the order its words give.
+type PaletteSwitch = (&'static str, fn(bool) -> Pick, &'static str, &'static str, &'static str);
+
+/// The switch of the extended palette for the looks of `mode`: its name in the harness, what a press writes, the title of its row, what the row says under the title and the words a search goes by.
+fn palette_of(mode: Appearance) -> PaletteSwitch {
+    if mode == Appearance::Dark {
+        let (about, words) = super::terminal_page::EXTENDED_PALETTE_DARK;
+        ("extended-palette-dark", Pick::ExtendedPaletteDark as fn(bool) -> Pick, tr!("Extended palette in dark themes"), tr!(about), words)
+    } else {
+        let (about, words) = super::terminal_page::EXTENDED_PALETTE_LIGHT;
+        ("extended-palette-light", Pick::ExtendedPaletteLight as fn(bool) -> Pick, tr!("Extended palette in light themes"), tr!(about), words)
+    }
+}
+
 impl SettingsView {
     /// What the file says about the looks, with the theme that the window was last told it wears.
     pub(super) fn wears_now(&self) -> Wears {
@@ -168,9 +184,32 @@ impl SettingsView {
             .when(mode == Appearance::Dark, |section| section.mt(px(rhythm::ROOM_OVER_LABEL)))
             .child(self.mode_heading(mode, active, wears, cx))
             .child(named(
-                controls::settings_card(&theme).flex().flex_col().items_center().px(px(controls::MD)).py(px(controls::SM)).child(strip),
+                // The strip keeps the room it had (the card's own top is `XS`, the strip's is `SM`), and the one row of the mode stands under it, as the rows of a card do.
+                controls::settings_card(&theme)
+                    .child(div().w_full().flex().flex_col().items_center().px(px(controls::MD)).pt(px(controls::SM - controls::XS)).child(strip))
+                    .child(self.palette_line(mode, cx)),
                 move || format!("theme-modes-card-{}", mode_word(mode)),
             ))
+    }
+
+    /// The row of the extended palette for the looks of `mode`, drawn in the card of its strip: a title, the words under it and the switch, lit when a search went to it.
+    fn palette_line(&self, mode: Appearance, cx: &mut Context<Self>) -> AnyElement {
+        let (id, pick, title, about, words) = palette_of(mode);
+        let control = self.switch(id, self.config.terminal.extended_palette_for(mode == Appearance::Dark), pick, cx);
+        let Item::Row(row) = self.row(title, about, words, control) else { return div().into_any_element() };
+        let lit = self.flash.as_ref().is_some_and(|flash| flash.page == self.page && flash.title == title);
+        self.row_line(row, lit)
+    }
+
+    /// The two rows as the page lists them after the block, Light first as the strips are: nothing is laid out for them, a search finds them by their title and words (`Item::Within`).
+    pub(super) fn palette_items(&self) -> Vec<Item> {
+        MODES
+            .into_iter()
+            .map(|mode| {
+                let (_, _, title, about, words) = palette_of(mode);
+                Item::Within { title, detail: about.to_string(), words }
+            })
+            .collect()
     }
 
     /// The heading of a mode: `Light Mode`, or `Dark Mode — Active` and the name of the look worn, and at its right the link that starts a new look of this mode.

@@ -40,7 +40,8 @@ pub(crate) struct Entry {
 
 /// Whether an answer says that nothing was chosen: the question was let go (`Skipped`) or closed (`Not answered`).
 fn nothing(said: &str) -> bool {
-    said == "Skipped" || said == "Not answered"
+    // The words are the window's (`answer_words` says them in its language), and a part of a label that the program kept is in English: both are found.
+    said == chat::SKIPPED || said == "Not answered" || said == crate::i18n::text(chat::SKIPPED) || said == tr!("Not answered")
 }
 
 /// The rows of the record of an answered question, or none when the record is the line's own (a permission, a plan, a set whose answers cannot be told
@@ -170,6 +171,22 @@ mod tests {
         let one = ask(AskKind::Question, "Ship?", false, None);
         assert_eq!(pairs(&entries(&one, &said(None, false), None, None).unwrap()), [("Ship?", "Not answered", true)]);
         assert_eq!(pairs(&entries(&one, &said(Some(chat::SKIPPED), false), None, None).unwrap()), [("Ship?", "Skipped", true)]);
+    }
+
+    #[test]
+    fn a_question_that_was_closed_or_let_go_is_quiet_in_the_words_of_the_window_too() {
+        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let one = ask(AskKind::Question, "Ship?", false, None);
+        // The words are the window's (`answer_words`), which in Russian are not the English that the code spells: what says that nothing was chosen is found by its meaning.
+        assert_eq!(pairs(&entries(&one, &said(None, false), None, None).unwrap()), [("Ship?", "Без ответа", true)]);
+        assert_eq!(pairs(&entries(&one, &said(Some(chat::SKIPPED), false), None, None).unwrap()), [("Ship?", "Пропущено", true)]);
+        // A set that was let go is a row for each, all quiet; and an answer that is the agent's own word `Skipped` in a label is the one that it says.
+        let set = ask(AskKind::Question, "Deadline?", true, Some((2, 3)));
+        let rows = entries(&set, &said(Some(chat::SKIPPED), false), None, None).expect("rows");
+        assert!(rows.len() == 3 && rows.iter().all(|row| row.quiet && row.said == "Пропущено"), "{rows:?}");
+        let rows = entries(&set, &said(Some("Desktop \u{b7} A table \u{b7} Skipped"), true), None, None).expect("rows");
+        let answers: Vec<(&str, bool)> = rows.iter().map(|row| (row.said.as_str(), row.quiet)).collect();
+        assert_eq!(answers, [("Desktop", false), ("A table", false), ("Skipped", true)]);
     }
 
     #[test]

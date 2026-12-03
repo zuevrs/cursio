@@ -171,15 +171,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Load,
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
-    install: &[super::first_hour::InstallWay { label: "bun", line: "bun install -g @oh-my-pi/pi-coding-agent" }],
+    install: &[super::first_hour::InstallWay { label: "bun", line: "bun install -g @oh-my-pi/pi-coding-agent", note: tr_const!("omp needs Bun 1.4.4 or later.") }],
     sign_in: "omp",
     known_bad: &[],
     // omp is a program that Bun runs, and from 19.1.0 it ends at once with its own refusal when the Bun that runs it is older than 1.4.4 (`acp::omp_bun`, read in its README): its bun
-    // line has no use without a Bun, so the first screen, the band of a Thread and the Agents page say which one, beside the line, as dsh's card says its Node.
+    // line has no use without a Bun, so the first screen, the band of a Thread and the Agents page say which one, beside the line (its way's `note`), as dsh's card says its Node.
     first_screen: super::first_hour::FirstScreen {
         gives: "Nothing to set up: it tells Cursio how it is by itself",
         tells_by_itself: true,
-        install_note: tr_const!("omp needs Bun 1.4.4 or later."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
@@ -214,9 +213,33 @@ pub const SPEC: VendorSpec = VendorSpec {
     customize: CUSTOMIZE,
     // Its own `--help`: `--model=<value>` (line 10; its own example, line 86, is `omp --model opus`) and `--thinking=<value>`, "off, minimal, low, medium,
     // high, xhigh, max, auto" (line 45).
+    // `typed`: what a person types by hand to narrow omp or to move where it keeps its things, as the same help words each (`--provider`, line 20; `--allow-home`, 25; `--profile`, 26: "an isolated
+    // profile for auth, sessions, settings, and caches"; `--cwd`, 28; `--config`, 30; `--add-dir`, 31; `--session-dir`, 37; `--no-tools`, `--no-lsp` and `--no-pty`, 40-42; `--tools`, 43;
+    // `--hook`, 49; `--extension`, 50; `--no-extensions`, 51; `--no-skills`, 52; `--skills`, 53; `--no-rules`, 54). NOT listed: `--api-key`, the prompts, the session's own flags, what ends a
+    // screen (`--print`, `--mode`, `--export`) and `--external-thinking`, which its own help warns about.
     terminal_picks: super::terminal_picks::TerminalPicks {
         model: true,
         effort: Some(super::terminal_picks::EffortFlag { flag: "--thinking", key: None, levels: &["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"] }),
+        typed: &[
+            super::terminal_picks::valued("--provider"),
+            super::terminal_picks::switch("--allow-home"),
+            super::terminal_picks::valued("--profile"),
+            super::terminal_picks::valued("--cwd"),
+            super::terminal_picks::valued("--config"),
+            super::terminal_picks::valued("--add-dir"),
+            super::terminal_picks::valued("--session-dir"),
+            super::terminal_picks::switch("--no-tools"),
+            super::terminal_picks::switch("--no-lsp"),
+            super::terminal_picks::switch("--no-pty"),
+            super::terminal_picks::valued("--tools"),
+            super::terminal_picks::valued("--hook"),
+            super::terminal_picks::valued("--extension"),
+            super::terminal_picks::valued("-e"),
+            super::terminal_picks::switch("--no-extensions"),
+            super::terminal_picks::switch("--no-skills"),
+            super::terminal_picks::valued("--skills"),
+            super::terminal_picks::switch("--no-rules"),
+        ],
     },
     // No setting of omp's own was seen to force a level over a session's pick: Seen, not mended.
     forced_effort: None,
@@ -226,16 +249,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::PiLines), mode: None },
     // Its session file is written as the session goes. Its `omp ps` lists the programs its daemon supervises (an IDA host, a background command), not
     // sessions, and the lease that says which sessions a running omp owns is probed by omp's own code: neither is read here (build272).
-    #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: omp_running }),
     mode_look: MODE_LOOK,
     // `omp ps` lists the programs its daemon supervises, not sessions, and no command opens a second screen onto a session that runs (`screens.tsv` of build273).
-    #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another omp on it" },
     air: &[],
     // `omp models --json` prints one line of JSON and starts no session (its own `omp models --help`). Not a one-shot: the recorded `session/list` right after a `session/new`
     // answers one session and omp has no `session/delete`, so a one-shot would leave a row in the Sessions panel.
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["models", "--json"], parse: super::model_list::Parse::OmpJson },
     // What omp's own screen has and its RPC mode, the way a Thread of omp talks to it, does not answer: typed as words these went to the model as a prompt. The window says
     // where the screen is and leaves what was typed in the field, since nothing was done with it (`chat_offer::said`). Not `/btw`, which the window's own side answers first
@@ -261,7 +281,6 @@ const MODE_LOOK: super::mode_look::ModeLook = {
 };
 
 /// omp's reader of what runs now: the clock of its session files (`sessions::write_clock`).
-#[cfg(feature = "gui")]
 fn omp_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
     crate::sessions::write_clock(crate::sessions::Product::Omp, look)
 }
@@ -544,14 +563,14 @@ pub(crate) fn omp_session_exists(home: &Path, session_id: &str) -> bool {
 }
 
 /// The name omp and pi give the folder that keeps the sessions of a folder: its path
-/// without the slash it begins with, the slashes (and colons) as dashes, and
+/// without the ONE slash (or backslash) it begins with (their own code has `replace(/^[/\\]/, "")`, b4927), the slashes (and colons) as dashes, and
 /// two dashes on each side (verified in a real Pi 0.73.1 run: `--private-tmp-pi-probe-work--`).
 /// It is the only name pi makes, the one of omp 15 and older, and the one of a folder outside the person's home in every omp; omp 18.20 and later
 /// name a folder under home another way (`home_folder`), so this is no longer the only name that an omp folder of sessions has.
 pub fn project_folder(root: &Path) -> String {
     let path = root.to_string_lossy();
-    let path: String =
-        path.trim_start_matches('/').chars().map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
+    let path = path.strip_prefix(['/', '\\']).unwrap_or(&path);
+    let path: String = path.chars().map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
     format!("--{path}--")
 }
 
@@ -1300,6 +1319,9 @@ impl VendorAcpQuirks for OmpQuirks {
 
 #[cfg(test)]
 mod windows_exit_tests;
+
+#[cfg(test)]
+mod project_folder_tests;
 
 #[cfg(test)]
 mod tests {

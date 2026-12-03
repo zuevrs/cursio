@@ -20,21 +20,18 @@ mod keys;
 mod kitty;
 mod tmux;
 mod zellij;
-#[cfg(feature = "gui")]
-pub mod keys_apply;
 pub mod keys_cli;
 pub mod keys_agent;
 // A theme file that the window's Appearance page takes by hand (b3521): only the window asks for it, so the headless program does not have it.
-#[cfg(feature = "gui")]
 pub mod theme_file;
 
 pub use key_files::KeySource;
 // Only the window's own parts ask which files of keys there are and read them: the headless program has no window to show them in.
-#[cfg(feature = "gui")]
-pub use key_files::{KeyFound, keys_found};
+#[allow(unused_imports)]
+pub use key_files::{KeyFound, keys_found, read_keys};
 // The three types of one file's plan are named through `import::` by the window's part that shows them and by the tests of the readers;
 // the readers and the headless program reach them as `keys::`, so in the headless program the re-export is unused (its clippy said so).
-#[cfg(any(feature = "gui", test))]
+#[allow(unused_imports)]
 pub use keys::{KeyPlan, KeyRead, PrefixPlan};
 
 use crate::config::{CellWidth, CursorBlink, CursorShapeSetting, OptionKey, Thicken};
@@ -109,11 +106,17 @@ impl Source {
         }
     }
 
-    /// Where its settings are kept, in the order they are looked for.
+    /// Where its settings are kept, in the order they are looked for, with the app data of a Windows account below `home` where the system puts it (what a test says, with a home of its own).
+    #[cfg(test)]
     pub fn places(self, home: &Path, xdg: Option<&Path>) -> Vec<PathBuf> {
+        self.places_with(home, xdg, &AppData::below(home))
+    }
+
+    /// Where its settings are kept, in the order they are looked for, with the folders of the app data of a Windows account given (`AppData::here`).
+    pub fn places_with(self, home: &Path, xdg: Option<&Path>, app_data: &AppData) -> Vec<PathBuf> {
         let config = xdg.map_or_else(|| home.join(".config"), Path::to_path_buf);
         let support = home.join("Library").join("Application Support");
-        let roaming = home.join("AppData").join("Roaming");
+        let roaming = app_data.roaming.clone();
         match self {
             Source::Ghostty => vec![
                 config.join("ghostty").join("config"),
@@ -138,7 +141,7 @@ impl Source {
             // publisher is the same for all of them) holds `LocalState\settings.json`; a copy that is not a package (a zip, a package manager's) keeps its file in
             // `Microsoft\Windows Terminal`. They are below the home as the system puts them (`%LOCALAPPDATA%` is `AppData\Local`), and are looked for in that order.
             Source::WindowsTerminal => {
-                let local = home.join("AppData").join("Local");
+                let local = app_data.local.clone();
                 let package = |name: &str| local.join("Packages").join(format!("Microsoft.{name}_8wekyb3d8bbwe")).join("LocalState").join("settings.json");
                 vec![
                     package("WindowsTerminal"),
@@ -151,6 +154,33 @@ impl Source {
     }
 }
 
+/// The folders of the app data of a Windows account: `%APPDATA%` (roaming) and `%LOCALAPPDATA%`. They are `AppData\Roaming` and `AppData\Local` below the home as the system puts them, and a person
+/// or a company may have moved them (a redirected folder, a roaming profile on a server), so the settings of a terminal are looked for where the environment says and not only below the home.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppData {
+    pub roaming: PathBuf,
+    pub local: PathBuf,
+}
+
+impl AppData {
+    /// Below `home`, where the system puts them.
+    pub fn below(home: &Path) -> AppData {
+        AppData { roaming: home.join("AppData").join("Roaming"), local: home.join("AppData").join("Local") }
+    }
+
+    /// What the environment names (`named`: `APPDATA` and `LOCALAPPDATA`, each where it is set and not empty), and below `home` for what it does not.
+    pub fn named(home: &Path, roaming: Option<std::ffi::OsString>, local: Option<std::ffi::OsString>) -> AppData {
+        let below = AppData::below(home);
+        let take = |named: Option<std::ffi::OsString>, standard: PathBuf| named.filter(|folder| !folder.is_empty()).map_or(standard, PathBuf::from);
+        AppData { roaming: take(roaming, below.roaming), local: take(local, below.local) }
+    }
+
+    /// For the account that runs this program: on Windows what its environment names, elsewhere below `home` (a Mac and a Linux have no such variables, and the places are not files there).
+    pub fn here(home: &Path) -> AppData {
+        if cfg!(windows) { AppData::named(home, std::env::var_os("APPDATA"), std::env::var_os("LOCALAPPDATA")) } else { AppData::below(home) }
+    }
+}
+
 /// A terminal that left settings on this computer, and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
@@ -158,12 +188,18 @@ pub struct Found {
     pub path: PathBuf,
 }
 
-/// Which terminals left settings under `home`, by whether their files are there: nothing is opened or read.
+/// Which terminals left settings under `home`, by whether their files are there: nothing is opened or read. The app data of a Windows account is below `home`, as a test with a home of its own has it.
+#[cfg(test)]
 pub fn found_in(home: &Path, xdg: Option<&Path>) -> Vec<Found> {
+    found_with(home, xdg, &AppData::below(home))
+}
+
+/// `found_in` with the folders of the app data of a Windows account given (`AppData::here`).
+pub fn found_with(home: &Path, xdg: Option<&Path>, app_data: &AppData) -> Vec<Found> {
     Source::ALL
         .iter()
         .filter_map(|&source| {
-            source.places(home, xdg).into_iter().find(|path| path.is_file()).map(|path| Found { source, path })
+            source.places_with(home, xdg, app_data).into_iter().find(|path| path.is_file()).map(|path| Found { source, path })
         })
         .collect()
 }
@@ -171,7 +207,7 @@ pub fn found_in(home: &Path, xdg: Option<&Path>) -> Vec<Found> {
 /// The same for this person's home.
 pub fn found() -> Vec<Found> {
     match crate::procinfo::home() {
-        Some(home) => found_in(&home, xdg_config().as_deref()),
+        Some(home) => found_with(&home, xdg_config().as_deref(), &AppData::here(&home)),
         None => Vec::new(),
     }
 }
@@ -774,7 +810,6 @@ impl SchemeFile {
     }
 
     /// A file read back: it is what a person may have edited, so every colour is looked at.
-    #[cfg(any(feature = "gui", test))]
     pub fn parse(id: &str, text: &str) -> Result<SchemeFile, String> {
         if text.len() > 16 * 1024 {
             return Err("is longer than a look can be".into());
@@ -833,7 +868,6 @@ fn schemes_dir_of(config_file: &Path) -> PathBuf {
 
 /// Every look in the folder, read: a file that is not a look is left out and named in the second list. Only the window dresses
 /// itself in looks, so the headless build leaves this out.
-#[cfg(any(feature = "gui", test))]
 pub fn read_schemes(dir: &Path) -> (Vec<SchemeFile>, Vec<String>) {
     let (mut found, mut broken) = (Vec::new(), Vec::new());
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -1313,7 +1347,6 @@ fn is_what_the_import_left(text: &str, hash: Option<&str>) -> bool {
 }
 
 /// Whether there is an import to undo (the dialog asks; the command line just tries).
-#[cfg(any(feature = "gui", test))]
 pub fn can_undo() -> bool {
     undo_file(&crate::config::data_dir()).is_file()
 }
@@ -1505,7 +1538,7 @@ pub fn command(args: &[String]) -> i32 {
         eprintln!("cursio import: no home folder is known");
         return 1;
     };
-    let path = match file.or_else(|| source.places(&home, xdg_config().as_deref()).into_iter().find(|path| path.is_file())) {
+    let path = match file.or_else(|| source.places_with(&home, xdg_config().as_deref(), &AppData::here(&home)).into_iter().find(|path| path.is_file())) {
         Some(path) => path,
         None => {
             eprintln!("cursio import: no settings of {} were found (--file PATH reads a file from another place)", source.title());
@@ -1875,6 +1908,8 @@ mod report_text_tests;
 mod cursor_tests;
 #[cfg(test)]
 mod windows_places_tests;
+#[cfg(test)]
+mod windows_app_data_tests;
 #[cfg(test)]
 mod windows_boundary_tests;
 #[cfg(test)]

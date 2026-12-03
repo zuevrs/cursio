@@ -73,7 +73,7 @@ impl Tray {
 
 impl Row {
     fn of(left: &Left) -> Row {
-        let label = running::label(left).unwrap_or_else(|| crate::words_running::PROCESSES.unnamed.to_string());
+        let label = running::label(left).unwrap_or_else(|| tr!(crate::words_running::PROCESSES.unnamed).to_string());
         Row { key: (left.pid, left.since), label, since: left.since, stop: running::stop_of(left) }
     }
 

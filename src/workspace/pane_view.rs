@@ -1036,7 +1036,7 @@ impl Workspace {
         rows.extend(self.task_run_rows(id, cx));
         if let Some(count) = running.as_ref().map(|running| running.count).or(thread_running) {
             // The count is a bare number after the name: the line says what it is, and the head says it with its word.
-            rows.push((format!("{} \u{b7} {}", crate::words_running::PROCESSES.name, count), "processes".to_string(), HeaderMenuDo::Processes, true));
+            rows.push((format!("{} \u{b7} {}", tr!(crate::words_running::PROCESSES.name), count), "processes".to_string(), HeaderMenuDo::Processes, true));
         }
         // The chip of the helpers, which the head had no room for: the line that opens their list.
         if fit.roster == ChipFit::Hidden
@@ -1051,7 +1051,7 @@ impl Workspace {
             let key = if shown_is_chat { "form-screen" } else { "form-chat" };
             // While the form opens and the one it came from cannot be opened again, the line says so, as the icon's tip does.
             let still_opening = self.flight_of(id, cx).is_some_and(|flight| flight.says_still_opening());
-            let words = if still_opening { forms::STILL_OPENING_TIP } else { button.tip };
+            let words = if still_opening { tr!(forms::STILL_OPENING_TIP) } else { button.tip };
             rows.push((words.to_string(), key.to_string(), HeaderMenuDo::SwitchForm(button.to), true));
         }
         // The sign of Find of a Thread, which the head had no room for: its words, and Command-F beside them (`menus::pane_facts`).
@@ -1280,7 +1280,7 @@ impl Workspace {
                         this.cursor_pointer()
                             .hover(move |style| style.bg(quiet.hover))
                             .active(move |style| style.bg(quiet.pressed))
-                            .tooltip(widgets::tip(crate::machines::RETRY_NOW, None, None, theme))
+                            .tooltip(widgets::tip(tr!(crate::machines::RETRY_NOW), None, None, theme))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 this.reconnect_now(cx);
@@ -1319,7 +1319,7 @@ impl Workspace {
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(if running.heavy { theme.warn } else { theme.text_dim })
-                    .when(!open, |word| word.tooltip(widgets::tip_with(crate::words_running::PROCESSES.in_this_pane.to_string(), crate::project::format_rss(running.memory), theme)))
+                    .when(!open, |word| word.tooltip(widgets::tip_with(tr!(crate::words_running::PROCESSES.in_this_pane).to_string(), crate::project::format_rss(running.memory), theme)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -1560,7 +1560,7 @@ impl Workspace {
         let unseen_notices = self.notices_unseen_at(id);
         // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
         let zoom = self.zoom_state(id);
-        // Picture in picture: the button stands where zoom's does (a pane with company), and is greyed with its reason where the pane cannot pop out.
+        // Float pane: the button stands where zoom's does (a pane with company), and is greyed with its reason where the pane cannot pop out.
         let float_why = self.float_hand(id).why_not();
         let waits_for_a_person = matches!(self.link_as_shown(cx), crate::session::Condition::Stuck { .. });
         // What became of a pane that ended or lost its server is what its head says, and not a wait.
@@ -1774,7 +1774,7 @@ impl Workspace {
                     .chrome()
                     .shown_with(buttons.clone())
                     .disabled(no_way_back)
-                    .when(!menu_open, |btn| btn.tip(if still_opening { forms::STILL_OPENING_TIP } else { switch.tip }, switch_keys))
+                    .when(!menu_open, |btn| btn.tip(if still_opening { tr!(forms::STILL_OPENING_TIP) } else { switch.tip }, switch_keys))
                     .on_click(flip)
                     .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-switch", cx)),
                 move || format!("{}-{id}", switch.probe),
@@ -1871,7 +1871,7 @@ impl Workspace {
                         .disabled(float_why.is_some())
                         .when(!menu_open, |btn| match float_why {
                             Some(why) => btn.tooltip(widgets::tip(why, None, None, theme)),
-                            None => btn.tooltip(widgets::tip(tr!("Picture in picture"), None, tip_keys("pop-out-pane", "\u{2303}\u{2318}P"), theme)),
+                            None => btn.tooltip(widgets::tip(tr!("Float pane"), None, tip_keys("pop-out-pane", "\u{2303}\u{2318}P"), theme)),
                         })
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
@@ -2533,6 +2533,11 @@ impl Workspace {
         let theme = self.theme;
         let pane = &self.panes[&id];
         let shows_chat = pane.shows_chat();
+        // The backdrop of a Thread lies over its card with the card's own corners: round at all four on a card and on a sheet only at the corners that are the sheet's (`ChatView::set_card_radii`).
+        if let Some(chat) = &pane.chat {
+            let radii = self.card_radii(id);
+            chat.update(cx, |chat, cx| chat.set_card_radii(radii, cx));
+        }
         let layer = self.switch_layer(id, cx);
         let stands_back = self.replay_stands_back(id, cx);
         let banner = self.link_banner(id, cx);
@@ -2666,7 +2671,7 @@ impl Workspace {
             })
             .detach();
         }
-        let stuck = button == "Try again";
+        let stuck = link_is_stuck(&self.link_as_shown(cx));
         // The server there was made by another build: a new Cursio put there is the way out (it is used by the next connection).
         let build_differs = matches!(self.session.condition(), crate::session::Condition::Stuck { short, .. } if short == crate::remote::Needs::Build.short());
         let color = if stuck { theme.danger } else { theme.warn };
@@ -2769,6 +2774,12 @@ fn link_shown(link: crate::session::Condition, held: Option<u32>) -> crate::sess
     }
 }
 
+/// Whether the connection is one that needs a person (`Condition::Stuck`): its banner is drawn in the colour of what failed and not of what is being mended. Asked of the
+/// condition itself and never of the words on the button, which are the window's own and are another text in another language.
+fn link_is_stuck(link: &crate::session::Condition) -> bool {
+    matches!(link, crate::session::Condition::Stuck { .. })
+}
+
 /// What the banner over the panes of a computer says when the connection to it dropped: the headline, the rest, and the
 /// word on the button. Nothing when it is up. Typing is not sent meanwhile (a key said minutes late, to a screen that has
 /// moved on, does harm), and this is where that is said.
@@ -2823,6 +2834,22 @@ mod tests {
         assert_eq!(headline, "Cannot reconnect to devbox: host key changed.");
         assert_eq!(rest, "Find out first.");
         assert_eq!(button, "Try again");
+    }
+
+    #[test]
+    fn a_connection_that_needs_a_person_is_known_by_its_condition_in_any_language() {
+        let stuck = Condition::Stuck { short: "host key changed", said: "Find out first.".into() };
+        let mending = Condition::Mending { tries: 2 };
+        for speaking in [crate::i18n::Lang::En, crate::i18n::Lang::Ru] {
+            let _speaking = crate::i18n::forced::speak(speaking);
+            assert!(link_is_stuck(&stuck), "{speaking:?}: the banner of a connection that needs a person is the red one");
+            assert!(!link_is_stuck(&mending), "{speaking:?}: one that is being mended is not");
+            assert!(!link_is_stuck(&Condition::Up));
+        }
+        // The words on the button are not what tells: in Russian they are not the English of the code.
+        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let (_, _, button) = link_words("devbox", &stuck).unwrap();
+        assert_ne!(button, "Try again");
     }
 
     /// The head of an agent in a repository, as the study draws it: `omp` in `~/projects/alpha`, on `main`, with a sentence to say and the

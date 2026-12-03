@@ -45,7 +45,9 @@ pub(super) const UNUSED_AFTER: Duration = Duration::from_secs(180);
 /// How long the adapter of an agent that is held from the moment its screen is up (`warm_on_screen`) is held with nobody taking it: a person at the agent's own screen is
 /// in the middle of work that lasts, and comes back to the Thread when its answer is there. The window's own look at its screens ends it sooner when the pane is closed or
 /// the program on it ends (`Why::NoScreen`), and when the window has been away from the front for `AWAY_FOR` (`Why::Away`; the next look in front starts one again).
-pub(super) const SCREEN_HOLD: Duration = Duration::from_secs(30 * 60);
+/// Ten minutes and not thirty: the agents that are held this way are the big ones (OpenCode, Cursor Agent: hundreds of megabytes each while it stands), and a person who is
+/// at the agent's screen for longer than that without going back to the Thread has lost nothing but the head start, which the next switch pays again (`initialize`, 2.5 to 3.7 s).
+pub(super) const SCREEN_HOLD: Duration = Duration::from_secs(10 * 60);
 /// How long the window may be away from the front before what is held is let go of: a person who looks at another program for a moment comes back to it.
 pub(super) const AWAY_FOR: Duration = Duration::from_secs(60);
 /// How long an adapter has to answer `initialize` before it is given up on.

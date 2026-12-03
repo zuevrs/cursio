@@ -161,7 +161,7 @@ fn named_keys(section: &str) -> BTreeSet<String> {
 
 #[test]
 fn the_reference_names_every_key_that_moves_in_a_change() {
-    let reference = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/REFERENCE.md"));
+    let reference = std::fs::read_to_string(crate::testkit::tree::root().join("docs/REFERENCE.md")).expect("docs/REFERENCE.md");
     let section = reference
         .split("**In a change you are reading**")
         .nth(1)

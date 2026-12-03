@@ -23,11 +23,14 @@ fn a_powershell() -> Option<&'static str> {
     })
 }
 
+/// The machines that the stand-in `cursio` has, unless a test names others.
+const MACHINES: &str = "box\tdev machine\nit's here\tan odd name\n";
+
 /// A `cursio` that is only what the completer asks of the real one: `completions names KIND` prints the file `names-KIND.txt` beside it.
-fn stand_in_cursio(dir: &Path) {
+fn stand_in_cursio(dir: &Path, machines: &str) {
     std::fs::write(dir.join("names-panes.txt"), "3\tbuild\n4\tserver\n").unwrap();
     std::fs::write(dir.join("names-tabs.txt"), "1\tmain\n2\tdocs\n").unwrap();
-    std::fs::write(dir.join("names-machines.txt"), "box\tdev machine\nit's here\tan odd name\n").unwrap();
+    std::fs::write(dir.join("names-machines.txt"), machines).unwrap();
     std::fs::write(dir.join("zz-only-a-file.txt"), "").unwrap();
     #[cfg(windows)]
     std::fs::write(
@@ -44,18 +47,30 @@ fn stand_in_cursio(dir: &Path) {
     }
 }
 
-/// What PowerShell says for each line when it is asked for completions with the cursor at the end of the line, as `OFFER|line|text,text` and
-/// `TIP|line|text=tooltip,text=tooltip` for each. None where there is no PowerShell to ask.
+/// What PowerShell says for each line when it is asked for completions with the cursor at the end of the line, as `OFFER|line|text<TAB>text`,
+/// `TIP|line|text=tooltip,text=tooltip` for each (a name may have a comma in it, and none has a tab) and `CODES|line|` the letters of each text as the hex numbers of its
+/// characters (a text of ASCII only is all that is said as it is). None where there is no PowerShell to ask. The console is given the code page of a PC's window while it is asked
+/// (437: the OEM one of the system, which is what a window has until a person changes it), for a program says what it says in UTF-8 and PowerShell reads that as the code page.
 fn asked(name: &str, lines: &[&str]) -> Option<String> {
+    asked_among(name, MACHINES, lines)
+}
+
+/// `asked`, with the machines that the stand-in `cursio` says (one to a line, a name and its words after a tab).
+fn asked_among(name: &str, machines: &str, lines: &[&str]) -> Option<String> {
     let program = a_powershell()?;
     let dir = temp(name);
-    stand_in_cursio(&dir);
+    stand_in_cursio(&dir, machines);
     let quoted: Vec<String> = lines.iter().map(|line| format!("'{}'", line.replace('\'', "''"))).collect();
     let check = format!(
-        "$ErrorActionPreference = 'Stop'\n{}\nforeach ($line in @({})) {{\n\
+        "$ErrorActionPreference = 'Stop'\n\
+         $window = [Console]::OutputEncoding\n\
+         try {{ [Console]::OutputEncoding = [System.Text.Encoding]::GetEncoding(437) }} catch {{ }}\n\
+         {}\nforeach ($line in @({})) {{\n\
          \x20   $found = [System.Management.Automation.CommandCompletion]::CompleteInput($line, $line.Length, $null).CompletionMatches\n\
-         \x20   'OFFER|' + $line + '|' + (($found | ForEach-Object {{ $_.CompletionText }}) -join ',')\n\
-         \x20   'TIP|' + $line + '|' + (($found | ForEach-Object {{ $_.CompletionText + '=' + $_.ToolTip }}) -join ',')\n}}\n",
+         \x20   'OFFER|' + $line + '|' + (($found | ForEach-Object {{ $_.CompletionText }}) -join \"`t\")\n\
+         \x20   'TIP|' + $line + '|' + (($found | ForEach-Object {{ $_.CompletionText + '=' + $_.ToolTip }}) -join ',')\n\
+         \x20   'CODES|' + $line + '|' + (($found | ForEach-Object {{ (($_.CompletionText.ToCharArray() | ForEach-Object {{ '{{0:X4}}' -f [int]$_ }}) -join '.') }}) -join ' ')\n}}\n\
+         try {{ [Console]::OutputEncoding = $window }} catch {{ }}\n",
         Shell::of_word("powershell").map(script).expect("a script for PowerShell"),
         quoted.join(", ")
     );
@@ -78,7 +93,14 @@ fn asked(name: &str, lines: &[&str]) -> Option<String> {
 fn offered(said: &str, line: &str) -> Vec<String> {
     let start = format!("OFFER|{line}|");
     let found = said.lines().find_map(|text| text.trim_end().strip_prefix(start.as_str())).unwrap_or_else(|| panic!("no answer for {line:?} in\n{said}"));
-    found.split(',').filter(|word| !word.is_empty()).map(str::to_string).collect()
+    found.split('\t').filter(|word| !word.is_empty()).map(str::to_string).collect()
+}
+
+/// What was offered for `line` as the hex numbers of the characters of each text, a dot between them (`0063.0061`).
+fn codes(said: &str, line: &str) -> Vec<String> {
+    let start = format!("CODES|{line}|");
+    let found = said.lines().find_map(|text| text.trim_end().strip_prefix(start.as_str())).unwrap_or_else(|| panic!("no codes for {line:?} in\n{said}"));
+    found.split(' ').filter(|word| !word.is_empty()).map(str::to_string).collect()
 }
 
 #[test]
@@ -169,4 +191,46 @@ fn a_powershell_that_runs_the_script_offers_what_bash_does() {
     // After --machine a pane of this computer is not offered, and where the script has nothing to offer PowerShell completes files, as it does for any command.
     assert!(!offered(&said, "cursio read --machine box ").iter().any(|word| word == "3" || word == "4"));
     assert!(offered(&said, "cursio ps zz-").iter().any(|word| word.ends_with("zz-only-a-file.txt")), "{said}");
+}
+
+#[test]
+fn a_name_that_powershell_reads_as_more_than_one_word_is_offered_in_quotes() {
+    // Left bare after `--machine`, `@work` is the splat of a variable `$work` (the command gets no word at all), `a,b` is a list, `a,` is no command at all and `,a` is `a`,
+    // and `-x:y` is a parameter and its value. Names of the person's own, which a Computer may be called anything. What is plain is offered as it is.
+    let machines = "@work\tx\none,two\tx\nending,\tx\n,leading\tx\n-x:y\tx\nme@box\tx\nplain-name_1.example.com\tx\n50%+1=2\tx\n";
+    let Some(said) = asked_among("odd-names", machines, &["cursio read --machine "]) else {
+        eprintln!("SKIPPED: no PowerShell here to run the script");
+        return;
+    };
+    assert_eq!(
+        offered(&said, "cursio read --machine "),
+        ["'@work'", "'one,two'", "'ending,'", "',leading'", "'-x:y'", "me@box", "plain-name_1.example.com", "50%+1=2"]
+    );
+}
+
+#[test]
+fn a_name_with_letters_outside_ascii_is_offered_as_it_is_in_a_window_that_has_the_oem_code_page() {
+    // `cursio` prints UTF-8, and what a program prints is read by PowerShell as the code page of the console, which in a window of a PC is the OEM one (437, or 866 on a Russian one) and not
+    // UTF-8: a name with an accent came as its letters and two others, and a name in Cyrillic as a row of lines and boxes. Names are the person's own, in any letters.
+    let machines = "caf\u{e9}\tx\n\u{441}\u{435}\u{440}\u{432}\u{435}\u{440}\ty\nbox\tz\n";
+    let Some(said) = asked_among("non-ascii", machines, &["cursio read --machine "]) else {
+        eprintln!("SKIPPED: no PowerShell here to run the script");
+        return;
+    };
+    assert_eq!(codes(&said, "cursio read --machine "), ["0063.0061.0066.00E9", "0441.0435.0440.0432.0435.0440", "0062.006F.0078"]);
+}
+
+#[test]
+fn a_word_that_is_begun_in_quotes_is_completed_as_the_word_inside_them() {
+    // PowerShell gives a completer the word as it was written with the quote that closes it added (`'b` comes as `'b'`, a lone `'` as `''`), so no name began with it: nothing was offered
+    // after a quote, and PowerShell completed files in its place (a file whose name begins with a b went into `cursio read --machine 'b`). Quoting a word as it is typed is what many do.
+    let lines = ["cursio read --machine 'b", "cursio read --machine \"b", "cursio read --machine 'b'", "cursio tab go '"];
+    let Some(said) = asked("quoted", &lines) else {
+        eprintln!("SKIPPED: no PowerShell here to run the script");
+        return;
+    };
+    for line in &lines[..3] {
+        assert_eq!(offered(&said, line), ["box"], "{line:?}");
+    }
+    assert_eq!(offered(&said, lines[3]), ["1", "2"], "a quote with nothing in it offers every name");
 }

@@ -46,6 +46,7 @@ const UI: &[&str] = &[
     "src/controls.rs",
     "src/widgets.rs",
     "src/palette.rs",
+    "src/fuzzy.rs",
     "src/palette/",
     "src/rail.rs",
     "src/rail_ui.rs",
@@ -57,6 +58,7 @@ const UI: &[&str] = &[
     "src/shell/",
     "src/view.rs",
     "src/typeahead/words.rs",
+    "src/keymap/typeahead_keys.rs",
     "src/field.rs",
     "src/compose.rs",
     "src/sidebar.rs",
@@ -1555,7 +1557,11 @@ mod translations {
         // `cursio worktree` and of the log of a setup), and by 1 more with the tip `More` of the head of a group of the Sessions (`workspace/card/session_group_rows.rs`, a file that no slice named): 904 to 475
         // (the scanner of this file said so). Lowered by 2 where the line of the dump that said which form of the Board's header sentence was drawn left with the sentence (the Board's header no longer says
         // what waits, its lane heads and the bar's button do): 475 to 473.
-        ("Workspace", 473),
+        // Lowered by 17 with `pack_i18n_russian_look_1202` (b1898): what a person read in English in a Russian window and no row covered, found by drawing the window in Russian: the tips `New tab` and `All tabs`
+        // of the tab bar (`bar.rs`), the three lines of a worktree being made or stopped (`isolation.rs`), the question of a permission that has no words (`UNNAMED_CALL`), the notices of the Browser that
+        // say what was put on the prompt and what is being done (`browser_view.rs`), the line of the refused automations (`schedules_view.rs`) and the two refusals of the Windows update (`update_window.rs`)
+        // are asked for through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` now: 473 to 456 where the two met (the scanner of this file said so).
+        ("Workspace", 456),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).
@@ -1610,7 +1616,10 @@ mod translations {
         // command's output went, and what takes their place says nothing bare (the file's own picture, and one box); 161 to 154 (the scanner of this file said so).
         // Lowered by 1 with the one row of a model-menu tab that goes on with an agent (`chat_ui/agent_tabs.rs`, `continue_words`): the bare `Continue with` that the agent's name was put after is the
         // sentence `Continue with {agent}` now, asked for as the limit line's button asks for it; 154 to 153 (the scanner of this file said so).
-        ("Thread", 153),
+        // Lowered by 5 with `pack_i18n_russian_look_1202` (b1898): the hairline over the rows of an earlier session (`carry_summary.rs`, `EARLIER_SESSION`, which `notes.rs` knows by its words in the window's own
+        // language), the question of a permission that has no words (`ask_card.rs`, `UNNAMED_CALL`) and the three lines of a worktree being made or stopped (`chat_ui/isolation.rs`) were bare English in a Russian
+        // window and are `tr_const!` now, asked for where they are said: 153 to 148 (the scanner of this file said so).
+        ("Thread", 148),
         // Lowered by 1 where the sheet of an agent's settings left (`agent_page_retire`): one bare text of a window file that is not Settings, Thread or Workspace went with it (the scanner of this file
         // said so); 941 to 940.
         // Lowered by 20 with the group B of `i18n_other_a` (his A1033, the editor's lines and the dictation's `Heard nothing`): 21 texts went behind `tr!`, `tr_f!` and `tr_const!` and one
@@ -1673,7 +1682,8 @@ mod translations {
         // and the line that the window's log says of a panel window's frame and the facts in it are a log that a person reads in a file: no text of the window, so no `tr!` can hold them, as with the line of `wear` beside it: 480 to 483.
         // Raised by 1 with the quiet lines behind a menu (`keymap/table.rs`, b4778): the name of the key context that the component library gives its menu (`PopupMenu`) is a name that the keymap matches
         // and no text of the window, so no `tr!` can hold it, as with the contexts of `TAB_STAYS_IN` beside it, and the library keeps the name to itself: 483 to 484 (the scanner of this file said so).
-        ("Other window files", 484),
+        // MENDED to the new fact (the crate cut, item 5: the strips of the TSP cards are a file of the window now, `tsp_cards_view.rs`, so its four bare texts (`Expand`, `Collapse`, `Copy output`, `Stop`) are counted from there, in a file of `tsp_cards.rs` they were not): 484 to 488; and the picture format's signatures of `guess_gpui_format` (item 9: the two that are compared with `==`, `RIFF` and `WEBP`; the scanner does not see through the `b` before a byte string) went from `term_images.rs`, which is no window file, into `picture_cache.rs`, which is one: they are the first bytes of a file and no text of the window, so no `tr!` can hold them, as with the class names of `macos.rs` above (the scanner of this file said so): 488 to 490.
+        ("Other window files", 490),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the
@@ -1710,7 +1720,8 @@ mod translations {
         // layer (the words of a page in `tr_const!` and asked for with `tr!` where it is drawn, the count of the processes in `tr_n!`, the roster in one sentence with its holes); the row is 84 to 44.
         // Nine of the group's texts are there and stay, being no text of a window: the two wire words that a line of the plan is known by (`some {have} {all}`, `trouble {}`), the two marks that the
         // dump of a script has for a button and a tick (` [Sign in]`, ` [ticked]`) and the variables that `widgets` reads (`CURSIO_SCRIPT`, `CURSIO_MOTION` twice, `CURSIO_GOLDEN`, `PATH`).
-        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 44),
+        // MENDED to the new fact (the crate cut, item 2: the five quoted names of `widgets.rs` that the scan took for English, the variables `CURSIO_MOTION` twice, `CURSIO_SCRIPT`, `CURSIO_GOLDEN` and `PATH`, went with the flags of motion to `motion_flags.rs`, which the scan does not read): 44 to 39.
+        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 39),
     ];
     const WORKSPACE: usize = 0;
     const SETTINGS: usize = 1;
@@ -1728,7 +1739,7 @@ mod translations {
         (THREAD, &["src/chat_ui", "src/chat_offer", "src/chat_msgs", "src/chat_checkpoint", "src/chat_tools", "src/chat_kept", "src/chat_options", "src/chat_restart", "src/compose", "src/field", "src/ask", "src/elicit", "src/answer_files"]),
         (SETTINGS, &["src/settings_ui", "src/settings_search", "src/settings_kit", "src/agent_sheet", "src/theme_editor_ui", "src/theme/custom", "src/customize", "src/config_edit"]),
         (RAIL, &["src/rail"]),
-        (PALETTE, &["src/palette", "src/forced_palette", "src/goto", "src/search"]),
+        (PALETTE, &["src/palette", "src/forced_palette", "src/goto", "src/search", "src/fuzzy"]),
         (STATES, &["src/welcome", "src/firstrun", "src/controls", "src/widgets", "src/chrome_buttons"]),
         (STATES, &["src/io_words", "src/os_words", "src/error_line", "src/words_running", "src/schedule_words", "src/reason"]),
         (STATES, &["src/notify", "src/plugin_toast", "src/toast", "src/notices"]),
@@ -1897,6 +1908,21 @@ mod translations {
         assert!(wrong.is_empty(), "BARE_ENGLISH in src/words_test.rs:\n{}\n(all rows now: {now:?})", wrong.join("\n"));
     }
 
+    /// Not a check: the texts that the count above counts, one a line (`row`, `file:line`, the text), for whoever brings some of them through `tr!` and lowers the row by what was
+    /// brought. Run it by `CURSIO_LIST_BARE_ENGLISH=1 cargo test list_the_bare_english -- --nocapture`: without the variable it does nothing, and so it needs no `ignore` (the number of those
+    /// is held by `win_rules`).
+    #[test]
+    fn list_the_bare_english() {
+        if std::env::var_os("CURSIO_LIST_BARE_ENGLISH").is_none() {
+            return;
+        }
+        for (file, source) in window_files() {
+            for lit in literals(&without_test_items(&source)).iter().filter(|lit| lit.wrapped.is_none() && !not_read(lit) && has_words(&lit.text) && untranslatable(&lit.text).is_none()) {
+                println!("{}\t{}:{}\t{}", BARE_ENGLISH[row_of(&file)].0, file, lit.line, lit.text.replace('\n', "\\n"));
+            }
+        }
+    }
+
     #[test]
     fn a_file_of_the_window_is_in_the_row_of_its_area_and_the_two_that_a_part_of_the_path_names_come_first() {
         assert_eq!(row_of("src/workspace/card/files_view.rs"), WORKSPACE);
@@ -1908,6 +1934,7 @@ mod translations {
         assert_eq!(row_of("src/controls.rs"), STATES, "Controls is read before the protocol's `src/control*`");
         assert_eq!(row_of("src/control.rs"), OTHER);
         assert_eq!(row_of("src/palette/goto.rs"), PALETTE);
+        assert_eq!(row_of("src/fuzzy.rs"), PALETTE, "the search of the palette lives in the engine, and its words are still the Palette row's");
         assert_eq!(row_of("src/rail_ui.rs"), RAIL);
         assert_eq!(row_of("src/workspace/board_view.rs"), RAIL, "a Board is a Board wherever it stands");
         assert_eq!(row_of("src/workspace/manager.rs"), RAIL);

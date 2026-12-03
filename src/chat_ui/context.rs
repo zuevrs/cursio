@@ -231,6 +231,8 @@ pub struct Mentions {
     /// The skills and commands that the agents keep in their folders, and whether they are being looked for.
     pub skills: Option<Arc<Vec<Skill>>>,
     pub skilling: bool,
+    /// The folder and the agent that the skills were looked for, so that they are looked for again when either is another (b4844); none for skills that were put in by hand.
+    pub skills_for: Option<(Option<PathBuf>, String)>,
     /// What is being read for a pill: the kind and the words that name it.
     pub reading: Vec<(Kind, String)>,
     /// Whether the folder of the agent is a clone, by the folder it was looked at for.

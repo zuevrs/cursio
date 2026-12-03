@@ -1,5 +1,5 @@
 //! A plugin's scene in the list of backgrounds of an empty Thread (`chat_ui::backdrops`, b2695): it is one entry more under its own key (`plugin-id/scene-id`, an owned string) that is drawn from
-//! DATA, the list is the five of ours and then the registry of the scenes of the plugins that are on, a key is found LATE (when the Thread is drawn), and the slot that the Threads read holds
+//! DATA, the list is the two of ours and then the registry of the scenes of the plugins that are on, a key is found LATE (when the Thread is drawn), and the slot that the Threads read holds
 //! the KEY, not a place in a list that changes as plugins come and go. A key whose plugin is off draws the field of letters and the setting keeps the key as it was written.
 
 use crate::chat_ui::backdrops::{self, Draw, LIST, Name};
@@ -10,7 +10,7 @@ use crate::plugin_scenes::{SceneData, scenes_on};
 use crate::testkit::scratch::Scratch;
 use std::sync::Arc;
 
-/// The scenes given to the list for the length of a test, and none (the field of letters, the five) when the guard goes: a thread that a test leaves a registry on is the next test's.
+/// The scenes given to the list for the length of a test, and none (the field of letters, the two) when the guard goes: a thread that a test leaves a registry on is the next test's.
 struct Given;
 
 impl Given {
@@ -31,8 +31,8 @@ impl Drop for Given {
 fn a_plugins_scene_is_one_entry_more_in_the_list_under_its_own_key_and_is_drawn_from_data() {
     let _given = Given::scenes(&[("forest", "dawn", "Forest dawn"), ("forest", "night", "Forest night")]);
     let keys: Vec<String> = backdrops::all().iter().map(|entry| entry.key.to_string()).collect();
-    assert_eq!(keys, ["glyphs", "off", "aurora", "dots", "dusk", "forest/dawn", "forest/night"], "the five of ours, then the scenes in the order the plugins gave them");
-    assert_eq!(LIST.len(), 5, "the five of ours stay the one static list; the scenes are the registry's");
+    assert_eq!(keys, ["glyphs", "off", "forest/dawn", "forest/night"], "the two of ours, then the scenes in the order the plugins gave them");
+    assert_eq!(LIST.len(), 2, "the two of ours stay the one static list; the scenes are the registry's");
 
     let entry = backdrops::find("forest/dawn").expect("a scene is found by its key");
     assert_eq!(&*entry.key, "forest/dawn");
@@ -86,8 +86,8 @@ fn what_the_threads_draw_is_held_as_the_key_and_not_as_a_place_in_a_list_that_ch
     assert_eq!(background(), key, "nor does the plugin's going off: the slot keeps the key");
     assert!(matches!(backdrops::drawing(background()), Draw::Field), "the Thread draws the field for as long");
 
-    set_background(ThreadBackground::Dusk);
-    assert_eq!(background(), ThreadBackground::Dusk, "one of the five is held as it is");
+    set_background(ThreadBackground::Off);
+    assert_eq!(background(), ThreadBackground::Off, "one of the two is held as it is");
 }
 
 #[test]

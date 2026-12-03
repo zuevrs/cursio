@@ -39,7 +39,12 @@ impl Workspace {
             keys_agent::start_line(command, brief)
         };
         let Some(line) = line else {
-            return Err(tr!("That agent does not take a first message when it starts, so it cannot be handed this").to_string());
+            // The agent takes a brief, and the shell has no spelling of it (PowerShell and `cmd` read a line break as a key): that is the shell's, and the agent is not blamed for it.
+            return Err(if keys_agent::takes_a_brief(command) {
+                tr!("This shell cannot take a message of several lines as its first one, so the agent cannot be handed this").to_string()
+            } else {
+                tr!("That agent does not take a first message when it starts, so it cannot be handed this").to_string()
+            });
         };
         let whole = self.machine.is_none() && crate::handoff::went_whole_for_the_shell(line.len(), &shell, brief);
         let folder = crate::config::config_path().parent().map(Path::to_path_buf).filter(|dir| dir.is_dir());

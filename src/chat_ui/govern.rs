@@ -390,16 +390,31 @@ fn tool_matches_permission(tool: &Tool, ask: &Ask) -> bool {
 }
 
 impl PermissionPairs {
+    /// The pairs of a conversation that was all told again from a session: each message of the person begins a turn there, as the replay has no footers.
     pub(super) fn of(items: &[Item]) -> Self {
+        Self::of_told(items, items.len())
+    }
+
+    /// The pairs of a Thread whose first `history` items were told again from a session. A permission is paired with a call of its own turn, and a turn is what `chat::run_of` says (b5053):
+    /// in what was told again a message of the person begins one, and in what is lived here only a footer ends one, so a message that the person steered into a turn that goes on does not
+    /// cut it in two and a permission asked after it still finds the call before it.
+    pub(super) fn of_told(items: &[Item], history: usize) -> Self {
         if !items.iter().any(|item| matches!(item, Item::Ask(ask) if is_plain_permission(ask))) {
             return Self::default();
         }
+        let begins = |at: usize| {
+            if at < history {
+                matches!(items[at], Item::User { queued: false, .. })
+            } else {
+                at == history || matches!(items[at - 1], Item::Footer { .. })
+            }
+        };
         let mut tool_to_ask = HashMap::new();
         let mut ask_to_tool = HashMap::new();
         let mut turn_start = 0;
         while turn_start < items.len() {
             let mut turn_end = turn_start + 1;
-            while turn_end < items.len() && !matches!(items[turn_end], Item::User { queued: false, .. }) {
+            while turn_end < items.len() && !begins(turn_end) {
                 turn_end += 1;
             }
             for ask_ix in turn_start..turn_end {

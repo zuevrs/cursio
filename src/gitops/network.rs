@@ -27,17 +27,17 @@ impl Unreachable {
     /// The sentence for a person. It is what an error says first, and `gh`'s own line comes behind it, never in front.
     pub fn words(&self) -> String {
         match self {
-            Unreachable::Network => "could not reach GitHub (the network dropped); try again in a moment".to_string(),
+            Unreachable::Network => tr!("could not reach GitHub (the network dropped); try again in a moment").to_string(),
             // "error 503", not "HTTP 503": the word of the web is one that only the code knows (`words_insiders_tests`); gh's own line, which says HTTP,
             // stands behind this sentence.
-            Unreachable::Server { status } => format!("GitHub did not answer (error {status}); try again in a moment"),
+            Unreachable::Server { status } => tr_f!("GitHub did not answer (error {status}); try again in a moment", status = status),
             Unreachable::RateLimit { wait_secs: Some(secs) } => {
                 // A whole minute at least: a wait that is told shorter than it is sends a person back to a limit that is still there.
                 let secs = if *secs >= 60 { secs.div_ceil(60).saturating_mul(60) } else { *secs };
-                format!("GitHub's rate limit is reached; try again in {}", crate::elapsed::span_fine(secs))
+                tr_f!("GitHub's rate limit is reached; try again in {}", crate::elapsed::span_fine(secs))
             }
-            Unreachable::RateLimit { wait_secs: None } => "GitHub's rate limit is reached; try again later".to_string(),
-            Unreachable::Certificate => "could not reach GitHub safely (its certificate was not accepted); check the date and any proxy".to_string(),
+            Unreachable::RateLimit { wait_secs: None } => tr!("GitHub's rate limit is reached; try again later").to_string(),
+            Unreachable::Certificate => tr!("could not reach GitHub safely (its certificate was not accepted); check the date and any proxy").to_string(),
         }
     }
 

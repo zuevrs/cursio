@@ -56,7 +56,9 @@ fn asked_calls(items: &[Item]) -> Vec<usize> {
     if !open_here {
         return Vec::new();
     }
-    let pairs = super::govern::PermissionPairs::of(items);
+    // A turn ends at its footer, and a message that was steered into it is a part of it (b5053): the ask that comes after the steer still finds the running call before it. What was told again
+    // from a session has no call that runs (`Event::Resumed` settles them), so it is not told apart here.
+    let pairs = super::govern::PermissionPairs::of_told(items, 0);
     let open = |ask: usize| matches!(items.get(ask), Some(Item::Ask(ask)) if ask.answer.is_none());
     (0..items.len())
         .filter(|&at| matches!(&items[at], Item::Tool(tool) if tool.state == ToolState::Running) && pairs.ask_for_tool(at).is_some_and(open))
@@ -305,7 +307,7 @@ pub(super) fn signature_at(
         if let Some(address) = super::page_picture::of_turn(&log.items, slots, at) {
             address.hash(&mut hasher);
         }
-        cursor::finished_children(&log.items, at).hash(&mut hasher);
+        cursor::finished_children(&log.items, log.history, at).hash(&mut hasher);
         // The one line of a turn that said nothing (`empty_turn_line`) is part of the row too.
         turn::empty_turn_words(log, at).hash(&mut hasher);
     }
@@ -909,7 +911,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 .or_else(|| log.and_then(|log| log.told_time(ix)))
                 .map(|at| clock_words(at, when::wall(), &crate::sessions::utc_offset));
             let edits = log.map(|log| turn_edits(&log.items, ix, &super::govern::folder_of(&log.cwd))).unwrap_or_default();
-            let finished = log.map_or(0, |log| cursor::finished_children(&log.items, ix));
+            let finished = log.map_or(0, |log| cursor::finished_children(&log.items, log.history, ix));
             let expanded = this.is_open(&format!("err-{ix}"), false);
             let again = log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix);
             // The newest failed turn has its way out in a card over the field (`ChatView::error_card`), which also carries what the program said, until its cross puts it away.

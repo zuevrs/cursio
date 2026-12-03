@@ -172,7 +172,7 @@ const SEARCHED: [(&str, &str, &str); 11] = [
     ("checkpoint", "Keep a checkpoint at each turn", "keep-checkpoints"),
     ("thinking", "What a Thread shows", "select-settings-thread-calls"),
     ("carry on", "Carry on agents after a restart", "resume-agents"),
-    ("own agent", "Add a Thread agent", "catalogue-add"),
+    ("own agent", "Add an agent\u{2026}", "catalogue-add"),
     ("programs agents follow", "Programs to follow", "program-field"),
     ("palette", "Agents in the palette", "agent-command"),
 ];
@@ -206,7 +206,7 @@ fn more_is_open_when_the_page_is_opened_with_an_agent_of_your_own_or_a_program_s
 #[gpui_kit::test]
 fn the_door_that_adds_an_agent_and_the_door_that_teaches_agents_open_more(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    // The palette's Add A Thread Agent: the form is in More, so More is open and the form is there.
+    // The palette's Add an agent…: the form is in More, so More is open and the form is there.
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_chat_agents(window, cx))).unwrap();
     let boxes = drawn(cx, handle);
     assert!(said(cx, &view).contains("  advanced open: agents\n") && said(cx, &view).contains("catalogue form:"), "{}", said(cx, &view));

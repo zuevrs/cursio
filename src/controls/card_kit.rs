@@ -169,7 +169,7 @@ impl Row {
     }
 
     /// The quiet line stands on the title's line, after it, where both fit one line of the row (`Claude Code  2.1.2 → 2.1.9`), and under the title where they do not: the same line, whole,
-    /// never cut to make room, beginning where the title begins.
+    /// never cut to make room, beginning where the title begins. The lead is centred with the words of such a row, whether they take one line or two.
     pub fn note_beside(mut self) -> Self {
         self.note_beside = true;
         self
@@ -262,8 +262,10 @@ impl Row {
         });
         let plate = lead.is_plate();
         let first = lead.width().map(|width| {
-            // In a row of two lines the lead stands by the title; in a row of one the whole row is centred and it is centred with it.
-            let place = div().flex_none().w(px(width)).h(px(head_height)).flex().items_center().justify_center().when(two, |this| this.self_start());
+            // In a row of two lines the lead stands by the title; in a row of one the whole row is centred and it is centred with it. A row whose quiet line goes beside the title is one line
+            // (the line goes under it only where both do not fit) and a row that is as tall as a plate is taller than that line, which stands in the middle of it: the lead stands there too,
+            // not at the top, where it was four points over the line it belongs to.
+            let place = div().flex_none().w(px(width)).h(px(head_height)).flex().items_center().justify_center().when(two && !beside, |this| this.self_start());
             named(lead_part, place.child(lead_picture(lead, theme)))
         });
         // A row that begins with a plate or a mark is the page's own row at the least; one that begins with a small sign is as tall as its lines and the room round them, which is the

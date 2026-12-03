@@ -2,7 +2,7 @@
 //! runs in Cursio, on this card only, and nothing at all for a person who moved no key. It is a list, not a control.
 
 use super::*;
-use crate::import::keys_apply::Moved;
+use crate::keymap::keys_apply::Moved;
 use crate::welcome_ui::moved_keys::{NOTE, TITLE};
 
 fn key(theirs: &str, command: &str, glyphs: &str) -> Moved {

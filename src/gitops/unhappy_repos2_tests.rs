@@ -184,8 +184,10 @@ mod on_windows {
     }
 
     /// A commit with a hook that never ends, by the git of `gitops` and its bound: what the call does, and the file that has the number of the hook's sleeper.
-    fn ended_in_gitops() -> Option<(Place, PathBuf)> {
-        let place = Place::new("unhappy2-hang-gitops")?;
+    /// `whose` is the test that asks, and the place is its own: two tests ask for these at once, and a place that both made and removed was one that the commit
+    /// of the one found gone under it.
+    fn ended_in_gitops(whose: &str) -> Option<(Place, PathBuf)> {
+        let place = Place::new(&format!("unhappy2-hang-gitops-{whose}"))?;
         let repo = project(&place, "p");
         place.write(&repo, "a.txt", "one\nchanged\nthree\n");
         let pidfile = hangs(&place, "pre-commit");
@@ -199,8 +201,8 @@ mod on_windows {
     }
 
     /// The same by the git of a task's folder (`worktree`).
-    fn ended_in_worktree() -> Option<(Place, PathBuf)> {
-        let place = Place::new("unhappy2-hang-worktree")?;
+    fn ended_in_worktree(whose: &str) -> Option<(Place, PathBuf)> {
+        let place = Place::new(&format!("unhappy2-hang-worktree-{whose}"))?;
         let repo = project(&place, "p");
         place.write(&repo, "a.txt", "one\nchanged\nthree\n");
         hooks_of_the_project(&place, &repo);
@@ -218,8 +220,8 @@ mod on_windows {
     }
 
     /// The same by the git of a checkpoint.
-    fn ended_in_checkpoint() -> Option<(Place, PathBuf)> {
-        let place = Place::new("unhappy2-hang-checkpoint")?;
+    fn ended_in_checkpoint(whose: &str) -> Option<(Place, PathBuf)> {
+        let place = Place::new(&format!("unhappy2-hang-checkpoint-{whose}"))?;
         let repo = project(&place, "p");
         hooks_of_the_project(&place, &repo);
         let pidfile = hangs(&place, "reference-transaction");
@@ -250,8 +252,8 @@ mod on_windows {
     /// its sleeper, inside `hang_time()`, and on a laptop that is busy with other tests the start of git alone has taken the whole of it (`commit: Err(Timeout) in
     /// 10.1 s`, and no file with a number: the hook never ran). What the tests below pin is what a call does that gave up on a hook that ran, and a try in which the
     /// hook did not run says nothing of it: it is made again, in a place of its own, until one does or the time is out.
-    fn ended_by(ended: fn() -> Option<(Place, PathBuf)>) -> Option<(Place, PathBuf)> {
-        let (found, tries) = tried_until(crate::testkit::slack_for(Duration::from_secs(120)), ended, |(_, pidfile)| pidfile.is_file())?;
+    fn ended_by(ended: fn(&str) -> Option<(Place, PathBuf)>, whose: &str) -> Option<(Place, PathBuf)> {
+        let (found, tries) = tried_until(crate::testkit::slack_for(Duration::from_secs(120)), || ended(whose), |(_, pidfile)| pidfile.is_file())?;
         if tries > 1 {
             println!("NOTE: the hook ran at the try {tries} of the call and not before: git was late in starting");
         }
@@ -282,8 +284,8 @@ mod on_windows {
     /// when the call did not take it (the next test is about that).
     #[test]
     fn a_git_that_a_hook_never_lets_go_of_is_ended_for_its_time_by_each_of_the_three_on_windows() {
-        for (name, ended) in [("gitops", ended_in_gitops as fn() -> Option<(Place, PathBuf)>), ("worktree", ended_in_worktree), ("checkpoint", ended_in_checkpoint)] {
-            let Some((place, pidfile)) = ended_by(ended) else { return };
+        for (name, ended) in [("gitops", ended_in_gitops as fn(&str) -> Option<(Place, PathBuf)>), ("worktree", ended_in_worktree), ("checkpoint", ended_in_checkpoint)] {
+            let Some((place, pidfile)) = ended_by(ended, "bound") else { return };
             let gone = sleeper_is_gone(&pidfile, Duration::from_secs(2));
             cell("hook_hangs", &format!("{name}: the hook's sleeper"), if gone { "ended with the call" } else { "STILL RUNNING after the call (ended by the test)" });
             drop(place);
@@ -296,8 +298,8 @@ mod on_windows {
     /// of its git from the start of it (`gitops::follow_group`).
     #[test]
     fn the_programs_that_a_hook_started_are_ended_with_the_call_that_gave_up_on_it_on_windows() {
-        for (name, ended) in [("gitops", ended_in_gitops as fn() -> Option<(Place, PathBuf)>), ("worktree", ended_in_worktree), ("checkpoint", ended_in_checkpoint)] {
-            let Some((place, pidfile)) = ended_by(ended) else { return };
+        for (name, ended) in [("gitops", ended_in_gitops as fn(&str) -> Option<(Place, PathBuf)>), ("worktree", ended_in_worktree), ("checkpoint", ended_in_checkpoint)] {
+            let Some((place, pidfile)) = ended_by(ended, "sleeper") else { return };
             assert!(sleeper_is_gone(&pidfile, crate::testkit::slack_for(Duration::from_secs(10))), "{name}: the hook's sleeper is still running after the call was ended");
             drop(place);
         }

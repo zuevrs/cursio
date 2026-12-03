@@ -207,8 +207,7 @@ pub(super) fn cut_name(name: &str) -> String {
 /// Whether two names of computers are one name to the file: the words of a name are one word (a dash is a space), in the one form of the letters (`fold::lower`). The file finds a computer by its name so,
 /// for a rename and for every other change that names one, so two computers that have one name would be changed one for the other.
 pub(super) fn same_name(a: &str, b: &str) -> bool {
-    let word = |text: &str| crate::fold::lower(&text.split_whitespace().collect::<Vec<_>>().join("-"));
-    word(a) == word(b)
+    crate::fold::held(a) == crate::fold::held(b)
 }
 
 /// What a press on Connect makes of what is in the fields: the name and the place to add, or why it adds nothing. A name that was
@@ -400,7 +399,7 @@ impl Extras {
         let mut meters = HashMap::new();
         #[cfg(feature = "offscreen")]
         if crate::widgets::deterministic_clock() {
-            let mut ring = Ring::new();
+            let mut ring = Ring::default();
             let _ = local_sampler.sample_at(loadmeter::now_unix() - 5);
             if let Some(reading) = local_sampler.sample_at(loadmeter::now_unix()) {
                 ring.push(reading);
@@ -2518,20 +2517,12 @@ impl SettingsView {
         if rows.len() == 1 && !typed.is_empty() {
             rows.push(self.no_computer_matches());
         }
-        // Where there is no computer but this one the card says what the list is for under this Mac's line, and the one button that takes the person to the field stands under the card (Rex Beta's list is
-        // a card of that kind).
-        let empty = self.config.machines.is_empty();
-        if empty {
+        // Where there is no computer but this one the card says what the list is for under this Mac's line (Rex Beta's list is a card of that kind). Its button, which took the person to the field,
+        // is out (b4532): the field that adds one stands right under the card with the same words over it (`machine_form`), and Rex's button opens a sheet that this window does not have.
+        if self.config.machines.is_empty() {
             rows.push(self.no_computers_state());
         }
         let filter = self.computers_have_a_filter().then(|| self.computers_filter(window, cx));
-        let add_first = empty.then(|| {
-            named(
-                widgets::button("computers-add-first", tr!("Add a computer"), Kind::Secondary, self.theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show_machines(window, cx))),
-                || "computers-add-first".to_string(),
-            )
-        });
         div()
             .flex_none()
             .flex()
@@ -2540,11 +2531,10 @@ impl SettingsView {
             .child(self.block_title(tr!("Your computers"), ""))
             .children(filter)
             .child(named(self.list_card(rows), || "machine-list".to_string()))
-            .children(add_first.map(|button| div().flex().child(button)))
     }
 
     /// What stands in the card under this Mac's line while it is the only computer: a small picture, one sentence, what a computer is for and a real address to type, in the state block's own words
-    /// as the other places that are empty say theirs (`controls::state_block`). Its button stands under the card (`machine_list`).
+    /// as the other places that are empty say theirs (`controls::state_block`). The field that adds one stands under the card (`machine_form`); there is no button between them.
     fn no_computers_state(&self) -> Div {
         let mono = SharedString::from(self.config.font.family.clone());
         let block = controls::state_block(controls::Phase::Empty, controls::Room::Page, tr!(NO_COMPUTERS), &self.theme)

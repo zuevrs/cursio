@@ -189,9 +189,8 @@ fn the_answer_goes_on(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal
     problems
 }
 
-/// The call is opened, the reader (where `up` is more than nothing) turns the wheel up by that many points over the older rows, so that the end is a little way
-/// off, the call is shut, and the agent goes on writing, all in a window `height` points tall. What the wheel moved, and whether the list follows its end, is told
-/// after each step.
+/// The call is opened, the reader goes down to the end of what it shows and (where `up` is more than nothing) turns the wheel up by that many points over the older rows, so that the end is a
+/// little way off, the call is shut, and the agent goes on writing, all in a window `height` points tall. What the wheel moved, and whether the list follows its end, is told after each step.
 fn shut_the_call_then_the_answer_goes_on(cx: &mut TestAppContext, up: f32, height: f32) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(8));
@@ -200,9 +199,21 @@ fn shut_the_call_then_the_answer_goes_on(cx: &mut TestAppContext, up: f32, heigh
     let before = frames(cx, handle, &view, height);
     let rest = slack(cx, &view, &before);
     assert!(follows(cx, &view), "the list follows its end before the call is opened");
+    let head = before[&format!("chat-tool-{ix}")];
     let open = press_the_call(cx, handle, &view, ix, height);
     assert!(open.contains_key(&format!("chat-tool-body-{ix}")), "the press opened the call: {:?}", open.keys().collect::<Vec<_>>());
-    assert!(follows(cx, &view), "the list follows its end while the call is open");
+    // MENDED to the new fact (the press on a row keeps that row where it is, `MessageScrollerState::press`): the list used to follow its end while the call was open, and the press carried the head of
+    // the call up by what it opened. Now the press lets go of the end, the head stands where it stood and the call grows below it; the reader goes down to the end of it, where the list follows
+    // again, and what is read from there on is what this test was always about. Where the pane is tall the room under the last row may take the card in, so the end may stay in sight and the
+    // list may take it again at once: only a pane that is not tall says that the press let go (`scroller/press_tests.rs` says the rest of it).
+    if height < crate::chat_ui::rest::TALL {
+        assert!(!follows(cx, &view), "the press let the list go of its end: the call grows below its head");
+        let now = open[&format!("chat-tool-{ix}")];
+        assert!((now.1 - head.1).abs() <= 0.5, "the head of the call stood {} points from the top of the window and now stands {}", head.1, now.1);
+    }
+    cx.update(|cx| view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx))));
+    let open = frames(cx, handle, &view, height);
+    assert!(follows(cx, &view), "the list follows its end once the reader has gone to it, with the call open");
     let mut problems = Vec::new();
     if up > 0.0 {
         wheel(cx, handle, &open, up);

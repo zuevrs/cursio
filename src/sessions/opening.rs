@@ -43,7 +43,6 @@ impl Past {
 /// (`/`). The sheet of omp's sessions says it on a row that opens in a new tab and in its search, and the line that says where a tab was opened says it too. A folder that was made for a Thread with
 /// no project is its two words (`thread_scratch::display_name`).
 pub fn folder_name(folder: &Path) -> String {
-    #[cfg(feature = "gui")]
     if let Some(words) = crate::thread_scratch::display_name(folder) {
         return words;
     }

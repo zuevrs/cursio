@@ -388,7 +388,7 @@ use crate::testkit::mutate::thread_cpu_time;
     }
 
     pub(super) fn permission(title: &str, answered: bool) -> Item {
-        Item::Ask(Ask {
+        Item::Ask(Box::new(Ask {
             id: 1,
             what: AskKind::Permission,
             title: title.into(),
@@ -396,7 +396,7 @@ use crate::testkit::mutate::thread_cpu_time;
             offers: vec!["Allow".into()],
             shape: Default::default(),
             answer: answered.then(|| chat::Answer { label: Some("Allowed".into()), ok: true }),
-        })
+        }))
     }
 
     #[test]
@@ -740,7 +740,7 @@ use crate::testkit::mutate::thread_cpu_time;
         // What the agent said while it worked in a turn that is over, which the fold takes in (`turn::folded_narration`), found with a
         // look over the rest of the turn from each thing it said: the turn ends in a footer, and the first thing after it that is not
         // more of its words is work.
-        let pairs = govern::PermissionPairs::of(items);
+        let pairs = govern::PermissionPairs::of_told(items, 0);
         let narration: Vec<bool> = (0..count)
             .map(|at| {
                 if !matches!(items[at], Item::Said(_)) {
@@ -836,7 +836,7 @@ use crate::testkit::mutate::thread_cpu_time;
         }
         // Which answers have their copy line over their edge is a fact that came after this way of setting the rows: it is made by the
         // one function there is for it, so that these tests go on holding the rest of the slots to what they were.
-        mark_strips_over(items, &mut slots, 0);
+        mark_strips_over(items, 0, &mut slots, 0);
         slots
     }
 

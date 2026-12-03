@@ -1,0 +1,18 @@
+# Koi Pond: the bottom and the things over the surface (painted once), where everything that moves by itself is and what the session has done to the pond (one table), what pushes the water, the water (one texel to five points, stepped twice a frame), the koi and their fry, the picture and what lies over it.
+fps 60
+state bed rgba8 cells 1.4286
+state top rgba8 cells 1.25
+state table rgba32f fixed 16 10
+state stir rgba16f cells 5
+state wave rgba16f cells 5
+state koi rgba8 cells 1
+state look rgba8 cells 1
+pass fs_koi_bed target bed reads bed
+pass fs_koi_top target top reads top
+pass fs_koi_table target table reads table wave
+pass fs_koi_stir target stir reads table stir
+pass fs_koi_wave_a target wave reads wave stir
+pass fs_koi_wave_b target wave reads wave stir
+pass fs_koi_layer target koi reads table koi
+pass fs_koi_look target look reads bed top koi wave
+pass fs_koi_final target screen reads look table

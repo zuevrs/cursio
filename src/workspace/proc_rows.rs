@@ -44,8 +44,8 @@ impl RowState {
         match self {
             RowState::Running => tr!("Running"),
             RowState::Done => tr!("Done"),
-            RowState::Stopping => crate::words_running::PROCESSES.asked,
-            RowState::DidNotStop => crate::words_running::PROCESSES.still_running,
+            RowState::Stopping => tr!(crate::words_running::PROCESSES.asked),
+            RowState::DidNotStop => tr!(crate::words_running::PROCESSES.still_running),
         }
     }
 }
@@ -81,7 +81,7 @@ impl ProcRow {
     /// reads no memory, so the row holds none and says how long the program has been there (`since`); it has no processes of the window's sample to stand for,
     /// because a Stop on it is told to the engine and signals nothing from here.
     pub(super) fn of_left(left: &Left, home: Option<&str>) -> ProcRow {
-        let name = running::label(left).unwrap_or_else(|| crate::words_running::PROCESSES.unnamed.to_string());
+        let name = running::label(left).unwrap_or_else(|| tr!(crate::words_running::PROCESSES.unnamed).to_string());
         let pid = u32::try_from(left.pid).unwrap_or(0);
         ProcRow {
             program: name.clone(),

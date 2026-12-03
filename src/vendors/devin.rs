@@ -494,8 +494,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The installer script of its page (it ends by asking for a login) and the Homebrew cask of its entry in the registry; both are for a Unix shell, so a PC is shown
     // where to look (`windows.install_words`) and no line.
     install: &[
-        super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://cli.devin.ai/install.sh | bash" },
-        super::first_hour::InstallWay { label: "brew", line: "brew install --cask devin-cli" },
+        super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://cli.devin.ai/install.sh | bash", note: "" },
+        super::first_hour::InstallWay { label: "brew", line: "brew install --cask devin-cli", note: "" },
     ],
     // What a person types into a terminal to sign in (a browser opens). Over ssh, where none can, its page gives `devin auth login --force-manual-token-flow`: a card has one line,
     // so that one is said in the words of the row on the Agents page.
@@ -565,7 +565,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     first_session_within_secs: None,
     customize: CUSTOMIZE,
-    terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
+    terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None, typed: &[] },
     forced_effort: None,
     // The list of Agent Client Protocol programs gives it a zip for each processor of Windows, with the program at `bin\devin.exe` and the word `acp` after it (read 2026-11-18); that
     // is all it says of the program, so no folder of it and no need is written. Its own docs name `%APPDATA%\devin` for the settings and the list of servers, which is the one place that
@@ -577,13 +577,10 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::windows::OnWindows::NATIVE
     },
     session_picks: super::session_picks::NO_PICKS,
-    #[cfg(feature = "gui")]
     running: None,
     mode_look: super::mode_look::NO_MODE_LOOK,
-    #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "no command of Devin CLI that was read opens a second screen onto a session that runs" },
     air: &[],
-    #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "`devin models list` exists and its output was never seen, so nothing reads it" },
     // The commands of Devin's own screen, from the slash commands of its page of commands and flags (a copy saved on 2026-11-18, in the page's order), but the ones that the window answers first
     // (`/btw`, `/clear`, `/fast`, `/fork`, `/mode`, `/model`, `/new`, `/plan`, `/revert`) and the names of the common list (`chat_offer::TERMINAL_ONLY`: `/hooks`, `/mcp`, `/config`, `/resume`, ...).

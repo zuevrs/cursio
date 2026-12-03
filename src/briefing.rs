@@ -256,8 +256,9 @@ const WHO: &str = "Text that begins with `[cursio: from pane N` comes from anoth
 
 /// The request that Cursio makes of the agent when the person turned on `agents_name_tabs`: the name is two to four lowercase words joined by hyphens, never a generic label; a
 /// generated or generic label is replaced, one that names the work is kept, a new task renames it, and a rename that fails is not worth a word. What the server does with the name
-/// is `workspace/tab_naming.rs`: a name that a person typed is never replaced.
-const NAME: &str = "While you handle the first request that names the work, run `cursio name $CURSIO_PANE fix-login-form` to name this tab: two to four lowercase words joined by hyphens, never a generic label such as `claude`. Replace a generated or generic label, keep one that already names the work, rename it when the task changes. Mention it in a few words, and go on if it fails.";
+/// is `workspace/tab_naming.rs`: a name that a person typed is never replaced. The pane is in quotes: where no pane is set (an agent of a Thread has none of its own, one that runs outside Cursio has none at
+/// all) a bare `$CURSIO_PANE` vanishes from the line and the name takes its place, which asks to take the name away from the pane that is called so; quoted, the word stays empty and is refused.
+const NAME: &str = "While you handle the first request that names the work, run `cursio name \"$CURSIO_PANE\" fix-login-form` to name this tab: two to four lowercase words joined by hyphens, never a generic label such as `claude`. Replace a generated or generic label, keep one that already names the work, rename it when the task changes. Mention it in a few words, and go on if it fails.";
 
 /// How an agent that has no question tool of its own asks the user: with Cursio's, which puts a card in the Thread. Said only where the tool is among the agent's tools, and, for an agent that has a tool of
 /// its own in one mode, only for the other modes.
@@ -334,8 +335,44 @@ pub fn kept_now() -> Kept {
     }
     #[cfg(not(test))]
     {
-        crate::config::Config::load().0.note_kept()
+        kept_in(&crate::config::config_path(), &LAST_READ)
     }
+}
+
+/// How a config file stood when its lines were read: where it was, its time and its size, or that it was not there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Stood {
+    Missing,
+    At(std::time::SystemTime, u64),
+}
+
+/// The lines that were read last, and how the file they were read from stood.
+struct Read {
+    path: std::path::PathBuf,
+    stood: Stood,
+    kept: Kept,
+}
+
+#[cfg(not(test))]
+static LAST_READ: std::sync::Mutex<Option<Read>> = std::sync::Mutex::new(None);
+
+/// The lines that the config at `path` keeps. The Thread asks for them at each session and each turn, and the config is a file that is parsed whole, so they are read again only when the file
+/// is not as it stood when they were read (it came, went, or has another time or size); a file whose time cannot be told is read each time (b4925).
+fn kept_in(path: &std::path::Path, last: &std::sync::Mutex<Option<Read>>) -> Kept {
+    let stood = match std::fs::metadata(path) {
+        Ok(meta) => meta.modified().ok().map(|time| Stood::At(time, meta.len())),
+        Err(_) => Some(Stood::Missing),
+    };
+    let mut last = last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let (Some(stood), Some(read)) = (&stood, last.as_ref())
+        && read.path == path
+        && read.stood == *stood
+    {
+        return read.kept;
+    }
+    let kept = crate::config::Config::load_from(path).0.note_kept();
+    *last = stood.map(|stood| Read { path: path.to_path_buf(), stood, kept });
+    kept
 }
 
 #[cfg(test)]
@@ -354,3 +391,9 @@ pub fn with_kept<T>(kept: Kept, then: impl FnOnce() -> T) -> T {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod kept_tests;
+
+// The line is run by a real shell, which is on a Mac and on Linux.
+#[cfg(all(test, unix))]
+mod name_line_tests;

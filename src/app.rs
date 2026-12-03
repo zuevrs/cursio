@@ -6,7 +6,7 @@ use crate::config::{self, Config, State, ThemeChoice};
 use crate::macos;
 use crate::session::Session;
 use crate::shell::Shell;
-use crate::theme::{self, Appearance};
+use crate::theme::{self, Appearance, SchemeIn};
 use crate::{access, assets, backdrop, controls, harness, rail_ui, summon, swap_keys, widgets};
 use futures::StreamExt as _;
 use gpui_kit::{
@@ -578,7 +578,7 @@ pub(crate) fn bind_keys_with(cx: &mut gpui_kit::App, keys: &config::KeysConfig) 
     crate::keymap::live::remember(keys);
     // The prefix and the key after it are heard before the keymap (`keymap/listen.rs`); a window with no prefix set pays one comparison a press.
     crate::keymap::listen::install(cx);
-    // The keys that reach any window are counted for the diary that `Copy Diagnostics` puts on the clipboard.
+    // The keys that reach any window are counted for the diary that `Copy Recent Events` puts on the clipboard.
     crate::diary::install(cx);
     let mut bindings = crate::keymap::bindings(keys, cx);
     bindings.extend(field_keys());
@@ -889,7 +889,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action(tr!("Go to Recent Pane in Tab"), GoToRecentPaneInTab),
             MenuItem::action(tr!("Focus Back in Window"), FocusBackInWindow),
             MenuItem::action(tr!("Focus Back in Tab"), FocusBackInTab),
-            MenuItem::action(tr!("Next Pane That Needs You"), NextAttention),
+            MenuItem::action(tr!("Next Pane That Needs You in This Window"), NextAttention),
             MenuItem::separator(),
             MenuItem::action(tr!("Next Computer"), NextMachine),
             MenuItem::action(tr!("Previous Computer"), PreviousMachine),
@@ -900,7 +900,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action(tr!("Open Config File"), OpenConfigFile),
             MenuItem::action(tr!("Release Notes"), ReleaseNotes),
             MenuItem::action(tr!("Copy Version Info"), CopyVersionInfo),
-            MenuItem::action(tr!("Copy Diagnostics"), CopyDiagnostics),
+            MenuItem::action(tr!("Copy Recent Events"), CopyDiagnostics),
         ]),
     ]);
 }

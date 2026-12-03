@@ -213,7 +213,7 @@ fn a_manifest_has_no_more_scenes_than_the_host_reads_and_each_has_its_own_id() {
     let scenes = |count: usize| with_run(&format!("{}{}", engines(), (0..count).map(|n| format!("[[backgrounds]]\nid = \"s{n}\"\nname = \"S\"\n{LAYER}")).collect::<String>()));
     assert_eq!(parsed(&scenes(MAX_BACKGROUNDS)).backgrounds.len(), MAX_BACKGROUNDS);
     let said = refused(&scenes(MAX_BACKGROUNDS + 1));
-    // MENDED to the new fact: the most scenes a plugin may declare went from sixteen to thirty-two, for Open Scenes has twenty; the line names the number that the host reads.
+    // MENDED to the new fact: the most scenes a plugin may declare went from sixteen to thirty-two and then to sixty-four, for Open Scenes has thirty-eight; the line names the number that the host reads.
     assert!(said.contains(&format!("plugin declares {} backgrounds (at most {MAX_BACKGROUNDS} allowed)", MAX_BACKGROUNDS + 1)), "{said}");
     let twice = with_run(&format!("{}[[backgrounds]]\n{HEAD}\n{LAYER}[[backgrounds]]\n{HEAD}\n{LAYER}", engines()));
     let said = refused(&twice);

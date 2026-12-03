@@ -77,7 +77,7 @@ pub fn made_up_wanted() -> Option<Made> {
     if let Some(word) = std::env::var_os("CURSIO_FAKE_COMMAND_LINK") {
         return Some(Made::from_word(&word.to_string_lossy()));
     }
-    (cfg!(test) || cfg!(feature = "offscreen") || std::env::var_os("CURSIO_SCRIPT").is_some()).then_some(Made::Missing)
+    (crate::flavour::scripted() || std::env::var_os("CURSIO_SCRIPT").is_some()).then_some(Made::Missing)
 }
 
 /// A disk of a few entries, in memory: the folders that are there, which of them are closed, and what stands at `cursio` in each.
@@ -249,8 +249,9 @@ impl World {
         super::install(&self.know(), &*self.disk)
     }
 
-    pub fn remove(&self) -> Result<Vec<PathBuf>, String> {
-        super::remove(&self.know(), &*self.disk)
+    /// Takes the links away. A refusal says how many links it took away all the same (`command_link::Refused`).
+    pub fn remove(&self) -> Result<Vec<PathBuf>, super::Refused> {
+        super::remove_some(&self.know(), &*self.disk)
     }
 
     /// The command for the person to run for the link, where this app has one to link, or, for a copy that stands outside Applications in an

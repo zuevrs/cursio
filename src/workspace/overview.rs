@@ -330,7 +330,7 @@ impl Column {
         match self {
             Column::NeedsInput => tr!("Needs you"),
             // An agent works and a process runs (`words_running`): the lane was the one place that said Running for an agent.
-            Column::Working => crate::words_running::AGENTS_WORKING.working,
+            Column::Working => tr!(crate::words_running::AGENTS_WORKING.working),
             Column::ReviewReady => tr!("Review"),
             Column::IdleDone => tr!("Done"),
         }

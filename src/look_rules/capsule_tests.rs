@@ -46,6 +46,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/tabs.rs", "tab 1", "the chip that follows the pointer while a tab is carried is a capsule at the height of the tab it was"),
     ("src/workspace/bar.rs", "tab 7, icon 1", "the chips of the tabs and their landing and ring are capsules (the bar's design), the two fades at the ends of the strip in its capsule have the round end of that capsule (so that a square corner does not stand out of it), and the round buttons of the bar stand in a plate"),
     ("src/workspace/bar_capsules.rs", "plate 1", "the plate of a group of round things in the bar"),
+    ("src/workspace/lights_capsule.rs", "plate 1", "the plate of the window's three round buttons in the bar that hides, as the plates of the groups beside it (b4430)"),
     ("src/workspace/browser_view/native_pane.rs", "tab 1", "the chip of a tab of the browser's own strip is a capsule, as the window's tabs are"),
     ("src/workspace/browser_view/tab_chip.rs", "tab 1", "the chip of a tab of the browser is a capsule, as the window's tabs are"),
     ("src/workspace/strip_capsules.rs", "plate 1", "the plate of a group of round things in the strip"),
@@ -110,7 +111,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/settings_ui/tools_page.rs", "disc 1", "the radio ring of a level"),
     ("src/shell.rs", "dot 1", "the breathing dot of a computer that is connecting"),
     ("src/tabs/tear.rs", "bar 1", "the lines of a screen in the picture of the window that a carried tab would become, 5 points thick, as the bars of the loading skeletons"),
-    ("src/tsp_cards.rs", "dot 1", "a gutter tick of a node card, 4 points wide"),
+    ("src/tsp_cards_view.rs", "dot 1", "a gutter tick of a node card, 4 points wide"),
     ("src/tsp_view.rs", "bar 2", "the progress track and its fill, 4 points"),
     ("src/view.rs", "dot 1", "a gutter mark of a command block, 4 points wide"),
     // MENDED to the new fact: the dot matrix is gone (the mark of work is the creature, drawn as a path), so the file has the round button and the dot.

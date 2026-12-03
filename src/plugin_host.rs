@@ -161,7 +161,7 @@
 //!
 //! ## Scenes (what a plugin gives for the ground behind an empty Thread)
 //!
-//! `[[backgrounds]]` (`id`, `name`, `layers`, `parallax`, `reduced_motion`, at most 32 for a plugin) is DATA ONLY. Each scene is layers of pictures from the plugin's own folder
+//! `[[backgrounds]]` (`id`, `name`, `layers`, `parallax`, `reduced_motion`, `shader`, `dark`, `twin`, at most 64 for a plugin) is DATA ONLY. Each scene is layers of pictures from the plugin's own folder
 //! (`[[backgrounds.layers]]`: `picture`, a PNG, JPEG or WebP path below the folder, and `depth` from 0 to 8, how far it follows the pointer), `parallax = { x, y }` in points (from -40 to 40)
 //! for a layer one step deep, and `reduced_motion = "still"` (the layers stand at rest, the default) or `"off"` (nothing is drawn) for a window that asks for less motion. A scene has from one
 //! to `MAX_BACKGROUND_LAYERS` layers (a part that moves is a layer of its own), a picture weighs at most 2 MiB and the pictures of a scene 8 MiB together (`plugin_scenes` looks at the files when the window reads them). No program of the plugin runs
@@ -220,6 +220,10 @@
 //! - `init` or `command` reply: 2000 ms (`call_timeout`).
 //! - Pipe write blocked: 2000 ms (`pipe_timeout`).
 //! - Line length: 256 KiB (`max_line_bytes`).
+//! - Lines waiting: at most 1,024 lines (and 8 MiB) of a plugin's output wait for the supervisor (`waiting::MAX_WAITING_LINES`); the plugin's reader waits for room at that, so a plugin that writes faster
+//!   than the host reads is stopped by its own pipe and the host holds a few megabytes of its output, not a gigabyte (b4903).
+//! - Names: `name` is cut to 80 letters and `description` to 400 when the manifest is read (`MAX_NAME_LETTERS`, `MAX_DESCRIPTION_LETTERS`), between whole letters (b4901).
+//! - Scene copies: the layers of a manifest that say `like = N` copy at most 40,000 keys of motion together, over all its scenes (`backgrounds::MAX_COPIED_KEYS`); the manifest that would copy more is refused (b4902).
 //! - Memory RSS: 64 MiB (`max_rss_bytes`), sampled every 5 s (`memory_poll`).
 //! - Event rate: 20 events/s per plugin, with 250 ms coalescing window for `agent_state` per pane.
 //! - Circuit breaker (`breaker::strike`, the one count that a plugin of Luau code is held to as well): 1st failure restarts after 1 s, 2nd after 2 s, 3rd failure within 60 s marks the
@@ -242,9 +246,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::tsp;
 
+/// The most letters of a plugin's `name` that the host keeps: it is shown in the plugin list, on the chips and in the messages that the window says in the plugin's name, and a name of a
+/// thousand letters is nobody's wish. What is more is cut when the manifest is read, between whole letters (`parse_manifest`).
+pub const MAX_NAME_LETTERS: usize = 80;
+/// The same for `description`, the sentence under the name in the list of plugins.
+pub const MAX_DESCRIPTION_LETTERS: usize = 400;
+
 pub(crate) mod breaker;
 mod manifest_memo;
-mod run_files;
+// The stamp of a file, which the window's reading of a plugin's scenes keeps what it read by (b4916).
+pub(crate) mod run_files;
 pub(crate) mod run_names;
 pub mod backgrounds;
 pub mod needs;
@@ -252,6 +263,8 @@ pub mod places;
 pub mod remove;
 mod turn_asks;
 mod prompts;
+// How many lines of a plugin's output may stand waiting for the supervisor: the reader of a plugin that writes faster waits for room (b4903).
+mod waiting;
 pub mod luau_files;
 pub mod luau_kind;
 // The door that the Luau code of a folder under check is given: the engine's own answer to its calls (b2709).
@@ -411,14 +424,31 @@ pub fn is_safe_run_program(program: &str) -> bool {
     true
 }
 
-/// Finds the 1-based line number of `needle` in `raw` (defaults to 1 if not found).
+/// Finds the 1-based line number of `needle` in `raw` (defaults to 1 if not found). A comment is not looked in (`without_comment`): a line over the key that says "the name of the plugin" is not the line of `name`,
+/// which an error would be said to be at (b4917).
 fn line_of(raw: &str, needle: &str) -> usize {
-    if !needle.is_empty()
-        && let Some(pos) = raw.find(needle)
-    {
-        return raw[..pos].bytes().filter(|&b| b == b'\n').count() + 1;
+    if needle.is_empty() {
+        return 1;
     }
-    1
+    raw.lines().position(|line| without_comment(line).contains(needle)).map_or(1, |at| at + 1)
+}
+
+/// A line of a manifest without its comment: the text up to the first `#` that does not stand in a string (a basic string in double quotes, which has escapes, or a literal one in single quotes).
+fn without_comment(line: &str) -> &str {
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (at, ch) in line.char_indices() {
+        match quote {
+            Some('"') if escaped => escaped = false,
+            Some('"') if ch == '\\' => escaped = true,
+            Some(open) if ch == open => quote = None,
+            Some(_) => {}
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch == '#' => return &line[..at],
+            None => {}
+        }
+    }
+    line
 }
 
 /// The first `most` bytes of `text`, or fewer so that no cluster is cut in two: a letter is not left without its accent, nor a flag with one of its two letters.
@@ -485,6 +515,9 @@ pub fn parse_manifest(raw: &str, folder_name: &str) -> Result<PluginManifest, St
         format!("line {line}: {msg}")
     })?;
     manifest.unknown = unknown;
+    // What a plugin calls itself and says of itself is shown as it comes, so it is cut here, once, to what the window can show (b4901): the plugin is not refused for the length of a word.
+    manifest.name = crate::graphemes::head(&manifest.name, MAX_NAME_LETTERS).to_string();
+    manifest.description = crate::graphemes::head(&manifest.description, MAX_DESCRIPTION_LETTERS).to_string();
 
     validate_manifest(&manifest, raw, folder_name)?;
     Ok(manifest)
@@ -1224,28 +1257,59 @@ pub fn plugin_kv_path(data_dir: &Path, id: &str) -> PathBuf {
     plugin_data_dir(data_dir, id).join("kv.json")
 }
 
-/// One writer of a log at a time: each reads the file, adds its line and writes the whole of it again, so two that did it together would each leave the file without the other's line.
+/// One writer of a log at a time: the writer that must cut the log reads the file, adds its line and writes the whole of it again, so two that did it together would each leave the file without the other's line.
 static LOG_LINES: Mutex<()> = Mutex::new(());
 
 /// Appends a line to `<data_dir>/plugins/<id>/log.txt`, keeping the file at or below `MAX_LOG_BYTES` (256 KiB): over it, the end stays (`log_tail`). A line is written for each one that a
 /// plugin prints on its error output, each one that the host has to say (on the supervisor's thread, which serves every plugin) and each message of a plugin that the window dropped (on the
-/// window's own thread), so the write does not wait for the disk (`atomic_file::write_quick`): what a power cut may take of the last lines of a log is not worth a wait at each of them.
+/// window's own thread), so the write does not wait for the disk: what a power cut may take of the last lines of a log is not worth a wait at each of them. A line that fits is added at the end of the
+/// file (`append_within_bound`); the one that would take the log over its bound makes the file again whole (`atomic_file::write_quick`).
 pub fn append_plugin_log(data_dir: &Path, id: &str, line: &str) {
     let path = plugin_log_path(data_dir, id);
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
     let _one_at_a_time = LOG_LINES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let line = line.trim_end_matches('\n').as_bytes();
+    // The usual line is added at the end of the file with no read of it: a plugin that logs a thousand lines a second read and wrote its 256 KiB a thousand times a second (b4915).
+    if append_within_bound(&path, line) {
+        return;
+    }
     let mut existing = std::fs::read(&path).unwrap_or_default();
     if !existing.is_empty() && !existing.ends_with(b"\n") {
         existing.push(b'\n');
     }
-    existing.extend_from_slice(line.trim_end_matches('\n').as_bytes());
+    existing.extend_from_slice(line);
     existing.push(b'\n');
     if existing.len() > MAX_LOG_BYTES {
         existing = log_tail(existing, MAX_LOG_BYTES * 3 / 4);
     }
     let _ = crate::atomic_file::write_quick(&path, &existing, crate::atomic_file::PRIVATE);
+}
+
+/// Adds `line` and its end to the log that is there, with no read of what it holds but its last byte, when the log stays within `MAX_LOG_BYTES` with it; says whether it did. A log that is not
+/// there, an empty one, one that the line would take over the bound and one that cannot be opened are the whole-file path's: it makes the file for the person alone, cuts the end that stays, and
+/// says nothing of a disk that refuses.
+fn append_within_bound(path: &Path, line: &[u8]) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(size) = std::fs::metadata(path).map(|meta| if meta.is_file() { meta.len() } else { 0 }) else { return false };
+    // The line, its end, and the end of the line before when that had none.
+    if size == 0 || size.saturating_add(line.len() as u64 + 2) > MAX_LOG_BYTES as u64 {
+        return false;
+    }
+    let Ok(mut file) = std::fs::OpenOptions::new().read(true).append(true).open(path) else { return false };
+    let mut last = [0u8; 1];
+    if file.seek(SeekFrom::End(-1)).and_then(|_| file.read_exact(&mut last)).is_err() {
+        return false;
+    }
+    let mut added = Vec::with_capacity(line.len() + 2);
+    if last[0] != b'\n' {
+        added.push(b'\n');
+    }
+    added.extend_from_slice(line);
+    added.push(b'\n');
+    // The file is open to be added to, so the write goes to its end whatever the seek above left; one write, so that a line is whole in the file or not in it at all.
+    file.write_all(&added).is_ok()
 }
 
 /// The end of a log that is not more than `keep` bytes, which the log is longer than: from the start of the first line that begins in what can be kept,
@@ -2933,7 +2997,7 @@ impl Engine {
             HostCall::HostInfo => {
                 let info = HostInfoResult {
                     cursio_version: env!("CARGO_PKG_VERSION").to_string(),
-                    cursio_build: crate::BUILD.to_string(),
+                    cursio_build: crate::build_stamp::build().to_string(),
                     protocol: PROTOCOL_VERSION,
                     safe_mode: self.safe_mode,
                     machine: self.machine.clone(),
@@ -3650,6 +3714,11 @@ pub trait HostBackend: Send + Sync + 'static {
     }
     /// Reads the current enabled plugin IDs (`[plugins] enabled`) and `[plugin.<id>]` tables from `config.toml`.
     fn load_config(&self) -> (HashSet<String>, BTreeMap<String, PluginUserConfig>);
+    /// The same, only where the file was read to its end: None for a file that a person is in the middle of typing, which `load_config` takes for the defaults, and the host stops no plugin
+    /// and takes no link away for a word that nobody said (b4838). A backend that cannot tell reads it as `load_config` does.
+    fn read_config(&self) -> Option<(HashSet<String>, BTreeMap<String, PluginUserConfig>)> {
+        Some(self.load_config())
+    }
     /// Persists `[plugins] enabled` in `config.toml` via `config_edit`.
     fn set_enabled_in_config(&self, id: &str, enabled: bool) -> Result<(), String>;
     /// Takes everything `config.toml` says of a plugin out when it is removed: its id in `[plugins] enabled` and its `[plugin.<id>]` table.
@@ -3816,6 +3885,9 @@ impl ClosesSent {
     }
 }
 
+/// How long the list of plugins is waited for before the host is taken to be busy (`Handle::try_list`).
+const LIST_WAIT: Duration = Duration::from_secs(3);
+
 struct LiveProcess {
     run_id: u64,
     pid: u32,
@@ -3823,6 +3895,8 @@ struct LiveProcess {
     stdin_tx: SyncSender<String>,
     write_started: Arc<Mutex<Option<Instant>>>,
     queue_full_since: Option<Instant>,
+    /// How many lines of this process's output wait for the supervisor; its reader waits for room at `MAX_WAITING_LINES`, and is told that the process is gone when this is let go of.
+    room: waiting::Gate,
 }
 
 /// Handle to the running plugin host thread inside the session server.
@@ -3834,13 +3908,22 @@ pub struct Handle {
 }
 
 impl Handle {
-    /// Returns the current `PluginSummary` list for all discovered plugins.
+    /// Returns the current `PluginSummary` list for all discovered plugins; none when the host does not answer (`try_list`), for a caller that has nothing better to do with that.
     pub fn list(&self) -> Vec<PluginSummary> {
+        self.try_list().unwrap_or_default()
+    }
+
+    /// The list of plugins, or `None` when the host did not answer: it has ended, or it was too busy to say in `LIST_WAIT`. A list of no plugins is an answer, and a caller that tells a window what is
+    /// installed must not make it of a host that said nothing (b4915): a window that was told it shows no plugin at all until the next change.
+    pub fn try_list(&self) -> Option<Vec<PluginSummary>> {
+        self.try_list_within(LIST_WAIT)
+    }
+
+    /// The same, waiting `wait` for the answer.
+    pub(crate) fn try_list_within(&self, wait: Duration) -> Option<Vec<PluginSummary>> {
         let (tx, rx) = mpsc::channel();
-        if self.tx.send(ControlMsg::List(tx)).is_err() {
-            return Vec::new();
-        }
-        rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default()
+        self.tx.send(ControlMsg::List(tx)).ok()?;
+        rx.recv_timeout(wait).ok()
     }
 
     /// Enables or disables a plugin. Refuses enabling when `from_pane` is true.
@@ -4207,8 +4290,11 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                       setup: &Setup,
                       now: Instant|
      -> Vec<EngineEffect> {
+        // A config that cannot be read to its end is left as it is: what runs keeps running and the links of the skills stay, until the file is whole again (b4838).
+        let Some((enabled, user_configs)) = setup.backend.read_config() else {
+            return Vec::new();
+        };
         let discovered = crate::plugin_included::Roots::of(&setup.plugins_dir).discover();
-        let (enabled, user_configs) = setup.backend.load_config();
         first_look(engine, approvals, &discovered, &enabled, &setup.data_dir);
         let lib = crate::library::Library::at(setup.data_dir.join("library"))
             .with_plugins(&setup.plugins_dir, enabled.iter().cloned());
@@ -4601,6 +4687,12 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 );
             }
             Ok(ControlMsg::StdoutLine { id, run_id, line }) => {
+                // The line is off the queue: its reader may put the next one on. A line of a process that is gone counted for nothing (its reader was told to stop).
+                if let Some(proc) = procs.get(&id)
+                    && proc.run_id == run_id
+                {
+                    proc.room.0.taken(line.len());
+                }
                 let (mut effects, host_call) = engine.on_stdout_line(&id, run_id, &line, now);
                 if let Some((req_id, call)) = host_call {
                     let result = dispatch_server_call(&mut engine, &setup, &id, call, now);
@@ -4951,21 +5043,16 @@ fn apply_effects(
                         let tx_out = self_tx.clone();
                         let id_out = id.clone();
                         let max_line = setup.budgets.max_line_bytes;
+                        let room = Arc::new(waiting::Waiting::default());
+                        let room_reader = Arc::clone(&room);
                         std::thread::spawn(move || {
                             let mut reader = BufReader::new(stdout);
-                            while let Ok(Some(line)) = read_bounded_line(&mut reader, max_line) {
-                                if tx_out
-                                    .send(ControlMsg::StdoutLine {
-                                        id: id_out.clone(),
-                                        run_id,
-                                        line,
-                                    })
-                                    .is_err()
-                                {
-                                    return;
-                                }
+                            let ended = waiting::pump(&mut reader, max_line, &room_reader, |line| {
+                                tx_out.send(ControlMsg::StdoutLine { id: id_out.clone(), run_id, line }).is_ok()
+                            });
+                            if ended {
+                                let _ = tx_out.send(ControlMsg::StdoutEof { id: id_out, run_id });
                             }
-                            let _ = tx_out.send(ControlMsg::StdoutEof { id: id_out, run_id });
                         });
 
                         let data_dir_err = setup.data_dir.clone();
@@ -4986,6 +5073,7 @@ fn apply_effects(
                                 stdin_tx,
                                 write_started,
                                 queue_full_since: None,
+                                room: waiting::Gate(room),
                             },
                         );
                     }
@@ -5162,6 +5250,8 @@ mod hostile_tests;
 #[cfg(test)]
 mod wait_tests;
 #[cfg(test)]
+mod half_typed_tests;
+#[cfg(test)]
 mod kept_tests;
 #[cfg(test)]
 mod source_record_tests;
@@ -5178,6 +5268,24 @@ mod compose_cut_tests;
 // The head of this file, which a plugin's author reads first, gives the limits of a scene as the host holds them.
 #[cfg(test)]
 mod head_limits_tests;
+// The name and the description of a plugin are cut when its manifest is read (b4901).
+#[cfg(test)]
+mod name_cut_tests;
+// The keys that the copies of a layer's motion may make (b4902).
+#[cfg(test)]
+mod copied_keys_tests;
+// A line is added to a plugin's log with no read of the file, and a host that says nothing gives no list (b4915).
+#[cfg(test)]
+mod log_and_list_tests;
+// A picture path that names a device of Windows (b4886).
+#[cfg(test)]
+mod device_parts_tests;
+// The line that an error of a manifest is said to be at (b4917).
+#[cfg(test)]
+mod line_of_tests;
+// The lines of a plugin's output that wait for the supervisor: a reader that waits for room at the bound, through a real stand-in plugin as well (b4903).
+#[cfg(test)]
+mod waiting_tests;
 // Which file a word of `run` stands for on this system (`demo.exe` where cargo builds that): the program that is started and the files that an approval pins.
 #[cfg(test)]
 mod run_names_tests;

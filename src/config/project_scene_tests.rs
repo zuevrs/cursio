@@ -7,6 +7,11 @@ use super::{Config, ThreadBackground};
 use crate::config_edit::{self, Change, Pick};
 use std::path::Path;
 
+/// A scene of the Open Scenes plugin as a setting: the stand-in for a look that is not the field and not the plain ground.
+fn scene(word: &str) -> ThreadBackground {
+    ThreadBackground::Scene(format!("open-scenes/{word}"))
+}
+
 fn read(text: &str) -> Config {
     Config::parse(text).unwrap_or_else(|why| panic!("{text:?}: {why}"))
 }
@@ -43,18 +48,18 @@ fn a_project_may_say_what_stands_behind_its_threads_and_the_key_has_nothing_to_d
 #[test]
 fn a_table_that_says_a_background_gives_it_to_its_folder_and_to_the_folders_under_it_and_to_no_other() {
     let alpha = whole("/work/alpha");
-    let config = read(&format!("thread_background = \"dots\"\n[projects.\"{}\"]\nthread_background = \"aurora\"\n", written(&alpha)));
+    let config = read(&format!("thread_background = \"open-scenes/dots\"\n[projects.\"{}\"]\nthread_background = \"open-scenes/aurora\"\n", written(&alpha)));
     let own = view_of(&config, &alpha);
-    assert_eq!(own.thread_background, ThreadBackground::Aurora);
+    assert_eq!(own.thread_background, scene("aurora"));
     assert!(own.is_set(Key::ThreadBackground));
     let under = view_of(&config, &whole("/work/alpha/src/deep"));
-    assert_eq!((under.thread_background.clone(), under.is_set(Key::ThreadBackground)), (ThreadBackground::Aurora, true), "a folder under the project is the project's");
+    assert_eq!((under.thread_background.clone(), under.is_set(Key::ThreadBackground)), (scene("aurora"), true), "a folder under the project is the project's");
     for other in ["/work/beta", "/work"].map(whole) {
         let view = view_of(&config, &other);
-        assert_eq!((view.thread_background.clone(), view.is_set(Key::ThreadBackground)), (ThreadBackground::Dots, false), "{other}: the general one");
+        assert_eq!((view.thread_background.clone(), view.is_set(Key::ThreadBackground)), (scene("dots"), false), "{other}: the general one");
     }
-    assert_eq!(config.general_view().thread_background, ThreadBackground::Dots, "what no table changes is the general setting");
-    assert_eq!(config.thread_background, ThreadBackground::Dots, "and the general setting is not moved by a project's");
+    assert_eq!(config.general_view().thread_background, scene("dots"), "what no table changes is the general setting");
+    assert_eq!(config.thread_background, scene("dots"), "and the general setting is not moved by a project's");
 }
 
 #[test]
@@ -67,9 +72,9 @@ fn a_scene_of_a_plugin_is_a_background_a_project_may_say_and_it_is_kept_as_writt
 #[test]
 fn a_word_that_is_no_background_is_told_and_the_general_one_stands() {
     let alpha = whole("/work/alpha");
-    let config = read(&format!("thread_background = \"dusk\"\n[projects.\"{}\"]\nthread_background = \"plasma\"\n", written(&alpha)));
+    let config = read(&format!("thread_background = \"open-scenes/dusk\"\n[projects.\"{}\"]\nthread_background = \"plasma\"\n", written(&alpha)));
     let view = view_of(&config, &alpha);
-    assert_eq!((view.thread_background.clone(), view.is_set(Key::ThreadBackground)), (ThreadBackground::Dusk, false));
+    assert_eq!((view.thread_background.clone(), view.is_set(Key::ThreadBackground)), (scene("dusk"), false));
     assert!(config.projects.problems.iter().any(|line| line.contains("thread_background is not a background")), "{:?}", config.projects.problems);
     let number = read(&format!("[projects.\"{}\"]\nthread_background = 3\n", written(&alpha)));
     assert!(number.projects.problems.iter().any(|line| line.contains("thread_background")), "a number is told too: {:?}", number.projects.problems);
@@ -86,18 +91,18 @@ fn it_is_known_whether_any_project_says_a_background_so_that_a_frame_asks_only_w
 
 #[test]
 fn the_pick_of_a_background_for_a_project_is_written_in_its_table_and_taken_out_again() {
-    let text = "thread_background = \"dots\"\n";
+    let text = "thread_background = \"open-scenes/dots\"\n";
     let alpha = whole("/work/alpha");
-    let set = config_edit::apply(text, &Pick::ThreadBackground(ThreadBackground::Aurora).changes_for(&alpha)).unwrap();
-    assert!(set.contains(&format!("[projects.{}]", made_key(&alpha))) && set.contains("thread_background = \"aurora\""), "{set}");
-    assert!(set.starts_with("thread_background = \"dots\"\n"), "the general key stays where it was: {set}");
+    let set = config_edit::apply(text, &Pick::ThreadBackground(scene("aurora")).changes_for(&alpha)).unwrap();
+    assert!(set.contains(&format!("[projects.{}]", made_key(&alpha))) && set.contains("thread_background = \"open-scenes/aurora\""), "{set}");
+    assert!(set.starts_with("thread_background = \"open-scenes/dots\"\n"), "the general key stays where it was: {set}");
     let config = read(&set);
-    assert_eq!(config.thread_background, ThreadBackground::Dots, "the general one did not move");
-    assert_eq!(view_of(&config, &alpha).thread_background, ThreadBackground::Aurora);
+    assert_eq!(config.thread_background, scene("dots"), "the general one did not move");
+    assert_eq!(view_of(&config, &alpha).thread_background, scene("aurora"));
     let forget = Change::ResetForProject { folder: alpha.clone(), table: "", key: "thread_background" };
     let reset = config_edit::apply(&set, &[forget]).unwrap();
     assert!(!reset.contains("[projects"), "a table that is left with nothing goes with its key: {reset}");
-    assert_eq!(view_of(&read(&reset), &alpha).thread_background, ThreadBackground::Dots, "the project follows the general one again");
+    assert_eq!(view_of(&read(&reset), &alpha).thread_background, scene("dots"), "the project follows the general one again");
 }
 
 #[test]

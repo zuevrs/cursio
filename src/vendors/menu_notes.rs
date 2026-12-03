@@ -5,7 +5,9 @@
 //! - the command that the agent's own help names for listing its models and that Cursio has NEVER run (`ModelList::None`): the tab of such an agent says that its models appear when a Thread
 //!   opens, and names the command that was left alone, so a person sees why the list is empty and that nothing hid it. Nothing is run to find out (an agent's list is asked only by what
 //!   its card says is safe, and the account of the person is never used for it);
-//! - why an agent has no Effort row: how much Cursor Agent's model thinks is part of the model it is (a model and the one with `-thinking` after its id), so no level stands under its tab.
+//! - why an agent has no Effort row: how much Cursor Agent's model thinks is part of the model it is (a model and the one with `-thinking` after its id), so no level stands under its tab; Gemini CLI
+//!   and Devin name no setting for it at all (their own helps have no flag, and a session of either lists no level); Droid's levels depend on the model that is chosen, and so on the account that lists
+//!   the models. An agent that has levels shows the row instead, and one whose card has no reason says only that it offered none the last time (`ModelMenu::foot_words`).
 
 use super::{VendorId, VendorSpec};
 
@@ -21,6 +23,14 @@ pub struct MenuNotes {
 /// What Cursor Agent's tab says in the place of the Effort row.
 const CURSOR_NO_EFFORT: &str = tr_const!("Effort is part of the model's name.");
 
+/// What the tabs of Gemini CLI and Devin say in the place of the Effort row: Gemini CLI's help (0.68.0, 2026-11-21) has no flag for how much a model thinks and a real `session/new` of it lists `modes` and
+/// `models` and no level; Devin's help names no flag or setting for it either (its global flags are `--model`, `--permission-mode`, `--sandbox` and the like).
+const NO_EFFORT_SETTING: &str = tr_const!("It has no effort setting.");
+
+/// What Droid's tab says in the place of the Effort row: its `-r` takes the levels that the chosen model supports, and `droid exec --help` lists them model by model for the signed-in account (SEEN,
+/// 2026-11-21, Droid 1.17.0: a home with no sign-in lists only `Auto Model`, which has none), so there is no one list of levels that a card could hold.
+const DROID_LEVELS_BY_MODEL: &str = tr_const!("Which levels there are depends on the model.");
+
 impl MenuNotes {
     /// A card that has nothing to say of an empty place.
     pub const NONE: MenuNotes = MenuNotes { list_command: None, no_effort: None };
@@ -31,13 +41,13 @@ impl VendorSpec {
     pub fn menu_notes(&self) -> MenuNotes {
         match self.id {
             // Its help (0.68.0, 2026-11-21) names `gemini models` and `--list-models`; neither was run to see what it prints.
-            VendorId::Gemini => MenuNotes { list_command: Some("gemini models"), ..MenuNotes::NONE },
+            VendorId::Gemini => MenuNotes { list_command: Some("gemini models"), no_effort: Some(NO_EFFORT_SETTING) },
             // `devin models list` exists and its output was never seen.
-            VendorId::Devin => MenuNotes { list_command: Some("devin models list"), ..MenuNotes::NONE },
+            VendorId::Devin => MenuNotes { list_command: Some("devin models list"), no_effort: Some(NO_EFFORT_SETTING) },
             // Its own `models` command prints a table that no reader here takes yet.
             VendorId::Antigravity => MenuNotes { list_command: Some("agy models"), ..MenuNotes::NONE },
             // Its page says that its help for `exec` prints the available models, and nobody has run it to see how.
-            VendorId::Droid => MenuNotes { list_command: Some("droid exec --help"), ..MenuNotes::NONE },
+            VendorId::Droid => MenuNotes { list_command: Some("droid exec --help"), no_effort: Some(DROID_LEVELS_BY_MODEL) },
             // Its own help names no flag for how much the model thinks: a thinking model is another model id.
             VendorId::Cursor => MenuNotes { no_effort: Some(CURSOR_NO_EFFORT), ..MenuNotes::NONE },
             _ => MenuNotes::NONE,
@@ -64,6 +74,19 @@ mod tests {
             assert!(spec.binaries.contains(&program), "{}: `{command}` is a command of its own program, one of {:?}", spec.display_name, spec.binaries);
         }
         assert!(named >= 4, "Gemini CLI, Devin, Antigravity and Droid name one: {named}");
+    }
+
+    /// A card that says why its tab has no Effort row is one that offers no row of levels of its own: Antigravity and dsh, whose sessions list levels, say nothing and show the row, and a card with a
+    /// reason is told here to drop it with the day it gets a way to list levels.
+    #[test]
+    fn the_reason_for_no_effort_row_is_said_only_by_the_cards_that_have_one() {
+        let mut says: Vec<&str> = crate::vendors::all().iter().filter(|id| id.spec().menu_notes().no_effort.is_some()).map(|id| id.spec().key).collect();
+        says.sort_unstable();
+        assert_eq!(says, ["cursor", "devin", "droid", "gemini"], "the cards whose own helps name no setting of levels, or whose levels depend on the model");
+        for key in ["antigravity", "dsh"] {
+            let id = crate::vendors::by_key(key).expect("a card");
+            assert_eq!(id.spec().menu_notes().no_effort, None, "{key}: its sessions list levels, so its tab shows the row and no reason");
+        }
     }
 
     /// No row of the card is left for the cards that have nothing to say: the default is none, and the slice never makes up a command.

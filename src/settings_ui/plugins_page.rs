@@ -136,7 +136,7 @@ fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String; 2]) -> Vec
                     .flex_wrap()
                     .gap(px(6.0))
                     .child(SharedString::from(tr_f!("Declares: {}", unkept.join(", "))))
-                    .child(div().text_color(theme.text_faint).child(SharedString::from(crate::plugin_host::needs::NOT_ENFORCED))),
+                    .child(div().text_color(theme.text_faint).child(SharedString::from(tr!(crate::plugin_host::needs::NOT_ENFORCED)))),
                 move || declares_id,
             )
             .into_any_element(),
@@ -392,7 +392,7 @@ impl SettingsView {
                 words: "plugins plugin small programs commands chips tabs extensions older server app quit end sessions",
                 body: self.lead(self.plugins_lead_line()).into_any_element(),
             });
-            items.push(Item::Trouble(SharedString::from(plugin_words::OLDER_SERVER)));
+            items.push(Item::Trouble(SharedString::from(tr!(plugin_words::OLDER_SERVER))));
             return items;
         }
         items.push(Item::Block {

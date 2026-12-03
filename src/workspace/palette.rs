@@ -3,6 +3,7 @@ use crate::catalogue;
 use crate::controls::{AgentKind, Host, no_agent_found_line};
 use crate::palette::RowTip;
 use crate::palette::goto::Narrow;
+use crate::theme::SchemeOf;
 
 /// The most of a selection that the search of the files is opened with: a line of code or a sentence, never a page.
 const SEED_MOST: usize = 120;
@@ -318,7 +319,7 @@ impl Workspace {
                 if browser {
                     self.browser_name()
                 } else if self.is_new_tab(tab) {
-                    crate::chat_ui::start_page::NEW_TAB.to_string()
+                    tr!(crate::chat_ui::start_page::NEW_TAB).to_string()
                 } else {
                     terminal.heading()
                 }

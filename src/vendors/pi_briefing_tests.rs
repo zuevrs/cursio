@@ -117,10 +117,20 @@ console.log(JSON.stringify({{ events: [...handlers.keys()], first: first ?? null
     assert_eq!(outside["first"], json!("no handler"), "{outside}");
     assert_eq!(times_asked(), 0, "a pi that is not in a pane of Cursio asks nothing of it");
 
-    // 5. A pane with no `cursio` to ask, and a `cursio` that fails: pi starts as it always did.
+    // 5. A `cursio` that is there and fails: pi starts as it always did, and the status is still told.
+    let failing = dir.join("failing-cursio");
+    crate::testkit::stage::executable(&failing, "#!/bin/sh\nexit 3\n");
+    crate::testkit::stage::first_run(&failing);
+    let failed = run(&[pane[0], pane[1], ("NOTE", note_word), ("RUN_PROMPT", base), ("CURSIO_BIN", failing.to_str().unwrap())]);
+    assert_eq!((&failed["first"], &failed["second"]), (&Value::Null, &Value::Null), "{failed}");
+    assert_eq!(told_the_terminal(&failed), 2, "{failed}");
+
+    // 5b. A pane whose `cursio` is not there at all. MENDED to the new fact: this case stood as "pi starts as it always did", with the status told, from a path that was not there. The program
+    // that the pane names being gone, the extension now takes no hook and says nothing (`extension_program_gone_tests` holds it for both extensions).
     let lost = run(&[pane[0], pane[1], ("NOTE", note_word), ("RUN_PROMPT", base), ("CURSIO_BIN", "/nonexistent/cursio")]);
-    assert_eq!((&lost["first"], &lost["second"]), (&Value::Null, &Value::Null), "{lost}");
-    assert_eq!(told_the_terminal(&lost), 2, "{lost}");
+    assert_eq!(lost["events"], json!([]), "{lost}");
+    assert_eq!(lost["first"], json!("no handler"), "{lost}");
+    assert_eq!(told_the_terminal(&lost), 0, "{lost}");
 
     // 6. A prompt that pi did not hand over is not made up: the words are added to something, never put in its place.
     let none = run(&[pane[0], pane[1], ("NOTE", note_word)]);

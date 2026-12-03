@@ -107,7 +107,8 @@ fn a_note_of_a_press_that_could_not_be_carried_out_is_known_by_its_key_and_by_th
 
 /// The sources of this slice, as a path from the root of the crate: the Thread's states and the words of an error that it has, the first screen, the
 /// controls that the pages share, the notifications, the check for updates, and the words of what runs.
-const AREA: [&str; 22] = [
+// MENDED to the new fact (the crate cut, item 2): `src/motion_flags.rs` is of the slice, since the flags of motion, and the names of the variables that they read, went there from `widgets.rs`.
+const AREA: [&str; 23] = [
     "src/chat_states.rs",
     "src/chat_states/ended.rs",
     "src/chat_states/errors_form.rs",
@@ -115,6 +116,7 @@ const AREA: [&str; 22] = [
     "src/controls.rs",
     "src/controls/limits_card.rs",
     "src/io_words.rs",
+    "src/motion_flags.rs",
     "src/notify.rs",
     "src/notify/tone.rs",
     "src/plugin_toast.rs",
@@ -179,8 +181,8 @@ fn no_probe_name_variable_of_the_environment_or_word_of_the_engine_is_put_behind
         ("src/chrome_buttons.rs", "side-eye"),
         ("src/chrome_buttons.rs", "pane-close"),
         ("src/notify.rs", "CURSIO_NOTIFY_LOG"),
-        ("src/widgets.rs", "CURSIO_MOTION"),
-        ("src/widgets.rs", "CURSIO_GOLDEN"),
+        ("src/motion_flags.rs", "CURSIO_MOTION"),
+        ("src/motion_flags.rs", "CURSIO_GOLDEN"),
         ("src/welcome_ui.rs", "welcome-switch"),
         ("src/welcome_ui/folders_page.rs", "welcome-folders-start"),
         ("src/chat_states.rs", "Parse error"),

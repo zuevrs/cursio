@@ -17,8 +17,9 @@ use crate::testkit::scratch::Scratch;
 /// The programs that the repository keeps beside the plugins of Luau code: none of them comes with the app, because a program is started by a person's say-so and never by the app's.
 const PROGRAMS: [&str; 3] = ["open-prs", "test-watch", "reviewer"];
 
-/// Together, what the pictures of the plugins that come with the app may weigh: ten mebibytes, where it was six, since the app carries thirty-two scenes now (the twelve painted ones of
-/// project-grounds and the twenty of open-scenes), which weigh a little under eight and a half.
+/// Together, what the pictures of the plugins that come with the app may weigh: ten mebibytes, where it was six, since the app carried thirty-two scenes (the twelve painted ones of
+/// project-grounds and the twenty of open-scenes), which weighed a little under eight and a half. The app carries thirty-eight now, those of open-scenes alone (twenty in parts and eighteen
+/// that a program draws, each with its still picture), which weigh under four.
 const PICTURES_TOGETHER: u64 = 10 * 1024 * 1024;
 
 /// The least a picture of a scene is across and down, so that it covers a pane of an ordinary window without being blown up: of a layer that is the whole picture, its own size, and of a part, the size of the
@@ -102,14 +103,22 @@ fn every_scene_of_a_plugin_that_comes_with_the_app_has_its_layers_and_each_pictu
         let mut ids = BTreeSet::new();
         for scene in &found.scenes {
             assert!(ids.insert(scene.id.clone()), "{name}: the scene {} is named twice", scene.id);
-            assert!(scene.layers.len() >= 2, "{name}/{}: a scene of one layer has no depth", scene.id);
-            let depths: Vec<f32> = scene.layers.iter().map(|layer| layer.depth).collect();
-            // MENDED to the new fact (rule 8): the layers of a scene are the cuts of one drawing now, so the parts of one plane share a depth, and a far part that nothing covers (the stars of Honu Lagoon) is drawn
-            // last and keeps the depth of the back layer. Each layer lies at least as deep as the one behind it, or no deeper than the back layer, and the scene has more than one depth.
-            let back = depths[0];
-            assert!(depths.windows(2).all(|pair| pair[0] <= pair[1] || pair[1] <= back), "{name}/{}: each layer lies as deep as the one behind it or deeper: {depths:?}", scene.id);
-            assert!(depths.iter().any(|depth| *depth > back), "{name}/{}: every layer lies as deep as the back one, so nothing moves against another: {depths:?}", scene.id);
-            assert!(scene.travels(), "{name}/{}: a scene that cannot move with the pointer is no scene of this plugin", scene.id);
+            if scene.shader.is_some() {
+                // MENDED to the new fact (rule 8): a scene that a program of the app draws is its one still picture, and the program is what moves and answers the hand, so it has no layers to set against
+                // one another; what is asked of it is that the program it names is one the app carries.
+                assert_eq!(scene.layers.len(), 1, "{name}/{}: a scene that a program draws is its still picture", scene.id);
+                #[cfg(all(feature = "gui", target_os = "macos"))]
+                assert!(crate::chat_ui::shader_scenes::program(scene.shader.as_deref().unwrap_or_default()).is_some(), "{name}/{}: the program it names is not one the app carries", scene.id);
+            } else {
+                assert!(scene.layers.len() >= 2, "{name}/{}: a scene of one layer has no depth", scene.id);
+                let depths: Vec<f32> = scene.layers.iter().map(|layer| layer.depth).collect();
+                // MENDED to the new fact (rule 8): the layers of a scene are the cuts of one drawing now, so the parts of one plane share a depth, and a far part that nothing covers (the stars of Honu Lagoon) is drawn
+                // last and keeps the depth of the back layer. Each layer lies at least as deep as the one behind it, or no deeper than the back layer, and the scene has more than one depth.
+                let back = depths[0];
+                assert!(depths.windows(2).all(|pair| pair[0] <= pair[1] || pair[1] <= back), "{name}/{}: each layer lies as deep as the one behind it or deeper: {depths:?}", scene.id);
+                assert!(depths.iter().any(|depth| *depth > back), "{name}/{}: every layer lies as deep as the back one, so nothing moves against another: {depths:?}", scene.id);
+                assert!(scene.travels(), "{name}/{}: a scene that cannot move with the pointer is no scene of this plugin", scene.id);
+            }
             for layer in &scene.layers {
                 // A layer with no picture only carries the parts that follow it.
                 if layer.is_node() {

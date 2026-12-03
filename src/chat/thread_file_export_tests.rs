@@ -109,7 +109,7 @@ fn a_card_that_asked_something_is_no_entry_and_nothing_of_a_secret_that_it_took_
     // The card that asks for a token and the one that asks to let a command run: neither is a row of any saved Thread, and a hostile agent may put the value into its words.
     const SECRET: &str = "ghp_Zq9XkLm2NvB7rT4wYd8sPa3UeCh6JfG1oI5";
     let card = |title: String, secret: bool| {
-        Item::Ask(Ask {
+        Item::Ask(Box::new(Ask {
             id: 7,
             what: AskKind::Question,
             title,
@@ -117,7 +117,7 @@ fn a_card_that_asked_something_is_no_entry_and_nothing_of_a_secret_that_it_took_
             offers: vec![SECRET.to_string()],
             shape: Shape { secret, typed: Some(SECRET.to_string()), free: secret.then(|| "Type the answer".to_string()), ..Shape::default() },
             answer: Some(Answer { label: Some(SECRET.to_string()), ok: true }),
-        })
+        }))
     };
     let mut log = ChatLog { who: "Beta".into(), ..ChatLog::default() };
     log.put(user("push it when the token is in"));

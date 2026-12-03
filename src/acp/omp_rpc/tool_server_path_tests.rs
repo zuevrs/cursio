@@ -23,7 +23,7 @@ fn a_tool_server_that_is_only_a_name_is_not_found_on_the_path_that_its_own_entry
     let folder = scratch.create();
     planted(folder, "cursio-planted-tool");
     let env = [("PATH".to_string(), folder.display().to_string())];
-    let started = StdioMcpClient::spawn("cursio-planted-tool", &[], &env);
+    let started = StdioMcpClient::spawn_within("cursio-planted-tool", &[], &env, WAITS);
     assert!(started.is_err(), "the planted program says nothing of a tool server");
     assert!(!folder.join("started").exists(), "a program called so in the folder that the entry's PATH names was started");
 }
@@ -34,7 +34,7 @@ fn a_tool_server_that_is_given_a_way_is_started_as_given() {
     let scratch = Scratch::new("omp-tool-way");
     let folder = scratch.create();
     let program = planted(folder, "tool-server");
-    let started = StdioMcpClient::spawn(&program.display().to_string(), &[], &[]);
+    let started = StdioMcpClient::spawn_within(&program.display().to_string(), &[], &[], WAITS);
     assert!(started.is_err(), "it says nothing of a tool server");
     assert!(folder.join("started").exists(), "the program that the entry names by its way was not started");
 }

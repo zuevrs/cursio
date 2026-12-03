@@ -27,7 +27,7 @@ pub mod nest;
 pub mod steps;
 pub use steps::{Answers, Pace, Step};
 // Only the window's rows and its painter name these four, so a build with no window has no use for them.
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use steps::{Density, Effect, Offer, Strength};
 
 /// The shapes of canvas that a scene may have, its width over its height: from a tall phone to an ultrawide screen.
@@ -240,6 +240,13 @@ pub struct SceneData {
     pub pointer: Option<PointerAnswer>,
     /// The shape of the canvas that the scene's parts are cut from, its width over its height (`PluginBackgroundSpec::canvas`): set for a scene that has a part, a node or a layer that follows another.
     pub canvas: Option<f32>,
+    /// The program of the app that draws the scene by the pixel (`PluginBackgroundSpec::shader`), by its name. The window runs the program only where it carries one of that name and the computer can;
+    /// otherwise the first layer is what shows.
+    pub shader: Option<String>,
+    /// The kind of window the scene says it is made for (`PluginBackgroundSpec::dark`): none where the manifest does not say, and the card then measures its first picture.
+    pub dark: Option<bool>,
+    /// The id of the scene of the same plugin that is this one's twin for the other kind of window (`PluginBackgroundSpec::twin`).
+    pub twin: Option<String>,
 }
 
 impl SceneData {
@@ -299,6 +306,9 @@ impl SceneData {
             answers: Answers::default(),
             pointer: None,
             canvas: None,
+            shader: None,
+            dark: None,
+            twin: None,
         }
     }
 }
@@ -477,6 +487,9 @@ fn read_scene(plugin: &str, spec: &PluginBackgroundSpec, root: &Path) -> Result<
         answers: Answers::default(),
         pointer: spec.pointer,
         canvas,
+        shader: spec.shader.as_deref().map(str::trim).filter(|name| is_valid_scene_id(name)).map(str::to_string),
+        dark: spec.dark,
+        twin: spec.twin.as_deref().map(str::trim).filter(|id| is_valid_scene_id(id)).map(str::to_string),
     })
 }
 
@@ -542,10 +555,18 @@ pub fn scenes_in(roots: &Roots, enabled: &[String], approvals: &ApprovalStore, s
 /// the file holds in `[plugin.ID]`, if it holds one. Where it holds none, or one that is no step the plugin offers, the plugin's own `[[settings]]` say where the setting begins, and a plugin that declares none
 /// has the scene as it was made.
 pub fn scenes_in_with(roots: &Roots, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool, words: &dyn Fn(&str, &str) -> Option<String>) -> Found {
+    scenes_in_kept(roots, enabled, approvals, safe_mode, words, None)
+}
+
+/// The same, with the readings of the plugins' folders that `memo` holds given again while the manifest and every picture stand as they were (`kept::Kept`, b4916): the window's own pass takes one, so that a
+/// change of a chip of some plugin is not a reading of every picture of every scene. With none, every folder is read.
+pub fn scenes_in_kept(roots: &Roots, enabled: &[String], approvals: &ApprovalStore, safe_mode: bool, words: &dyn Fn(&str, &str) -> Option<String>, memo: Option<&kept::Kept>) -> Found {
     let mut found = Found::default();
     if safe_mode {
         return found;
     }
+    // The plugins that were given a reading from `memo` in this pass: what is kept of any other is let go of at the end.
+    let mut read_for: Vec<String> = Vec::new();
     let mut ids: Vec<&String> = enabled.iter().filter(|id| is_valid_plugin_id(id)).collect();
     ids.sort();
     ids.dedup();
@@ -562,7 +583,13 @@ pub fn scenes_in_with(roots: &Roots, enabled: &[String], approvals: &ApprovalSto
             Some(setting) => setting.chosen(word.as_deref()),
             None => word.as_deref().and_then(Follow::from_word).unwrap_or_default(),
         };
-        let mut pack = read_pack(manifest, &plugin.dir);
+        let mut pack = match memo {
+            Some(memo) => {
+                read_for.push(id.clone());
+                memo.pack(&plugin, manifest, std::time::SystemTime::now())
+            }
+            None => read_pack(manifest, &plugin.dir),
+        };
         for scene in &mut pack.scenes {
             scene.follow = follow;
             scene.follow_setting = offered.clone();
@@ -570,6 +597,9 @@ pub fn scenes_in_with(roots: &Roots, enabled: &[String], approvals: &ApprovalSto
         }
         found.scenes.extend(pack.scenes);
         found.skipped.extend(pack.skipped);
+    }
+    if let Some(memo) = memo {
+        memo.keep_only(&read_for);
     }
     found
 }
@@ -592,7 +622,6 @@ pub fn scenes_may_differ(old: &crate::config::Config, new: &crate::config::Confi
 
 /// The scenes of the plugins on this computer, from its own folder and its own file: what the window gives the list of backgrounds. A window that shows another Computer asks this too, and
 /// never that Computer's server, so no code and no picture of a foreign machine is read.
-#[cfg(feature = "gui")]
 pub fn here(config: &crate::config::Config) -> Vec<std::sync::Arc<SceneData>> {
     let roots = Roots::here();
     let on = crate::plugin_included::on(config, &roots);
@@ -601,13 +630,23 @@ pub fn here(config: &crate::config::Config) -> Vec<std::sync::Arc<SceneData>> {
         return Vec::new();
     }
     let approvals = ApprovalStore::load(&crate::config::data_dir());
-    let found = scenes_in_with(&roots, &on, &approvals, crate::plugin_host::is_safe_mode(), &|id, key| setting_word(config, id, key));
+    // What was read of a plugin's folder is kept for the next look: the window looks at every change of the list of plugins, a chip's included, and most of them change no picture.
+    static KEPT: kept::Kept = kept::Kept::new();
+    let found = scenes_in_kept(&roots, &on, &approvals, crate::plugin_host::is_safe_mode(), &|id, key| setting_word(config, id, key), Some(&KEPT));
     // A scene that is left out says why for whoever runs with `CURSIO_LOG=1` (`logging`): a plugin's author has nowhere else to look.
     for left_out in &found.skipped {
-        log::info!("the scene `{}/{}` is left out: {}", left_out.plugin, left_out.scene, left_out.why);
+        crate::host::info(module_path!(), format_args!("the scene `{}/{}` is left out: {}", left_out.plugin, left_out.scene, left_out.why));
     }
     found.scenes.into_iter().map(std::sync::Arc::new).collect()
 }
+
+// What the window keeps of a plugin's scenes between two looks, by the stamps of the files (b4916).
+#[path = "plugin_scenes_kept.rs"]
+pub(crate) mod kept;
+
+#[cfg(test)]
+#[path = "plugin_scenes_kept_tests.rs"]
+mod kept_tests;
 
 #[cfg(test)]
 #[path = "plugin_scenes_tests.rs"]
@@ -639,6 +678,10 @@ mod strokes_tests;
 #[cfg(test)]
 #[path = "plugin_scenes_shipped_tests.rs"]
 mod shipped_tests;
+
+#[cfg(test)]
+#[path = "plugin_scenes_program_tests.rs"]
+mod program_tests;
 
 #[cfg(all(test, windows))]
 #[path = "plugin_scenes_junction_tests.rs"]

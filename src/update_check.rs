@@ -93,8 +93,7 @@ pub fn own_run() -> bool {
     if cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some() {
         return false;
     }
-    #[cfg(feature = "offscreen")]
-    if crate::widgets::deterministic_clock() {
+    if crate::motion_flags::deterministic_clock() {
         return false;
     }
     true

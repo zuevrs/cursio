@@ -1,0 +1,8 @@
+# Ripple Tank: where every creature is, the wave field (one texel to four points, stepped twice a frame), and the picture.
+fps 30
+state cast rgba32f fixed 30 3
+state tank rgba16f cells 4
+pass fs_ripple_cast target cast reads cast tank
+pass fs_ripple_tank_a target tank reads tank cast
+pass fs_ripple_tank_b target tank reads tank cast
+pass fs_ripple_view target screen reads cast tank

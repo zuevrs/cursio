@@ -16,13 +16,14 @@ fn titles_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Set
 }
 
 #[gpui_kit::test]
-fn the_switch_follows_the_merged_rows_and_stands_before_the_agent_line_and_its_number_is_there_only_while_it_is_on(cx: &mut TestAppContext) {
+fn the_switch_follows_the_merged_rows_and_the_agent_line_and_its_number_is_there_only_while_it_is_on(cx: &mut TestAppContext) {
     for days in [0, 30] {
         let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config { worktree_idle_days: days, ..Config::default() });
         let titles = titles_of(cx, handle, &view);
         let at = |title: &str| titles.iter().position(|have| *have == title).unwrap_or_else(|| panic!("{title} is a row of the page ({days} days): {titles:?}"));
         assert!(at(IDLE_TITLE) > at("Clean up merged Tasks"), "after the clean-up of what was merged ({days} days): {titles:?}");
-        assert!(at("Remove agent Co-Authored-By line") > at(IDLE_TITLE), "and before the line that a merge leaves ({days} days): {titles:?}");
+        // MENDED to the new fact (b4532, rule 8): the line that a merge leaves stands with the clean-up of what was merged, under `After a merge`, and the idle rule begins the card `Clean up` after them.
+        assert!(at("Remove agent Co-Authored-By line") < at(IDLE_TITLE), "the line that a merge leaves is before the rule of what nobody used ({days} days): {titles:?}");
         assert_eq!(titles.contains(&IDLE_DAYS_TITLE), days > 0, "the number is a row while the switch is on and none while it is off: {titles:?}");
         if days > 0 {
             assert_eq!(at(IDLE_DAYS_TITLE), at(IDLE_TITLE) + 1, "the number is the row under its switch: {titles:?}");

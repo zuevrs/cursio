@@ -609,7 +609,7 @@ impl SideCard {
             .child(sentence);
         // The button of the Thread's own error row, for the same thing: the question is asked again, here of a new side.
         let again = named(
-            cards::error_button(Button::new("chat-side-retry").label(chat_states::words::TRY_AGAIN), theme, cx)
+            cards::error_button(Button::new("chat-side-retry").label(tr!(chat_states::words::TRY_AGAIN)), theme, cx)
                 .key_context(controls::stop_context("chat-side-retry"))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.again(cx))),
             || "chat-side-retry".to_string(),

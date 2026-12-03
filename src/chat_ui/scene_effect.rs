@@ -158,33 +158,86 @@ pub fn clearing(room: Room, x: f32, y: f32) -> f32 {
     1.0 - (1.0 - LEAST) * in_column * lower
 }
 
-/// The colour that the layers make at the point `x`, `y` of the room, laid on each other from the back to the front, each by its own alpha and the opacity of its pose: red, green and blue (0 to 1, not
-/// multiplied by the alpha) and the alpha they make together. A point that no layer covers is nothing.
-pub fn composed(sources: &[Source<'_>], x: f32, y: f32) -> [f32; 4] {
-    let (mut red, mut green, mut blue, mut alpha) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-    for source in sources {
+/// How far outside a layer's box, in points, a point may lie and still be asked of the layer by the exact test: that test divides, and a division can take a point that lies a hair outside onto the box. A point
+/// further out than this is left out of the layer without the divisions (b4916).
+const EDGE: f32 = 0.01;
+
+/// The colours that layers make where they lie on each other, laid one at a time from the back to the front.
+#[derive(Default)]
+struct Pile {
+    red: f32,
+    green: f32,
+    blue: f32,
+    alpha: f32,
+}
+
+impl Pile {
+    /// Lays `source` on what lies there, if the layer covers the point `x`, `y` of the room.
+    fn lay(&mut self, source: &Source<'_>, x: f32, y: f32) {
+        #[cfg(test)]
+        visits::count();
         if source.opacity <= 0.0 || source.at.w <= 0.0 || source.at.h <= 0.0 || source.size.0 == 0 || source.size.1 == 0 {
-            continue;
+            return;
+        }
+        // A point well outside the layer's box is outside it by the exact test below as well: this spares that test's two divisions for every layer that does not lie at the point, which is most of them in a scene made of parts.
+        if x < source.at.x - EDGE || x > source.at.x + source.at.w + EDGE || y < source.at.y - EDGE || y > source.at.y + source.at.h + EDGE {
+            return;
         }
         let (u, v) = ((x - source.at.x) / source.at.w, (y - source.at.y) / source.at.h);
         if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
-            continue;
+            return;
         }
         let (across, down) = source.size;
         let (column, row) = (((u * across as f32) as usize).min(across - 1), ((v * down as f32) as usize).min(down - 1));
         let at = (row * across + column) * 4;
-        let Some(pixel) = source.bgra.get(at..at + 4) else { continue };
+        let Some(pixel) = source.bgra.get(at..at + 4) else { return };
         let own = f32::from(pixel[3]) / 255.0 * source.opacity.min(1.0);
         if own <= 0.0 {
-            continue;
+            return;
         }
         let keep = 1.0 - own;
-        blue = f32::from(pixel[0]) / 255.0 * own + blue * keep;
-        green = f32::from(pixel[1]) / 255.0 * own + green * keep;
-        red = f32::from(pixel[2]) / 255.0 * own + red * keep;
-        alpha = own + alpha * keep;
+        self.blue = f32::from(pixel[0]) / 255.0 * own + self.blue * keep;
+        self.green = f32::from(pixel[1]) / 255.0 * own + self.green * keep;
+        self.red = f32::from(pixel[2]) / 255.0 * own + self.red * keep;
+        self.alpha = own + self.alpha * keep;
     }
-    if alpha <= 1e-4 { [0.0; 4] } else { [red / alpha, green / alpha, blue / alpha, alpha] }
+
+    /// What the layers laid so far make: red, green and blue (0 to 1, not multiplied by the alpha) and the alpha, or nothing where they cover nothing.
+    fn colour(&self) -> [f32; 4] {
+        if self.alpha <= 1e-4 { [0.0; 4] } else { [self.red / self.alpha, self.green / self.alpha, self.blue / self.alpha, self.alpha] }
+    }
+}
+
+/// The colour that the layers make at the point `x`, `y` of the room, laid on each other from the back to the front, each by its own alpha and the opacity of its pose: red, green and blue (0 to 1, not
+/// multiplied by the alpha) and the alpha they make together. A point that no layer covers is nothing.
+pub fn composed(sources: &[Source<'_>], x: f32, y: f32) -> [f32; 4] {
+    let mut pile = Pile::default();
+    for source in sources {
+        pile.lay(source, x, y);
+    }
+    pile.colour()
+}
+
+/// For each row of a picture of `rows` rows over `card`, which of the layers can reach a point of it (their places in `sources`, the back one first): a layer whose box lies clear of the strip of the room that a row
+/// stands for is never asked about a point of that row. A look reads one point for every cell of the picture, so a scene of many small parts asked every part about every cell (b4916); now it asks the few that
+/// lie in the row. The strip is taken a row wider on each side and the box by `EDGE`, so a layer that the exact test would keep is never left out.
+fn reach_of(sources: &[Source<'_>], card: Rect, scale_y: f32, rows: usize) -> Vec<Vec<usize>> {
+    let mut reach = vec![Vec::new(); rows];
+    for (place, source) in sources.iter().enumerate() {
+        if source.opacity <= 0.0 || source.at.w <= 0.0 || source.at.h <= 0.0 || source.size.0 == 0 || source.size.1 == 0 {
+            continue;
+        }
+        let top = ((source.at.y - EDGE - card.y) * scale_y).floor() - 1.0;
+        let bottom = ((source.at.y + source.at.h + EDGE - card.y) * scale_y).ceil() + 1.0;
+        // `as usize` takes what is below nothing, or not a number, to the first row, and what is beyond the last to the last.
+        let (first, last) = (top.max(0.0) as usize, (bottom.max(0.0) as usize).min(rows.saturating_sub(1)));
+        for row in first..=last {
+            if let Some(list) = reach.get_mut(row) {
+                list.push(place);
+            }
+        }
+    }
+    reach
 }
 
 /// How light the scene is over the card as the person sees it (with the veil's share of it on the pane), 0 to 1, taken at a few dozen places of it and weighted by how much of the picture is there; none where
@@ -243,6 +296,8 @@ struct Made<'a> {
     mean: f32,
     tick: u32,
     veil: Veil,
+    /// For each row of the picture the layers that can reach it (`reach_of`).
+    reach: Vec<Vec<usize>>,
 }
 
 impl Made<'_> {
@@ -270,11 +325,21 @@ impl Made<'_> {
         }
     }
 
+    /// What `composed` makes at the point `x`, `y` of the room, which is the row `py` of the picture, asking only the layers that can reach that row; a row that is not one of the picture's asks them all.
+    fn composed_at(&self, x: f32, y: f32, py: f32) -> [f32; 4] {
+        let Some(list) = (py >= 0.0).then(|| self.reach.get(py as usize)).flatten() else { return composed(self.sources, x, y) };
+        let mut pile = Pile::default();
+        for place in list {
+            pile.lay(&self.sources[*place], x, y);
+        }
+        pile.colour()
+    }
+
     /// The colour the person sees at the pixel `px`, `py` (the middle of it, in pixels from the picture's corner: the layers there with the veil's share of them on the pane) and how much of the effect stands
     /// there: none where no layer covers the card, the effect has given way or the scene has not come in.
     fn read(&self, px: f32, py: f32) -> Option<([f32; 3], f32)> {
         let (x, y) = (self.card.x + px / self.scale.0, self.card.y + py / self.scale.1);
-        let [r, g, b, a] = composed(self.sources, x, y);
+        let [r, g, b, a] = self.composed_at(x, y, py);
         if a < MIN_COVER {
             return None;
         }
@@ -293,7 +358,9 @@ pub fn overlay(look: Look, room: Room, card: Rect, sources: &[Source<'_>], tick:
     let width = if look.effect == Effect::Scanlines { 1 } else { ((card.w * per).ceil() as usize).clamp(1, MOST_SIDE) };
     let height = ((card.h * per).ceil() as usize).clamp(1, MOST_SIDE);
     let mean = mean_luma(sources, card, &veil);
-    let made = Made { sources, room, card, scale: (width as f32 / card.w, height as f32 / card.h), share: share(look.strength), ink: ink_for(mean), mean: mean.unwrap_or(0.5), tick, veil };
+    let scale = (width as f32 / card.w, height as f32 / card.h);
+    let reach = reach_of(sources, card, scale.1, height);
+    let made = Made { sources, room, card, scale, share: share(look.strength), ink: ink_for(mean), mean: mean.unwrap_or(0.5), tick, veil, reach };
     let mut canvas = Canvas { width, height, bgra: vec![0; width * height * 4] };
     match look.effect {
         Effect::None => return None,
@@ -421,6 +488,26 @@ fn letters(canvas: &mut Canvas, made: &Made<'_>) {
         }
     }
 }
+
+/// How many times a layer was asked about a point, counted by the thread that asks (the tests that say that a scene of many parts does not ask every part about every cell).
+#[cfg(test)]
+mod visits {
+    std::thread_local! {
+        static ASKED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+
+    pub fn count() {
+        ASKED.with(|asked| asked.set(asked.get() + 1));
+    }
+
+    pub fn so_far() -> u64 {
+        ASKED.with(std::cell::Cell::get)
+    }
+}
+
+#[cfg(test)]
+#[path = "scene_effect_reach_tests.rs"]
+mod reach_tests;
 
 #[cfg(test)]
 mod tests {

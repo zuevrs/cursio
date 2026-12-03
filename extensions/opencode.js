@@ -1,13 +1,16 @@
-// cursio-extension: 3
+// cursio-extension: 4
 //
 // Tells Cursio how OpenCode is: at work, waiting for you, done. `cursio hooks
 // install opencode` put this file here, and `cursio hooks uninstall opencode`
 // takes it out again.
 //
 // It says nothing anywhere but in a pane of Cursio, which says it can hear it
-// (WARP_CLI_AGENT_PROTOCOL_VERSION in the environment). What is said is what
-// Warp made up for agents to tell a terminal: one escape sequence to the
-// terminal, with a line of JSON in it.
+// (WARP_CLI_AGENT_PROTOCOL_VERSION in the environment), and nothing at all where
+// the program that the pane names (CURSIO_BIN) is not there any more: an OpenCode
+// that was started in a shell, a tmux or a terminal that kept the environment of
+// a pane of a Cursio that was taken away runs as if this file were not in its
+// folder. What is said is what Warp made up for agents to tell a terminal: one
+// escape sequence to the terminal, with a line of JSON in it.
 //
 // OpenCode's two lines read a plugin in two ways, and this one file is written
 // so that each reads it whole. OpenCode 1.4 and later take a default export that
@@ -19,12 +22,19 @@
 // `tool.execute.after`). So the default below carries both, and the named
 // `CursioPlugin` is kept for an OpenCode older than 1.4, which took every
 // export of a plugin for a plugin function.
-import { writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { existsSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute } from "node:path";
+
+// Whether the program that a pane of Cursio names in CURSIO_BIN, by its whole path, is gone. A name that is no whole path is not judged: the shell may find it
+// where this file cannot say, and what cannot be told is not taken for gone.
+const cursioIsGone = () => {
+  const program = process.env.CURSIO_BIN;
+  return Boolean(program) && isAbsolute(program) && !existsSync(program);
+};
 
 // The hooks OpenCode 1 reads, and the state they are read with.
 const server = async ({ client, directory }) => {
-  if (!process.env.WARP_CLI_AGENT_PROTOCOL_VERSION) return {};
+  if (!process.env.WARP_CLI_AGENT_PROTOCOL_VERSION || cursioIsGone()) return {};
 
   const cwd = directory || process.cwd();
   // Whether a session belongs to another one (a subagent's): only the session
@@ -216,7 +226,7 @@ const server = async ({ client, directory }) => {
 // The hooks OpenCode 2 reads: the same news, under the names and the events of
 // its own context (`setup(context)`), told in the same words to the terminal.
 const setup = async (context) => {
-  if (!process.env.WARP_CLI_AGENT_PROTOCOL_VERSION) return;
+  if (!process.env.WARP_CLI_AGENT_PROTOCOL_VERSION || cursioIsGone()) return;
 
   const cwd = context?.location?.directory || process.cwd();
   // The same memories as the first line's, but not its `failed` set: OpenCode

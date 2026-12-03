@@ -1,4 +1,4 @@
-//! Settings, Notifications: the row `Notice position` (`notifications.position`; b3506, Rex Beta has the same choice, where the notices of its window appear). ONE choice of six places, a
+//! Settings, Notifications: the row `Notification position` (`notifications.position`; b3506, Rex Beta has the same choice, where the notices of its window appear). ONE choice of six places, a
 //! list under a chip as every choice of more than three is (`controls::SELECT_FROM`); the chip says the place that stands now; a press on a place picks that place and writes nothing else; the
 //! line that a script reads says the place by the word of the file; and the search finds the row by the words a person has for it.
 
@@ -28,7 +28,7 @@ fn titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
 fn the_page_has_one_row_for_the_place_of_the_notice_and_a_press_on_a_place_picks_that_place_and_nothing_else(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
     let rows = titles(cx, handle, &view);
-    assert_eq!(rows.iter().filter(|row| **row == "Notice position").count(), 1, "the page has the row once: {rows:?}");
+    assert_eq!(rows.iter().filter(|row| **row == "Notification position").count(), 1, "the page has the row once: {rows:?}");
     let line = said(cx, &view);
     assert!(line.contains("notice position: bottom_center\n"), "the foot of the middle is the place until the file says another: {line}");
     let (picked, _listening) = listen(cx, &view);
@@ -68,6 +68,6 @@ fn the_search_finds_the_row_by_what_a_person_would_call_it(cx: &mut TestAppConte
         .expect("the window is open");
         drawn(cx, handle);
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
-        assert!(found.iter().any(|(page, title, ..)| *page == Page::Notifications && *title == "Notice position"), "{query:?}: {found:?}");
+        assert!(found.iter().any(|(page, title, ..)| *page == Page::Notifications && *title == "Notification position"), "{query:?}: {found:?}");
     }
 }
