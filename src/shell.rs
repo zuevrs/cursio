@@ -189,6 +189,10 @@ mod test_notification_tests;
 // The sound that each state is toned with and the Play button of Settings (b3507).
 #[cfg(all(test, feature = "offscreen"))]
 mod tone_pick_tests;
+// The system's word that it is short of memory, carried to every window (`memory::pressure`, `Workspace::let_go_of_memory`).
+mod memory_notice;
+#[cfg(all(test, feature = "offscreen"))]
+mod memory_notice_tests;
 
 /// How often the config file is looked at, to take up what was changed in it
 /// by hand.
@@ -743,6 +747,7 @@ impl Shell {
         shell.set_up_summoning(window, cx);
         shell.watch_config(window, cx);
         shell.watch_display(window, cx);
+        shell.watch_memory(window, cx);
         shell.watch_schemes(window, cx);
         shell.listen_for_questions(window, cx);
         crate::app::show_secure_keyboard_entry_checked(shell.config.secure_keyboard_entry, cx);

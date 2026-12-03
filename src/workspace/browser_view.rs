@@ -1782,6 +1782,11 @@ impl Workspace {
 
     /// Navigates the Browser to `url`, starting the browser when it is idle or failed.
     fn browser_navigate_url(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        // A web view that was let go of for want of memory is made again by the frame that draws the Browser, so the address waits for it among the pages that come back and is not sent to the pictures.
+        if self.native_asleep_takes(&url) {
+            cx.notify();
+            return;
+        }
         // The address bar is the person's: with native pages an address is opened in their own browser, whichever of the two is in front.
         if self.native_active() {
             self.native_navigate(url, window, cx);

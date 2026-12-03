@@ -332,6 +332,7 @@ impl Workspace {
             zen: None,
             agent: None,
             moved: Vec::new(),
+            giving: Default::default(),
         }
     }
 
@@ -1247,8 +1248,15 @@ impl Workspace {
     /// tens of megabytes, and the server holds them as well), and gives it
     /// back to the ones that are in front.
     pub(super) fn tune_history(&mut self, cx: &mut Context<Self>) {
+        self.tune_history_after(light_after(), cx);
+        // The same look finds the panes that have gone since the last one, and owes the allocator's free pages back to the system for them (`memory_notice.rs`).
+        self.memory_tick(Instant::now());
+    }
+
+    /// `tune_history` with the wait set: a tab that has been out of view for `after` is lightened. `Duration::ZERO` lightens every tab that is not in front now, as a system that is short of
+    /// memory asks (`let_go_of_memory`).
+    pub(super) fn tune_history_after(&mut self, after: Duration, cx: &mut Context<Self>) {
         let shown = self.tabs.get(self.active).map(|tab| self.float.panes(tab)).unwrap_or_default();
-        let after = light_after();
         let now = Instant::now();
         let mut let_go = false;
         for (id, pane) in self.panes.iter_mut() {

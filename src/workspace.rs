@@ -1775,6 +1775,13 @@ mod tab_ops_room_tests;
 // A key of the window never acts behind an open menu of the model, of its levels of effort or of the mode (b4778).
 #[cfg(all(test, feature = "offscreen"))]
 mod menu_keys_window_tests;
+// What the window gives back of the memory it holds: the allocator's free pages after a pane has gone, and what can be built again when the system is short (`memory::pressure`).
+mod memory_notice;
+#[cfg(all(test, feature = "offscreen"))]
+mod memory_notice_tests;
+// The shorter wait for a Thread's agent that a system short of memory asks for (`asleep_watch.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+mod asleep_pressure_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -3113,6 +3120,9 @@ pub struct Workspace {
     agent: Option<agent_window::Home>,
     /// The agents of this window that are in windows of their own, each with the place its tab had (`agent_window.rs`): the layout file saves them as the tabs they were.
     moved: Vec<agent_window::Seat>,
+    /// What the window keeps for giving memory back: which panes it had at its last look, the ask for the allocator's free pages that a pane that went is owed, and the pages of a web view
+    /// that was let go of for want of memory (`memory_notice.rs`).
+    giving: memory_notice::Giving,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

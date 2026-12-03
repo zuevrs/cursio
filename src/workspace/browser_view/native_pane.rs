@@ -28,6 +28,10 @@ use crate::design::{Form, Shaped};
 
 mod suggest;
 mod pick_elsewhere;
+// The system's web view let go of when the system is short of memory, and the pages opened again when the Browser is shown.
+mod sleep;
+#[cfg(all(test, feature = "offscreen"))]
+mod sleep_tests;
 #[cfg(all(feature = "offscreen", target_os = "macos"))]
 mod stand_in;
 #[cfg(all(test, windows, feature = "native-browser"))]
@@ -293,8 +297,9 @@ impl Workspace {
 
     /// The system's view of a page is over the window at this moment: a pane of the Browser is in front (`browser_shown`), it shows the person's own pages and not the agent's pictures, and
     /// nothing of the window's own stands in the page's place (a card, a blank page, a page that failed), which is what `native_reconcile` calls drawn. `native_active` says less: the pages are
-    /// made once and kept, so it stays true for the rest of the life of a window in which a Browser tab was ever opened, whichever tab is in front, and no system view is over such a window while
-    /// a Thread is (the last frame's `native_sentinel` takes it out). The drawer of the list asks this one, because a layer's cut reaches everything of the window except a system view.
+    /// made when a Browser is first drawn and kept, so it stays true for a window in which a Browser tab was opened, whichever tab is in front, until the system says it is short of memory and the
+    /// Browser has been out of view a while (`sleep.rs` lets the view go, and the next draw of the Browser makes it again), and no system view is over such a window while a Thread is (the last
+    /// frame's `native_sentinel` takes it out). The drawer of the list asks this one, because a layer's cut reaches everything of the window except a system view.
     pub(in crate::workspace) fn native_page_drawn(&self) -> bool {
         let Some(native) = self.browser.native.as_ref() else { return false };
         native.source == Source::Person
@@ -436,6 +441,8 @@ impl Workspace {
         });
         self.browser.native_failed = false;
         self.native_open_tab(None, window, cx);
+        // After a web view that was let go of for want of memory, its pages open again in the place of this blank tab (`sleep.rs`).
+        self.native_wake_pages(window, cx);
         // A page that an agent opened before this draw is what the pane shows, with the person's own blank tab behind it and the chip that goes back to it. The frame that follows puts the
         // person's pages back where the agent's browser is not there (`native_reconcile`), so a connection that does not stand under way is begun here and not a frame late.
         if std::mem::take(&mut self.browser.agent_first) {

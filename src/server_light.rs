@@ -58,7 +58,13 @@ use std::sync::OnceLock;
 
 /// How long a pane must be quiet before its old history is let go: no window attaching to it or leaving it, nothing brought it back,
 /// no resize, and nothing printed. A window that stays attached does not make a pane busy. A test does not wait that long (`light_after`).
-pub(super) const LIGHT_AFTER: Duration = Duration::from_secs(10 * 60);
+/// Two minutes: packing is the work of a moment and the rows are back before the person has looked at the pane again, while a server that
+/// held the whole scrollback of every pane for ten minutes held tens of megabytes for each shell that was left alone for a coffee.
+pub(super) const LIGHT_AFTER: Duration = Duration::from_secs(2 * 60);
+
+/// How long a pane is given when the system says it is short of memory: every megabyte that the server holds is one that the system compresses
+/// or writes out of the way of a program that is in use, so the grace is no longer than this then (`grace_under`).
+pub(super) const LIGHT_AFTER_SHORT: Duration = Duration::from_secs(10);
 
 /// How often the server looks at its panes for one that is due.
 pub(super) const LOOK_EVERY: Duration = Duration::from_secs(5);
@@ -71,16 +77,28 @@ pub(super) const KEEP: usize = 400;
 pub(super) const WORTH: usize = 500;
 
 /// The grace period: `LIGHT_AFTER`, or what the environment says for a test that cannot wait for it (read once, as the window's
-/// `light_after` is).
+/// `light_after` is), and no more than `LIGHT_AFTER_SHORT` while the system says it is short of memory (asked at each look, which is one
+/// system call every few seconds).
 pub(super) fn light_after() -> Duration {
     static AFTER: OnceLock<Duration> = OnceLock::new();
-    *AFTER.get_or_init(|| {
+    let grace = *AFTER.get_or_init(|| {
         std::env::var("CURSIO_SERVER_LIGHT_AFTER_MS")
             .ok()
             .and_then(|ms| ms.trim().parse().ok())
             .map_or(LIGHT_AFTER, Duration::from_millis)
-    })
+    });
+    grace_under(crate::memory::pressure::now(), grace)
 }
+
+/// The grace for a pane when the system is at `pressure`: all of it with room, and no more than `LIGHT_AFTER_SHORT` when the system is short
+/// of memory (a grace that is shorter already, as a test makes it, stays as it is).
+pub(super) fn grace_under(pressure: crate::memory::pressure::Pressure, grace: Duration) -> Duration {
+    if pressure == crate::memory::pressure::Pressure::Normal { grace } else { grace.min(LIGHT_AFTER_SHORT) }
+}
+
+#[cfg(test)]
+#[path = "server_light_pressure_tests.rs"]
+mod pressure_tests;
 
 /// What the server lets go of in a pane, and when the pane was last wanted.
 pub(super) struct Light {

@@ -10,7 +10,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
 
 /// A window with one tab of the panes `ids` side by side (stand-ins: nothing runs in them), the keyboard in the first.
-fn thread_window(cx: &mut TestAppContext, ids: &[PaneId]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn thread_window(cx: &mut TestAppContext, ids: &[PaneId]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let ids = ids.to_vec();
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -21,7 +21,7 @@ fn thread_window(cx: &mut TestAppContext, ids: &[PaneId]) -> (crate::probe::Wind
 }
 
 /// What the agent of the Claude Thread in `pane` says when a turn is behind it and it waits: a session that it can go back to.
-fn a_thread(pane: PaneId) -> Vec<Event> {
+pub(super) fn a_thread(pane: PaneId) -> Vec<Event> {
     vec![
         Event::Reset,
         Event::Hello { who: "Claude".into(), cwd: format!("/w/{pane}"), ready: true, session: Some(format!("watch-{pane}")) },
@@ -32,7 +32,7 @@ fn a_thread(pane: PaneId) -> Vec<Event> {
     ]
 }
 
-fn hear(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, events: &[Event]) {
+pub(super) fn hear(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, events: &[Event]) {
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&pane].terminal.clone();
         terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
@@ -52,7 +52,7 @@ fn due(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
     .expect("the window is open")
 }
 
-fn minutes(count: u64) {
+pub(super) fn minutes(count: u64) {
     widgets::advance_clock(Duration::from_secs(count * 60));
 }
 

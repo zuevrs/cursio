@@ -169,6 +169,11 @@ pub(super) fn from_log(log: &ChatLog) -> FromLog {
     }
 }
 
+/// The wait for a Thread when the system asks for a shorter one: the person's own wait, or `quiet` where that is shorter; none where the person said Off, which is their word and stands.
+pub(super) fn quiet_wait(person: Option<Duration>, quiet: Duration) -> Option<Duration> {
+    person.map(|wait| wait.min(quiet))
+}
+
 impl Workspace {
     /// How long a Thread must be quiet before it is let go of: none when the person said Off.
     fn idle_after(&self) -> Option<Duration> {
@@ -178,8 +183,20 @@ impl Workspace {
     /// Asks the agent of each Thread that may sleep to go, and brings back the agent of each Thread that a key was typed into while it
     /// slept. Called by the timer that looks for quiet agents, so at most once a second.
     pub(super) fn let_idle_threads_sleep(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let after = self.idle_after();
+        self.let_threads_sleep_after(after, window, cx);
+    }
+
+    /// The same look with a shorter wait, for when the system says it is short of memory: a Thread that has been quiet for `quiet` is asked to sleep, where the person lets Threads
+    /// sleep at all (`off` is their word and stands). Every other reason to stay is still one: a turn, a command that runs, a draft, a session that the agent cannot go back to.
+    pub(super) fn let_quiet_threads_sleep(&mut self, quiet: Duration, window: &Window, cx: &mut Context<Self>) {
+        let after = quiet_wait(self.idle_after(), quiet);
+        self.let_threads_sleep_after(after, window, cx);
+    }
+
+    fn let_threads_sleep_after(&mut self, after: Option<Duration>, window: &Window, cx: &mut Context<Self>) {
         let now = widgets::clock_elapsed();
-        for id in self.threads_to_let_go(window, cx) {
+        for id in self.threads_to_let_go_after(after, window, cx) {
             let asked = self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).send_chat(&chat::Input::Sleep));
             if let Some(watch) = self.idle.watched.get_mut(&id).filter(|_| asked) {
                 watch.asked_at = Some(now);
@@ -194,8 +211,13 @@ impl Workspace {
     /// The Threads whose agents may be let go of now, and the look that finds them: it keeps how long each has been quiet (`Watch`), and it is
     /// cheap, for what runs in a pane's process list is looked at only for a Thread that every other fact lets go.
     pub(super) fn threads_to_let_go(&mut self, window: &Window, cx: &mut Context<Self>) -> Vec<PaneId> {
-        let now = widgets::clock_elapsed();
         let after = self.idle_after();
+        self.threads_to_let_go_after(after, window, cx)
+    }
+
+    /// The same look with the wait set by the caller (`None` lets none go): the person's own wait, or a shorter one when the system is short of memory.
+    pub(super) fn threads_to_let_go_after(&mut self, after: Option<Duration>, window: &Window, cx: &mut Context<Self>) -> Vec<PaneId> {
+        let now = widgets::clock_elapsed();
         let mut go = Vec::new();
         let keyboard = self.tabs.get(self.active).map(|tab| tab.focused);
         let here = notify::window_active(window) && self.in_front;
