@@ -509,8 +509,6 @@ pub enum Command {
     /// The menu that dresses the window (Customize View): the colour scheme, the tabs, the panes, the look of the interface, and which
     /// buttons the top bar and the head of a pane show (`build127_calm_chrome_rex_model`).
     CustomizeView,
-    /// The Board, the overview of the helpers of a Manager, from the palette: the calm top bar has no button for it until something waits.
-    OpenBoard,
     /// The list of the notices (`notices_list.rs`, build240): what the foot line said, what an agent said of its tool servers, what a command that ran long came
     /// to, an agent's own update. It is also a line of the pane's `...` menu and of the View menu. Listed while the window has a tab to draw it over.
     Notices,
@@ -1052,7 +1050,6 @@ impl Command {
         Command::HideTabListUntilNeeded,
         Command::AlwaysShowTabList,
         Command::CustomizeView,
-        Command::OpenBoard,
         Command::Notices,
         Command::HideTabList,
         Command::ShowTabList,
@@ -1355,7 +1352,6 @@ impl Command {
             Command::HideTabListUntilNeeded => tr_const!("Hide the tab list until it is needed"),
             Command::AlwaysShowTabList => tr_const!("Always show the tab list"),
             Command::CustomizeView => tr_const!("Customize view"),
-            Command::OpenBoard => tr_const!("Open the board"),
             Command::Notices => tr_const!("Notices"),
             Command::HideTabList => tr_const!("Hide the tab list"),
             Command::ShowTabList => tr_const!("Show the tab list"),
@@ -1692,7 +1688,6 @@ impl Command {
             | Command::CopySettingsPath
             | Command::CheckForUpdates
             | Command::CustomizeView
-            | Command::OpenBoard
             | Command::Notices
             | Command::MarkAgent
             | Command::ChangeTheme
@@ -2061,7 +2056,7 @@ impl Command {
             Command::Quit => tr_const!("exit close window detach keep running"),
             Command::QuitAndEnd => tr_const!("exit kill sessions panes stop everything shutdown quitandendallsessions"),
             Command::ShowAllTabs => {
-                tr_const!("overview board lanes cards all tabs see every agent screens needs you working review done find")
+                tr_const!("overview board kanban lanes columns cards open all tabs see every agent screens managers helpers tasks needs you working waiting review done find")
             }
             Command::VerticalTabs => tr_const!("sidebar side list left column tabs layout agents status vertical rex"),
             Command::HorizontalTabs => tr_const!("strip top bar row tabs layout horizontal sidebar back default"),
@@ -2210,7 +2205,6 @@ impl Command {
             Command::CustomizeView => {
                 tr_const!("customize customise view buttons bar head pane tab hide show toolbar icons clutter calm quiet colour color scheme interface style tab style pane style reset rex")
             }
-            Command::OpenBoard => tr_const!("open board kanban overview managers helpers tasks waiting cards columns who needs me hidden button bar"),
             Command::Notices => tr_const!("notices notifications messages log history told said mcp servers did not start update finished command problems what happened missed bell"),
             Command::HideTabList => tr_const!("hide tab tabs list sidebar side column vertical away put away close collapse button panel left space room panes wide whole"),
             Command::ShowTabList => tr_const!("show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole"),

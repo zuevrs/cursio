@@ -503,10 +503,10 @@ fn a_check_in_tab_buttons_or_pane_buttons_keeps_customize_view_open_press_after_
 
 /// The palette and the View menu reach the same menu, and so does the row of Settings, for each list.
 #[gpui_kit::test]
-fn the_palette_row_opens_customize_view_and_the_board_has_a_row_of_its_own(cx: &mut TestAppContext) {
+fn the_palette_row_opens_customize_view(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = scene(cx, 900.0, &[1], Some(&[]), Some(&[]));
-    assert!(Command::ALL.contains(&Command::CustomizeView) && Command::ALL.contains(&Command::OpenBoard));
-    assert_eq!((Command::CustomizeView.title(), Command::OpenBoard.title()), ("Customize view", "Open the board"));
+    assert!(Command::ALL.contains(&Command::CustomizeView));
+    assert_eq!(Command::CustomizeView.title(), "Customize view");
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::CustomizeView, window, cx))).expect("the window is open");
     cx.run_until_parked();
     assert!(drawn(cx, handle, "customize-").contains(&"customize-tab-buttons".to_string()), "the palette's row opens the menu");

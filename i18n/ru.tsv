@@ -5499,11 +5499,6 @@ It did not stop. Open it to stop it yourself.	Не остановился. От�
 # src/workspace/overview/trays.rs
 waiting	ждёт
 running	работает
-Nothing needs you	Ничто не требует вашего внимания
-No agent is working	Ни один агент не работает
-Nothing to review	Нечего проверять
-Nothing is done yet	Пока ничего не готово
-{review} to review	{review} на проверку
 Close the Board	Закрыть Доску
 # src/workspace/overview/trays_closed.rs
 Lost when Cursio restarted	Потерян при перезапуске Cursio
@@ -8140,7 +8135,6 @@ Change interface style...	Изменить стиль интерфейса...
 Hide the tab list until it is needed	Скрывать список вкладок, пока он не нужен
 Always show the tab list	Всегда показывать список вкладок
 Customize view	Настроить вид
-Open the board	Открыть доску
 Hide the tab list	Скрыть список вкладок
 Show the tab list	Показать список вкладок
 Keep the tab list open	Держать список открытым
@@ -8248,7 +8242,7 @@ computer machine remote ssh server host connect mac mini linux another other new
 mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode	дать агентам использовать панели браузер экран компьютер мышь клавиатура снимок картинка смотреть только чтение установить
 exit close window detach keep running	выход закрыть окно отсоединить оставить работать
 exit kill sessions panes stop everything shutdown quitandendallsessions	выход завершить сессии панели остановить всё выключение
-overview board lanes cards all tabs see every agent screens needs you working review done find	обзор доска колонки карточки все вкладки каждый агент экраны ждёт вас работает ревью готово найти
+overview board kanban lanes columns cards open all tabs see every agent screens managers helpers tasks needs you working waiting review done find	обзор доска канбан колонки карточки открыть все вкладки каждый агент экраны менеджеры помощники задачи ждёт вас работает ожидание ревью готово найти
 sidebar side list left column tabs layout agents status vertical rex	боковая панель список слева столбец вкладки раскладка агенты статус вертикальные
 strip top bar row tabs layout horizontal sidebar back default	полоса верхняя панель строка вкладки раскладка горизонтальные вернуть по умолчанию
 chat thread conversation earlier past previous yesterday resume continue go back agent claude codex find open jump history search	чат тред разговор диалог раньше прошлые вчера возобновить продолжить вернуться агент найти открыть перейти история поиск
@@ -8374,7 +8368,6 @@ interface style look glass classic translucent transparent solid frosted blur se
 hide show tab tabs list sidebar side column vertical auto autohide auto-hide edge drawer hover reveal slide away space room panes wide left pointer mouse until needed	скрыть показать вкладки список боковая панель столбец вертикальный авто автоскрытие край выдвижная наведение показать уйти место панели широкие слева указатель мышь пока не нужно
 always show hide tab tabs list sidebar side column vertical auto edge drawer pin pinned keep open stay visible permanent left never	всегда показывать скрыть вкладки список боковая панель столбец вертикальный авто край выдвижная закрепить открытой видимой постоянно слева никогда
 customize customise view buttons bar head pane tab hide show toolbar icons clutter calm quiet colour color scheme interface style tab style pane style reset rex	настроить вид кнопки панель заголовок вкладка скрыть показать значки беспорядок спокойно тихо цвет схема стиль интерфейса стиль вкладок стиль панелей сбросить
-open board kanban overview managers helpers tasks waiting cards columns who needs me hidden button bar	открыть доску канбан обзор менеджеры помощники задачи ожидание карточки колонки кто ждёт меня скрытая кнопка панель
 notices notifications messages log history told said mcp servers did not start update finished command problems what happened missed bell	уведомления сообщения журнал история сказано серверы не запустились обновление завершено команда проблемы что случилось пропущено звонок
 hide tab tabs list sidebar side column vertical away put away close collapse button panel left space room panes wide whole	скрыть вкладки список боковая панель столбец вертикальный убрать закрыть свернуть кнопка панель слева место панели широкие целиком
 show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole	показать вкладки список боковая панель столбец вертикальный вернуть открыть развернуть кнопка панель слева целиком

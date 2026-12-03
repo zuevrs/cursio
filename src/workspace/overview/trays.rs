@@ -43,7 +43,7 @@ pub(in crate::workspace::overview) use closed::Backs;
 
 // ---- the sizes ----------------------------------------------------------------------------------------------------------
 
-/// The line over the trays: "New Thread", a few words, and the choice of how the tabs are told.
+/// The row over the trays: "New Thread" and, at the other end, the way out.
 pub(super) const HEADER_H: f32 = 56.0;
 /// How wide a lane is let be, and the room between lanes and between the cards in one: three lanes are wider than the four trays were,
 /// and a lane is let be wide enough for an ask's buttons to stand side by side.
@@ -195,34 +195,11 @@ fn quiet_foot(column: Column) -> Option<&'static str> {
     }
 }
 
-/// What a tray says when it has no card: one quiet line, and no picture.
-pub(super) fn empty_line(column: Column) -> &'static str {
-    match column {
-        Column::NeedsInput => tr!("Nothing needs you"),
-        // `Nothing is working` would read as "nothing works": the line says that no agent is.
-        Column::Working => tr!("No agent is working"),
-        Column::ReviewReady => tr!("Nothing to review"),
-        Column::IdleDone => tr!("Nothing is done yet"),
-    }
-}
-
-impl Alerts {
-    /// The forms that the line over the trays can say what waits for the person in, the whole sentence first (`words`) and then one that is
-    /// shorter and a whole sentence too: the line draws the first that its room is wide enough for, and none when the room is not wide
-    /// enough for the last (`fit::Forms`). What is kept in the short form is what asks, in the words of every other count of the window
-    /// (`manager::Count`: `1 needs you`, `3 need you`; a number that is not followed by what it counts says nothing), and for nothing
-    /// that waits, the words of the first tray's empty line, which are as true: a tab that asks is the one that needs the person.
-    pub(super) fn forms(self) -> Vec<String> {
-        let short = match (self.asking, self.review) {
-            (0, 0) => empty_line(Column::NeedsInput).to_string(),
-            (0, review) => tr_f!("{review} to review", review = review),
-            (asking, _) => crate::manager::Count { asking, ..Default::default() }.words(),
-        };
-        let mut forms = vec![self.words(), short];
-        // Where the sentence is as short as it can be (`3 to review`) the two are one.
-        forms.dedup();
-        forms
-    }
+/// What the foot of a card says when nothing is known of how long its agent has been so: the word of its lane (`quiet_foot`), except for the head of a
+/// family that has cards under it. Such a head stands in the lane of the worst of its helpers, so the lane says nothing of how the head itself stands (a
+/// manager that finished would say `waiting` among helpers that ask), and its helpers' cards say how each of them stands: the head says no word.
+fn foot_when_unknown(column: Column, kin: &Kin, listed: usize) -> Option<&'static str> {
+    if matches!(kin, Kin::Head(_)) && listed > 0 { None } else { quiet_foot(column) }
 }
 
 /// What a column is called in the names that a script knows the parts of its head by (`overview-word-needs-input`,
@@ -360,9 +337,10 @@ fn hex_of(colour: Hsla) -> String {
 /// alert of a run that failed is as quiet as its words and only a card that asks has colour. The first column is also where an
 /// agent that ended while nobody looked stands: it is not in trouble, so it has the check of what is done and not the alert. A run that
 /// failed has the alert in every column, as it says `stopped` in every column (`steps::foot_words`): the check is for what went well. A
-/// head of a family (a manager) has the alert when any pane under it asks or failed, whatever it does itself, for its foot says how they
-/// stand: the check is for a card of which nothing asks and nothing failed. `family` is how the panes under the card stand (nothing for
-/// a card that began none). A card at work has no picture of its own: it has the ring that every place tells work with (`Foot::Ring`).
+/// head of a family (a manager) whose foot counts the panes under it has the alert when any of them asks or failed, whatever it does itself,
+/// for its foot says how they stand: the check is for a card of which nothing asks and nothing failed. `family` is how the panes under the
+/// card stand where its foot says it (`counted_in_foot`: nothing for a card that began none, nor for a head whose cards stand under it and say
+/// how each stands). A card at work has no picture of its own: it has the ring that every place tells work with (`Foot::Ring`).
 fn foot_glyph(column: Column, asks: bool, failed: bool, family: Count) -> Foot {
     if family.asking > 0 || family.failed > 0 || failed {
         return Foot::Glyph(assets::ALERT);
@@ -434,8 +412,6 @@ pub(super) struct Inbox {
     pub(super) lanes: [ScrollHandle; LANES],
     /// The cards that came in with the last frames: a card of a lane it was not in, and a tab that was not there.
     arrivals: RefCell<Arrivals>,
-    /// Which form of the line over the trays the last frame drew, and in what room (`fit::Forms`), for `describe` and for a test.
-    pub(super) hint: Rc<RefCell<fit::Shown>>,
 }
 
 impl Inbox {
@@ -486,12 +462,31 @@ pub(super) fn fade_in(card: gpui_kit::AnyElement, way: f32, room: Div) -> gpui_k
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Kin {
     Alone,
-    /// The head of a family, or a manager, says how the panes it began stand, as the feed of a manager counts them (`2 working, 1 needs
-    /// you`), in the place of its foot, which says how long it has been in its own state; and its foot's picture is the alert when any
-    /// of them asks or failed.
+    /// The head of a family, or a manager. Where a helper it began has no card under it, it says how those stand, as the feed of a
+    /// manager counts them (`2 working, 1 needs you`), in the place of its foot, which says how long it has been in its own state, and its foot's
+    /// picture is the alert when any of them asks or failed. Where each helper it counts has its card under it, or it counts none, the cards say
+    /// how they stand and the head says how it stands itself, as any card does (`counts_in_foot`). The count leaves out the pane that the card speaks for
+    /// (`Workspace::card_kin`).
     Head(Count),
     /// Under the card of the head that began it: smaller, and it says how it stands itself.
     Kid,
+}
+
+/// Whether the foot of a head says how its helpers stand, when `listed` cards stand under it. It does where a helper that it counts has no card
+/// (a Manager whose helpers sit beside it in its own tab has none for them) and wherever the cards are not one for each helper it counts, so that
+/// a helper that no card tells of is still told. Where each helper that it counts has its card under it, each card says how that helper stands
+/// and a sum of them over the cards would say it twice. A count of no helper at all (a Manager that began no one, or whose helpers have said
+/// nothing yet) has no news in it: `nothing running` at the foot of a card that is at work read as the opposite of that. The head's foot is then its own.
+fn counts_in_foot(count: Count, listed: usize) -> bool {
+    count.panes() > 0 && (listed == 0 || count.panes() != listed)
+}
+
+/// How the panes under a card stand, for the picture at its foot: the count of a head whose foot says it (`counts_in_foot`), nothing for any other card.
+fn counted_in_foot(kin: &Kin, listed: usize) -> Count {
+    match kin {
+        Kin::Head(count) if counts_in_foot(*count, listed) => *count,
+        Kin::Head(_) | Kin::Alone | Kin::Kid => Count::default(),
+    }
 }
 
 /// What a card says, worked out once for a frame from what the window knows of the tab.
@@ -510,7 +505,8 @@ struct Face {
     /// The foot's words: how long it has been so.
     foot: String,
     /// How its own agent stands, in the one set of words of every list of agents, for a card that stands with its family (`card_word`): its
-    /// tray is its family's most urgent member's, and only this tells the card's own state. None for a card that is in the tray of its own.
+    /// tray is its family's most urgent member's, and only this tells the card's own state, since the foot of a card that has no foot (under its
+    /// head) or whose foot counts the family says none. None for a card that is in the tray of its own, or whose foot says how it stands.
     word: Option<String>,
     /// The card says a remark in place of the state's word (`card_remark`: `Same file as NAME`, or `Quiet 15 min`): its foot and its word take the
     /// ink of a state word.
@@ -524,7 +520,7 @@ struct Face {
     /// nothing and there is no turn behind it). None for a card with no agent in it. The foot's words and picture say it.
     state: Option<rail::Look>,
     reading: Option<Act>,
-    /// How the panes under the card stand, when it is the head of a family: the picture at its foot says it (`foot_glyph`).
+    /// How the panes under the card stand, when it is the head of a family whose foot says it (`counts_in_foot`): the picture at its foot says it (`foot_glyph`).
     family: Count,
     /// What the family cost, when the card is the head of one: the sum at the right end of its foot (`card_cost`).
     cost: crate::family::Cost,
@@ -566,7 +562,10 @@ impl Workspace {
     }
 
     /// How the card of the tab at `ix` stands in its family: under the head that began it, as the head of the tabs it began or as a
-    /// manager (with what it says of what it began, which for a manager that began nothing is that nothing runs), or by itself.
+    /// manager (with how the panes it began stand, which a script reads and which is that nothing runs for a manager that began none), or by
+    /// itself. The card speaks for the pane of its tab that asks, failed or works (`card_stand`): where that is a helper that sits beside the
+    /// Manager in the tab, the card's line and its buttons tell of it and the count is of the others, so that one pane is not told by the card
+    /// and told again by its foot. A tab of one pane has no other to leave out.
     fn card_kin(&self, ix: usize, laid: &Laid, agents: &[rail::Agent]) -> Kin {
         if laid.under[ix].is_some() {
             return Kin::Kid;
@@ -575,7 +574,8 @@ impl Workspace {
         if laid.kids[ix].is_empty() && !panes.iter().any(|&pane| self.session.is_manager(pane)) {
             return Kin::Alone;
         }
-        Kin::Head(self.family_count(&panes, agents))
+        let speaks_for = if panes.len() > 1 { self.card_stand(ix, agents).pane } else { None };
+        Kin::Head(self.family_count_but(&panes, speaks_for, agents))
     }
 
     /// What the family under the card of the tab at `ix` cost so far, for the card that heads one (`Kin::Head`): the sum at the right end of its
@@ -598,12 +598,13 @@ impl Workspace {
     }
 
     /// The word that the card of the tab at `ix` says at the end of its title for how its own agent stands, when it stands with a family: a
-    /// card under its head, and the head of a family that has cards under it, since the tray of those is the family's and not their own.
-    /// Any other card is in the tray of its own state, which says it.
+    /// card under its head, which has no foot, and the head of a family that has cards under it when its foot counts them (`counts_in_foot`),
+    /// since the tray of those is the family's and not their own. Any other card is in the tray of its own state, which says it, and a head
+    /// whose cards say how the family stands says how it stands itself at its foot.
     fn card_word(&self, ix: usize, kin: &Kin, laid: &Laid, stand: &Stand, agents: &[rail::Agent]) -> Option<String> {
         let with_family = match kin {
             Kin::Kid => true,
-            Kin::Head(_) => !laid.kids[ix].is_empty(),
+            Kin::Head(count) => !laid.kids[ix].is_empty() && counts_in_foot(*count, laid.kids[ix].len()),
             Kin::Alone => false,
         };
         with_family.then(|| match self.card_remark(ix, stand, agents) {
@@ -667,13 +668,10 @@ impl Workspace {
         let agent = self.card_agent(self.card_pane(ix, &stand), agents);
         let failed = stand.look == Some(rail::Look::Error);
         let state = stand.look.or(self.card_rest(ix, &stand, agents));
-        let foot = self.card_foot(ix, column, &kin, &stand, agents);
+        let foot = self.card_foot(ix, column, &kin, laid, &stand, agents);
         let word = self.card_word(ix, &kin, laid, &stand, agents);
         let quiet = self.card_remark(ix, &stand, agents).is_some();
-        let family = match &kin {
-            Kin::Head(count) => *count,
-            Kin::Alone | Kin::Kid => Count::default(),
-        };
+        let family = counted_in_foot(&kin, laid.kids[ix].len());
         let manager = self.float.panes(tab).into_iter().any(|pane| self.session.is_manager(pane));
         let pane = Some(self.card_pane(ix, &stand));
         let strip = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
@@ -722,10 +720,12 @@ impl Workspace {
     }
 
     /// What the foot of the card of the tab at `ix` says beside its picture: how long its agent has been as it is, and after that how far its
-    /// plan has come where it is a Thread with a plan at work (`Working for 4m · Plan 3/7`); except for the head of a family, which counts the tabs
-    /// it began where the others say how long they have been so.
-    fn card_foot(&self, ix: usize, column: Column, kin: &Kin, stand: &Stand, agents: &[rail::Agent]) -> String {
-        if let Kin::Head(count) = kin {
+    /// plan has come where it is a Thread with a plan at work (`Working for 4m · Plan 3/7`); except for the head of a family that no cards stand under
+    /// to say it, which counts the panes it began where the others say how long they have been so (`counts_in_foot`).
+    fn card_foot(&self, ix: usize, column: Column, kin: &Kin, laid: &Laid, stand: &Stand, agents: &[rail::Agent]) -> String {
+        if let Kin::Head(count) = kin
+            && counts_in_foot(*count, laid.kids[ix].len())
+        {
             return count.words();
         }
         if let Some(remark) = self.card_remark(ix, stand, agents) {
@@ -735,7 +735,7 @@ impl Workspace {
         // What the agent says when nothing in the tab asks, failed or works decides between `Done` and `Idle`: an agent that has said
         // nothing has finished nothing.
         let words = steps::foot_words(column, stand.look.or(self.card_rest(ix, stand, agents)), agent.map(|agent| agent.for_secs))
-            .or_else(|| quiet_foot(column).map(str::to_string))
+            .or_else(|| foot_when_unknown(column, kin, laid.kids[ix].len()).map(str::to_string))
             .unwrap_or_default();
         // A Thread that has a plan at work says how far it has come, after how long it has been so.
         steps::foot_with_plan(words, agent.and_then(|agent| agent.plan))
@@ -746,14 +746,11 @@ impl Workspace {
     pub(in crate::workspace) fn foot_words(&self, ix: usize, laid: &Laid, agents: &[rail::Agent], cx: &gpui_kit::App) -> String {
         let (column, kin) = (laid.own[ix], self.card_kin(ix, laid, agents));
         let stand = self.card_stand(ix, agents);
-        let family = match &kin {
-            Kin::Head(count) => *count,
-            Kin::Alone | Kin::Kid => Count::default(),
-        };
+        let family = counted_in_foot(&kin, laid.kids[ix].len());
         let state = stand.look.or(self.card_rest(ix, &stand, agents));
         let glyph = foot_picture(column, stand.asks, stand.look == Some(rail::Look::Error), state, family);
         let cost = self.card_cost(ix, &kin, agents, cx).words().map(|words| format!(" | cost {words}")).unwrap_or_default();
-        format!("{} | {}{cost}", foot_glyph_name(glyph), self.card_foot(ix, column, &kin, &stand, agents))
+        format!("{} | {}{cost}", foot_glyph_name(glyph), self.card_foot(ix, column, &kin, laid, &stand, agents))
     }
 
     /// What the foot of the card of the tab at `ix` is set in, in words for a script (`describe`): `asks` and the colour that is drawn for
@@ -1188,31 +1185,27 @@ impl Workspace {
         probe::named(button, || "overview-close".to_string()).into_any_element()
     }
 
-    /// The line over the trays: the blue button (`New Thread`, or `New Terminal` where a new tab is one: `board_new_word`) and what waits for the
-    /// person in a few words, in a window `width` wide.
-    /// What waits is said in the first of its forms that the room after the button is wide enough for, and it is not said where that room
-    /// is not wide enough for the last of them (`Alerts::forms`, `fit::Forms`): a hint that is cut to "Nothing waits for..." says less than
-    /// none.
-    pub(super) fn inbox_header(&self, width: f32, agents: &[rail::Agent], inbox: &Inbox, cx: &mut Context<Self>) -> Div {
+    /// The row over the trays: the blue button (`New Thread`, or `New Terminal` where a new tab is one: `board_new_word`) and, at the other end, the way out.
+    /// It says nothing of what waits for the person: the heads of the lanes carry the counts and the button of the Board in the bar carries the number and,
+    /// under the pointer, the sentence (`Alerts::words`), so a sentence here said the same thing a third time.
+    pub(super) fn inbox_header(&self, width: f32, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let forms = self.board_alerts(agents, cx).forms();
         let new_task =
             widgets::button("overview-new-task", self.board_new_word(), widgets::Kind::Primary, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.board_new_tab(window, cx);
             }));
-        let hint = div().flex_1().min_w_0().flex().items_center().child(fit::Forms::new(&forms, 12.5, gpui_kit::FontWeight::NORMAL, theme.text_dim, inbox.hint.clone()));
-        // The Board's own way out is at the end of the line, unless the head at the top is the row: the cross of that head is the Board's then (`board_close`), and there is one.
+        // The Board's own way out is at the end of the row, unless the head at the top is the row: the cross of that head is the Board's then (`board_close`), and there is one.
         let own_close = !self.board_close_in_the_row();
         head_line(
             width,
             div()
                 .gap(px(design::MD))
                 .child(probe::named(new_task, || "overview-new-task".to_string()))
-                .child(probe::named(hint, || "overview-hint".to_string()))
+                .child(div().flex_1().min_w_0())
                 .when(own_close, |line| line.child(div().flex_none().child(self.board_close(cx)))),
         )
-        // The header is a strip of its own and not the ground: a press on its words does not put the Board away.
+        // The header is a strip of its own and not the ground: a press on it does not put the Board away.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
     }
 }
@@ -1316,6 +1309,40 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_foot_of_a_head_counts_its_helpers_only_where_no_card_under_it_tells_each_of_them() {
+        let (three, none) = (Count { working: 1, asking: 1, failed: 0, done: 1 }, Count::default());
+        let head = Kin::Head(three);
+        // No card stands under it and its helpers sit beside it in its own tab: its foot is where they are counted, and the picture of its foot is theirs.
+        assert!(counts_in_foot(three, 0));
+        assert_eq!(counted_in_foot(&head, 0), three);
+        // MENDED to the new fact (the criticism of its picture): a count of no helper (a Manager that began no one, or whose helpers have said nothing yet)
+        // has no news in it, with cards under it or without, and `nothing running` is no longer the foot of a card at work: the foot and its picture are its own.
+        assert!(!counts_in_foot(none, 0) && !counts_in_foot(none, 2));
+        assert_eq!(counted_in_foot(&Kin::Head(none), 0), none);
+        // A card for each of the three helpers it counts: the cards say how they stand, and its foot is its own, with no count and no picture of theirs.
+        assert!(!counts_in_foot(three, 3));
+        assert_eq!(counted_in_foot(&head, 3), none);
+        // Cards for some of them only (the others sit beside it): the count still tells of the ones that no card does.
+        assert!(counts_in_foot(three, 1) && counts_in_foot(three, 2));
+        assert_eq!(counted_in_foot(&head, 2), three);
+        // A card that is no head has nothing to count, whatever stands under it.
+        assert_eq!((counted_in_foot(&Kin::Alone, 0), counted_in_foot(&Kin::Kid, 3)), (none, none));
+    }
+
+    #[test]
+    fn a_head_with_cards_under_it_says_no_word_of_its_lane_where_it_does_not_know_how_long_it_has_stood_so() {
+        let head = Kin::Head(Count { working: 0, asking: 1, failed: 1, done: 1 });
+        // An ordinary card, and a head that has no card under it, say the word of their lane as they did.
+        for column in [Column::NeedsInput, Column::Working, Column::ReviewReady, Column::IdleDone] {
+            assert_eq!(foot_when_unknown(column, &Kin::Alone, 0), quiet_foot(column), "{column:?}");
+            assert_eq!(foot_when_unknown(column, &Kin::Kid, 0), quiet_foot(column), "{column:?}");
+            assert_eq!(foot_when_unknown(column, &head, 0), quiet_foot(column), "{column:?}");
+            // The lane of a head with cards under it is the lane of the worst of them: it says nothing of the head, which says no word.
+            assert_eq!(foot_when_unknown(column, &head, 3), None, "{column:?}");
+        }
+    }
+
     /// Every scheme that the app has, as a theme.
     fn every_theme() -> Vec<Theme> {
         let mut themes = Vec::new();
@@ -1384,13 +1411,6 @@ mod tests {
         for column in Column::ALL {
             assert!(column.probe_name().ends_with(column_slug(column)) && column.head_name().ends_with(column_slug(column)), "{}", column.label());
         }
-    }
-
-    #[test]
-    fn a_section_of_the_list_with_nothing_in_it_says_so_in_one_quiet_line() {
-        let lines: Vec<&str> = Column::ALL.into_iter().map(empty_line).collect();
-        // MENDED to the new fact (build157, item 8): the lane is Working, and its empty line says that no agent is.
-        assert_eq!(lines, ["Nothing needs you", "No agent is working", "Nothing to review", "Nothing is done yet"]);
     }
 
     #[test]

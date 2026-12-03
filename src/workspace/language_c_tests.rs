@@ -1,7 +1,7 @@
 //! The third slice of the Workspace area in the language of the window (`i18n_workspace_c`, his A1033): a counted noun, a sentence with a hole and a text that a
 //! `const` keeps are shown in the words of their row when the window speaks Russian and are what the code wrote when it speaks English, and nothing that a machine
 //! reads (a probe's name, a variable of the environment, a word of the dump that a script reads, a folder or a revision, the line that is handed to an agent) is put
-//! behind the language in the 63 files of the slice. With Russian forced the tests read the real `i18n/ru.tsv`, so the rows they name are the ones that are in it
+//! behind the language in the 62 files of the slice. With Russian forced the tests read the real `i18n/ru.tsv`, so the rows they name are the ones that are in it
 //! (`Close {n} locked tab? Do it again to confirm`, `Locked {name}: its tabs ask before they close` and `No answer for a few seconds`).
 
 use super::{bulk_asks, said_when};
@@ -10,10 +10,10 @@ use crate::words_test::{Literal, is_test_file, literals, root, without_test_item
 use crate::workspace::pane_view::{NO_ANSWER, link_chip};
 
 /// The files of the slice: the five of the first group (the slash line of the git bar, the one search, the hand-off and its door, the window's own harness), the
-/// twenty-five of the second (isolation, the keys, the limits, the looks, the menus, the notices, the overview's parts, the palette), the fourteen of the third (the
+/// twenty-four of the second (isolation, the keys, the limits, the looks, the menus, the notices, the overview's parts, the palette), the fourteen of the third (the
 /// panes, the park, the paste of a picture, the peek and its kit) and the nineteen of the fourth (the pill, the plan door, the plugins, the pull request loop, the
 /// processes, the project's colour, follow and lock, the prompts and the rail's menus).
-const FILES: [&str; 63] = [
+const FILES: [&str; 62] = [
     "src/workspace/git_bar/slash.rs",
     "src/workspace/goto.rs",
     "src/workspace/handoff.rs",
@@ -40,7 +40,6 @@ const FILES: [&str; 63] = [
     "src/workspace/open_from_outside.rs",
     "src/workspace/open_repo.rs",
     "src/workspace/overview.rs",
-    "src/workspace/overview/fit.rs",
     "src/workspace/overview/form_over.rs",
     "src/workspace/overview/merge.rs",
     "src/workspace/overview/steps.rs",
@@ -194,7 +193,8 @@ fn a_text_that_a_const_keeps_is_the_key_in_every_language_and_is_looked_up_where
 #[test]
 fn no_probe_name_variable_word_of_a_script_dump_or_line_for_an_agent_of_the_slice_is_put_behind_the_language() {
     let sources = sources();
-    assert_eq!(sources.len(), 63);
+    // MENDED to the new fact: `overview/fit.rs`, which fitted the sentence over the Board's lanes, went with that sentence, so the slice is 62 files.
+    assert_eq!(sources.len(), 62);
     let mut wrapped = 0;
     for (file, lits) in &sources {
         for lit in lits.iter().filter(|lit| lit.wrapped.is_some()) {

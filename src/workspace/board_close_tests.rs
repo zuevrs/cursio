@@ -58,11 +58,9 @@ fn with_the_board_in_front_the_head_at_the_right_end_has_its_cross_and_the_board
     assert_eq!(close, own, "it stands in the place where the pane's own cross stood: one x, in one column");
     assert!(!seen.contains_key(&format!("pane-close-{last}")), "the pane's own cross is not drawn in the same place under it: the head has one cross");
     assert!(seen.contains_key(&format!("pane-close-{FIRST}")), "the head that is not at the right end keeps its own cross");
-    // The Board's line holds its button and its words and no second cross: nothing of the Board's own stands at the right end of that line.
+    // The Board's line holds its button and no second cross: nothing of the Board's own stands at the right end of that line.
     let line = seen["overview-new-task"];
     assert!(line[1] > head[1] + head[3], "the Board's line is under the head's row: {line:?} {head:?}");
-    let hint = seen["overview-hint"];
-    assert!(hint[0] + hint[2] >= close[0] - 1.0, "the line of the Board runs on to the cross's column, with nothing at its end: {hint:?} {close:?}");
     // A press on it puts the Board away, and the pane's cross is back.
     click(cx, handle, "overview-", "overview-close");
     assert!(!is_open(cx, &workspace), "a press on the cross puts the Board away");
@@ -85,9 +83,8 @@ fn in_a_window_with_the_list_at_the_left_the_head_at_the_right_edge_has_the_boar
     assert!(close[0] >= more[0] + more[2] && close[0] + close[2] <= head[0] + head[2], "it is the last button of the head, after the `...`, where the pane's own cross stands: {close:?} {more:?} {head:?}");
     assert!(!seen.contains_key(&format!("pane-close-{last}")), "the head has one cross");
     assert!(seen.contains_key(&format!("pane-close-{FIRST}")), "the head that is not at the right edge keeps its own");
-    let (line, hint) = (seen["overview-new-task"], seen["overview-hint"]);
+    let line = seen["overview-new-task"];
     assert!(line[1] > head[1] + head[3], "the Board's line is under the head's row: {line:?} {head:?}");
-    assert!(hint[0] + hint[2] >= close[0], "the line runs on to the cross's column with nothing at its end: {hint:?} {close:?}");
     click(cx, handle, "overview-", "overview-close");
     assert!(!is_open(cx, &workspace), "a press on the cross puts the Board away");
     let seen = spots(cx, handle, "");

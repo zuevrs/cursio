@@ -370,7 +370,8 @@ pub(super) fn delta_of(known: Option<usize>, counted: Option<&Counted>) -> Delta
 pub(super) struct Words<'a> {
     /// What a button just found out (there is no pull request): it is said for a few seconds, in place of the rest.
     pub(super) note: Option<&'a str>,
-    /// What the agent that waits asks, or what failed, as `activity` says it: `Needs you: <the question>`.
+    /// What the agent that waits asks, or what failed, as `activity` says it for a card (`View::on_a_card`): what failed as it is said, without a word of the state that the
+    /// foot of the card says, and a question as it is asked where the card lies in the lane that is called `Needs you` and as `Needs you: <the question>` where it does not.
     pub(super) asked: Option<&'a str>,
     /// What the agent at work is doing, as `activity` says it: `Reading src/lib.rs`.
     pub(super) doing: Option<&'a str>,
@@ -419,7 +420,7 @@ pub(super) fn said_line(column: Column, words: &Words) -> String {
             (Column::NeedsInput, _) => rail::Look::Waiting.word().to_string(),
             (Column::Working, _) => rail::Look::Working.word().to_string(),
             // A card that is done and has said nothing (a shell in a tab says none) has no sentence of its own: the filler would be the same
-            // under every one of them, and the line over the trays already says that nothing waits.
+            // under every one of them, and the lane it lies in says that it is done.
             (Column::IdleDone, _) => String::new(),
             (Column::ReviewReady, 0) => tr!("Ready to look over").to_string(),
             // A count that was cut is "at least" that many, so it takes the form of many whatever it reads.
@@ -816,8 +817,9 @@ impl Workspace {
     }
 
     /// What the agent of a pane says with its look: what it asks, or what failed. The queue of asks has the last word on whether it
-    /// asks, as it has for the badges of the tab.
-    fn card_asked(&self, pane: PaneId, agents: &[rail::Agent]) -> Option<String> {
+    /// asks, as it has for the badges of the tab. A card of the lane that is called `Needs you` says what is asked and not the word again
+    /// (`activity::View::question`): the lane says it, and so does the word at the end of the title of a card in a family.
+    fn card_asked(&self, pane: PaneId, column: Column, agents: &[rail::Agent]) -> Option<String> {
         let agent = self.card_agent(pane, agents)?;
         let standing = self.queue_view.get(&pane);
         let queued = rail::look_by_queue(agent.look, standing);
@@ -827,8 +829,9 @@ impl Workspace {
         };
         let told = if queued == rail::Look::Waiting && agent.look != rail::Look::Waiting { asked } else { agent.message.as_deref() };
         // In the words every place says it with (`activity`): `Needs you: <the question>`, `Failed: <what failed>`; none when it
-        // has said no more than that it waits.
-        agent.say_with(queued, told, |view| view.telling())
+        // has said no more than that it waits. A card says each fact once: in the lane `Needs you` a question comes without its first two
+        // words, and what failed without its first word, since the foot of the card (`stopped`) or the end of its title (`Failed`) says that.
+        agent.say_with(queued, told, |view| view.on_a_card(column == Column::NeedsInput))
     }
 
     /// What a card is, worked out from what the window knows of the tab and what the Board has read.
@@ -846,7 +849,7 @@ impl Workspace {
             Some(root) => reads(self.machine.as_deref(), |cache| cached(cache, root, found.branch.as_ref().map(|branch| branch.name.as_str()))),
             None => Cached::default(),
         };
-        let asked = stand.pane.filter(|_| matches!(stand.look, Some(rail::Look::Waiting | rail::Look::Error))).and_then(|pane| self.card_asked(pane, agents));
+        let asked = stand.pane.filter(|_| matches!(stand.look, Some(rail::Look::Waiting | rail::Look::Error))).and_then(|pane| self.card_asked(pane, column, agents));
         let doing = stand
             .pane
             .filter(|_| stand.look == Some(rail::Look::Working))

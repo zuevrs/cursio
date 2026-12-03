@@ -28,9 +28,6 @@ mod motion;
 pub(super) mod steps;
 /// The Board drawn: trays, cards, and the header over them.
 mod trays;
-/// What a line of words does when it has less room than it needs: it is cut at a word with all of it in a tooltip, or it is said in a
-/// shorter form that is a whole sentence too.
-mod fit;
 /// A form that comes up over the overview and goes, in a window of GPUI's test platform.
 #[cfg(all(test, feature = "offscreen"))]
 mod form_over;
@@ -176,7 +173,7 @@ pub(super) struct Laid {
     /// The tray that each tab is in by what it does itself, as its card says it (a card under a head can be in another tray than its
     /// head's).
     pub(super) own: Vec<Column>,
-    /// Whether the card of each tab is one that calls for the person, as the hint over the Board, the number on its button and the head of
+    /// Whether the card of each tab is one that calls for the person, as the sentence of the Board's button, the number on it and the head of
     /// the first tray count them: its tab asks or failed, or it wants a look (it ended unseen) and nothing of its family asks or failed. A
     /// card of a family that has one that asks, and that did no more than end unseen, is in the first tray only with the family.
     pub(super) calls: Vec<bool>,
@@ -886,7 +883,7 @@ impl Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .child(self.inbox_header(viewport.0, &agents, &overview.inbox, cx))
+            .child(self.inbox_header(viewport.0, cx))
             .children(heads)
             .child(area);
         div()
@@ -970,7 +967,7 @@ impl Workspace {
         let lanes = trays::lanes_of(&laid.by_col);
         let trays: Vec<String> = lanes.iter().enumerate().map(|(slot, members)| format!("{} {:?}", trays::lane_column(slot).label(), members)).collect();
         out.push_str(&format!("overview trays: {}\n", trays.join(" | ")));
-        // What the heads over the trays say of them, and what the hint over the Board's button and the number on it say of the cards
+        // What the heads over the trays say of them, and what the sentence of the Board's button and the number on it say of the cards
         // that call for the person.
         let heads: Vec<String> = (0..trays::LANES)
             .map(|slot| {
@@ -996,8 +993,6 @@ impl Workspace {
                 out.push_str(&format!("overview lane words: {}\n", words.join(" | ")));
             }
         }
-        // What the line over the trays drew of it in the last frame: the form that its room was wide enough for, or none.
-        out.push_str(&format!("overview head hint: {}\n", overview.inbox.hint.borrow().describe()));
         for ix in (0..self.tabs.len()).filter(|&ix| laid.shows(ix)) {
             // How the card stands, as its title and its foot say it: a failure that the person has seen is still `Failed`.
             let word = self.card_stand(ix, &agents).look.map(|look| format!(" [{}]", look.word())).unwrap_or_default();

@@ -347,9 +347,8 @@ impl Workspace {
             Command::ShowTabList => {
                 self.bring_back_the_tabs(cx);
             }
-            // The two doors that the calm top bar leaves to the palette and the menus (`chrome_buttons`): the menu of Customize View, and the Board.
+            // The door that the calm top bar leaves to the palette and the menus (`chrome_buttons`): the menu of Customize View.
             Command::CustomizeView => self.open_customize_default(window, cx),
-            Command::OpenBoard => self.toggle_overview(window, cx),
             // What the foot line, the agents and the commands told, kept in a list over the panes (`notices_list.rs`).
             Command::Notices => self.toggle_notices(window, cx),
             // The blocks of a shell that says where its commands are: the pane in front does it, and the window says why when there was nothing to take (a

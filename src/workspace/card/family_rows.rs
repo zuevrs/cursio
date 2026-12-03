@@ -248,8 +248,14 @@ impl Workspace {
     /// How the panes under the panes `heads` stand now, each counted once, as the window has the family: what works, what asks, what
     /// failed and what is done (`manager::Count`, which says it as `2 working, 1 needs you`). See `count_under`.
     pub(in crate::workspace) fn family_count(&self, heads: &[PaneId], agents: &[rail::Agent]) -> crate::manager::Count {
+        self.family_count_but(heads, None, agents)
+    }
+
+    /// `family_count` without the pane `but`: for a card that already tells of that pane itself and would say it a second time in a count (the Board's
+    /// card of a tab speaks for the pane that asks, so a helper that asks beside its Manager is not also one of the helpers that the card counts).
+    pub(in crate::workspace) fn family_count_but(&self, heads: &[PaneId], but: Option<PaneId>, agents: &[rail::Agent]) -> crate::manager::Count {
         let relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
-        count_under(heads, &relations, agents)
+        count_under(heads, &relations, agents, but)
     }
 
     /// What the two views of a manager's feed say (the section of its row in the Sessions panel, the strip over the field of its chat): how
@@ -466,13 +472,14 @@ impl Workspace {
 
 /// How the panes under `heads` stand (`manager::Count`): `relations` says who began whom, and an agent of `agents` says how its pane looks.
 /// A pane that is under two of the heads is counted once, and a head is counted only when another head began it; a pane that is no agent,
-/// or has said nothing, is not at work and has finished nothing, so it is not counted.
-fn count_under(heads: &[PaneId], relations: &[(u32, Option<u32>)], agents: &[rail::Agent]) -> crate::manager::Count {
+/// or has said nothing, is not at work and has finished nothing, so it is not counted. The pane `but` is not counted whoever began it (the panes that it began
+/// are counted as they are).
+fn count_under(heads: &[PaneId], relations: &[(u32, Option<u32>)], agents: &[rail::Agent], but: Option<PaneId>) -> crate::manager::Count {
     let mut counted: HashSet<PaneId> = HashSet::new();
     let mut count = crate::manager::Count::default();
     for head in heads {
         for pane in crate::wire::subtree_panes(*head, relations).into_iter().skip(1) {
-            if !counted.insert(pane) {
+            if !counted.insert(pane) || Some(pane) == but {
                 continue;
             }
             match agents.iter().find(|agent| agent.key.1 == pane).map(|agent| agent.look) {
@@ -526,16 +533,31 @@ mod tests {
             agent(6, rail::Look::Working),
             agent(8, rail::Look::Idle),
         ];
-        let one = count_under(&[1], &relations, &agents);
+        let one = count_under(&[1], &relations, &agents, None);
         assert_eq!((one.working, one.asking, one.failed, one.done), (1, 1, 1, 1), "2 works, 3 asks, 4 is done, 5 (under 3) failed, 8 said nothing");
         assert_eq!(one.words(), "1 working, 1 needs you, 1 failed, 1 done");
         // A head that began nothing, and a pane that is no agent, count for nothing.
-        assert_eq!(count_under(&[6], &relations, &agents), crate::manager::Count::default());
-        assert_eq!(count_under(&[7], &relations, &[]).words(), "nothing running");
+        assert_eq!(count_under(&[6], &relations, &agents, None), crate::manager::Count::default());
+        assert_eq!(count_under(&[7], &relations, &[], None).words(), "nothing running");
         // A tab of two panes, 1 and 9, where 1 began 9 and 9 began 10: 9 counts because 1 began it, and 10, which is under both, once.
         let relations = [(1, None), (9, Some(1)), (10, Some(9))];
-        let both = count_under(&[1, 9], &relations, &[agent(9, rail::Look::Working), agent(10, rail::Look::Waiting)]);
+        let both = count_under(&[1, 9], &relations, &[agent(9, rail::Look::Working), agent(10, rail::Look::Waiting)], None);
         assert_eq!((both.working, both.asking, both.panes()), (1, 1, 2));
+    }
+
+    #[test]
+    fn the_pane_that_a_card_speaks_for_is_left_out_of_the_count_and_what_it_began_is_not() {
+        // 1 is the Manager of the tab, 2 asks beside it and the card says so itself, 3 works and 4 (which 2 began) failed.
+        let relations = [(1, None), (2, Some(1)), (3, Some(1)), (4, Some(2))];
+        let agents = [agent(1, rail::Look::Working), agent(2, rail::Look::Waiting), agent(3, rail::Look::Working), agent(4, rail::Look::Error)];
+        let all = count_under(&[1, 2], &relations, &agents, None);
+        assert_eq!((all.working, all.asking, all.failed), (1, 1, 1), "without a pane left out: 2 asks, 3 works, 4 failed");
+        let others = count_under(&[1, 2], &relations, &agents, Some(2));
+        assert_eq!((others.working, others.asking, others.failed), (1, 0, 1), "the card tells of 2 itself: 3 works and 4, which 2 began, failed");
+        // Left out and the only one there is: nothing is left to say, which is the count that says nothing.
+        assert_eq!(count_under(&[1, 2], &[(1, None), (2, Some(1))], &agents[..2], Some(2)), crate::manager::Count::default());
+        // A pane that is under no head is not made one by being left out.
+        assert_eq!(count_under(&[1], &relations, &agents, Some(9)), count_under(&[1], &relations, &agents, None));
     }
 
     #[test]

@@ -1549,6 +1549,39 @@ impl View<'_> {
         (said != state_word(self.state)).then_some(said)
     }
 
+    /// What an agent that waits for the person asks, without the word that says it waits: for a place that is called `Needs you` itself (a lane of the Board), where `telling` would say
+    /// that word a second time. It is `sentence` with the word and its colon left off, so what is asked is the same text in both, whole to a line of `CARD_MORE` characters. None for an agent
+    /// that is not waiting, for one that waits to be allowed something (`Needs approval` is a word of its own, and no lane says it) and for one that has been asked nothing.
+    pub fn question(&self) -> Option<String> {
+        if !matches!(self.state, Some(AgentState::Waiting)) {
+            return None;
+        }
+        let asked = match self.live() {
+            Some(Now::Approval(_)) => return None,
+            Some(Now::Asks(question)) => question.as_str(),
+            _ => self.message?,
+        };
+        Some(one_line(asked, CARD_MORE)).filter(|asked| !asked.is_empty())
+    }
+
+    /// What an agent that failed says went wrong, without the word that says it failed: for a card of the Board, which says that in a place of its own (`stopped` at its foot, or `Failed`
+    /// at the end of its title under a head), where `telling` would say it a third time (`Failed: Build failed: ...`). It is `sentence` without its first two words, as `question` is for
+    /// a wait. None for an agent that did not fail and for one that said nothing of what went wrong.
+    pub fn failure(&self) -> Option<String> {
+        if !matches!(self.state, Some(AgentState::Error)) {
+            return None;
+        }
+        self.said(CARD_MORE)
+    }
+
+    /// What a card of the Board says of its agent under its name: the facts that the card does not say anywhere else, and no word of the state that its lane, its foot or the end of its
+    /// title says already. A question in the lane that is called `Needs you` and what went wrong for a failure come without their words; an approval, a hold, and what an agent does or ended
+    /// with are as `telling` says them.
+    pub fn on_a_card(&self, in_the_lane_that_asks: bool) -> Option<String> {
+        let question = if in_the_lane_that_asks { self.question() } else { None };
+        question.or_else(|| self.failure()).or_else(|| self.telling())
+    }
+
     /// `line`, when it says more than how the agent stands in a word: for a list that names a row by what the agent does. An agent that
     /// is done and was stopped says so: that is more than that it is done.
     pub fn telling_line(&self) -> Option<String> {
@@ -1790,6 +1823,66 @@ mod tests {
         assert_eq!(done.1, "Done \u{b7} edited 1 file +18 -3");
         // The head of a finished card is the words of the chat's fold line, and what the agent ended with is under it.
         assert_eq!(done.2, "Done \u{b7} edited 1 file, explored 1 file +18 -3\nFixed the lexer.");
+    }
+
+    #[test]
+    fn a_question_is_the_sentence_without_the_word_that_a_lane_of_that_name_says_already() {
+        let waiting = |tracker: &Tracker, message: Option<&str>| {
+            let doing = tracker.doing();
+            let view = View { state: Some(AgentState::Waiting), doing: Some(&doing), message, quiet: Duration::ZERO };
+            (view.question(), view.sentence())
+        };
+        // A short one, and a long one that the line cuts but the card has whole: in both the question is what follows `Needs you: ` in the sentence.
+        let mut tracker = Tracker::default();
+        tracker.hear(Some(AgentState::Waiting), Some("Drop it?"), false, Some(Note::Asks("Drop the legacy table?".into())));
+        assert_eq!(waiting(&tracker, Some("Drop it?")), (Some("Drop the legacy table?".to_string()), "Needs you: Drop the legacy table?".to_string()));
+        let long = "Which of the three branches that the review named should the fix for the lexer go on, and should it be rebased first?";
+        tracker.hear(Some(AgentState::Waiting), None, false, Some(Note::Asks(long.into())));
+        let (question, sentence) = waiting(&tracker, None);
+        assert_eq!((question.as_deref(), sentence), (Some(long), format!("Needs you: {long}")));
+        // A Thread has no question of its own to hear: what the server said it waits on is the question.
+        let thread = View { state: Some(AgentState::Waiting), doing: Some(&Doing::default()), message: Some("Which branch should the fix go on?"), quiet: Duration::ZERO };
+        assert_eq!(thread.question().as_deref(), Some("Which branch should the fix go on?"));
+        assert_eq!(thread.sentence(), "Needs you: Which branch should the fix go on?");
+        // What is asked of a person is his; what is asked for approval keeps its own word, and a wait that asked nothing has no question to say.
+        tracker.hear(Some(AgentState::Waiting), Some("Wants to run git push"), false, Some(Note::Approval("run git push".into())));
+        assert_eq!(waiting(&tracker, Some("Wants to run git push")), (None, "Needs approval: run git push".to_string()));
+        let silent = View { state: Some(AgentState::Waiting), doing: Some(&Doing::default()), message: Some("  "), quiet: Duration::ZERO };
+        assert_eq!((silent.question(), silent.sentence().as_str()), (None, "Needs you"));
+        // An agent that is not waiting is asked nothing, however it says what it did.
+        for state in [AgentState::Working, AgentState::Error, AgentState::Done] {
+            let view = View { state: Some(state), doing: Some(&Doing::default()), message: Some("Build failed"), quiet: Duration::ZERO };
+            assert_eq!(view.question(), None, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn what_went_wrong_is_the_sentence_without_the_word_that_a_card_says_at_its_foot_and_a_card_says_each_fact_once() {
+        let doing = Doing::default();
+        let failed = |message: Option<&str>| {
+            let view = View { state: Some(AgentState::Error), doing: Some(&doing), message, quiet: Duration::ZERO };
+            (view.failure(), view.sentence(), view.on_a_card(false), view.on_a_card(true))
+        };
+        // What it says went wrong is what follows `Failed: ` in the sentence, in a lane that asks as in one that does not.
+        let (failure, sentence, card, card_in_the_lane) = failed(Some("Build failed: missing semicolon in settings.rs"));
+        assert_eq!(failure.as_deref(), Some("Build failed: missing semicolon in settings.rs"));
+        assert_eq!(sentence, "Failed: Build failed: missing semicolon in settings.rs");
+        assert_eq!((card.as_deref(), card_in_the_lane.as_deref()), (failure.as_deref(), failure.as_deref()));
+        // A failure that said nothing of what went wrong has nothing to say under the name: the foot of the card says that it stopped.
+        let (failure, _, card, card_in_the_lane) = failed(None);
+        assert_eq!((failure, card, card_in_the_lane), (None, None, None));
+        assert_eq!(failed(Some("  ")).0, None);
+        // `cancelled` is `Stopped` here as it is in every place that says it.
+        assert_eq!(failed(Some("cancelled")).0.as_deref(), Some("Stopped"));
+        // Only a failure has it: a question comes without its words in the lane that asks and with them where it does not, and an agent at work or done is told as `telling` tells it.
+        let asking = View { state: Some(AgentState::Waiting), doing: Some(&doing), message: Some("Which branch should the fix go on?"), quiet: Duration::ZERO };
+        assert_eq!(asking.failure(), None);
+        assert_eq!(asking.on_a_card(true).as_deref(), Some("Which branch should the fix go on?"));
+        assert_eq!(asking.on_a_card(false).as_deref(), Some("Needs you: Which branch should the fix go on?"));
+        for state in [AgentState::Working, AgentState::Done] {
+            let view = View { state: Some(state), doing: Some(&doing), message: Some("Fixed the lexer."), quiet: Duration::ZERO };
+            assert_eq!((view.failure(), view.on_a_card(true), view.on_a_card(false)), (None, view.telling(), view.telling()), "{state:?}");
+        }
     }
 
     #[test]

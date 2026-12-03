@@ -1,6 +1,6 @@
 //! A row of the table of keys for every command of the palette that the table has none written for (b3549).
 //!
-//! The table (`table.rs`) is written by hand, and about two thirds of the palette's commands (Pin the tab list, Check for updates, Open the Board ...) have no row there,
+//! The table (`table.rs`) is written by hand, and about two thirds of the palette's commands (Pin the tab list, Check for updates, Notices ...) have no row there,
 //! so a person could not give them a key from the Keyboard page or the `[keys]` table: the page lists the rows of the table and nothing else. Every command that the
 //! palette lists on this system now has a row: the one that is written, or one made here. A made row has no chord until a person gives it one, works in the window as the
 //! palette's commands do, sends `RunCommand`, and the window runs the command as the palette's row would. Its id is the command's name in the code, as words joined by hyphens

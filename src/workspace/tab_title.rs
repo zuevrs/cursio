@@ -5,7 +5,7 @@
 //! gradient of two see-through tones (`design::picked_pill`), the one under the pointer is a wash that comes and goes (`controls::lit_on`), and on the Glass nothing under it is solid, so a
 //! veil could not be told from the fill it lies on and showed as a patch in the moments between. The letters carry the fade themselves: each one that stands in the last stretch of the room
 //! is drawn the less clear the nearer the end it is, which is the same on every fill and in every state. How much room the words have is known only to the layout, so the line measures itself
-//! in the frame that draws it, as `overview::fit::Forms` does, and nothing is a frame late. It keeps the whole words (the tab's tip and card say them); only what is drawn is faded.
+//! in the frame that draws it, and nothing is a frame late. It keeps the whole words (the tab's tip and card say them); only what is drawn is faded.
 
 use super::*;
 use crate::design::motion::{Curve, SLOWER};

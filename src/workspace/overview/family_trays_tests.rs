@@ -3,7 +3,7 @@
 //! (`2 of 4`). The pure parts are tested on plain tabs, the rest in windows of GPUI's test platform whose panes say how they stand (no
 //! program starts).
 
-use super::names_tests::{Opened, attach_tab, open, pane_info, quiet_workspace, status_of};
+use super::names_tests::{Opened, attach_seen_tab, attach_tab, open, pane_info, quiet_workspace, status_of};
 use super::*;
 use crate::activity::Stand::{self, *};
 use crate::rail::Look;
@@ -210,8 +210,94 @@ fn the_board_keeps_the_family_in_one_tray_and_each_card_of_it_says_how_it_stands
     // The head says how many of the four cards call for the person: the cards that ask or failed, and not the Manager at work or the child that finished.
     assert!(dump.contains("overview heads: Needs you 2 of 4 | Working 0 | Done 0"), "{dump}");
     assert!(dump.contains("overview hint: 2 tabs need you (badge 2)"), "the bar still says the two: {dump}");
-    // Each card of the family says how it stands itself, in the words of every list of agents.
-    assert_eq!(words_of(&dump), ["Working", "Needs you", "Failed", "Done"], "{dump}");
+    // Each card under the Manager says how it stands itself at the end of its title, in the words of every list of agents. The Manager says none there:
+    // MENDED to the new fact (b5036), its three helpers each have their card under it, so its foot says how it stands (the next test), where its word was the first.
+    assert_eq!(words_of(&dump), ["-", "Needs you", "Failed", "Done"], "{dump}");
+}
+
+/// The line `      foot: ...` of each card of the dump, in the order of the tabs.
+fn foots_in(dump: &str) -> Vec<String> {
+    dump.lines().filter_map(|line| line.trim_start().strip_prefix("foot: ")).map(str::to_string).collect()
+}
+
+#[gpui_kit::test]
+fn the_head_whose_helpers_have_their_cards_under_it_says_how_it_stands_itself_and_one_with_no_card_under_it_counts_them(cx: &mut TestAppContext) {
+    let opened = family_window(cx);
+    open(cx, &opened);
+    let dump = described(cx, &opened);
+    // Each of the three helpers that the Manager counts has its card under it, and each card says how it stands: the sum of them over the cards would be
+    // the same facts a second time. The foot of the Manager is its own (it is at work, which its ring says), and the sum stays in the data of the card.
+    let foots = foots_in(&dump);
+    assert!(foots[0].starts_with("work | "), "the ring of the Manager's own work: {foots:?}");
+    assert!(!foots[0].contains(&Count { working: 0, asking: 1, failed: 1, done: 1 }.words()), "no count of the cards under it at its foot: {}", foots[0]);
+    assert!(dump.contains(&format!("kin: head, {}", Count { working: 0, asking: 1, failed: 1, done: 1 }.words())), "a script is still told the family's count: {dump}");
+    drop(opened);
+    // A Manager that began no one has nothing to count. MENDED to the new fact (the criticism of its picture): its foot said that nothing runs, under the word
+    // of a card at work, and read as the opposite of it; its foot is its own now, the ring and how long it has been at work, as any card's. A script is still told
+    // the count, which is none.
+    let alone = popover_kit::window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        let manager = pane_info(1, "claude", Some(status_of(AgentState::Working, "Leading the release", "Lead the release", 1)));
+        attach_tab(&mut ws, &manager, Some("claude"), window, cx);
+        ws.session.set_manager(1, true);
+        ws.active = 0;
+        ws
+    });
+    open(cx, &alone);
+    let dump = described(cx, &alone);
+    let foots = foots_in(&dump);
+    assert!(foots[0].starts_with("work | Working for"), "the ring of its own work and how long: {foots:?}");
+    assert!(!foots[0].contains(&Count::default().words()), "no `nothing running` at the foot of a card at work: {}", foots[0]);
+    assert!(dump.contains(&format!("kin: head, {}", Count::default().words())), "a script is still told that it counts none: {dump}");
+}
+
+/// A window of the tab of a Manager (pane 1, in the state given) with the helpers that it began beside it in the same tab, each saying how it
+/// stands, all seen: a tab that has no card for them (`helpers_open = "beside"`).
+fn beside_window(cx: &mut TestAppContext, manager: AgentState, beside: &[(u32, AgentState, &'static str)]) -> Opened {
+    let beside = beside.to_vec();
+    popover_kit::window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        let lead = pane_info(1, "claude", Some(status_of(manager, "Leading the release", "Lead the release", 1)));
+        attach_seen_tab(&mut ws, &lead, Some("claude"), window, cx);
+        ws.session.set_manager(1, true);
+        for (id, state, said) in beside {
+            let info = pane_info(id, "claude", Some(status_of(state, said, said, 1)));
+            let pane = ws.attach_pane(&info, window, cx);
+            ws.session.unregister(pane);
+            if let Some(shown) = ws.panes.get_mut(&pane) {
+                shown.attention = false;
+            }
+            let root = std::mem::replace(&mut ws.tabs[0].root, Node::Leaf(pane));
+            ws.tabs[0].root = Node::Split { axis: Axis::Columns, ratio: 0.5, placed: false, first: Box::new(root), second: Box::new(Node::Leaf(pane)) };
+            ws.session.set_parent_pane(id, 1);
+        }
+        ws.active = 0;
+        ws
+    })
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_tab_that_tells_of_the_helper_beside_its_manager_does_not_count_that_helper_again_at_its_foot(cx: &mut TestAppContext) {
+    // The Manager at work with the one helper that it began beside it, which asks: the card speaks for that helper (its question, its Answer, the alert),
+    // and a foot that said `1 needs you` told the same pane a second time. The foot says how long it has waited, as the foot of any card that asks does.
+    let one = beside_window(cx, AgentState::Working, &[(2, AgentState::Waiting, "Run the tests before I merge?")]);
+    open(cx, &one);
+    let dump = described(cx, &one);
+    let foots = foots_in(&dump);
+    assert!(foots[0].starts_with("alert | waiting for"), "its own foot, with the alert of what it asks: {foots:?}");
+    assert!(!foots[0].contains(&Count { working: 0, asking: 1, failed: 0, done: 0 }.words()), "the helper that asks is not counted again: {}", foots[0]);
+    drop(one);
+    // A second helper beside it that works, which the card does not speak for and no card of its own tells of: the foot counts that one, and only that one.
+    let two = beside_window(cx, AgentState::Working, &[(2, AgentState::Waiting, "Run the tests before I merge?"), (3, AgentState::Working, "Writing the page")]);
+    open(cx, &two);
+    let dump = described(cx, &two);
+    assert_eq!(foots_in(&dump), [format!("alert | {}", Count { working: 1, asking: 0, failed: 0, done: 0 }.words())], "{dump}");
+    drop(two);
+    // The Manager that asks itself: the card speaks for the Manager, which is no helper, so the helper beside it that works is counted as it was.
+    let asks = beside_window(cx, AgentState::Waiting, &[(2, AgentState::Working, "Writing the page")]);
+    open(cx, &asks);
+    let dump = described(cx, &asks);
+    assert_eq!(foots_in(&dump), [format!("alert | {}", Count { working: 1, asking: 0, failed: 0, done: 0 }.words())], "{dump}");
 }
 
 #[gpui_kit::test]

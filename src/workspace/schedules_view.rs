@@ -153,7 +153,7 @@ pub(super) fn bar_words(schedules: usize, news: &[Run]) -> String {
         said.push(tr_n!(failed, "{n} failed", "{n} failed"));
     }
     if asking > 0 {
-        said.push(tr_n!(asking, "{n} needs you", "{n} need you"));
+        said.push(crate::manager::needs_you_words(asking));
     }
     if failed == 0 && asking == 0 && !news.is_empty() {
         said.push(tr_n!(news.len(), "{n} new", "{n} new"));

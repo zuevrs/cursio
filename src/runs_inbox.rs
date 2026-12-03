@@ -108,10 +108,11 @@ pub fn summary(rows: &[Row]) -> String {
     for look in [Look::Waiting, Look::Error, Look::Done] {
         match count(look) {
             0 => {}
-            // The Manager's count and the Automations' line ask these two as counted nouns, and the table keeps a text as a plain
-            // one or as a counted one, never both: so they are counted here too, with the same English in both forms.
+            // What wants the person is counted by the one function that every count of it uses (`manager::needs_you_words`), so that two
+            // of them are `2 need you` here as in the Manager's feed. The Automations' line asks `failed` as a counted noun, and the table
+            // keeps a text as a plain one or as a counted one, never both: so it is counted here too, with the same English in both forms.
             n => parts.push(match look {
-                Look::Waiting => tr_n!(n, "{n} needs you", "{n} needs you"),
+                Look::Waiting => crate::manager::needs_you_words(n),
                 Look::Error => tr_n!(n, "{n} failed", "{n} failed"),
                 _ => tr_f!("{n} done", n = n),
             }),
@@ -218,6 +219,16 @@ mod tests {
         assert!(entry(None, &[], 1000, 0).is_none(), "no runs, no entry");
         let asks = rows(None, &[run(4, Status::NeedsYou, 10, None), run(5, Status::Failed, 20, None)], 100);
         assert_eq!(entry(None, &asks, 100, 20).unwrap().look, Look::Waiting, "a question comes before a failure");
+    }
+
+    #[test]
+    fn the_runs_that_ask_are_counted_by_the_function_that_every_count_of_them_uses() {
+        let asking: Vec<Run> = (1..=2).map(|id| run(id, Status::NeedsYou, id as i64 * 10, None)).collect();
+        for count in 1..=2 {
+            let list = rows(None, &asking[..count], 100);
+            assert_eq!(summary(&list), crate::manager::needs_you_words(count), "{count} asking");
+            assert_eq!(entry(None, &list, 100, 20).unwrap().message.as_deref(), Some(crate::manager::needs_you_words(count).as_str()), "the row of the rail says what the card says");
+        }
     }
 
     #[test]

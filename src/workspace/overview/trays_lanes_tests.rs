@@ -34,9 +34,7 @@ fn a_card_to_look_over_is_in_the_lane_of_what_is_done_ahead_of_the_rest_and_no_c
 
 #[test]
 fn a_lane_that_holds_nothing_is_folded_into_its_head_and_has_no_room_under_it() {
-    // MENDED to the new fact (build157, item 8): the lane is Working, and its empty line says that no agent is. The line over the lanes
-    // still says these words where nothing waits (`Alerts::forms`); the lane itself, since `design23` o2, is its head: `Needs you \u{b7} nothing`.
-    assert_eq!([0, 1, 2].map(|lane| empty_line(lane_column(lane))), ["Nothing needs you", "No agent is working", "Nothing is done yet"]);
+    // The lane itself is its head, since `design23` o2: `Needs you \u{b7} nothing`; it has no line of its own under it.
     assert_eq!([0, 1, 2].map(|lane| folded_line(lane_column(lane))), ["Needs you \u{b7} nothing", "Working \u{b7} nothing", "Done \u{b7} nothing"]);
     assert_eq!(lane_content_h(&[]), 0.0, "a lane with no card has no room under its head");
     assert_eq!(lane_content_h(&[REST_H]), CARD_GAP_Y + REST_H + TRAY_PAD);

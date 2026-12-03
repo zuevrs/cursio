@@ -154,7 +154,6 @@ const A_FILE_DIALOG: &str = "asks the system for a file, or for a place to write
 const A_MENU: &str = "opens the menu of Customize View over the window, as the right press on the bar does: a menu is no part of the model";
 const A_LIST: &str = "opens the list of the notices over the window, as the update mark opens its list: a list is no part of the model";
 const A_PANE_MODE: &str = "puts the Terminal pane in front into copy mode, a state of that pane's view and its screen that no part of the model reads, and the walk's stand-in pane keeps nothing to go over";
-const THE_OVERVIEW: &str = "opens the Board: the steps of Show the Board open it already, and the Board needs the Managers' own state";
 const THE_MENU_BAR: &str = "stands in for a line of the Mac's menu bar and is listed on Windows only: it moves the real window, asks the shell or starts an editor, and nothing of the model moves";
 const THE_WINDOW_ITSELF: &str = "asks the system to take the whole window to full screen and back: a window of the test platform only notes it, and nothing of the model moves";
 const OVER_THE_PANES: &str = "draws the panel of the files and the changes over the panes and the Sessions panel, which stay where they are laid out: the walk reads the layout, and nothing of it moves";
@@ -332,7 +331,6 @@ fn part_of(command: Command) -> Part {
         CustomizeView => Part::Out(A_MENU),
         // The rows that stand in for the Mac's menu bar on Windows (`build177`, t4).
         About | Minimize | ZoomWindow | NextComputer | PreviousComputer | OpenConfigFile => Part::Out(THE_MENU_BAR),
-        OpenBoard => Part::Out(THE_OVERVIEW),
         // The window's own state, in the palette and in the View menu (`full_screen_tests`): the walk does not change what the window is.
         ToggleFullScreen => Part::Out(THE_WINDOW_ITSELF),
         // Zen mode holds the zoom of the tab in front for as long as it is on (`zen_tests`): it is a mode of the window, as full screen is, and left out so that the walk's draws stay what they were.

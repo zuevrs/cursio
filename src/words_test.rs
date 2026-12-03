@@ -1553,8 +1553,9 @@ mod translations {
         // bare texts in them and 82 are left, which stay bare on purpose, being no text of a window (the lines of the dumps that a script reads, the names of variables of the environment and of git, the words
         // that are handed to an agent as its prompt, the words of the config that a refused hook is told by, the reasons of a failed update whose English the code looks for, the lines of the command line of
         // `cursio worktree` and of the log of a setup), and by 1 more with the tip `More` of the head of a group of the Sessions (`workspace/card/session_group_rows.rs`, a file that no slice named): 904 to 475
-        // (the scanner of this file said so).
-        ("Workspace", 475),
+        // (the scanner of this file said so). Lowered by 2 where the line of the dump that said which form of the Board's header sentence was drawn left with the sentence (the Board's header no longer says
+        // what waits, its lane heads and the bar's button do): 475 to 473.
+        ("Workspace", 473),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).
