@@ -401,7 +401,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     settings_sheet: None,
     // Devin names no flag or setting for how much a model thinks (its global flags are `--model`, `--permission-mode`, `--sandbox` and the like), so
-    // its effort card has nothing to draw until a session offers levels. It takes the calm comet of an agent with no row of its own, as dsh does, in
+    // its effort card has nothing to draw until a session offers levels. Its docs (docs.devin.ai/cli/models, read 2026-12-05) say that SOME models have configurable levels and that its own screen cycles
+    // them with `Alt+T` (`/model` opens the picker, `/fast` switches to the fast variant of the family): the levels are not in every model, and a word in a model's name (`SWE-2 Flash Medium`,
+    // `SWE-1.6 Slow`, which Cursio recorded from the owner's session on 2026-12-05) is no option that a session offers. The footer draws the card from a `thought_level` option for every agent alike
+    // (`chat_options::devin_levels_tests` types one for Devin). It takes the calm comet of an agent with no row of its own, as dsh does, in
     // a magenta that no other card has (the nearest bases are Codex's violet and Pi's pink, about 75 apart on each ground), so that its colours are apart
     // from every other card's, and not the red of a fault.
     effort_look: EffortLook {

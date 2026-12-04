@@ -1473,6 +1473,9 @@ mod place_tests;
 mod efforts_tests;
 
 #[cfg(test)]
+mod devin_levels_tests;
+
+#[cfg(test)]
 mod tests {
     use super::fixtures;
     use crate::vendors::omp::OMP_DEFAULT_MODE_NOTE;
