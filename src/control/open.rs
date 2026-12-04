@@ -588,7 +588,7 @@ fn open_shell_behind(folder: &str, caller: Option<u32>, focus: bool) -> Done {
 /// One tab with the one pane `launch`, opened through the server. It is left behind the front one with the note and the Go button of a tab that a program opened; with `focus` the tab is asked for the front
 /// as `tab new --focus` asks, and the words say what came of it (the window goes where `agents_may_focus` is on, and else leaves the tab and asks its person). Says the tab's number, as `tab new` does.
 fn open_launch_behind(launch: Launch, caller: Option<u32>, focus: bool) -> Done {
-    let mut line = connect(true)?;
+    let mut line = super::caller::connect_for_start(caller)?;
     let spec = TabSpec { name: None, layout: None, panes: vec![launch], focus, idem: None, ratio: None };
     let (tab, _, opened) = open_tab(&mut line, spec)?;
     let panes: Vec<u32> = opened.iter().map(|info| info.id).collect();
@@ -827,7 +827,7 @@ pub(super) fn run_in_tab(rest: &[String]) -> Done {
         }
     }
     check_machine_power(caller, &panes.iter().filter_map(|pane| pane.input.as_deref()).collect::<Vec<_>>())?;
-    let mut line = connect(true)?;
+    let mut line = super::caller::connect_for_start(caller)?;
     let spec = TabSpec { name, layout: None, panes, focus: false, idem: None, ratio: None };
     let (tab, opened) = open_tab_for_its_shell(&mut line, spec, &args.words, ending)?;
     let pane_ids: Vec<u32> = opened.iter().map(|info| info.id).collect();

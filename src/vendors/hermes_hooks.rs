@@ -546,4 +546,16 @@ impl VendorHooks for HermesHooks {
     fn screen_mark(&self, report: &Value) -> Option<ScreenMark> {
         screen_mark(report)
     }
+
+    // READ in the source of its gateway on 2026-12-06 (`tui_gateway/server.py` `_set_session_context`, `terminal_backends/local.py` `_inject_session_context_env`), not run: the tool of a screen
+    // runs its commands in the gateway that every screen shares ("one long-lived backend serves many sessions"), and gives each command's environment the session's own `HERMES_SESSION_ID`, the
+    // agent's durable id `local-<64 hex>`. The `CURSIO_*` that such a command carries are the gateway's, which it took from whoever started it first. A real run of a screen is still owed: a
+    // command in it that prints this variable and says what `cursio whoami` finds.
+    fn session_variable(&self) -> Option<&'static str> {
+        Some("HERMES_SESSION_ID")
+    }
+
+    fn mark_of_session(&self, session: &str) -> Option<ScreenMark> {
+        Some(ScreenMark { mark: banner_for(session), session: session.to_string() })
+    }
 }

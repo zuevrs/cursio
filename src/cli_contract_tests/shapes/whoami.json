@@ -14,10 +14,12 @@
   ],
   "depth": "number",
   "folder": "null|string",
+  "known": "null|bool",
   "live_children": [
     "number"
   ],
   "name": "null|string",
+  "note": "null|string",
   "notify": "null",
   "pane": "null|number",
   "parent": "null|number",

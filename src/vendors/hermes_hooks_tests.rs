@@ -166,6 +166,17 @@ fn the_platform_of_a_report_says_whether_a_screen_is_looked_for_and_what_it_is_l
 }
 
 #[test]
+fn the_variable_that_names_the_session_of_a_command_and_the_mark_that_finds_its_screen_are_the_cards() {
+    assert_eq!(HOOKS.session_variable(), Some("HERMES_SESSION_ID"), "READ in its gateway's source: each command of a tool is given its session's own id");
+    assert_eq!(HOOKS.mark_of_session(SESSION), Some(ScreenMark { session: SESSION.to_string(), mark: Some("Session: 226a7baa".to_string()) }));
+    assert_eq!(
+        HOOKS.mark_of_session("20260101_abcdef"),
+        Some(ScreenMark { session: "20260101_abcdef".to_string(), mark: None }),
+        "an id of a form that was not seen is looked for by the session alone, and never by a banner that was guessed"
+    );
+}
+
+#[test]
 fn the_banner_shows_the_first_eight_hex_characters_after_local_and_nothing_is_guessed_of_another_form() {
     assert_eq!(banner_eight(SESSION), Some("226a7baa"));
     assert_eq!(banner_for(SESSION).as_deref(), Some("Session: 226a7baa"));

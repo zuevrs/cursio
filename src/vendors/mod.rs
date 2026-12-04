@@ -1984,6 +1984,18 @@ pub trait VendorHooks: Send + Sync {
         None
     }
 
+    /// The variable that names the agent's session in a command that its own tool runs, for an agent that `runs_apart`. Its commands come from one background program that every screen of a home
+    /// shares, so the `CURSIO_PANE` they carry is the pane of whichever screen started that program (it may be closed, or another screen's, or another window's), and the session is the one thing
+    /// that is each screen's own. `cursio` finds the pane of such a command from it (`control::caller`). None for an agent whose commands are children of its own program, which is every other card.
+    fn session_variable(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// What finds the pane of the session `session` that `session_variable` gave, as `screen_mark` does for a report: none for an agent that has no such variable.
+    fn mark_of_session(&self, _session: &str) -> Option<crate::hooks::ScreenMark> {
+        None
+    }
+
     /// The keys that a report of THIS agent has and a report of Claude Code's own has none of, for an agent that runs the commands in Claude Code's settings file as well as its own and hands the
     /// command `cursio hook claude` its own report (Cursor Agent and Grok do). A report that has all of them as text is the agent's: `hooks::told_by` reads them from the cards, so that the next
     /// agent of this kind is a line in its card (b4832). Empty for an agent that does not.

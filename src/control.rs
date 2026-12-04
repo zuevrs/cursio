@@ -1462,9 +1462,10 @@ fn folder_given(args: &Args, machine: Option<&MachineConfig>) -> Option<String> 
     }
 }
 
-/// The pane in the environment (`CURSIO_PANE`), regardless of `--machine`.
+/// The pane in the environment (`CURSIO_PANE`), regardless of `--machine`; for a command of an agent that keeps its commands apart from its pane (Hermes), the pane of the session that the
+/// command runs under, where a screen of this server shows it (`caller::pane`).
 fn env_pane() -> Option<u32> {
-    std::env::var("CURSIO_PANE").ok()?.trim().parse().ok()
+    caller::pane(std::env::var("CURSIO_PANE").ok().and_then(|word| word.trim().parse().ok()))
 }
 
 /// The pane the command is run in. (Not another computer's.)
@@ -1804,7 +1805,12 @@ pub fn whoami_value(panes: &[PaneInfo], pane_id: Option<u32>, config: &Config) -
     let can_spawn = orch.enabled && child_depth <= orch.max_depth && remaining_children > 0;
     json!({
         "pane": pane_id,
+        // Whether the server has that pane: false for a command whose agent was started in a pane that is closed or in another window; null outside a pane and when no pane was listed (no server
+        // answered, which says nothing of the pane).
+        "known": pane_id.filter(|_| !panes.is_empty()).map(|_| me.is_some()),
         "name": me.and_then(|p| p.name.as_deref()),
+        // What the command adds for a pane that the server does not have (`whoami`, `caller::whoami_note`): null for every other.
+        "note": Value::Null,
         "task": status.and_then(|s| s.task.as_deref()),
         "agent": status.and_then(|s| s.agent.as_deref()).or_else(|| me.map(|p| p.process.as_str())),
         "program": me.map(|p| p.process.as_str()),
@@ -1832,7 +1838,9 @@ pub fn whoami_value(panes: &[PaneInfo], pane_id: Option<u32>, config: &Config) -
 /// Formats the plain-text output of `cursio whoami`.
 pub fn whoami_text(value: &Value) -> String {
     let pane = value["pane"].as_u64().map_or_else(|| "none ($CURSIO_PANE is not set)".to_string(), pane_number);
-    let name = value["name"].as_str().unwrap_or("-");
+    let name = if value["known"] == false { "not a pane of this Cursio" } else { value["name"].as_str().unwrap_or("-") };
+    // What is told of a pane that the server does not have, which is the reason that a start from here is refused.
+    let unknown = value["note"].as_str().map(|note| format!("note:     {note}\n")).unwrap_or_default();
     let agent = value["agent"].as_str().unwrap_or("-");
     let state = value["state"].as_str().unwrap_or("-");
     let task = value["task"].as_str().unwrap_or("-");
@@ -1866,7 +1874,8 @@ pub fn whoami_text(value: &Value) -> String {
          {notify}\
          children: {children}\n\
          depth:    {depth} (max_depth {max_depth}, {rem_depth} remaining)\n\
-         caps:     enabled={enabled}, max_children={max_children} ({rem_children} remaining; workers at work count, finished ones do not, and at most {max_open} may stay open)\n"
+         caps:     enabled={enabled}, max_children={max_children} ({rem_children} remaining; workers at work count, finished ones do not, and at most {max_open} may stay open)\n\
+         {unknown}"
     )
 }
 
@@ -1977,7 +1986,13 @@ fn whoami(rest: &[String]) -> Done {
         Err(_) => Vec::new(),
     };
     let config = Config::load().0;
-    let value = whoami_value(&panes, pane_id, &config);
+    let mut value = whoami_value(&panes, pane_id, &config);
+    // The pane that the command runs in, when the server does not have it, and the reason: said where the agent asks who it is, before a start is refused for it.
+    if let (Some(pane), true) = (pane_id, args.words.is_empty())
+        && value["known"] == false
+    {
+        value["note"] = json!(caller::whoami_note(u64::from(pane), caller::apart_agent()));
+    }
     if args.flag(&["--json"]) {
         println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
     } else {
@@ -2003,8 +2018,9 @@ fn spawn(rest: &[String]) -> Done {
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
     check_machine_power(caller, args.option(&["--run"]).as_slice())?;
-    let mut line = connect(true)?;
+    let mut line = caller::connect_for_start(caller)?;
     let mut request = spawn_launch(&args, caller, machine());
+    caller::check_pane_is_here(&mut line, request.parent_pane)?;
     // A `--run` that starts a helper that may write is placed as `agent start` places it; a pane with nothing to run is a shell and stays where it is.
     let folder = request.cwd.clone().unwrap_or_default();
     let placed = match args.option(&["--run"]) {
@@ -2056,8 +2072,10 @@ fn spawn_launch(args: &Args, caller: Option<u32>, machine: Option<&MachineConfig
     }
 }
 
-/// Starts a pane, and says its number.
+/// Starts a pane, and says its number. A start under a pane that the server does not have is refused in words (`caller::not_here`): a helper under no Manager, in a window that may be nobody's, was
+/// what an agent was told it had opened.
 pub fn launch(line: &mut Line, launch: Launch) -> Result<u32, String> {
+    caller::check_pane_is_here(line, launch.parent_pane)?;
     match line.call(&Request::Launch(launch)).map_err(io)? {
         Reply::Launched { pane } => Ok(pane),
         Reply::Error { message, .. } => Err(message),
@@ -2982,7 +3000,8 @@ fn tab_new(rest: &[String]) -> Done {
     let folder = cwd.clone().unwrap_or_default();
     let mut panes = tab_launches(groups, cwd, caller, machine());
     check_machine_power(caller, &panes.iter().filter_map(|pane| pane.input.as_deref()).collect::<Vec<_>>())?;
-    let mut line = connect(true)?;
+    let mut line = caller::connect_for_start(caller)?;
+    caller::check_pane_is_here(&mut line, panes.iter().find_map(|pane| pane.parent_pane))?;
     // A pane that starts a helper that may write gets a Worktree of its own, as `agent start` gives one; the tab is refused whole when any of
     // them is refused or cannot be made (what was made for the others goes again), and a pane with nothing to run is a shell that stays.
     let config = Config::load().0;
@@ -3098,8 +3117,9 @@ fn tab_launches(groups: Vec<Vec<String>>, cwd: Option<String>, caller: Option<u3
         .collect()
 }
 
-/// Asks the server to open one tab with a group of panes.
+/// Asks the server to open one tab with a group of panes, under the pane that they say they are made for only if the server has it (`launch`).
 pub fn open_tab(line: &mut Line, spec: TabSpec) -> Result<(u32, Option<String>, Vec<PaneInfo>), String> {
+    caller::check_pane_is_here(line, spec.panes.iter().find_map(|pane| pane.parent_pane))?;
     match line.call(&Request::OpenTab(spec)).map_err(io)? {
         Reply::TabOpened { tab, name, panes, .. } => Ok((tab, name, panes)),
         Reply::Error { message, .. } => Err(message),
@@ -3956,8 +3976,10 @@ fn agent_start(rest: &[String]) -> Done {
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
     check_machine_power(caller, &[command.as_str()])?;
-    let mut line = connect(true)?;
+    let mut line = caller::connect_for_start(caller)?;
     let mut request = agent_start_launch(&args, &command, caller, machine());
+    // Before a Worktree is made for the helper: a Manager that this server does not have is told so, and nothing is made.
+    caller::check_pane_is_here(&mut line, request.parent_pane)?;
     if wake.is_some() {
         if request.parent_pane.is_none() {
             return Err(NO_MANAGER_FOR_NOTIFY.into());
@@ -4389,6 +4411,9 @@ mod events_verb;
 
 /// `cursio pane split|focus|zoom|move|swap|resize` and `cursio tab rename`: the panes of a window arranged from a command line, by a script or by an agent that started them.
 mod arrange_verb;
+
+/// Which pane a command runs in when its agent keeps its commands apart from the pane (Hermes), and the refusal of a start under a pane that the server does not have.
+mod caller;
 
 /// How often `cursio wait` looks at its panes: a quarter of a second while what they say changes, a second once it has stood still for ten (b4278).
 mod wait_pace;
@@ -5402,3 +5427,7 @@ mod windows_start_error_tests;
 /// The starts that the command line judges alone read a Return in a line as the end of it, as the server does.
 #[cfg(test)]
 mod helper_power_cr_tests;
+
+/// The pane of a command whose agent keeps its commands apart from its pane, and the refusal of a start under a pane that is not there.
+#[cfg(test)]
+mod caller_tests;

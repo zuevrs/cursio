@@ -481,7 +481,7 @@ pub(super) fn run_command(rest: &[String]) -> Done {
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
     check_machine_power(caller, &[typed.as_str()])?;
-    let mut line = connect(true)?;
+    let mut line = super::caller::connect_for_start(caller)?;
     let mut request = Launch {
         cwd: folder_given(&args, machine()),
         name: None,
