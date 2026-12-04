@@ -1960,7 +1960,11 @@ impl Workspace {
                         ))
                     })
                     .opens_list(menu_open)
-                    .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("More"), None, None, theme)))
+                    .when(!menu_open && unseen_notices == 0, |btn| btn.tooltip(widgets::tip(tr!("More"), None, None, theme)))
+                    // The dot says what it is: the row of the menu that holds the problem, as that row is worded (`Notices (1)`).
+                    .when(!menu_open && unseen_notices > 0, |btn| {
+                        btn.tooltip(widgets::tip_with(tr!("More").to_string(), super::notices_list::menu_words(unseen_notices), theme))
+                    })
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         // The pane's menu on every head, the one that carries the window's lines too (his A949k): the right button on a head opens the same menu, and the window's

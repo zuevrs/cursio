@@ -146,6 +146,13 @@ impl Notices {
         }
     }
 
+    /// One notice was in front of the person as it came (a failed update, while the list of updates that says the same words was open): it stays in the list and is not counted.
+    pub fn see(&mut self, id: u64) {
+        if let Some(notice) = self.items.iter_mut().find(|notice| notice.id == id) {
+            notice.seen = true;
+        }
+    }
+
     /// Takes one away. Whether it was there.
     pub fn dismiss(&mut self, id: u64) -> bool {
         let before = self.items.len();
@@ -183,6 +190,17 @@ mod tests {
         list.see_all();
         assert_eq!(list.unseen_problems(), 0, "the list was opened");
         assert_eq!(list.len(), 3, "and nothing is lost by being seen");
+    }
+
+    #[test]
+    fn one_notice_can_be_seen_alone_and_stays_in_the_list() {
+        let mut list = Notices::default();
+        let first = list.tell(Notice::problem("a"), 1);
+        list.tell(Notice::problem("b"), 2);
+        list.see(first);
+        list.see(999);
+        assert_eq!(list.unseen_problems(), 1, "only the one that was in front of the person is not counted");
+        assert_eq!(list.len(), 2, "and it is not taken out");
     }
 
     #[test]

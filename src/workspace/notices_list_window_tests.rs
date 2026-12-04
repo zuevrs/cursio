@@ -239,6 +239,24 @@ fn what_a_thread_said_of_its_tool_servers_is_not_kept_for_a_pane_that_was_closed
 }
 
 #[gpui_kit::test]
+fn an_update_that_failed_in_front_of_the_open_update_list_is_kept_and_lights_no_dot_and_one_that_failed_out_of_sight_does(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1]]);
+    run(cx, handle, &view, |ws, _, cx| {
+        ws.update.list = true;
+        ws.agent_update_noted("codex", &Ending::DidNotTake { still: "0.40".into() }, cx);
+    });
+    assert_eq!(words(cx, &view), ["Codex is still on 0.40: the update did not take"], "it is kept in the list of notices");
+    assert_eq!(cx.update(|cx| view.read(cx).notices_unseen()), 0, "the open list of updates said the same words, so the person had it in front of them");
+    assert!(drawn(cx, handle, "pane-move-dot-").is_empty(), "and no `...` wears a dot for it");
+    run(cx, handle, &view, |ws, _, cx| {
+        ws.update.list = false;
+        ws.agent_update_noted("codex", &Ending::DidNotTake { still: "0.40".into() }, cx);
+    });
+    assert_eq!(cx.update(|cx| view.read(cx).notices_unseen()), 1, "told again with the list shut, it is the one trace of the failure");
+    assert_eq!(drawn(cx, handle, "pane-move-dot-"), ["pane-move-dot-1"], "and the head's `...` wears the dot");
+}
+
+#[gpui_kit::test]
 fn a_command_that_ended_where_nobody_looked_is_kept_and_the_end_of_an_agents_update_is_too(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2]]);
     let terminal = cx.update(|cx| view.read(cx).panes[&2].terminal.clone());

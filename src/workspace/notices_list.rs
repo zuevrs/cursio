@@ -120,7 +120,12 @@ impl Workspace {
             Ending::Closed => return,
         };
         let notice = notice.of_agent(name).keyed(format!("update-{key}"));
-        self.tell_notice(notice.with_details(details.unwrap_or_default()), cx);
+        let id = self.tell_notice(notice.with_details(details.unwrap_or_default()), cx);
+        // The list of updates is open and its row says the same words (`Update failed: it is still on 1.19.6`): the person has it in front of them, so it is kept and no dot is lit on a
+        // `...` for a thing that was read where it happened. Told with the list shut, it is the only trace and lights the dot.
+        if self.update.list {
+            self.notices_list.list.see(id);
+        }
     }
 
     /// The list opens, or shuts. Opening it sees everything in it.
