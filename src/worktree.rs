@@ -2582,7 +2582,6 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
                 input: Some(format!("{}\r", agent.command)),
                 parent_pane,
                 idem: None,
-                tab: false,
             },
         )?;
         said.push(tr_f!("agent   {} in pane {pane}", agent.name, pane = pane));

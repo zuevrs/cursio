@@ -60,7 +60,7 @@ fn is_the_guards_refusal(decision: &InputDecision) -> bool {
 
 /// A helper that the shell starts, as `cursio agent start` run in it asks the server (`CURSIO_PANE` of the shell is the claim).
 fn start_from_the_shell(server: &Server, line: &str) -> Result<(), String> {
-    server.check_power(&Request::Launch(Launch { cwd: None, name: Some("helper".into()), input: Some(format!("{line}\r")), parent_pane: Some(SHELL), idem: None, tab: false }))
+    server.check_power(&Request::Launch(Launch { cwd: None, name: Some("helper".into()), input: Some(format!("{line}\r")), parent_pane: Some(SHELL), idem: None }))
 }
 
 #[test]

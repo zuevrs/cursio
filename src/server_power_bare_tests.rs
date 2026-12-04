@@ -23,11 +23,11 @@ const EDITS: &[&str] = &["codex", "--full-auto"];
 const ADAPTER: &str = "npx -y @agentclientprotocol/claude-agent-acp@0.113.0";
 
 fn launch(line: &str, parent: Option<u32>) -> Request {
-    Request::Launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{line}\r")), parent_pane: parent, idem: None, tab: false })
+    Request::Launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{line}\r")), parent_pane: parent, idem: None })
 }
 
 fn pane_of(line: &str, parent: Option<u32>) -> Launch {
-    Launch { cwd: None, name: None, input: Some(format!("{line}\r")), parent_pane: parent, idem: None, tab: false }
+    Launch { cwd: None, name: None, input: Some(format!("{line}\r")), parent_pane: parent, idem: None }
 }
 
 fn tab(panes: &[(&str, Option<u32>)]) -> Request {
@@ -135,7 +135,7 @@ fn a_thread_that_is_a_manager_is_read_by_the_mode_it_is_in_and_not_by_the_words_
     let _kept = [server.add_test_pane(THREAD, None, "cursio", Some("chat")), server.add_test_shell(SHELL)];
     // It was started with no mode word, which is the start in auto: until it says its mode it may change files, and a plain helper is no more.
     set_test_words(THREAD, &["claude"]);
-    let helper = |server: &Server| server.check_power(&Request::Launch(Launch { cwd: None, name: Some(format!("pane-{THREAD}")), input: Some("claude\r".into()), parent_pane: Some(THREAD), idem: None, tab: false }));
+    let helper = |server: &Server| server.check_power(&Request::Launch(Launch { cwd: None, name: Some(format!("pane-{THREAD}")), input: Some("claude\r".into()), parent_pane: Some(THREAD), idem: None }));
     assert_eq!(helper(&server), Ok(()));
     let say = |server: &Server, event: &Event| {
         let pane = server.pane(THREAD).expect("the pane");

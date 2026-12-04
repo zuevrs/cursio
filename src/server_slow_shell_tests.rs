@@ -45,7 +45,7 @@ fn orch(max_children: u32) -> config::OrchestrationConfig {
 /// A helper of `manager` that is started with the line `line`, as `cursio agent start` does.
 #[cfg(unix)]
 fn start(name: &str, manager: u32, line: &str) -> Launch {
-    Launch { cwd: None, name: Some(name.into()), input: Some(line.into()), parent_pane: Some(manager), idem: None, tab: false }
+    Launch { cwd: None, name: Some(name.into()), input: Some(line.into()), parent_pane: Some(manager), idem: None }
 }
 
 /// Whether the pane takes a place of `max_children` as the cap counts it.
@@ -288,7 +288,7 @@ fn a_real_shell_that_reads_a_slow_startup_file_is_found_in_front_but_not_idle_un
     start_watching(&server);
     let began = Instant::now();
     let pane = with_shell(&wrapper.to_string_lossy(), || {
-        server.launch(Launch { cwd: None, name: Some("rc".into()), input: None, parent_pane: Some(RC_MANAGER), idem: None, tab: false }).expect("the pane is started")
+        server.launch(Launch { cwd: None, name: Some("rc".into()), input: None, parent_pane: Some(RC_MANAGER), idem: None }).expect("the pane is started")
     });
     let (mut in_front_at_startup, mut idle_at_startup, mut program_at_startup) = (None, None, None);
     let (mut ready, mut idle_at_prompt) = (None, None);

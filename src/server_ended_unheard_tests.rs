@@ -41,7 +41,7 @@ fn orch(max_children: u32) -> config::OrchestrationConfig {
 /// A helper of `manager` that is started with the line `line`, as `cursio agent start` does.
 #[cfg(unix)]
 fn start(name: &str, manager: u32, line: &str) -> Launch {
-    Launch { cwd: None, name: Some(name.into()), input: Some(line.into()), parent_pane: Some(manager), idem: None, tab: false }
+    Launch { cwd: None, name: Some(name.into()), input: Some(line.into()), parent_pane: Some(manager), idem: None }
 }
 
 /// Whether the pane takes a place of `max_children` as the cap counts it.

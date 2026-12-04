@@ -18,7 +18,7 @@ const NAMED: u32 = 4402;
 const COMMAND: &str = "claude --print\r";
 
 fn start() -> Launch {
-    Launch { cwd: None, name: Some(format!("pane-{NAMED}")), input: Some(COMMAND.into()), parent_pane: Some(MANAGER), idem: Some("review".into()), tab: false }
+    Launch { cwd: None, name: Some(format!("pane-{NAMED}")), input: Some(COMMAND.into()), parent_pane: Some(MANAGER), idem: Some("review".into()) }
 }
 
 /// The key `review` of the Manager remembers `pane` for the command.

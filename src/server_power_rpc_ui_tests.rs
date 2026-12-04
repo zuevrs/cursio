@@ -23,7 +23,7 @@ fn server_with(words: &[&str]) -> Arc<Server> {
 /// What `agent start` sends from a Manager's pane: a line and the Return that runs it, naming a pane that is there, so that it ends at the name
 /// if the cap lets it through.
 fn start(line: &str) -> Request {
-    Request::Launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{line}\r")), parent_pane: Some(MANAGER), idem: None, tab: false })
+    Request::Launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{line}\r")), parent_pane: Some(MANAGER), idem: None })
 }
 
 fn refusal(asked: &str) -> String {

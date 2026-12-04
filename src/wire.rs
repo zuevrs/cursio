@@ -391,11 +391,6 @@ pub struct Launch {
     /// An idempotence key: repeating the same key and command from the same parent returns the existing pane.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idem: Option<String>,
-    /// The agent in `parent_pane` was asked by the person for this one as an ordinary tab (`agent start --tab`): the caps and the power of
-    /// `parent_pane` still hold for it, and the server counts it under that pane, but it is no helper of it (no parent, no nesting, no wake).
-    /// A server from before does not read the word and makes a helper, which is the stricter start.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub tab: bool,
 }
 
 /// An agent that was not started in a pane of Cursio (in iTerm, in the terminal of an IDE, over ssh), as the server
@@ -2356,7 +2351,6 @@ mod tests {
                 input: Some("claude\r".into()),
                 parent_pane: None,
                 idem: None,
-                tab: false,
             }),
             Request::Read { pane: 5, lines: 40, marked: false },
             Request::Read { pane: 5, lines: 0, marked: true },
@@ -2401,7 +2395,6 @@ mod tests {
                     input: Some("cargo test\r".into()),
                     parent_pane: Some(1),
                     idem: None,
-                    tab: false,
                 }],
                 focus: false,
                 idem: Some("k1".into()),
@@ -2554,25 +2547,17 @@ mod tests {
         let parsed_launch: Launch = serde_json::from_slice(old_launch).unwrap();
         assert_eq!(parsed_launch.parent_pane, None);
         assert_eq!(parsed_launch.idem, None);
-        assert!(!parsed_launch.tab, "a frame from before has no word of a tab start, and is a plain one");
         let with_idem = Launch {
             cwd: Some("/tmp".into()),
             name: Some("w".into()),
             input: Some("claude\r".into()),
             parent_pane: Some(1),
             idem: Some("step-1".into()),
-            tab: false,
         };
         let encoded_launch = serde_json::to_string(&with_idem).unwrap();
         assert!(encoded_launch.contains("\"idem\":\"step-1\""), "{encoded_launch}");
-        assert!(!encoded_launch.contains("tab"), "a plain start says nothing of a tab, so that an older server reads it as before: {encoded_launch}");
         let decoded_launch: Launch = serde_json::from_str(&encoded_launch).unwrap();
         assert_eq!(decoded_launch, with_idem);
-        // A start the person asked for as a tab says so, and an older server that skips the word makes it a helper.
-        let as_tab = Launch { tab: true, ..with_idem };
-        let encoded_tab = serde_json::to_string(&as_tab).unwrap();
-        assert!(encoded_tab.contains("\"tab\":true"), "{encoded_tab}");
-        assert_eq!(serde_json::from_str::<Launch>(&encoded_tab).unwrap(), as_tab);
     }
 
     #[test]

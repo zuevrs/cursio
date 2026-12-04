@@ -49,7 +49,7 @@ fn keys_typed_before_the_agents_screen_reach_it_in_order() {
         let body = format!("#!/bin/sh\nprintf 'AGENT-UP\\n'\nwhile IFS= read -r line; do printf '%s\\n' \"$line\" >> '{}'; done\n", heard.display());
         let agent = stage::executable(&dir.join("agent"), body);
         stage::first_run(&agent);
-        let launch = Launch { cwd: None, name: Some("early".into()), input: Some(format!("{}\r", agent.display())), parent_pane: None, idem: None, tab: false };
+        let launch = Launch { cwd: None, name: Some("early".into()), input: Some(format!("{}\r", agent.display())), parent_pane: None, idem: None };
         let pane = with_shell(&shell, || server.launch(launch)).expect("the pane is started");
         // What a person types into the pane at once: in pieces, as the window sends keys, and a line that ends with Return across two of them.
         for piece in ["one\r", "tw", "o\r", "three\r"] {

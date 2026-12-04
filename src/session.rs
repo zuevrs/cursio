@@ -1550,7 +1550,6 @@ impl Session {
             parent_pane: Some(manager),
             // The same entry asked for twice is one helper: the server answers the second with the pane of the first.
             idem: Some(format!("bring-back-{}", closed.id)),
-            tab: false,
         });
         // The press is waiting before it is sent, so that an answer that comes at once finds it.
         lock(&self.shared.backs).push_back((manager, closed.id, Instant::now()));
@@ -4426,7 +4425,6 @@ sleep 30
                     input: Some(format!("claude --resume {session}\r")),
                     parent_pane: Some(31),
                     idem: Some(idem.into()),
-                    tab: false,
                 }),
             )
         };

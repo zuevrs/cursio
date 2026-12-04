@@ -113,7 +113,7 @@ impl Server {
         };
         // The new pane stands under the old one's parent and is a Manager if the old one was, and is no new start of a helper: not a line of the
         // Manager's feed, not a place of its caps (`start_carrying` reads this as it reads a replacement that a window asked for).
-        lock(&self.pending_replacements).insert(new, PendingReplacement { parent_pane: old.parent(), started_by: old.started_by(), manager: old.is_manager(), wake_mode: old.wake_mode() });
+        lock(&self.pending_replacements).insert(new, PendingReplacement { parent_pane: old.parent(), manager: old.is_manager(), wake_mode: old.wake_mode() });
         start(&spec, name, carried_on(kept.as_deref()))?;
         let fresh = self.pane(new).ok_or("the new shell ended at once")?;
         fresh.parked.store(old.parked.load(Ordering::Acquire), Ordering::Release);

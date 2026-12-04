@@ -23,7 +23,7 @@ fn by_profile(mode: &str) -> String {
 }
 
 fn launch(line: &str) -> Request {
-    Request::Launch(Launch { cwd: None, name: Some("review".into()), input: Some(format!("{line}\r")), parent_pane: Some(MANAGER), idem: None, tab: false })
+    Request::Launch(Launch { cwd: None, name: Some("review".into()), input: Some(format!("{line}\r")), parent_pane: Some(MANAGER), idem: None })
 }
 
 type Kept = Vec<mpsc::Receiver<Vec<u8>>>;
@@ -72,8 +72,8 @@ fn a_profile_whose_mode_gives_more_than_its_manager_has_is_refused_whole_with_th
     // Whole: a tab of two panes, one of them by a profile that is above, is refused with no pane of it.
     let tab = Request::OpenTab(wire::TabSpec {
         panes: vec![
-            Launch { cwd: None, name: None, input: Some(format!("{}\r", by_profile("plan"))), parent_pane: Some(MANAGER), idem: None, tab: false },
-            Launch { cwd: None, name: None, input: Some(format!("{}\r", by_profile("bypassPermissions"))), parent_pane: Some(MANAGER), idem: None, tab: false },
+            Launch { cwd: None, name: None, input: Some(format!("{}\r", by_profile("plan"))), parent_pane: Some(MANAGER), idem: None },
+            Launch { cwd: None, name: None, input: Some(format!("{}\r", by_profile("bypassPermissions"))), parent_pane: Some(MANAGER), idem: None },
         ],
         ..wire::TabSpec::default()
     });
@@ -105,6 +105,6 @@ fn a_manager_that_cannot_be_read_counts_as_one_that_only_reads_and_a_person_is_n
     assert_eq!(refused(&server, &by_profile("plan")), None);
     assert!(refused(&server, &by_profile("acceptEdits")).is_some(), "a Manager the server cannot read counts Safe, for a profile as for any line");
     // A start with no parent is a person's own: whatever mode the profile has, nothing is held back.
-    let by_a_person = Request::Launch(Launch { cwd: None, name: None, input: Some(format!("{}\r", by_profile("bypassPermissions"))), parent_pane: None, idem: None, tab: false });
+    let by_a_person = Request::Launch(Launch { cwd: None, name: None, input: Some(format!("{}\r", by_profile("bypassPermissions"))), parent_pane: None, idem: None });
     assert_eq!(server.check_power(&by_a_person), Ok(()));
 }

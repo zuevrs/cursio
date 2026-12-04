@@ -37,8 +37,8 @@ fn what_the_skill_said_before_is_among_the_texts_that_are_brought_up_to_this_one
     // that line as it was as well: the sentence of the next task is out again and the first turn is "the fastest way to give work, no second call" (the second replace).
     // Mended again (`pack_agents_one_briefing_1128`): today's skill is the briefing's words and no longer the text from which those three edits are made, so they start from the text
     // that Cursio wrote just before it, the newest of the older ones (`older_skill_tests::older`), which has the three things in it as they were.
-    // Mended to the new fact (the line of `agent start --tab`): the skill changed once more after the briefing, so the newest older text is no longer the one that has the three
-    // things as they were; the three edits start from the text of `2026-11-26 16882933d`, the last one before the briefing.
+    // Mended to the new fact (`agent start --tab` taken out again): the list of older texts keeps the two texts that said it, so that a copy that carries one is brought up to date, and
+    // the newest older text is no longer the one that has the three things as they were; the three edits start from the text of `2026-11-26 16882933d`, the last one before the briefing.
     let newest_older = super::older_skill_tests::older().into_iter().find(|block| block.label == "2026-11-26 16882933d").expect("the text of 2026-11-26 is listed").text;
     let before = newest_older
         .replace(" If the person turned on Claude's sandbox, `git worktree add` and a helper's commit fail read-only: use the `worktree_new` tool, or put `cursio` in `sandbox.excludedCommands`.", "")

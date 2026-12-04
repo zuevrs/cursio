@@ -913,7 +913,7 @@ fn lines_after_a_resize(shell: &Path, prompt: char, rounds_each: usize, waits: &
         }
     });
     let mut line = Line::over(UnixStream::connect(&key_file).expect("the server")).expect("the greeting");
-    let launch = Launch { cwd: Some(home.to_string_lossy().into_owned()), name: None, input: None, parent_pane: None, idem: None, tab: false };
+    let launch = Launch { cwd: Some(home.to_string_lossy().into_owned()), name: None, input: None, parent_pane: None, idem: None };
     let Reply::Launched { pane } = line.call(&Request::Launch(launch)).expect("an answer") else { panic!("the server did not start a pane") };
     window.write_all(&wire::control(&Request::Attach { pane, cols: 0, rows: 0, cell_w: 8, cell_h: 16 })).expect("the attach to be sent");
     let screen = |line: &mut Line| match line.call(&Request::Read { pane, lines: 0, marked: false }).expect("an answer") {

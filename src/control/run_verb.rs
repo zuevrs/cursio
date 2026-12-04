@@ -488,7 +488,6 @@ pub(super) fn run_command(rest: &[String]) -> Done {
         input: Some(typed),
         parent_pane: remote_safe_parent(caller, machine()),
         idem: None,
-        tab: false,
     };
     // A command that starts a helper that may write is placed as `spawn --run` places it: a Worktree of its own, unless `--same-folder`.
     let folder = request.cwd.clone().unwrap_or_default();

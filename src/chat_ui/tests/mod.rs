@@ -164,7 +164,6 @@ mod mode_in_foot;
 mod live_line_waits;
 mod native_subagent_card;
 mod helper_intro;
-mod helper_intro_tab;
 mod helper_rows_head;
 mod helpers_standing;
 mod live_line_says;

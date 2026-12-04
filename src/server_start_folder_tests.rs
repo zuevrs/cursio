@@ -22,7 +22,7 @@ const NAMED: u32 = 4410;
 const GONE: &str = "/nonexistent/cursio-b436/work";
 
 fn start(cwd: Option<&str>) -> Launch {
-    Launch { cwd: cwd.map(str::to_string), name: Some(format!("pane-{NAMED}")), input: Some("claude --print\r".into()), parent_pane: None, idem: None, tab: false }
+    Launch { cwd: cwd.map(str::to_string), name: Some(format!("pane-{NAMED}")), input: Some("claude --print\r".into()), parent_pane: None, idem: None }
 }
 
 /// A server with the pane that the starts are named after (its keyboard is kept, so that no pane's input is closed while a test runs).
@@ -81,7 +81,7 @@ fn a_start_in_a_folder_that_is_there_or_in_none_is_not_refused_for_it() {
 }
 
 fn pane(cwd: Option<&str>) -> Launch {
-    Launch { cwd: cwd.map(str::to_string), name: None, input: None, parent_pane: None, idem: None, tab: false }
+    Launch { cwd: cwd.map(str::to_string), name: None, input: None, parent_pane: None, idem: None }
 }
 
 fn tab(panes: Vec<Launch>) -> wire::TabSpec {
@@ -123,7 +123,7 @@ fn a_tab_whose_folders_are_there_starts_each_pane_where_it_was_asked() {
 
 /// A pane of a tab that asks to be called `name`.
 fn called(name: &str) -> Launch {
-    Launch { cwd: None, name: Some(name.to_string()), input: None, parent_pane: None, idem: None, tab: false }
+    Launch { cwd: None, name: Some(name.to_string()), input: None, parent_pane: None, idem: None }
 }
 
 /// The refusal that a tab of panes with these names came to, and the panes that its starter was asked to start.

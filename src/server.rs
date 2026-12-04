@@ -535,9 +535,6 @@ struct Pane {
     /// The pane that started this one. It is the pane's own from the start, and the person can give a pane one later
     /// (`Request::Adopt`): read it through `Pane::parent`.
     parent_pane: Mutex<Option<u32>>,
-    /// The agent that started this pane for the person as an ordinary tab (`agent start --tab`, `Launch::tab`). Such a pane has no parent: it
-    /// nests under nobody, wakes nobody and is told nothing of. Only the caps still count it under that agent (`Pane::counted_under`).
-    started_by: Mutex<Option<u32>>,
     /// The person marked the agent in this pane as a manager (`Request::Manager`): what changes is what is shown of it.
     manager: AtomicBool,
     /// When this pane, as a helper, wakes the pane that started it (`wire::WakeMode::as_u8`: `end` until `Request::WakeMode` says another).
@@ -1549,17 +1546,6 @@ impl Pane {
         *lock(&self.parent_pane)
     }
 
-    /// The agent that started this pane for the person as an ordinary tab, if one did.
-    fn started_by(&self) -> Option<u32> {
-        *lock(&self.started_by)
-    }
-
-    /// The pane that the caps and the depth count this one under: its parent, or else the agent that started it as a tab (a tab that an agent
-    /// made for the person still is that agent's start, only not its helper).
-    fn counted_under(&self) -> Option<u32> {
-        self.parent().or_else(|| self.started_by())
-    }
-
     /// Whether the person marked the agent in this pane as a manager.
     fn is_manager(&self) -> bool {
         self.manager.load(Ordering::Acquire)
@@ -1828,8 +1814,6 @@ impl Said {
 /// What a pane that is replacing another (`Request::ReplacePane`) inherits when its `Spawn` reaches the server.
 struct PendingReplacement {
     parent_pane: Option<u32>,
-    /// The agent that started the old pane as a tab (`Pane::started_by`): the new one is counted under it as the old one was.
-    started_by: Option<u32>,
     manager: bool,
     /// When the pane it replaces woke its Manager (`Request::WakeMode`): a helper switched between a Thread and its own screen keeps what it was asked.
     wake_mode: wire::WakeMode,
@@ -2383,7 +2367,7 @@ impl Server {
                     return Err((ERR_CAP_REACHED.into(), orchestration_off_refusal()));
                 }
                 let input = command.map(|c| spawn_line(&c));
-                let launch = wire::Launch { cwd, input, name, idem, parent_pane: parent, tab: false };
+                let launch = wire::Launch { cwd, input, name, idem, parent_pane: parent };
                 // A command that starts an agent is held to the power of its Manager as any helper's start is (`check_plugin_power`).
                 if let Err(message) = self.check_plugin_power(plugin_id, &launch) {
                     return Err((ERR_REFUSED.into(), message));
@@ -2429,7 +2413,7 @@ impl Server {
                 let Some(line) = crate::os_shell::start_line(&command, prompt.as_deref(), std::path::Path::new(&pty::user_shell())) else {
                     return Err((ERR_REFUSED.into(), "the prompt has a character that the shell of this pane has no way to type in a line: a line break or another control character, or a double quote for cmd".into()));
                 };
-                let launch = wire::Launch { cwd, input: Some(line), name, idem, parent_pane: parent, tab: false };
+                let launch = wire::Launch { cwd, input: Some(line), name, idem, parent_pane: parent };
                 // A plugin's request is an agent's: the start is held to the power of the agent pane that `parent` names (`check_plugin_power`).
                 if let Err(message) = self.check_plugin_power(plugin_id, &launch) {
                     return Err((ERR_REFUSED.into(), message));
@@ -2713,7 +2697,6 @@ impl Server {
             id,
             pid: 100 + id,
             parent_pane: Mutex::new(parent.filter(|&p| p != id)),
-            started_by: Mutex::new(None),
             manager: AtomicBool::new(parent.is_none()),
             wake_mode: AtomicU8::new(0),
             parked: AtomicBool::new(false),
@@ -3022,7 +3005,7 @@ impl Server {
                 let inner = lock(&pane.inner);
                 Relation {
                     id: pane.id,
-                    parent: pane.counted_under(),
+                    parent: pane.parent(),
                     is_agent: pane.is_agent(&inner, config),
                     state: inner.agent_state(),
                     exited: inner.exited,
@@ -3137,7 +3120,6 @@ impl Server {
             id: spec.pane,
             pid,
             parent_pane: Mutex::new(parent_pane),
-            started_by: Mutex::new(replaced.as_ref().and_then(|r| r.started_by)),
             manager: AtomicBool::new(replaced.as_ref().is_some_and(|r| r.manager)),
             wake_mode: AtomicU8::new(replaced.as_ref().map_or(0, |r| r.wake_mode.as_u8())),
             parked: AtomicBool::new(false),
@@ -4433,7 +4415,6 @@ impl Server {
         let old = self.pane(pane);
         let was_manager = old.as_ref().is_some_and(|p| p.is_manager());
         let old_parent = old.as_ref().and_then(|p| p.parent());
-        let old_started_by = old.as_ref().and_then(|p| p.started_by());
         let old_wake_mode = old.as_ref().map_or(wire::WakeMode::End, |p| p.wake_mode());
         if let Some(old_pane) = &old {
             *lock(&old_pane.parent_pane) = None;
@@ -4446,9 +4427,6 @@ impl Server {
                 if other.id != pane && other.id != new_id && other.parent() == Some(pane) {
                     *lock(&other.parent_pane) = Some(new_id);
                     children.push(other.id);
-                } else if other.id != pane && other.id != new_id && other.started_by() == Some(pane) {
-                    // A tab that this agent started stays counted under it, whichever pane the agent is in now.
-                    *lock(&other.started_by) = Some(new_id);
                 }
             }
             children.sort_unstable();
@@ -4469,19 +4447,15 @@ impl Server {
                 if let Some(parent) = old_parent.filter(|&p| p != new_id) {
                     *lock(&new_pane.parent_pane) = Some(parent);
                 }
-                if let Some(starter) = old_started_by.filter(|&p| p != new_id) {
-                    *lock(&new_pane.started_by) = Some(starter);
-                }
                 if was_manager {
                     new_pane.manager.store(true, Ordering::Release);
                 }
                 new_pane.wake_mode.store(old_wake_mode.as_u8(), Ordering::Release);
-            } else if was_manager || old_parent.is_some() || old_started_by.is_some() {
+            } else if was_manager || old_parent.is_some() {
                 lock(&self.pending_replacements).insert(
                     new_id,
                     PendingReplacement {
                         parent_pane: old_parent.filter(|&p| p != new_id),
-                        started_by: old_started_by.filter(|&p| p != new_id),
                         manager: was_manager,
                         wake_mode: old_wake_mode,
                     },
@@ -4903,9 +4877,6 @@ impl Server {
             None => None,
         };
         let id = self.launched.fetch_add(1, Ordering::Relaxed);
-        // An agent that the person asked for as a tab is no helper: the pane has no parent (nothing nests, nobody is woken or told), while the
-        // caps and the power of its starter were judged above and before, and the caps go on counting it under the starter.
-        let (family, started_by) = if launch.tab { (None, launch.parent_pane) } else { (launch.parent_pane, None) };
         // The agents the config names are started as a terminal that speaks the Tern Surface Protocol here as in a window.
         let tsp = crate::tsp::wanted(&config::Config::load().0.tsp_agents, launch.input.as_deref());
         let input_for_idem = launch.input.clone();
@@ -4924,16 +4895,11 @@ impl Server {
             shell_integration: crate::config::Config::load().0.terminal.shell_integration,
             tsp,
             revive: None,
-            parent_pane: family,
+            parent_pane: launch.parent_pane,
             program: None,
         };
         starter(&spec, name)?;
-        if let Some(by) = started_by
-            && let Some(pane) = self.pane(id)
-        {
-            *lock(&pane.started_by) = Some(by);
-        }
-        self.lineage_took_way(family, input_for_idem.as_deref());
+        self.lineage_took_way(launch.parent_pane, input_for_idem.as_deref());
         if let Some(key) = idem_key {
             lock(&self.idem).insert(
                 (launch.parent_pane, key),
@@ -7489,11 +7455,6 @@ mod tape_at_tests;
 #[path = "server_remote_parent_tests.rs"]
 mod remote_parent_tests;
 
-/// An agent that the person asked for as a tab (`agent start --tab`): no parent and no nesting, though the caps and the power of its starter still judge and count it.
-#[cfg(test)]
-#[path = "server_tab_start_tests.rs"]
-mod tab_start_tests;
-
 /// The watch for a helper that has shown nothing for 15 minutes (b27): quiet after the limit and not before, told once for a spell, never for a pane
 /// without a parent or one that asks, and what each kind of parent receives.
 #[cfg(test)]
@@ -8675,7 +8636,6 @@ mod tests {
             input: input.map(str::to_string),
             parent_pane: None,
             idem: None,
-            tab: false,
         })
     }
 
@@ -9975,7 +9935,6 @@ sleep 6
             id: spec.pane,
             pid: 0,
             parent_pane: Mutex::new(spec.parent_pane.filter(|&p| p != spec.pane)),
-            started_by: Mutex::new(None),
             manager: AtomicBool::new(false),
             wake_mode: AtomicU8::new(0),
             parked: AtomicBool::new(false),
@@ -11850,7 +11809,6 @@ sleep 6
                     input: Some(format!("{c}\r")),
                     parent_pane: Some(10),
                     idem: None,
-                    tab: false,
                 })
                 .collect(),
             focus: false,
@@ -11917,7 +11875,7 @@ sleep 6
             panes: ["a", "b"]
                 .iter()
                 // The folder is one that is there: a start in one that is not is refused (b436).
-                .map(|c| Launch { cwd: Some(std::env::temp_dir().to_string_lossy().into_owned()), name: None, input: Some(format!("{c}\r")), parent_pane: None, idem: None, tab: false })
+                .map(|c| Launch { cwd: Some(std::env::temp_dir().to_string_lossy().into_owned()), name: None, input: Some(format!("{c}\r")), parent_pane: None, idem: None })
                 .collect(),
             focus: true,
             idem: None,

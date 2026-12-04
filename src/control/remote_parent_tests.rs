@@ -34,7 +34,6 @@ fn spawn_sends_no_parent_to_another_computer_and_keeps_it_for_this_one() {
         input: Some("ls\r".into()),
         parent_pane,
         idem: Some(idem.into()),
-        tab: false,
     };
     assert_eq!(spawn_launch(&args, Some(7), Some(&devbox())), sent(None, "pane7:k"));
     assert_eq!(spawn_launch(&args, Some(7), None), sent(Some(7), "k"));
@@ -52,7 +51,6 @@ fn agent_start_sends_no_parent_to_another_computer_and_keeps_it_for_this_one() {
         input: Some("claude\r".into()),
         parent_pane,
         idem: Some(idem.into()),
-        tab: false,
     };
     assert_eq!(agent_start_launch(&args, "claude", Some(7), Some(&devbox())), sent(None, "pane7:k"));
     assert_eq!(agent_start_launch(&args, "claude", Some(7), None), sent(Some(7), "k"));
