@@ -64,11 +64,11 @@ const WINDOW: &[&str] = &[
     "echo_ahead", "editor", "element", "family", "farwatch", "field", "file_icon_colour", "files", "files_list",
     "find_kit", "findbar", "font_smoothing", "forced_palette", "forward", "frame_log", "frame_watch", "glass",
     "glass_style", "glimpse", "ground", "guide", "hang_watchdog", "harness", "highlight", "host_gui", "hotkey", "hud",
-    "import_ui", "install_from_image", "install_from_image_ui", "jump_button", "keymap", "keys", "launch_reveal",
+    "import_ui", "jump_button", "keymap", "keys", "launch_reveal",
     "library_cmd", "library_import", "library_mcp", "lines", "links", "list_memory", "logging", "luau_window",
     "mac_install", "machines", "macos", "mark", "model_line", "mouse", "notices", "notify", "omp_config",
     "open_paths", "os_identity", "os_recycle", "os_sound", "os_taskbar", "palette", "panel", "pc_setup", "pdf_pages",
-    "pebble", "picture_cache", "pressure", "pricing", "privacy", "probe", "proc_list", "progress_bar",
+    "pebble", "picture_cache", "pricing", "privacy", "probe", "proc_list", "progress_bar",
     "progress_ring", "quick_entry", "quick_entry_ui", "quick_terminal", "quicklook", "quiet_start", "rail", "rail_ui",
     "railplan", "railstatus", "reason", "recent_paths", "region", "region_ui", "remark_picture", "remark_ui",
     "replay", "replay_ui", "resize_settle", "runs_inbox", "scale", "schedule_agent_word", "schedule_cmd",
@@ -103,11 +103,15 @@ pub(crate) enum Kind {
 // What takes a row out, each as the sentence of the cut, so that a row whose cut is done is known by it.
 const MACROS: &str = "a macro that is exported is a path into the engine's own root, and stays";
 const NATIVE: &str = "the native web view is a module of the window";
-const SCRIPTED: &str = "strict mode is built into the test builds and the scripted app only, so that the app that is shipped holds none of it (the strict mode of the ACP client)";
+const ACP_FOR_THE_WINDOW: &str = "strict mode is built into the test builds and the scripted app only, so that the app that is shipped holds none of it (the strict mode of the ACP client); `keeping` (the Delete and the rename of a Sessions row) and the words of the sign-in question are asked for by the window only, so a build with no window leaves them out";
+const WINDOW_ASKS: &str = "only the window asks for it, so a build with no window leaves it out and holds no function that nothing calls: it moves to the window's side when the engine is cut out";
+const CLOCK: &str = "the scripted app has a fixed clock (`widgets::deterministic_clock`), which is read where a time is said";
+const MEMORY: &str = "the verdict of the Mac's memory (`memory::pressure`) is read by the window and by the tests only, so it is built for them";
 
 /// What the engine still says about the window: the file, the kind, how many times, and what takes it out. The table only gets shorter.
 const ALLOWED: &[(&str, Kind, usize, &str)] = &[
-    ("src/acp.rs",                     Kind::Gate,       1, SCRIPTED),
+    ("src/acp.rs",                     Kind::Gate,       4, ACP_FOR_THE_WINDOW),
+    ("src/acp/auth.rs",                Kind::Gate,       1, WINDOW_ASKS),
     ("src/acp/engine.rs",              Kind::Macro,      1, MACROS),
     ("src/browser.rs",                 Kind::Gate,       1, NATIVE),
     ("src/browser/native/macos.rs",    Kind::Gpui,       3, NATIVE),
@@ -122,6 +126,10 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/browser/native/windows/mouse.rs", Kind::Gpui,       1, NATIVE),
     ("src/browser/native/windows/place.rs", Kind::Gpui,       1, NATIVE),
     ("src/browser/native/windows/tabs.rs", Kind::Gpui,       1, NATIVE),
+    ("src/limits.rs",                  Kind::Window,     1, CLOCK),
+    ("src/limits.rs",                  Kind::Gate,       1, CLOCK),
+    ("src/memory.rs",                  Kind::Gate,       2, MEMORY),
+    ("src/memory/pressure.rs",         Kind::Gate,      13, MEMORY),
 ];
 
 /// One place that says something the engine may not: the file (as `src/...`), the line, the kind and the words of the line.

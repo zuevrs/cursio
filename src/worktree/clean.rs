@@ -93,8 +93,21 @@ impl Why {
             Why::AfterTheMerge(None) => "its commits could not be compared with the merged pull request".to_string(),
             Why::Open => "a tab is open in it".to_string(),
             Why::Git(words) => format!("git would not take it away: {words}"),
-            // English as the words beside it are: this is the line of the history file and of the window's line of this pass, which are English whole.
+            // English as the words beside it are: this is the line of the history file, which is English whole.
             Why::Unread => super::UNREAD.to_string(),
+        }
+    }
+
+    /// `says` in the words of the window, for the line at the foot of the window (`says` stays English for the history file): a counted noun, so that a language with more than two forms says it right.
+    fn said(&self) -> String {
+        match self {
+            Why::Locked => tr!("it is locked").to_string(),
+            Why::Changed(count) => tr_n!(*count, "{n} file in it is not committed", "{n} files in it are not committed"),
+            Why::AfterTheMerge(Some(count)) => tr_n!(*count, "{n} commit of it came after the merge", "{n} commits of it came after the merge"),
+            Why::AfterTheMerge(None) => tr!("its commits could not be compared with the merged pull request").to_string(),
+            Why::Open => tr!("a tab is open in it").to_string(),
+            Why::Git(words) => tr_f!("git would not take it away: {words}", words = words),
+            Why::Unread => tr!(super::UNREAD).to_string(),
         }
     }
 }
@@ -529,7 +542,7 @@ pub fn line_for(told: &[Outcome]) -> Option<String> {
         [] => {}
         [one] => {
             if let What::Stays(why) = &one.what {
-                parts.push(tr_f!("The Worktree of {name} stays: {why}.", name = one.name, why = why.says()));
+                parts.push(tr_f!("The Worktree of {name} stays: {why}.", name = one.name, why = why.said()));
             }
         }
         several => {

@@ -54,7 +54,7 @@ mod tests {
 
     /// The `sessionCapabilities` of the agent that a recorded handshake of `src/acp/tests/wires/` shows.
     fn recorded(file: &str) -> Vec<String> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/acp/tests/wires").join(file);
+        let path = crate::testkit::tree::root().join("src/acp/tests/wires").join(file);
         let text = std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()));
         for line in text.lines() {
             let Ok(record) = serde_json::from_str::<Value>(line) else { continue };

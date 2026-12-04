@@ -319,7 +319,7 @@ impl WelcomeView {
                     move || format!("welcome-folder-text-{ix}"),
                 ))
                 .child(named(
-                    div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(folders::age_words(&folder.ago))),
+                    div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(folder.ago.clone())),
                     move || format!("welcome-folder-ago-{ix}"),
                 ))
                 .child(div().flex_none().size(px(16.0)).when(ticked, move |mark| {

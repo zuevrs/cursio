@@ -134,25 +134,6 @@ pub fn ago_at(now: SystemTime, then: SystemTime) -> String {
     ago(now.duration_since(then).map_or(0, |gone| gone.as_secs()))
 }
 
-/// A span of the ladder of `span` (`5m`, `2h`, `3d`, `3w`, `4mo`, `1y`, the number of an `ago`) in the language of the window: each unit is a text of its own, written short, for the end of a row
-/// has little room and a short word has no plural to get wrong. English says it as it came. A span that is none of these is given back as it came.
-pub fn span_words(span: &str) -> String {
-    let unit_at = span.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(span.len());
-    let (number, unit) = span.split_at(unit_at);
-    let Ok(n) = number.parse::<u64>() else {
-        return span.to_string();
-    };
-    match unit {
-        "m" => tr_f!("{n}m", n = n),
-        "h" => tr_f!("{n}h", n = n),
-        "d" => tr_f!("{n}d", n = n),
-        "w" => tr_f!("{n}w", n = n),
-        "mo" => tr_f!("{n}mo", n = n),
-        "y" => tr_f!("{n}y", n = n),
-        _ => span.to_string(),
-    }
-}
-
 /// How long since, as the end of a row of Cursor's list says it (b3721; the ladder was read in its bundle and not copied): a number and a unit and no word after it, minutes
 /// under an hour (a minute that has not passed is `1m` too, there is no `just now`), then hours under a day, days under a month of thirty, months (`30d` is `1mo`) under a year
 /// of 365 days, and years. Weeks and seconds are not on this ladder: a short row has no room for a second word. Only the row of the Sessions list says it so; every other

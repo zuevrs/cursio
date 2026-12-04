@@ -612,12 +612,12 @@ mod tests {
     #[test]
     fn with_every_agent_ready_the_agents_that_are_not_taught_are_one_line_in_the_order_of_the_marks_and_each_has_its_own_reason_in_the_table() {
         // All thirteen are ready. Mended to the NEW fact (b4943): the lines were one for each standing of the card's skills cell and one for omp, five sentences in the box of the switch; they are ONE line that names
-        // the six agents that are given no skill, in the order of the marks, and the reason is each agent's own, in the table (`Gets::why_not_taught`, the standing of the cell, which the table of
+        // the six agents that are given no skill, in the order of the marks (the cards that the first screen names, then the others in the order of the registry, where Droid stands before Hermes Agent), and the reason is each agent's own, in the table (`Gets::why_not_taught`, the standing of the cell, which the table of
         // `each_of_the_nine_gets_what_its_card_says_and_each_reason_for_less_is_named` pins). This pins which agents stand in the line, never the words.
         let all = plan(&all_ready(), true);
         let said = all.not_taught_line().expect("six agents are not taught");
         assert_eq!(said.lines().count(), 1, "{said:?}");
-        let names = ["Gemini CLI", "Grok", "Hermes Agent", "Droid", "Antigravity", "Devin"];
+        let names = ["Gemini CLI", "Grok", "Droid", "Hermes Agent", "Antigravity", "Devin"];
         let at: Vec<usize> = names.iter().map(|name| said.find(name).unwrap_or_else(|| panic!("{said:?} should name {name:?}"))).collect();
         assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "the order of the marks: {said:?}");
         // No agent that is given the skill is named, omp, which tells Cursio by itself, among them.

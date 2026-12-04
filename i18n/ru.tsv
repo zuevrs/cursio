@@ -2691,6 +2691,8 @@ The Worktree of {name} stays: {why}.	Рабочее дерево {name} оста
 {count} merged Worktrees stay, as something in them would be lost: {names}.	Слитые рабочие деревья остаются, потому что в них можно что-то потерять: {count} ({names}).
 today	сегодня
 {n} day ago	{n} день назад	{n} дня назад	{n} дней назад
+{n} commit of it came after the merge	{n} коммит из него появился после слияния	{n} коммита из него появились после слияния	{n} коммитов из него появились после слияния
+its commits could not be compared with the merged pull request	его коммиты не удалось сравнить со слитым пулл-реквестом
 git would not take it away: {words}	git не стал его убирать: {words}
 # src/worktree/idle.rs
 it is locked	оно заблокировано

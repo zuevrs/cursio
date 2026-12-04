@@ -48,29 +48,14 @@ pub struct Folder {
     pub shown: String,
     /// The agent whose session was the newest there: its mark is the row's.
     pub agent: Product,
-    /// How long ago that session was last written to, as `elapsed::ago_at` says it, which is English: `age_words` says it in the language of the window.
+    /// How long ago that session was last written to, as `elapsed::ago_at` says it, in the language of the window.
     pub ago: String,
 }
 
 impl Folder {
     /// What a screen reader says of the row: the folder, where it is, the agent, and how long ago.
     pub fn spoken(&self) -> String {
-        format!("{}, {}, {}, {}", self.name, self.shown, self.agent.name(), age_words(&self.ago))
-    }
-}
-
-/// An age as `elapsed::ago` says it, said in the language of the window: `just now` and `yesterday` are texts of their own, and `5m ago` is its span, in the units of the language (`1h` was
-/// left as it was and stood beside the Russian word after it: `1h назад`), with the word that goes after it. Anything else is given back as it came.
-pub fn age_words(ago: &str) -> String {
-    if ago == crate::elapsed::ago(0) {
-        return tr!("just now").to_string();
-    }
-    if ago == crate::elapsed::ago(86_400) {
-        return tr!("yesterday").to_string();
-    }
-    match ago.strip_suffix(" ago") {
-        Some(span) => format!("{} {}", crate::elapsed::span_words(span), tr!("ago")),
-        None => ago.to_string(),
+        format!("{}, {}, {}, {}", self.name, self.shown, self.agent.name(), self.ago)
     }
 }
 
@@ -454,19 +439,19 @@ mod tests {
         assert_eq!(folders[0].spoken(), "alpha, ~/projects/alpha, Claude Code, 1h ago");
     }
 
-    /// The ages were English in a Russian window: `elapsed::ago` says `just now`, `yesterday` and `5m ago` in English whatever the language is. The two phrases, the units of a span and the word
-    /// after it are said in the language of the window (the units were left English at first, and a row read `1h назад`).
+    /// The ages were English in a Russian window once. `elapsed::ago_at` says its words in the language of the window itself now (`just now`, `yesterday`, the unit of a span and the word after
+    /// it), so a row holds them in it and a screen reader reads them so.
     #[test]
     fn an_age_is_said_in_the_language_of_the_window_and_in_english_it_is_what_elapsed_says() {
         use crate::i18n::{self, Lang};
-        let ages = ["just now", "yesterday", "10m ago", "1h ago", "2d ago", "3w ago", "4mo ago", "1y ago"];
-        for ago in ages {
-            assert_eq!(age_words(ago), ago, "English has no other words for {ago:?}");
-        }
+        let now = SystemTime::now();
+        let ago = |secs| rows_of(&[past(Product::Claude, "/Users/me/projects/alpha", secs, "t", now)], now).remove(0);
+        let secs = [0, 86_400, 600, 3_600, 2 * 86_400, 21 * 86_400, 120 * 86_400, 365 * 86_400];
+        assert_eq!(secs.map(|secs| ago(secs).ago), ["just now", "yesterday", "10m ago", "1h ago", "2d ago", "3w ago", "4mo ago", "1y ago"]);
         let _speaking = i18n::forced::speak(Lang::Ru);
-        let said: Vec<String> = ages.iter().map(|ago| age_words(ago)).collect();
+        let said: Vec<String> = secs.iter().map(|&secs| ago(secs).ago).collect();
         assert_eq!(said, ["только что", "вчера", "10мин назад", "1ч назад", "2д назад", "3нед назад", "4мес назад", "1г назад"]);
-        assert_eq!(age_words("a word that is no age"), "a word that is no age", "what is not an age is given back as it came");
+        assert_eq!(ago(3_600).spoken(), "alpha, ~/projects/alpha, Claude Code, 1ч назад");
     }
 
     #[test]
