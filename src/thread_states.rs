@@ -80,6 +80,8 @@ pub(crate) mod words {
     pub const OPEN_IN_TERMINAL: &str = tr_const!("Open in Terminal");
     /// The button that goes to the Agents page of Settings from a start that went wrong for want of the right program (b2232).
     pub const OPEN_AGENTS: &str = tr_const!("Open Agents");
+    /// The button of a failure that is mended on the page of the agent in Settings, Agents (dsh that has to sign in: its Thread has no screen to do it on).
+    pub const OPEN_SETTINGS_AGENTS: &str = tr_const!("Open Settings, Agents");
     pub const CONTINUE_FROM_SUMMARY: &str = tr_const!("Continue from a summary");
     pub const DETAILS: &str = tr_const!("Details");
 
@@ -626,6 +628,9 @@ pub enum Action {
     /// A limit that no account of the agent gets round: the Thread goes on with this other agent that is ready, in the same pane, with the
     /// old messages above the note `Continued with ...` (`continue_with::next_ready_agent`, `Workspace::pick_agent`).
     ContinueWith(crate::vendors::VendorId),
+    /// The page of this agent in Settings, Agents opens over the Thread: where the sign-in of an agent whose own screen the Thread cannot open is done (dsh, `action_here`), in place of a retry
+    /// that cannot pass until it is.
+    AgentSettings(crate::vendors::VendorId),
 }
 
 impl Action {
@@ -639,6 +644,7 @@ impl Action {
             Action::SignIn => Borrowed(tr!(words::SIGN_IN)),
             Action::NewThread => Borrowed(tr!(errors_form::say::NEW_THREAD_WITH_SUMMARY)),
             Action::ContinueWith(agent) => Owned(tr_f!("Continue with {agent}", agent = agent.spec().display_name)),
+            Action::AgentSettings(_) => Borrowed(tr!(words::OPEN_SETTINGS_AGENTS)),
         }
     }
 }

@@ -379,8 +379,11 @@ impl State {
             State::Idle => None,
             State::Running => Some(tr!(follow::UPDATING).to_string()),
             State::Done { now } => Some(tr_f!("Updated to {}", now)),
-            State::Failed { why } => Some(tr_f!("Update failed: {}", why)),
-            // The words of a failure that it always had, so that the row reads as it did and a language that has them has them.
+            // One clause, with the door beside it (`Open in Terminal`, b5345): it read `Update failed: its version could not be read: it ended with an error`, a reason inside a reason that a person
+            // had to take apart to find that nothing was wrong with them. The reason stays in the state and in the detail of the notice (`workspace/agent_update.rs`), where there is room for it.
+            State::Failed { .. } => Some(tr!("Could not update automatically").to_string()),
+            // The words of a failure that it always had, so that the row reads as it did and a language that has them has them: the reason is one short clause here, a fact of the version and not a
+            // message of a program, and it is the one failure that a person can read at a glance.
             State::Stayed { still } => Some(tr_f!("Update failed: {}", tr_f!("it is still on {}", still))),
             State::NeedsTerminal(needs) => Some(needs.words()),
         }

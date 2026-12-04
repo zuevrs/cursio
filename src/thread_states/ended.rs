@@ -462,10 +462,14 @@ pub fn dead_end_buttons(kind: DeadEnd, who: &str, words: &str, has_install: bool
 /// What the line of a failed turn offers as its one thing to do: what its error calls for, but for signing in, which is done in the
 /// agent's own screen (`Action::SignIn` goes there), and for switching the account, which is done in the store of this computer. Where the
 /// agent has no screen to go to (one that Cursio does not know, dsh with no `tui` profile, dsh on another computer: `Product::has_screen`),
-/// or the Thread runs on another computer, the line offers the retry that every line has, and no new words.
+/// or the Thread runs on another computer, the line offers the retry that every line has, and no new words. The one exception is an agent that Cursio knows, in a Thread of this computer: its page in
+/// Settings, Agents has the `Sign in` that runs the agent in a tab, so the way on is that page, and a retry that cannot pass before the sign-in is not offered in its place (b5339).
 pub fn action_here(action: Action, who: &str, local: bool) -> Action {
     match action {
-        Action::SignIn if !Product::named(who).is_some_and(|product| product.has_screen(local)) => Action::TryAgain,
+        Action::SignIn if !Product::named(who).is_some_and(|product| product.has_screen(local)) => match Product::named(who).filter(|_| local) {
+            Some(product) => Action::AgentSettings(product.spec().id),
+            None => Action::TryAgain,
+        },
         // The accounts that Cursio keeps are the ones of the computer it runs on, and an agent takes the account that it is given when it is
         // STARTED: a Thread of another computer is started there, so `Switch account` would change a store that it never reads and start it
         // again as the same account, with the same limit (`fix114`, q6). Such a Thread is offered what an agent with one login is.
@@ -477,23 +481,23 @@ pub fn action_here(action: Action, who: &str, local: bool) -> Action {
     }
 }
 
-/// What the card of a failure that wants a sign-in says besides its line, where `action_here` has turned `Sign in` into the retry that every line has because the agent has no screen to sign in on (b4743). Only dsh is such a
-/// card: the screen that a Thread goes to is the profile `tui` that a person makes in dsh's home (`vendors::dsh::SCREEN_PROFILE`), so the true sentence is that a Thread opens it by that profile only. It does not say that Cursio
-/// knows no way to sign in to dsh: the page of dsh in Settings, Agents has its `Sign in`, which runs dsh in a tab, and the sentence sends the person there. On another computer there is no screen to reach from here, and that tab
-/// would be this computer's. None for every other agent, and for dsh where the profile is there: the line offers `Sign in` then.
+/// What the card of a failure that wants a sign-in says besides its line, where the agent has no screen to sign in on (`action_here`, b4743). Only dsh is such a card: the screen that a Thread goes to is the profile `tui` that a person
+/// makes in dsh's home (`vendors::dsh::SCREEN_PROFILE`), so the true sentence is that a Thread opens it by that profile only. The sentence says what to do FIRST, and why after it (b5339): the page of dsh in Settings, Agents has its
+/// `Sign in`, which runs dsh in a tab, and the button of the card goes there. On another computer there is no screen to reach from here, and that tab would be this computer's: the sentence says so and there is no page to go to. None for
+/// every other agent, and for dsh where the profile is there: the line offers `Sign in` then.
 pub fn no_screen_words(who: &str, local: bool) -> Option<String> {
     if !matches!(Product::named(who), Some(Product::Dsh)) || Product::Dsh.has_screen(local) {
         return None;
     }
     Some(if local {
-        tr!("Cursio opens dsh\u{2019}s own screen from a Thread only by its profile tui, and dsh\u{2019}s home has none. Sign in to dsh in Settings, Agents instead.").to_string()
+        tr!("Sign in to dsh in Settings, Agents. A Thread opens dsh\u{2019}s own screen only with a profile named tui, which dsh does not have.").to_string()
     } else {
         tr!("Cursio cannot open dsh\u{2019}s own screen on another computer, and knows no other way to sign in to dsh.").to_string()
     })
 }
 
-/// A failure as the Thread of `who` says it where `local` says whether the Thread is on this computer: where it wants a sign-in and the agent has no screen to do it in (`action_here` makes its button the retry that every
-/// line has), the card carries the reason as a note of its own (`no_screen_words`), so that a line that offers `Try again` and nothing else is not left to be guessed at (b4743). The line stays the title it was: a
+/// A failure as the Thread of `who` says it where `local` says whether the Thread is on this computer: where it wants a sign-in and the agent has no screen to do it in (`action_here` makes its button the page of the agent in Settings,
+/// or the retry that every line has on another computer), the card carries what to do and why as a note of its own (`no_screen_words`), so that its one button is not left to be guessed at (b4743). The line stays the title it was: a
 /// sentence put on the end of it ran on with no stop and was cut off by the head, which has one line. Every other failure is as it was.
 pub fn plain_here(mut plain: Plain, who: &str, local: bool) -> Plain {
     if plain.action == Some(Action::SignIn)

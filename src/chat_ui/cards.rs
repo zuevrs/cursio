@@ -1763,6 +1763,19 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                     .into_any_element(),
                 );
             }
+            // The sign-in of an agent whose own screen a Thread cannot open is done on its page in Settings, Agents, which opens over this Thread (`Shell::open_agent_settings`).
+            chat_states::Action::AgentSettings(vendor) => {
+                let view = view.clone();
+                action_els.push(
+                    named(
+                        error_button_as(Button::new(("chat-error-agent-settings", ix)).label(label), first, theme, cx).key_context(crate::controls::stop_context("chat-error-agent-settings")).on_click(move |_: &ClickEvent, _, cx| {
+                            view.update(cx, |_, cx| cx.emit(ChatEvent::AgentSettings(vendor))).ok();
+                        }),
+                        || "chat-error-agent-settings".to_string(),
+                    )
+                    .into_any_element(),
+                );
+            }
             chat_states::Action::TryAgain => {
                 tries_again = true;
                 action_els.push(retry_button_as(first, theme, view, cx));

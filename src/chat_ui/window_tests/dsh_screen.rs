@@ -68,8 +68,8 @@ fn the_menu_of_the_other_agents_is_a_door_to_their_screen_wherever_dsh_is(cx: &m
     }
 }
 
-/// Whether the line of a turn that failed for want of a sign-in offers `Sign in` and `Try again`, in a Thread of `who`.
-fn the_line_offers(cx: &mut TestAppContext, who: &str, local: bool) -> (bool, bool) {
+/// Whether the line of a turn that failed for want of a sign-in offers `Sign in`, `Try again` and the page of the agent in Settings, Agents, in a Thread of `who`.
+fn the_line_offers(cx: &mut TestAppContext, who: &str, local: bool) -> (bool, bool, bool) {
     let mut said = vec![Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some(format!("s-{who}")) }];
     said.extend([
         Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
@@ -85,7 +85,7 @@ fn the_line_offers(cx: &mut TestAppContext, who: &str, local: bool) -> (bool, bo
         window.render_frame(cx);
         let all = crate::probe::all();
         assert!(all.contains("chat-error-line-"), "the turn that failed has its line, in:\n{all}");
-        (all.contains("chat-error-sign-in:"), all.contains("chat-retry:"))
+        (all.contains("chat-error-sign-in:"), all.contains("chat-retry:"), all.contains("chat-error-agent-settings:"))
     })
     .unwrap()
 }
@@ -93,15 +93,15 @@ fn the_line_offers(cx: &mut TestAppContext, who: &str, local: bool) -> (bool, bo
 #[gpui_kit::test]
 fn the_line_of_a_failed_turn_of_dsh_signs_in_only_where_there_is_a_screen_to_do_it_in(cx: &mut TestAppContext) {
     let home = TestHome::new("line-window");
-    // No `tui` profile: nowhere to sign in. The line offers the retry that every line has, and no new words.
-    assert_eq!(the_line_offers(cx, "dsh", true), (false, true));
+    // No `tui` profile: nowhere to sign in in a screen. Mended to the new fact (b5339): the line offers the page of dsh in Settings, Agents, where its `Sign in` is, and not the retry, which cannot pass before the sign-in.
+    assert_eq!(the_line_offers(cx, "dsh", true), (false, false, true));
     // The profile is made: the line goes to the screen, as the others' do.
     home.make_the_screen();
-    assert_eq!(the_line_offers(cx, "dsh", true), (true, false));
-    // Another computer's dsh has no screen from here.
-    assert_eq!(the_line_offers(cx, "dsh", false), (false, true));
+    assert_eq!(the_line_offers(cx, "dsh", true), (true, false, false));
+    // Another computer's dsh has no screen from here, and its page in Settings is this computer's: the retry that every line has.
+    assert_eq!(the_line_offers(cx, "dsh", false), (false, true, false));
     // The other agents are as they were, here and there, and so is one that Cursio does not know.
-    assert_eq!(the_line_offers(cx, "Claude", true), (true, false));
-    assert_eq!(the_line_offers(cx, "Claude", false), (true, false));
-    assert_eq!(the_line_offers(cx, "Helper", true), (false, true));
+    assert_eq!(the_line_offers(cx, "Claude", true), (true, false, false));
+    assert_eq!(the_line_offers(cx, "Claude", false), (true, false, false));
+    assert_eq!(the_line_offers(cx, "Helper", true), (false, true, false));
 }

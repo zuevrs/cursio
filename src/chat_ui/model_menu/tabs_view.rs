@@ -17,6 +17,9 @@ use crate::design::{Form, Shaped};
 const ROW_MARK: f32 = 14.0;
 /// What the rest of the menu and the window's bar take of the height, so that the list is made shorter in a window that is not tall (`list_rows`).
 const REST_OF_MENU: f32 = 420.0;
+/// How tall the body of a tab that has no field is at the most, in points: the tallest body of the reference's model picker (320 for the list and 72 for the footer under it). What such a tab holds
+/// (one sentence, or a reason and `Try again`, and the row that goes on with the agent) is far less; the cap is for a sentence that a narrow pane wraps into many lines.
+const NO_FIELD_MOST: f32 = 392.0;
 /// How many draws a list waits for its own layout before it gives up scrolling to the model in use (`AgentTabs::to_in_use`): a menu that has just opened lays its list out a few
 /// draws after the first (three to five in a window that draws only when it is told to), and a list that is not laid out by then is not going to be.
 const DRAWS_TO_IN_USE: u8 = 12;
@@ -150,6 +153,12 @@ impl AgentTabs {
     /// Whether the lit tab lists models of its agent: the menu says that the settings of an agent are not known yet only under a tab that has some, and a tab with no list says its own sentence alone.
     pub(in crate::chat_ui) fn lit_lists_models(&self, cx: &App) -> bool {
         self.plan(cx).iter().any(|entry| matches!(entry, Entry::Model(_)))
+    }
+
+    /// Whether the lit tab has no field: the one that says it has no list, or that its read failed (`agent_tabs::shows_field`). Its body is as tall as what it says, and so is the menu under it
+    /// (`ModelMenu` takes no least height then): a body that was held to the height of the tallest tab was a sentence and one row in a box of nothing (b5341).
+    pub(in crate::chat_ui) fn lit_has_no_field(&self, cx: &App) -> bool {
+        !agent_tabs::shows_field(&self.plan(cx))
     }
 
     /// What the Thread's own agent says of its models now: a choice made in the list leaves the menu, but a star or the agent's own report can change a row.
@@ -725,17 +734,16 @@ impl AgentTabs {
         // The line that says why a read failed is the reason (up to two lines) and the `Try again` under it: two rows.
         let shown = (entries + plan.iter().filter(|entry| matches!(entry, Entry::Failed { .. })).count()).clamp(floor, most) as f32;
         let height = px(shown * ROW_PITCH - 2.0);
-        // A list with a field is exactly its rows tall, so that it scrolls and the card does not move. A tab with no field takes the air that the card has over its rows (the card is as tall as the
-        // Thread's own tab, so that the strip stays where it was): the sentence that says why there is no list stands under the strip and the row that goes on with the agent at the foot of the card,
-        // near the composer, where the pointer came from, as a row under the rows of a list stands, and under the hairline that every foot of this card has over it (the line of an agent that has no
-        // Effort row and the levels stand under one). The box is as tall as what it holds where that is more than its rows: the sentence runs to two lines where the card names the command that would
-        // list the models, and a box of the height of its rows cut the row that goes on across its middle.
+        // A list with a field is exactly its rows tall, so that it scrolls and the card does not move. A tab with no field is as tall as what it holds, up to `NO_FIELD_MOST` (b5341): the sentence that
+        // says why there is no list, the hairline that every foot of this card has over it and the row that goes on with the agent, and nothing under them. The menu is as tall as that too
+        // (`lit_has_no_field`: it takes no least height under such a tab). It was held to the height of the tallest tab, so that the strip stayed where it was, and the sentence stood over 186 points
+        // of an empty box with the row that goes on at its foot, the one door of the tab at the end of a long way to look.
         let foot = (!field && matches!(plan.last(), Some(Entry::Continue(_)))).then(|| lines.pop()).flatten();
         let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0));
-        let area = if field { area.h(height) } else { area.min_h(height).flex_grow(1.0) };
-        let foot = foot.map(|row| [div().flex_grow(1.0).into_any_element(), crate::controls::menu_rule_line(theme).my(px(2.0)).into_any_element(), row]);
+        let area = if field { area.h(height) } else { area.max_h(px(NO_FIELD_MOST)) };
+        let foot = foot.map(|row| [crate::controls::menu_rule_line(theme).my(px(2.0)).into_any_element(), row]);
         let area = area.overflow_y_scroll().track_scroll(&self.scroll).children(lines).children(foot.into_iter().flatten());
-        let holder = div().relative().w_full().when(!field, |this| this.flex().flex_col().flex_grow(1.0));
+        let holder = div().relative().w_full();
         named(holder.child(area).vertical_scrollbar(&self.scroll), || "chat-model-inline-list".to_string()).into_any_element()
     }
 }
@@ -762,8 +770,10 @@ fn door_row(door: &Door, theme: &Theme) -> AnyElement {
             let shell = crate::mark::head_tile(None, None);
             let tile = crate::mark::tile(ROW_MARK + 2.0, shell.tint, shell.face, None, *theme, "agent-list-terminal-mark");
             let keys = agent_list::terminal_keys().map(|keys| quiet(SharedString::from(keys)));
-            named(row.child(tile).child(words(SharedString::from(tr!("Terminal")))).child(quiet(SharedString::from(agent_list::terminal_note()))).children(keys), || "chat-agent-terminal".to_string())
-                .into_any_element()
+            // The name is kept whole and what the row is gives way, for the room is shared the other way round by `words`: in Russian the note took its whole width and left `Terminal` three letters.
+            let name = div().flex_auto().flex_shrink_0().text_size(px(MENU_WORDS)).text_color(theme.text).child(SharedString::from(tr!("Terminal")));
+            let note = quiet(SharedString::from(agent_list::terminal_note())).flex_shrink_1().min_w_0().truncate();
+            named(row.child(tile).child(name).child(note).children(keys), || "chat-agent-terminal".to_string()).into_any_element()
         }
         Door::Add => named(
             row.child(div().flex_none().w(px(ROW_MARK + 2.0)).flex().justify_center().child(glyph(assets::PLUS, crate::controls::ICON_SMALL, theme.text_dim))).child(

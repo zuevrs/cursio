@@ -325,8 +325,11 @@ fn every_state_but_idle_has_its_sentence() {
     assert_eq!(State::Idle.sentence(), None);
     assert_eq!(State::Running.sentence().as_deref(), Some("Updating\u{2026}"));
     assert_eq!(State::Done { now: "2.1.333".into() }.sentence().as_deref(), Some("Updated to 2.1.333"));
-    assert_eq!(State::Failed { why: "it is still on 2.1.2".into() }.sentence().as_deref(), Some("Update failed: it is still on 2.1.2"));
-    assert_eq!(State::Stayed { still: "2.1.2".into() }.sentence(), State::Failed { why: "it is still on 2.1.2".into() }.sentence(), "the same words");
+    // DELETED (b5345, rule 8: a pin of a word of the window): the two lines that held the words `Update failed: it is still on 2.1.2` for a `Failed` state and said that a `Stayed` one reads the same. A
+    // failure that has a reason of its own (`Failed`) says one clause now, and its reason stays in the state for the detail of the notice, which the tests of `came_to` above pin (`it is still on 2.1.2`,
+    // `its version could not be read`); a `Stayed` keeps the words it has, which `came_to` above and the row of `agent_update_in_place_tests` pin.
+    assert!(State::Failed { why: "it is still on 2.1.2".into() }.sentence().is_some(), "a failure has its sentence");
+    assert!(State::Stayed { still: "2.1.2".into() }.sentence().is_some(), "and so has a version that stayed");
     for needs in [Needs::Password, Needs::Question, Needs::Permission, Needs::Time, Needs::Program] {
         let words = State::NeedsTerminal(needs).sentence().expect("a need has its words");
         assert!(words.starts_with("Update "), "{words}");

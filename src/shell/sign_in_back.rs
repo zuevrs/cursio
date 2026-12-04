@@ -80,16 +80,20 @@ pub(super) struct Watch {
     pane: PaneId,
     left: Left,
     course: Course,
+    /// Whether the line that runs in the tab installs the agent (and not signs it in): the card that comes back says that the install did not finish where the agent is still not here (b5344).
+    install: bool,
     _heard: Subscription,
 }
 
 impl Shell {
-    /// Waits for the program of the tab that `pane` is the pane of (a sign-in that the card started) to end, and brings the card back then.
+    /// Waits for the program of the tab that `pane` is the pane of (a sign-in that the card started, or its install where `install` is set) to end, and brings the card back then.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn watch_sign_in(
         &mut self,
         agent: Agent,
         left: Left,
         pane: PaneId,
+        install: bool,
         terminal: &Entity<Terminal>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -108,7 +112,7 @@ impl Shell {
                 shell.sign_in_seen(pane, seen, window, cx);
             }
         });
-        self.sign_ins.push(Watch { agent, pane, left, course: Course::Starting, _heard: heard });
+        self.sign_ins.push(Watch { agent, pane, left, course: Course::Starting, install, _heard: heard });
     }
 
     /// Something was seen of the pane of a sign-in: when that is the end of it, the card comes back.
@@ -125,22 +129,34 @@ impl Shell {
         if course == Course::Over {
             // Taken out first: this sign-in comes back once, and its listening ends with it.
             let watch = self.sign_ins.remove(at);
-            self.sign_in_over(watch.agent, watch.left, window, cx);
+            self.sign_in_over(watch.agent, watch.left, watch.install.then_some(watch.pane), window, cx);
         }
     }
 
-    /// The sign-in of `agent` is over. What was known of the agent is forgotten, so that the card's look at the agents finds out how it
+    /// The sign-in of `agent` is over, or its install where `installed_in` is the tab it ran in. What was known of the agent is forgotten, so that the card's look at the agents finds out how it
     /// stands now. The card that is showing (the person opened it meanwhile, or another sign-in has brought it) is asked again and
-    /// otherwise left as it is; without one a new card is opened, with the switch as the person left it.
-    fn sign_in_over(&mut self, agent: Agent, left: Left, window: &mut Window, cx: &mut Context<Self>) {
+    /// otherwise left as it is; without one a new card is opened, with the switch as the person left it. After an install the card is told which one it was, and the tab, if it is still open: where
+    /// the look then finds no program of the agent it says that the install did not finish and has the door to that tab (b5344).
+    fn sign_in_over(&mut self, agent: Agent, left: Left, installed_in: Option<PaneId>, window: &mut Window, cx: &mut Context<Self>) {
         crate::firstrun::forget(agent);
+        let tab = installed_in.filter(|pane| self.local().read(cx).has_pane(*pane));
         if let Some(card) = self.welcome.clone() {
-            card.update(cx, |card, cx| card.ask_again(agent, cx));
+            card.update(cx, |card, cx| {
+                if installed_in.is_some() {
+                    card.tried_install(agent, tab, cx);
+                }
+                card.ask_again(agent, cx)
+            });
             return;
         }
         self.open_welcome(window, cx);
         if let Some(card) = self.welcome.clone() {
-            card.update(cx, |card, cx| card.back_from(left, cx));
+            card.update(cx, |card, cx| {
+                card.back_from(left, cx);
+                if installed_in.is_some() {
+                    card.tried_install(agent, tab, cx);
+                }
+            });
         }
     }
 }

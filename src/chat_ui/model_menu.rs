@@ -1388,7 +1388,15 @@ impl Render for ModelMenu {
         let limit = self.view.upgrade().and_then(|view| view.read(cx).open_limit());
         // A menu with a row of tabs is as tall under every tab as it was planned for its tallest (`ChatView::open_tall`), and never taller than the room it was clamped to: the row of tabs is the head of the
         // menu and stays where it was when another tab is lit; the body under it is what changes, and a body that is shorter leaves air at its foot, as the list of a picker that scrolls inside has.
-        let least = self.head.as_ref().and_then(|_| self.view.upgrade()).and_then(|view| view.read(cx).open_tall()).map(|tall| limit.map_or(tall, |limit| tall.min(limit)));
+        // The tab that says it has no list (or that its read failed) is the one that is not held to it (b5341): a sentence and one row are as tall as they are, and the air under them was a box with
+        // nothing in it. The menu is bottom-anchored over its chip, so the strip is lower under such a tab, as the reference's picker moves its top with its content.
+        let least = self
+            .head
+            .as_ref()
+            .filter(|head| !head.read(cx).lit_has_no_field(cx))
+            .and_then(|_| self.view.upgrade())
+            .and_then(|view| view.read(cx).open_tall())
+            .map(|tall| limit.map_or(tall, |limit| tall.min(limit)));
         let dark = theme.appearance == crate::theme::Appearance::Dark;
         // The rows have the corner of the rows of every menu (`Form::of_height`) and the wash of the library's own, so that this menu and the lists beside it read as one.
         let wash = design::wash(&theme);

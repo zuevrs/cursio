@@ -72,7 +72,7 @@ fn an_agent_with_something_wrong_has_one_quiet_line_in_its_frame_with_the_one_bu
 #[gpui_kit::test]
 fn what_the_head_and_the_hooks_line_say_is_not_said_again_and_a_fix_that_the_heads_button_does_is_not_a_second_button(cx: &mut TestAppContext) {
     let (_guard, handle, view) = the_page(cx, "agents-health-head", &["Claude Code", "Codex"], Vec::new());
-    // Claude Code has no hooks and its page has `Set up` in the line of hooks: that IS the hooks, and the line of facts has nothing to add. Codex is signed out (how Check left
+    // Claude Code has no hooks and the head of its page has `Set up` (b5340; it was in the line of hooks): that IS the hooks, and the line of facts has nothing to add. Codex is signed out (how Check left
     // it): its head says `Needs sign-in` with its Sign in, the line does not say it again, and says what the head does not: its hooks are not in either, with the button of
     // another act (Cursio is set up in it in the test's home, so no `Set up` stands for them).
     cx.update(|cx| {
@@ -91,7 +91,9 @@ fn what_the_head_and_the_hooks_line_say_is_not_said_again_and_a_fix_that_the_hea
     assert!(seen.contains("  stand codex: Needs sign-in") && seen.contains("  stand claude-code: Needs one step"), "{seen}");
     assert!(seen.contains("  health claude-code: nothing to say\n"), "the step says it: {seen}");
     assert!(boxes.has("agent-page-hooks-set-up") && !boxes.has("agent-page-health") && !boxes.has("agents-health-fix-claude-code"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(!boxes.0.keys().any(|name| name.starts_with("agent-page-action-")), "the head has no button of its own: Set up is in the frame: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.0.keys().any(|name| name.starts_with("agent-page-action-")), "Set up is the one door of the head and has the name that it had in the frame, so no second button is named for it: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    let (head, door) = (boxes.at("agent-page-head"), boxes.at("agent-page-hooks-set-up"));
+    assert!(door.y >= head.y - 0.5 && door.bottom() <= head.bottom() + 0.5, "and the one Set up is in the head, not in the frame as well: {head:?} {door:?}");
     assert!(seen.contains("  health codex: hooks -- Hooks are not installed [Install hooks]\n"), "{seen}");
     let boxes = super::agent_page::pick(cx, handle, "codex");
     assert!(boxes.has("agent-page-action-sign-in") && boxes.has("agents-health-fix-codex"), "the head's Sign in and the line's own fix: {:?}", boxes.0.keys().collect::<Vec<_>>());

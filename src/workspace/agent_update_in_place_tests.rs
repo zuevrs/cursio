@@ -283,7 +283,9 @@ fn a_failure_is_said_until_the_list_that_showed_it_is_shut_and_the_list_stays_op
     assert!(scene.2.read_with(cx, |ws, _| ws.update.list), "the list that was open stays open: the row says how it goes");
     finish(cx, &scene);
     assert!(scene.2.read_with(cx, |ws, _| ws.update.list));
-    assert!(row_of(cx, &scene, "Claude Code").0.starts_with("Update failed: "));
+    // DELETED (b5345, rule 8: a pin of a word of the window): `starts_with("Update failed: ")`. What stays is the logic: the failure is said in the place of the versions, with no Update beside it.
+    let row = row_of(cx, &scene, "Claude Code");
+    assert!(!row.1 && row.0 != "2.1.2 \u{2192} 2.1.9", "a failure is said in the place of the versions, with no Update (it has Open in Terminal): {row:?}");
     toggle_list(cx, &scene);
     assert!(runs_of(cx, &scene).is_empty(), "what was seen is let go of");
     assert_eq!(row_of(cx, &scene, "Claude Code"), ("2.1.2 \u{2192} 2.1.9".to_string(), true), "the row has its Update again");

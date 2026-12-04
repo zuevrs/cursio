@@ -1,5 +1,6 @@
-//! The head of the page of an agent that needs its one step says which step it is (b3985): `Needs one step: hooks are not installed`. The word alone left the step to be found two screens down,
-//! in the frame of Cursio's own part, where the line of status says `Hooks are not installed` and the line of the hooks has the button that lays them.
+//! The head of the page of an agent that needs its one step says which step it is (b3985) and carries the door of it (b5340): the word alone left the step to be found two screens down, in the frame
+//! of Cursio's own part, where the line of status says `Hooks are not installed` and the line of the hooks had the button that lays them. The head's words said the step in the label of that line
+//! (`Needs one step: hooks are not installed`), and its button stood in the frame, so that on a window of 756 points `Set up` was under the fold of a page whose headline asked for it.
 
 use super::agent_page::{pick, the_page};
 use super::agents_health::{fine, told};
@@ -9,11 +10,16 @@ use crate::catalogue::State;
 use crate::welcome::stand::Stand;
 use crate::welcome::{Agent, Standing as Hooks};
 
-/// The words of the head of the page that is open, as the dump reads them: the middle of its line `picked: <agent> | <words> | <button>`.
-fn head_words(seen: &str, agent: &str) -> String {
+/// The part of the line `picked: <agent> | <words> | <button>` of the dump that is at `place`: 0 is the words of the head, 1 is its button.
+fn head_part(seen: &str, agent: &str, place: usize) -> String {
     let start = format!("picked: {agent} | ");
     let line = seen.lines().map(str::trim).find(|line| line.starts_with(&start)).unwrap_or_else(|| panic!("the dump has no head for {agent}: {seen}"));
-    line[start.len()..].split(" | ").next().unwrap_or_default().to_string()
+    line[start.len()..].split(" | ").nth(place).unwrap_or_default().to_string()
+}
+
+/// The words of the head of the page that is open, as the dump reads them.
+fn head_words(seen: &str, agent: &str) -> String {
+    head_part(seen, agent, 0)
 }
 
 /// What the page says of how Cursio stands in the agent: whether it is a fault, and the words, from the line `status: <fault or fine> | <words>` of the dump.
@@ -23,23 +29,34 @@ fn status_of(seen: &str) -> (bool, String) {
     (kind == "fault", words.to_string())
 }
 
+/// What the look at the computer found: Claude Code has `hooks`, every other agent is whole.
+fn found_with(hooks: Hooks) -> Vec<(crate::vendors::VendorId, Found)> {
+    Agent::all()
+        .iter()
+        .map(|agent| (agent.id(), if agent.spec().key == "claude" { Found { hooks: Some(hooks.clone()), ..fine("/stand-in") } } else { fine("/stand-in") }))
+        .collect()
+}
+
 #[gpui_kit::test]
-fn the_head_of_a_page_that_needs_a_step_names_the_step_that_the_line_of_status_says_and_the_head_of_a_page_with_no_step_to_name_says_its_word_alone(cx: &mut TestAppContext) {
+fn the_head_of_a_page_that_needs_a_step_says_which_in_words_of_its_own_and_carries_its_door_and_the_head_of_a_page_with_no_step_says_its_word_alone(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-step-head", &[("codex", State::NotFound)]);
     // `the_page` tells the page that the look at the computer found every agent whole, and a page of an agent that is whole has no step to name. What the look found of Claude Code here is that
     // none of Cursio's hooks are in it (the agent is here and signed in): its one step is to lay them, and the line of status of the page says so.
-    let found = Agent::all()
-        .iter()
-        .map(|agent| (agent.id(), if agent.spec().key == "claude" { Found { hooks: Some(Hooks::Open), ..fine("/stand-in") } } else { fine("/stand-in") }))
-        .collect();
-    told(cx, &view, found);
+    told(cx, &view, found_with(Hooks::Open));
     pick(cx, handle, "claude");
     let seen = said(cx, &view);
     let (fault, step) = status_of(&seen);
     assert!(fault && !step.is_empty(), "the page has a step to name: {seen}");
     let head = head_words(&seen, "claude");
-    assert!(head.starts_with(Stand::OneStep.word()), "the head still says how the agent stands: {head:?}");
-    assert!(head.to_lowercase().contains(&step.to_lowercase()), "the head names the step that its page counts, `{step}`: {head:?}");
+    assert_ne!(head, Stand::OneStep.word(), "the head says WHICH step, and not only that there is one: {head:?}");
+    assert!(!head.to_lowercase().contains("hook"), "and not in the label of the line further down (`hooks` is that line's word, b5340): {head:?}");
+    assert_eq!(head_part(&seen, "claude", 1), Stand::OneStep.action().unwrap_or_default(), "the head carries the door of the step that it names: {seen}");
+    // Some of them in place is another sentence, and it is still the head's own door that lays the rest.
+    told(cx, &view, found_with(Hooks::Some(1, 3)));
+    let seen = said(cx, &view);
+    let part = head_words(&seen, "claude");
+    assert!(part != head && part != Stand::OneStep.word(), "part of the hooks in place is not said as none of them: {part:?} and {head:?}");
+    assert_eq!(head_part(&seen, "claude", 1), Stand::OneStep.action().unwrap_or_default(), "{seen}");
     // An agent that is not here has no step of Cursio's to name, and its head is the word that it was.
     pick(cx, handle, "codex");
     let head = head_words(&said(cx, &view), "codex");

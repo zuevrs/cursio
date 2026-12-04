@@ -2612,6 +2612,7 @@ Start new	Запустить нового
 # src/region_ui.rs
 Not now	Не сейчас
 Open Settings	Открыть Настройки
+Open Settings, Agents	Открыть Настройки, Агенты
 Drag round what you want to show	Обведите то, что хотите показать
 then say what is wrong · Esc cancels	затем скажите, что не так · Esc — отмена
 Esc cancels	Esc — отмена
@@ -6202,6 +6203,7 @@ Updating	Обновляем
 Updating {at} of {of}	Обновляем {at} из {of}
 Updated to {}	Обновлено до {}
 Update failed: {}	Не удалось обновить: {}
+Could not update automatically	Не удалось обновить автоматически
 Update asks for your password	Обновление просит пароль
 Update asks you a question	Обновление задаёт вопрос
 Update is not allowed to write where it is installed	Обновлению нельзя записывать туда, где установлен агент
@@ -7593,7 +7595,7 @@ The model's provider has no balance left	У провайдера модели з
 You are not signed in	Вы не вошли в аккаунт
 Signing in failed	Не удалось войти
 {agent} now runs Grok Build, so it needs your Grok sign-in. Press Open in Terminal and sign in there.	{agent} теперь работает на Grok Build, поэтому ему нужен вход в Grok. Нажмите «Открыть в Терминале» и войдите там.
-Cursio opens dsh’s own screen from a Thread only by its profile tui, and dsh’s home has none. Sign in to dsh in Settings, Agents instead.	Cursio открывает собственный экран dsh из Треда только через его профиль tui, а в домашней папке dsh его нет. Войти в dsh можно в Настройках, на странице «Агенты».
+Sign in to dsh in Settings, Agents. A Thread opens dsh’s own screen only with a profile named tui, which dsh does not have.	Войдите в dsh в Настройках, на странице «Агенты». Тред открывает собственный экран dsh только с профилем tui, которого у dsh нет.
 Cursio cannot open dsh’s own screen on another computer, and knows no other way to sign in to dsh.	Cursio не может открыть собственный экран dsh на другом компьютере и не знает другого способа войти в dsh.
 The connection was lost	Связь потеряна
 The service is busy	Сервис занят
@@ -9226,3 +9228,7 @@ Archive (kept, not deleted)	Архивировать (сохраняется, н
 Archive these {n}	Архивировать эти {n}
 Ended sessions, under their project	Завершённые сессии, под своим проектом
 Archived ones, dimmed in the list	Архивные, приглушены в списке
+Cursio cannot hear it yet	Cursio пока его не слышит
+Cursio hears only part of it	Cursio слышит его только частично
+The install of {name} did not finish.	Установка {name} не завершилась.
+Show the terminal	Показать терминал

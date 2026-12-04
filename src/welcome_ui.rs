@@ -101,6 +101,9 @@ pub enum WelcomeEvent {
     /// as a tab as Open Folder does (`Workspace::start_in_folder`), and the first tab goes if nothing was done in it. `told` and `note` are what
     /// `Continued` says.
     Started { folder: std::path::PathBuf, told: Option<String>, note: bool },
+    /// The card came back from an install that did not finish (`WelcomeView::tried_install`) and its door was pressed: the card goes away as the cross sends it, and the tab that the install ran in is
+    /// shown, where it is still open, with what the install said in it (b5344).
+    ShowInstallTab(crate::layout::PaneId),
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
@@ -115,6 +118,9 @@ pub struct Left {
 }
 
 const WIDTH: f32 = 560.0;
+
+/// The door of an install that did not finish: the tab that it ran in, with what it said (b5344).
+pub(crate) const SHOW_THE_TERMINAL: &str = tr_const!("Show the terminal");
 
 /// How wide the card is in a window `window_width` points wide: `WIDTH`, and no wider than 94 % of the window.
 fn card_width(window_width: f32) -> f32 {
@@ -157,6 +163,19 @@ fn foot_room(window: &Window) -> f32 {
     body_room(design_width(window)) - FOOT_GAP - (label + 2.0 * 13.0)
 }
 
+/// How many lines the update line takes where it stands in the foot, counted where the layout draws it: no wider than the width it is set to (`update_line`) and no wider than the room that is
+/// really left beside Continue, which is `FOOT_SLACK` less than `foot_room`. Counted at `foot_room` itself a sentence that sits on the edge of three lines and four (Russian, in the window's
+/// card) was three there and four on the screen, and its foot was given no air.
+fn foot_line_count(window: &Window) -> usize {
+    let room = foot_room(window);
+    if room < 40.0 {
+        return 1;
+    }
+    let weight = gpui_kit::FontWeight::NORMAL;
+    let set = balance::width(window, tr!(plan::UPDATE_LINE), 12.5, weight, room);
+    balance::lines(window, tr!(plan::UPDATE_LINE), 12.5, weight, set.min(room - FOOT_SLACK))
+}
+
 /// How wide the window is in design points, the units that the card is laid out in (`scale`), so that what is worked out of it, the room of a sentence, is the room that the layout has.
 fn design_width(window: &Window) -> f32 {
     f32::from(crate::scale::viewport(window).width)
@@ -181,6 +200,14 @@ const FOOT_LEADING: f32 = 14.5;
 
 /// The leading of the same line in the foot of a roomy card, which is 56 high and not 44: three lines of 16 are 48, inside it, and the line is not packed as it is in a short foot (the sentences of the box have 18 for this size).
 const FOOT_LEADING_ROOMY: f32 = 16.0;
+
+/// From this many lines of the update line in the foot the foot is given `FOOT_AIR` above and below it: three lines fit its least height, and a fourth (Russian, where the word on `Continue` is long and
+/// the room beside it narrow) made the foot the line's own height, with its last line on the card's edge.
+const FOOT_AIR_FROM: usize = 4;
+const FOOT_AIR: f32 = 10.0;
+
+/// The two points that `foot_room` leaves off the button beside the line, one at each side: the room it gives is a little too big on purpose, and what the layout really gives the line is that much less.
+const FOOT_SLACK: f32 = 2.0;
 
 /// How many rows that carry a step (an agent that says it is signed out, or that is only found) make a list too long for the box of the switch to keep the update line. The roomy card was drawn
 /// for two of them (see `SHORT`) and each one takes 26 points more: in a window 900 high (the card is 720 at the most) the box with the line at its foot and `What exactly?` under it are in the first
@@ -404,6 +431,9 @@ pub struct WelcomeView {
     exactly: bool,
     /// Whether the lines that install an agent are shown (no agent was found).
     installing: bool,
+    /// The agent whose install the person ran from a card before this one, and the tab it ran in where that is still open (`tried_install`): the card says that the install did not finish when the
+    /// look at the programs finds no program of that agent (`install_failed`), and has the door to the tab.
+    install_tried: Option<(Agent, Option<crate::layout::PaneId>)>,
     /// The agents that Continue has set up.
     done: Vec<Agent>,
     /// The agents that it could not set up, and why, in a sentence each.
@@ -524,6 +554,7 @@ impl WelcomeView {
             on: true,
             exactly: false,
             installing: false,
+            install_tried: None,
             done: Vec::new(),
             failed: Vec::new(),
             tried: false,
@@ -696,12 +727,25 @@ impl WelcomeView {
             out.push_str(&format!("  line: {}\n", tr!(LOOKING)));
             out.push_str("  still asking the programs\n");
         } else if readiness.none_found() {
-            out.push_str(&format!("  line: {} [{}]\n", plan::none_found(), firstrun::SHOW_HOW_TO_INSTALL));
+            // After an install that did not finish the line says so and has the door to its tab before `Show how to install` (b5344).
+            match self.install_failed() {
+                Some((agent, tab)) => {
+                    let door = if tab.is_some() { format!(" [{SHOW_THE_TERMINAL}]") } else { String::new() };
+                    out.push_str(&format!("  line: {}{door} [{}]\n", plan::install_did_not_finish(agent), firstrun::SHOW_HOW_TO_INSTALL));
+                }
+                None => out.push_str(&format!("  line: {} [{}]\n", plan::none_found(), firstrun::SHOW_HOW_TO_INSTALL)),
+            }
             if self.installing {
                 self.describe_install_lines(&mut out, None);
             }
         } else if let Some(line) = plan::ready_line(&self.not_failed(&readiness.ready)) {
             out.push_str(&format!("  line: {line}\n"));
+        }
+        if !readiness.none_found()
+            && let Some((agent, tab)) = self.install_failed()
+        {
+            let door = if tab.is_some() { format!(" [{SHOW_THE_TERMINAL}]") } else { String::new() };
+            out.push_str(&format!("  line: {}{door}\n", plan::install_did_not_finish(agent)));
         }
         if !self.asking {
             for agent in &readiness.needs_sign_in {
@@ -819,6 +863,34 @@ impl WelcomeView {
     /// the program that the person runs there ends. It is not run, and nothing is written or copied by the card.
     fn type_in_new_tab(&mut self, agent: Agent, line: &'static str, cx: &mut Context<Self>) {
         cx.emit(WelcomeEvent::Install(agent, line.to_string()));
+    }
+
+    /// The card is back from the install of `agent` that it sent to a tab (`shell::sign_in_back`), and `tab` is that tab where it is still open (b5344). Whether the install did finish is not said here: it
+    /// is what the look at the programs finds (`install_failed`), which the window has asked for as it brought the card back.
+    pub fn tried_install(&mut self, agent: Agent, tab: Option<crate::layout::PaneId>, cx: &mut Context<Self>) {
+        self.install_tried = Some((agent, tab));
+        cx.notify();
+    }
+
+    /// The install that this card (or the one it came back from) sent to a tab, when it is over and the agent is still not here: the look at the programs has answered, and found no program of it.
+    /// None while the programs are being asked (the card says nothing of how the agents stand until they have answered), and for an install that worked.
+    fn install_failed(&self) -> Option<(Agent, Option<crate::layout::PaneId>)> {
+        let (agent, tab) = self.install_tried?;
+        (!self.asking && self.rows.iter().any(|row| row.agent == agent && !row.here)).then_some((agent, tab))
+    }
+
+    /// A press on the door of an install that did not finish: the card goes away and the tab that the install ran in is shown, with its own words.
+    fn show_install_tab(&mut self, tab: crate::layout::PaneId, cx: &mut Context<Self>) {
+        cx.emit(WelcomeEvent::ShowInstallTab(tab));
+    }
+
+    /// The door of an install that did not finish: the tab where it ran, in the row of the card's other buttons (`Show how to install` beside it where no agent was found).
+    fn install_tab_door(&self, tab: crate::layout::PaneId, cx: &mut Context<Self>) -> AnyElement {
+        named(
+            widgets::button("welcome-install-tab", tr!(SHOW_THE_TERMINAL), Kind::Secondary, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_install_tab(tab, cx))),
+            || "welcome-install-tab".to_string(),
+        )
+        .into_any_element()
     }
 
     /// A click on Sign in: the agent's own sign-in goes to a terminal tab, and what was known of it is forgotten, so that the next look at
@@ -1254,14 +1326,16 @@ impl WelcomeView {
     }
 
     /// "Show how to install", for when no agent was found: one action, and the commands only after it. Nothing is run from here.
-    fn install_block(&self, cx: &mut Context<Self>) -> Div {
+    fn install_block(&self, door: Option<AnyElement>, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let button = named(
             widgets::button("first-tab-install", tr!(firstrun::SHOW_HOW_TO_INSTALL), Kind::Secondary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_install_lines(cx))),
             || "first-tab-install".to_string(),
         );
-        div().flex_none().pt(px(10.0)).flex().flex_col().items_start().child(button).when(self.installing, |column| {
+        // After an install that did not finish the door to its tab stands first in the row of the card's doors, and `Show how to install` after it (b5344).
+        let doors = div().flex().flex_wrap().items_center().gap(px(8.0)).children(door).child(button);
+        div().flex_none().pt(px(10.0)).flex().flex_col().items_start().child(doors).when(self.installing, |column| {
             column.child(self.install_lines(None, cx))
         })
     }
@@ -1387,11 +1461,16 @@ impl Render for WelcomeView {
         let readiness = plan::readiness(&self.rows);
         let settled = !self.asking;
         let none = settled && readiness.none_found();
+        // The install that the person ran from a card before this one did not finish: the agent is still not here (b5344). The card says so in place of the line of a person who has tried nothing, and has
+        // the door to the tab where the install said what went wrong, and it stands at the foot of the window, off the lines that the tab has at its top.
+        let install_failed = self.install_failed();
+        let mut door = install_failed.and_then(|(_, tab)| tab).map(|tab| self.install_tab_door(tab, cx));
         // The update line is in the box of the switch when there is one, the window is not short and the list of agents above it is not so long
         // (`LONG_LIST`, `LOW_CARD`) that the box would be under the fold; otherwise it is in the foot.
         let steps = readiness.needs_sign_in.len() + readiness.found.len();
         let line_in_box = !short && settled && readiness.serves() && steps < LONG_LIST && !(steps >= 3 && height < LOW_CARD);
         let on_folders = self.folders.on_page();
+        let foot_air = !line_in_box && !on_folders && foot_line_count(window) >= FOOT_AIR_FROM;
         let title = tr!("Welcome to Cursio");
 
         // The body, piece by piece: the child that "What exactly?" is, is remembered, for where the body goes when the table opens.
@@ -1403,10 +1482,20 @@ impl Render for WelcomeView {
             // The ring that turns says that it is being done and that nothing is stuck; the words are as they were.
             let looking = div().flex().items_center().gap(px(controls::SM)).child(self.ring("welcome-looking")).child(tr!(LOOKING));
             parts.push(self.line(looking).text_color(theme.text_dim).into_any_element());
+        } else if let Some((agent, _)) = install_failed.filter(|_| none) {
+            parts.push(self.line(plan::install_did_not_finish(agent)).into_any_element());
         } else if none {
             parts.push(self.line(plan::none_found()).into_any_element());
         } else if let Some(line) = plan::ready_line(&self.not_failed(&readiness.ready)) {
             parts.push(self.line(line).into_any_element());
+        }
+        // Some agents are here and the install of another did not finish: its line and its door stand under the line of those that are here. The door is in a row of its own, for as a child of the
+        // column it was as wide as the card, a bar, and the doors of the card's others are as wide as their words.
+        if let Some((agent, _)) = install_failed.filter(|_| !none) {
+            parts.push(self.line(plan::install_did_not_finish(agent)).into_any_element());
+            if let Some(door) = door.take() {
+                parts.push(div().flex_none().pt(px(self.gap(4.0, 8.0))).flex().items_center().child(door).into_any_element());
+            }
         }
         if settled {
             // Every agent that is here and not ready carries its one next step on its own row: first those that said they are signed out, then those that are only found,
@@ -1447,7 +1536,7 @@ impl Render for WelcomeView {
             );
         }
         if none {
-            parts.push(self.install_block(cx).into_any_element());
+            parts.push(self.install_block(door.take(), cx).into_any_element());
         }
         if settled && readiness.serves() {
             parts.push(self.switch_box(window, line_in_box, cx).into_any_element());
@@ -1481,8 +1570,9 @@ impl Render for WelcomeView {
             .occlude()
             .flex()
             .justify_center()
-            .items_start()
-            .pt(px(top))
+            .when(install_failed.is_none(), |this| this.items_start().pt(px(top)))
+            // Where an install did not finish the card stands at the foot of the window (b5344): the tab that the install ran in has what it said at its top, three of its four lines were under the card.
+            .when(install_failed.is_some(), |this| this.items_end().pb(px(top)))
             .bg(theme.scrim)
             .on_key_down(cx.listener(Self::key_down))
             // The click that is not on the card does nothing: the first thing
@@ -1557,6 +1647,7 @@ impl Render for WelcomeView {
                             .min_h(px(if short { 44.0 } else { 56.0 }))
                             .flex_none()
                             .px(px(controls::XL))
+                            .when(foot_air, |foot| foot.py(px(FOOT_AIR)))
                             .flex()
                             .items_center()
                             .justify_end()

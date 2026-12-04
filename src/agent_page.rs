@@ -113,6 +113,20 @@ pub struct Status {
     pub words: String,
     /// Whether something is wrong with it, and not only to be looked at.
     pub fault: bool,
+    /// What Cursio hears of the agent, for the head of the page to say in a person's words (b5340).
+    pub hears: Hears,
+}
+
+/// What Cursio hears of an agent: its hooks (or its extension) are what tell Cursio when the agent works or waits, so a person is told whether Cursio hears it, and not that `hooks` are `not installed`,
+/// which is also the label of a line further down the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hears {
+    /// None of it: nothing of Cursio's is in place, or what is in place is not trusted yet, so the agent says nothing that Cursio takes in.
+    Not,
+    /// Some of it: so many of so many are in place.
+    Part,
+    /// Another way (an older extension, a settings file that cannot be read, or nothing wrong): the words of the fact stand as they are.
+    Other,
 }
 
 /// How what an agent has of one kind stands.
@@ -183,7 +197,12 @@ impl Data {
         let file = facts.as_ref().and_then(|facts| facts.file.clone());
         let health = agents_health::judge(card, found, crate::os_words::windows_words());
         let hooks = health.fact(Of::Hooks);
-        let status = Status { words: agents_health::window_words(&hooks.details()), fault: hooks.grade.why().is_some() };
+        let hears = match &found.hooks {
+            Some(crate::welcome::Standing::Open | crate::welcome::Standing::Untrusted) => Hears::Not,
+            Some(crate::welcome::Standing::Some(..)) => Hears::Part,
+            _ => Hears::Other,
+        };
+        let status = Status { words: agents_health::window_words(&hooks.details()), fault: hooks.grade.why().is_some(), hears };
         let list = customize::read(&source.world());
         let has = Kind::ALL
             .into_iter()

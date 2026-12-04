@@ -188,3 +188,16 @@ fn the_word_of_the_page_is_the_word_of_the_list() {
     assert_eq!(step(State::Ready, false, true), Stand::Update, "a version that its card knows not to work needs an update");
     assert_eq!(step(State::NotFound, false, true), Stand::NotInstalled, "and an agent that is not here is not here");
 }
+
+#[test]
+fn the_page_knows_how_much_of_the_agent_cursio_hears_so_that_the_head_can_say_it_in_a_persons_words() {
+    let home = TestHome::of_all_seven("agent-page-hears");
+    let source = Source::under(home.home(), &home.project());
+    let read = |hooks: Option<Standing>| Data::read(VendorId::Claude, &known(State::Found), &Found { hooks, ..installed(home.home()) }, &source).status.hears;
+    assert_eq!(read(Some(Standing::Open)), Hears::Not, "none of the hooks are in: Cursio hears nothing");
+    assert_eq!(read(Some(Standing::Untrusted)), Hears::Not, "what is in and not trusted is silent: the doctor says `Silent` of it, and so does the page");
+    assert_eq!(read(Some(Standing::Some(2, 7))), Hears::Part, "two of seven are in");
+    assert_eq!(read(Some(Standing::Done)), Hears::Other, "a whole set of hooks has nothing to be said of it");
+    assert_eq!(read(Some(Standing::Old)), Hears::Other, "an older extension keeps the words of its own fact");
+    assert_eq!(read(None), Hears::Other, "no word of the hooks at all keeps the words of the fact too");
+}

@@ -71,8 +71,10 @@ fn the_tab_of_an_agent_with_no_list_has_no_field_says_why_over_its_row_and_the_m
     assert!(line.0 >= menu.0 && line.0 + line.2 <= menu.0 + menu.2 + 0.5, "the line is inside the menu: {line:?} {menu:?}");
     assert!(boxes.contains_key("chat-model-tabs"), "the row of tabs is where it was: {drawn:?}");
     assert!(rows_of_dsh(&boxes).is_empty(), "and no model is made up: {drawn:?}");
-    // The menu opens upward from its chip, so its foot stays where it was; its top edge follows the rows (the one row and the line over it, with no blank foot), and it is never taller than the
-    // Thread's own tab, which the plan of the menu is made for.
+    // The menu opens upward from its chip, so its foot stays where it was; its top edge follows the rows (the line, the hairline and the one row, with no blank foot: b5341, the card was held to the
+    // height of the Thread's own tab and the line stood over an empty box), and it is never taller than the Thread's own tab, which the plan of the menu is made for.
+    let list = boxes.get("chat-model-inline-list").copied().unwrap_or_else(|| panic!("the list that holds them is drawn: {drawn:?}"));
+    assert!(list.1 + list.3 <= row.1 + row.3 + 0.5, "nothing stands under the row that goes on: the list ends where its last row does, with no box of nothing in it: {list:?} {row:?}");
     let (shown_top, shown_foot) = reach(&boxes);
     assert!((shown_foot - foot).abs() <= 0.5, "the menu's foot stays at the chip: {foot} against {shown_foot}");
     assert!(shown_foot - shown_top <= foot - top + 0.5, "the tab with no list is no taller than the tab with the field: {top} {foot} against {shown_top} {shown_foot}");
@@ -141,29 +143,6 @@ fn the_row_that_goes_on_is_whole_inside_its_list_when_the_line_over_it_runs_to_t
     let list = boxes.get("chat-model-inline-list").copied().unwrap_or_else(|| panic!("the list that holds them is drawn: {drawn:?}"));
     assert!(line.3 >= 2.0 * crate::chat_ui::META, "the premise: the card's sentence is two lines here, or this proves nothing: {line:?}");
     assert!(row.1 + row.3 <= list.1 + list.3 + 0.5, "the row that goes on is whole inside the list that holds it: {row:?} in {list:?}");
-    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
-}
-
-/// b4862: a tab with no list holds the card at the height of the Thread's own tab, so that the strip stays where it was, and a sentence of two lines and one row stood over about two thirds of
-/// blank air. The sentence stands under the strip and the row that goes on with the agent at the foot of the card, near the composer, as the row under a list stands; the card is as it was.
-#[gpui_kit::test]
-fn the_row_that_goes_on_stands_at_the_foot_of_the_card_and_the_line_that_says_why_under_the_strip(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    crate::testkit::small_jobs::forget(key_of("Gemini CLI"));
-    tell(cx, &view, with_gemini);
-    let open = opened(cx, handle, &terminal, &view);
-    let reached = reach(&open);
-    click(cx, handle, "chat-model-tab-gemini-cli");
-    let boxes = settled(cx, handle);
-    let drawn = names_with(&boxes, "chat-model-");
-    let get = |name: &str| boxes.get(name).copied().unwrap_or_else(|| panic!("{name} is drawn: {drawn:?}"));
-    let (line, row, rule, menu) = (get("chat-model-nolist"), get("chat-model-continue-gemini-cli"), get("chat-model-tabs-rule"), get("chat-model-menu"));
-    let (between, over_line, under_row) = (row.1 - (line.1 + line.3), line.1 - (rule.1 + rule.3), menu.1 + menu.3 - (row.1 + row.3));
-    assert!(line.1 >= rule.1 - 0.5 && over_line < between, "the line that says why stands right under the strip, nearer to it than to the row: {line:?} under {rule:?}");
-    assert!(row.1 >= line.1 + line.3 - 0.5, "the row that goes on is under the line: {row:?} {line:?}");
-    assert!(under_row < between, "the row that goes on stands at the foot of the card, nearer to it than to the line, and not under the line with the air below it: {row:?} in {menu:?}");
-    let now = reach(&boxes);
-    assert!((now.0 - reached.0).abs() <= 0.5 && (now.1 - reached.1).abs() <= 0.5, "and the card is the height and the place that it had, so that the strip stays where it was: {reached:?} against {now:?}");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }
 

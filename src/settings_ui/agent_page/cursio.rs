@@ -125,6 +125,22 @@ impl SettingsView {
         Some(HooksLine { word, says, set_up, take_out })
     }
 
+    /// The button `Set up` of Cursio's part in an agent: what it does is what the old card's did (`setup_change`), and what it does is said where it is pressed (the old row's tip of the same button).
+    /// It stands in the head of the page where the head's own words are that step, and in the line `Hooks and skill` of the frame where they are not (`head_carries_set_up`): never in both.
+    pub(super) fn cursio_set_up_button(&self, agent: welcome::Agent, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let mut button = widgets::button("agent-page-hooks-set-up", tr!("Set up"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_change(agent, true, cx)));
+        button.interactivity().tooltip(widgets::tip(tr!("Set up"), Some(tr!(rows::SET_UP_TIP)), None, theme));
+        named(button, || "agent-page-hooks-set-up".to_string()).into_any_element()
+    }
+
+    /// Whether the head of the page draws `Set up`: it is the head's one step, which is so while the agent stands at one step and no press is at work.
+    pub(super) fn head_carries_set_up(&self, row: &Listed<'_>) -> bool {
+        let stand = self.agent_page_known(row).stand();
+        let working = self.row_working(row.entry, &row.line);
+        matches!(self.row_step(row.entry, &row.line, stand, working.is_some()), Some(Step::SetUp(_)))
+    }
+
     /// Hooks and skill: how far Cursio is set up in the agent, in a word, with the buttons that finish it or take it out. What the buttons do is what the old card's do (`setup_change`). `heard` is
     /// whether a pane of the agent was heard to tell how it stands, which these are about: the first of the quiet words under the title.
     fn cursio_hooks_line(&self, row: &Listed<'_>, heard: Option<String>, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -133,16 +149,9 @@ impl SettingsView {
         let hooks = self.cursio_hooks_facts(row)?;
         let says: Vec<(String, Hsla)> = heard.into_iter().map(|words| (words, theme.text_dim)).chain(hooks.says).collect();
         let mut buttons: Vec<AnyElement> = Vec::new();
-        if hooks.set_up {
-            let mut button = widgets::button("agent-page-hooks-set-up", tr!("Set up"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_change(agent, true, cx)));
-            // What it does is said where it is pressed (the old row's tip of the same button).
-            button.interactivity().tooltip(widgets::tip(
-                tr!("Set up"),
-                Some(tr!(rows::SET_UP_TIP)),
-                None,
-                theme,
-            ));
-            buttons.push(named(button, || "agent-page-hooks-set-up".to_string()).into_any_element());
+        // Where the head of the page says that Cursio cannot hear the agent yet its door is there (`agent_page_action`), and the line does not draw a second one.
+        if hooks.set_up && !self.head_carries_set_up(row) {
+            buttons.push(self.cursio_set_up_button(agent, cx));
         }
         if hooks.take_out {
             let mut button = widgets::button("agent-page-hooks-take-out", tr!("Take out"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_change(agent, false, cx)));

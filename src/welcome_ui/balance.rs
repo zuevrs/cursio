@@ -52,6 +52,22 @@ pub(super) fn line_width(window: &Window, text: &str, size: f32, weight: FontWei
     crate::scale::design(real)
 }
 
+/// How many lines `text` takes where the room for it is `room` points wide, drawn `size` points high in `weight`: the question `width` asks of the text system, for the room itself, in the same
+/// design points. It tells a foot whose line goes on to a fourth line, which three lines' height does not hold.
+pub(super) fn lines(window: &Window, text: &str, size: f32, weight: FontWeight, room: f32) -> usize {
+    if text.is_empty() {
+        return 1;
+    }
+    let mut style = window.text_style();
+    style.font_weight = weight;
+    let run = style.to_run(text.len());
+    window
+        .text_system()
+        .shape_text(SharedString::from(text.to_string()), px(crate::scale::lens(size)), std::slice::from_ref(&run), Some(px(crate::scale::lens(room))), None)
+        .map_or(1, |lines| lines.iter().map(|one| one.wrap_boundaries().len() + 1).sum())
+        .max(1)
+}
+
 /// The width to set `text` in, drawn `size` points high in `weight`, where the room for it is `room` points wide: `room` for a text that takes one line there, and the narrowest
 /// width that keeps its lines, and a point over, for a text that takes more (`narrowest`). It is measured in the window's own type, as the paragraph is drawn in it (`Window::text_style`). The
 /// three numbers are design points, as the card is written in them (`scale`): the text system is asked in the real points that they make at the scale that is set, and the

@@ -13,7 +13,7 @@
 
 use super::rows::Step;
 use super::*;
-use crate::agent_page::{after_a_colon, Data, Known, Source};
+use crate::agent_page::{after_a_colon, Data, Hears, Known, Source};
 use crate::agent_sheet::FileState;
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
@@ -425,7 +425,7 @@ impl SettingsView {
         // The account in use, where the agent has accounts: a menu of them that ends in Add account.
         let account = self.agent_page_account(row, cx);
         // The words, the account and the button are ONE flow that wraps: where the column has not the room for all three side by side the account and the button go under the words, so that
-        // the sentence of what to do (`Needs one step: hooks are not installed`) is never cut. Nothing is cut with an ellipsis: the words take the lines they need and the head is as tall as they are.
+        // the sentence of what to do (`Cursio cannot hear it yet`) is never cut. Nothing is cut with an ellipsis: the words take the lines they need and the head is as tall as they are.
         let flow = div()
             .flex()
             .flex_wrap()
@@ -467,11 +467,11 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// The one button of the head, for the step that the row would have: Sign in and Install and Check and Update. Set up is not the head's: Cursio's own part of the
-    /// page has it.
+    /// The one button of the head, for the step that the row would have: Sign in and Install and Check and Update, and Set up where the head's own words are that step (`Cursio cannot hear it
+    /// yet`): the words and their door stand in one line, and the line `Hooks and skill` of the frame of Cursio's part does not draw a second one (`head_carries_set_up`, b5340).
     fn agent_page_action(&self, id: &str, step: Step, cx: &mut Context<Self>) -> Option<AnyElement> {
         let label = match step {
-            Step::SetUp(_) => return None,
+            Step::SetUp(agent) => return Some(self.cursio_set_up_button(agent, cx)),
             Step::SignIn | Step::OpenInTab => Stand::SignIn.action(),
             Step::Install => Stand::NotInstalled.action(),
             Step::Check => Stand::Failed.action(),
@@ -682,8 +682,9 @@ impl SettingsView {
 
     /// What the old row said under the agent's name of its version, kept first on the page: the version that the card knows not to work, a newer version that the check found (`2.1.9 is
     /// out, you have 2.1.2`) or, in place of it, what the window says of the update it follows (what the list of notices says at this stage). One block with its lines in the quiet ink and the
-    /// `Update` of the notice beside them, where the head has no button of its own and no step is at work and the card has a line that was verified; an agent whose card has none is
-    /// told and has no button. None where there is nothing to say.
+    /// `Update` of the notice beside them, where no step is at work and the card has a line that was verified; an agent whose card has none is told and has no button. The head's own
+    /// button is another door (`Sign in`, `Set up`), and the `Update` stands beside the words that say a newer version is out whatever the head offers: the only one it is not drawn beside
+    /// is the head's own `Update`, the line that mends a version known not to work, so that no page has two (b5343). None where there is nothing to say.
     fn agent_page_update_says(&self, row: &Listed<'_>, stand: Stand, cx: &mut Context<Self>) -> Option<Item> {
         let theme = self.theme;
         let entry = row.entry;
@@ -698,7 +699,7 @@ impl SettingsView {
         let jump = newer.as_ref().is_some_and(|newer| newer.major().is_some());
         let update = newer
             .as_ref()
-            .filter(|_| step.is_none() && working.is_none() && said.as_ref().is_none_or(|said| said.button))
+            .filter(|_| !matches!(step, Some(Step::Update(_))) && working.is_none() && said.as_ref().is_none_or(|said| said.button))
             .and_then(|newer| newer.line.map(|_| newer.vendor.spec().key))
             .map(|key| {
                 // An update that ran in place and needs the person: the same button opens the agent's own Terminal, and says so.
@@ -910,7 +911,7 @@ impl SettingsView {
         let row = &lines[at];
         let stand = self.agent_page_known(row).stand();
         let working = self.row_working(row.entry, &row.line);
-        let step = self.row_step(row.entry, &row.line, stand, working.is_some()).filter(|step| !matches!(step, Step::SetUp(_))).map_or("none", Step::label);
+        let step = self.row_step(row.entry, &row.line, stand, working.is_some()).map_or("none", Step::label);
         out.push_str(&format!("    picked: {} | {} | {}\n", row.agent.spec().key, head_word(stand, working, self.agent_page_data(row.agent).map(|data| &data.status)), step));
         out.push_str(&self.agent_page_program_describe(row));
         if stand != Stand::NotInstalled && !row.agent.spec().sign_in.is_empty() {
@@ -952,13 +953,18 @@ impl SettingsView {
     }
 }
 
-/// The word of the head of the page: how the agent stands (`rows::word_of`), and where it stands at its one step and the status of Cursio's part in it is a fault (its hooks are not in place, or not
-/// whole), after a colon what that status says (`Needs one step: hooks are not installed`). The head then says WHICH step it is, and not only that there is one, which the frame `Cursio in <Agent>`
-/// said two screens down. While a press is at work its own word stands alone, and an agent that stands any other way has no step of Cursio's to name.
+/// The word of the head of the page: how the agent stands (`rows::word_of`), and where it stands at its one step and the status of Cursio's part in it is a fault, what that is in a person's
+/// words and no word of ours: Cursio cannot hear the agent yet (none of its hooks are in place), or hears only part of it (b5340). The head then says WHICH step it is, and not only that there is
+/// one, which the frame `Cursio in <Agent>` said two screens down, and `hooks` is the label of that frame's line alone. A fault of another kind (an older extension, a file that cannot be read)
+/// is the word of the stand and the words of the fact after a colon. While a press is at work its own word stands alone, and an agent that stands any other way has no step of Cursio's to name.
 fn head_word(stand: Stand, working: Option<&'static str>, status: Option<&crate::agent_page::Status>) -> SharedString {
     let word = rows::word_of(stand, working);
     match status {
-        Some(status) if stand == Stand::OneStep && working.is_none() && status.fault && !status.words.is_empty() => SharedString::from(format!("{word}: {}", after_a_colon(&status.words))),
+        Some(status) if stand == Stand::OneStep && working.is_none() && status.fault && !status.words.is_empty() => match status.hears {
+            Hears::Not => SharedString::from(tr!("Cursio cannot hear it yet")),
+            Hears::Part => SharedString::from(tr!("Cursio hears only part of it")),
+            Hears::Other => SharedString::from(format!("{word}: {}", after_a_colon(&status.words))),
+        },
         _ => SharedString::from(word),
     }
 }

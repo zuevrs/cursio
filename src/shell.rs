@@ -1415,7 +1415,7 @@ impl Shell {
                 let (home, line) = (crate::procinfo::home(), crate::firstrun::sign_in_line(*agent));
                 let opened = self.local().update(cx, |workspace, cx| workspace.open_tab_running(home, Some(line), window, cx));
                 if let Some((pane, terminal)) = opened {
-                    self.watch_sign_in(*agent, left, pane, &terminal, window, cx);
+                    self.watch_sign_in(*agent, left, pane, false, &terminal, window, cx);
                 }
                 self.notifier.announce(tr!("Cursio"), &crate::firstrun::sign_in_note(*agent), cx);
             }
@@ -1429,8 +1429,13 @@ impl Shell {
                 let line = line.clone();
                 let opened = self.local().update(cx, |workspace, cx| workspace.open_tab_typing(line, false, window, cx));
                 if let Some((pane, terminal)) = opened {
-                    self.watch_sign_in(*agent, left, pane, &terminal, window, cx);
+                    self.watch_sign_in(*agent, left, pane, true, &terminal, window, cx);
                 }
+            }
+            WelcomeEvent::ShowInstallTab(pane) => {
+                // The door of an install that did not finish: the card goes away as the cross sends it, and the tab that the install ran in is shown, if it is still open. Nothing is run.
+                self.close_welcome(window, cx);
+                self.local().update(cx, |workspace, cx| workspace.reveal(*pane, window, cx));
             }
         }
     }

@@ -122,9 +122,10 @@ fn an_agent_whose_card_has_no_line_is_told_and_has_no_button(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn an_agent_that_still_has_its_step_keeps_that_one_button_and_gets_the_update_when_the_step_is_done(cx: &mut TestAppContext) {
+fn an_agent_that_still_has_its_step_has_the_update_beside_its_newer_version_all_the_same_and_keeps_both_when_the_step_is_done(cx: &mut TestAppContext) {
     if !crate::testkit::links::allowed() { return; }
-    // Claude Code is here and Cursio is not set up in it: its page has Set up. An agent has one step at rest, and it stays that one.
+    // Claude Code is here and Cursio is not set up in it: its page has Set up in the head. The line of the newer version has its Update beside it all the same (b5343): MENDED from
+    // "one step at rest, the step first", which hid the one door that a person who reads "2.1.9 is out" looks for, behind the door of another job.
     let home = home_of("agents-update-step");
     Places::under(&home).library.ensure_builtin_skill("cursio").expect("the built-in skill");
     std::fs::create_dir_all(home.join(".claude")).unwrap();
@@ -134,9 +135,8 @@ fn an_agent_that_still_has_its_step_keeps_that_one_button_and_gets_the_update_wh
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
     assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n"), "{seen}");
-    assert!(seen.contains("  newer claude-code: 2.1.9 is out, you have 2.1.2 [no button]\n"), "{seen}");
-    assert!(boxes.has("agent-page-hooks-set-up") && boxes.has("agent-page-newer"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(!boxes.has("agent-page-update"), "one step at rest: the step first");
+    assert!(seen.contains("  newer claude-code: 2.1.9 is out, you have 2.1.2 [Update]\n"), "{seen}");
+    assert!(boxes.has("agent-page-hooks-set-up") && boxes.has("agent-page-newer") && boxes.has("agent-page-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 
     super::agents_calm::press_into(cx, handle, &view, "agent-page-hooks-set-up");
     cx.run_until_parked();

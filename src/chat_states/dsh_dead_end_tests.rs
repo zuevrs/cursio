@@ -80,17 +80,19 @@ fn the_other_agents_keep_the_button_wherever_dsh_is_and_an_unknown_agent_has_non
 }
 
 #[test]
-fn signing_in_is_offered_only_where_the_agent_has_a_screen_to_do_it_in_and_the_retry_that_every_line_has_is_what_is_left() {
+fn signing_in_is_offered_only_where_the_agent_has_a_screen_to_do_it_in_and_dsh_here_is_sent_to_its_page_in_settings_instead() {
     let none = TestHome::new("sign-in-none");
-    // No `tui` profile: dsh has no screen, so the sign-in line offers what every line offers, in the words that are there.
-    assert_eq!(action_here(Action::SignIn, "dsh", true), Action::TryAgain);
+    // No `tui` profile: dsh has no screen. Mended to the new fact (b5339): the line no longer offers the retry that every line has, which cannot pass before the person has signed in; it offers the page of dsh in Settings, Agents,
+    // which has the `Sign in` that runs dsh in a tab.
+    assert_eq!(action_here(Action::SignIn, "dsh", true), Action::AgentSettings(crate::vendors::VendorId::Dsh));
+    assert_eq!(Action::AgentSettings(crate::vendors::VendorId::Dsh).label(), "Open Settings, Agents");
     assert_eq!(Action::TryAgain.label(), "Try again");
     drop(none);
     let home = TestHome::new("sign-in-tui");
     home.make_the_screen();
     assert_eq!(action_here(Action::SignIn, "dsh", true), Action::SignIn, "with the profile it is gone to, as for the others");
-    assert_eq!(action_here(Action::SignIn, "dsh", false), Action::TryAgain, "a dsh on another computer has no screen from here");
-    // The others are as they were, here and there; an agent that Cursio does not know has no screen to go to.
+    assert_eq!(action_here(Action::SignIn, "dsh", false), Action::TryAgain, "a dsh on another computer has no screen from here, and its page in Settings is this computer's");
+    // The others are as they were, here and there; an agent that Cursio does not know has no screen to go to, and no page to send the person to.
     for who in ["Claude Code", "Codex", "omp", "pi", "OpenCode", "Cursor Agent", "Gemini CLI"] {
         for local in [true, false] {
             assert_eq!(action_here(Action::SignIn, who, local), Action::SignIn, "{who} local {local}");
@@ -120,8 +122,8 @@ fn a_failure_that_wants_a_sign_in_says_why_dsh_has_no_door_for_it_and_no_other_a
     assert_eq!(unsigned().action, Some(Action::SignIn), "the failure of these tests wants a sign-in");
     let none = TestHome::new("no-screen-words-none");
     assert_eq!(unsigned().note, None, "the table of failures has no note of its own");
-    // No `tui` profile in dsh's home: the button is the retry, and the card carries a note of its own that says by which profile a Thread opens the screen of dsh, and where else to sign in to dsh (the page of dsh in Settings has
-    // its `Sign in`, so the note never says that Cursio knows no way). The line is the title it was: the note was once put on the end of it (b4743), ran on with no stop and was cut off by the one line of the head.
+    // No `tui` profile in dsh's home: the card carries a note of its own that says where to sign in to dsh first (the page of dsh in Settings has its `Sign in`, so the note never says that Cursio knows no way) and by which profile
+    // a Thread opens the screen of dsh after it. The line is the title it was: the note was once put on the end of it (b4743), ran on with no stop and was cut off by the one line of the head.
     let here = plain_here(unsigned(), "dsh", true);
     let far = plain_here(unsigned(), "dsh", false);
     let (here_note, far_note) = (here.note.clone().unwrap_or_default(), far.note.clone().unwrap_or_default());

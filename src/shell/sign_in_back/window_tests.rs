@@ -278,6 +278,40 @@ fn an_install_that_failed_brings_the_card_back_too_with_the_agent_still_not_here
     let said = said(cx, &o);
     assert!(said.contains("  Codex: not installed\n"), "{said}");
     assert!(said.lines().any(|line| line.starts_with("  not here: ") && line.contains("Codex") && line.ends_with("[Install…]")), "the way to try again is on the card: {said}");
+    // And it says that the install did not finish, with the door to the tab that it ran in (b5344): the card was told which install it was, and the tab is still open.
+    let sentence = crate::welcome::plan::install_did_not_finish(Agent::Codex);
+    assert!(said.contains(&format!("  line: {sentence} [{}]\n", crate::welcome_ui::SHOW_THE_TERMINAL)), "{said}");
+}
+
+#[gpui_kit::test]
+fn the_door_of_an_install_that_did_not_finish_shows_its_tab_and_the_card_goes_away_and_a_sign_in_has_no_such_line(cx: &mut TestAppContext) {
+    let o = opened_with(cx, vec![not_here(Agent::Codex), found(Agent::Claude)]);
+    open_card(cx, &o);
+    let (pane, terminal) = press_install(cx, &o, Agent::Codex, CODEX_LINE);
+    for process in ["zsh", "npm", "zsh"] {
+        in_front(cx, &terminal, process);
+    }
+    let card = card(cx, &o).expect("the install is over: the card is back");
+    // Another tab has the front by the time the person gets to the door.
+    let workspace = o.shell.read_with(cx, |shell, _| shell.local());
+    o.handle.update(cx, |_, window, cx| workspace.update(cx, |workspace, cx| workspace.open_tab_typing("echo another".to_string(), false, window, cx))).expect("the window is open");
+    let front = |cx: &mut TestAppContext| workspace.read_with(cx, |workspace, _| workspace.active_terminal().map(|terminal| terminal.entity_id()));
+    assert_ne!(front(cx), Some(terminal.entity_id()), "the install's tab is behind another");
+
+    // The card says what its door says (the press is the card's own: it asks the window for the tab).
+    o.handle.update(cx, |_, _, cx| card.update(cx, |_, cx| cx.emit(WelcomeEvent::ShowInstallTab(pane)))).expect("the window is open");
+    cx.run_until_parked();
+    assert!(card_is_gone(cx, &o), "the card goes away, as the cross sends it");
+    assert_eq!(front(cx), Some(terminal.entity_id()), "and the tab that the install ran in is in front, with what it said");
+
+    // A sign-in that is over is not an install: its card has no such line, whatever it finds.
+    open_card(cx, &o);
+    let (_, signing) = press_sign_in(cx, &o, Agent::Claude);
+    for process in ["zsh", "claude", "zsh"] {
+        in_front(cx, &signing, process);
+    }
+    let said = said(cx, &o);
+    assert!(!said.contains(&crate::welcome::plan::install_did_not_finish(Agent::Codex)) && !said.contains(crate::welcome_ui::SHOW_THE_TERMINAL), "{said}");
 }
 
 #[gpui_kit::test]

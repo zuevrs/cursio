@@ -37,6 +37,12 @@ pub fn none_found() -> &'static str {
     tr!(crate::os_words::system_words(tr_const!("No agent found on this Mac")))
 }
 
+/// What the card says when it comes back from the install of `agent` and the agent is still not on this computer (b5344): that the install did not finish, in place of `none_found`, which is the
+/// line of a person who has tried nothing. The agent is named, since the card's marks are many and this is the one line that says whose install it was.
+pub fn install_did_not_finish(agent: Agent) -> String {
+    tr_f!("The install of {name} did not finish.", name = agent.title())
+}
+
 /// The dot under an agent's mark: green when it is ready (it is here and it said, or its files say, that it is signed in), none when it is only found (it is
 /// here and nothing says whether it is signed in), amber when it has to sign in first, grey when it is not installed. A mark says only what Cursio knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -826,5 +832,15 @@ mod tests {
         assert_eq!(node_line(&readiness(&rows), true, true), None, "node was found");
         assert_eq!(node_line(&readiness(&[row(Agent::Claude, false, None)]), true, false), None, "no agent is here");
         assert_eq!(node_line(&readiness(&[row(Agent::Cursor, true, None), row(Agent::Gemini, true, None)]), true, false), None, "no adapter");
+    }
+
+    /// The card that comes back from an install that left the agent not found is not the card of a person who tried nothing (b5344): its line names the agent whose install it was.
+    #[test]
+    fn the_line_of_an_install_that_did_not_finish_names_the_agent_and_is_not_the_line_of_no_agent_found() {
+        for agent in Agent::all().iter() {
+            let line = install_did_not_finish(*agent);
+            assert!(line.contains(agent.title()), "{line}");
+            assert_ne!(line, none_found(), "{}", agent.title());
+        }
     }
 }

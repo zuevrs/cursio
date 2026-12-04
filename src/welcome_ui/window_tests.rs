@@ -159,6 +159,7 @@ mod language;
 mod left_alone;
 mod first_moments;
 mod install_more;
+mod install_failed;
 mod skip_fetch;
 mod continue_asking;
 mod found_went;
@@ -175,6 +176,7 @@ enum Heard {
     Started { folder: PathBuf, told: Option<String>, note: bool },
     SignIn(Agent),
     Install(Agent, String),
+    ShowInstallTab(crate::layout::PaneId),
 }
 
 fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Vec<Heard>>>, gpui_kit::Subscription) {
@@ -188,6 +190,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Ve
                 WelcomeEvent::Started { folder, told, note } => Heard::Started { folder: folder.clone(), told: told.clone(), note: *note },
                 WelcomeEvent::SignIn(agent) => Heard::SignIn(*agent),
                 WelcomeEvent::Install(agent, line) => Heard::Install(*agent, line.clone()),
+                WelcomeEvent::ShowInstallTab(pane) => Heard::ShowInstallTab(*pane),
             });
         })
     });
