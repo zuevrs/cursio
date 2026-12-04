@@ -154,6 +154,8 @@ impl Workspace {
             Command::ToggleGlass => self.toggle_glass(window, cx),
             Command::ToggleActivityIdle => self.toggle_activity_idle(cx),
             Command::ToggleEachProcess => self.toggle_each_process(cx),
+            Command::GroupActivityBySession => self.group_activity(crate::config::EyeGroup::Session, cx),
+            Command::GroupActivityByNeed => self.group_activity(crate::config::EyeGroup::NeedsYou, cx),
             Command::ToggleListModel => self.toggle_list_model(cx),
             Command::ToggleFileIcons => self.toggle_file_icons(cx),
             // The other of the two, saved like the switch `Only online` of Settings, Computers (`computers_only_online`, his A1046c).

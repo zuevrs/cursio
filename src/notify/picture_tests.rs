@@ -180,6 +180,37 @@ fn a_picture_is_written_for_the_system_to_take_and_the_request_has_the_banners_w
 }
 
 #[test]
+fn a_programs_own_words_show_the_tab_under_the_title_and_a_banner_about_an_agent_keeps_its_one_line() {
+    let dir = crate::testkit::scratch::fresh("banner-picture-subtitle").join("pictures");
+    let look = look_of(VendorId::Claude, Theme::new(Appearance::Dark));
+    let mut told = notification("cursio::7#12");
+    told.title = "Build done \u{b7} api".to_string().into();
+    let second_line = |told: &SystemNotification, dot: Option<Status>| {
+        let request = request_in(&dir, told, &look, dot, &renderer()).expect("a request");
+        (request.title, request.subtitle)
+    };
+    // A banner that says nothing of how an agent stands has the tab's name as its second line, and the words are the title.
+    assert_eq!(second_line(&told, None), ("Build done".to_string(), Some("api".to_string())));
+    // One about an agent's state keeps its one line, whatever its title holds: the tab is its title and its dot says how the agent stands.
+    assert_eq!(second_line(&told, Some(Status::Needs)), ("Build done \u{b7} api".to_string(), None));
+    // A title with no middle dot has no second line.
+    told.title = "api".to_string().into();
+    assert_eq!(second_line(&told, None), ("api".to_string(), None));
+}
+
+#[test]
+fn the_banners_of_one_pane_share_a_thread_and_another_pane_has_its_own() {
+    let dir = crate::testkit::scratch::fresh("banner-picture-thread").join("pictures");
+    let look = look_of(VendorId::Claude, Theme::new(Appearance::Dark));
+    let thread = |name: &str| request_in(&dir, &notification(name), &look, Some(Status::Needs), &renderer()).expect("a request").thread;
+    assert_eq!(thread("cursio::7#12"), Some("cursio::7".to_string()), "the pane's own tag, without the number that makes a banner's name its own");
+    assert_eq!(thread("cursio::7#13"), thread("cursio::7#12"), "a newer banner of the pane is in the same stack");
+    assert_ne!(thread("cursio::8#14"), thread("cursio::7#12"), "another pane is another stack");
+    assert_eq!(thread("cursio:devbox:7#15"), Some("cursio:devbox:7".to_string()), "a pane of another computer is not the pane of the same number here");
+    assert_eq!(thread("cursio:ask-5"), None, "a name that is no pane's is in no stack");
+}
+
+#[test]
 fn a_banner_without_buttons_has_a_request_without_buttons_and_two_banners_never_share_a_file() {
     let dir = crate::testkit::scratch::fresh("banner-picture-two").join("pictures");
     let look = look_of(VendorId::Codex, Theme::new(Appearance::Light));

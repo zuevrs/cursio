@@ -127,7 +127,13 @@ fn send(request: &Request) -> Result<(), Failed> {
     unsafe {
         let content: Retained<AnyObject> = msg_send![class(c"UNMutableNotificationContent")?, new];
         let _: () = msg_send![&*content, setTitle: &*NSString::from_str(&request.title)];
+        if let Some(subtitle) = &request.subtitle {
+            let _: () = msg_send![&*content, setSubtitle: &*NSString::from_str(subtitle)];
+        }
         let _: () = msg_send![&*content, setBody: &*NSString::from_str(&request.body)];
+        if let Some(thread) = &request.thread {
+            let _: () = msg_send![&*content, setThreadIdentifier: &*NSString::from_str(thread)];
+        }
         let pictures: Retained<AnyObject> = msg_send![class(ARRAY)?, arrayWithObject: &*attachment];
         let _: () = msg_send![&*content, setAttachments: &*pictures];
         if !request.buttons.is_empty() {

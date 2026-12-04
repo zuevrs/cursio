@@ -206,6 +206,49 @@ fn a_line_writes_the_key_and_closes_the_menu_and_the_line_in_force_writes_nothin
     assert_eq!(says.borrow().last(), Some(&crate::config_edit::Pick::EyeGroup(EyeGroup::Session)), "the first line takes the list back to the session");
 }
 
+#[gpui_kit::test]
+fn each_order_has_a_row_in_the_palette_the_one_in_force_is_checked_and_writes_nothing(cx: &mut TestAppContext) {
+    use crate::palette::{Choice, Command, Show};
+    let (_guard, handle, workspace) = open(cx, EyeGroup::Session, true);
+    let says = std::rc::Rc::new(std::cell::RefCell::new(Vec::<crate::config_edit::Pick>::new()));
+    let seen = says.clone();
+    let _listening = cx.update(|cx| {
+        cx.subscribe(&workspace, move |_, event: &WorkspaceEvent, _| {
+            if let WorkspaceEvent::Setting(pick) = event {
+                seen.borrow_mut().push(pick.clone());
+            }
+        })
+    });
+    let (by_session, by_need) = (Command::GroupActivityBySession, Command::GroupActivityByNeed);
+    let offered = |cx: &mut TestAppContext, command: Command| {
+        cx.update(|cx| workspace.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == Choice::Command(command)))
+    };
+    let checked = |cx: &mut TestAppContext, command: Command| cx.update(|cx| workspace.read(cx).command_entry(command, &[]).show == Show::On);
+    let run = |cx: &mut TestAppContext, command: Command| {
+        cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(command, window, cx))).expect("the window is open");
+        cx.run_until_parked();
+    };
+    for command in [by_session, by_need] {
+        assert!(Command::ALL.contains(&command), "{command:?} is a row of the palette");
+        assert!(offered(cx, command), "both orders are listed, as both lines of the funnel's menu are: {command:?}");
+        assert_eq!(command.shortcut(), None, "a command of the palette alone has no key");
+    }
+    assert!(checked(cx, by_session) && !checked(cx, by_need), "the order in force carries the check mark");
+    // The order in force writes nothing; the other writes the one key and nothing else.
+    run(cx, by_session);
+    assert!(says.borrow().is_empty(), "{:?}", says.borrow());
+    run(cx, by_need);
+    assert_eq!(*says.borrow(), [crate::config_edit::Pick::EyeGroup(EyeGroup::NeedsYou)]);
+    // The window takes the key as the file now says it (as the shell hands the config back), and the check mark moves with it.
+    set_group(cx, &workspace, EyeGroup::NeedsYou);
+    assert!(checked(cx, by_need) && !checked(cx, by_session));
+    says.borrow_mut().clear();
+    run(cx, by_need);
+    assert!(says.borrow().is_empty(), "the order in force again writes nothing");
+    run(cx, by_session);
+    assert_eq!(*says.borrow(), [crate::config_edit::Pick::EyeGroup(EyeGroup::Session)]);
+}
+
 #[test]
 fn the_lines_of_the_menu_tick_the_one_in_force() {
     let lines = |group| super::sidebar::eye_menu_lines(group).iter().map(|line| (line.key, line.group, line.ticked)).collect::<Vec<_>>();

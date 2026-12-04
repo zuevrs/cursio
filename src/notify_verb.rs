@@ -43,16 +43,30 @@ pub fn plain(words: &str, most: usize) -> String {
     crate::wire::tidy(words, most.max(1)).unwrap_or_default()
 }
 
+/// What stands between the title that a caller gave and the name of the tab in `banner_title`: a middle dot with a space on each side.
+const JOINT: &str = " \u{b7} ";
+
 /// What a banner says over its text. From a pane it names the tab, so that a person who is looking elsewhere knows whose it is: the tab
 /// alone, or the title the caller gave with the tab after it (`Build done · api`). A banner from no pane has the title it was given, and
 /// `Cursio` when it was given none.
 pub fn banner_title(tab: Option<&str>, title: Option<&str>) -> String {
     let title = title.map(str::trim).filter(|title| !title.is_empty());
     match (tab.map(str::trim).filter(|tab| !tab.is_empty()), title) {
-        (Some(tab), Some(title)) => format!("{title} \u{b7} {tab}"),
+        (Some(tab), Some(title)) => format!("{title}{JOINT}{tab}"),
         (Some(tab), None) => tab.to_string(),
         (None, Some(title)) => title.to_string(),
         (None, None) => "Cursio".to_string(),
+    }
+}
+
+/// A banner's title taken apart as `banner_title` put it together: what the program said, and the name of the tab after the last middle dot.
+/// A system banner that has a picture shows the tab under the title as its own line (`notify::picture`), where the one line is cut short
+/// on a narrow banner. A title with no middle dot, or with nothing on one side of it, is all title. Where a tab's own name holds a middle dot
+/// the split falls inside the name, and the two lines still read as the one did.
+pub fn title_and_tab(title: &str) -> (&str, Option<&str>) {
+    match title.rsplit_once(JOINT) {
+        Some((words, tab)) if !words.trim().is_empty() && !tab.trim().is_empty() => (words.trim_end(), Some(tab.trim_start())),
+        _ => (title, None),
     }
 }
 
@@ -199,6 +213,26 @@ mod tests {
         assert_eq!(banner_title(None, Some("Build done")), "Build done");
         assert_eq!(banner_title(None, None), "Cursio");
         assert_eq!(banner_title(Some("  "), Some("  ")), "Cursio", "blanks name nothing");
+    }
+
+    #[test]
+    fn a_title_that_banner_title_joined_is_taken_apart_again() {
+        for (tab, title) in [("api", "Build done"), ("web app", "Tests: 3 failed"), ("\u{1f600}", "Deploy \u{2192} prod")] {
+            let joined = banner_title(Some(tab), Some(title));
+            assert_eq!(title_and_tab(&joined), (title, Some(tab)), "{joined:?}");
+        }
+        // With no title given the tab alone is the title, and there is no tab to split off.
+        assert_eq!(title_and_tab(&banner_title(Some("api"), None)), ("api", None));
+        assert_eq!(title_and_tab(&banner_title(None, Some("Build done"))), ("Build done", None));
+        // A dot with nothing on one side of it, or with no space round it, joins nothing.
+        for whole in ["", "\u{b7} api", " \u{b7} api", "Build \u{b7} ", "Build \u{b7}", "Build\u{b7}api", "a \u{b7}  "] {
+            assert_eq!(title_and_tab(whole), (whole, None), "{whole:?}");
+        }
+        // A tab whose own name holds a middle dot is split inside its name, and no word is lost.
+        let joined = banner_title(Some("api \u{b7} v2"), Some("Build done"));
+        let (words, tab) = title_and_tab(&joined);
+        assert_eq!((words, tab), ("Build done \u{b7} api", Some("v2")));
+        assert_eq!(format!("{words}{JOINT}{}", tab.unwrap_or_default()), joined);
     }
 
     #[test]

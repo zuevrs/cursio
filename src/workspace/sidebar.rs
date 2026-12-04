@@ -3570,10 +3570,15 @@ impl Workspace {
     fn eye_menu_do(&mut self, group: crate::config::EyeGroup, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar.menu = None;
         self.focus_current(window, cx);
+        self.group_activity(group, cx);
+        cx.notify();
+    }
+
+    /// The list of what goes on is put in this order (`eye_group`), by a line of the menu of the eye or a row of the palette: the key is written unless the order is the one in force already.
+    pub(super) fn group_activity(&mut self, group: crate::config::EyeGroup, cx: &mut Context<Self>) {
         if group != self.config.eye_group {
             cx.emit(WorkspaceEvent::Setting(Pick::EyeGroup(group)));
         }
-        cx.notify();
     }
 
     /// A line of `Sort by` in the menu of the eye was picked: the menu goes, and the key is written unless the line is the one in force already. The order that a held list kept is let go,

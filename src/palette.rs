@@ -509,6 +509,11 @@ pub enum Command {
     /// A tab of the list of what goes on with several busy panes has a line for each of them, or is one row again: the switch of Settings,
     /// Appearance, saved the same way (`activity_each_process`, `build117`, t2).
     ToggleEachProcess,
+    /// The list of what goes on (the funnel at the foot of the vertical tabs) is put in the order of its sessions, as the line `Session` under `Group by` in the menu of the funnel does
+    /// (`eye_group`). Listed always, as the menu lists both lines: the order in force carries the check mark, and a press of it writes nothing.
+    GroupActivityBySession,
+    /// The same list with what needs the person first: the line `Needs you first` of that menu (`eye_group`).
+    GroupActivityByNeed,
     /// The two interface styles, Glass and Classic, as a page of two names with the one in use marked (`interface_style`, build119).
     ChangeInterfaceStyle,
     /// The list of the vertical tabs is not drawn beside the panes: it comes over them when the pointer is at the left edge of the window
@@ -1081,6 +1086,8 @@ impl Command {
         Command::ToggleExtendedPalette,
         Command::ToggleActivityIdle,
         Command::ToggleEachProcess,
+        Command::GroupActivityBySession,
+        Command::GroupActivityByNeed,
         Command::HideTabListUntilNeeded,
         Command::AlwaysShowTabList,
         Command::CustomizeView,
@@ -1391,6 +1398,8 @@ impl Command {
             Command::ToggleExtendedPalette => tr_const!("Enable extended palette"),
             Command::ToggleActivityIdle => tr_const!("Enable idle processes in activity"),
             Command::ToggleEachProcess => tr_const!("Enable each process in tabs"),
+            Command::GroupActivityBySession => tr_const!("Group activity by session"),
+            Command::GroupActivityByNeed => tr_const!("Group activity by what needs you first"),
             Command::ChangeInterfaceStyle => tr_const!("Change interface style\u{2026}"),
             Command::HideTabListUntilNeeded => tr_const!("Hide the tab list until it is needed"),
             Command::AlwaysShowTabList => tr_const!("Always show the tab list"),
@@ -1845,6 +1854,8 @@ impl Command {
             | Command::ChangeCursorBlinkInterval
             | Command::ToggleActivityIdle
             | Command::ToggleEachProcess
+            | Command::GroupActivityBySession
+            | Command::GroupActivityByNeed
             | Command::ToggleListModel
             | Command::ToggleFileIcons
             | Command::MinimizeFloatingPane
@@ -2273,6 +2284,8 @@ impl Command {
             Command::ToggleExtendedPalette => tr_const!("toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme"),
             Command::ToggleActivityIdle => tr_const!("toggle idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch"),
             Command::ToggleEachProcess => tr_const!("toggle each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch"),
+            Command::GroupActivityBySession => tr_const!("group activity by session order sort eye funnel vertical tabs list what goes on projects as they stand agents rows panes"),
+            Command::GroupActivityByNeed => tr_const!("group activity by needs you first order sort priority eye funnel vertical tabs list what goes on asks waiting failed finished working urgent top attention agents rows panes"),
             Command::ChangeInterfaceStyle => tr_const!("interface style look glass classic translucent transparent solid frosted blur see through desktop vibrancy window panels sidebar controls appearance"),
             Command::HideTabListUntilNeeded => {
                 tr_const!("hide show tab tabs list sidebar side column vertical auto autohide auto-hide edge drawer hover reveal slide away space room panes wide left pointer mouse until needed")

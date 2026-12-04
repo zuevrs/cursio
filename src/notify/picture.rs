@@ -1,7 +1,8 @@
 //! The picture on a banner (b3508): the tile of the agent that a banner is about, with a dot for how the agent stands, as the one attachment of the banner, so that the system
 //! shows which agent is speaking as the rail does. GPUI's own post of a banner has the words and the buttons and no attachment, so a banner that has a picture is posted by
 //! `macos::post_banner` beside it, and every banner that cannot be (no tile is known for the pane, an agent with no logo, a run outside an app bundle, a refusal or a stall of the
-//! system) is posted by GPUI as it always was.
+//! system) is posted by GPUI as it always was. The same post also carries what GPUI's `SystemNotification` has no field for: a subtitle (the tab's name, under a program's own title) and the pane's thread, which stacks
+//! one pane's banners together in the system's center.
 //!
 //! The work is three steps, each a function of its own so that a test runs all but the last: the tile is drawn as an SVG from what the rail draws it with (`widgets::card_painted`:
 //! the plate and the colour of the logo come from the same rule, in the look of the window), made into a PNG of `SIDE` pixels in memory, and written to a file in the temporary
@@ -179,10 +180,30 @@ pub struct Request {
     /// The banner's name: a newer banner of the same name takes the place of the older, and a press on it carries the name back.
     pub identifier: String,
     pub title: String,
+    /// The line under the title: the name of the tab that a program's own words came from, where the title had it after a middle dot (`laid_out`).
+    pub subtitle: Option<String>,
     pub body: String,
+    /// The pane's own tag (`notify::tag`), which the system stacks the banners of one pane under in its center. None for a name that is no pane's.
+    pub thread: Option<String>,
     /// The buttons in order, each its own name and its label.
     pub buttons: Vec<(String, String)>,
     pub attachment: Attachment,
+}
+
+/// How a banner's title is told to the system when the banner has a picture. The system's banner has a line for a subtitle, which GPUI's own post has no field for, so only a banner that has a
+/// picture can use it: one that says nothing of how an agent stands (`dot` none: the bell, a program's own words, a command's) and whose title reads `words · tab` (`notify_verb::banner_title`)
+/// shows the words as its title and the tab's name under them, where the one line is cut short on a narrow banner. Every other banner keeps its one line, and a plain one is GPUI's, as it was.
+fn laid_out(title: &str, dot: Option<Status>) -> (String, Option<String>) {
+    match (dot, crate::notify_verb::title_and_tab(title)) {
+        (None, (words, Some(tab))) => (words.to_string(), Some(tab.to_string())),
+        _ => (title.to_string(), None),
+    }
+}
+
+/// The thread of a banner's name: the tag of the pane it is about, without the number that makes each banner's name its own, so that one pane's banners are one stack in the system's center.
+fn thread_of(name: &str) -> Option<String> {
+    let (machine, pane) = super::untag(name)?;
+    Some(super::tag(machine.as_deref(), pane))
 }
 
 /// Where the pictures are written until the system takes them: a folder of Cursio's own in the temporary folder, which `request_in` makes for the person alone.
@@ -229,10 +250,13 @@ pub fn request_in(folder: &Path, notification: &SystemNotification, look: &Look,
     sweep(folder, SystemTime::now(), STALE);
     let path = folder.join(format!("banner-{}-{}.png", std::process::id(), FILES.fetch_add(1, Ordering::Relaxed)));
     crate::atomic_file::write_quick(&path, &png, crate::atomic_file::PRIVATE).ok()?;
+    let (title, subtitle) = laid_out(&notification.title, dot);
     Some(Request {
         identifier: notification.tag.to_string(),
-        title: notification.title.to_string(),
+        title,
+        subtitle,
         body: notification.body.to_string(),
+        thread: thread_of(&notification.tag),
         buttons: notification.actions.iter().map(|action| (action.id.to_string(), action.label.to_string())).collect(),
         attachment: Attachment { identifier: notification.tag.to_string(), path, type_hint: PNG_TYPE },
     })

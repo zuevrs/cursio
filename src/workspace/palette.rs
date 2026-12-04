@@ -543,6 +543,9 @@ impl Workspace {
             Command::ToggleExtendedPalette if self.look.extended_in(self.theme.appearance) => while_on(command, entry).showing(Show::On),
             Command::ToggleActivityIdle if self.config.activity_idle => while_on(command, entry).showing(Show::On),
             Command::ToggleEachProcess if self.config.activity_each_process => while_on(command, entry).showing(Show::On),
+            // The two orders of the list of what goes on are both listed, as the two lines of the funnel's menu are: the one in force carries the check mark.
+            Command::GroupActivityBySession if self.config.eye_group == crate::config::EyeGroup::Session => entry.showing(Show::On),
+            Command::GroupActivityByNeed if self.config.eye_group == crate::config::EyeGroup::NeedsYou => entry.showing(Show::On),
             Command::ToggleListModel if self.config.list_rows.shows_model() => while_on(command, entry).showing(Show::On),
             Command::ToggleFileIcons if self.config.file_icons == crate::config::FileIcons::Colour => while_on(command, entry).showing(Show::On),
             Command::ToggleOnlyOnline if self.config.computers_only_online => while_on(command, entry).showing(Show::On),
