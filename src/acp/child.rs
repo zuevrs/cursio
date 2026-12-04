@@ -575,3 +575,33 @@ mod tests {
         }
     }
 }
+
+// ---- OpenCode 2: the helper's own session, told on the session of the turn that began it --------------------------------
+//
+// With `agentCapabilities._meta["opencode/child-session-updates"]` OpenCode 2 tells what a helper (its `subagent` tool) does as updates of the SESSION OF THE TURN, each marked in `_meta`
+// with the helper's session, and the calls that the helper makes are named `ses_X:call_Y` (the helper's session, the call it made). What the call that started the helper says of it is one
+// word, `rawOutput.metadata.sessionID`, in its LAST update, and that update has none of the input (`agent`, `description`, `prompt`) that the first ones said.
+
+/// The `_meta` key under which OpenCode 2 says that an update is a step of a helper's own session: `{id, parentID, depth, title}` (the helper's session, the session that began it,
+/// how deep it is, what it is called). The same key marks a session of a helper in a page of `session/list`.
+pub(super) const CHILD_SESSION: &str = "opencode/child-session";
+
+/// The session of the helper that an update is a step of, where the agent says it: `_meta["opencode/child-session"].id`, or, for a call, the session in front of the colon of its id
+/// (`ses_X:call_Y`). None for an update of the session's own, and for an id with a colon that does not begin as a session of OpenCode's does.
+pub(super) fn helper_session_of(update: &Value) -> Option<&str> {
+    let by_meta = update.get("_meta").and_then(|meta| meta.get(CHILD_SESSION)).and_then(|child| text(child, "id")).filter(|id| !id.is_empty());
+    by_meta.or_else(|| {
+        let (session, call) = text(update, "toolCallId")?.split_once(':')?;
+        (session.starts_with("ses_") && !call.is_empty()).then_some(session)
+    })
+}
+
+/// The session of the helper that a call began, as the last update of the call says it (`rawOutput.metadata.sessionID`): the key that the helper's steps find the call by.
+pub(super) fn helper_began_by(update: &Value) -> Option<&str> {
+    update.get("rawOutput").and_then(|output| output.get("metadata")).and_then(|metadata| text(metadata, "sessionID")).filter(|id| !id.is_empty())
+}
+
+/// Whether a session of a page of `session/list` is a helper's own (OpenCode 2 marks each in `_meta`): the person made none of them and cannot go back to one.
+pub(super) fn is_listed_helper(session: &Value) -> bool {
+    session.get("_meta").and_then(|meta| meta.get(CHILD_SESSION)).is_some_and(|child| !child.is_null())
+}

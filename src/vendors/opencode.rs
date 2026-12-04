@@ -421,14 +421,17 @@ static OWN_LOG: OwnLog = OwnLog {
 };
 
 /// OpenCode `task` tool calls carry a single subagent in `rawInput` (`subagent_type`, `description`, `prompt`)
-/// and `rawOutput.metadata.sessionId`.
+/// and `rawOutput.metadata.sessionId`. The 2 line's `subagent` tool says `agent` in the input and `sessionID` in the result, and a `sessionID`
+/// is a helper's only where the input names an agent: another tool's result may carry one. The result also says the helper's own `status`, `running`, since the call only
+/// starts the helper and nothing says when it ends, so the row follows the call (`acp::child::helper_began_by`, `Transcript::filled_in`).
 pub(crate) fn subagent_from_task(update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {
+    let input = update.get("rawInput");
+    let named_agent = input.and_then(|inp| some(text(inp, "agent")));
     let session_id = raw
         .and_then(|r| r.get("metadata"))
-        .and_then(|m| some(text(m, "sessionId")))?;
-    let input = update.get("rawInput");
+        .and_then(|m| some(text(m, "sessionId")).or_else(|| named_agent.and_then(|_| some(text(m, "sessionID")))))?;
     let agent = input
-        .and_then(|inp| some(text(inp, "subagent_type")).or_else(|| some(text(inp, "subagentType"))))
+        .and_then(|inp| some(text(inp, "subagent_type")).or_else(|| some(text(inp, "subagentType"))).or(named_agent))
         .unwrap_or("subagent")
         .to_string();
     let description = input

@@ -1151,3 +1151,5 @@ mod queue_move_words;
 mod claude_delivery;
 // The mandate that a superagent gave a dsh worker is the first words of its Thread, said as one quiet note and not as a message of the person's (b3851).
 mod mandate_note;
+// The helpers of OpenCode 2: the call that starts one says its agent and what it was sent to do, its steps sit under that call, and its own words are left out.
+mod opencode_helpers;

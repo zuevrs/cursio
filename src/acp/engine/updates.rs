@@ -227,6 +227,13 @@ impl Engine {
             routed_update = Some(Value::Object(obj));
         }
         let update = routed_update.as_ref().unwrap_or(update);
+        // OpenCode 2 tells what a helper does on the session of the turn that began it, each update marked with the helper's session: the helper's own words are not the agent's and are left
+        // out (what it did is its calls), its calls sit under the call that began it, and the last word of that call has the input that its first words said (`Transcript::filled_in`).
+        if child::helper_session_of(update).is_some() && matches!(text(update, "sessionUpdate"), Some("agent_message_chunk" | "agent_thought_chunk")) {
+            return;
+        }
+        let filled = self.transcript.filled_in(update);
+        let update = filled.as_ref().unwrap_or(update);
         match text(update, "sessionUpdate") {
             Some("config_option_update") => {
                 self.learn_settings(update, out);

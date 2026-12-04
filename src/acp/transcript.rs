@@ -341,6 +341,10 @@ pub struct Transcript {
     /// most `MOST_JOBS`. The calls of a turn are let go as the next begins (`began_turn`), so a job that one turn started and a later turn waits for is known by this
     /// alone, to a card that is asked whether a Stop left it (`VendorAcpQuirks::stop_left_jobs`).
     pub(super) jobs: Vec<String>,
+    /// The call that began each helper of OpenCode 2, by the helper's session: the last update of the call says the session (`rawOutput.metadata.sessionID`), and the steps that the helper takes
+    /// after it come on the session of the turn with that session in their `_meta` or their ids (`child::helper_session_of`), so this is how a step finds the row that it sits under. It
+    /// outlives a turn, as a helper does (`began_turn` leaves it), and is bounded as the calls are.
+    helper_calls: HashMap<String, String>,
 }
 
 pub(super) const MOST_DETAIL: usize = 8;
@@ -1688,6 +1692,11 @@ impl Transcript {
             }
             tool.live |= !new;
         }
+        if let Some(helper) = child::helper_began_by(update)
+            && (self.helper_calls.len() < MOST_TOOLS || self.helper_calls.contains_key(helper))
+        {
+            self.helper_calls.insert(helper.to_string(), id.to_string());
+        }
         if let Some(locs) = update.get("locations").and_then(Value::as_array).filter(|locs| !locs.is_empty()) {
             // Only the first places are copied and the rest are counted: a list is never copied whole (`MOST_PLACES`).
             tool.locations = Some(json!({"locations": locs.iter().take(MOST_PLACES).collect::<Vec<_>>()}));
@@ -2050,6 +2059,30 @@ impl Transcript {
         }
         self.left_out_notes += 1;
         if self.left_out_notes == 1 { Counted::LeftOutLine } else { Counted::Nothing }
+    }
+
+    /// What OpenCode 2 leaves out of an update, put back from what this transcript knows: the step of a helper says the helper only in its `_meta` or its id, so it is told as a step of the call
+    /// that began that helper; and the last update of that call says the helper's session and none of the input that its first updates said, which is what names the helper's agent and what it
+    /// was sent to do, so the input is put back. None where nothing is missing (every other agent's update, and a step of a helper that no call here began).
+    pub(super) fn filled_in(&self, update: &Value) -> Option<Value> {
+        let kind = text(update, "sessionUpdate")?;
+        if !matches!(kind, "tool_call" | "tool_call_update") {
+            return None;
+        }
+        let mut filled: Option<serde_json::Map<String, Value>> = None;
+        if child::parent_of(update).is_none()
+            && let Some(call) = child::helper_session_of(update).and_then(|session| self.helper_calls.get(session))
+        {
+            filled.get_or_insert_with(|| update.as_object().cloned().unwrap_or_default()).insert("parentToolCallId".to_string(), json!(call));
+        }
+        if kind == "tool_call_update"
+            && update.get("rawInput").is_none_or(Value::is_null)
+            && child::helper_began_by(update).is_some()
+            && let Some(input) = text(update, "toolCallId").and_then(|id| self.tools.get(&self.live_id(id))).and_then(|tool| tool.input.as_ref())
+        {
+            filled.get_or_insert_with(|| update.as_object().cloned().unwrap_or_default()).insert("rawInput".to_string(), input.clone());
+        }
+        filled.map(Value::Object)
     }
 
     /// Whether a shell command is running now: a call of the kind that runs one, told as begun (`in_progress`) and not ended. One that

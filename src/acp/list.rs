@@ -75,6 +75,10 @@ pub(super) fn page_of(result: &Value, resume: &str) -> (Vec<Listed>, Option<Stri
                 .filter_map(|session| {
                     let id = text(session, "sessionId")?;
                     let cwd = text(session, "cwd")?;
+                    // OpenCode 2 lists the sessions of its helpers beside the person's own: the person made none of them and cannot go back to one.
+                    if child::is_listed_helper(session) {
+                        return None;
+                    }
                     if !usable_id(id) || !crate::os_paths::is_rooted(cwd) {
                         return None;
                     }
@@ -516,6 +520,8 @@ fn gather(mut lister: Lister, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &B
 mod hostile_tests;
 #[cfg(test)]
 mod windows_paths_tests;
+#[cfg(test)]
+mod opencode_children_tests;
 #[cfg(test)]
 mod text_folding_tests;
 pub(super) mod quiet;
