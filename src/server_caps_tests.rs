@@ -249,7 +249,7 @@ fn a_start_by_launch_is_refused_in_words_for_six_working_helpers_and_let_through
     let max = config.orchestration.max_children as usize;
     // A start that the caps let through goes on to open a terminal. It is given the name of a pane that is there, so that it ends on that
     // instead (`a pane is already called ...` is said after the caps are asked).
-    let start = |name: &str| Launch { cwd: None, name: Some(name.into()), input: Some("claude\r".into()), parent_pane: Some(MANAGER), idem: None };
+    let start = |name: &str| Launch { cwd: None, name: Some(name.into()), input: Some("claude\r".into()), parent_pane: Some(MANAGER), idem: None, tab: false };
     let first = format!("pane-{FIRST_HELPER}");
 
     let (server, _keyboards) = family(&all(max, WORKING));

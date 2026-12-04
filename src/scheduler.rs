@@ -775,6 +775,7 @@ fn launch_of(job: &Job) -> Launch {
         input: Some(format!("{}\r", typed_line(job))),
         parent_pane: None,
         idem: Some(format!("schedule {}", job.name)),
+        tab: false,
     }
 }
 

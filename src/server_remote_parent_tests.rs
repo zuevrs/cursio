@@ -85,7 +85,7 @@ fn the_caps_of_a_start_count_the_children_and_the_depth_of_the_pane_it_names() {
         return;
     }
     let max = config.orchestration.max_children;
-    let start = |parent_pane: u32| Launch { cwd: None, name: None, input: Some("claude\r".into()), parent_pane: Some(parent_pane), idem: None };
+    let start = |parent_pane: u32| Launch { cwd: None, name: None, input: Some("claude\r".into()), parent_pane: Some(parent_pane), idem: None, tab: false };
     // A start that these caps do not refuse would open a terminal and start a shell: the test is stopped here instead.
     let refused_by_caps = |server: &Server, parent: u32| {
         check_orchestration_caps(&config.orchestration, &server.relations(&config), Some(parent))
@@ -121,7 +121,7 @@ fn two_starts_that_name_the_same_number_share_an_idempotence_key() {
         (Some(STRANGER), "review".to_string()),
         IdemEntry { pane: LAUNCHED_FROM, input: Some("claude --print\r".into()), at: now },
     );
-    let start = |input: &str| Launch { cwd: None, name: None, input: Some(input.into()), parent_pane: Some(STRANGER), idem: Some("review".into()) };
+    let start = |input: &str| Launch { cwd: None, name: None, input: Some(input.into()), parent_pane: Some(STRANGER), idem: Some("review".into()), tab: false };
     // A start that is neither replayed nor refused by the key would go on to open a terminal: the test is stopped here instead.
     let outcome = |input: &str| check_idem_table(&mut lock(&server.idem), Some(STRANGER), "review", Some(input), now);
     assert_eq!(outcome("claude --print\r"), IdemOutcome::Replay(LAUNCHED_FROM));

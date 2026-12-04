@@ -192,7 +192,7 @@ fn a_real_restart_starts_a_fresh_shell_in_the_folder_of_the_old_one_and_the_wind
     let folder = scratch::fresh("restart-folder");
     let leaf = folder.file_name().expect("a leaf").to_string_lossy().into_owned();
     let shell = stand_in_shell("a");
-    let launch = Launch { cwd: Some(folder.to_string_lossy().into_owned()), name: Some("build".into()), input: None, parent_pane: Some(MANAGER), idem: None };
+    let launch = Launch { cwd: Some(folder.to_string_lossy().into_owned()), name: Some("build".into()), input: None, parent_pane: Some(MANAGER), idem: None, tab: false };
     let old = with_shell(&shell, || server.launch(launch)).expect("the shell starts");
     screen_with(&server, old, "standin shell in", 1);
     let fed = server.feed_of(MANAGER).len();
@@ -235,7 +235,7 @@ fn a_real_restart_of_a_pane_whose_folder_is_gone_starts_the_shell_all_the_same_a
     let folder = scratch::fresh("restart-gone");
     let leaf = folder.file_name().expect("a leaf").to_string_lossy().into_owned();
     let shell = stand_in_shell("b");
-    let launch = Launch { cwd: Some(folder.to_string_lossy().into_owned()), name: None, input: None, parent_pane: None, idem: None };
+    let launch = Launch { cwd: Some(folder.to_string_lossy().into_owned()), name: None, input: None, parent_pane: None, idem: None, tab: false };
     let old = with_shell(&shell, || server.launch(launch)).expect("the shell starts");
     screen_with(&server, old, "standin shell in", 1);
     std::fs::remove_dir_all(&folder).expect("the folder goes");

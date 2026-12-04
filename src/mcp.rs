@@ -939,6 +939,7 @@ fn start_call(params: &Params) -> Result<Call, String> {
         .machine(params)
         .flag("--wait", wait)
         .flag("--same-folder", params.yes("same_folder"))
+        .flag("--tab", params.yes("tab"))
         .option("--name", params.some("name"))
         .option("--cwd", params.some("cwd"))
         .option("--idem", params.some("idem"))
@@ -978,6 +979,9 @@ fn helper_parts(params: &Params, helpers: &[Params]) -> Result<Vec<Part>, String
     }
     if params.yes("wait") {
         return Err("`wait` holds the next call back: with `helpers` leave it out, and make ONE `pane_wait` for all of them".into());
+    }
+    if params.yes("tab") {
+        return Err("`tab` is for the one agent that the person asked for as a tab: the agents of `helpers` are helpers".into());
     }
     helpers
         .iter()
@@ -1292,6 +1296,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 yes("wait", "With a prompt: wait until the agent is done with it, or needs the user. For several helpers leave it out and make one `pane_wait` for all."),
                 number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
                 yes("same_folder", "Keep a helper that may write in this Folder and not in a Worktree of its own (left out: it gets a Worktree)."),
+                yes("tab", "The person asked for this agent as a tab, not as your helper: not nested, wakes nobody; your limits hold."),
                 text("notify", "When this helper wakes you: `end` (every end; the default), `stuck` (only when it asks or fails) or `off` (never). The person still sees every end."),
                 machine(),
                 records("helpers", HELPERS_ABOUT, HELPER_FIELDS),
@@ -4064,6 +4069,7 @@ mod tests {
     mod machines;
     mod profile_start;
     mod notify_start;
+    mod tab_start;
     mod serial_runtime;
     mod start_helpers;
     mod next_work_words;

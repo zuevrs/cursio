@@ -107,7 +107,7 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               end the panes of a tab group
        cursio agent list [--json]
                               the known agents, which are installed, version, Thread or Terminal, sign-in, and models; then the profiles of the config ([[profile]]: a name, an agent, a model, an effort, a mode, when to use it)
-       cursio agent start [--name N] [--cwd DIR] [--model MODEL] [--prompt TEXT] [--idem KEY] [--wait [--timeout SECONDS]] [--notify end|stuck|off] [--terminal] [--same-folder] [--json] [--profile NAME | [--] COMMAND...]
+       cursio agent start [--name N] [--cwd DIR] [--model MODEL] [--prompt TEXT] [--idem KEY] [--wait [--timeout SECONDS]] [--notify end|stuck|off] [--terminal] [--same-folder] [--tab] [--json] [--profile NAME | [--] COMMAND...]
                               start an agent in a new pane, and give it work (a plain known agent opens a Thread, or runs in its own screen with --terminal; any other command line runs in its own screen; a profile starts its agent with its model, effort and mode; exit 5 when refused).
                               A helper that asks for more power than its Manager has is refused whole: exit 5, a line that begins
                               `refused:` and says what it asked for, no pane made; the Manager's person can start the wider
@@ -118,6 +118,8 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               another Computer's panes share the Folder; one that cannot get its Worktree is refused, not started.
                               --notify says when the helper wakes its Manager: end (the default) at every end, stuck only when it asks or
                               fails, off never; the person's window shows every end of it either way
+                              --tab is for an agent that the person asked for as a tab of their own: no helper (not nested, wakes
+                              nobody), though the cap on agents each and the power of the agent that starts it still hold for it
        cursio agent prompt PANE [--wait] [--interrupt] [--timeout SECONDS] [--when idle|now] [--force] [--] TEXT...
                               give the agent in a pane work; a prompt for an agent at work waits in its queue until the turn ends,
                               and --interrupt stops that turn first and runs the text as the next one (--when and --force as for send)
@@ -186,7 +188,7 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 
 ## 4. Agent & Subagent Lifecycle (`agent`, `spawn`, `close`, `kill`)
 - `cursio agent list [--json]`: List the coding agents Cursio knows and then the agents that are no card (the ones added in the config as `[[agents]]`, and any other agent Cursio knows that is installed: for these `command` is the line that starts them, and the version, the sign-in and the models are `unknown`, since their program is never run to ask), whether each is installed on `PATH`, its version, whether `agent start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where Cursio knows them (`unknown` otherwise). The person's profiles (`[[profile]]` in the config) come after the agents: with `--json` an entry with `profile` true, a `name`, an `agent`, a `model`, an `effort` and a `mode` (`null` for the agent's own) and `when_to_use`; none, nothing is added. Call `agent list` before picking an agent or model when the user did not name one, and ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do.
-- `cursio agent start [--name <name>] [--cwd <dir>] [--model <model>] [--idem <key>] [--prompt <text>] [--wait] [--notify <end|stuck|off>] [--terminal] [--same-folder] [--json] [--profile <name> | [--] <command...>]`: Spawn a new agent pane in `--cwd` (the project's Folder). `--profile` starts a profile of the config by its name (see `agent list`): its agent as a Thread, with its model, effort and mode (`--model` says another model); the mode counts as part of the power it asks for, so a profile whose mode gives more than the Manager has is refused whole (exit `5`), and one whose agent is not installed, or opens in a Terminal while the profile sets an effort or a mode, is refused in words with no pane made. A helper that may write files (its start line asks for edits or full power) gets a Worktree of its own from a Manager in a git repository: a Task on the Board, on a branch `cursio/NAME` named from `--name` or the prompt; the answer says where it is (`note:` lines, or `worktree`, `branch` and `path` with `--json`), and a Worktree that cannot be made refuses the start (exit `5`) and never starts the helper in your Folder. `--same-folder` keeps the helper in the Folder; one that only reads shares it. A plain known agent opens a Thread (`--terminal` or a command with flags runs in its own screen); repeating the same `--idem <key>` and command within 10 minutes returns the existing pane; a different command under the same key exits `5`. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the helper transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane (`[cursio] pane N (name) finished ...`) and surfaces the helper's ask. `--notify` says when that wake comes: `end` (the default) at every end, `stuck` only when the helper asks or fails, `off` never (the person's window shows every end of it either way); it needs a parent pane, and a server of an older build refuses it in words. `--prompt` for a Thread goes with its start: the call returns the pane at once, and the helper takes the prompt as its first turn the moment it is ready (a start with `--wait` or `--model` waits until the helper is up and then says it). A program in its own screen (`--terminal`) is started with the prompt in its line where its card says how the program takes a first message, and the call returns at once too; a program that has no such way is typed to once it is up.
+- `cursio agent start [--name <name>] [--cwd <dir>] [--model <model>] [--idem <key>] [--prompt <text>] [--wait] [--notify <end|stuck|off>] [--terminal] [--same-folder] [--tab] [--json] [--profile <name> | [--] <command...>]`: Spawn a new agent pane in `--cwd` (the project's Folder). `--profile` starts a profile of the config by its name (see `agent list`): its agent as a Thread, with its model, effort and mode (`--model` says another model); the mode counts as part of the power it asks for, so a profile whose mode gives more than the Manager has is refused whole (exit `5`), and one whose agent is not installed, or opens in a Terminal while the profile sets an effort or a mode, is refused in words with no pane made. A helper that may write files (its start line asks for edits or full power) gets a Worktree of its own from a Manager in a git repository: a Task on the Board, on a branch `cursio/NAME` named from `--name` or the prompt; the answer says where it is (`note:` lines, or `worktree`, `branch` and `path` with `--json`), and a Worktree that cannot be made refuses the start (exit `5`) and never starts the helper in your Folder. `--same-folder` keeps the helper in the Folder; one that only reads shares it. A plain known agent opens a Thread (`--terminal` or a command with flags runs in its own screen); repeating the same `--idem <key>` and command within 10 minutes returns the existing pane; a different command under the same key exits `5`. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the helper transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane (`[cursio] pane N (name) finished ...`) and surfaces the helper's ask. `--notify` says when that wake comes: `end` (the default) at every end, `stuck` only when the helper asks or fails, `off` never (the person's window shows every end of it either way); it needs a parent pane, and a server of an older build refuses it in words. `--tab` is for an agent that the person asked for as a tab of their own, with no task to wait for: it is no helper, so it is not nested under its starter, wakes nobody and its Thread has no `Helper of` line, but the cap on agents each and the power of its starter still hold for it, and it does not go with `--notify`. `--prompt` for a Thread goes with its start: the call returns the pane at once, and the helper takes the prompt as its first turn the moment it is ready (a start with `--wait` or `--model` waits until the helper is up and then says it). A program in its own screen (`--terminal`) is started with the prompt in its line where its card says how the program takes a first message, and the call returns at once too; a program that has no such way is typed to once it is up.
 - `cursio agent prompt <pane> [--wait] [--interrupt] [--timeout <secs>] [--] <text...>`: Send a prompt to an agent pane and optionally wait. A prompt sent without `--interrupt` to a helper at work waits in its queue until the turn ends (and stopping the helper drops it); `--interrupt` stops the current turn first and runs `<text...>` as the next turn.
 - `cursio agent stop <pane> [--json] [--timeout <secs>]`: Stop the running turn in `<pane>` without closing the pane or killing the agent (cancels a Thread's turn and drops any queued prompt, or sends Escape (`esc`) to a Terminal agent; if a subprocess in a Terminal pane ignores Escape, send `ctrl-c` with `cursio keys`).
 - `cursio agent explain [<pane>] [--json]`: Inspect the exact signals contributing to `<pane>`'s current agent state (last hook event & age, screen prompt/spinner match, active ACP turn/ask, child process tree PIDs, output silence duration; for a Thread also `thread_stage`: the stage of its start it is in (`hello`, `ready`, `composer_ready` ...) and how long ago it came).
@@ -2005,6 +2007,7 @@ fn spawn_launch(args: &Args, caller: Option<u32>, machine: Option<&MachineConfig
         input: args.option(&["--run"]).map(|command| format!("{command}\r")),
         parent_pane: remote_safe_parent(caller, machine),
         idem: remote_safe_idem(args.option(&["--idem"]).map(str::to_string), caller, machine),
+        tab: false,
     }
 }
 
@@ -3030,7 +3033,7 @@ fn tab_launches(groups: Vec<Vec<String>>, cwd: Option<String>, caller: Option<u3
             } else {
                 Some(format!("{}\r", command_line(&words)))
             };
-            Launch { cwd: cwd.clone(), name: None, input, parent_pane, idem: None }
+            Launch { cwd: cwd.clone(), name: None, input, parent_pane, idem: None, tab: false }
         })
         .collect()
 }
@@ -3642,11 +3645,12 @@ pub(crate) fn agent_start_prompt_from(
     wait: bool,
     timeout: Option<Duration>,
 ) -> Done {
-    agent_start_prompt_saying(line, caller, pane, prompt, wait, timeout, &pane.to_string())
+    agent_start_prompt_saying(line, caller, pane, prompt, wait, timeout, &pane.to_string(), Mark::Helper)
 }
 
 /// `agent_start_prompt_from` with what it says first, once the helper is up, given: the pane's number alone, or an object that a program
 /// reads (`agent start --json`, which says where the helper's Worktree is).
+#[allow(clippy::too_many_arguments)]
 fn agent_start_prompt_saying(
     line: &mut Line,
     caller: Option<u32>,
@@ -3655,6 +3659,7 @@ fn agent_start_prompt_saying(
     wait: bool,
     timeout: Option<Duration>,
     first: &str,
+    mark: Mark,
 ) -> Done {
     let waiting_from = wait.then_some(caller).flatten();
     if let Err(err) = wait_until_up_from(line, waiting_from, pane) {
@@ -3668,7 +3673,10 @@ fn agent_start_prompt_saying(
         return Err(err);
     }
     println!("{first}");
-    prompt_agent_from(line, caller, pane, prompt, wait, timeout)
+    match mark {
+        Mark::Helper => prompt_agent_from(line, caller, pane, prompt, wait, timeout),
+        Mark::Tab => prompt_agent_marked((line, caller), pane, prompt, wait, timeout, (false, false, false), Mark::Tab),
+    }
 }
 
 /// What is typed to start an agent from the words of the command. One word is
@@ -3852,10 +3860,13 @@ fn say_shared_folder_note(note: Option<String>) {
 fn agent_start(rest: &[String]) -> Done {
     let args = Args::read(
         rest,
-        &["--wait", "--terminal", "--same-folder", "--json"],
+        &["--wait", "--terminal", "--same-folder", "--json", "--tab"],
         &["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model", "--profile", "--notify"],
     )?;
     let wake = wake_mode_given(args.option(&["--notify"]))?;
+    if args.flag(&["--tab"]) && wake.is_some() {
+        return Err(NOTIFY_WITH_TAB.into());
+    }
     let profile = args.option(&["--profile"]);
     if args.words.is_empty() && profile.is_none() {
         return Err("which agent? (cursio agent start claude)".into());
@@ -3961,7 +3972,8 @@ fn agent_start(rest: &[String]) -> Done {
         say_shared_folder_note(shared);
         return Ok(0);
     };
-    let done = finish_prompted_start(&mut line, caller, pane, prompt, (wait, timeout), &first, with_start.is_some() || in_the_line);
+    let mark = if args.flag(&["--tab"]) { Mark::Tab } else { Mark::Helper };
+    let done = finish_prompted_start(&mut line, caller, pane, prompt, (wait, timeout), &first, with_start.is_some() || in_the_line, mark);
     if done.is_ok() {
         say_shared_folder_note(shared);
     }
@@ -3973,12 +3985,13 @@ fn agent_start(rest: &[String]) -> Done {
 /// said at once; any other waits until the helper is up and says it (`agent_start_prompt_saying`).
 pub(crate) fn finish_prompted_start(
     line: &mut Line, caller: Option<u32>, pane: u32, prompt: &str, (wait, timeout): (bool, Option<Duration>), first: &str, with_start: bool,
+    mark: Mark,
 ) -> Done {
     if with_start {
         println!("{first}");
         return Ok(0);
     }
-    agent_start_prompt_saying(line, caller, pane, prompt, wait, timeout, first)
+    agent_start_prompt_saying(line, caller, pane, prompt, wait, timeout, first, mark)
 }
 
 /// Whether the first prompt of `agent start` goes with the start of a Thread (`start_prompt`) and not into it once it is up. Only a Thread that is
@@ -4001,7 +4014,7 @@ pub(crate) fn with_prompt_file(command: &str, file: &std::path::Path) -> Option<
 /// into the line that `request` types. The file's place; none where the prompt could not be carried this way (no folder to write in, a line with no
 /// place for the flag), and the call then types it as it always did.
 fn put_prompt_in_start(line: &mut Line, request: &mut Launch, command: &str, prompt: &str, caller: Option<u32>) -> Option<std::path::PathBuf> {
-    let file = crate::start_prompt::save(&marked_for_start(line, prompt, caller)).ok()?;
+    let file = crate::start_prompt::save(&marked_for_start(line, prompt, caller, Mark::of_start(request))).ok()?;
     match with_prompt_file(command, &file) {
         Some(typed) => {
             request.input = Some(format!("{typed}\r"));
@@ -4014,11 +4027,11 @@ fn put_prompt_in_start(line: &mut Line, request: &mut Launch, command: &str, pro
     }
 }
 
-/// The prompt as an agent that is started sends it: with the mark of the pane that sends it, as the typed way marks it (`tagged`).
-fn marked_for_start(line: &mut Line, prompt: &str, caller: Option<u32>) -> String {
+/// The prompt as an agent that is started sends it: with the mark of the pane that sends it, as the typed way marks it (`tagged`, or `tagged_for_tab`).
+fn marked_for_start(line: &mut Line, prompt: &str, caller: Option<u32>, mark: Mark) -> String {
     let panes = panes_of(line).unwrap_or_default();
     let from_name = caller.and_then(|from| panes.iter().find(|pane| pane.id == from)).and_then(|pane| pane.name.as_deref());
-    tagged(prompt, caller, from_name)
+    mark.put_on(prompt, caller, from_name)
 }
 
 /// Whether the first prompt of `agent start` goes in the line that starts a program in its own screen, as its card says the program takes a first
@@ -4069,7 +4082,7 @@ pub(crate) fn terminal_start_with_prompt(command: &str, prompt: &str) -> Option<
 
 /// Puts the prompt, marked as a sender's, in the line that `request` types, where `terminal_start_with_prompt` says it can go. Whether it went.
 fn put_prompt_in_line(line: &mut Line, request: &mut Launch, command: &str, prompt: &str, caller: Option<u32>) -> bool {
-    let Some(typed) = terminal_start_with_prompt(command, &marked_for_start(line, prompt, caller)) else {
+    let Some(typed) = terminal_start_with_prompt(command, &marked_for_start(line, prompt, caller, Mark::of_start(request))) else {
         return false;
     };
     request.input = Some(format!("{typed}\r"));
@@ -4096,6 +4109,9 @@ fn wake_mode_given(given: Option<&str>) -> Result<Option<crate::wire::WakeMode>,
 /// What `--notify` says to a start that no pane makes (a person's shell, or another Computer where the Manager is not): nobody would be woken by the helper, so the word
 /// would hold for nothing, and it is told before anything is started.
 const NO_MANAGER_FOR_NOTIFY: &str = "--notify is for a helper that an agent starts from its own pane: nothing is woken by one that no pane started";
+
+/// What `agent start --tab --notify` says: an agent that the person asked for as a tab is no helper, so it wakes nobody, and the word would hold for nothing.
+const NOTIFY_WITH_TAB: &str = "--notify is for a helper: an agent started with --tab is a tab of the person's and wakes nobody";
 
 /// What `agent start --notify` says to a server that was started by a build before it: that server cannot read the word and would hang up (it said no `wake_mode` in its
 /// welcome). It is told before anything is started, so that no helper is left running with a word that did not hold.
@@ -4129,6 +4145,8 @@ fn agent_start_launch(args: &Args, command: &str, caller: Option<u32>, machine: 
         input: Some(format!("{command}\r")),
         parent_pane: remote_safe_parent(caller, machine),
         idem: remote_safe_idem(args.option(&["--idem"]).map(str::to_string), caller, machine),
+        // Only a start that has a parent to be counted under reads it (a start from outside a pane, or about another computer, has none).
+        tab: args.flag(&["--tab"]),
     }
 }
 
@@ -4174,6 +4192,44 @@ pub(crate) fn prompt_agent_once_up(
 /// at a whole character (`graphemes::head`). A person is not marked (`caller` None: a command run by hand outside a pane, or on another
 /// computer, whose pane numbers are not ours), and nor is an empty text, for a mark alone would be a prompt of its own.
 pub(crate) fn tagged(text: &str, caller: Option<u32>, name: Option<&str>) -> String {
+    marked_by(text, caller, name, "")
+}
+
+/// What an agent that sends a prompt is to the one that gets it: its Manager (a helper, `tagged`), or the one that started it as a tab for the
+/// person (`agent start --tab`, `tagged_for_tab`). Both marks say that another agent's word follows; only the second says that the agent that
+/// gets it is no helper, which is all that the Thread reads from it (`Sender::tab`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    Helper,
+    Tab,
+}
+
+impl Mark {
+    /// The mark of a start: a tab where the person asked for one (`Launch::tab`).
+    fn of_start(request: &Launch) -> Mark {
+        if request.tab { Mark::Tab } else { Mark::Helper }
+    }
+
+    /// `text` with this mark in front of it, as the pane `caller` (named `name`) sends it.
+    fn put_on(self, text: &str, caller: Option<u32>, name: Option<&str>) -> String {
+        match self {
+            Mark::Helper => tagged(text, caller, name),
+            Mark::Tab => tagged_for_tab(text, caller, name),
+        }
+    }
+}
+
+/// The text of the first prompt of an agent that the person asked for as a tab: the mark of `tagged` with `as a tab` after the pane, `[cursio: from
+/// pane N as a tab (NAME)] `. It begins as the other mark does, so the briefing's words about it hold, and the Thread of the agent that gets it
+/// draws no `Helper of` line for it.
+pub(crate) fn tagged_for_tab(text: &str, caller: Option<u32>, name: Option<&str>) -> String {
+    marked_by(text, caller, name, TAB_WORDS)
+}
+
+/// What stands between the pane and the name in the mark of a start as a tab.
+const TAB_WORDS: &str = " as a tab";
+
+fn marked_by(text: &str, caller: Option<u32>, name: Option<&str>, as_a: &str) -> String {
     let Some(from) = caller.filter(|_| !text.trim().is_empty()) else {
         return text.to_string();
     };
@@ -4181,7 +4237,7 @@ pub(crate) fn tagged(text: &str, caller: Option<u32>, name: Option<&str>) -> Str
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let name = crate::graphemes::head(&name, crate::wire::MAX_NAME).trim_end();
     let who = if name.is_empty() { String::new() } else { format!(" ({name})") };
-    format!("[cursio: from pane {from}{who}] {text}")
+    format!("[cursio: from pane {from}{as_a}{who}] {text}")
 }
 
 /// A prompt that an agent in another pane sent, read back from its mark (`tagged`): the pane it came from, the name it gave, and the words that
@@ -4194,6 +4250,8 @@ pub(crate) struct Sender<'a> {
     pub name: Option<&'a str>,
     /// What the sender asked, without the mark.
     pub words: &'a str,
+    /// The sender started the agent that got this as a tab for the person (`tagged_for_tab`): the agent is no helper of it.
+    pub tab: bool,
 }
 
 /// The sender of `text` where it begins with the mark that `tagged` makes, and none where it does not: a person's own words are never read as one
@@ -4204,6 +4262,10 @@ pub(crate) fn untagged(text: &str) -> Option<Sender<'_>> {
     let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
     let pane: u32 = rest[..digits].parse().ok()?;
     let rest = &rest[digits..];
+    let (tab, rest) = match rest.strip_prefix(TAB_WORDS) {
+        Some(after) => (true, after),
+        None => (false, rest),
+    };
     let (name, words) = match rest.strip_prefix(" (") {
         Some(named) => {
             let end = named.find(")] ")?;
@@ -4211,7 +4273,7 @@ pub(crate) fn untagged(text: &str) -> Option<Sender<'_>> {
         }
         None => (None, rest.strip_prefix("] ")?),
     };
-    (!words.trim().is_empty()).then_some(Sender { pane, name, words })
+    (!words.trim().is_empty()).then_some(Sender { pane, name, words, tab })
 }
 
 pub(crate) fn prompt_agent_from(
@@ -4227,7 +4289,7 @@ pub(crate) fn prompt_agent_from(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prompt_agent_with(
-    (line, caller): (&mut Line, Option<u32>),
+    ctx: (&mut Line, Option<u32>),
     pane: u32,
     text: &str,
     wait: bool,
@@ -4235,6 +4297,20 @@ pub(crate) fn prompt_agent_with(
     when_idle: bool,
     force: bool,
     interrupt: bool,
+) -> Done {
+    prompt_agent_marked(ctx, pane, text, wait, timeout, (when_idle, force, interrupt), Mark::Helper)
+}
+
+/// `prompt_agent_with` for a prompt whose mark is `mark`: the first prompt of an agent that was started as a tab says so (`agent start --tab`), every
+/// other prompt is a helper's.
+pub(crate) fn prompt_agent_marked(
+    (line, caller): (&mut Line, Option<u32>),
+    pane: u32,
+    text: &str,
+    wait: bool,
+    timeout: Option<Duration>,
+    (when_idle, force, interrupt): (bool, bool, bool),
+    mark: Mark,
 ) -> Done {
     refuse_own_pane(pane, caller)?;
     let when_idle = if interrupt {
@@ -4275,7 +4351,7 @@ pub(crate) fn prompt_agent_with(
     // new on the screen like the echo of the plain one was, and told from the answer the same way (`new_on_screen`).
     let sender = caller.filter(|_| machine().is_none());
     let from_name = sender.and_then(|from| panes.iter().find(|p| p.id == from)).and_then(|p| p.name.as_deref());
-    let said = tagged(text, sender, from_name);
+    let said = mark.put_on(text, sender, from_name);
     if let Err(err) = say_with(line, pane, &said, true, caller, when_idle, force) {
         if wait
             && let Some(from) = caller
@@ -5283,6 +5359,12 @@ mod notify_tests;
 #[cfg(test)]
 #[path = "control/notify_start_tests.rs"]
 mod notify_start_tests;
+
+/// What the command line says of `cursio agent start --tab` (an agent that the person asked for as a tab, not a helper): the word the server gets, the mark that the
+/// first prompt carries, what a start that asks for a wake as well is told, and where the usage, the skill and the completions say it.
+#[cfg(test)]
+#[path = "control/tab_start_tests.rs"]
+mod tab_start_tests;
 
 /// What the command line says of `cursio read PANE --at 10m`: the times it takes and refuses before any server is asked, the request it makes of them, and where the usage and the skill say it.
 #[cfg(test)]

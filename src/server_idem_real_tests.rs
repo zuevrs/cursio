@@ -22,7 +22,7 @@ const COMMAND: &str = "sh -c 'sleep 30'\r";
 
 #[cfg(unix)]
 fn start(command: &str) -> Launch {
-    Launch { cwd: None, name: None, input: Some(command.into()), parent_pane: Some(MANAGER), idem: Some(KEY.into()) }
+    Launch { cwd: None, name: None, input: Some(command.into()), parent_pane: Some(MANAGER), idem: Some(KEY.into()), tab: false }
 }
 
 /// What the table remembers for the key of the Manager.

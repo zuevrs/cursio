@@ -513,7 +513,7 @@ fn open_link_behind(link: &str, behind: &mut dyn Behind, caller: Option<u32>, fo
             if !path.is_dir() {
                 return Err(format!("{folder} is not there any more, so nothing was opened"));
             }
-            behind.tab(Launch { cwd: Some(folder), name: None, input: None, parent_pane: remote_safe_parent(caller, machine()), idem: None }, caller, focus)
+            behind.tab(Launch { cwd: Some(folder), name: None, input: None, parent_pane: remote_safe_parent(caller, machine()), idem: None, tab: false }, caller, focus)
         }
         ForAnAgent::Thread { agent, session } => open_thread_behind(&agent, &session, behind, caller, focus),
     }
@@ -546,7 +546,7 @@ fn open_thread_behind(agent: &str, session: &str, behind: &mut dyn Behind, calle
     if !past.cwd.is_dir() {
         return Err(format!("{folder} is not there any more, so the session was not gone back to"));
     }
-    let launch = Launch { cwd: Some(folder), name: None, input: Some(format!("{command}\r")), parent_pane: remote_safe_parent(caller, machine()), idem: None };
+    let launch = Launch { cwd: Some(folder), name: None, input: Some(format!("{command}\r")), parent_pane: remote_safe_parent(caller, machine()), idem: None, tab: false };
     behind.tab(launch, caller, focus)
 }
 
@@ -581,7 +581,7 @@ fn written_in_full(typed: &str, windows: bool) -> bool {
 /// One tab with a shell in `folder`, opened through the server and left behind the front one, with the note and the Go button of a tab that
 /// a program opened. Says the tab's number, as `tab new` does.
 fn open_shell_behind(folder: &str, caller: Option<u32>, focus: bool) -> Done {
-    let launch = Launch { cwd: Some(folder.to_string()), name: None, input: None, parent_pane: remote_safe_parent(caller, machine()), idem: None };
+    let launch = Launch { cwd: Some(folder.to_string()), name: None, input: None, parent_pane: remote_safe_parent(caller, machine()), idem: None, tab: false };
     open_launch_behind(launch, caller, focus)
 }
 

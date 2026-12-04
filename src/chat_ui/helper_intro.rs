@@ -11,13 +11,26 @@ use super::thread_card::{self, Head, Seat, ThreadCard};
 use super::*;
 
 /// The agent that sent the first prompt of the Thread, and where that prompt is, when it carries the mark of one: the Thread is a helper's. The first prompt that a
-/// person did not leave waiting is the one that began the Thread.
+/// person did not leave waiting is the one that began the Thread. An agent that the person asked for as a tab (`agent start --tab`) has the mark of its starter
+/// too, saying so (`Sender::tab`): it is no helper, so it has no Manager here, and its first prompt is drawn as any later prompt of an agent is.
 pub(super) fn manager_of(items: &[Item]) -> Option<(usize, String)> {
-    let (at, text) = items.iter().enumerate().find_map(|(at, item)| match item {
+    let (at, text) = first_prompt(items)?;
+    let sender = crate::control::untagged(text).filter(|sender| !sender.tab)?;
+    Some((at, sender_name(&sender)))
+}
+
+/// The first prompt that a person did not leave waiting, and where it is: the one that began the Thread.
+fn first_prompt(items: &[Item]) -> Option<(usize, &str)> {
+    items.iter().enumerate().find_map(|(at, item)| match item {
         Item::User { text, queued: false, .. } => Some((at, text.as_str())),
         _ => None,
-    })?;
-    Some((at, sender_name(&crate::control::untagged(text)?)))
+    })
+}
+
+/// Whether the Thread began on the prompt of an agent that started it as a tab for the person: nothing in it says that it is a helper, a later prompt of the same
+/// agent included.
+fn began_as_a_tab(items: &[Item]) -> bool {
+    first_prompt(items).and_then(|(_, text)| crate::control::untagged(text)).is_some_and(|sender| sender.tab)
 }
 
 /// Whether the item at `at` is the prompt that opens a helper's Thread.
@@ -28,12 +41,13 @@ pub(super) fn opens(items: &[Item], at: usize) -> bool {
 /// The agent that the turn ended by the footer at `footer` was asked by, when its prompt carries the mark of one and the turn ended well: its answer is what was
 /// delivered to it. None for a turn that a person asked, and for a turn that did not end well, which delivered nothing.
 pub(super) fn delivered_to(items: &[Item], footer: usize) -> Option<String> {
-    if !matches!(items.get(footer), Some(Item::Footer { how: How::Fine, .. })) {
+    if !matches!(items.get(footer), Some(Item::Footer { how: How::Fine, .. })) || began_as_a_tab(items) {
         return None;
     }
     let prompt = items[..footer].iter().rposition(|item| matches!(item, Item::User { queued: false, .. }))?;
     let Item::User { text, .. } = &items[prompt] else { return None };
-    Some(sender_name(&crate::control::untagged(text)?))
+    let sender = crate::control::untagged(text).filter(|sender| !sender.tab)?;
+    Some(sender_name(&sender))
 }
 
 /// The words in front of the agent's name in the line that opens the Thread: `Helper of`, and then the name as its own chip (`name_chip`), which is a door to the

@@ -52,11 +52,11 @@ fn seat(words: Option<&[&str]>) -> Seat {
 /// What a start of one line from `parent` is, as the command line sends it: the line, and the Return that runs it. It names a pane that is
 /// there, so that it ends at the name if the cap lets it through.
 fn launch(line: &str, parent: Option<u32>) -> Request {
-    Request::Launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{line}\r")), parent_pane: parent, idem: None })
+    Request::Launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{line}\r")), parent_pane: parent, idem: None, tab: false })
 }
 
 fn pane_of(line: &str, parent: Option<u32>) -> Launch {
-    Launch { cwd: None, name: None, input: Some(format!("{line}\r")), parent_pane: parent, idem: None }
+    Launch { cwd: None, name: None, input: Some(format!("{line}\r")), parent_pane: parent, idem: None, tab: false }
 }
 
 /// A tab with a pane for each line (and the parent that pane names). It is a small one: `check_power` may judge it, `handle` may not be given it.
@@ -243,7 +243,7 @@ fn a_persons_start_is_never_capped() {
     assert_eq!(server.check_power(&launch(FULL_LINE, Some(SHELL))), Ok(()));
     assert_eq!(server.check_power(&tab(&[(FULL_LINE, Some(SHELL))])), Ok(()));
     // A start that has no line is a plain shell, for whoever asks.
-    let spawn = Request::Launch(Launch { cwd: None, name: None, input: None, parent_pane: Some(MANAGER), idem: None });
+    let spawn = Request::Launch(Launch { cwd: None, name: None, input: None, parent_pane: Some(MANAGER), idem: None, tab: false });
     assert_eq!(server.check_power(&spawn), Ok(()));
     // The window's own start is another request, and is never looked at.
     let window = Request::Spawn(Spawn {
@@ -355,7 +355,7 @@ fn the_start_of_a_schedule_does_not_pass_the_cap() {
     // name here, where a start that is let through would open a terminal. Whatever it says, the cap is not what answers. (A plugin's start is no
     // longer one of these: `handle_plugin_call` asks `check_plugin_power` before `launch`; `server_plugin_doors_tests.rs` says what it refuses.)
     let (server, ..) = &seat(Some(SAFE));
-    let started = server.launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{FULL_LINE}\r")), parent_pane: Some(MANAGER), idem: None });
+    let started = server.launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{FULL_LINE}\r")), parent_pane: Some(MANAGER), idem: None, tab: false });
     let said = started.unwrap_err();
     assert!(!said.contains("more power"), "{said}");
 }

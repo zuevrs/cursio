@@ -223,7 +223,7 @@ fn names_are_free_while_a_window_is_waited_for(server: &Arc<Server>, open: impl 
 }
 
 fn a_tab_of(panes: usize, parent: Option<u32>) -> wire::TabSpec {
-    let launch = Launch { cwd: None, name: None, input: None, parent_pane: parent, idem: None };
+    let launch = Launch { cwd: None, name: None, input: None, parent_pane: parent, idem: None, tab: false };
     wire::TabSpec { name: None, layout: None, panes: vec![launch; panes], focus: false, idem: None, ratio: None }
 }
 
@@ -280,7 +280,7 @@ fn a_tab_that_is_taken_back_is_told_to_the_windows_with_the_lock_of_the_names_le
 fn a_pane_that_is_launched_is_told_to_the_windows_with_the_lock_of_the_names_let_go_of() {
     let server = Server::new_test_server();
     let free = names_are_free_while_a_window_is_waited_for(&server, |server| {
-        let launch = Launch { cwd: None, name: None, input: None, parent_pane: None, idem: None };
+        let launch = Launch { cwd: None, name: None, input: None, parent_pane: None, idem: None, tab: false };
         let started = server.launch_with(launch, |spawn, _name| {
             let _typed = server.add_test_pane(spawn.pane, None, "zsh", None);
             Ok(())

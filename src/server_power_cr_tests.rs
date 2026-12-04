@@ -24,7 +24,7 @@ fn server() -> Arc<Server> {
 }
 
 fn launch_of(input: String) -> Launch {
-    Launch { cwd: None, name: None, input: Some(input), parent_pane: Some(MANAGER), idem: None }
+    Launch { cwd: None, name: None, input: Some(input), parent_pane: Some(MANAGER), idem: None, tab: false }
 }
 
 #[test]

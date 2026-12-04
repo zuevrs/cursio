@@ -60,7 +60,7 @@ fn server_with(words: &[&str]) -> Arc<Server> {
 
 /// What a start sends: a line, the Return that runs it, and the pane that the command runs in.
 fn start(line: &str, parent: Option<u32>) -> Launch {
-    Launch { cwd: None, name: None, input: Some(format!("{line}\r")), parent_pane: parent, idem: None }
+    Launch { cwd: None, name: None, input: Some(format!("{line}\r")), parent_pane: parent, idem: None, tab: false }
 }
 
 /// The keys that spell `text` one character at a time, as `cursio keys` is given them: a space is `space`, any other character is itself.

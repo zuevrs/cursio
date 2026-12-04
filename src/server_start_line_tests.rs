@@ -12,7 +12,7 @@ use super::*;
 const SHELL: u32 = 4320;
 
 fn launch_of(input: String) -> Launch {
-    Launch { cwd: None, input: Some(input), name: None, idem: None, parent_pane: None }
+    Launch { cwd: None, input: Some(input), name: None, idem: None, parent_pane: None, tab: false }
 }
 
 #[test]

@@ -29,11 +29,11 @@ const FULL_LINE: &str = "claude --dangerously-skip-permissions";
 const EDITS_LINE: &str = "claude --permission-mode acceptEdits";
 
 fn launch(line: &str, parent: Option<u32>) -> Request {
-    Request::Launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{line}\r")), parent_pane: parent, idem: None })
+    Request::Launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{line}\r")), parent_pane: parent, idem: None, tab: false })
 }
 
 fn pane_of(line: &str, parent: Option<u32>) -> Launch {
-    Launch { cwd: None, name: None, input: Some(format!("{line}\r")), parent_pane: parent, idem: None }
+    Launch { cwd: None, name: None, input: Some(format!("{line}\r")), parent_pane: parent, idem: None, tab: false }
 }
 
 fn choose(value: &str) -> Choose {

@@ -252,7 +252,7 @@ pub const VERBS: &[Verb] = &[
         "agent",
         "start an agent in a new pane, or give the one in a pane work",
         &["list", "start", "prompt", "stop", "explain"],
-        &["--name", "--cwd", "--model", "--profile", "--prompt", "--idem", "--wait", "--timeout", "--notify", "--json", "--same-folder", "--terminal", "--interrupt", "--when", "--force", "--stalled-after"],
+        &["--name", "--cwd", "--model", "--profile", "--prompt", "--idem", "--wait", "--timeout", "--notify", "--json", "--same-folder", "--tab", "--terminal", "--interrupt", "--when", "--force", "--stalled-after"],
         More::Paths,
     ),
     // build145 t7: `list` and `--probe` are new, and the usage text in `control.rs` says them, so the completions do too.

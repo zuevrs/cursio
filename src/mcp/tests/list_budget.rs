@@ -23,10 +23,13 @@ use crate::mcp::cost::{Served, served_by};
 /// say how an agent that runs the calls of one message one after another (omp) is to hand work to helpers; it is no room for a tool.
 /// MOVED from 56,500 to 57,000, on purpose: `helpers` of `agent_start` (one call that starts several Threads at the same time, 424 bytes of its schema and words)
 /// made the list 56,656 bytes in 58 tools; the line stands 344 above it, as it stood above the list before.
-const ALL: usize = 57_000;
+/// MOVED from 57,000 to 57,100, on purpose, for the argument `tab` of `agent_start` (the person asked for the agent as a tab, not as a helper: 150 bytes of its schema and words): the list is 57,026 bytes
+/// in 59 tools, and the 100 buy that argument, not a tool.
+const ALL: usize = 57_100;
 /// What the list of `--tools panes` may hold (20,227 when it was measured, 20,293 after b855 and b860; 19 tools).
 /// MOVED from 24,000 to 24,500, on purpose, for the same 424 bytes of `helpers`: the list was 23,749 bytes and is 24,173 in 21 tools.
-const PANES: usize = 24_500;
+/// MOVED from 24,500 to 24,600, on purpose, for the same 150 bytes of `tab`: the list is 24,561 bytes in 22 tools.
+const PANES: usize = 24_600;
 /// What the list of `--tools read` may hold (14,423 when it was measured, 15,065 after b855 and b860; 18 tools).
 const READ: usize = 17_000;
 
@@ -70,12 +73,12 @@ fn within(level: &str, most: usize) {
 }
 
 #[test]
-fn the_list_of_every_tool_is_not_more_than_57000_bytes() {
+fn the_list_of_every_tool_is_not_more_than_57100_bytes() {
     within("all", ALL);
 }
 
 #[test]
-fn the_list_of_the_pane_tools_is_not_more_than_24500_bytes() {
+fn the_list_of_the_pane_tools_is_not_more_than_24600_bytes() {
     within("panes", PANES);
 }
 

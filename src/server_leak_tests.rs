@@ -43,6 +43,7 @@ fn pane_under(line: &mut Line, home: &Path, parent: Option<u32>) -> (u32, u32) {
         input: Some(format!("ping -n {STAND_IN_LIVES} 127.0.0.1 > nul\r")),
         parent_pane: parent,
         idem: None,
+        tab: false,
     });
     let reply = line.call(&launch);
     let Ok(Reply::Launched { pane }) = reply else { panic!("the server did not launch a pane: {reply:?}") };
@@ -176,7 +177,7 @@ fn windows_that_attach_to_a_pane_and_go_away_without_a_word_leave_no_handle_and_
     let fixture = Fixture::new("leak-windows");
     let server = server_number(&fixture);
     let mut line = Line::over(UnixStream::connect(&fixture.key_file).expect("the server")).expect("the greeting");
-    let launch = Request::Launch(Launch { cwd: Some(fixture.home().to_string_lossy().into_owned()), name: None, input: None, parent_pane: None, idem: None });
+    let launch = Request::Launch(Launch { cwd: Some(fixture.home().to_string_lossy().into_owned()), name: None, input: None, parent_pane: None, idem: None, tab: false });
     let Ok(Reply::Launched { pane }) = line.call(&launch) else { panic!("the server did not launch a pane") };
     // The first of everything that a server keeps for good is made before the count.
     for _ in 0..2 {

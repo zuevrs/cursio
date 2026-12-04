@@ -6,7 +6,7 @@
 //! The command itself (`control::agent_start`) opens a pane and cannot run in a test; the decision it takes, and all that comes after the pane is there, runs.
 
 use super::*;
-use crate::control::{WaitState, finish_prompted_start, prompt_agent_from, prompt_goes_with_the_start, wait_rich_from};
+use crate::control::{Mark, WaitState, finish_prompted_start, prompt_agent_from, prompt_goes_with_the_start, wait_rich_from};
 use crate::os_socket::Stream as UnixStream;
 use crate::server::{Line, Server as Panes};
 use crate::wire::AgentState;
@@ -105,7 +105,7 @@ impl Helpers {
         let wait = rest.contains(&"--wait");
         let goes_with_it = !self.typed_once_up && prompt_goes_with_the_start(true, false, wait, prompt, true, true);
         let pane = self.open_helper(goes_with_it, UP);
-        finish_prompted_start(&mut self.line(), Some(1), pane, prompt, (wait, None), &pane.to_string(), goes_with_it)
+        finish_prompted_start(&mut self.line(), Some(1), pane, prompt, (wait, None), &pane.to_string(), goes_with_it, Mark::Helper)
     }
 
     /// `cursio agent prompt [--wait] -- PANE -`, with the prompt on its standard input.
