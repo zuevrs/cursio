@@ -238,7 +238,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `/btw`, which the window's own side answers first (`Builtin::Side`).
     screen_only: &[
         "presets", "daybreak", "ide", "keymap", "setup-default-sandbox", "experimental", "approve", "import", "archive", "delete", "worktree", "app",
-        "init", "recap", "agents", "copy", "export", "raw", "tui", "mention", "daemon", "warnings", "cd", "pwd", "usage",
+        "init", "agents", "copy", "export", "raw", "tui", "mention", "daemon", "warnings", "cd", "pwd", "usage",
         "debug-config", "title", "statusline", "pets", "apps", "quit", "exit", "feedback", "ps", "stop", "subagents",
     ],
     // The agent drives the browser and a page of its own that comes back to a port of this Mac: nothing is pasted, so a Thread signs in by `authenticate` as it did.
@@ -575,7 +575,29 @@ const SHEET: SettingsSheet = SettingsSheet {
     note: None,
 };
 
+/// The name of Codex's `/recap`, a command of its own screen that its adapter neither lists nor answers.
+const RECAP: &str = "recap";
+
+/// What the menu says of `/recap`. The Thread's own entry is told from the adapter's by these words: a later adapter that lists a `/recap` says its own.
+const RECAP_ABOUT: &str = "Recap this session in a few lines";
+
+/// What the model is asked for a `/recap`: the screen's own command makes a short account of the session, and the Thread asks for the same in words.
+const RECAP_WORDS: &str = "Recap this session so far in a few short lines: what we set out to do, what has been done, and what comes next. Answer in words only and run no tool.";
+
 impl VendorAcpQuirks for CodexQuirks {
+    /// The `/recap` of Codex's screen is offered in the menu of a Thread and asked of the model in words (`typed_as_words`), where the adapter has no command of the name.
+    fn learn_vendor_commands(&self, items: &mut Vec<crate::chat::Command>) {
+        if !items.is_empty() && !items.iter().any(|command| command.name == RECAP) {
+            items.push(crate::chat::Command { name: RECAP.to_string(), about: RECAP_ABOUT.to_string(), hint: None });
+        }
+    }
+
+    /// The line `/recap`, alone, where the Thread's own entry is the one that is listed.
+    fn typed_as_words(&self, line: &str, commands: &[crate::chat::Command]) -> Option<&'static str> {
+        let ours = commands.iter().any(|command| command.name == RECAP && command.about == RECAP_ABOUT);
+        (ours && line.trim() == "/recap").then_some(RECAP_WORDS)
+    }
+
     /// The rule of `waits_for_an_answer`. The titles that the thoughts had in the two runs of the raw wire of 2026-11-03 (C63) were `Waiting for
     /// your response`, `Waiting for your answer`, `Waiting for user input` and `Waiting for user response`; a later run said `Waiting for async
     /// answer` (b822), and a list of phrases was one run behind each time.

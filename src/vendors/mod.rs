@@ -1088,6 +1088,12 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// The words that a typed line says to the model in place of itself: a command of the agent's own screen that its adapter does not answer, which the Thread asks of the model in words
+    /// (Codex's `/recap`). `commands` is the list that the Thread has, so that a line the agent has a command of itself is never read as words. What the person typed is what the Thread shows.
+    fn typed_as_words(&self, _line: &str, _commands: &[crate::chat::Command]) -> Option<&'static str> {
+        None
+    }
+
     /// Returns a JSON-RPC `(method, params)` notice to promote a queued message immediately during an active turn (`omp/promote_queued_message`).
     fn promote_queued_notice(&self, _omp_rpc: bool, _text: &str) -> Option<(&'static str, serde_json::Value)> {
         None

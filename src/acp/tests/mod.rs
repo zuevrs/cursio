@@ -1190,3 +1190,5 @@ mod claude_loop_note;
 mod claude_list_agents;
 // `/mcp` for a server that needs a sign-in: the Thread says that the sign-in is on the agent's own screen, after Codex's refusal of a login and Claude Code's failure for such a server.
 mod mcp_sign_in;
+// `/recap` in a Codex Thread: offered in the menu and asked of the model in words, where the adapter has no command of the name.
+mod codex_recap;

@@ -1184,7 +1184,11 @@ impl Engine {
     /// opens as it opens any file; to an agent whose link loses its address (omp) the path goes in words.
     pub(super) fn prompt_of(&self, message: &Saying) -> Value {
         let mut blocks = Vec::new();
-        if !message.text.trim().is_empty() {
+        // A line of the agent's own screen that the Thread asks of the model in words goes as them; the window shows what the person typed (`VendorAcpQuirks::typed_as_words`).
+        let words = self.vendor().and_then(|card| card.acp_quirks.typed_as_words(&message.text, &self.commands));
+        if let Some(words) = words {
+            blocks.push(json!({"type": "text", "text": words}));
+        } else if !message.text.trim().is_empty() {
             blocks.push(json!({"type": "text", "text": message.text}));
         }
         let takes = self.takes();

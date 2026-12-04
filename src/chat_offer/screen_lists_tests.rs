@@ -192,10 +192,11 @@ fn the_menu_of_a_claude_thread_has_a_row_for_plugin_where_the_adapter_advertises
 }
 
 /// Codex's own screen (backlog b2388): the 49 entries of its `SlashCommand` enum less the 11 that its adapter answers, as the screen spells them, and less `side` and `btw`, which are
-/// commands of the window's own and are answered before a list is read (b2426, `side_door_tests`). None is on the common list.
-const CODEX_SCREEN: [&str; 36] = [
+/// commands of the window's own and are answered before a list is read (b2426, `side_door_tests`). None is on the common list. Mended to the new fact: `recap` left the list, since the
+/// Thread offers it and asks the model for it in words (`codex_recap`), so 35 names stand here and none of them is said to the model.
+const CODEX_SCREEN: [&str; 35] = [
     "presets", "daybreak", "ide", "keymap", "setup-default-sandbox", "experimental", "approve", "import", "archive", "delete", "worktree", "app",
-    "init", "recap", "agents", "copy", "export", "raw", "tui", "mention", "daemon", "warnings", "cd", "pwd", "usage", "debug-config",
+    "init", "agents", "copy", "export", "raw", "tui", "mention", "daemon", "warnings", "cd", "pwd", "usage", "debug-config",
     "title", "statusline", "pets", "apps", "quit", "exit", "feedback", "ps", "stop", "subagents",
 ];
 
