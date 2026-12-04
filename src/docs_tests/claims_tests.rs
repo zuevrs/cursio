@@ -32,7 +32,7 @@ const NO_LINE_IN_THE_NEW_FILE: &[&str] = &[
 const WORDS: &[(&str, &str)] = &[
     ("Take Cursio out of it", "src/settings_ui/catalogue_page/rows.rs"),
     ("Set up agents", "src/palette.rs"),
-    ("Report a problem...", "src/palette.rs"),
+    ("Report a problem\u{2026}", "src/palette.rs"),
     ("Point at the screen", "src/palette.rs"),
     ("Let Cursio watch and teach my agents", "src/welcome/plan.rs"),
     ("Welcome to Cursio", "src/welcome_ui.rs"),
@@ -44,7 +44,7 @@ const WORDS: &[(&str, &str)] = &[
     // for the mark, in the palette's own case, and to `New Manager`, so these two words are what the pages quote and the code has to keep.
     ("Make this agent a manager", "src/palette.rs"),
     ("New Manager", "src/palette.rs"),
-    ("Brief this Manager", "src/workspace/managers.rs"),
+    ("Brief this manager", "src/workspace/managers.rs"),
     ("Open as Thread", "src/workspace/card/session_rows.rs"),
     ("Undo all", "src/chat_ui/cards.rs"),
     ("Keep all", "src/chat_ui/cards.rs"),
@@ -183,7 +183,8 @@ fn the_words_of_the_windows_that_the_pages_quote_are_in_the_code() {
     let all: String = pages().into_iter().map(|(_, text)| text).collect::<Vec<_>>().join("\n");
     for (word, file) in WORDS {
         assert!(all.contains(word), "no page quotes {word:?} any more: take it out of the table `WORDS`");
-        assert!(read(file).contains(&format!("\"{word}\"")), "{file} has no string {word:?}, which the pages quote: mend the pages (and the table) to the new word");
+        // The code spells the ellipsis mark `\u{2026}` in a string, and the pages have the mark itself.
+        assert!(read(file).replace("\\u{2026}", "\u{2026}").contains(&format!("\"{word}\"")), "{file} has no string {word:?}, which the pages quote: mend the pages (and the table) to the new word");
     }
 }
 

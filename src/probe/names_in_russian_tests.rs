@@ -74,3 +74,12 @@ fn every_text_of_the_table_that_only_one_english_text_is_told_by_is_given_back_a
     }
     assert!(broken.is_empty(), "{} of {} rows:\n{}", broken.len(), rows.len(), broken.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
 }
+
+#[test]
+fn a_name_does_not_change_when_a_word_of_the_window_changes_its_spelling() {
+    assert_eq!(name("Diff colors"), "diff-colours");
+    assert_eq!(name("Tab behavior"), "tab-behaviour");
+    assert_eq!(name("Color"), "colour");
+    assert_eq!(name("Color-blind"), "colour-blind");
+    assert_eq!(name("Color schemes"), "color-schemes", "a text that the file has no line for is named by its own words");
+}

@@ -23,7 +23,7 @@ pub(super) const SHARING_WORDS: &str = "quick terminal screen sharing recording 
 
 /// The titles of the rows, as the page says them. `mac_only::ABSENT` holds the same words.
 pub(super) fn switch_title() -> &'static str {
-    tr!("Quick Terminal")
+    tr!("Quick terminal")
 }
 
 // The rows under the switch say what the panel does, without its name again: they stand right under the switch and its key, and the words of the search carry the name.

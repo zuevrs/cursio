@@ -205,7 +205,7 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
             };
             vec![
                 Line::said("customize-title", tr!("Customize view")),
-                Line::new("customize-change-theme", tr!("Change Theme…"), Do::ChangeTheme),
+                Line::new("customize-change-theme", tr!("Change theme…"), Do::ChangeTheme),
                 opens(Level::ColorScheme, Some(scheme_name.to_string())),
                 opens(Level::TabStyle, Some(tab_style_words(facts.place, facts.tabs_hide))),
                 opens(Level::PaneStyle, Some(pane_style_words(facts.pane_style).to_string())),

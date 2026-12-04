@@ -1098,7 +1098,7 @@ fn nothing_changed_line(in_repository: bool, branch: Option<&str>) -> String {
 
 /// The button of a panel that has no folder to show: the list of projects, where the folder is chosen (the chip in the head of the
 /// panels opens the same one).
-pub(super) const GO_TO_PROJECT: &str = tr_const!("Go to a Project");
+pub(super) const GO_TO_PROJECT: &str = tr_const!("Go to a project");
 
 /// What the Sessions list says of itself when it is empty: what it is for (the one button under it starts a thread).
 const SESSIONS_ARE_FOR: &str = tr_const!("Your agents' sessions show here, to open again");

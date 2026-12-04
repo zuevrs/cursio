@@ -220,7 +220,7 @@ fn the_key_of_the_quick_entry_bar_is_asked_for_with_the_others_and_a_key_that_an
     as_a_pc(|| put_in_place(cx, &o));
     assert!(logged().contains(&"key of QuickEntry: Ctrl+Alt+Q".to_string()), "the key of the bar is asked of the system with the others: {:?}", logged());
     let said = o.shell.read_with(cx, |shell, _| shell.problems());
-    assert_eq!(said, ["Quick Entry: Ctrl+Alt+Q is not available: another program already uses that shortcut"], "the key that is held is told with its name and why; nothing is silent");
+    assert_eq!(said, ["Quick entry: Ctrl+Alt+Q is not available: another program already uses that shortcut"], "the key that is held is told with its name and why; nothing is silent");
     assert_eq!(o.shell.read_with(cx, |shell, _| shell.place.keys.len()), 2, "the window's key and the agents' key are had all the same");
 
     // The other program lets go of its key: the next time the keys are put, the bar's key is had, and nothing is told any more.

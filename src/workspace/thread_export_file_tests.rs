@@ -1,4 +1,4 @@
-//! `Export Thread...` (`chat::thread_file::to_json`, `workspace::thread_export` and a line of the head menu and one of the palette): the line is in the head menu of a Thread that has had
+//! `Export Thread\u{2026}` (`chat::thread_file::to_json`, `workspace::thread_export` and a line of the head menu and one of the palette): the line is in the head menu of a Thread that has had
 //! something said in it, beside `Copy Thread as markdown`, and in no other pane's; the palette lists it for the Thread in front; a press asks the system for a place and what the person chose is
 //! written whole or not at all, with a line that says where; a dialog that is cancelled and a pane that has no document write nothing; and what was written opens again as the same Thread.
 //! The windows are GPUI's test platform whose session is closed: nothing is spawned.
@@ -337,7 +337,7 @@ fn the_head_menu_of_a_thread_that_has_said_something_has_the_markdown_file_line_
     show(cx, &stage, 1);
     let keys = keys_of(cx, &stage, stage.thread);
     let (json, markdown) = (keys.iter().position(|key| key == LINE), keys.iter().position(|key| key == MARKDOWN_FILE));
-    assert!(markdown.is_some() && json.is_some_and(|at| Some(at + 1) == markdown), "the line stands right after `Export Thread...`: {keys:?}");
+    assert!(markdown.is_some() && json.is_some_and(|at| Some(at + 1) == markdown), "the line stands right after `Export Thread\u{2026}`: {keys:?}");
     let line = rows(cx, &stage, stage.thread).into_iter().find(|(_, key, _, _)| key == MARKDOWN_FILE).expect("the line is a row of the menu");
     assert!(line.3, "and it is a line that can be pressed");
     show(cx, &stage, 0);
@@ -394,7 +394,7 @@ fn the_palette_lists_the_markdown_file_for_the_thread_in_front_and_it_asks_the_s
     let (handle, workspace) = (stage.handle, stage.workspace.clone());
     // The entry is told by its words, as a person finds it by typing them: the command is whatever the entry carries.
     let entry = |cx: &mut TestAppContext| {
-        cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open").into_iter().find(|entry| entry.title == "Export Thread as markdown...")
+        cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open").into_iter().find(|entry| entry.title == "Export Thread as markdown\u{2026}")
     };
     assert!(entry(cx).is_none(), "a Terminal is in front");
     hears(cx, &stage, stage.thread, vec![Event::Reset, hello()]);

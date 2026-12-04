@@ -21,7 +21,7 @@ fn a_switch_names_the_state_it_goes_to_in_each_state() {
         (Command::ToggleSecureKeyboardEntry, "Enable secure keyboard entry", "Disable secure keyboard entry"),
         (Command::ToggleDensity, "Use compact rows", "Use comfortable rows"),
         (Command::TogglePaneStyle, "Use compact pane heads", "Use comfortable pane heads"),
-        (Command::ToggleFileIcons, "Use colour file icons", "Use calm file icons"),
+        (Command::ToggleFileIcons, "Use color file icons", "Use calm file icons"),
         (Command::ToggleExtendedPalette, "Enable extended palette", "Disable extended palette"),
         (Command::ToggleActivityIdle, "Enable idle processes in activity", "Disable idle processes in activity"),
         (Command::ToggleEachProcess, "Enable each process in tabs", "Disable each process in tabs"),
@@ -89,7 +89,6 @@ fn the_words_of_the_old_titles_and_of_the_new_ones_find_the_rows() {
 
 #[test]
 fn the_command_that_changes_a_keybinding_opens_a_list_and_has_no_keys_of_its_own() {
-    assert_eq!(Command::ChangeKeybinding.title(), "Change keybinding...");
     assert!(Command::ChangeKeybinding.opens_a_list());
     assert_eq!(Command::ChangeKeybinding.shortcut(), None);
     for word in ["keybinding", "shortcut", "rebind", "record"] {

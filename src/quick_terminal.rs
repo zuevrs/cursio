@@ -347,8 +347,8 @@ pub fn key_problem(key: &crate::quick_entry::WantedKey, error: &str) -> Option<S
     use crate::quick_entry::WantedKey;
     match key {
         WantedKey::None => None,
-        WantedKey::Key(key) => Some(tr_f!("Quick Terminal: {} is not available: {error}", key.describe(), error = error)),
-        WantedKey::Invalid(why) => Some(tr_f!("Quick Terminal: the shortcut in the settings is not valid: {why}", why = why)),
+        WantedKey::Key(key) => Some(tr_f!("Quick terminal: {} is not available: {error}", key.describe(), error = error)),
+        WantedKey::Invalid(why) => Some(tr_f!("Quick terminal: the shortcut in the settings is not valid: {why}", why = why)),
     }
 }
 

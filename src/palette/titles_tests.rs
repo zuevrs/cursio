@@ -16,17 +16,17 @@ use super::*;
 /// `URL` joined the list for `Copy remote URL`: an initialism too, and the word that git hosts give a person for the address of a page; the pin is mended to that one new fact.
 /// `JSON` joined the list for `Format JSON output`: an initialism as `SSH` and `URL` are, the name of the text that the command lays out; the pin is mended to that one new fact,
 /// and stays a guard of sentence case for every other title.
-/// `Quick` joined the list for `Show Quick Terminal`, `Pin Quick Terminal to...` and the two others of the panel: Quick Terminal is the name of the feature, written with both capitals as the
-/// page of Settings writes it (and as `Quick Look` is, above), so the pin is mended to that one new fact and every other Title Case word in a title still fails here.
+/// `Quick` was on the list for `Show Quick Terminal` and the others of the panel, and left it when the feature was written `Quick terminal` as `Quick entry` is
+/// (one case for one name); `Quick Look` is the system's own name and is written as the system writes it.
 const KEEP: &[&str] =
-    &["Cursio", "Cursio's", "Cursor", "Zed", "Zen", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP", "Manager", "Browser", "Look", "SSH", "URL", "JSON", "Quick"];
+    &["Cursio", "Cursio's", "Cursor", "Zed", "Zen", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP", "Manager", "Browser", "Look", "SSH", "URL", "JSON"];
 
 /// The words of `title` after the first that begin with a capital and are not on the list above.
 fn capitals_in(title: &str) -> Vec<&str> {
     title
         .split(' ')
         .skip(1)
-        .filter(|word| word.chars().next().is_some_and(|first| first.is_uppercase()) && !KEEP.contains(&word.trim_end_matches("...")))
+        .filter(|word| word.chars().next().is_some_and(|first| first.is_uppercase()) && !KEEP.contains(&word.trim_end_matches('\u{2026}')))
         .collect()
 }
 

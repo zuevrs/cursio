@@ -21,12 +21,12 @@ pub(super) const MOST: usize = 110;
 pub(super) fn lead_of(page: Page) -> &'static str {
     match page {
         Page::General => tr!("Updates, what a new tab opens, what Cursio does at start, and whether the computer sleeps while agents work."),
-        Page::Appearance => tr!("How the window looks: theme and colours, tabs, size, icons and style."),
+        Page::Appearance => tr!("How the window looks: theme and colors, tabs, size, icons and style."),
         Page::Notifications => tr!("When Cursio tells you that an agent has finished or needs you."),
         Page::Shortcuts => tr!("The keys that work from any app and the key of each command in the window."),
         Page::Dictation => tr!("Dictation types what you say into the pane that has the keyboard."),
         Page::Projects => first_sentence(roots::what_it_is()),
-        Page::Terminal => tr!("How a Terminal pane works: copy and paste, scrolling, commands, history, the cursor, colours and the font."),
+        Page::Terminal => tr!("How a Terminal pane works: copy and paste, scrolling, commands, history, the cursor, colors and the font."),
         Page::Agents => tr!(catalogue_page::rows::SENTENCE),
         Page::Rail => tr!("The rail of agents at the edge of the window: when it shows, where it sits, and what it tells you."),
         Page::Subscriptions => first_sentence(subscriptions_page::WHAT_IT_IS),

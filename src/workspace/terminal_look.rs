@@ -21,7 +21,7 @@ pub(super) const FONT_SIZE: &str = "terminal-font-size";
 pub(super) const CHARACTER_SPACING: &str = "character-spacing";
 
 /// The page of the families of the fonts: the words that stand over it and on its chip, and what a pick is told as.
-const FONT_PAGE: ValuesPage = ValuesPage { placeholder: tr_const!("Select Terminal Font..."), chip: tr_const!("Font"), setting: tr_const!("Terminal font") };
+const FONT_PAGE: ValuesPage = ValuesPage { placeholder: tr_const!("Select Terminal font\u{2026}"), chip: tr_const!("Font"), setting: tr_const!("Terminal font") };
 
 /// The two colours of a selection: the fill (`selection_bg`) and the colour of the selected text (`selection_fg`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,7 +137,7 @@ pub(super) fn colour_for(text: &str) -> Result<Option<ColourSetting>, String> {
     if text.trim().is_empty() {
         return Ok(None);
     }
-    ColourSetting::from_text(text).map(Some).ok_or_else(|| tr!("Not a colour: write it as #rrggbb").to_string())
+    ColourSetting::from_text(text).map(Some).ok_or_else(|| tr!("Not a color: write it as #rrggbb").to_string())
 }
 
 /// The sentence that says what a colour came to, once it is written: the colour, or the look's own where it was left empty, and, where it will not be used (it cannot be told from the pane, or the
@@ -200,7 +200,7 @@ impl Workspace {
             SelectionPart::Background => (SELECTION_BACKGROUND, self.config.terminal.selection_bg),
             SelectionPart::Foreground => (SELECTION_FOREGROUND, self.config.terminal.selection_fg),
         };
-        let hint = tr!("Type a colour such as #264f78, or nothing for the look\u{2019}s own. Enter sets it, Esc leaves.").to_string();
+        let hint = tr!("Type a color such as #264f78, or nothing for the look\u{2019}s own. Enter sets it, Esc leaves.").to_string();
         self.ask_terminal_look(what, now.map(ColourSetting::hex).unwrap_or_default(), hint, window, cx);
     }
 

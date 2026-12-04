@@ -14,7 +14,7 @@ pub(super) const SELECTION_ROUND: (&str, &str) = (
 
 /// What the row `Reversed selection` says under its title (`selection_reverse`, b3361), one sentence with no full stop, and what a search for it goes by: the page's row and the
 /// search's table share them. The selection is drawn in the colours of the cells under it, each cell reversed, where a colour of the person's own (the two fields below) is not given.
-pub(super) const SELECTION_REVERSE_ABOUT: &str = tr_const!("The fill is the colour of the text and the text is the colour behind it");
+pub(super) const SELECTION_REVERSE_ABOUT: &str = tr_const!("The fill is the color of the text and the text is the color behind it");
 pub(super) const SELECTION_REVERSE_WORDS: &str =
     "selection reverse reversed invert swap colours colors cell cells text fill ground background highlight selected terminal pane reverse video";
 
@@ -68,7 +68,7 @@ impl SettingsView {
             self.row(tr!("Round selection corners"), tr!(SELECTION_ROUND.0), SELECTION_ROUND.1, round),
             self.row(tr!("Reversed selection"), tr!(SELECTION_REVERSE_ABOUT), SELECTION_REVERSE_WORDS, reverse),
             Item::Block {
-                label: tr!("Selection colours"),
+                label: tr!("Selection colors"),
                 words: SELECTION_COLOURS_WORDS,
                 body: self.selection_block(window, cx).into_any_element(),
             },
@@ -99,7 +99,7 @@ impl SettingsView {
         let (typed_bg, typed_fg) = (self.selection.bg.read(cx).text().to_string(), self.selection.fg.read(cx).text().to_string());
         let note = |typed: &str, left_out: Option<LeftOut>| -> Option<SharedString> {
             match read_colour(typed) {
-                None => Some(tr!("Not a colour: write it as #rrggbb").into()),
+                None => Some(tr!("Not a color: write it as #rrggbb").into()),
                 Some(_) => left_out.map(|left| SharedString::from(left.words())),
             }
         };
@@ -123,7 +123,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title(tr!("Selection colours"), tr!("As #rrggbb; empty is the look's own")))
+            .child(self.block_title(tr!("Selection colors"), tr!("As #rrggbb; empty is the look's own")))
             .child(div().flex().gap(px(controls::SM)).child(column(tr!("Fill"), "bg", bg_field, bg_note)).child(column(tr!("Text"), "fg", fg_field, fg_note)))
             .child(
                 div()

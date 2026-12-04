@@ -50,7 +50,7 @@ const PANES_END_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 const MOST_BASES: usize = 12;
 
 /// What is said when a task was cancelled after its worktree was made: the worktree is there, and that is all that changed.
-pub(super) const CANCELLED: &str = tr_const!("Task cancelled. Its worktree is still there");
+pub(super) const CANCELLED: &str = tr_const!("Task canceled. Its worktree is still there");
 
 /// How wide the question is.
 const TASK_WIDTH: f32 = 640.0;

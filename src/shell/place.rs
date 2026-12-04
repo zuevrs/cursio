@@ -111,7 +111,7 @@ impl Shell {
             (config.rail.show != Show::Never && !config.rail.key.trim().is_empty(), hotkey::Slot::Rail, &config.rail.key, summon::inbox_key, tr!("Answer agents")),
             (!config.next_waiting.trim().is_empty(), hotkey::Slot::NextWaiting, &config.next_waiting, summon::next_waiting_key, tr!("Next agent that waits")),
             // The small bar over every window (`quick.rs`), which the key brings and takes away.
-            (!config.quick_entry.key.trim().is_empty(), hotkey::Slot::QuickEntry, &config.quick_entry.key, summon::quick_entry_key, tr!("Quick Entry")),
+            (!config.quick_entry.key.trim().is_empty(), hotkey::Slot::QuickEntry, &config.quick_entry.key, summon::quick_entry_key, tr!("Quick entry")),
         ];
         let mut problems: [Option<String>; 4] = [None, None, None, None];
         let mut keys = Vec::new();

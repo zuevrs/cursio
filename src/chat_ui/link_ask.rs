@@ -116,7 +116,7 @@ impl ChatView {
                 || "chat-link-ask-cancel".to_string(),
             ))
             .child(named(
-                thread_card::action(("link-ask-open", 0), "link-ask-open", tr!("Open Link"), theme.text).on_click(move |_: &ClickEvent, window, cx| {
+                thread_card::action(("link-ask-open", 0), "link-ask-open", tr!("Open link"), theme.text).on_click(move |_: &ClickEvent, window, cx| {
                     open.update(cx, |this, cx| this.confirm_link_ask(window, cx)).ok();
                 }),
                 || "chat-link-ask-open".to_string(),

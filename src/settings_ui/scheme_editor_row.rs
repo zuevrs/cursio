@@ -9,7 +9,7 @@
 use super::*;
 
 /// What the row says under its title.
-pub(super) const ABOUT: &str = tr_const!("The colours of the scheme in use; a new scheme starts with + New below");
+pub(super) const ABOUT: &str = tr_const!("The colors of the scheme in use; a new scheme starts with + New below");
 
 /// What the search finds the row by, besides its title: the colours it edits, the words of a person who wants their own scheme, and the button.
 pub(super) const WORDS: &str = "colour color scheme theme editor edit new make create custom own your hex palette background text accent cursor selection swatch \

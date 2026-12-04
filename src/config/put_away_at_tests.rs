@@ -79,7 +79,7 @@ fn the_reference_says_what_the_key_does_and_does_not_do() {
         "under the heads of the panes",
         "a mistake of the file",
         "`Put-away windows`",
-        "`Move put-away windows...`",
+        "`Move put-away windows\u{2026}`",
     ] {
         assert!(row.contains(word), "the row of put_away_at in REFERENCE.md does not say {word}");
     }

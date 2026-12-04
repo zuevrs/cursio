@@ -47,7 +47,7 @@ pub(in crate::settings_ui) struct Find {
 
 impl Find {
     pub(in crate::settings_ui) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Find {
-        let search = field(tr!("Search agents"), theme, window, cx);
+        let search = field(tr!("Search agents\u{2026}"), theme, window, cx);
         // The rows are narrowed as the words are typed, so the page is drawn again when they change.
         cx.subscribe(&search, |_, _, _: &FieldEvent, cx| cx.notify()).detach();
         Find { shown: Shown::Closed, search, source: None, cache: None, _task: None }

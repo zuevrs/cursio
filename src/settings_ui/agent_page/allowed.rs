@@ -75,9 +75,9 @@ pub(super) fn own_of(vendor: VendorId, file: Option<&FileFact>, facts: Option<&F
     let (value, says, fault) = match file.map(|file| &file.state) {
         Some(FileState::Found { .. }) => {
             let counted = facts.and_then(|facts| facts.settings.iter().find(|setting| setting.key.id == key.id)).and_then(|setting| setting.shown.clone());
-            (counted.unwrap_or_else(|| tr!("None set").to_string()), place, false)
+            (counted.unwrap_or_else(|| tr!("Not set").to_string()), place, false)
         }
-        Some(FileState::Missing) => (tr!("None set").to_string(), tr_f!("{place} is not there yet", place = place), false),
+        Some(FileState::Missing) => (tr!("Not set").to_string(), tr_f!("{place} is not there yet", place = place), false),
         Some(FileState::Unreadable(why)) => (tr!("Not read yet").to_string(), format!("{place} \u{b7} {why}"), true),
         None => (tr!("Not read yet").to_string(), String::new(), false),
     };

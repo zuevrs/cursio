@@ -450,7 +450,7 @@ impl Waiting {
             Waiting::Checks => tr!("waiting for the checks").to_string(),
             Waiting::NoChecks => tr!("no check has passed yet, it will not merge on none").to_string(),
             Waiting::Unclear => tr!("GitHub did not say how a check stands").to_string(),
-            Waiting::Cancelled => tr!("a check was cancelled, run it again on GitHub").to_string(),
+            Waiting::Cancelled => tr!("a check was canceled, run it again on GitHub").to_string(),
             Waiting::Red => tr!("a check is failing").to_string(),
             Waiting::Agent => tr!("waiting for the agent to finish").to_string(),
             Waiting::Typing => tr!("waiting, you are typing in the Thread").to_string(),

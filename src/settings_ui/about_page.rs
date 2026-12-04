@@ -205,7 +205,7 @@ pub(super) struct ServerRow {
 /// something the window does not know. This is the one place that says it: counting another build as older is one arm and nothing else.
 pub(super) fn server_row(told: Option<&Holder>, ours: &str) -> ServerRow {
     let (value, apart) = match told {
-        None => (tr!("Not known").to_string(), Apart::Not),
+        None => (tr!("Unknown").to_string(), Apart::Not),
         Some(Holder::ThisWindow) => (tr!("This window").to_string(), Apart::Not),
         Some(Holder::Server(Build::Same)) => (tr_f!("{ours} \u{b7} this window {ours}", ours = ours), Apart::Not),
         Some(Holder::Server(Build::Other(id))) => (tr_f!("{id} \u{b7} this window {ours}", id = id, ours = ours), Apart::Other),

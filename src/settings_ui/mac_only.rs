@@ -122,8 +122,8 @@ const ABSENT: [(Page, &str); 20] = [
     (Page::Agents, tr_const!("Fence OpenCode, omp and Pi")),
     // The Quick Terminal is a panel of the Mac's own kind (`quick_terminal.rs`: a window of the system that floats over every app and over a full-screen one); a Windows window has none,
     // so its switch and the rows under it (`quick_terminal_rows.rs`) are not drawn there and the search is not given them.
-    (Page::Shortcuts, tr_const!("Quick Terminal")),
-    (Page::Shortcuts, tr_const!("Show Quick Terminal")),
+    (Page::Shortcuts, tr_const!("Quick terminal")),
+    (Page::Shortcuts, tr_const!("Show quick terminal")),
     (Page::Shortcuts, tr_const!("Opens on")),
     (Page::Shortcuts, tr_const!("Pinned to")),
     (Page::Shortcuts, tr_const!("Width")),

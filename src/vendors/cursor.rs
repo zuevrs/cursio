@@ -1107,7 +1107,7 @@ pub(crate) fn steps_of(params: &Value) -> Vec<Step> {
                     let what = cut(json_text(todo, "content")?, MOST_STEP);
                     Some(match json_text(todo, "status") {
                         Some("completed") => Step { what, status: StepStatus::Done },
-                        Some("cancelled") => Step { what: format!("{what} (cancelled)"), status: StepStatus::Done },
+                        Some("cancelled") => Step { what: format!("{what} (canceled)"), status: StepStatus::Done },
                         Some("in_progress") => Step { what, status: StepStatus::Doing },
                         _ => Step { what, status: StepStatus::Pending },
                     })

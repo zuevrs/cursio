@@ -95,7 +95,7 @@ fn each_row_of_the_palette_opens_the_sheet_on_its_pill_and_the_one_with_none_on_
         .iter()
         .map(|command| command.title())
         .collect();
-    assert_eq!(titles, ["Customize agents...", "Customize: skills", "Customize: MCP", "Customize: rules", "Customize: hooks"]);
+    assert_eq!(titles, ["Customize agents\u{2026}", "Customize: skills", "Customize: MCP", "Customize: rules", "Customize: hooks"]);
 }
 
 // Changed with A1148c (the settings are a window of their own): the sheet stays a sheet over the first window and the settings are a window beside it, so they are no longer "in one place,

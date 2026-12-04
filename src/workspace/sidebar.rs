@@ -621,7 +621,7 @@ pub(super) fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertica
 /// lines about the agent are. It opens the list "Add to which manager?", as the same line of the menu of a pane does.
 pub(super) fn with_hook_line(mut items: Vec<(&'static str, &'static str, TabDo)>, can: bool) -> Vec<(&'static str, &'static str, TabDo)> {
     if can && let Some(at) = items.iter().position(|(_, _, what)| *what == TabDo::Mark) {
-        items.insert(at + 1, ("Add to Manager\u{2026}", "adopt", TabDo::Hook));
+        items.insert(at + 1, ("Add to manager\u{2026}", "adopt", TabDo::Hook));
     }
     items
 }

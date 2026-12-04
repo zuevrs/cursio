@@ -1,0 +1,18 @@
+# What a control is called in a script or a test is made of the words it shows (`probe::slug`), and a word of the window has changed its spelling (`colour` is
+# `color`, `behaviour` is `behavior`). The name of a control must not change with it: the text of today on the left is called by the words it had on the right.
+# Only a label that makes a name is here (a row's title, a choice's word, a heading); a sentence does not.
+Change selection background color…	Change selection background colour...
+Change selection foreground color…	Change selection foreground colour...
+Color	Colour
+Color-blind	Colour-blind
+Colors of added and removed lines	Colours of added and removed lines
+Diff colors	Diff colours
+Make hard-to-read colors readable	Make hard-to-read colours readable
+No color	No colour
+No colors to draw in	No colours to draw in
+Padding color	Padding colour
+Pane colors	Pane colours
+Selection colors	Selection colours
+Tab behavior	Tab behaviour
+Tab icon color	Tab icon colour
+Use color file icons	Use colour file icons

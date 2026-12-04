@@ -804,7 +804,7 @@ impl ThemeEditorView {
                     .pb(px(controls::MD))
                     .text_size(px(12.0))
                     .text_color(self.theme.text_dim)
-                    .child(tr!("The window shows each colour as you type it. Revert puts back what the sheet began with, and closing puts the window back.")),
+                    .child(tr!("The window shows each color as you type it. Revert puts back what the sheet began with, and closing puts the window back.")),
             )
             .child(self.name_row(window, cx))
             .children(rows)

@@ -4,7 +4,7 @@ copy-on-select	Copy on select
 copy-flash	Flash copied text
 tab-title-generated	Prefer generated titles
 paste-confirm	Ask before pasting several lines
-terminal-min-contrast	Make hard-to-read colours readable
+terminal-min-contrast	Make hard-to-read colors readable
 force-palette	Force theme palette for text
 clipboard-osc52	Let programs copy to the clipboard
 secure-keyboard-entry	Secure Keyboard Entry

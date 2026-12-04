@@ -171,7 +171,7 @@ fn the_project_list_has_the_opened_folder_by_its_name_and_the_way_to_open_anothe
     cx.update(|cx| {
         let ws = workspace.read(cx);
         // The palette's commands are in sentence case since `fix5_shell_polish` (S3-8): the row says `Open folder...`.
-        assert_eq!(rows_of(&ws.describe(cx)), ["Open folder...", "Notes"], "{}", ws.describe(cx));
+        assert_eq!(rows_of(&ws.describe(cx)), ["Open folder\u{2026}", "Notes"], "{}", ws.describe(cx));
         // The folder says `Folder` where a repository would say its branch, and that a tab is in it.
         let listed = ws.project_entries(cx);
         let (entry, open) = listed.iter().find(|(entry, _)| entry.title == "Notes").expect("the folder is listed");
@@ -187,7 +187,7 @@ fn the_project_list_has_the_opened_folder_by_its_name_and_the_way_to_open_anothe
     });
     cx.update(|cx| {
         let ws = workspace.read(cx);
-        assert_eq!(rows_of(&ws.describe(cx)).first().map(String::as_str), Some("Open folder..."), "{}", ws.describe(cx));
+        assert_eq!(rows_of(&ws.describe(cx)).first().map(String::as_str), Some("Open folder\u{2026}"), "{}", ws.describe(cx));
     });
     gone(&notes);
 }
@@ -202,7 +202,8 @@ fn the_project_list_with_no_project_says_what_one_is_once_and_has_a_button_that_
     assert!(text.contains("  nothing: No project yet\n"), "{text}");
     assert!(text.contains("  hint: A folder you opened, or a folder with a git repository.\n"), "{text}");
     assert!(text.contains("  button: Open folder\u{2026}\n"), "{text}");
-    assert!(!text.contains("Open folder..."), "the button stands in the place of the row: {text}");
+    // The button and the row say the same words now (one mark), so it is the list of rows that must not have the line.
+    assert!(!rows_of(&text).iter().any(|row| row == "Open folder\u{2026}"), "the button stands in the place of the row: {text}");
     // The button is drawn, and a press on it asks the system for a folder, one, and no file.
     assert!(popover_kit::drawn(cx, handle, "palette-").contains(&"palette-open-folder".to_string()));
     assert!(!cx.did_prompt_for_paths());

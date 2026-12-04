@@ -26,7 +26,7 @@ fn each_is_listed_once_has_no_key_and_has_the_chevron_only_where_a_list_comes_ne
         assert_eq!(command.key_id(), None, "{command:?} has no key of its own");
         assert_eq!(command.shortcut(), None, "{command:?}");
         assert_eq!(command.opens_a_list(), list, "{command:?}");
-        assert!(command.title().ends_with("..."), "{command:?} asks or lists, and its title says so: {}", command.title());
+        assert!(command.title().ends_with('\u{2026}'), "{command:?} asks or lists, and its title says so: {}", command.title());
     }
     // The lists of a few values have a page of their words; the families of the fonts are found at the moment they are asked for and have none.
     for (command, has_page) in [

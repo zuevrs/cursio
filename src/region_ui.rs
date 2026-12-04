@@ -210,7 +210,7 @@ impl Render for RegionView {
                                 .child(widgets::button("region-not-now", tr!("Not now"), Kind::Secondary, theme).on_click(cx.listener(
                                     |_, _: &ClickEvent, _, cx| cx.emit(RegionEvent::Cancelled),
                                 )))
-                                .child(widgets::button("region-allow", tr!("Open Settings"), Kind::Primary, theme).on_click(cx.listener(
+                                .child(widgets::button("region-allow", tr!("Open settings"), Kind::Primary, theme).on_click(cx.listener(
                                     |_, _: &ClickEvent, _, cx| cx.emit(RegionEvent::Allow),
                                 ))),
                         ),

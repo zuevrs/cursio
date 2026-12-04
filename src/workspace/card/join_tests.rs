@@ -352,7 +352,7 @@ fn the_line_is_in_the_palette_and_a_press_on_it_opens_the_list(cx: &mut TestAppC
     open_palette(cx, handle, &view);
     press(cx, handle, "j o i n space a space s e s s i o n");
     let said = palette_says(cx, &view);
-    assert!(said.contains("  > Join a session..."), "the line is the first the words find: {said}");
+    assert!(said.contains("  > Join a session\u{2026}"), "the line is the first the words find: {said}");
     press(cx, handle, "enter");
     let said = palette_says(cx, &view);
     assert!(said.contains(&format!("> Fix the loader  [{} \u{b7} running \u{b7} since 10m]", Product::Codex.name())), "the list of sessions is what opened: {said}");

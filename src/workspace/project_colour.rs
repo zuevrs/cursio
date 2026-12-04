@@ -209,7 +209,7 @@ impl Workspace {
                     .text_size(px(11.5))
                     .text_color(if now.is_some() { theme.text_dim } else { theme.text_faint })
                     .hover_tone(&theme, Tone::Floating)
-                    .child(tr!("No colour"))
+                    .child(tr!("No color"))
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         pick(None, window, cx);
@@ -228,7 +228,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_size(px(12.5)).text_color(theme.text).child(tr!("Colour")))
+                    .child(div().text_size(px(12.5)).text_color(theme.text).child(tr!("Color")))
                     .child(none),
             )
             .child(div().flex().items_center().justify_between().children(swatches))

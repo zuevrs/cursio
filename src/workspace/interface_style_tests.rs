@@ -47,7 +47,7 @@ fn the_row_of_the_command_says_the_style_that_is_worn_at_its_right_and_has_a_che
     let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     let row = |cx: &mut TestAppContext| workspace.read_with(cx, |ws, _| ws.command_entry(Command::ChangeInterfaceStyle, &[]));
     let entry = row(cx);
-    assert_eq!((entry.title.as_str(), entry.show.clone()), ("Change interface style...", Show::Value("Classic".to_string())));
+    assert_eq!((entry.title.as_str(), entry.show.clone()), ("Change interface style\u{2026}", Show::Value("Classic".to_string())));
     assert!(Command::ChangeInterfaceStyle.opens_a_list(), "its row ends in a chevron: it shows a page");
     workspace.update(cx, |ws, _| ws.look.glass = true);
     assert_eq!(row(cx).show, Show::Value("Glass".to_string()));

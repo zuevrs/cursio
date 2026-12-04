@@ -2390,10 +2390,10 @@ impl Workspace {
                 .items_center()
                 .gap(px(4.0))
                 .child(probe::named(
-                    controls::chip("browser-open-in-panel", tr_f!("Open in the Browser (:{first_remote})", first_remote = first_remote), theme)
+                    controls::chip("browser-open-in-panel", tr_f!("Open in Browser (:{first_remote})", first_remote = first_remote), theme)
                         .bright(true)
                         .tooltip(widgets::tip(
-                            tr!("Open in the Browser"),
+                            tr!("Open in Browser"),
                             Some(tr!("Opens the remote port here")),
                             None,
                             theme,
@@ -2421,7 +2421,7 @@ impl Workspace {
                     probe::named(
                         // accent: transient — the port chip while it listens
                         (if listening { chip.tint(theme.accent) } else { chip })
-                            .tooltip(widgets::tip_with(tr!("Open in the Browser").to_string(), tip_detail, theme))
+                            .tooltip(widgets::tip_with(tr!("Open in Browser").to_string(), tip_detail, theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 this.browser_open_remote_port(remote, window, cx);
                             })),

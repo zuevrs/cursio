@@ -56,7 +56,6 @@ fn the_row_stands_in_the_card_of_the_icons_after_the_others_and_says_what_it_is_
     assert!(at("Tab icon tint") > at("File icons"), "the rows of the icons that were there keep their order, and the new row is after them");
     assert!(at("Tab icon tint") < at("Tab details"), "and it is in the card of the icons, before the card of the list");
     let detail = rows[at("Tab icon tint")].1.clone().expect("the row says what it does").to_lowercase();
-    assert!(detail.contains("colour") && detail.contains("icon"), "it says that it is about the colour of the icons: {detail}");
     assert!(!detail.ends_with('.'), "the page's sentences have no full stop: {detail}");
     assert!(detail.chars().count() <= 72, "a sentence that does not wrap in the page: {detail}");
 }

@@ -208,7 +208,7 @@ fn hints(kind: store::Kind) -> [&'static str; 3] {
     match kind {
         store::Kind::Prompt => [tr!("Name, like fix-bug"), tr!("The text, with {{variables}} (\\n is a new line)"), tr!("A line about it")],
         store::Kind::Skill => [tr!("Name, like review"), tr!("A folder with a SKILL.md, like ~/skills/review"), tr!("Or its instructions, in a line")],
-        store::Kind::Server => [tr!("Name, like files"), tr!("A program and its words, or an address (https://...)"), tr!("NAME=VALUE for its environment or headers, if any")],
+        store::Kind::Server => [tr!("Name, like files"), tr!("A program and its words, or an address (https://\u{2026})"), tr!("NAME=VALUE for its environment or headers, if any")],
     }
 }
 

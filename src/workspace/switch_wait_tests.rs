@@ -108,7 +108,7 @@ fn nothing_covers_the_thread_while_the_screen_is_on_its_way_and_the_head_says_th
     assert_eq!((said.words.as_str(), said.hint), ("Opening Claude Code in Terminal", None), "the words the card said, without their dots; the way out is said after three seconds");
     // What a script reads of it, as it read the card: the line of `describe`.
     let report = with(cx, scene.1, &scene.2, |ws, _, cx| ws.switching_report(opening, cx)).expect("the pane is switched");
-    assert!(report.ends_with(r#"card "Opening Claude Code in Terminal...""#), "{report}");
+    assert!(report.ends_with(r#"card "Opening Claude Code in Terminal…""#), "{report}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

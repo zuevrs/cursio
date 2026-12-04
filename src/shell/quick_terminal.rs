@@ -67,7 +67,7 @@ const READ_FOR: Duration = Duration::from_millis(600);
 const KEPT_FOR: Duration = Duration::from_secs(6);
 
 /// What Quit says the first time it is pressed while the panel's shell runs a program: the program ends with the app, as the shell does, and nothing brings it back.
-const QUIT_ASKS: &str = tr_const!("The Quick Terminal is running a program that quitting ends. Quit again to confirm");
+const QUIT_ASKS: &str = tr_const!("The quick terminal is running a program that quitting ends. Quit again to confirm");
 
 /// The one question that Quit asks of the panel's shell: asked by the first press, answered by the same press again once the words could be read and before they are forgotten.
 #[derive(Default)]

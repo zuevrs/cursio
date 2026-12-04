@@ -135,7 +135,7 @@ fn the_palette_offers_open_repository_on_this_mac_and_not_in_the_window_of_a_com
         entries.iter().find(|entry| entry.choice == crate::palette::Choice::Command(Command::OpenRepository)).map(|entry| entry.title.clone())
     };
     let here = cx.update_window(scene.handle, |_, _, cx| scene.workspace.read(cx).palette_entries(cx)).expect("the window is open");
-    assert_eq!(row_of(&here).as_deref(), Some("Open repository..."), "in the words of the other commands");
+    assert_eq!(row_of(&here).as_deref(), Some("Open repository\u{2026}"), "in the words of the other commands");
     cx.update(|cx| scene.workspace.update(cx, |ws, _| ws.machine = Some("elsewhere".to_string())));
     let there = cx.update_window(scene.handle, |_, _, cx| scene.workspace.read(cx).palette_entries(cx)).expect("the window is open");
     assert_eq!(row_of(&there), None, "the folder it makes is this Mac's");

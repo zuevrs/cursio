@@ -91,7 +91,7 @@ pub(super) const TAB_TITLE: (&str, &str) = (
 
 /// What the row of the forced palette says under its title, and the words a search for it goes by (Rex: "Force theme palette for text").
 pub(super) const FORCE_PALETTE: (&str, &str) = (
-    tr_const!("Maps 24-bit and 256-colour text to the nearest of the theme\u{2019}s 16 colours, then corrects contrast"),
+    tr_const!("Maps 24-bit and 256-color text to the nearest of the theme\u{2019}s 16 colors, then corrects contrast"),
     "force theme palette colors colours text map nearest ansi 16 sixteen rgb truecolor 24-bit 256 extended oklab program programs contrast scheme",
 );
 /// What the minimum contrast's line says while the forced palette is on: it is included then, whatever its own switch says.
@@ -140,32 +140,32 @@ pub(super) const REMOTE_ECHO: (&str, &str) = (
 );
 /// What the rows of the pane's ground say under their titles, and the words a search for them goes by (the page and its search read the same).
 pub(super) const MATCH_BACKGROUND: (&str, &str) = (
-    tr_const!("The band round a program's screen and the head take its colour"),
+    tr_const!("The band round a program's screen and the head take its color"),
     "match program background colour color editor vim neovim helix emacs band padding border edge pane head whole screen alternate screen paints one colour theme",
 );
 /// The head's own switch (b3174): it says under its title what it is for, and while the first switch is off it says that it does nothing.
 pub(super) const MATCH_HEAD: (&str, &str) = (
-    tr_const!("The head wears it too; off keeps the head's own colour"),
+    tr_const!("The head wears it too; off keeps the head's own color"),
     "match program head header title bar pane colour color editor vim neovim helix band padding follow own keep",
 );
 const MATCH_HEAD_IDLE: &str = tr_const!("Does nothing while Match the program's background is off");
 pub(super) const PADDING_COLOUR: (&str, &str) = (
-    tr_const!("Edge cells' colours run on into it; Extend always leaves none out"),
+    tr_const!("Edge cells' colors run on into it; Extend always leaves none out"),
     "padding colour color band border edge extend always background carried cells status line panel pane terminal round screen lone single cell mark checks ghostty",
 );
 /// The two rows of the extended palette (`extended_palette_dark` and `extended_palette_light`, b3499; the one switch of build118 t3 is the word of both until a file says
 /// one of them): what each says under its title, and the words a search for it goes by.
 pub(super) const EXTENDED_PALETTE_DARK: (&str, &str) = (
-    tr_const!("Colours 16 to 255 come from the look in dark themes, not from xterm"),
+    tr_const!("Colors 16 to 255 come from the look in dark themes, not from xterm"),
     "extended palette 256 colours colors cube grey gray greys ramp ansi xterm generate generated palette-generate harmonious oklab look theme scheme programs bat fzf vim neovim btop dark night",
 );
 pub(super) const EXTENDED_PALETTE_LIGHT: (&str, &str) = (
-    tr_const!("Colours 16 to 255 come from the look in light themes, not from xterm"),
+    tr_const!("Colors 16 to 255 come from the look in light themes, not from xterm"),
     "extended palette 256 colours colors cube grey gray greys ramp ansi xterm generate generated palette-generate harmonious oklab look theme scheme programs bat fzf vim neovim btop light day paper",
 );
 /// The row `Use Display P3` (`display_p3`, b3498): what it says under its title, and the words a search for it goes by. A Mac's alone: a Windows page leaves the row out (`mac_only::ABSENT`).
 pub(super) const DISPLAY_P3: (&str, &str) = (
-    tr_const!("Vivid wide-gamut colours; off matches them as sRGB"),
+    tr_const!("Vivid wide-gamut colors; off matches them as sRGB"),
     "display p3 use wide gamut colour color space colorspace srgb profile vivid saturated screen monitor matched match true colour truecolor mac rex",
 );
 /// The overscroll's line while smooth scrolling is off: a pane that moves by whole rows has nothing to pull.
@@ -465,7 +465,7 @@ pub(super) const PANE_HEAD_WORDS: &str = "pane head header title bar strip tile 
 pub(super) const TEXT_CONTRAST_WORDS: &str = "text contrast higher normal words ink brighter darker legible readable faint dim grey gray washed out low vision accessibility";
 /// What the row `Tint with theme` says under its title (`tint_with_theme`, b3480), one sentence with no full stop as the rows beside it have, and what the search matches it against: the
 /// page's row and the search's table share them. What it says is what OFF does, since on is how the window always was.
-pub(super) const TINT_WITH_THEME_ABOUT: &str = tr_const!("Off keeps the list and bars neutral under a coloured pane");
+pub(super) const TINT_WITH_THEME_ABOUT: &str = tr_const!("Off keeps the list and bars neutral under a colored pane");
 pub(super) const TINT_WITH_THEME_WORDS: &str = "tint with theme colour color colours colors look scheme neutral chrome window surfaces sidebar list bars ground background terminal only panes cursio own grey gray";
 /// What the row `Text smoothing` says under its title (`font_smoothing`, b2899), one sentence with no full stop, and what the search matches it against: the page's row and the search's table share
 /// them. It is a Mac's row, and the sentence says when it applies.
@@ -504,7 +504,7 @@ pub(super) fn animation_style_words(config: &Config, motion_less: bool) -> Strin
 /// What the row `Diff colours` says under its title (`diff_colours`), one short line as the rows beside it have: what the two other choices are for. The page's row and the search's table
 /// share them, and the words are those a person who cannot tell a green from a red, or wants the marks louder, looks for them by.
 pub(super) fn diff_colours_about() -> &'static str {
-    tr!("Colours of added and removed lines")
+    tr!("Colors of added and removed lines")
 }
 /// What the row `Glass amount` says under its title (`glass_amount`), one short line: which way the plus goes, since the number alone does not say. The page's row and the search's table share
 /// it, and the words are those a person who finds the Glass too clear or too solid looks for it by.
@@ -522,7 +522,7 @@ pub(super) const DIFF_COLOURS_WORDS: &str =
 pub(super) const THREAD_BACKGROUND_ABOUT: &str = tr_const!("The scene behind the whole Thread; letters are for an empty one only");
 pub(super) const THREAD_BACKGROUND_WORDS: &str = "thread background empty thread background scene scenes conversation glyphs letters characters field texture pattern ripple rings matrix new thread room backdrop wallpaper animation motion off plain none theme dark light windows";
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
-pub(super) const FILE_ICONS_ABOUT: &str = tr_const!("Colour tints the icon of a file by its type and puts one before each name in Changes");
+pub(super) const FILE_ICONS_ABOUT: &str = tr_const!("Color tints the icon of a file by its type and puts one before each name in Changes");
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
 /// What the row `Show activity in tabs` says under its title, and what the search matches it against (b3179, Rex Beta's `Show activity in tabs`): the page's row and the search's table share them. The line says
 /// what the switch takes away, in the page's one sentence (no full stop, no more than 72 letters); the words are what a person looks for the dot on a tab by.
@@ -530,7 +530,7 @@ pub(super) const TAB_STATUS_ABOUT: &str = tr_const!("The dot and the turning dot
 pub(super) const TAB_STATUS_WORDS: &str = "show activity in tabs tab status dot dots working turning loader spinner mark marks hide asks failed finished agent state strip list sidebar";
 /// What the row `Tab icon tint` says under its title, and what the search matches it against (b3324, Rex Beta's tint source): the page's row and the search's table share them. The line says what the choice is about, in the
 /// page's one sentence (no full stop, no more than 72 letters); the words are what a person looks for the colour of a tab's picture by.
-pub(super) const TAB_ICON_TINT_ABOUT: &str = tr_const!("Which colour the pictures on the tab icons are drawn in");
+pub(super) const TAB_ICON_TINT_ABOUT: &str = tr_const!("Which color the pictures on the tab icons are drawn in");
 pub(super) const TAB_ICON_TINT_WORDS: &str = "tab icon tint source colour color accent terminal text off picture glyph logo strip list overview pinned chip look theme";
 /// What the row `Tab icon count` says under its title, and what the search matches it against (b3483, Rex Beta's `Tab Icon Count`): the page's row and the search's table share them. The line says what the number
 /// counts, in the page's one sentence (no full stop, no more than 72 letters); the words are what a person looks for the pile of cards on a tab by.
@@ -541,12 +541,12 @@ pub(super) const TAB_ICON_COUNT_WORDS: &str =
 /// it two looks, Plain and Colour, and the stack is in both, so there is no switch for it and the line says what each look is, in the page's one sentence: no full stop, no more than 72 letters). The
 /// page's row and the search's table share both, and the words are the ones a person looks for the stack by (`stack`, `stacked`, `pile`, `cards`, `tabs`, `more`) as well as what the row has always
 /// been found by (`brand`, `tile` and `raised` too: they are the old words of the file, which `colour` reads).
-pub(super) const AGENT_ICONS_ABOUT: &str = tr_const!("Plain: one quiet style. Colour: each agent in its own colours");
+pub(super) const AGENT_ICONS_ABOUT: &str = tr_const!("Plain: one quiet style. Color: each agent in its own colors");
 pub(super) const AGENT_ICONS_WORDS: &str =
     "agent icons logo marks plain colour color brand disc tile raised card cards stack stacked pile tabs several panes more multicolour original own colours quiet calm a colour or picture chosen for a tab";
 /// The looks of the row `Agent icons` as it names them, each with the word of the file that it stands for (the table that the row is drawn from). The old words `brand`, `tile` and `cards` are
 /// read as `colour` by the file (`config.rs`), so a window that has one of them shows `Colour` lit.
-pub(super) const AGENT_ICON_LOOKS: [(&str, config::AgentIcons); 2] = [(tr_const!("Plain"), config::AgentIcons::Plain), (tr_const!("Colour"), config::AgentIcons::Colour)];
+pub(super) const AGENT_ICON_LOOKS: [(&str, config::AgentIcons); 2] = [(tr_const!("Plain"), config::AgentIcons::Plain), (tr_const!("Color"), config::AgentIcons::Colour)];
 /// The word over the first card of the page, whose rows (the theme, its colours and the tabs) have no name of their own the way the groups under them
 /// have (`design51`, his A835: "everything neatly divided and described").
 pub(super) const FIRST_CARD: &str = tr_const!("Theme and tabs");
@@ -608,7 +608,7 @@ impl SettingsView {
         // How the icons of the files are drawn in the Files tree and in the Changes list: the quiet grey they have, or a tint for each type.
         let file_icons = self.segments(
             "settings-file-icons",
-            &[(tr!("Calm"), config::FileIcons::Calm), (tr!("Colour"), config::FileIcons::Colour)],
+            &[(tr!("Calm"), config::FileIcons::Calm), (tr!("Color"), config::FileIcons::Colour)],
             config.file_icons,
             Pick::FileIcons,
             cx,
@@ -675,7 +675,7 @@ impl SettingsView {
             "diff-colours",
             &[
                 (tr!("Standard"), config::DiffColours::Standard),
-                (tr!("Colour-blind"), config::DiffColours::ColourBlind),
+                (tr!("Color-blind"), config::DiffColours::ColourBlind),
                 (tr!("High contrast"), config::DiffColours::HighContrast),
             ],
             config.diff_colours,
@@ -796,7 +796,7 @@ impl SettingsView {
             self.row_tall(
                 tr!("Theme"),
                 page_words::auto_follows(),
-                "dark light colours appearance auto system mode follows when Cursio opens",
+                "dark light colours colors appearance auto system mode follows when Cursio opens",
                 self.theme_presets(cx),
             ),
             // Where the tabs stand (his A1039f, A1163d): ONE choice of four places, a strip along the top or the bottom, or the list at the left or the right edge (`TabsPlace`), drawn as a small window for each with its
@@ -832,7 +832,7 @@ impl SettingsView {
             self.row(tr!("Tab icon count"), tr!(TAB_ICON_COUNT_ABOUT), TAB_ICON_COUNT_WORDS, tab_icon_count),
             // What counts as activity in the list and how a tab shows it (his A1163d): six rows that stood on the Rail page, which is for the rail's own answers, and are about tabs. They stand right after the card of
             // the icons, whose strip of sample tabs follows four of them (the words, the fill, the numbers and the hop), and before the rows of the list, which no script clicks without scrolling. The page draws the strip once.
-            Item::Heading(tr!("Tab behaviour")),
+            Item::Heading(tr!("Tab behavior")),
             Item::About(tr!("The first two say what counts as activity in the funnel at the foot of the list; the rest say how a tab shows itself.")),
             self.row(tr!(super::rail_page::IDLE_ROW.0), tr!(super::rail_page::IDLE_ROW.1), super::rail_page::IDLE_ROW.2, activity_idle),
             self.row(tr!(super::rail_page::EACH_ROW.0), tr!(super::rail_page::EACH_ROW.1), super::rail_page::EACH_ROW.2, activity_each),
@@ -893,7 +893,7 @@ impl SettingsView {
             // the window hard on the eyes, after the rows that a script clicks. The system's wish for less motion is read, and the row says so while it holds (`animation_style_words`).
             self.row_told(tr!("Animation style"), Some((animation_style_words(config, self.motion_less).into(), self.theme.text_dim)), ANIMATION_STYLE_WORDS, animation_style),
             // What a line that was added and a line that was taken away are drawn in (`diff_colours`): beside the other rows for a person who has trouble with the window's colours, after the rows that a script clicks.
-            self.row(tr!("Diff colours"), diff_colours_about(), DIFF_COLOURS_WORDS, diff_colours),
+            self.row(tr!("Diff colors"), diff_colours_about(), DIFF_COLOURS_WORDS, diff_colours),
             // When the head of a pane is drawn (`pane_head`): after the rows that a script clicks without scrolling and before the import, as `Text contrast` stands.
             self.row(tr!("Pane head"), tr!(PANE_HEAD_ABOUT), PANE_HEAD_WORDS, pane_head),
             // The looks, one strip for each mode under `Light Mode` and `Dark Mode` (`theme_pair.rs`): the last of what is about the window's look, after every row that a script clicks without
@@ -1266,7 +1266,7 @@ impl SettingsView {
             Item::Heading(tr!("Display")),
             self.row(tr!("Prefer generated titles"), tr!(TAB_TITLE.0), TAB_TITLE.1, generated),
             self.row(
-                tr!("Make hard-to-read colours readable"),
+                tr!("Make hard-to-read colors readable"),
                 self.min_contrast_words(),
                 "contrast readable illegible dim dark colour color floor minimum contrast",
                 min_contrast,
@@ -1296,7 +1296,7 @@ impl SettingsView {
             self.row(
                 tr!("Show the rest of a command"),
                 crate::keymap::typeahead_keys::about(),
-                "suggest autosuggest complete history inline grey continue warp fish",
+                "suggest autosuggest complete history inline grey gray continue warp fish",
                 suggest,
             ),
             self.row(
@@ -1367,7 +1367,7 @@ impl SettingsView {
             self.row(
                 tr!("Keep each pane\u{2019}s history on disk"),
                 tr!("Restores the last 5,000 lines after a restart; off deletes them"),
-                "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
+                "scrollback history save disk persist restore restart crash lines private colours colors folder only you can read",
                 kept,
             ),
             self.row(tr!("Keep a tape of each agent pane"), tr!(PANE_TAPE.0), PANE_TAPE.1, taped),
@@ -1496,10 +1496,10 @@ impl SettingsView {
             cx,
         );
         vec![
-            Item::Heading(tr!("Pane colours")),
+            Item::Heading(tr!("Pane colors")),
             self.row(tr!("Match the program's background"), tr!(MATCH_BACKGROUND.0), MATCH_BACKGROUND.1, matched),
             self.row(tr!("Match the head"), self.match_head_words(), MATCH_HEAD.1, head),
-            self.row(tr!("Padding colour"), tr!(PADDING_COLOUR.0), PADDING_COLOUR.1, padding),
+            self.row(tr!("Padding color"), tr!(PADDING_COLOUR.0), PADDING_COLOUR.1, padding),
             self.row(tr!("Use Display P3"), tr!(DISPLAY_P3.0), DISPLAY_P3.1, p3),
         ]
     }
@@ -1817,7 +1817,7 @@ impl SettingsView {
             self.row(
                 tr!("Ligatures"),
                 tr!("Joins -> => != where the font has them"),
-                "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
+                "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour color nor at the cursor",
                 ligatures,
             ),
             // The font is two cards, the first of the four rows that the result cards keep bare (`result_cards::BARE_ROWS`) and the second of what follows them, each under a head and of no more rows than the rule of the kit allows.

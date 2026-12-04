@@ -997,7 +997,7 @@ impl Shell {
         let Some(spec) = self.config.machines.iter().find(|spec| spec.name == machine).cloned() else { return };
         let (files, folder) = (files.to_vec(), folder.to_string());
         let cancel = self.sendings.flag(machine);
-        self.notifier.announce(tr!("Cursio"), &tr_f!("Sending to {machine}...", machine = machine), cx);
+        self.notifier.announce(tr!("Cursio"), &tr_f!("Sending to {machine}\u{2026}", machine = machine), cx);
         cx.spawn(async move |this, cx| {
             let said = cx
                 .background_executor()

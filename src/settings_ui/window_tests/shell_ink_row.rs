@@ -55,7 +55,7 @@ fn the_row_keeps_its_place_and_its_sentence_and_the_search_finds_it_by_the_words
         })
         .expect("the window is open");
     let at = rows.iter().position(|(title, _)| *title == "Shell icons").expect("the page has the row");
-    assert_eq!(rows[at - 1].0, "Tab icon colour", "it stands after the rule of the colour, where it did");
+    assert_eq!(rows[at - 1].0, "Tab icon color", "it stands after the rule of the colour, where it did");
     assert_eq!(rows[at + 1].0, "File icons", "and before the icons of the files, where it did");
     assert_eq!(rows[at].1.as_deref(), Some("Plain is one prompt for every tab with no agent"), "the sentence is the one it was");
     for query in ["shell icons", "ink", "use theme", "theme text"] {

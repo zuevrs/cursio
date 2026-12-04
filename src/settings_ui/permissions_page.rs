@@ -98,7 +98,7 @@ impl Standing {
             Standing::Allowed => tr!("Allowed"),
             Standing::NotAllowed => tr!("Not allowed"),
             Standing::NotAsked => tr!("Not asked yet"),
-            Standing::Unknown => tr!("Not known"),
+            Standing::Unknown => tr!("Unknown"),
         }
     }
 

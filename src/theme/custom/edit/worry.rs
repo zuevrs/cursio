@@ -27,15 +27,15 @@ pub const TEXT: &str = tr_const!("Text is hard to read on this background");
 /// The words under the well of the background when a colour that says a state cannot be read on it.
 pub const STATES: &str = tr_const!("Words that say how things stand are hard to read on this background");
 /// The words under the well of the background when the colours of the terminal cannot be seen on it.
-pub const HUES: &str = tr_const!("Some colours of the terminal are hard to see on this background");
+pub const HUES: &str = tr_const!("Some colors of the terminal are hard to see on this background");
 /// The words under the well of the accent.
-pub const ACCENT: &str = tr_const!("Buttons and links in this colour are hard to read");
+pub const ACCENT: &str = tr_const!("Buttons and links in this color are hard to read");
 /// The words under the well of the cursor.
 pub const CURSOR: &str = tr_const!("The cursor is hard to see on this background");
 /// The words under the well of the selection when it cannot be seen on the pane.
-pub const SELECTION_SHAPE: &str = tr_const!("A selection in this colour is hard to see");
+pub const SELECTION_SHAPE: &str = tr_const!("A selection in this color is hard to see");
 /// The words under the well of the selection when the text inside it cannot be read.
-pub const SELECTION_TEXT: &str = tr_const!("Text is hard to read inside a selection in this colour");
+pub const SELECTION_TEXT: &str = tr_const!("Text is hard to read inside a selection in this color");
 
 /// One pair of a look that is under its floor: the well it is told under, the words, and whether the pair is made of words (text on a ground, a state
 /// word, the accent as a link, text in a selection) and not of a mark only seen (the cursor, the shape of a selection, a hue of the terminal).

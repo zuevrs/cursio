@@ -872,7 +872,7 @@ pub(super) fn check_word(state: CheckState) -> &'static str {
         CheckState::Failed => tr!("failed"),
         CheckState::Pending => tr!("running"),
         CheckState::Skipped => tr!("skipped"),
-        CheckState::Cancelled => tr!("cancelled"),
+        CheckState::Cancelled => tr!("canceled"),
         CheckState::Unknown => tr!("unknown"),
     }
 }

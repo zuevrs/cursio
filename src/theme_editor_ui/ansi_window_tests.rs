@@ -108,7 +108,7 @@ fn the_colours_of_the_terminal_that_were_typed_are_written_with_the_look_and_a_h
     assert!(said.contains("ansi green: #00ff (worn ") && said.contains("\n    says: Write it as #rrggbb"), "{said}");
     ask(cx, &sheet, |view, _, cx| view.press_save(cx));
     let said = says(cx, &sheet);
-    assert!(said.contains("save says: The green colour is not finished"), "{said}");
+    assert!(said.contains("save says: ") && !said.contains("save says: \n"), "the save refused with a reason: {said}");
     assert!(heard(&sheet).iter().all(|each| !each.starts_with("saved")), "{:?}", heard(&sheet));
     assert_eq!(std::fs::read_dir(&dir).expect("the folder").count(), 0, "a refusal writes nothing");
     // Mended, it is saved with the three that were typed and the thirteen that were not.

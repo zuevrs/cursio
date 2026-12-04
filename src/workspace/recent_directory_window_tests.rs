@@ -150,7 +150,7 @@ fn the_switch_of_the_recent_paths_is_the_other_lists_and_this_one_still_has_the_
     teach(cx, &workspace, &place);
     cx.update(|cx| workspace.update(cx, |ws, _| ws.config.terminal.recent_paths = false));
     press(cx, handle, "cmd-g");
-    assert_eq!(titles(cx, &workspace), ["work app/".to_string(), "plain/".to_string()], "`Show recently used paths` is for `Insert recent path...`");
+    assert_eq!(titles(cx, &workspace), ["work app/".to_string(), "plain/".to_string()], "`Show recently used paths` is for `Insert recent path\u{2026}`");
 }
 
 #[gpui_kit::test]

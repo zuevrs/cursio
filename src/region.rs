@@ -167,7 +167,7 @@ pub fn capture_command(region: (i64, i64, i64, i64), out: &Path) -> (&'static st
 /// settings is called "Screen & System Audio Recording" from macOS 15 and "Screen Recording" before.
 pub const ACCESS_TITLE: &str = tr_const!("Cursio cannot see the screen yet");
 pub const ACCESS_TODO: &str = tr_const!("To take a picture of the part you frame, macOS has to let Cursio record the screen. \
-    Press Open Settings and switch Cursio on under Privacy & Security \u{203a} Screen & System Audio Recording \
+    Press Open settings and switch Cursio on under Privacy & Security \u{203a} Screen & System Audio Recording \
     (Screen Recording before macOS 15), then press the key again: macOS may ask to reopen Cursio. \
     It records nothing until you point at something, and only what is inside the frame.");
 
@@ -634,7 +634,7 @@ mod tests {
         assert!(told.contains("Screen & System Audio Recording"), "{told}");
         assert!(told.ends_with("(could not create image from rect)"), "{told}");
         // The card says it too, and names the page as both versions of macOS do.
-        assert!(ACCESS_TODO.contains("Open Settings") && ACCESS_TODO.contains("Screen & System Audio Recording"));
+        assert!(ACCESS_TODO.contains("Open settings") && ACCESS_TODO.contains("Screen & System Audio Recording"));
         assert!(ACCESS_TODO.contains("Screen Recording before macOS 15"));
         assert!(!ACCESS_TITLE.is_empty() && !ACCESS_TODO.contains("  "), "{ACCESS_TODO}");
     }

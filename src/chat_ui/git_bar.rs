@@ -119,7 +119,7 @@ pub fn plan(facts: &GitFacts) -> Option<GitBar> {
         return None;
     }
     if facts.uncommitted > 0 {
-        return if facts.handed { None } else { bar(GitStep::Commit, tr!("Not committed").to_string()) };
+        return if facts.handed { None } else { bar(GitStep::Commit, tr!("Uncommitted").to_string()) };
     }
     // The line is about what the agent did here: a Thread that changed no file of the folder says nothing of the branch.
     if !facts.touched {
@@ -246,7 +246,7 @@ mod tests {
     fn files_the_thread_changed_and_nobody_committed_are_offered_to_commit() {
         let bar = plan(&facts(3)).expect("a step");
         assert_eq!(bar.step, GitStep::Commit);
-        assert_eq!(bar.words, "Not committed");
+        assert_eq!(bar.words, "Uncommitted");
         assert!(!bar.busy);
         assert_eq!(GitStep::Commit.label(), "Commit");
         assert_eq!(GitStep::Commit.probe(), "chat-git-commit");

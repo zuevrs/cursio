@@ -22,7 +22,7 @@ appearance	-	Tab position
 appearance	-	Interface size
 appearance	-	Compact layout
 appearance	-	Agent icons
-appearance	-	Tab icon colour
+appearance	-	Tab icon color
 appearance	-	Shell icons
 appearance	-	File icons
 appearance	-	Tab icon tint
@@ -55,7 +55,7 @@ appearance	-	Import theme
 appearance	-	Import from another terminal
 appearance	-	Button order
 appearance	-	Sidebar text size
-appearance	-	Diff colours
+appearance	-	Diff colors
 appearance	-	Glass amount
 appearance	-	Interface font
 appearance	-	Pane head
@@ -84,14 +84,14 @@ notifications	-	Sound when working
 notifications	-	Test notification
 notifications	-	Notification position
 shortcuts	-	Show Cursio
-shortcuts	-	Quick Entry
+shortcuts	-	Quick entry
 shortcuts	-	Click on the menu bar icon
 shortcuts	-	Answer agents
 shortcuts	-	Next agent that waits
 shortcuts	-	Point at the screen
 shortcuts	-	Talk after the picture
-shortcuts	-	Quick Terminal
-shortcuts	-	Show Quick Terminal
+shortcuts	-	Quick terminal
+shortcuts	-	Show quick terminal
 shortcuts	-	Opens on
 shortcuts	-	Pinned to
 shortcuts	-	Width
@@ -146,7 +146,7 @@ terminal	-	Secure Keyboard Entry
 terminal	-	Protect password prompts
 terminal	-	Option-click moves the cursor
 terminal	-	Prefer generated titles
-terminal	-	Make hard-to-read colours readable
+terminal	-	Make hard-to-read colors readable
 terminal	-	Force theme palette for text
 terminal	-	Horizontal padding
 terminal	-	Vertical padding
@@ -189,11 +189,11 @@ terminal	-	Trail style
 terminal	-	Cursor glow
 terminal	-	Cursor preview
 terminal	-	Match the program's background
-terminal	-	Padding colour
+terminal	-	Padding color
 terminal	-	Use Display P3
 terminal	-	Round selection corners
 terminal	-	Reversed selection
-terminal	-	Selection colours
+terminal	-	Selection colors
 terminal	-	Keep panes even
 terminal	-	Pane buttons at rest
 terminal	-	Terminal anchoring

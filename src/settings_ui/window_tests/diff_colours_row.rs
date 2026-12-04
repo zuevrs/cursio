@@ -59,6 +59,6 @@ fn the_search_finds_the_row_by_what_a_person_who_cannot_tell_green_from_red_woul
         .expect("the window is open");
         drawn(cx, handle);
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
-        assert!(found.iter().any(|(page, title, ..)| *page == Page::Appearance && *title == "Diff colours"), "{query:?}: {found:?}");
+        assert!(found.iter().any(|(page, title, ..)| *page == Page::Appearance && *title == "Diff colors"), "{query:?}: {found:?}");
     }
 }

@@ -508,20 +508,20 @@ impl Workspace {
             },
             Command::SendFile => Entry {
                 title: match there {
-                    Some(there) => tr_f!("Send file to {there}...", there = there),
-                    None => tr!("Send file to this computer...").to_string(),
+                    Some(there) => tr_f!("Send file to {there}\u{2026}", there = there),
+                    None => tr!("Send file to this computer\u{2026}").to_string(),
                 },
                 ..entry
             },
             Command::FetchFile => Entry {
                 title: match there {
-                    Some(there) => tr_f!("Fetch file from {there}...", there = there),
-                    None => tr!("Fetch file from this computer...").to_string(),
+                    Some(there) => tr_f!("Fetch file from {there}\u{2026}", there = there),
+                    None => tr!("Fetch file from this computer\u{2026}").to_string(),
                 },
                 ..entry
             },
             Command::ForwardPort => Entry {
-                title: tr!("Forward a port...").to_string(),
+                title: tr!("Forward a port\u{2026}").to_string(),
                 detail: Some(match there {
                     Some(there) => tr_f!("from {there}", there = there),
                     None => tr!("from this computer").to_string(),
@@ -1405,7 +1405,7 @@ mod tests {
         let (_guard, handle, workspace) = super::super::popover_kit::window(cx, super::super::door_tests::quiet_workspace);
         let row_of = |entries: &[Entry]| entries.iter().find(|entry| entry.choice == Choice::Command(Command::OpenFolder)).map(|entry| entry.title.clone());
         let here = cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open");
-        assert_eq!(row_of(&here).as_deref(), Some("Open folder..."), "the palette has it, in the words of the other commands");
+        assert_eq!(row_of(&here).as_deref(), Some("Open folder\u{2026}"), "the palette has it, in the words of the other commands");
         // The dialog is this Mac's: the window of another computer has no folder to choose from it.
         cx.update(|cx| workspace.update(cx, |ws, _| ws.machine = Some("elsewhere".to_string())));
         let there = cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open");

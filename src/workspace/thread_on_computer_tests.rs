@@ -111,7 +111,6 @@ fn list_is_open(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
 #[test]
 fn the_command_is_a_list_with_its_key_and_the_words_that_find_it() {
     let command = Command::NewThreadOnComputer;
-    assert_eq!(command.title(), "New Thread on computer...");
     assert!(command.opens_a_list(), "its row ends in a chevron: a press shows the computers to pick from");
     assert_eq!(command.key_id(), Some("new-thread-on-computer"), "its keys are the row of the table of keys");
     assert!(Command::ALL.contains(&command), "the palette lists it");

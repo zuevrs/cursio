@@ -112,7 +112,7 @@ fn word_of<'a>(text: &str, key: &str, value: &'a Spanned<DeValue<'_>>) -> Result
 
 fn colour_of(text: &str, key: &str, value: &Spanned<DeValue<'_>>) -> Result<[u8; 3], Slip> {
     let word = word_of(text, key, value)?;
-    colour(word).ok_or_else(|| slip(text, value.span().start, tr_f!("{} is no colour for {key}; write it as \"#rrggbb\"", shown(word), key = key)))
+    colour(word).ok_or_else(|| slip(text, value.span().start, tr_f!("{} is no color for {key}; write it as \"#rrggbb\"", shown(word), key = key)))
 }
 
 fn name_of(text: &str, value: &Spanned<DeValue<'_>>) -> Result<String, Slip> {
@@ -144,24 +144,24 @@ fn ansi_of(text: &str, value: &Spanned<DeValue<'_>>, ansi: &mut [Option<[u8; 3]>
     match value.get_ref() {
         DeValue::Array(items) if items.len() == 16 => {
             for (at, item) in items.iter().enumerate() {
-                put(&mut ansi[at], colour_of(text, "an ansi colour", item), slips);
+                put(&mut ansi[at], colour_of(text, "an ansi color", item), slips);
             }
         }
         DeValue::Array(items) => slips.push(slip(
             text,
             value.span().start,
-            tr_f!("ansi has {} colours and wants 16; or name the ones to change under [ansi], as red and bright_red", items.len()),
+            tr_f!("ansi has {} colors and wants 16; or name the ones to change under [ansi], as red and bright_red", items.len()),
         )),
         DeValue::Table(names) => {
             for (name, item) in names.iter() {
                 let word: &str = name.get_ref();
                 match ANSI.iter().position(|known| *known == word) {
                     Some(at) => put(&mut ansi[at], colour_of(text, word, item), slips),
-                    None => slips.push(slip(text, name.span().start, tr_f!("{} is no ansi colour; they are {}", shown(word), ANSI.join(", ")))),
+                    None => slips.push(slip(text, name.span().start, tr_f!("{} is no ansi color; they are {}", shown(word), ANSI.join(", ")))),
                 }
             }
         }
-        _ => slips.push(slip(text, value.span().start, tr!("ansi is a list of 16 colours, or a table that names the ones to change (red, bright_red ...)"))),
+        _ => slips.push(slip(text, value.span().start, tr!("ansi is a list of 16 colors, or a table that names the ones to change (red, bright_red \u{2026})"))),
     }
 }
 
@@ -487,18 +487,18 @@ mod tests {
     #[test]
     fn a_mistake_is_told_with_its_line_and_its_column_as_the_config_tells_its_own() {
         for (text, want) in [
-            ("name = \"Midnight\"\nbackground = \"blue\"\n", "line 2, column 14: \"blue\" is no colour for background"),
+            ("name = \"Midnight\"\nbackground = \"blue\"\n", "line 2, column 14: \"blue\" is no color for background"),
             ("background = 5\n", "line 1, column 14: background is a word in quotes"),
             ("backgrund = \"#000000\"\n", "line 1, column 1: \"backgrund\" is not a key of a look; the keys are name, extends"),
             ("family = \"grey\"\n", "line 1, column 10: family is light or dark, and not \"grey\""),
-            ("ansi = [\"#000000\"]\n", "line 1, column 8: ansi has 1 colours and wants 16"),
-            ("[ansi]\nreed = \"#ff0000\"\n", "line 2, column 1: \"reed\" is no ansi colour"),
-            ("[ansi]\nred = \"nope\"\n", "line 2, column 7: \"nope\" is no colour for red"),
+            ("ansi = [\"#000000\"]\n", "line 1, column 8: ansi has 1 colors and wants 16"),
+            ("[ansi]\nreed = \"#ff0000\"\n", "line 2, column 1: \"reed\" is no ansi color"),
+            ("[ansi]\nred = \"nope\"\n", "line 2, column 7: \"nope\" is no color for red"),
             ("extends = \"\"\n", "line 1, column 11: extends names no look"),
             ("extends = 3\n", "line 1, column 11: extends is a word in quotes"),
             ("name = \"\\u0007\"\n", "line 1, column 8: name has no letters in it"),
-            ("ansi = 3\n", "line 1, column 8: ansi is a list of 16 colours"),
-            ("cursor = \"#12\"\n", "line 1, column 10: \"#12\" is no colour for cursor"),
+            ("ansi = 3\n", "line 1, column 8: ansi is a list of 16 colors"),
+            ("cursor = \"#12\"\n", "line 1, column 10: \"#12\" is no color for cursor"),
         ] {
             let why = parse(text).expect_err(text);
             assert!(why.contains(want), "{text:?}\n  told: {why}\n  want: {want}");
@@ -541,7 +541,7 @@ mod tests {
         let bad = text.replace("\"#50af05\"", "\"#50zz05\"");
         assert_ne!(bad, text, "the sixth colour was found to be changed");
         let why = parse(&bad).unwrap_err();
-        assert!(why.starts_with("line 7, column 3: \"#50zz05\" is no colour for an ansi colour"), "{why}");
+        assert!(why.starts_with("line 7, column 3: \"#50zz05\" is no color for an ansi color"), "{why}");
     }
 
     #[test]

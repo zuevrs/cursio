@@ -631,7 +631,7 @@ impl Workspace {
         let target = url.unwrap_or_default();
         if let Err(why) = native.host.open(id, &target) {
             warn!("a page was not opened: {why}");
-            self.browser_say(tr!("The page could not be opened").to_string(), Notice::Trouble, cx);
+            self.browser_say(tr!("This page could not be opened").to_string(), Notice::Trouble, cx);
             return;
         }
         native.next += 1;

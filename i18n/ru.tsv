@@ -386,17 +386,17 @@ Web page: {name}	Веб-страница: {name}
 # The names of the glossary in the palette: the title of two commands and the words that find them (the English words and titles find them too, src/palette/search_words.rs); the button that a sentence above names
 New Thread	Новый Тред
 thread chat newchat new agent conversation acp default start talk	тред чат разговор диалог новый агент начать
-New task...	Новая задача...
+New task…	Новая задача…
 worktree copy task branch new git agent parallel own folder checkout feature isolated work start session separate	рабочее дерево копия задача ветка новая git агент параллельно отдельная папка изолированная работа сессия
 Resume Thread	Возобновить Тред
 
 # The new words of the window of the keys pack (b3940): the commands that open a list of values or ask for a number, the page of the keys and the values of the lists (src/palette.rs, src/workspace/setting_asks.rs, src/workspace/setting_lists.rs, src/keymap/table.rs)
 Show keyboard shortcuts	Показать сочетания клавиш
-Change line height...	Изменить высоту строки...
-Change Terminal font weight...	Изменить толщину шрифта терминала...
-Change sound volume...	Изменить громкость звука...
-Select Font Weight...	Выбрать толщину шрифта...
-Select Sound Volume...	Выбрать громкость звука...
+Change line height…	Изменить высоту строки…
+Change Terminal font weight…	Изменить толщину шрифта терминала…
+Change sound volume…	Изменить громкость звука…
+Select font weight…	Выбрать толщину шрифта…
+Select sound volume…	Выбрать громкость звука…
 Weight	Толщина
 Terminal font weight	Толщина шрифта терминала
 Volume	Громкость
@@ -410,13 +410,13 @@ A character spacing moves from {least} to {most} points	Расстояние м�
 A font size goes from {least} to {most} points	Размер шрифта меняется от {least} до {most} пунктов
 Active pane highlight opacity	Непрозрачность выделения активной панели
 Active pane highlight strength	Сила выделения активной панели
-Change Terminal font family...	Изменить семейство шрифта терминала...
-Change Terminal font size...	Изменить размер шрифта терминала...
-Change active pane highlight opacity...	Изменить непрозрачность выделения активной панели...
-Change active pane highlight strength...	Изменить силу выделения активной панели...
-Change character spacing...	Изменить расстояние между символами...
-Change selection background colour...	Изменить цвет фона выделения...
-Change selection foreground colour...	Изменить цвет текста выделения...
+Change Terminal font family…	Изменить семейство шрифта терминала…
+Change Terminal font size…	Изменить размер шрифта терминала…
+Change active pane highlight opacity…	Изменить непрозрачность выделения активной панели…
+Change active pane highlight strength…	Изменить силу выделения активной панели…
+Change character spacing…	Изменить расстояние между символами…
+Change selection background color…	Изменить цвет фона выделения…
+Change selection foreground color…	Изменить цвет текста выделения…
 Character spacing is now {spacing}	Расстояние между символами теперь {spacing}
 Character spacing is the width the font gives	Расстояние между символами — как задаёт шрифт
 Close Other Panes	Закрыть другие панели
@@ -429,16 +429,16 @@ Opacity	Непрозрачность
 Pop Out Pane	Вынести панель в окно
 Remove {name}	Убрать {name}
 Remove {name} from the list? What runs there carries on. Enter removes it, Esc leaves it.	Убрать {name} из списка? То, что там запущено, продолжит работать. Enter убирает, Esc отменяет.
-Select Active Pane Highlight Opacity...	Выберите непрозрачность выделения активной панели...
-Select Active Pane Highlight Strength...	Выберите силу выделения активной панели...
-Select Cursor Style...	Выберите вид курсора...
-Select Terminal Font...	Выберите шрифт терминала...
+Select active pane highlight opacity…	Выберите непрозрачность выделения активной панели…
+Select active pane highlight strength…	Выберите силу выделения активной панели…
+Select cursor style…	Выберите вид курсора…
+Select Terminal font…	Выберите шрифт терминала…
 Selection background is now {colour}	Фон выделения теперь {colour}
 Selection background is the look’s own	Фон выделения — собственный у оформления
 Selection foreground is now {colour}	Текст выделения теперь {colour}
 Selection foreground is the cells’ own	Текст выделения — собственный у ячеек
 Strength	Сила
-Type a colour such as #264f78, or nothing for the look’s own. Enter sets it, Esc leaves.	Введите цвет, например #264f78, или ничего — для цвета оформления. Enter применяет, Esc отменяет.
+Type a color such as #264f78, or nothing for the look’s own. Enter sets it, Esc leaves.	Введите цвет, например #264f78, или ничего — для цвета оформления. Enter применяет, Esc отменяет.
 Type a font size in points, from {least} to {most}. Enter sets it, Esc leaves.	Введите размер шрифта в пунктах, от {least} до {most}. Enter применяет, Esc отменяет.
 Type a size in points	Введите размер в пунктах
 Type a spacing: a percentage such as 10%, or points such as 1pt	Введите расстояние: проценты, например 10%, или пункты, например 1pt
@@ -546,7 +546,7 @@ Theme	Тема
 Theme and tabs	Тема и вкладки
 Color scheme	Цветовая схема
 Tabs	Вкладки
-Tab behaviour	Поведение вкладок
+Tab behavior	Поведение вкладок
 Size and text	Размер и текст
 Interface size	Размер интерфейса
 Scales the whole window; panes keep their own text size	Масштабирует всё окно; панели сохраняют свой размер текста
@@ -560,12 +560,11 @@ Interface font	Шрифт интерфейса
 The words of the window, not the panes	Слова окна, а не панелей
 Icons	Значки
 Agent icons	Значки агентов
-Plain: one quiet style. Colour: each agent in its own colours	«Простые»: один спокойный стиль. «Цветные»: каждый агент в своих цветах
+Plain: one quiet style. Color: each agent in its own colors	«Простые»: один спокойный стиль. «Цветные»: каждый агент в своих цветах
 Plain	Простые
-Colour	Цветные
 File icons	Значки файлов
 Calm	Спокойные
-Colour tints the icon of a file by its type and puts one before each name in Changes	«Цветные» красят значок файла по его типу и ставят значок перед каждым именем в «Изменениях»
+Color tints the icon of a file by its type and puts one before each name in Changes	«Цветные» красят значок файла по его типу и ставят значок перед каждым именем в «Изменениях»
 Active panes	Активные панели
 Active tabs	Активные вкладки
 Never	Никогда
@@ -578,7 +577,7 @@ The dot and the turning dots on a tab that say how its agent is	Точка и в
 Show only what the agents do in the tab list	Показывать в списке вкладок только то, что делают агенты
 Show every tab in the tab list	Показывать в списке вкладок все вкладки
 Tab icon tint	Оттенок значков вкладок
-Which colour the pictures on the tab icons are drawn in	Каким цветом рисуются картинки на значках вкладок
+Which color the pictures on the tab icons are drawn in	Каким цветом рисуются картинки на значках вкладок
 Accent	Акцент
 Tab icon count	Число значков вкладки
 How many pane icons a tab shows at the most	Сколько значков панелей вкладка показывает самое большее
@@ -626,15 +625,15 @@ Text contrast	Контрастность текста
 Higher	Выше
 Higher makes the window’s words stand out	«Выше» делает слова окна заметнее
 Tint with theme	Оттенок от темы
-Off keeps the list and bars neutral under a coloured pane	Если выключено, список и панели остаются нейтральными под цветной панелью
+Off keeps the list and bars neutral under a colored pane	Если выключено, список и панели остаются нейтральными под цветной панелью
 Animation style	Стиль анимации
 Snappy	Быстрая
 Natural	Естественная
 Natural swings a little; Off moves panes and the list at once	«Естественная» слегка покачивается; «Выкл.» двигает панели и список сразу
-Diff colours	Цвета изменений
-Colour-blind	Для дальтоников
+Diff colors	Цвета изменений
+Color-blind	Для дальтоников
 High contrast	Высокий контраст
-Colours of added and removed lines	Цвета добавленных и удалённых строк
+Colors of added and removed lines	Цвета добавленных и удалённых строк
 Plus lets more of the desktop through	Плюс пропускает больше рабочего стола
 Pane head	Заголовок панели
 Hidden: only a pane that needs you keeps its head	«Скрыто»: заголовок остаётся только у панели, которой нужны вы
@@ -685,7 +684,7 @@ Highlight the pane in front	Выделять панель впереди
 Draws a line round the pane that has the keyboard; off, every pane looks alike	Рисует линию вокруг панели, у которой клавиатура; если выключено, все панели выглядят одинаково
 Line round the pane in front	Линия вокруг панели впереди
 Thickness of the line	Толщина линии
-How much of its colour the line is drawn with, from 10% to 100%	Какая доля цвета идёт в линию, от 10% до 100%
+How much of its color the line is drawn with, from 10% to 100%	Какая доля цвета идёт в линию, от 10% до 100%
 Opacity of the line	Непрозрачность линии
 Movement of the line	Движение линии
 Rim light on the line	Подсветка края линии
@@ -814,13 +813,12 @@ Docs	Документация
 Keys that work from any app	Клавиши, которые работают из любого приложения
 Works from any app. Press it again to hide Cursio	Работает из любого приложения. Нажмите ещё раз, чтобы скрыть Cursio
 A field over every window: words, a file or a picture to an agent	Поле поверх всех окон: слова, файл или картинка для агента
-Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window	Открывает панель «Быстрый ввод» или меню. Правый щелчок всегда открывает меню, а Option показывает или скрывает окно
-Quick Entry	Быстрый ввод
+Opens the quick entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window	Открывает панель «Быстрый ввод» или меню. Правый щелчок всегда открывает меню, а Option показывает или скрывает окно
 Menu	Меню
 Opens the card of the agent that waits most, ready to answer	Открывает карточку агента, который ждёт дольше всех, готовую к ответу
 Goes to the tab of that agent; press again for the next one	Переходит на вкладку этого агента; нажмите ещё раз — будет следующий
 In the window	В окне
-Ctrl+Alt+C shows Cursio, Ctrl+Alt+I answers agents and Ctrl+Alt+Q opens Quick Entry. They start off: on some keyboards AltGr types a letter, and Windows reads it as Ctrl+Alt	Ctrl+Alt+C показывает Cursio, Ctrl+Alt+I отвечает агентам, а Ctrl+Alt+Q открывает «Быстрый ввод». Сначала они выключены: на некоторых клавиатурах AltGr печатает букву, а Windows читает это как Ctrl+Alt
+Ctrl+Alt+C shows Cursio, Ctrl+Alt+I answers agents and Ctrl+Alt+Q opens quick entry. They start off: on some keyboards AltGr types a letter, and Windows reads it as Ctrl+Alt	Ctrl+Alt+C показывает Cursio, Ctrl+Alt+I отвечает агентам, а Ctrl+Alt+Q открывает «Быстрый ввод». Сначала они выключены: на некоторых клавиатурах AltGr печатает букву, а Windows читает это как Ctrl+Alt
 Show Cursio	Показать Cursio
 Dictation key	Клавиша диктовки
 Answer agents	Ответить агентам
@@ -1024,29 +1022,29 @@ Italic	Курсив
 Background	Фон
 Extend	Продлевать
 Extend always	Продлевать всегда
-Pane colours	Цвета панелей
+Pane colors	Цвета панелей
 Match the program's background	Брать фон программы
-The band round a program's screen and the head take its colour	Полоса вокруг экрана программы и заголовок берут его цвет
+The band round a program's screen and the head take its color	Полоса вокруг экрана программы и заголовок берут его цвет
 Match the head	Брать цвет заголовка
-The head wears it too; off keeps the head's own colour	Заголовок тоже его носит; если выключено, у заголовка остаётся собственный цвет
+The head wears it too; off keeps the head's own color	Заголовок тоже его носит; если выключено, у заголовка остаётся собственный цвет
 Does nothing while Match the program's background is off	Ничего не меняет, пока «Брать фон программы» выключено
-Padding colour	Цвет отступов
-Edge cells' colours run on into it; Extend always leaves none out	Цвета крайних ячеек переходят в него; «Продлевать всегда» не пропускает ни одного
+Padding color	Цвет отступов
+Edge cells' colors run on into it; Extend always leaves none out	Цвета крайних ячеек переходят в него; «Продлевать всегда» не пропускает ни одного
 Extended palette in dark themes	Расширенная палитра в тёмных темах
-Colours 16 to 255 come from the look in dark themes, not from xterm	Цвета с 16 по 255 берутся из оформления в тёмных темах, а не из xterm
+Colors 16 to 255 come from the look in dark themes, not from xterm	Цвета с 16 по 255 берутся из оформления в тёмных темах, а не из xterm
 Extended palette in light themes	Расширенная палитра в светлых темах
-Colours 16 to 255 come from the look in light themes, not from xterm	Цвета с 16 по 255 берутся из оформления в светлых темах, а не из xterm
+Colors 16 to 255 come from the look in light themes, not from xterm	Цвета с 16 по 255 берутся из оформления в светлых темах, а не из xterm
 Use Display P3	Использовать Display P3
-Vivid wide-gamut colours; off matches them as sRGB	Яркие цвета широкого охвата; если выключено, они подгоняются под sRGB
-Make hard-to-read colours readable	Делать читаемыми трудночитаемые цвета
+Vivid wide-gamut colors; off matches them as sRGB	Яркие цвета широкого охвата; если выключено, они подгоняются под sRGB
+Make hard-to-read colors readable	Делать читаемыми трудночитаемые цвета
 Lifts text that blends into its background	Поднимает текст, сливающийся с фоном
 Force theme palette for text	Принудительно палитра темы для текста
-Maps 24-bit and 256-colour text to the nearest of the theme’s 16 colours, then corrects contrast	Сопоставляет 24-битный и 256-цветный текст с ближайшим из 16 цветов темы, затем исправляет контраст
+Maps 24-bit and 256-color text to the nearest of the theme’s 16 colors, then corrects contrast	Сопоставляет 24-битный и 256-цветный текст с ближайшим из 16 цветов темы, затем исправляет контраст
 Included automatically while Force theme palette for text is on	Включается автоматически, пока включено «Принудительно палитра темы для текста»
 Reversed selection	Обратное выделение
-The fill is the colour of the text and the text is the colour behind it	Заливка — цвет текста, а текст — цвет позади него
+The fill is the color of the text and the text is the color behind it	Заливка — цвет текста, а текст — цвет позади него
 Round selection corners	Скруглять углы выделения
-Selection colours	Цвета выделения
+Selection colors	Цвета выделения
 Visual bell	Визуальный звонок
 The pane flashes when a program rings its bell	Панель мигает, когда программа подаёт звонок
 Horizontal padding	Горизонтальные отступы
@@ -1143,7 +1141,7 @@ Reset	Сбросить
 # Settings: the Agents page and the Rail page (src/settings_ui.rs, agent_page.rs, agent_page/, rail_page.rs)
 A program, like my-agent	Программа, например my-agent
 Where the shell keeps it, like ~/.cache/zsh/history	Где оболочка его хранит, например ~/.cache/zsh/history
-Symbols Nerd Font Mono, ...	Symbols Nerd Font Mono, ...
+Symbols Nerd Font Mono, …	Symbols Nerd Font Mono, …
 A folder, like ~/code	Папка, например ~/code
 A name, like My agent	Название, например My agent
 What starts it, like my-agent --fast	Что его запускает, например my-agent --fast
@@ -1190,7 +1188,7 @@ How it starts	Как запускается
 What it has	Что у него есть
 Sessions	Сессии
 Homepage and command	Домашняя страница и команда
-Customize agents…	Настроить…
+Customize agents…	Настроить агентов…
 Customize agents	Персонализация агентов
 Found	Найден
 Not there yet	Ещё нет
@@ -1292,7 +1290,6 @@ Reading what your agents have…	Читаем, что есть у ваших а�
 All places	Все места
 User	Пользователь
 Library	Библиотека
-Built in	Встроенные
 No place	Без места
 {more} places	Мест: {more}
 Project: {}	Проект: {}
@@ -1395,7 +1392,7 @@ Split	Рядом
 Diff focus	Фокус на изменениях
 Detailed	Подробно
 Suggest next message	Предлагать следующее сообщение
-When a turn ends, the empty field shows in grey what the agent thinks you write next. Tab takes it. Off: the field stays empty.	Когда ход заканчивается, пустое поле серым показывает то, что агент считает вашим следующим сообщением. Tab принимает его. Если выключено, поле остаётся пустым.
+When a turn ends, the empty field shows in gray what the agent thinks you write next. Tab takes it. Off: the field stays empty.	Когда ход заканчивается, пустое поле серым показывает то, что агент считает вашим следующим сообщением. Tab принимает его. Если выключено, поле остаётся пустым.
 Pin the message at the top	Закреплять сообщение вверху
 While you read an answer, a card at the top of the Thread shows the message it answers. Off: no card.	Пока вы читаете ответ, карточка вверху Треда показывает сообщение, на которое он отвечает. Если выключено, карточки нет.
 Pin the to-dos at the top	Закреплять список дел вверху
@@ -1552,7 +1549,7 @@ Runs	Запуски
 Schemes you made or brought from another terminal	Схемы, которые вы сделали или принесли из другого терминала
 Filter your schemes	Фильтр ваших схем
 No scheme of your own yet	Своих схем пока нет
-Choose + New over a strip above, or import another terminal’s colours below	Нажмите «+ Новая» над полосой выше или импортируйте цвета другого терминала ниже
+Choose + New over a strip above, or import another terminal’s colors below	Нажмите «+ Новая» над полосой выше или импортируйте цвета другого терминала ниже
 No scheme matches	Нет подходящих схем
 Clear the filter to see all of yours	Очистите фильтр, чтобы увидеть все свои
 Couldn’t import a theme: {why}	Не удалось импортировать тему: {why}
@@ -1573,7 +1570,6 @@ Banners when an agent needs you or has finished, while Cursio is behind other wi
 Allowed	Разрешено
 Not allowed	Не разрешено
 Not asked yet	Ещё не спрашивали
-Not known	Неизвестно
 System Settings	Системные настройки
 A path, like ~/.ssh/agent.sock	Путь, например ~/.ssh/agent.sock
 On this Mac	На этом Mac
@@ -1825,7 +1821,6 @@ A download was refused: downloads are not kept here	Загрузка откло�
 That link leaves the web and was not followed	Эта ссылка выходит за пределы веба, поэтому переход не выполнен
 That file cannot be shown here and was not downloaded	Этот файл нельзя показать здесь, и он не был скачан
 The agent has no browser open	У агента не открыт браузер
-The page could not be opened	Не удалось открыть страницу
 The page stopped and was loaded again	Страница остановилась и была загружена заново
 Browsing data cleared	Данные просмотра очищены
 Browsing data could not be cleared	Не удалось очистить данные просмотра
@@ -1877,8 +1872,7 @@ The browser stopped	Браузер остановился
 Looking for the browser…	Ищем браузер…
 Type an address above, or localhost:PORT to forward it	Введите адрес выше или localhost:PORT, чтобы пробросить порт
 Type an address or click a port above	Введите адрес или нажмите на порт выше
-Open in the Browser (:{first_remote})	Открыть в Браузере (:{first_remote})
-Open in the Browser	Открыть в Браузере
+Open in Browser (:{first_remote})	Открыть в Браузере (:{first_remote})
 Opens the remote port here	Открывает удалённый порт здесь
 Forwards 127.0.0.1:{remote} over SSH and opens it here	Пробрасывает 127.0.0.1:{remote} по SSH и открывает здесь
 Open localhost:{first_port}	Открыть localhost:{first_port}
@@ -2023,7 +2017,6 @@ Branch copied	Ветка скопирована
 Pull request link copied	Ссылка на пулл-реквест скопирована
 # src/workspace/card/session_select.rs
 {count} chosen	Выбрано: {count}
-{n} session archived, not deleted: Show archived in the funnel lists it again.	Заархивирована {n} сессия, не удалена: «Показать архивные» в фильтре покажет её снова.	Заархивировано {n} сессии, не удалены: «Показать архивные» в фильтре покажет их снова.	Заархивировано {n} сессий, не удалены: «Показать архивные» в фильтре покажет их снова.
 Unarchive	Вернуть из архива
 Let go of them	Снять выбор
 # src/workspace/card/session_show.rs
@@ -2055,7 +2048,7 @@ Removed {name}: what runs there carries on	Удалён {name}: то, что т�
 No Thread is waiting to go on after the restart	Нет Тредов, ожидающих продолжения после перезапуска
 # src/workspace/customize_view.rs
 {place}, hides when not in use	{place}, скрывается, когда не используется
-Change Theme…	Сменить тему…
+Change theme…	Сменить тему…
 Hides when not in use	Скрывается, когда не используется
 # src/workspace/each_rows.rs
 Put the panes away	Убрать панели
@@ -2265,8 +2258,7 @@ Drag to keep it open	Перетащите, чтобы оставить откр�
 All computers	Все компьютеры
 # src/workspace/strip_scope.rs
 All projects	Все проекты
-Open Folder…	Открыть папку…
-Add Computer…	Добавить компьютер…
+Add computer…	Добавить компьютер…
 Open {folder}	Открыть {folder}
 No project matches	Нет подходящих проектов
 Show the tabs of one project	Показать вкладки одного проекта
@@ -2516,7 +2508,7 @@ Prefix {glyphs}	Префикс {glyphs}
 Cursio reads the UTF-8 config files of Ghostty, WezTerm (Lua) and Alacritty (TOML or YAML), the JSON settings of Windows Terminal, and the XML or binary property lists of iTerm2 and Terminal.app.	Cursio читает конфигурационные файлы Ghostty, WezTerm (Lua) и Alacritty (TOML или YAML) в UTF-8, настройки Терминала Windows в JSON, а также XML- и двоичные списки свойств iTerm2 и программы «Терминал» из macOS.
 Written to {}.	Записано в {}.
 There was no config before this one, so there is no copy to keep.	До этого конфига другого не было, поэтому копии для хранения нет.
-The colours are a look of their own, “{}”, and it is chosen.	Цвета вынесены в отдельную схему «{}», и она выбрана.
+The colors are a look of their own, “{}”, and it is chosen.	Цвета вынесены в отдельную схему «{}», и она выбрана.
 Read again	Прочитать снова
 Read	Прочитать
 From {}	Из {}
@@ -2585,7 +2577,6 @@ A folder you opened, or a folder with a git repository.	Папка, котору
 No project	Без проекта
 # src/quick_entry.rs
 New Thread in {project}	Новый Тред в {project}
-New Task…	Новая задача…
 Reply to {name}…	Ответить {name}…
 Ask an agent, reply to an ask, or start a new Thread…	Спросите агента, ответьте на вопрос или начните новый Тред…
 {name} is not there	{name}: не найдено
@@ -2596,8 +2587,8 @@ Ask an agent, reply to an ask, or start a new Thread…	Спросите аге�
 A reply to {name} takes words only: take the files off to answer, or send them when it has answered	Ответ для {name} принимает только текст: уберите файлы, чтобы ответить, или отправьте их, когда он ответит
 {name} asks in its Thread: open it with {} to answer	{name} спрашивает в своём Треде: откройте его через {}, чтобы ответить
 {name} asks to choose: press {from_to}, or answer in Cursio	{name} просит выбрать: нажмите {from_to} или ответьте в Cursio
-Quick Entry: {} is not available: {error}	Быстрый ввод: {} недоступно: {error}
-Quick Entry: the shortcut in the settings is not valid: {why}	Быстрый ввод: сочетание клавиш в настройках недопустимо: {why}
+Quick entry: {} is not available: {error}	Быстрый ввод: {} недоступно: {error}
+Quick entry: the shortcut in the settings is not valid: {why}	Быстрый ввод: сочетание клавиш в настройках недопустимо: {why}
 # src/quick_entry_ui.rs
 {n} file is the most that goes with a message	К сообщению можно приложить не больше {n} файла	К сообщению можно приложить не больше {n} файлов	К сообщению можно приложить не больше {n} файлов
 That pane has gone: sending to {}	Этой панели уже нет: отправка в {}
@@ -2655,7 +2646,7 @@ the font	шрифт
 the scrollback	история прокрутки
 the window size	размер окна
 showing over full-screen apps	показ поверх полноэкранных приложений
-Sending to {machine}...	Отправка на {machine}...
+Sending to {machine}…	Отправка на {machine}…
 cannot read config.toml: {}; the settings in use stay	не удаётся прочитать config.toml: {}; действующие настройки остаются
 config.toml has a mistake at {at}; the settings in use stay	в config.toml ошибка: {at}; действующие настройки остаются
 config.toml taken up	config.toml применён
@@ -2947,9 +2938,7 @@ It is listed under its Manager's row	Он указан под строкой с�
 # src/workspace/managers.rs
 This Cursio server was started by an older app. Quit Cursio with “Quit and End All Panes” and open it again to use managers.	Этот сервер Cursio запущен более старым приложением. Завершите Cursio командой «Завершить, остановив все панели» и откройте снова, чтобы пользоваться менеджерами.
 Needs a newer server: Quit and End All Panes, then open Cursio again	Нужен более новый сервер: «Завершить, остановив все панели», затем снова откройте Cursio
-Add to Manager…	Добавить к Менеджеру…
-Brief this Manager	Дать задание этому Менеджеру
-Unmark this Manager	Снять отметку с этого Менеджера
+Add to manager…	Добавить к Менеджеру…
 Marked as a Manager	Отмечен как Менеджер
 Manager mark taken away	Отметка Менеджера снята
 The brief is on its line: read it, then send	Задание в его строке: прочитайте и отправьте
@@ -3070,16 +3059,16 @@ Enter a full URL	Введите полный URL
 Must match {pattern}	Должно соответствовать {pattern}
 # src/acp/omp_form.rs
 Choice {number}	Вариант {number}
-The form could not be answered ({field}: {why}), so it was cancelled and the turn is over.	На форму не удалось ответить ({field}: {why}), поэтому она отменена, и ход завершён.
-The form could not be answered ({why}), so it was cancelled and the turn is over.	На форму не удалось ответить ({why}), поэтому она отменена, и ход завершён.
+The form could not be answered ({field}: {why}), so it was canceled and the turn is over.	На форму не удалось ответить ({field}: {why}), поэтому она отменена, и ход завершён.
+The form could not be answered ({why}), so it was canceled and the turn is over.	На форму не удалось ответить ({why}), поэтому она отменена, и ход завершён.
 # src/acp/omp_helper.rs
 More calls of this helper are left out.	Остальные вызовы этого помощника пропущены.
 # src/acp/omp_rpc.rs
-The question was cancelled, so the turn is over.	Вопрос отменён, поэтому ход завершён.
+The question was canceled, so the turn is over.	Вопрос отменён, поэтому ход завершён.
 A long message from omp came in pieces that did not fit together, so it was left out.	Длинное сообщение от omp пришло частями, которые не сошлись, поэтому оно пропущено.
 The MCP server {name} did not start: {why}	MCP-сервер {name} не запустился: {why}
-omp asked for something this build cannot show yet, so it was cancelled.	omp запросил то, что эта сборка пока не умеет показывать, поэтому запрос отменён.
-omp asked a form with nothing in it that can be answered, so it was cancelled and the turn is over.	omp прислал форму, в которой не на что отвечать, поэтому она отменена, и ход завершён.
+omp asked for something this build cannot show yet, so it was canceled.	omp запросил то, что эта сборка пока не умеет показывать, поэтому запрос отменён.
+omp asked a form with nothing in it that can be answered, so it was canceled and the turn is over.	omp прислал форму, в которой не на что отвечать, поэтому она отменена, и ход завершён.
 # src/acp/omp_tree.rs
 omp could not read the tree	omp не смог прочитать дерево
 # src/acp_registry/parse.rs
@@ -3233,7 +3222,7 @@ No sessions yet	Сессий пока нет
 Start one with a new Thread	Начните её с нового Треда
 The session did not load	Сессия не загрузилась
 Agent tiles	Плитки агентов
-Marks of the agents at 12, 14, 16, 20 and 24, in the two looks: Plain, then Colour	Значки агентов в размерах 12, 14, 16, 20 и 24 в двух видах: простом, затем цветном
+Marks of the agents at 12, 14, 16, 20 and 24, in the two looks: Plain, then Color	Значки агентов в размерах 12, 14, 16, 20 и 24 в двух видах: простом, затем цветном
 # src/dictation.rs
 Heard nothing	Ничего не услышано
 # src/doctor/standing.rs
@@ -3374,7 +3363,7 @@ There is no file {path} on {host}.	На {host} нет файла {path}.
 {path} has a name that cannot be a file here.	У {path} имя, которое здесь не может быть файлом.
 The folder {folder} is not there. Cursio does not make folders: make it first.	Папки {folder} нет. Cursio не создаёт папки: сначала создайте её.
 {path} is a folder here: choose another folder.	{path} здесь — папка: выберите другую папку.
-Cancelled. Nothing was left behind.	Отменено. Ничего не осталось.
+Canceled. Nothing was left behind.	Отменено. Ничего не осталось.
 The file came short to {host} ({said}): it was not put in place, and nothing was left there. The file may have changed while it was sent.	Файл дошёл до {host} не целиком ({said}): он не поставлен на место, и там ничего не осталось. Возможно, файл изменился, пока отправлялся.
 {name} was not sent. {question} Send it from the computer's row in the settings, which asks first.	{name} не отправлен. {question} Отправьте его из строки компьютера в настройках: она сначала спросит.
 Sent {names} to {host}:{inside}	Отправлено {names} на {host}:{inside}
@@ -3887,16 +3876,16 @@ Focus filter	Перейти к фильтру
 focus filter narrow tabs list sidebar foot funnel type words keyboard field	фокус фильтр сузить вкладки список боковая панель низ воронка ввод слова клавиатура поле
 Refresh sessions	Обновить сессии
 refresh sessions session reload rescan read again list earlier past previous	обновить сессии сессия перезагрузить перечитать заново список прежние прошлые предыдущие
-Set update channel...	Выбрать канал обновлений...
+Set update channel…	Выбрать канал обновлений…
 set update channel stable preview beta pre-release release version cursio	выбрать канал обновлений стабильный предпросмотр бета пререлиз релиз версия
-Set update automation...	Настроить автоматизацию обновлений...
+Set update automation…	Настроить автоматизацию обновлений…
 set update automation automatic automatically auto download install look check manual cursio	настроить автоматизация обновлений автоматически авто загрузка скачать установить проверять проверка вручную
 Copy diagnostics report	Скопировать отчёт диагностики
 copy debug info diagnostics report issue clipboard paste doctor health hooks plugins cursio	скопировать отладка сведения диагностика отчёт проблема буфер обмена вставить доктор состояние хуки плагины
-Select Update Channel...	Выбор канала обновлений...
+Select update channel…	Выбор канала обновлений…
 Channel	Канал
 Update channel	Канал обновлений
-Select Update Automation...	Выбрать автоматизацию обновлений...
+Select update automation…	Выбрать автоматизацию обновлений…
 Update automation	Автоматизация обновлений
 Stable	Стабильный
 Look for updates	Проверять обновления
@@ -3935,8 +3924,8 @@ Move {n} tab into current tab	Переместить {n} вкладку в те�
 Close {n} tab	Закрыть {n} вкладку	Закрыть {n} вкладки	Закрыть {n} вкладок
 Put-away windows	Убранные окна
 The strip of the windows that are put away stands at this corner	Полоса убранных окон стоит в этом углу
-Move put-away windows...	Переместить убранные окна...
-Select Corner for Put-away Windows...	Выберите угол для убранных окон...
+Move put-away windows…	Переместить убранные окна…
+Select corner for put-away windows…	Выберите угол для убранных окон…
 put away windows floating minimized minimised hidden strip capsules chips taskbar corner move top bottom left right panes	убрать убранные окна плавающие свёрнутые спрятанные полоса капсулы чипы панель угол переместить вверху внизу слева справа панели
 Show back and forward buttons	Показывать кнопки «Назад» и «Вперёд»
 Hide back and forward buttons	Скрывать кнопки «Назад» и «Вперёд»
@@ -4119,7 +4108,6 @@ A vendor may read logins that take turns at a limit as misuse. Turn this on only
 Find an agent	Найти агента
 Agents from the registry of the Agent Client Protocol project. Opening it reads one file from the internet.	Агенты из реестра проекта Agent Client Protocol. При его открытии читается один файл из интернета.
 Cursio downloads and runs nothing, and Add only fills in the form for an agent of your own.	Cursio ничего не скачивает и не запускает, а «Добавить» лишь заполняет форму для своего агента.
-Search agents	Поиск агентов
 No network	Нет сети
 The list is too big to read	Список слишком большой, чтобы его прочитать
 The list could not be read	Список не удалось прочитать
@@ -4285,7 +4273,7 @@ The text, with {{variables}} (\\n is a new line)	Текст с переменн�
 A folder with a SKILL.md, like ~/skills/review	Папка с файлом SKILL.md, например ~/skills/review
 Name, like review	Имя, например review
 Or its instructions, in a line	Или его инструкции одной строкой
-A program and its words, or an address (https://...)	Программа с аргументами или адрес (https://...)
+A program and its words, or an address (https://…)	Программа с аргументами или адрес (https://…)
 NAME=VALUE for its environment or headers, if any	NAME=VALUE для его окружения или заголовков, если они есть
 Name, like files	Имя, например files
 Explain what {{file}} does in five lines.	Объясни в пяти строках, что делает {{file}}.
@@ -4340,11 +4328,11 @@ Turn on Banners and Dock badge above to use the Banner and Badge columns	Вкл�
 
 # Settings: src/settings_ui/page_leads.rs
 Updates, what a new tab opens, what Cursio does at start, and whether the computer sleeps while agents work.	Обновления, что открывает новая вкладка, что делает Cursio при запуске и засыпает ли компьютер, пока работают агенты.
-How the window looks: theme and colours, tabs, size, icons and style.	Как выглядит окно: тема и цвета, вкладки, размер, значки и стиль.
+How the window looks: theme and colors, tabs, size, icons and style.	Как выглядит окно: тема и цвета, вкладки, размер, значки и стиль.
 When Cursio tells you that an agent has finished or needs you.	Когда Cursio сообщает, что агент закончил или ждёт вас.
 The keys that work from any app and the key of each command in the window.	Клавиши, которые работают из любого приложения, и клавиша каждой команды в окне.
 Dictation types what you say into the pane that has the keyboard.	Диктовка вводит то, что вы говорите, в панель, у которой клавиатура.
-How a Terminal pane works: copy and paste, scrolling, commands, history, the cursor, colours and the font.	Как работает панель Терминала: копирование и вставка, прокрутка, команды, история, курсор, цвета и шрифт.
+How a Terminal pane works: copy and paste, scrolling, commands, history, the cursor, colors and the font.	Как работает панель Терминала: копирование и вставка, прокрутка, команды, история, курсор, цвета и шрифт.
 The rail of agents at the edge of the window: when it shows, where it sits, and what it tells you.	Боковая полоса агентов у края окна: когда она показывается, где стоит и что она сообщает.
 Computers you reach over ssh: add one, check that Cursio is there, and open tabs and agents on it.	Компьютеры, к которым вы подключаетесь по ssh: добавьте один, проверьте, что там есть Cursio, и открывайте на нём вкладки и агентов.
 Automations start an agent for you at set times, and keep a record of what each run did.	Автоматизации запускают для вас агента в заданное время и хранят запись о том, что сделал каждый запуск.
@@ -4370,7 +4358,7 @@ Evens out a tab's panes whenever one opens or closes, but for a divider that you
 Draws the panes that do not have the keyboard less clear: Surface is the frame and head, Content is what is in the pane	Рисует панели без клавиатуры менее чётко: «Поверхность» — рамка и шапка, «Содержимое» — то, что в панели
 How much of a faded pane is taken away; it does nothing while no pane is set to fade	Насколько блекнет панель; ничего не меняет, пока ни одна панель не настроена на затухание
 Draws every pane less clear while another window or app is in front	Рисует все панели менее чётко, пока впереди другое окно или приложение
-The colour of the line round the pane that has the keyboard: the theme's own, its accent or its text colour, or a colour of the terminal's palette	Цвет линии вокруг панели с клавиатурой: собственный цвет темы, её акцент или цвет её текста, либо цвет из палитры терминала
+The color of the line round the pane that has the keyboard: the theme's own, its accent or its text color, or a color of the terminal's palette	Цвет линии вокруг панели с клавиатурой: собственный цвет темы, её акцент или цвет её текста, либо цвет из палитры терминала
 How thick that line is: one, two or three points	Толщина этой линии: один, два или три пункта
 How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does Reduce motion in System Settings	Как эта линия переходит от одной панели к другой: «Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу, так же делает «Меньше движения» в системных настройках
 How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does the setting of the system for less motion	Как эта линия переходит от одной панели к другой: «Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу, так же делает системная настройка меньшего движения
@@ -4431,8 +4419,8 @@ Tab numbers	Номера вкладок
 Hold {} for a moment and the first nine tabs show their numbers	Задержите {} на мгновение, и первые девять вкладок покажут свои номера
 Tab icon bounce	Подпрыгивание значка вкладки
 A tab that is not in front hops again and again when its agent finishes or asks, until you look at it	Вкладка, которая не впереди, снова и снова подпрыгивает, когда её агент заканчивает или спрашивает, пока вы на неё не посмотрите
-Tab icon colour	Цвет значка вкладки
-Plain icons have no colour to take away	У простых значков нет цвета, который можно убрать
+Tab icon color	Цвет значка вкладки
+Plain icons have no color to take away	У простых значков нет цвета, который можно убрать
 Shell icons	Значки оболочек
 Plain is one prompt for every tab with no agent	«Простые» — один значок приглашения для каждой вкладки без агента
 Smart	Умный
@@ -4536,7 +4524,7 @@ An automation	Автоматизация без имени
 Not read	Не прочитано
 
 # Settings: src/settings_ui/scheme_editor_row.rs
-The colours of the scheme in use; a new scheme starts with + New below	Цвета используемой схемы; новая схема создаётся кнопкой «+ Новая» ниже
+The colors of the scheme in use; a new scheme starts with + New below	Цвета используемой схемы; новая схема создаётся кнопкой «+ Новая» ниже
 Edit…	Изменить…
 
 # Settings: src/settings_ui/selection_rows.rs
@@ -4544,7 +4532,7 @@ Round where the outline of the selection turns	Скругление там, гд
 The look's own, or like #264f78	Как в оформлении или вроде #264f78
 The text's own, or like #ffffff	Как у текста или вроде #ffffff
 Selection	Выделение текста
-Not a colour: write it as #rrggbb	Не цвет: запишите его как #rrggbb
+Not a color: write it as #rrggbb	Не цвет: запишите его как #rrggbb
 As #rrggbb; empty is the look's own	В виде #rrggbb; пусто — как в оформлении
 Fill	Заливка
 Text	Текст
@@ -4734,12 +4722,12 @@ Kinds of link that open another program without asking	Виды ссылок, к
 name, extends, family, background, foreground, cursor, selection, accent and ansi	name, extends, family, background, foreground, cursor, selection, accent и ansi
 line {line}, column {column}: {why}	строка {line}, столбец {column}: {why}
 {key} is a word in quotes	{key} — слово в кавычках
-{} is no colour for {key}; write it as "#rrggbb"	{} — не цвет для {key}; запишите его как "#rrggbb"
+{} is no color for {key}; write it as "#rrggbb"	{} — не цвет для {key}; запишите его как "#rrggbb"
 extends names no look; leave the line out to start from Cursio Dark	extends не называет никакого оформления; уберите строку, чтобы начать с Cursio Dark
 family is light or dark, and not {}	family — это light или dark, а не {}
-ansi has {} colours and wants 16; or name the ones to change under [ansi], as red and bright_red	в ansi цветов: {}, а нужно 16; или назовите те, что менять, в разделе [ansi], например red и bright_red
-{} is no ansi colour; they are {}	{} — не цвет ansi; доступны: {}
-ansi is a list of 16 colours, or a table that names the ones to change (red, bright_red ...)	ansi — это список из 16 цветов или таблица с названиями тех, что менять (red, bright_red ...)
+ansi has {} colors and wants 16; or name the ones to change under [ansi], as red and bright_red	в ansi цветов: {}, а нужно 16; или назовите те, что менять, в разделе [ansi], например red и bright_red
+{} is no ansi color; they are {}	{} — не цвет ansi; доступны: {}
+ansi is a list of 16 colors, or a table that names the ones to change (red, bright_red …)	ansi — это список из 16 цветов или таблица с названиями тех, что менять (red, bright_red …)
 {} is not a key of a look; the keys are {keys}	{} — не ключ оформления; ключи: {keys}
 {first}; and {more} more below	{first}; и ещё {more} ниже
 {} is not a name for a look: use lower-case letters, digits and dashes, as midnight-blue.toml	{} — не имя оформления: используйте строчные буквы, цифры и дефисы, как в midnight-blue.toml
@@ -4776,14 +4764,14 @@ There is already a scheme called {other}	Схема с именем {other} уж
 # Settings: src/theme/custom/edit/worry.rs
 Text is hard to read on this background	Текст трудно читать на этом фоне
 Words that say how things stand are hard to read on this background	Слова о состоянии трудно читать на этом фоне
-Some colours of the terminal are hard to see on this background	Некоторые цвета терминала трудно различить на этом фоне
-Buttons and links in this colour are hard to read	Кнопки и ссылки этого цвета трудно читать
+Some colors of the terminal are hard to see on this background	Некоторые цвета терминала трудно различить на этом фоне
+Buttons and links in this color are hard to read	Кнопки и ссылки этого цвета трудно читать
 The cursor is hard to see on this background	Курсор трудно увидеть на этом фоне
-A selection in this colour is hard to see	Выделение этого цвета трудно увидеть
-Text is hard to read inside a selection in this colour	Текст внутри выделения этого цвета трудно читать
+A selection in this color is hard to see	Выделение этого цвета трудно увидеть
+Text is hard to read inside a selection in this color	Текст внутри выделения этого цвета трудно читать
 
 # Settings: src/theme/custom/save.rs
-The {} colour is not finished: write it as #rrggbb	Цвет «{}» не дописан: запишите его как #rrggbb
+The {} color is not finished: write it as #rrggbb	Цвет «{}» не дописан: запишите его как #rrggbb
 {name} is a name that Cursio keeps for a scheme of its own; add a word to it	{name} — имя, которое Cursio держит для своей схемы; добавьте к нему слово
 There is already a scheme with the file name {id}; change a word of the name	Схема с именем файла {id} уже есть; измените слово в имени
 Cursio reads {} schemes of your own, and there are that many; delete one first	Cursio читает ваших схем не больше {}, и столько уже есть; сначала удалите одну
@@ -4791,7 +4779,7 @@ Cursio keeps no more schemes of your own while it runs; delete one, or start it 
 
 # Settings: src/theme_editor_ui.rs
 Name of the scheme	Имя схемы
-The window shows each colour as you type it. Revert puts back what the sheet began with, and closing puts the window back.	Окно показывает каждый цвет по мере ввода. «Вернуть» возвращает то, с чего начался лист, а закрытие возвращает окно в прежний вид.
+The window shows each color as you type it. Revert puts back what the sheet began with, and closing puts the window back.	Окно показывает каждый цвет по мере ввода. «Вернуть» возвращает то, с чего начался лист, а закрытие возвращает окно в прежний вид.
 APPEARANCE	ОФОРМЛЕНИЕ
 Edit this scheme	Изменить эту схему
 New scheme	Новая схема
@@ -4940,7 +4928,6 @@ No changes	Нет изменений
 Not in a git repository	Не в репозитории git
 What you change shows here, to review and commit	Здесь видно, что вы изменили: можно проверить и закоммитить
 Undo works without it. Run git init in this folder to start one	Отмена работает и без репозитория. Выполните git init в этой папке, чтобы завести его
-Go to a Project	Перейти к проекту
 Your agents' sessions show here, to open again	Здесь появятся сессии ваших агентов, чтобы открыть их снова
 Retry	Повторить попытку
 Load	Загрузить
@@ -5145,7 +5132,6 @@ Only in Archived ({count})	Только в архиве ({count})
 The agent never gave these a title: each is called by the agent, and a press lists them by time	Агент не дал им названий: каждая называется так, как её назвал агент, а нажатие покажет их по времени
 Pin to the top	Закрепить вверху
 Open as Thread	Открыть как Тред
-Copy session id	Копировать id сессии
 Copy resume command	Копировать команду возобновления
 Reveal the file in Finder	Показать файл в Finder
 What was done to the sessions could not be saved: {why}	Не удалось сохранить сделанное с сессиями: {why}
@@ -5624,10 +5610,10 @@ There is no {shown} yet: {} has not kept a command so far.	{shown} пока не
 {shown} could not be read: {}	Не удалось прочитать {shown}: {}
 Update Cursio on {there}	Обновить Cursio на {there}
 Update Cursio on this computer	Обновить Cursio на этом компьютере
-Send file to {there}...	Отправить файл на {there}...
-Send file to this computer...	Отправить файл на этот компьютер...
-Fetch file from {there}...	Получить файл с {there}...
-Fetch file from this computer...	Получить файл с этого компьютера...
+Send file to {there}…	Отправить файл на {there}…
+Send file to this computer…	Отправить файл на этот компьютер…
+Fetch file from {there}…	Получить файл с {there}…
+Fetch file from this computer…	Получить файл с этого компьютера…
 from {there}	с {there}
 from this computer	с этого компьютера
 Switch to dark	Переключить на тёмную
@@ -5819,7 +5805,7 @@ asking the agent	просим агента
 waiting for the checks	ждём проверки
 no check has passed yet, it will not merge on none	ни одна проверка ещё не пройдена, без них слияния не будет
 GitHub did not say how a check stands	GitHub не сообщил, в каком состоянии проверка
-a check was cancelled, run it again on GitHub	проверка отменена, запустите её снова на GitHub
+a check was canceled, run it again on GitHub	проверка отменена, запустите её снова на GitHub
 a check is failing	проверка не проходит
 waiting for the agent to finish	ждём, пока агент закончит
 waiting, you are typing in the Thread	ждём: вы печатаете в Треде
@@ -5855,7 +5841,7 @@ Orange	Оранжевый
 Pink	Розовый
 Purple	Фиолетовый
 Teal	Бирюзовый
-No colour	Без цвета
+No color	Без цвета
 # src/workspace/project_follow.rs
 {machine} is not in the config any more.	{machine} больше нет в конфигурации.
 No project of {machine} yet: open a pane in a folder with a git repository.	У {machine} пока нет проекта: откройте панель в папке с репозиторием git.
@@ -6003,7 +5989,7 @@ what the checks say is not known	что говорят проверки, неи�
 {number} {state}, conflicts with {}, {checks}	{number} {state}, конфликт с {}, {checks}
 passed	пройдена
 skipped	пропущена
-cancelled	отменена
+canceled	отменена
 not checked yet	ещё не проверялось
 checked just now	проверено только что
 last checked {}	последняя проверка {}
@@ -6055,8 +6041,8 @@ Put the tab list away	Убрать список вкладок
 # src/workspace/start_tab.rs
 That agent cannot be started now	Этого агента сейчас нельзя запустить
 # src/workspace/switch_cover.rs
-Opening {} in Terminal...	Открываем {} в Терминале...
-Opening the Thread...	Открываем Тред...
+Opening {} in Terminal…	Открываем {} в Терминале…
+Opening the Thread…	Открываем Тред…
 {} did not open in Terminal	{} не открылся в Терминале
 The Thread did not open	Тред не открылся
 {} did not open in Terminal after {after}. This is the pane as it is.	{} не открылся в Терминале за {after}. Это панель как есть.
@@ -6115,7 +6101,7 @@ Close {n} tab, {held} of them pinned or locked? Do it again to confirm	Закр�
 # src/workspace/tab_stack.rs
 Right click marks it	Правый щелчок отмечает её
 # src/workspace/tasks.rs
-Task cancelled. Its worktree is still there	Задача отменена. Её рабочее дерево осталось на месте
+Task canceled. Its worktree is still there	Задача отменена. Её рабочее дерево осталось на месте
 files in it changed since the question was asked: look at it again	файлы в нём изменились с тех пор, как был задан вопрос: посмотрите ещё раз
 {name} was archived, and its branch {branch} with it: it was merged.	{name}: отправлено в архив вместе с веткой {branch}, потому что она была слита.
 {name} was archived. Its branch {branch} is kept, with its commits.	{name}: отправлено в архив. Ветка {branch} сохранена вместе с коммитами.
@@ -6300,7 +6286,6 @@ it is too big to be one of these	он слишком велик для этог�
 cannot keep its words in {}: {}	не удаётся сохранить его сообщения в {}: {}
 cannot keep its words	не удаётся сохранить его сообщения
 cannot run {}: {}	не удаётся запустить {}: {}
-it ended with {code}	завершился с кодом {code}
 it was ended by a signal	завершён сигналом
 it did not end in {}	не завершился за {}
 the submodules are left empty: {}	подмодули остались пустыми: {}
@@ -6320,7 +6305,7 @@ it was not made by Cursio, so Cursio does not take it away	его создал �
 it is locked: unlock it with git first	оно заблокировано: сначала разблокируйте его через git
 it has {}	в нём {}
 setup not run: .cursio/worktree.toml has a setup command; pass --setup to run it	настройка не выполнена: в .cursio/worktree.toml есть команда настройки; передайте --setup, чтобы выполнить её
-no agent is called {lower} ({}, ...)	агента с именем {lower} нет ({}, ...)
+no agent is called {lower} ({}, …)	агента с именем {lower} нет ({}, …)
 say the project with --repo or with --pane, not both	укажите проект через --repo или через --pane, но не обоими сразу
 where is this? ({})	где это? ({})
 setup   running: {command}	настройка   выполняется: {command}
@@ -6377,7 +6362,7 @@ Time	Время
 # src/chat_offer.rs
 A folder of the project: type its name	Папка проекта: введите её имя
 A function, a type or a constant: type its name	Функция, тип или константа: введите её имя
-A page of the web, summarised: paste its address	Страница из интернета в пересказе: вставьте её адрес
+A page of the web, summarized: paste its address	Страница из интернета в пересказе: вставьте её адрес
 An earlier Thread of this project: type its name	Более ранний Тред этого проекта: введите его название
 A commit or a branch of this clone: type what it said, or its name	Коммит или ветка этого клона: введите слова из сообщения или имя
 What changed and is not committed, as a patch	Что изменилось и не закоммичено, в виде патча
@@ -6824,7 +6809,6 @@ Push to the remote	Отправить в удалённый репозитори
 The first push sets what this branch follows	Первая отправка задаёт, за чем следует эта ветка
 Create a pull request from this branch	Создать пулл-реквест из этой ветки
 Opens the sheet to write it: nothing is created before you press Create	Открывает лист, где его можно написать: ничего не создаётся, пока вы не нажмёте «Создать»
-Not committed	Не закоммичено
 Pushing…	Отправляем изменения…
 {shown} commit not pushed	{shown} коммит не отправлен	{shown} коммита не отправлено	{shown} коммитов не отправлено
 Not pushed yet	Ещё не отправлено
@@ -6904,7 +6888,6 @@ Switch anyway	Всё равно переключить
 Subscription	Подписка
 # src/chat_ui/link_ask.rs
 Open external link?	Открыть внешнюю ссылку?
-Open Link	Открыть ссылку
 # src/chat_ui/link_menu.rs
 Open link	Открыть ссылку
 # src/chat_ui/live_line.rs
@@ -7522,7 +7505,7 @@ drawn by {plugin}	нарисовано плагином {plugin}
 drawn here, with no network	нарисовано здесь, без сети
 Copy Mermaid source	Копировать исходник Mermaid
 Copy the source	Копировать исходник
-No colours to draw in	Нет цветов для рисования
+No colors to draw in	Нет цветов для рисования
 {count} person	{count} человек	{count} человека	{count} человек
 {count} message	{count} сообщение	{count} сообщения	{count} сообщений
 {count} node	{count} узел	{count} узла	{count} узлов
@@ -8067,7 +8050,7 @@ The prices were read on {read_on}, more than {days} days ago, and may have chang
 Not in the amount, for it has no price: {models}.	Не учтено в сумме, потому что у них нет цены: {models}.
 # src/region.rs
 Cursio cannot see the screen yet	Cursio пока не видит экран
-To take a picture of the part you frame, macOS has to let Cursio record the screen. Press Open Settings and switch Cursio on under Privacy & Security › Screen & System Audio Recording (Screen Recording before macOS 15), then press the key again: macOS may ask to reopen Cursio. It records nothing until you point at something, and only what is inside the frame.	Чтобы сделать снимок выбранной области, macOS должна разрешить Cursio запись экрана. Нажмите «Открыть настройки» и включите Cursio в разделе «Конфиденциальность и безопасность» › «Запись экрана и системного звука» (до macOS 15 — «Запись экрана»), затем нажмите клавишу ещё раз: macOS может предложить перезапустить Cursio. Пока вы ни на что не указали, ничего не записывается, а потом записывается только то, что внутри рамки.
+To take a picture of the part you frame, macOS has to let Cursio record the screen. Press Open settings and switch Cursio on under Privacy & Security › Screen & System Audio Recording (Screen Recording before macOS 15), then press the key again: macOS may ask to reopen Cursio. It records nothing until you point at something, and only what is inside the frame.	Чтобы сделать снимок выбранной области, macOS должна разрешить Cursio запись экрана. Нажмите «Открыть настройки» и включите Cursio в разделе «Конфиденциальность и безопасность» › «Запись экрана и системного звука» (до macOS 15 — «Запись экрана»), затем нажмите клавишу ещё раз: macOS может предложить перезапустить Cursio. Пока вы ни на что не указали, ничего не записывается, а потом записывается только то, что внутри рамки.
 macOS has not let Cursio record the screen. Switch Cursio on under Privacy & Security › Screen & System Audio Recording, then point again ({why})	Система не разрешила Cursio записывать экран. Включите Cursio в разделе «Конфиденциальность и безопасность» › «Запись экрана и системного звука», затем выделите область снова ({why})
 the screen can only be pictured on a Mac	снимок экрана можно сделать только на Mac
 screencapture could not be run: {why}	не удалось запустить screencapture: {why}
@@ -8083,7 +8066,7 @@ Timed out	Время вышло
 The panes of {title} are gone	Панелей {title} больше нет
 # src/selection_look.rs
 The pane's text reads {read} to 1 on it; needs {least}. The look's own fill is used	Контраст текста панели на нём {read} к 1, нужно {least}. Используется заливка самой темы
-Reads {read} to 1 on the fill; needs {least}. The look's own text colour is used	Читается как {read} к 1 на этой заливке; нужно {least}. Используется собственный цвет текста оформления
+Reads {read} to 1 on the fill; needs {least}. The look's own text color is used	Читается как {read} к 1 на этой заливке; нужно {least}. Используется собственный цвет текста оформления
 # src/session.rs
 a picture was not shown: {words}	картинка не показана: {words}
 the session server hung up before it said welcome	сервер сессий разорвал связь, не прислав приветствие
@@ -8172,21 +8155,19 @@ Keep tab with project	Оставить вкладку с проектом
 Let tab go of project	Отпустить вкладку от проекта
 Close other tabs	Закрыть остальные вкладки
 Close tabs to the right	Закрыть вкладки справа
-Reopen closed tab...	Открыть закрытую вкладку снова...
+Reopen closed tab…	Открыть закрытую вкладку снова…
 Close all tabs of this project	Закрыть все вкладки этого проекта
 Mark this agent	Отметить этого агента
-Change theme...	Сменить тему...
-Import theme file...	Импортировать файл темы...
-Change light theme...	Сменить светлую тему...
-Change dark theme...	Сменить тёмную тему...
+Import theme file…	Импортировать файл темы…
+Change light theme…	Сменить светлую тему…
+Change dark theme…	Сменить тёмную тему…
 Enable translucent window	Включить полупрозрачное окно
 Archived sessions	Архивные сессии
 Open tools for agents	Открыть инструменты для агентов
 Switch to vertical tabs	Перейти на вертикальные вкладки
 Switch to horizontal tabs	Перейти на горизонтальные вкладки
 Archive task	Архивировать задачу
-Commit...	Сделать коммит...
-Create pull request...	Создать пулл-реквест...
+Commit…	Сделать коммит…
 Stage all	Добавить всё в индекс
 Next agent that waits, on any computer	Следующий агент, который ждёт, на любом компьютере
 Show the rail over full-screen apps	Показывать боковую полосу поверх полноэкранных приложений
@@ -8196,22 +8177,22 @@ Show output as tree	Показать вывод в виде дерева
 Show output as table	Показать вывод в виде таблицы
 Format JSON output	Форматировать вывод JSON
 Show stack trace	Показать трассу стека
-Report a problem...	Сообщить о проблеме...
-Forward a port...	Пробросить порт...
+Report a problem…	Сообщить о проблеме…
+Forward a port…	Пробросить порт…
 Update Cursio there	Обновить Cursio там
-Send a file there...	Отправить туда файл...
-Fetch a file from there...	Получить оттуда файл...
-Insert prompt...	Вставить промпт...
-Insert recent path...	Вставить недавний путь...
-Go to recent folder...	Перейти в недавнюю папку...
-Save selection as prompt...	Сохранить выделенное как промпт...
-Run an automation...	Запустить автоматизацию...
+Send a file there…	Отправить туда файл…
+Fetch a file from there…	Получить оттуда файл…
+Insert prompt…	Вставить промпт…
+Insert recent path…	Вставить недавний путь…
+Go to recent folder…	Перейти в недавнюю папку…
+Save selection as prompt…	Сохранить выделенное как промпт…
+Run an automation…	Запустить автоматизацию…
 Show automation runs	Показать запуски автоматизаций
 Unzoom pane	Вернуть размер панели
 Undo the last turn	Отменить последний ход
-Hand off this session...	Передать эту сессию...
-New Thread with...	Новый Тред с...
-New Thread on computer...	Новый Тред на компьютере...
+Hand off this session…	Передать эту сессию…
+New Thread with…	Новый Тред с…
+New Thread on computer…	Новый Тред на компьютере…
 New Manager	Новый Менеджер
 Continue all stopped Threads	Продолжить все остановленные Треды
 Continue all Threads that a restart cut	Продолжить все Треды, прерванные перезапуском
@@ -8223,7 +8204,6 @@ Make this agent a manager	Сделать этого агента менедже�
 Unmark this manager	Снять отметку с этого менеджера
 Brief this manager	Проинструктировать этого менеджера
 Open plugins	Открыть плагины
-Customize agents...	Настроить агентов...
 Customize: skills	Настройка: навыки
 Customize: MCP	Настройка: MCP
 Customize: rules	Настройка: правила
@@ -8239,10 +8219,8 @@ Ask the agent to open the pull request	Попросить агента откр�
 Ask the agent to review	Попросить агента сделать ревью
 Ask the agent to fix the comments	Попросить агента исправить замечания
 Ask the agent to resolve conflicts	Попросить агента разрешить конфликты
-Hand an issue or pull request to an agent...	Передать Issue или пулл-реквест агенту...
-Hand an issue or pull request to the agent in this pane...	Передать Issue или пулл-реквест агенту в этой панели...
-Open folder...	Открыть папку...
-Open repository...	Открыть репозиторий...
+Hand an issue or pull request to an agent…	Передать Issue или пулл-реквест агенту…
+Hand an issue or pull request to the agent in this pane…	Передать Issue или пулл-реквест агенту в этой панели…
 Open scrollback in editor	Открыть историю прокрутки в редакторе
 Open the guide	Открыть руководство
 Enable secure keyboard entry	Включить защищённый ввод с клавиатуры
@@ -8261,9 +8239,9 @@ Session note	Заметка к сессии
 Show more lines	Показать больше строк
 Fold other projects	Свернуть остальные проекты
 Copy pane number	Скопировать номер панели
-Open file at revision...	Открыть файл на ревизии...
+Open file at revision…	Открыть файл на ревизии…
 Clear build output of this Worktree	Очистить результаты сборки в этом Рабочем дереве
-Change keybinding...	Изменить сочетание клавиш...
+Change keybinding…	Изменить сочетание клавиш…
 Copy version info	Скопировать сведения о версии
 Use compact pane heads	Использовать компактные заголовки панелей
 Change option key behavior	Изменить поведение клавиши Option
@@ -8271,7 +8249,7 @@ Change cursor blink interval	Изменить интервал мигания к
 Enable extended palette	Включить расширенную палитру
 Enable idle processes in activity	Включить показ простаивающих процессов в активности
 Enable each process in tabs	Включить показ каждого процесса во вкладках
-Change interface style...	Изменить стиль интерфейса...
+Change interface style…	Изменить стиль интерфейса…
 Hide the tab list until it is needed	Скрывать список вкладок, пока он не нужен
 Always show the tab list	Всегда показывать список вкладок
 Customize view	Настроить вид
@@ -8279,28 +8257,25 @@ Hide the tab list	Скрыть список вкладок
 Show the tab list	Показать список вкладок
 Keep the tab list open	Держать список открытым
 Let the tab list close	Дать списку вкладок закрыться
-Open a link on the screen...	Открыть ссылку на экране...
+Open a link on the screen…	Открыть ссылку на экране…
 Open SSH config file	Открыть файл конфигурации SSH
 Unarchive session	Вернуть сессию из архива
 Copy settings path	Скопировать путь к настройкам
 Show model under Threads	Показывать модель под Тредами
-Use colour file icons	Использовать цветные значки файлов
+Use color file icons	Использовать цветные значки файлов
 Minimize floating pane	Свернуть плавающую панель
 Minimize all floating panes	Свернуть все плавающие панели
 Put the tab list on the right	Поместить список вкладок справа
 Zoom window	Развернуть окно
 Open config file	Открыть файл настроек
 Show the top buttons only on hover while the tab list is away	Показывать верхние кнопки только при наведении, пока список вкладок скрыт
-Join a session...	Присоединиться к сессии...
 Change cursor style	Изменить вид курсора
-Import Thread...	Импортировать Тред...
-Export Thread...	Экспортировать Тред...
+Import Thread…	Импортировать Тред…
 Reveal pane head	Показать заголовок панели
-Export Thread as markdown...	Экспортировать Тред как markdown...
-Go to folder...	Перейти в папку...
+Go to folder…	Перейти в папку…
 Show git blame	Показать git blame
-Change notification position...	Изменить расположение уведомлений...
-Change Terminal font style...	Изменить начертание шрифта терминала...
+Change notification position…	Изменить расположение уведомлений…
+Change Terminal font style…	Изменить начертание шрифта терминала…
 Disable translucent window	Выключить полупрозрачное окно
 Use comfortable rows	Использовать просторные строки
 Use comfortable pane heads	Использовать просторные заголовки панелей
@@ -8322,8 +8297,8 @@ Takes away Cursio's Dock icon at once: it lives in the menu bar. Again to bring 
 Removes the task's Worktree	Удаляет Рабочее дерево задачи
 Takes target and .next out of the task's Worktree	Убирает target и .next из Рабочего дерева задачи
 Lists merged branches and those whose upstream is gone, to delete the ticked ones	Показывает слитые ветки и те, у которых исчез upstream, чтобы удалить отмеченные
-Select Notification Position...	Выберите расположение уведомлений...
-Select Terminal Font Style...	Выберите начертание шрифта терминала...
+Select notification position…	Выберите расположение уведомлений…
+Select Terminal font style…	Выберите начертание шрифта терминала…
 Style	Стиль
 # src/palette.rs
 open thread terminal shell window agent	открыть тред терминал оболочка окно агент вкладка новая
@@ -8643,7 +8618,7 @@ revision commit version history older previous earlier view file show git	рев
 go to switch tab	перейти переключить вкладка
 Go to a tab, session, file or command	Перейти к вкладке, сессии, файлу или команде
 Insert a prompt	Вставить промпт
-Change the key of...	Изменить клавишу команды...
+Change the key of…	Изменить клавишу команды…
 Type it, then Enter	Введите, затем Enter
 Reopen a closed tab	Открыть закрытую вкладку заново
 Run an automation	Запустить автоматизацию
@@ -8653,10 +8628,10 @@ Start a Thread on	Начать Тред на компьютере
 Insert a recent path	Вставка недавнего пути
 Go to a folder	Перейти в папку
 Go to a recent folder	Переход в недавнюю папку
-Select Theme...	Выберите тему...
-Select Light Theme...	Выберите светлую тему...
-Select Dark Theme...	Выберите тёмную тему...
-Select Interface Style...	Выберите стиль интерфейса...
+Select theme…	Выберите тему…
+Select light theme…	Выберите светлую тему…
+Select dark theme…	Выберите тёмную тему…
+Select interface style…	Выберите стиль интерфейса…
 Search the commands you ran	Поиск по выполненным командам
 Thread & Terminal	Тред и терминал
 Thread only	Только Тред
@@ -8738,7 +8713,7 @@ Two letters or more, found as they are written in a line	Две буквы и б
 Words of two letters or more are looked for in the files	В файлах ищутся слова из двух букв и больше
 
 # Scene card: src/chat_ui/scene_card.rs, src/palette.rs
-Scene...	Сцена...
+Scene…	Сцена…
 scene scenes background backdrop wallpaper picture image thread behind glyphs koi duck pond sand beetles ripple sparkle sea colony star chart field lines plain parallax plugin theme dark light choose pick preview	сцена сцены фон обои картинка изображение тред за глифы кои утки пруд песок жуки рябь искры море колония звёзды карта поле линии простой параллакс плагин тема тёмная светлая выбрать выбор предпросмотр
 Scene	Сцена
 No theme	Без темы
@@ -8763,8 +8738,8 @@ Fix its permissions (see Details), then try again	Поправьте права 
 {who} is done for now, {n} background task still runs and will wake it	{who}: пока готово, ещё идёт {n} фоновая задача, она разбудит агента	{who}: пока готово, ещё идут {n} фоновые задачи, они разбудят агента	{who}: пока готово, ещё идут {n} фоновых задач, они разбудят агента
 
 # The install from a disk image (src/install_from_image_ui.rs, src/install_from_image.rs): the small window that copies Cursio into Applications
-Quick Terminal	Быстрый терминал
-Show Quick Terminal	Показать быстрый терминал
+Quick terminal	Быстрый терминал
+Show quick terminal	Показать быстрый терминал
 Opens on	Открывается на
 Pinned to	Прикреплена к
 Width	Ширина
@@ -8780,22 +8755,22 @@ Not in a shared screen, a recording or a screenshot	Не видна при по�
 Mouse	Мышь
 Active window	Активное окно
 Menu bar	Строка меню
-Change Quick Terminal display	Сменить экран быстрого терминала
-Pin Quick Terminal to...	Прикрепить быстрый терминал к...
-Keep Quick Terminal on top	Держать быстрый терминал поверх
-Let Quick Terminal hide when focus is lost	Скрывать быстрый терминал при потере фокуса
-Select Quick Terminal Edge...	Выбрать край для быстрого терминала...
+Change quick terminal display	Сменить экран быстрого терминала
+Pin quick terminal to…	Прикрепить быстрый терминал к…
+Keep quick terminal on top	Держать быстрый терминал поверх
+Let quick terminal hide when focus is lost	Скрывать быстрый терминал при потере фокуса
+Select quick terminal edge…	Выбрать край для быстрого терминала…
 Edge	Край
-Quick Terminal edge	Край быстрого терминала
-Quick Terminal: {} is not available: {error}	Быстрый терминал: {} недоступно: {error}
-Quick Terminal: the shortcut in the settings is not valid: {why}	Быстрый терминал: сочетание клавиш в настройках недопустимо: {why}
-The Quick Terminal is running a program that quitting ends. Quit again to confirm	В быстром терминале работает программа, которую завершит выход. Выйдите ещё раз, чтобы подтвердить
+Quick terminal edge	Край быстрого терминала
+Quick terminal: {} is not available: {error}	Быстрый терминал: {} недоступно: {error}
+Quick terminal: the shortcut in the settings is not valid: {why}	Быстрый терминал: сочетание клавиш в настройках недопустимо: {why}
+The quick terminal is running a program that quitting ends. Quit again to confirm	В быстром терминале работает программа, которую завершит выход. Выйдите ещё раз, чтобы подтвердить
 quick terminal quake dropdown drop-down panel floating pop-up popup over every app hotkey shell show hide toggle terminal window	быстрый терминал quake dropdown выпадающий панель плавающая поверх всех приложений горячая клавиша оболочка показать скрыть переключить терминал окно
 quick terminal quake dropdown display screen monitor mouse pointer active window menu bar primary change cycle	быстрый терминал quake dropdown экран монитор дисплей мышь указатель активное окно строка меню основной сменить переключить
 quick terminal quake dropdown pin edge top bottom left right side attach dock position floating centre center	быстрый терминал quake dropdown прикрепить закрепить край верх низ лево право сторона позиция положение плавающая по центру
 quick terminal quake dropdown keep top stay focus blur hide lost leave click away on top pinned	быстрый терминал quake dropdown держать поверх оставаться фокус потеря скрыть щелчок в сторону закреплена
 # Moving a tab to another project (b4266): src/workspace/tab_to_project.rs, src/workspace/tab_ops.rs, src/workspace/sidebar.rs, src/workspace/tab_group.rs, src/palette.rs
-Move tab to project...	Переместить вкладку в проект...
+Move tab to project…	Переместить вкладку в проект…
 Move tab to previous project	Переместить вкладку в предыдущий проект
 Move tab to next project	Переместить вкладку в следующий проект
 move tab project group session send put join change another other transfer drag heading	переместить перенести вкладка проект группа сессия отправить положить добавить сменить другой другая перетащить заголовок
@@ -8940,7 +8915,6 @@ Signed out of {account}.	Сеанс {account} завершён.
 It could not be asked from here: {why}. The line is typed in a new tab. {then}	Отсюда не удалось попросить: {why}. Строка набрана в новой вкладке. {then}
 {word} on its own screen lists them	{word} на собственном экране показывает их
 In a Thread, type {word}	В Треде введите {word}
-None set	Не задано
 {place} is not there yet	{place} пока нет
 Always allowed in this Thread	Всегда разрешено в этом Треде
 Cursio answers these asks for you until the Thread ends	Cursio отвечает на эти запросы за вас, пока Тред не закончится

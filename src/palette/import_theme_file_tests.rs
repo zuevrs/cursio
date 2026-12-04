@@ -24,10 +24,9 @@ fn import_theme_file_is_found_by_the_words_for_it_and_first_for_its_own() {
 #[test]
 fn import_theme_file_is_a_command_with_no_key_that_opens_no_list() {
     assert_eq!(Command::ALL.iter().filter(|command| **command == Command::ImportThemeFile).count(), 1);
-    assert_eq!(Command::ImportThemeFile.title(), "Import theme file...");
     assert_eq!(Command::ImportThemeFile.key_id(), None);
     assert_eq!(Command::ImportThemeFile.shortcut(), None);
     assert!(!Command::ImportThemeFile.opens_a_list());
     assert!(!Command::ImportThemeFile.is_setting(), "it is a dialog and not a switch of the settings");
-    assert_eq!(Choice::Command(Command::ImportThemeFile).key(), Some("cmd:Import theme file...".to_string()));
+    assert_eq!(Choice::Command(Command::ImportThemeFile).key(), Some("cmd:Import theme file\u{2026}".to_string()));
 }

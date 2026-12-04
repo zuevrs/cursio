@@ -3813,16 +3813,16 @@ pub(crate) fn paste_lines(text: &str) -> Vec<&str> {
     trimmed.split("\r\n").flat_map(|part| part.split(['\n', '\r'])).collect()
 }
 
-/// The words under the question of the card of a paste that waits: its first four lines as `preview_line` cuts them, and `...` where it has more (`lines` is how many it has).
+/// The words under the question of the card of a paste that waits: its first four lines as `preview_line` cuts them, and `…` where it has more (`lines` is how many it has).
 fn paste_card_words(text: &str, lines: usize) -> SharedString {
     let first: Vec<String> = paste_lines(text).into_iter().take(4).map(preview_line).collect();
-    SharedString::from(if lines > 4 { format!("{}\n...", first.join("\n")) } else { first.join("\n") })
+    SharedString::from(if lines > 4 { format!("{}\n\u{2026}", first.join("\n")) } else { first.join("\n") })
 }
 
-/// A line of a paste as the confirmation shows it: at most 72 characters, cut between whole clusters, and `...` where it was cut.
+/// A line of a paste as the confirmation shows it: at most 72 characters, cut between whole clusters, and `…` where it was cut.
 fn preview_line(line: &str) -> String {
     if line.chars().count() > 72 {
-        format!("{}...", crate::graphemes::head(line, 72))
+        format!("{}\u{2026}", crate::graphemes::head(line, 72))
     } else {
         line.to_string()
     }

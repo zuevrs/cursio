@@ -1624,7 +1624,7 @@ fn cut_answer_words(rules: &[Value]) -> String {
 const TODOS_CLEARED_WORDS: &str = "The todo list was cleared.";
 
 /// What the Thread says where a form was cancelled by the person or by a failure: omp ends the turn at a cancelled form (`agent_end` follows and the model is sent nothing more).
-const FORM_CANCELLED_WORDS: &str = tr_const!("The question was cancelled, so the turn is over.");
+const FORM_CANCELLED_WORDS: &str = tr_const!("The question was canceled, so the turn is over.");
 
 /// A note of the bridge's own for the engine, with the level that the engine reads (`error` is red, the others are notes like any).
 fn note_update(session_id: &str, level: &str, words: &str) -> Message {
@@ -5419,7 +5419,7 @@ impl OmpRpcBridge {
                     RpcEvent::ExtensionUiRequest(ExtensionUiRequest::Unknown) => {
                         if let Some(reply) = cancel_for_unread_dialog(line) {
                             to_rpc.push(reply);
-                            to_engine.push(note_update(&self.session_id, "warning", tr!("omp asked for something this build cannot show yet, so it was cancelled.")));
+                            to_engine.push(note_update(&self.session_id, "warning", tr!("omp asked for something this build cannot show yet, so it was canceled.")));
                         }
                         return (to_rpc, to_engine, None);
                     }
@@ -5445,7 +5445,7 @@ impl OmpRpcBridge {
                             to_rpc.push(ExtensionUiResponse::cancelled(req.id()).to_json_line());
                             // A form that has no field to ask is no silent cancel: the turn of omp ends with it, and the Thread says why.
                             if matches!(req, ExtensionUiRequest::Form { .. }) {
-                                to_engine.push(note_update(&self.session_id, "warning", tr!("omp asked a form with nothing in it that can be answered, so it was cancelled and the turn is over.")));
+                                to_engine.push(note_update(&self.session_id, "warning", tr!("omp asked a form with nothing in it that can be answered, so it was canceled and the turn is over.")));
                             }
                         }
                         return (to_rpc, to_engine, None);

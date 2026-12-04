@@ -70,7 +70,7 @@ fn the_command_writes_the_key_and_the_rows_have_their_glyphs_at_once_and_going_b
     // Calm, as the file says nothing: five rows and no glyph in any of them.
     let calm = read_at(cx, handle, &view, 410.0);
     assert!(calm.icon.iter().all(Option::is_none), "no row has a glyph before its name while the file says nothing: {:?}", calm.icon);
-    assert_eq!(title(cx), "Use colour file icons");
+    assert_eq!(title(cx), "Use color file icons");
     // The command asks the shell to write the key and draws nothing itself.
     run(cx, handle, &view, Command::ToggleFileIcons);
     assert_eq!(*heard.borrow(), [Pick::FileIcons(FileIcons::Colour)]);

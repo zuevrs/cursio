@@ -89,7 +89,7 @@ pub(in crate::settings_ui) const DIFF_VIEW_WORDS: &str = "diff view unified spli
 /// Whether the empty field of a Thread offers the grey prediction of the next message (`suggest_next`): a switch that stands after `Diff view`, with the rows about what a Thread shows and how.
 pub(in crate::settings_ui) const SUGGEST_NEXT: &str = tr_const!("Suggest next message");
 pub(in crate::settings_ui) const SUGGEST_NEXT_ABOUT: &str =
-    tr_const!("When a turn ends, the empty field shows in grey what the agent thinks you write next. Tab takes it. Off: the field stays empty.");
+    tr_const!("When a turn ends, the empty field shows in gray what the agent thinks you write next. Tab takes it. Off: the field stays empty.");
 pub(in crate::settings_ui) const SUGGEST_NEXT_WORDS: &str =
     "suggest suggestion suggestions next message prediction predict ghost grey gray text autocomplete complete tab field follow up thread chat";
 /// Which of the two cards at the top of a Thread are drawn while an answer is read (`sticky_prompt`, `sticky_todos`): two switches that stand after `Suggest next message`, one for each card.

@@ -1028,7 +1028,7 @@ impl<'de> Deserialize<'de> for ColourSetting {
         value
             .as_str()
             .and_then(ColourSetting::from_text)
-            .ok_or_else(|| serde::de::Error::custom(format!("{value} is not a colour: write it as \"#rrggbb\"")))
+            .ok_or_else(|| serde::de::Error::custom(format!("{value} is not a color: write it as \"#rrggbb\"")))
     }
 }
 
@@ -6713,7 +6713,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Setup, in the palette) says what is set up for Cursio, and what is not.
 
 # "auto" follows the system; "light" and "dark" fix it. Or the id of a named
-# look for the whole window, as "Change Theme..." in the palette lists them:
+# look for the whole window, as "Change theme…" in the palette lists them:
 # solarized-dark, solarized-light, gruvbox-dark, gruvbox-light, nord, dracula,
 # tokyo-night, catppuccin-mocha, catppuccin-latte, one-dark, rose-pine,
 # everforest-dark, kanagawa, ayu-mirage, one-light, rose-pine-dawn,
@@ -7152,7 +7152,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Which corner of the panes the strip of the floating windows that are put away stands in: "bottom_left" (along the foot at the left, where it has always stood), "top_left", "top_right"
 # or "bottom_right". It is ONE corner for the strip of every tab; at a corner at the top the strip stands under the heads of the panes. Settings, Terminal, "Put-away windows", the
-# palette's "Move put-away windows..." and a chip that is let go over another corner of the panes write this.
+# palette's "Move put-away windows…" and a chip that is let go over another corner of the panes write this.
 # put_away_at = "bottom_left"
 
 # Whether the capsule of Back and Forward is drawn: two halves, a chevron that points left and one that points right, in the top bar of the tabs along the top and in the head of the list of the
@@ -7446,7 +7446,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # extended_palette = false
 # extended_palette_dark = false
 # extended_palette_light = false
-# Whether Insert recent path... lists the paths that the commands you ran named (`cd ~/work/app`, `vim src/main.rs`), after
+# Whether Insert recent path… lists the paths that the commands you ran named (`cd ~/work/app`, `vim src/main.rs`), after
 # the folders your panes are in. Off, it lists the folders of the panes only.
 # recent_paths = true
 # Whether the last line of a shell's screen stays against the lower edge while the height of a pane is dragged, and the history comes into view
@@ -7664,7 +7664,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # The quick terminal: ONE terminal in a panel over whatever app is in front, a full-screen
 # one too, put away by the same key or a click on another window with its shell still alive.
 # It is off until you turn it on, and its key is its own (the window's, [hotkey], is another
-# thing): none until you set one, and the palette's "Show Quick Terminal" works without it.
+# thing): none until you set one, and the palette's "Show quick terminal" works without it.
 # display: where it opens, "mouse" (the display with the pointer), "window" (the display of
 # the app in front) or "menubar". edge: "off" (in the middle) or "top", "left", "right",
 # "bottom" (against that edge). width and height: percents of the display, 20 to 100; left
@@ -7940,7 +7940,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # (The settings, Projects, add and take them out.)
 # project_roots = ["~/Projects", "~/code"]
 
-# Where a task is made: "New Task..." in the palette, or `cursio worktree new NAME`,
+# Where a task is made: "New task…" in the palette, or `cursio worktree new NAME`,
 # makes a git worktree on a branch called cursio/NAME, copies the files a project
 # keeps out of git (.env and the like), and starts an agent in it. Left out, a task
 # goes next to its project: ~/Projects/app-worktrees/NAME. Set, it goes in
@@ -8327,7 +8327,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # folder is the project's, from the root or from ~. Only these settings may differ: default_chat_agent,
 # the level of the tools of a Thread (chat_tools), the keeping of files at each turn (checkpoints),
 # the notifications' enabled, bell, programs, finished_after and agent_idle, what stands behind its Threads
-# (thread_background; the card of Scene... in the palette writes it), and the days after which
+# (thread_background; the card of Scene… in the palette writes it), and the days after which
 # a Task's Worktree is cleaned away (worktree_clean_days after a merge, worktree_idle_days unused; 0 is
 # off, and says so for this project when the general setting is on). What a table
 # leaves out is the general setting. A project may turn the tools of its Threads down, never

@@ -14,7 +14,7 @@ use gpui_kit::{Modifiers, OwnedMenuItem, TestAppContext};
 const LONE: [(&str, &str, &str); 23] = [
     ("About Cursio", "About Cursio", "the palette row that stands in for the menu line"),
     ("Check for Updates…", "Check for updates", "the palette"),
-    ("Customize Agents…", "Customize agents...", "the palette"),
+    ("Customize Agents…", "Customize agents\u{2026}", "the palette"),
     ("Secure Keyboard Entry", "", "a Mac's own: it is the keyboard of that system's password fields, which a Windows window has no such thing as"),
     ("Show All", "", "a Mac's own: the undo of Hide Others, which has no form on Windows"),
     ("Undo", "", "Ctrl+Z in a text field (the component library's key)"),
@@ -42,10 +42,10 @@ const LONE: [(&str, &str, &str); 23] = [
 /// (the other half of that row, or the picker it opens, does the other ways; Settings, Appearance has a row for each choice too) and the way in words. A new submenu is added here, and
 /// the test of the lines below reads the rest.
 const CHOICES: [(&str, &str, &str); 4] = [
-    ("Color Scheme", "Change theme...", "the palette's picker of looks, which lists every scheme"),
+    ("Color Scheme", "Change theme\u{2026}", "the palette's picker of looks, which lists every scheme"),
     ("Tabs", "Put the tabs at the bottom", "the palette (Put the tabs at the top, and the two about the tab list's side, are its other ways), and the row Tab position of Settings"),
     ("Pane Style", "Use compact pane heads", "the palette (Use comfortable pane heads is its other way), and the row of Settings"),
-    ("Interface Style", "Change interface style...", "the palette's page of the two styles, and the row of Settings"),
+    ("Interface Style", "Change interface style\u{2026}", "the palette's page of the two styles, and the row of Settings"),
 ];
 
 /// The labels of the lines of a list of menus, with the submenus read as well, but for the submenus of choices (`CHOICES`), whose lines are not commands of their own.

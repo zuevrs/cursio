@@ -136,7 +136,7 @@ fn the_head_s_row_says_that_it_does_nothing_while_the_band_s_switch_is_off_and_s
 #[gpui_kit::test]
 fn a_search_for_the_head_finds_its_row_and_the_third_word_of_the_padding_colour_is_found_by_its_name(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    for (query, title) in [("match head", "Match the head"), ("head colour editor", "Match the head"), ("extend always", "Padding colour"), ("lone cell", "Padding colour")] {
+    for (query, title) in [("match head", "Match the head"), ("head colour editor", "Match the head"), ("extend always", "Padding color"), ("lone cell", "Padding color")] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 view.search.update(cx, |field, cx| field.clear(window, cx));
@@ -166,6 +166,6 @@ fn the_sentence_of_the_padding_row_is_one_short_line_and_a_search_for_the_edge_f
         .expect("the window is open");
         drawn(cx, handle);
         let hits = cx.update(|cx| view.read(cx).results_shown.clone());
-        assert!(hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == "Padding colour"), "searching for {query:?} finds the row on Terminal: {hits:?}");
+        assert!(hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == "Padding color"), "searching for {query:?} finds the row on Terminal: {hits:?}");
     }
 }

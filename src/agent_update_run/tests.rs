@@ -240,7 +240,7 @@ fn a_line_that_failed_and_needs_nobody_says_why_in_the_agent_s_words() {
     let came = came_to(exit_with(1, "Downloading 10%\nError: ENOSPC: no space left on device\n"), Some("1"), unread);
     assert_eq!(came, State::Failed { why: "ENOSPC: no space left on device".to_string() });
     // What the line said nothing of is told by the code it left, or by the signal.
-    assert_eq!(came_to(exit_with(7, "\n  \n"), Some("1"), unread), State::Failed { why: "it ended with 7".to_string() });
+    assert_eq!(came_to(exit_with(7, "\n  \n"), Some("1"), unread), State::Failed { why: "exited with code 7".to_string() });
     assert_eq!(came_to(Ended::Exited { code: None, tail: String::new() }, Some("1"), unread), State::Failed { why: "it was ended by a signal".to_string() });
 }
 
@@ -255,7 +255,7 @@ fn the_reason_is_the_last_line_that_names_a_cause_and_not_what_points_at_a_log()
 #[test]
 fn what_a_shell_says_of_having_no_terminal_is_no_reason() {
     let tail = "bash: cannot set terminal process group (-1): Inappropriate ioctl for device\nbash: no job control in this shell\n";
-    assert_eq!(reason_of(Some(1), tail), "it ended with 1");
+    assert_eq!(reason_of(Some(1), tail), "exited with code 1");
 }
 
 #[test]

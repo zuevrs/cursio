@@ -54,7 +54,7 @@ fn a_refusal_exits_with_the_code_of_a_refusal_and_any_other_fault_with_2() {
     // The orchestration caps' own refusal is told the same way now (it exited 2 here while `agent start` and `spawn` exited 5).
     assert_eq!(code_of_error("refused: lead already has 6 helpers"), 5);
     assert_eq!(code_of_error("--timeout wants a number, not 1e30"), 2);
-    assert_eq!(code_of_error("no agent is called nobody (claude, codex, ...)"), 2);
+    assert_eq!(code_of_error("no agent is called nobody (claude, codex, \u{2026})"), 2);
     // A word that merely holds the letters is no refusal.
     assert_eq!(code_of_error("the helper was refused: by nobody"), 2);
 }

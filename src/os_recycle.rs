@@ -89,7 +89,7 @@ fn names(path: &str) -> Result<Vec<u16>, String> {
 #[cfg(any(windows, test))]
 fn failure_words(code: i32) -> String {
     match code {
-        0x75 => "it was cancelled".to_string(),
+        0x75 => "it was canceled".to_string(),
         0x78 => "the system does not let the file be changed, or another program has it open".to_string(),
         0x79 | 0x81 => "its path is too long for the bin".to_string(),
         0x85 => "the file is too big for the bin".to_string(),
@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn the_codes_that_the_shell_answers_with_are_said_in_words_and_the_others_as_they_are() {
-        assert!(failure_words(0x75).contains("cancelled"));
+        assert!(failure_words(0x75).contains("canceled"));
         assert!(failure_words(0x78).contains("open"));
         assert!(failure_words(0x79).contains("too long") && failure_words(0x81).contains("too long"));
         assert!(failure_words(0x85).contains("too big"));

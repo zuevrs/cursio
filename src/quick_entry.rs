@@ -81,7 +81,7 @@ impl Target {
             Target::Agent { name, .. } | Target::Waiting { name, .. } => name.clone(),
             Target::NewChat { project: Some(project) } => tr_f!("New Thread in {project}", project = project),
             Target::NewChat { project: None } => tr!("New Thread").to_string(),
-            Target::NewTask => tr!("New Task\u{2026}").to_string(),
+            Target::NewTask => tr!("New task\u{2026}").to_string(),
         }
     }
 
@@ -618,8 +618,8 @@ pub fn wanted_key(spec: &str) -> WantedKey {
 pub fn key_problem(key: &WantedKey, error: &str) -> Option<String> {
     match key {
         WantedKey::None => None,
-        WantedKey::Key(key) => Some(tr_f!("Quick Entry: {} is not available: {error}", key.describe(), error = error)),
-        WantedKey::Invalid(why) => Some(tr_f!("Quick Entry: the shortcut in the settings is not valid: {why}", why = why)),
+        WantedKey::Key(key) => Some(tr_f!("Quick entry: {} is not available: {error}", key.describe(), error = error)),
+        WantedKey::Invalid(why) => Some(tr_f!("Quick entry: the shortcut in the settings is not valid: {why}", why = why)),
     }
 }
 
@@ -791,7 +791,7 @@ mod tests {
         let names = |targets: &[Target]| targets.iter().map(Target::label).collect::<Vec<_>>();
         assert_eq!(names(&shown.waiting), ["Pi", "Codex"], "the longest wait first");
         assert_eq!(names(&shown.running), ["Cursor", "Claude", "Omp"], "newest use first, then as given");
-        assert_eq!(names(&shown.fresh), ["New Thread in alpha", "New Task\u{2026}"]);
+        assert_eq!(names(&shown.fresh), ["New Thread in alpha", "New task\u{2026}"]);
         assert_eq!(shown.rows().len(), 7);
         assert_eq!(shown.rows()[0].label(), "Pi");
         assert_eq!(shown.rows()[6], Target::NewTask);
@@ -801,7 +801,7 @@ mod tests {
     fn without_a_project_the_new_chat_row_does_not_name_one() {
         let shown = groups(&[], &[], None);
         assert!(shown.waiting.is_empty() && shown.running.is_empty());
-        assert_eq!(shown.fresh.iter().map(Target::label).collect::<Vec<_>>(), ["New Thread", "New Task\u{2026}"]);
+        assert_eq!(shown.fresh.iter().map(Target::label).collect::<Vec<_>>(), ["New Thread", "New task\u{2026}"]);
     }
 
     #[test]
@@ -1212,11 +1212,11 @@ mod tests {
         assert_eq!(key_problem(&WantedKey::None, "x"), None);
         assert_eq!(
             key_problem(&default, "another program already uses that shortcut").as_deref(),
-            Some("Quick Entry: ⌃⌥Q is not available: another program already uses that shortcut")
+            Some("Quick entry: ⌃⌥Q is not available: another program already uses that shortcut")
         );
         assert_eq!(
             key_problem(&wanted_key("w"), "").as_deref(),
-            Some("Quick Entry: the shortcut in the settings is not valid: `w` would take ordinary typing from every program; add ctrl or cmd")
+            Some("Quick entry: the shortcut in the settings is not valid: `w` would take ordinary typing from every program; add ctrl or cmd")
         );
     }
 

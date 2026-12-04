@@ -1472,7 +1472,7 @@ fn run_command(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str,
     match status {
         Some(status) if status.success() => Setup::Done { command: command.to_string(), log },
         Some(status) => failed(match status.code() {
-            Some(code) => tr_f!("it ended with {code}", code = code),
+            Some(code) => tr_f!("exited with code {code}", code = code),
             None => tr!("it was ended by a signal").to_string(),
         }),
         None => {
@@ -2393,7 +2393,7 @@ fn find_agent_in(
         }
     }
     let names: Vec<String> = all.iter().take(8).map(|agent| agent.name.to_lowercase()).collect();
-    Err(tr_f!("no agent is called {lower} ({}, ...)", names.join(", "), lower = lower))
+    Err(tr_f!("no agent is called {lower} ({}, \u{2026})", names.join(", "), lower = lower))
 }
 
 /// What `cursio worktree` is run with, as the command line says it.
@@ -3671,7 +3671,7 @@ mod tests {
         // It ended badly: how, and where its words are.
         let failed = run_setup(sh, &["-c"], &new, &top, "t", "echo trouble; exit 3", Duration::from_secs(20), &Stop::default());
         let Setup::Failed { why, log, .. } = failed else { panic!("{failed:?}") };
-        assert_eq!(why, "it ended with 3");
+        assert_eq!(why, "exited with code 3");
         assert!(fs::read_to_string(log).unwrap().contains("trouble"));
         // It did not end in time: it, and what it started, are ended. The two seconds of the stand-in's background are its own clock, which
         // goes on while this process is not run (held still, or starved) and so can run out before the group is ended; a group that is not
@@ -3716,7 +3716,7 @@ mod tests {
         // It ended badly: how, and where its words are.
         let failed = run_setup(&cmd, &flags, &new, &top, "t", "echo trouble & exit 3", Duration::from_secs(20), &Stop::default());
         let Setup::Failed { why, log, .. } = failed else { panic!("{failed:?}") };
-        assert_eq!(why, "it ended with 3");
+        assert_eq!(why, "exited with code 3");
         assert!(fs::read_to_string(log).unwrap().contains("trouble"));
         let _ = fs::remove_dir_all(&dir);
     }

@@ -1,6 +1,6 @@
 //! Making an agent a Manager, and what the menu of its pane offers after: the palette's `Make this agent a manager` marks the pane in front and says so in
-//! ONE note, and puts nothing on the agent's line (the brief is `Brief this Manager`'s, and `New Manager`'s); the menu of a pane has no line that makes a
-//! Manager, and has `Brief this Manager` and `Unmark this Manager` for one. The windows are GPUI's test platform whose session is closed: no pane runs, a
+//! ONE note, and puts nothing on the agent's line (the brief is `Brief this manager`'s, and `New Manager`'s); the menu of a pane has no line that makes a
+//! Manager, and has `Brief this manager` and `Unmark this manager` for one. The windows are GPUI's test platform whose session is closed: no pane runs, a
 //! Thread is a pane that has a chat view, and an agent in a terminal is a pane whose program is named.
 
 use super::door_tests::{quiet_workspace, tab_of};
@@ -18,7 +18,7 @@ const TERMINAL: PaneId = 4693;
 /// What the corner of the pane says after the palette's mark: the mark, and nothing of a brief.
 const MARKED: &str = "Marked as a Manager";
 
-/// What the corner of the pane says after `Brief this Manager`.
+/// What the corner of the pane says after `Brief this manager`.
 const BRIEFED: &str = "The brief is on its line: read it, then send";
 
 /// A window with the three panes in one tab, none of them a Manager.
@@ -118,7 +118,7 @@ fn the_palette_marks_an_agent_a_manager_with_one_note_and_puts_nothing_on_its_li
     from_the_palette(cx, handle, &workspace, THREAD);
     assert!(is_manager(cx, &workspace, THREAD), "marked a Manager");
     assert_eq!(note_of(cx, &workspace, THREAD), Some((MARKED.to_string(), false)), "one note says the mark");
-    assert_eq!(field_of(cx, &workspace, THREAD), "", "the brief is not put on its line: it is `Brief this Manager`'s and `New Manager`'s");
+    assert_eq!(field_of(cx, &workspace, THREAD), "", "the brief is not put on its line: it is `Brief this manager`'s and `New Manager`'s");
     assert_eq!(said_in(cx, &workspace, THREAD), said, "nothing was sent: the Thread says what it said before");
     assert!(!is_manager(cx, &workspace, READ_ONLY) && !is_manager(cx, &workspace, TERMINAL), "the other agents are as they were");
     assert_eq!(field_of(cx, &workspace, READ_ONLY), "", "and so are their fields");
@@ -133,7 +133,7 @@ fn a_thread_whose_agent_has_no_panes_tools_is_briefed_with_the_line_that_says_ho
     let (_guard, handle, workspace) = open(cx);
     from_the_palette(cx, handle, &workspace, READ_ONLY);
     press(cx, handle, &workspace, READ_ONLY, "manager-brief");
-    assert_eq!(field_of(cx, &workspace, READ_ONLY), format!("{} {} ", crate::manager::brief_words(), crate::hint::ACT_LINE), "the brief of `Brief this Manager`, whole");
+    assert_eq!(field_of(cx, &workspace, READ_ONLY), format!("{} {} ", crate::manager::brief_words(), crate::hint::ACT_LINE), "the brief of `Brief this manager`, whole");
     assert_eq!(note_of(cx, &workspace, READ_ONLY), Some((BRIEFED.to_string(), false)));
     // A Thread that can start panes is briefed with the words alone.
     let said = said_in(cx, &workspace, THREAD);

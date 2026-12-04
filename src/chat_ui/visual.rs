@@ -231,7 +231,7 @@ pub(super) fn preview(kind: Visual, code: &str, theme: Theme) -> Preview {
 fn make(kind: Visual, code: &str, colors: Option<&mermaid::Colors>) -> Preview {
     match kind {
         Visual::Mermaid => {
-            let Some(colors) = colors else { return Preview::Off(tr!("No colours to draw in").to_string()) };
+            let Some(colors) = colors else { return Preview::Off(tr!("No colors to draw in").to_string()) };
             match mermaid::draw(code, colors) {
                 Ok(drawing) => {
                     // The kind is the English key of a row (`mermaid::kind_of` asks for the same words): it is told in the language of the window as the counts after it are.

@@ -40,13 +40,13 @@ pub(super) const BORDER_ON_ABOUT: &str = tr_const!("Draws a line round the pane 
 pub(super) const BORDER_ON_WORDS: &str = "focus border highlight active pane edge edges outline line on off show hide switch keyboard front";
 
 /// The arrows that say how much of its colour that line is drawn with.
-pub(super) const BORDER_OPACITY_ABOUT: &str = tr_const!("How much of its colour the line is drawn with, from 10% to 100%");
+pub(super) const BORDER_OPACITY_ABOUT: &str = tr_const!("How much of its color the line is drawn with, from 10% to 100%");
 pub(super) const BORDER_OPACITY_WORDS: &str = "focus border highlight opacity transparency transparent faint fainter strength alpha percent line pane edge";
 
 /// The rows of the line round the pane that has the keyboard: its colour (one key, one list of nine words: the theme's own three and the six hues of the
 /// palette, which were a second row before `pack_settings_same_thing_twice_1129`), how thick it is, and how it moves.
 pub(super) const BORDER_COLOUR: (&str, &str) = (
-    tr_const!("The colour of the line round the pane that has the keyboard: the theme's own, its accent or its text colour, or a colour of the terminal's palette"),
+    tr_const!("The color of the line round the pane that has the keyboard: the theme's own, its accent or its text color, or a color of the terminal's palette"),
     "focus border highlight active pane edge outline line colour color accent text default theme keyboard front palette red green yellow blue magenta cyan hue",
 );
 pub(super) const BORDER_STRENGTH: (&str, &str) = (

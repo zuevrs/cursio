@@ -30,7 +30,7 @@ fn the_command_opens_a_list_and_has_a_row_in_the_table_of_keys_for_shift_command
     let row = crate::keymap::table::row_of("open-screen-link").expect("the command has a row");
     assert!(row.rebindable && !row.quiet, "a person can change its key, and as the other lists' it is heard with the palette open");
     assert_eq!(row.default_chords(), ["cmd-shift-h"]);
-    assert_eq!(Choice::Command(Command::OpenScreenLink).key(), Some("cmd:Open a link on the screen...".to_string()));
+    assert_eq!(Choice::Command(Command::OpenScreenLink).key(), Some("cmd:Open a link on the screen\u{2026}".to_string()));
 }
 
 #[test]

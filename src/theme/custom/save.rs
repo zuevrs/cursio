@@ -82,7 +82,7 @@ pub fn plan(draft: &Draft, dir: &Path) -> Result<Plan, String> {
         return Err(trouble);
     }
     if let Some(slot) = Slot::all().find(|slot| draft.slot_trouble(*slot).is_some()) {
-        return Err(tr_f!("The {} colour is not finished: write it as #rrggbb", slot.name()));
+        return Err(tr_f!("The {} color is not finished: write it as #rrggbb", slot.name()));
     }
     let name = clean_name(draft.name());
     // A look that is changed where it stands keeps the name of its file, and so the word that `theme = "..."` holds for it.
@@ -333,7 +333,7 @@ mod tests {
         let dir = crate::testkit::import::tests_folder("save-refusals");
         let _own = OwnList::begin();
         let said = plan(&sheet("Half", &[(Well::Cursor, "#80ff4")]), &dir).expect_err("half a colour");
-        assert_eq!(said, "The cursor colour is not finished: write it as #rrggbb");
+        assert_eq!(said, "The cursor color is not finished: write it as #rrggbb");
         for at in 0..by_hand::MOST_FILES {
             std::fs::write(dir.join(format!("filler-{at:02}.toml")), "name = \"Filler\"\n").unwrap();
         }

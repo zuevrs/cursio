@@ -160,7 +160,7 @@ impl ImportView {
                     None => lines.push(tr!("There was no config before this one, so there is no copy to keep.").to_string()),
                 }
                 if applied.scheme_id.is_some() {
-                    lines.push(tr_f!("The colours are a look of their own, \u{201c}{}\u{201d}, and it is chosen.", imported.scheme_name()));
+                    lines.push(tr_f!("The colors are a look of their own, \u{201c}{}\u{201d}, and it is chosen.", imported.scheme_name()));
                 }
                 self.outcome = Some(Outcome::Imported(lines));
                 self.undoable = true;

@@ -669,7 +669,7 @@ pub(super) fn menu_lines(
     lines.push((tr!("Rename\u{2026}"), "rename", SessionDo::Rename));
     lines.push((pin_word(pinned), "pin", SessionDo::Pin));
     lines.push((archive_word(archived), "hide", SessionDo::Archive));
-    lines.push((tr!("Copy session id"), "copy-id", SessionDo::CopyId));
+    lines.push((tr!("Copy session ID"), "copy-id", SessionDo::CopyId));
     if command {
         lines.push((tr!("Copy resume command"), "copy-command", SessionDo::CopyCommand));
     }

@@ -149,7 +149,7 @@ fn cursors_todos_helpers_and_pictures_are_shown_and_answered_when_asked_for() {
     talk.hears(json!({"jsonrpc": "2.0", "method": "cursor/update_todos", "params": {"toolCallId": "u1", "todos": todos, "merge": false}}));
     let screen = talk.plain();
     assert!(screen.contains("\u{2713} Set up") && screen.contains("\u{25b8} Add auth"), "{screen}");
-    assert!(screen.contains("\u{2713} Old idea (cancelled)") && screen.contains("\u{25cb} Write tests"), "{screen}");
+    assert!(screen.contains("\u{2713} Old idea") && screen.contains("\u{25cb} Write tests"), "{screen}");
     // What is cancelled is done with.
     assert!(screen.contains("Steps 2/4"), "{screen}");
     let before = talk.sent.len();

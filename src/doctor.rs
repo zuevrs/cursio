@@ -191,7 +191,7 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
         ConfigFacts::Missing => line(
             Mark::Off,
             "config",
-            format!("no {} yet: the defaults are used (Open Settings, in the palette, makes one)", facts.config_path),
+            format!("no {} yet: the defaults are used (Open settings, in the palette, makes one)", facts.config_path),
             None,
         ),
         // A file with a value left out is read with the rest (`Config::load`), and its line says so; one that is not read at all says nothing of it.
@@ -1184,7 +1184,7 @@ mod tests {
         let mut facts = facts();
         facts.config = ConfigFacts::Missing;
         let (text, fine) = says(&facts);
-        assert!(fine && text.contains("Open Settings"), "{text}");
+        assert!(fine && text.contains("Open settings"), "{text}");
         facts.config = ConfigFacts::Broken("~/.config/cursio/config.toml: expected `=` at line 3".into());
         let (text, fine) = says(&facts);
         assert!(!fine && text.contains("expected `=` at line 3"), "{text}");

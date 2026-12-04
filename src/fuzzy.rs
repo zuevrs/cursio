@@ -901,12 +901,12 @@ pub struct Recent {
 /// its words in any case, so that table has no row for that.
 pub(crate) const RENAMED: &[(&str, &str)] = &[
     ("cmd:New Chat", "cmd:New Thread"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
-    ("cmd:New Chat with...", "cmd:New Thread with..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:New Chat with...", "cmd:New Thread with\u{2026}"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
     ("cmd:Add a Chat Agent...", "cmd:Add an agent\u{2026}"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
-    ("cmd:Run a Schedule...", "cmd:Run an automation..."), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+    ("cmd:Run a Schedule...", "cmd:Run an automation\u{2026}"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
     ("cmd:Show Schedule Runs", "cmd:Show automation runs"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
     ("cmd:Quit and End All Sessions", "cmd:Quit and end all panes"),
-    ("cmd:New task", "cmd:New task..."),
+    ("cmd:New task", "cmd:New task\u{2026}"),
     // The four switches that a title now says the state of (build104, t2): a pick under the old `Toggle` is a pick of the same command.
     ("cmd:Toggle translucent window", "cmd:Enable translucent window"),
     ("cmd:Toggle compact rows", "cmd:Use compact rows"),
@@ -923,14 +923,21 @@ pub(crate) fn renamed() -> impl Iterator<Item = (&'static str, &'static str)> {
     RENAMED.iter().copied().chain(RENAMED_LATER.lines().filter(|line| !line.is_empty() && !line.starts_with('#')).filter_map(|line| line.split_once('\t')))
 }
 
+/// A title as a kept pick is held against the titles of today: in lower case, with the three dots as the one ellipsis mark and `colour` as
+/// `color`. The titles changed in both ways, and a pick that was kept under the words as they were is the same command.
+fn spelled(title: &str) -> String {
+    title.to_ascii_lowercase().replace("...", "\u{2026}").replace("colour", "color")
+}
+
 /// The key that a kept key stands for now: the one the table of renames says, and then, for a command, the one of `titles` (the commands'
-/// titles of today, which only the window knows) that has the same words in the capitals of today.
+/// titles of today, which only the window knows) that has the same words in the capitals and the spelling of today.
 fn current(key: &str, titles: &[&str]) -> String {
     let named = renamed().find(|(old, _)| *old == key).map_or(key, |(_, new)| new);
     let Some(words) = named.strip_prefix("cmd:") else {
         return named.to_string();
     };
-    match titles.iter().find(|now| now.eq_ignore_ascii_case(words)) {
+    let words = spelled(words);
+    match titles.iter().find(|now| spelled(now) == words) {
         Some(now) => format!("cmd:{now}"),
         None => named.to_string(),
     }
@@ -1096,7 +1103,7 @@ mod tests {
 
     /// The titles of the commands that the two tests below are about, as the window gives them: this file knows no command.
     /// `Thread` has its capital (`fix6_thread_capital`).
-    const TODAY: &[&str] = &["New Thread", "New Thread with...", "Add an agent\u{2026}", "Archive task", "New tab", "Rename tab"];
+    const TODAY: &[&str] = &["New Thread", "New Thread with\u{2026}", "Add an agent\u{2026}", "Archive task", "New tab", "Rename tab"];
 
     #[test]
     fn a_pick_under_an_old_title_is_the_pick_of_the_command_that_has_the_new_one_and_is_kept_once() {
@@ -1106,7 +1113,7 @@ mod tests {
         for old in ["cmd:New thread", "cmd:New Thread", "cmd:New Chat"] {
             assert_eq!(current(old, TODAY), "cmd:New Thread", "{old}");
         }
-        assert_eq!(current("cmd:New thread with...", TODAY), "cmd:New Thread with...");
+        assert_eq!(current("cmd:New thread with...", TODAY), "cmd:New Thread with\u{2026}");
         assert_eq!(current("cmd:Add a Thread agent...", TODAY), "cmd:Add an agent\u{2026}");
         assert_eq!(current("cmd:Add a Chat Agent...", TODAY), "cmd:Add an agent\u{2026}");
         // A key that is a title of today is left as it was, and so is one that looks like an old one.
@@ -1123,6 +1130,18 @@ mod tests {
         // What is no command's title is kept as it was, in its own capitals, and a key of another kind is never read as a title.
         assert_eq!(current("cmd:Nothing Like It", TODAY), "cmd:Nothing Like It");
         assert_eq!(current("history:Rename Tab", TODAY), "history:Rename Tab");
+    }
+
+    #[test]
+    fn a_pick_kept_with_three_dots_or_the_old_spelling_of_a_colour_is_the_pick_of_the_title_that_has_the_one_mark_and_the_new_spelling() {
+        let today = ["Change theme\u{2026}", "Use color file icons", "Rename tab"];
+        assert_eq!(current("cmd:Change theme...", &today), "cmd:Change theme\u{2026}");
+        assert_eq!(current("cmd:Change Theme...", &today), "cmd:Change theme\u{2026}");
+        assert_eq!(current("cmd:Use colour file icons", &today), "cmd:Use color file icons");
+        assert_eq!(current("cmd:Use Colour File Icons", &today), "cmd:Use color file icons");
+        // Three dots in the middle of a title are not the mark and a title that is not there stays as it was.
+        assert_eq!(current("cmd:Change...theme", &today), "cmd:Change...theme");
+        assert_eq!(current("cmd:Use colour file icon", &today), "cmd:Use colour file icon");
     }
 
     fn titles(query: &str, all: &[&str]) -> Vec<String> {

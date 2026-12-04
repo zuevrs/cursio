@@ -289,7 +289,7 @@ const SHEET: SettingsSheet = SettingsSheet {
         SettingKey {
             id: "theme",
             label: "Theme",
-            about: "The colours of pi's own screen",
+            about: "The colors of pi's own screen",
             paths: &[&["theme"]],
             kind: KeyKind::Choice(&[word("dark", "Dark"), word("light", "Light")]),
         },

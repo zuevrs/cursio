@@ -88,12 +88,12 @@ fn with_russian_english_words_find_the_row_by_its_english_title_and_its_english_
 #[test]
 fn with_russian_a_name_of_the_glossary_is_found_by_its_russian_word_and_by_the_english_one() {
     const THREAD: &str = "cmd:New Thread";
-    const TASK: &str = "cmd:New task...";
+    const TASK: &str = "cmd:New task\u{2026}";
     let rows = || -> Vec<Entry> { [Command::NewChat, Command::NewTask, Command::Bigger].into_iter().map(Entry::command).collect() };
 
     // With English the row is what its code wrote, and the Russian word finds nothing.
     let english = rows();
-    assert_eq!((english[0].title.as_str(), english[1].title.as_str()), ("New Thread", "New task..."));
+    assert_eq!((english[0].title.as_str(), english[1].title.as_str()), ("New Thread", "New task\u{2026}"));
     assert!(found(&english, "тред").is_empty() && found(&english, "задача").is_empty());
     assert_eq!(found(&english, "thread")[0], THREAD);
 
@@ -103,7 +103,7 @@ fn with_russian_a_name_of_the_glossary_is_found_by_its_russian_word_and_by_the_e
     let (thread, task) = (russian[0].title.to_lowercase(), russian[1].title.to_lowercase());
     assert!(thread.contains("тред") && !thread.contains("thread"), "{thread}");
     assert!(task.contains("задач") && !task.contains("task"), "{task}");
-    assert_eq!((english_title(&russian[0]), english_title(&russian[1])), ("New Thread", "New task..."));
+    assert_eq!((english_title(&russian[0]), english_title(&russian[1])), ("New Thread", "New task\u{2026}"));
 
     // The English word finds the row that is shown in Russian, as the Russian word does.
     assert_eq!(found(&russian, "thread")[0], THREAD);

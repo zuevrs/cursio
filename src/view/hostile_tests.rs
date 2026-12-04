@@ -13,7 +13,7 @@ fn a_line_of_a_paste_in_the_confirmation_is_cut_between_clusters_to_seventy_two(
                 assert_eq!(out, line);
                 continue;
             }
-            let kept = out.strip_suffix("...").unwrap_or_else(|| panic!("{out:?} does not say that it was cut"));
+            let kept = out.strip_suffix('\u{2026}').unwrap_or_else(|| panic!("{out:?} does not say that it was cut"));
             hostile::assert_cut_whole(&line, 72, kept);
         }
     });

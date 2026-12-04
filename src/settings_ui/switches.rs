@@ -174,7 +174,7 @@ pub const SWITCHES: &[Switch] = &[
         id: "suggest",
         page: Page::Terminal,
         named: tr_const!("command suggestions"),
-        words: "autosuggest complete history inline grey rest of a command",
+        words: "autosuggest complete history inline grey gray rest of a command",
         on: |config| config.terminal.suggest,
         pick: Pick::Suggest,
         needs: None,

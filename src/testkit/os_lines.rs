@@ -7,8 +7,8 @@ pub(crate) const SETTINGS_LINES: [(&str, &str); 19] = [
     ("Option-click moves the cursor", "Alt-click moves the cursor"),
     ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
     (
-        "Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window",
-        "Opens the Quick Entry bar, or the menu. A right click always opens the menu",
+        "Opens the quick entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window",
+        "Opens the quick entry bar, or the menu. A right click always opens the menu",
     ),
     ("The number on the Dock icon, for the states ticked under Badge", "The number on the icon of the app, for the states ticked under Badge"),
     // The row of General that keeps the computer awake while an agent works does it on a PC too (`prevent_idle_sleep`), and says PC where it said Mac.

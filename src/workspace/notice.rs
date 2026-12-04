@@ -764,7 +764,7 @@ mod tests {
     fn a_line_with_a_button_waits_for_the_person_and_keeps_its_button_while_it_shows() {
         let mut notices = Notices::default();
         let earlier = notices.say("Archived", false).expect("a timer");
-        notices.ask("Task cancelled. Its worktree is still there", remove("/p/w"));
+        notices.ask("Task canceled. Its worktree is still there", remove("/p/w"));
         assert!(notices.waits());
         assert_eq!(notices.shown().and_then(|notice| notice.action.clone()), Some(remove("/p/w")));
         assert_eq!(notices.shown().and_then(|notice| notice.lasts), None, "it has no time: it waits");
@@ -772,15 +772,15 @@ mod tests {
         assert!(!notices.expire(notices.shown().map_or(0, |notice| notice.id)), "nor does its own id: a timer is never started for it");
         assert!(notices.waits());
         // What the shell tells of the same thing, in the same words, is the line itself: the button stays and no timer starts.
-        assert!(notices.tell("Task cancelled. Its worktree is still there").is_none());
+        assert!(notices.tell("Task canceled. Its worktree is still there").is_none());
         assert_eq!(notices.shown().and_then(|notice| notice.action.clone()), Some(remove("/p/w")));
-        assert!(notices.tell("Task cancelled.  Its worktree\nis still there").is_none(), "the same words are the same, whatever the blanks");
+        assert!(notices.tell("Task canceled.  Its worktree\nis still there").is_none(), "the same words are the same, whatever the blanks");
     }
 
     #[test]
     fn other_words_take_the_place_of_a_line_that_waits_and_its_button_goes_with_it() {
         let mut notices = Notices::default();
-        notices.ask("Task cancelled. Its worktree is still there", remove("/p/w"));
+        notices.ask("Task canceled. Its worktree is still there", remove("/p/w"));
         let timer = notices.tell("alpha was archived.").expect("a timer");
         assert_eq!(words_of(&notices), "alpha was archived.");
         assert!(!notices.waits());
@@ -791,7 +791,7 @@ mod tests {
     #[test]
     fn pressing_the_button_gives_its_action_once_and_ends_the_line() {
         let mut notices = Notices::default();
-        notices.ask("Task cancelled. Its worktree is still there", remove("/p/w"));
+        notices.ask("Task canceled. Its worktree is still there", remove("/p/w"));
         assert_eq!(notices.press(), Some(remove("/p/w")));
         assert!(notices.shown().is_none());
         assert_eq!(notices.press(), None, "a second press finds nothing");
@@ -805,7 +805,7 @@ mod tests {
     fn esc_or_a_click_puts_away_any_line_and_says_whether_there_was_one() {
         let mut notices = Notices::default();
         assert!(!notices.dismiss(), "no line, nothing put away");
-        notices.ask("Task cancelled. Its worktree is still there", remove("/p/w"));
+        notices.ask("Task canceled. Its worktree is still there", remove("/p/w"));
         assert!(notices.dismiss());
         assert!(notices.shown().is_none() && !notices.waits());
         notices.say("Worktree removed", false);
@@ -902,7 +902,7 @@ mod tests {
         assert!(notices.pointed(id, true).is_none());
         assert!(notices.shown().is_some_and(|notice| notice.hold == Hold::default()));
         assert!(notices.expire(words.serial), "words go by their time, a pointer on them or not");
-        notices.ask("Task cancelled. Its worktree is still there", remove("/p/w"));
+        notices.ask("Task canceled. Its worktree is still there", remove("/p/w"));
         let id = id_of(&notices);
         assert!(notices.pointed(id, true).is_none());
         assert!(notices.shown().is_some_and(|notice| notice.hold == Hold::default() && !notice.holds()));
@@ -1121,7 +1121,7 @@ mod window_tests {
         let (guard, handle, view) = kit::window(cx, move |window, cx| {
             let mut notices = Notices::default();
             if asking {
-                notices.ask("Task cancelled. Its worktree is still there", Action::RemoveWorktree(PathBuf::from("/p/w")));
+                notices.ask("Task canceled. Its worktree is still there", Action::RemoveWorktree(PathBuf::from("/p/w")));
             } else {
                 notices.say("Worktree removed", bad);
             }
@@ -1172,7 +1172,7 @@ mod window_tests {
         // One that waits takes the place of it, and has its button.
         cx.update_window(handle, |_, _, cx| {
             view.update(cx, |stage, cx| {
-                stage.notices.ask("Task cancelled. Its worktree is still there", Action::RemoveWorktree(PathBuf::from("/p/w")));
+                stage.notices.ask("Task canceled. Its worktree is still there", Action::RemoveWorktree(PathBuf::from("/p/w")));
                 cx.notify();
             })
         })

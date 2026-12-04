@@ -11,7 +11,7 @@ use crate::acp::omp_rpc::{
 use crate::acp::wire::Message;
 
 /// What the Thread says, as the bridge words it.
-const WORDS: &str = "omp asked for something this build cannot show yet, so it was cancelled.";
+const WORDS: &str = "omp asked for something this build cannot show yet, so it was canceled.";
 
 /// A line with an id and a method that no part of this build names (a made-up one: omp 19.1.0's own `form` is read since b3661, `omp_form_tests.rs`).
 const FUTURE: &str = r#"{"type":"extension_ui_request","id":"x1","method":"pick_files","title":"Deploy","fields":[{"name":"env","kind":"text"}]}"#;

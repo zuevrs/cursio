@@ -111,7 +111,7 @@ fn the_sentence_of_the_round_row_is_one_short_line_and_a_search_for_the_selectio
     assert!(SELECTION_ROUND.0.chars().count() <= 72, "a sentence that does not wrap in the page: {:?}", SELECTION_ROUND.0);
     assert!(!SELECTION_ROUND.0.ends_with('.'), "the page's sentences have no full stop");
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    for (query, title) in [("round corners", "Round selection corners"), ("selection colour", "Selection colours"), ("highlight fill", "Selection colours")] {
+    for (query, title) in [("round corners", "Round selection corners"), ("selection colour", "Selection colors"), ("highlight fill", "Selection colors")] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 view.search.update(cx, |field, cx| field.clear(window, cx));

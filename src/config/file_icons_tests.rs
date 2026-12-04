@@ -71,7 +71,7 @@ fn the_template_names_the_key_at_its_default_before_the_first_table_and_it_parse
 fn the_reference_says_what_the_key_does_and_what_its_default_is() {
     let row = REFERENCE.lines().find(|line| line.starts_with("| `file_icons` |")).expect("REFERENCE.md has a row for file_icons");
     assert!(row.contains("| `\"calm\"` |"), "the default: {row}");
-    for word in ["`colour`", "`src`, `docs`, `tests` or `assets`", "3 to 1", "before its name", "File icons", "Use colour file icons"] {
+    for word in ["`colour`", "`src`, `docs`, `tests` or `assets`", "3 to 1", "before its name", "File icons", "Use color file icons"] {
         assert!(row.contains(word), "the row of file_icons does not say {word}: {row}");
     }
 }

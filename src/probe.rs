@@ -433,7 +433,17 @@ pub fn note(_: &str, _: gpui_kit::Bounds<gpui_kit::Pixels>) {}
 /// and the script that presses it does not depend on the language; a text that has no English (a file's name, a person's own words) is made a name
 /// as it stands.
 pub fn slug(label: &str, instead: impl FnOnce() -> String) -> String {
-    letters_of(crate::i18n::source(label), instead)
+    letters_of(called_as(crate::i18n::source(label)), instead)
+}
+
+/// The words that a text was called by before its spelling changed (`probe_names.tsv`), so that a script's name for a control does not change with the spelling: the text itself where
+/// the file has no line for it.
+fn called_as(english: &str) -> &str {
+    static NAMES: std::sync::OnceLock<std::collections::HashMap<&'static str, &'static str>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        include_str!("probe_names.tsv").lines().filter(|line| !line.is_empty() && !line.starts_with('#')).filter_map(|line| line.split_once('\t')).collect()
+    });
+    names.get(english).copied().unwrap_or(english)
 }
 
 pub use crate::i18n::letters_of;

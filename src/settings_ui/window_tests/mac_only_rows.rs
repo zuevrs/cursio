@@ -107,7 +107,7 @@ const THE_NEW_ONES: [(Page, &str, &str, &str, &str); 5] = [
     (Page::Shortcuts, "shortcut-0", "summon", "Show Cursio", "Show Cursio"),
     (Page::Shortcuts, "shortcut-2", "agents-key", "Answer agents", "Answer agents"),
     (Page::Shortcuts, "shortcut-4", "next-waiting", "Next agent that waits", "Next agent that waits"),
-    (Page::Shortcuts, "shortcut-5", "quick-entry", "Quick Entry", "Quick Entry"),
+    (Page::Shortcuts, "shortcut-5", "quick-entry", "Quick entry", "Quick entry"),
     (Page::General, "login-item", "login-item", "Open Cursio at login", "Open Cursio at login"),
 ];
 

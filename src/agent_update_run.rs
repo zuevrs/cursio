@@ -544,7 +544,7 @@ fn reason_of(code: Option<i32>, tail: &str) -> String {
             if cut.len() < line.len() { format!("{cut}…") } else { line.to_string() }
         }
         None => match code {
-            Some(code) => tr_f!("it ended with {code}", code = code),
+            Some(code) => tr_f!("exited with code {code}", code = code),
             None => tr!("it was ended by a signal").to_string(),
         },
     }

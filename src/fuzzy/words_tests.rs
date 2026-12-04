@@ -15,7 +15,7 @@ fn order(query: &str, cands: &[Cand], reach: Reach) -> Vec<usize> {
 #[test]
 fn a_row_that_has_the_word_in_its_own_words_is_above_a_title_that_spells_it_across_two_words() {
     // `changes` is `Change` and the `s` of `style`: letters of two words, as good as a title can be without having the word.
-    let cands = [cand("Change interface style...", "interface ui theme look appearance"), cand("Show what changed", "changes changed diff git review")];
+    let cands = [cand("Change interface style\u{2026}", "interface ui theme look appearance"), cand("Show what changed", "changes changed diff git review")];
     assert_eq!(order("changes", &cands, Reach::Any), [1, 0]);
     // A list of what is meant (the open tabs) keeps both: the spread title is lowered, not dropped.
     assert_eq!(order("changes", &cands, Reach::Meant), [1, 0]);
@@ -24,19 +24,19 @@ fn a_row_that_has_the_word_in_its_own_words_is_above_a_title_that_spells_it_acro
 #[test]
 fn a_row_that_has_the_word_in_its_title_is_above_the_spread_one_too() {
     // The word in a title scored a point or two under the spread one (`Review changes`, 256 against 258) before the rule.
-    let cands = [cand("Change interface style...", ""), cand("Review changes", ""), cand("Changes", "")];
+    let cands = [cand("Change interface style\u{2026}", ""), cand("Review changes", ""), cand("Changes", "")];
     assert_eq!(order("changes", &cands, Reach::Any), [2, 1, 0]);
 }
 
 #[test]
 fn the_word_of_a_title_is_still_above_the_word_of_the_keywords() {
-    let cands = [cand("Show what changed", "changes changed"), cand("Review changes", ""), cand("Change interface style...", "")];
+    let cands = [cand("Show what changed", "changes changed"), cand("Review changes", ""), cand("Change interface style\u{2026}", "")];
     assert_eq!(order("changes", &cands, Reach::Any), [1, 0, 2]);
 }
 
 #[test]
 fn the_words_of_the_second_line_are_the_row_s_own_words_as_well() {
-    let cands = [cand("Change interface style...", ""), Cand { title: "Show what changed", detail: "the changes since the last commit", keywords: "" }];
+    let cands = [cand("Change interface style\u{2026}", ""), Cand { title: "Show what changed", detail: "the changes since the last commit", keywords: "" }];
     assert_eq!(order("changes", &cands, Reach::Any), [1, 0]);
 }
 

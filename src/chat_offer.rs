@@ -108,7 +108,7 @@ pub struct Hint {
 pub const HINTS: [Hint; 3] = [
     Hint { word: "folder:", about: tr_const!("A folder of the project: type its name") },
     Hint { word: "symbol:", about: tr_const!("A function, a type or a constant: type its name") },
-    Hint { word: "url:", about: tr_const!("A page of the web, summarised: paste its address") },
+    Hint { word: "url:", about: tr_const!("A page of the web, summarized: paste its address") },
 ];
 
 /// The word of `@` that names an earlier Thread of the project and lists only those. It is not among `HINTS`: the window offers it only where

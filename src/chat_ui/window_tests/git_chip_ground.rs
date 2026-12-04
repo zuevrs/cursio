@@ -25,7 +25,7 @@ fn turn_that_changed_files() -> Vec<Event> {
 fn the_card_border_does_not_run_through_the_words_of_the_git_line_over_the_field(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, turn_that_changed_files());
     view.update(cx, |view, _| {
-        view.set_git_source(Rc::new(|_: &gpui_kit::App, _: &[String]| GitView { known: true, bar: Some(GitBar { step: GitStep::Commit, words: "Not committed".into(), busy: false }) }))
+        view.set_git_source(Rc::new(|_: &gpui_kit::App, _: &[String]| GitView { known: true, bar: Some(GitBar { step: GitStep::Commit, words: "Uncommitted".into(), busy: false }) }))
     });
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));

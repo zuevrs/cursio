@@ -441,7 +441,7 @@ const SHEET: SettingsSheet = SettingsSheet {
     keys: &[SettingKey {
         id: "theme",
         label: "Theme",
-        about: "The colours of Gemini CLI's own screen",
+        about: "The colors of Gemini CLI's own screen",
         paths: &[&["ui", "theme"], &["theme"]],
         kind: KeyKind::Text,
     }],

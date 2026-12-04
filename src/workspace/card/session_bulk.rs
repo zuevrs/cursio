@@ -45,8 +45,9 @@ pub(super) fn all_news(items: &[Item], arranged: &Arranged, marks: &Marks) -> Ve
         .collect()
 }
 
-/// What the window and the banner say when a run of sessions was put away from the list: how many, that they are not gone, and where they are (as `ARCHIVED` says it for one).
-fn archived_words(count: usize) -> String {
+/// What the window and the banner say when a run of sessions was put away from the list: how many, that they are not gone, and where they are (as `ARCHIVED` says it for one). The
+/// selection bar of the list says it with the same words.
+pub(super) fn archived_words(count: usize) -> String {
     tr_n!(
         count,
         "Archived {n} session, not deleted: Show archived in the funnel lists it again.",

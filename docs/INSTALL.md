@@ -105,7 +105,7 @@ It does start programs that you already have. They use the network the way they 
 
 Dictation is recognized on your Mac when the language is installed for it (System Settings, Keyboard, Dictation) and `on_device` in `[voice]` is on, which it is unless you turned it off. If the language is not installed, or you turned it off, macOS may send the audio to Apple's servers for that use.
 
-**Report a problem...** (open the palette with ⇧⌘P and type it) writes a file for you to read. It takes out what looks like a key, a token or a password, but read it before you send it. Cursio sends nothing: you send the file yourself.
+**Report a problem…** (open the palette with ⇧⌘P and type it) writes a file for you to read. It takes out what looks like a key, a token or a password, but read it before you send it. Cursio sends nothing: you send the file yourself.
 
 ## 7. Update
 

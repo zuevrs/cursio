@@ -75,14 +75,14 @@ pub(super) const WORDS_TITLE: &str = tr_const!("Words on tabs");
 pub(super) const WORDS_ABOUT: &str = tr_const!("Tabs say in words how their agents stand, and what one that waits asks");
 pub(super) const WORDS_WORDS: &str = "tab words announce announcement capsule says line agent asks waiting working needs you done state attention title name seconds strip not in front";
 pub(super) const COLOUR_ROW: (&str, &str, &str) = (
-    tr_const!("Tab icon colour"),
-    tr_const!("Plain icons have no colour to take away"),
-    "tab icon colour always active panes tabs never grey gray quiet muted when the icon shows its colour agent icons plain brand strip list overview",
+    tr_const!("Tab icon color"),
+    tr_const!("Plain icons have no color to take away"),
+    "tab icon colour color always active panes tabs never grey gray quiet muted when the icon shows its colour agent icons plain brand strip list overview",
 );
 pub(super) const SHELL_ROW: (&str, &str, &str) = (
     tr_const!("Shell icons"),
     tr_const!("Plain is one prompt for every tab with no agent"),
-    "shell icons drawn plain themed ink use theme accent text colour terminal program picture cargo node git editor tmux prompt quiet tab no agent strip list pane head",
+    "shell icons drawn plain themed ink use theme accent text colour color terminal program picture cargo node git editor tmux prompt quiet tab no agent strip list pane head",
 );
 
 impl SettingsView {

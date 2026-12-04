@@ -74,7 +74,7 @@ fn a_program_that_runs_in_the_panel_is_asked_about_once_and_the_press_after_the_
     runs(cx, &o, "sleep");
     let first = Instant::now();
     let words = says(cx, &o, first).expect("a program runs: Quit asks");
-    assert!(words.contains("Quick Terminal") && words.contains("Quit again"), "{words}");
+    assert!(words.contains("quick terminal") && words.contains("Quit again"), "{words}");
     assert!(says(cx, &o, first + Duration::from_millis(100)).is_some(), "a double press is no answer");
     assert_eq!(says(cx, &o, first + Duration::from_secs(1)), None, "the press after the time to read it is the answer");
     assert!(says(cx, &o, first + Duration::from_secs(2)).is_some(), "and the next one asks again: the answer was for that question only");

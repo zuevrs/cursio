@@ -804,7 +804,7 @@ fn marks(theme: &Theme) -> Div {
     };
     section(
         theme,
-        tr!("Marks of the agents at 12, 14, 16, 20 and 24, in the two looks: Plain, then Colour"),
+        tr!("Marks of the agents at 12, 14, 16, 20 and 24, in the two looks: Plain, then Color"),
         div().flex().flex_col().gap(px(SM)).children(crate::vendors::all().iter().map(|vendor| row(vendor.spec()))),
     )
 }

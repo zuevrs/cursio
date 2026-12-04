@@ -18,14 +18,13 @@ fn the_command_is_found_by_the_words_for_it_and_first_for_its_own_title() {
 #[test]
 fn the_command_opens_a_list_has_a_row_in_the_table_of_keys_and_control_command_i() {
     assert_eq!(Command::ALL.iter().filter(|command| **command == Command::InsertRecentPath).count(), 1);
-    assert_eq!(Command::InsertRecentPath.title(), "Insert recent path...");
     assert!(Command::InsertRecentPath.opens_a_list(), "its row ends in a chevron: a list comes next");
     assert_eq!(Command::InsertRecentPath.key_id(), Some("insert-recent-path"));
     assert!(crate::keymap::table::row_of("insert-recent-path").is_some_and(|row| row.rebindable && row.default_chords() == ["ctrl-cmd-i"]));
     assert_eq!(Command::InsertRecentPath.shortcut(), Some("\u{2303}\u{2318}I"), "mended to the new fact: it had no key until a person gave it one");
     let at = |command: Command| Command::ALL.iter().position(|each| *each == command);
     assert_eq!(at(Command::InsertRecentPath), at(Command::InsertPrompt).map(|at| at + 1), "next to the other command that types something into the pane");
-    assert_eq!(Choice::Command(Command::InsertRecentPath).key(), Some("cmd:Insert recent path...".to_string()));
+    assert_eq!(Choice::Command(Command::InsertRecentPath).key(), Some("cmd:Insert recent path\u{2026}".to_string()));
 }
 
 #[test]

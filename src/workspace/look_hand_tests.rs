@@ -131,7 +131,7 @@ fn a_file_with_a_mistake_is_a_row_that_says_where_and_choosing_it_changes_nothin
     assert_eq!(broken.choice, Choice::Scheme(crate::import::register_hand_id("test-win-broken").unwrap()));
     assert_eq!(
         broken.detail.as_deref(),
-        Some("line 2, column 14: \"blue\" is no colour for background; write it as \"#rrggbb\""),
+        Some("line 2, column 14: \"blue\" is no color for background; write it as \"#rrggbb\""),
         "the place comes first, because a narrow picker cuts the end of a row"
     );
     let nameless = rows.iter().find(|row| row.title == "Bad Name").expect("a name that is no name has a row");
@@ -147,7 +147,7 @@ fn a_file_with_a_mistake_is_a_row_that_says_where_and_choosing_it_changes_nothin
     assert_eq!(worn(cx, &view), before, "a row that is no look shows nothing");
     press(cx, handle, "enter");
     assert_eq!(worn(cx, &view), before);
-    assert_eq!(note(cx, &view).as_deref(), Some("test-win-broken.toml: line 2, column 14: \"blue\" is no colour for background; write it as \"#rrggbb\""));
+    assert_eq!(note(cx, &view).as_deref(), Some("test-win-broken.toml: line 2, column 14: \"blue\" is no color for background; write it as \"#rrggbb\""));
 }
 
 #[gpui_kit::test]

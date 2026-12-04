@@ -37,7 +37,7 @@ fn the_check_knows_a_name_from_a_word_that_was_given_a_capital() {
     assert_eq!(second_capital("Make this agent a Manager"), None, "Manager is a name");
     assert_eq!(second_capital("Show Terminal"), None);
     assert_eq!(second_capital("Close Tab"), Some("Tab".to_string()), "Tab is a key's name in the list of kept capitals and a noun in a menu");
-    assert_eq!(second_capital("Add to Manager\u{2026}"), None);
+    assert_eq!(second_capital("Add to manager\u{2026}"), None);
     assert_eq!(second_capital("Select all"), None);
     assert_eq!(second_capital("Close Cursio's tabs"), None, "a name that owns something is still the name");
     // The other check, the one that the words test makes, lets `Tab` through: a menu is stricter.
@@ -92,8 +92,8 @@ fn no_in_window_menu_mixes_title_case_with_sentences(cx: &mut TestAppContext) {
     }
     // Lines that are really there: zoom, break out, the move, the ask, a tab's own words (the split of the head is made in `pane_view.rs`,
     // and the test over the literals of that file reads it). Mended to the new fact: `Make this agent a Manager` is in no menu now (the palette makes
-    // a Manager), so the managers' group is held by the line that a Manager has, `Brief this Manager`.
-    for wanted in ["Zoom pane", "Break pane out to a tab", "Ask agent", "Ask agent\u{2026}", "Close other tabs", "Brief this Manager"] {
+    // a Manager), so the managers' group is held by the line that a Manager has, `Brief this manager`.
+    for wanted in ["Zoom pane", "Break pane out to a tab", "Ask agent", "Ask agent\u{2026}", "Close other tabs", "Brief this manager"] {
         assert!(said.iter().any(|(_, label)| label == wanted), "{wanted:?} is in no menu; the menus say: {said:?}");
     }
     for (place, label) in &said {

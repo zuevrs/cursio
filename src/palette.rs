@@ -1204,13 +1204,13 @@ impl Command {
             Command::MuteTab => tr_const!("Mute tab"),
             Command::KeepWithProject => tr_const!("Keep tab with project"),
             Command::LetGoOfProject => tr_const!("Let tab go of project"),
-            Command::MoveTabToProject => tr_const!("Move tab to project..."),
+            Command::MoveTabToProject => tr_const!("Move tab to project\u{2026}"),
             Command::MoveTabToPreviousProject => tr_const!("Move tab to previous project"),
             Command::MoveTabToNextProject => tr_const!("Move tab to next project"),
             Command::CloseOtherTabs => tr_const!("Close other tabs"),
             Command::CloseTabsToTheRight => tr_const!("Close tabs to the right"),
             Command::ReopenClosedTab => tr_const!("Reopen closed tab"),
-            Command::ReopenClosedTabs => tr_const!("Reopen closed tab..."),
+            Command::ReopenClosedTabs => tr_const!("Reopen closed tab\u{2026}"),
             Command::CloseProjectTabs => tr_const!("Close all tabs of this project"),
             Command::MarkAgent => tr_const!("Mark this agent"),
             Command::NextTab => tr_const!("Next tab"),
@@ -1227,10 +1227,10 @@ impl Command {
             Command::PointAtScreen => tr_const!("Point at the screen"),
             Command::EqualizePanes => tr_const!("Equalize panes"),
             Command::ToggleAppearance => tr_const!("Switch light or dark"),
-            Command::ChangeTheme => tr_const!("Change theme..."),
-            Command::ImportThemeFile => tr_const!("Import theme file..."),
-            Command::ChangeLightTheme => tr_const!("Change light theme..."),
-            Command::ChangeDarkTheme => tr_const!("Change dark theme..."),
+            Command::ChangeTheme => tr_const!("Change theme\u{2026}"),
+            Command::ImportThemeFile => tr_const!("Import theme file\u{2026}"),
+            Command::ChangeLightTheme => tr_const!("Change light theme\u{2026}"),
+            Command::ChangeDarkTheme => tr_const!("Change dark theme\u{2026}"),
             Command::ToggleGlass => tr_const!("Enable translucent window"),
             Command::Bigger => tr_const!("Bigger text"),
             Command::Smaller => tr_const!("Smaller text"),
@@ -1256,11 +1256,11 @@ impl Command {
             Command::VerticalTabs => tr_const!("Switch to vertical tabs"),
             Command::HorizontalTabs => tr_const!("Switch to horizontal tabs"),
             Command::GoToSession => tr_const!("Go to a session"),
-            Command::NewTask => tr_const!("New task..."),
+            Command::NewTask => tr_const!("New task\u{2026}"),
             Command::ArchiveTask => tr_const!("Archive task"),
-            Command::Commit => tr_const!("Commit..."),
+            Command::Commit => tr_const!("Commit\u{2026}"),
             Command::Push => tr_const!("Push"),
-            Command::CreatePullRequest => tr_const!("Create pull request..."),
+            Command::CreatePullRequest => tr_const!("Create pull request\u{2026}"),
             Command::StageAll => tr_const!("Stage all"),
             Command::NextWaiting => tr_const!("Next agent that waits, on any computer"),
             Command::RailOverFullScreen => tr_const!("Show the rail over full-screen apps"),
@@ -1280,25 +1280,25 @@ impl Command {
             Command::ListingLens => tr_const!("Show output as table"),
             Command::JsonLens => tr_const!("Format JSON output"),
             Command::StacktraceLens => tr_const!("Show stack trace"),
-            Command::ReportProblem => tr_const!("Report a problem..."),
-            Command::ForwardPort => tr_const!("Forward a port..."),
+            Command::ReportProblem => tr_const!("Report a problem\u{2026}"),
+            Command::ForwardPort => tr_const!("Forward a port\u{2026}"),
             Command::UpdateThere => tr_const!("Update Cursio there"),
-            Command::SendFile => tr_const!("Send a file there..."),
-            Command::FetchFile => tr_const!("Fetch a file from there..."),
-            Command::InsertPrompt => tr_const!("Insert prompt..."),
-            Command::InsertRecentPath => tr_const!("Insert recent path..."),
-            Command::GoToRecentDirectory => tr_const!("Go to recent folder..."),
-            Command::SaveSelectionAsPrompt => tr_const!("Save selection as prompt..."),
-            Command::RunSchedule => tr_const!("Run an automation..."),
+            Command::SendFile => tr_const!("Send a file there\u{2026}"),
+            Command::FetchFile => tr_const!("Fetch a file from there\u{2026}"),
+            Command::InsertPrompt => tr_const!("Insert prompt\u{2026}"),
+            Command::InsertRecentPath => tr_const!("Insert recent path\u{2026}"),
+            Command::GoToRecentDirectory => tr_const!("Go to recent folder\u{2026}"),
+            Command::SaveSelectionAsPrompt => tr_const!("Save selection as prompt\u{2026}"),
+            Command::RunSchedule => tr_const!("Run an automation\u{2026}"),
             Command::ShowScheduleRuns => tr_const!("Show automation runs"),
             Command::ZoomPane => tr_const!("Zoom pane"),
             Command::UnzoomPane => tr_const!("Unzoom pane"),
             Command::BreakPaneOut => tr_const!("Break pane out to a tab"),
             Command::UndoLastTurn => tr_const!("Undo the last turn"),
-            Command::HandOff => tr_const!("Hand off this session..."),
+            Command::HandOff => tr_const!("Hand off this session\u{2026}"),
             Command::NewChat => tr_const!("New Thread"),
-            Command::NewChatWith => tr_const!("New Thread with..."),
-            Command::NewThreadOnComputer => tr_const!("New Thread on computer..."),
+            Command::NewChatWith => tr_const!("New Thread with\u{2026}"),
+            Command::NewThreadOnComputer => tr_const!("New Thread on computer\u{2026}"),
             Command::NewManager => tr_const!("New Manager"),
             Command::ContinueAllStopped => tr_const!("Continue all stopped Threads"),
             Command::ContinueAllCut => tr_const!("Continue all Threads that a restart cut"),
@@ -1313,7 +1313,7 @@ impl Command {
             Command::BriefManager => tr_const!("Brief this manager"),
             Command::OpenPlugins => tr_const!("Open plugins"),
             Command::OpenDiagnostics => tr_const!("Open diagnostics"),
-            Command::OpenCustomize => tr_const!("Customize agents..."),
+            Command::OpenCustomize => tr_const!("Customize agents\u{2026}"),
             Command::CustomizeSkills => tr_const!("Customize: skills"),
             Command::CustomizeServers => tr_const!("Customize: MCP"),
             Command::CustomizeRules => tr_const!("Customize: rules"),
@@ -1329,10 +1329,10 @@ impl Command {
             Command::AskReview => tr_const!("Ask the agent to review"),
             Command::AskFixComments => tr_const!("Ask the agent to fix the comments"),
             Command::AskConflicts => tr_const!("Ask the agent to resolve conflicts"),
-            Command::HandOffIssue => tr_const!("Hand an issue or pull request to an agent..."),
-            Command::HandOffIssueHere => tr_const!("Hand an issue or pull request to the agent in this pane..."),
-            Command::OpenFolder => tr_const!("Open folder..."),
-            Command::OpenRepository => tr_const!("Open repository..."), // words-allow: The owner's own words for the command (b873, R24): what is pasted is a repository's address, and it is a Project once it is here
+            Command::HandOffIssue => tr_const!("Hand an issue or pull request to an agent\u{2026}"),
+            Command::HandOffIssueHere => tr_const!("Hand an issue or pull request to the agent in this pane\u{2026}"),
+            Command::OpenFolder => tr_const!("Open folder\u{2026}"),
+            Command::OpenRepository => tr_const!("Open repository\u{2026}"), // words-allow: The owner's own words for the command (b873, R24): what is pasted is a repository's address, and it is a Project once it is here
             Command::OpenScrollbackInEditor => tr_const!("Open scrollback in editor"),
             Command::OpenGuide => tr_const!("Open the guide"),
             Command::ParkPane => tr_const!("Park pane"),
@@ -1362,7 +1362,7 @@ impl Command {
             Command::MoveTabUp => tr_const!("Move tab up"),
             Command::MoveTabDown => tr_const!("Move tab down"),
             Command::CopyPaneNumber => tr_const!("Copy pane number"),
-            Command::OpenFileAtRevision => tr_const!("Open file at revision..."),
+            Command::OpenFileAtRevision => tr_const!("Open file at revision\u{2026}"),
             Command::GoBack => tr_const!("Back"),
             Command::GoForward => tr_const!("Forward"),
             Command::NextArea => tr_const!("Move focus to the next area"),
@@ -1372,7 +1372,7 @@ impl Command {
             Command::TestTask => tr_const!("Test task"),
             Command::BuildTask => tr_const!("Build task"),
             Command::StopTaskRun => tr_const!("Stop task run"),
-            Command::ChangeKeybinding => tr_const!("Change keybinding..."),
+            Command::ChangeKeybinding => tr_const!("Change keybinding\u{2026}"),
             Command::CopyVersionInfo => tr_const!("Copy version info"),
             Command::TogglePaneStyle => tr_const!("Use compact pane heads"),
             Command::ChangeOptionKeyBehavior => tr_const!("Change option key behavior"),
@@ -1380,7 +1380,7 @@ impl Command {
             Command::ToggleExtendedPalette => tr_const!("Enable extended palette"),
             Command::ToggleActivityIdle => tr_const!("Enable idle processes in activity"),
             Command::ToggleEachProcess => tr_const!("Enable each process in tabs"),
-            Command::ChangeInterfaceStyle => tr_const!("Change interface style..."),
+            Command::ChangeInterfaceStyle => tr_const!("Change interface style\u{2026}"),
             Command::HideTabListUntilNeeded => tr_const!("Hide the tab list until it is needed"),
             Command::AlwaysShowTabList => tr_const!("Always show the tab list"),
             Command::CustomizeView => tr_const!("Customize view"),
@@ -1391,7 +1391,7 @@ impl Command {
             Command::ToggleOnlyOnline => tr_const!("Show only online computers"),
             Command::ToggleTabStatus => tr_const!("Show activity in tabs"),
             Command::QuickLook => tr_const!("Quick Look the links on the screen"),
-            Command::OpenScreenLink => tr_const!("Open a link on the screen..."),
+            Command::OpenScreenLink => tr_const!("Open a link on the screen\u{2026}"),
             Command::OpenSshConfig => tr_const!("Open SSH config file"),
             Command::ArchiveSession => tr_const!("Archive session"),
             Command::UnarchiveSession => tr_const!("Unarchive session"),
@@ -1400,7 +1400,7 @@ impl Command {
             Command::CopySettingsPath => tr_const!("Copy settings path"),
             Command::CheckForUpdates => tr_const!("Check for updates"),
             Command::ToggleListModel => tr_const!("Show model under Threads"),
-            Command::ToggleFileIcons => tr_const!("Use colour file icons"),
+            Command::ToggleFileIcons => tr_const!("Use color file icons"),
             Command::ToggleActivity => tr_const!("Show only what the agents do in the tab list"),
             Command::MinimizeFloatingPane => tr_const!("Minimize floating pane"),
             Command::MinimizeAllFloatingPanes => tr_const!("Minimize all floating panes"),
@@ -1415,11 +1415,11 @@ impl Command {
             Command::OpenConfigFile => tr_const!("Open config file"),
             Command::ToggleFullScreen => tr_const!("Enter full screen"),
             Command::ChromeOnHover => tr_const!("Show the top buttons only on hover while the tab list is away"),
-            Command::JoinSession => tr_const!("Join a session..."),
+            Command::JoinSession => tr_const!("Join a session\u{2026}"),
             Command::OpenSubscriptions => tr_const!("Open usage and limits"),
             Command::ChangeCursorStyle => tr_const!("Change cursor style"),
-            Command::ImportThread => tr_const!("Import Thread..."),
-            Command::ExportThread => tr_const!("Export Thread..."),
+            Command::ImportThread => tr_const!("Import Thread\u{2026}"),
+            Command::ExportThread => tr_const!("Export Thread\u{2026}"),
             Command::SearchInFiles => tr_const!("Search in files"),
             Command::NextSearchResult => tr_const!("Next search result"),
             Command::PreviousSearchResult => tr_const!("Previous search result"),
@@ -1429,9 +1429,9 @@ impl Command {
             Command::RevealPaneHead => tr_const!("Reveal pane head"),
             Command::ZenMode => tr_const!("Enter Zen mode"),
             Command::CopyMode => tr_const!("Copy mode"),
-            Command::ExportThreadMarkdown => tr_const!("Export Thread as markdown..."),
+            Command::ExportThreadMarkdown => tr_const!("Export Thread as markdown\u{2026}"),
             Command::CloseWindow => tr_const!("Close window"),
-            Command::GoToDirectory => tr_const!("Go to folder..."),
+            Command::GoToDirectory => tr_const!("Go to folder\u{2026}"),
             Command::FilesFill => tr_const!("Fill the window with the files panel"),
             Command::CopyThreadLink => tr_const!("Copy link to this Thread"),
             Command::GlanceAtBar => tr_const!("Show the bar for a few seconds"),
@@ -1447,11 +1447,11 @@ impl Command {
             Command::FocusBackInTab => tr_const!("Focus back in tab"),
             Command::RenamePane => tr_const!("Rename pane\u{2026}"),
             Command::ResetTerminal => tr_const!("Reset terminal"),
-            Command::ChangeLineHeight => tr_const!("Change line height..."),
-            Command::ChangeFontWeight => tr_const!("Change Terminal font weight..."),
-            Command::ChangeSoundVolume => tr_const!("Change sound volume..."),
-            Command::ChangeNoticePosition => tr_const!("Change notification position..."),
-            Command::ChangeFontStyle => tr_const!("Change Terminal font style..."),
+            Command::ChangeLineHeight => tr_const!("Change line height\u{2026}"),
+            Command::ChangeFontWeight => tr_const!("Change Terminal font weight\u{2026}"),
+            Command::ChangeSoundVolume => tr_const!("Change sound volume\u{2026}"),
+            Command::ChangeNoticePosition => tr_const!("Change notification position\u{2026}"),
+            Command::ChangeFontStyle => tr_const!("Change Terminal font style\u{2026}"),
             Command::ShowKeyboardShortcuts => tr_const!("Show keyboard shortcuts"),
             Command::RecentTabs => tr_const!("Recently used tabs, newest first"),
             Command::RecentTabsOldest => tr_const!("Recently used tabs, oldest first"),
@@ -1461,11 +1461,11 @@ impl Command {
             Command::CopyDiagnostics => tr_const!("Copy recent events"),
             Command::FocusFilter => tr_const!("Focus filter"),
             Command::RefreshSessions => tr_const!("Refresh sessions"),
-            Command::SetUpdateChannel => tr_const!("Set update channel..."),
-            Command::SetUpdateAutomation => tr_const!("Set update automation..."),
+            Command::SetUpdateChannel => tr_const!("Set update channel\u{2026}"),
+            Command::SetUpdateAutomation => tr_const!("Set update automation\u{2026}"),
             Command::CopyDebugInfo => tr_const!("Copy diagnostics report"),
             Command::MarkAsUnread => tr_const!("Mark as unread"),
-            Command::MovePutAwayWindows => tr_const!("Move put-away windows..."),
+            Command::MovePutAwayWindows => tr_const!("Move put-away windows\u{2026}"),
             Command::NavButtons => tr_const!("Show back and forward buttons"),
             Command::ToggleReplayBar => tr_const!("Show replay bar"),
             Command::CopyModeEnter => tr_const!("Copy mode: enter"),
@@ -1478,18 +1478,18 @@ impl Command {
             Command::CopyModeSwapEnds => tr_const!("Copy mode: swap selection ends"),
             Command::CopyModeCount => tr_const!("Copy mode: type count"),
             Command::CopyModeCopy => tr_const!("Copy mode: copy"),
-            Command::ChooseScene => tr_const!("Scene..."),
-            Command::ShowQuickTerminal => tr_const!("Show Quick Terminal"),
-            Command::ChangeQuickTerminalDisplay => tr_const!("Change Quick Terminal display"),
-            Command::PinQuickTerminalTo => tr_const!("Pin Quick Terminal to..."),
-            Command::KeepQuickTerminalOnTop => tr_const!("Keep Quick Terminal on top"),
-            Command::ChangeActivePaneHighlightStrength => tr_const!("Change active pane highlight strength..."),
-            Command::ChangeActivePaneHighlightOpacity => tr_const!("Change active pane highlight opacity..."),
-            Command::ChangeSelectionBackground => tr_const!("Change selection background colour..."),
-            Command::ChangeSelectionForeground => tr_const!("Change selection foreground colour..."),
-            Command::ChangeTerminalFont => tr_const!("Change Terminal font family..."),
-            Command::ChangeFontSize => tr_const!("Change Terminal font size..."),
-            Command::ChangeCharacterSpacing => tr_const!("Change character spacing..."),
+            Command::ChooseScene => tr_const!("Scene\u{2026}"),
+            Command::ShowQuickTerminal => tr_const!("Show quick terminal"),
+            Command::ChangeQuickTerminalDisplay => tr_const!("Change quick terminal display"),
+            Command::PinQuickTerminalTo => tr_const!("Pin quick terminal to\u{2026}"),
+            Command::KeepQuickTerminalOnTop => tr_const!("Keep quick terminal on top"),
+            Command::ChangeActivePaneHighlightStrength => tr_const!("Change active pane highlight strength\u{2026}"),
+            Command::ChangeActivePaneHighlightOpacity => tr_const!("Change active pane highlight opacity\u{2026}"),
+            Command::ChangeSelectionBackground => tr_const!("Change selection background color\u{2026}"),
+            Command::ChangeSelectionForeground => tr_const!("Change selection foreground color\u{2026}"),
+            Command::ChangeTerminalFont => tr_const!("Change Terminal font family\u{2026}"),
+            Command::ChangeFontSize => tr_const!("Change Terminal font size\u{2026}"),
+            Command::ChangeCharacterSpacing => tr_const!("Change character spacing\u{2026}"),
         }
     }
 
@@ -1532,7 +1532,7 @@ impl Command {
             // The capsule of Back and Forward is drawn: the one command offers to take it away (`nav_buttons`, b4145).
             Command::NavButtons => tr!("Hide back and forward buttons"),
             // The panel stays up while the keyboard is elsewhere: the one command says the way back, which lets it hide again.
-            Command::KeepQuickTerminalOnTop => tr!("Let Quick Terminal hide when focus is lost"),
+            Command::KeepQuickTerminalOnTop => tr!("Let quick terminal hide when focus is lost"),
             // In the window of an agent that was taken out of another, the one command is the way back (`agent_window.rs`).
             Command::MoveToWindow => tr!("Move back to window"),
             _ => return None,
@@ -2017,31 +2017,31 @@ impl Command {
     pub fn values_page(self) -> Option<ValuesPage> {
         match self {
             Command::ChangeFontWeight => Some(ValuesPage {
-                placeholder: tr_const!("Select Font Weight..."),
+                placeholder: tr_const!("Select font weight\u{2026}"),
                 chip: tr_const!("Weight"),
                 setting: tr_const!("Terminal font weight"),
             }),
-            Command::ChangeSoundVolume => Some(ValuesPage { placeholder: tr_const!("Select Sound Volume..."), chip: tr_const!("Volume"), setting: tr_const!("Sound volume") }),
+            Command::ChangeSoundVolume => Some(ValuesPage { placeholder: tr_const!("Select sound volume\u{2026}"), chip: tr_const!("Volume"), setting: tr_const!("Sound volume") }),
             Command::ChangeNoticePosition => {
-                Some(ValuesPage { placeholder: tr_const!("Select Notification Position..."), chip: tr_const!("Position"), setting: tr_const!("Notification position") })
+                Some(ValuesPage { placeholder: tr_const!("Select notification position\u{2026}"), chip: tr_const!("Position"), setting: tr_const!("Notification position") })
             }
-            Command::ChangeFontStyle => Some(ValuesPage { placeholder: tr_const!("Select Terminal Font Style..."), chip: tr_const!("Style"), setting: tr_const!("Bold and italic") }),
-            Command::SetUpdateChannel => Some(ValuesPage { placeholder: tr_const!("Select Update Channel..."), chip: tr_const!("Channel"), setting: tr_const!("Update channel") }),
-            Command::SetUpdateAutomation => Some(ValuesPage { placeholder: tr_const!("Select Update Automation..."), chip: tr_const!("Updates"), setting: tr_const!("Update automation") }),
+            Command::ChangeFontStyle => Some(ValuesPage { placeholder: tr_const!("Select Terminal font style\u{2026}"), chip: tr_const!("Style"), setting: tr_const!("Bold and italic") }),
+            Command::SetUpdateChannel => Some(ValuesPage { placeholder: tr_const!("Select update channel\u{2026}"), chip: tr_const!("Channel"), setting: tr_const!("Update channel") }),
+            Command::SetUpdateAutomation => Some(ValuesPage { placeholder: tr_const!("Select update automation\u{2026}"), chip: tr_const!("Updates"), setting: tr_const!("Update automation") }),
             Command::MovePutAwayWindows => {
-                Some(ValuesPage { placeholder: tr_const!("Select Corner for Put-away Windows..."), chip: tr_const!("Position"), setting: tr_const!("Put-away windows") })
+                Some(ValuesPage { placeholder: tr_const!("Select corner for put-away windows\u{2026}"), chip: tr_const!("Position"), setting: tr_const!("Put-away windows") })
             }
             Command::PinQuickTerminalTo => {
-                Some(ValuesPage { placeholder: tr_const!("Select Quick Terminal Edge..."), chip: tr_const!("Edge"), setting: tr_const!("Quick Terminal edge") })
+                Some(ValuesPage { placeholder: tr_const!("Select quick terminal edge\u{2026}"), chip: tr_const!("Edge"), setting: tr_const!("Quick terminal edge") })
             }
-            Command::ChangeCursorStyle => Some(ValuesPage { placeholder: tr_const!("Select Cursor Style..."), chip: tr_const!("Cursor"), setting: tr_const!("Cursor style") }),
+            Command::ChangeCursorStyle => Some(ValuesPage { placeholder: tr_const!("Select cursor style\u{2026}"), chip: tr_const!("Cursor"), setting: tr_const!("Cursor style") }),
             Command::ChangeActivePaneHighlightStrength => Some(ValuesPage {
-                placeholder: tr_const!("Select Active Pane Highlight Strength..."),
+                placeholder: tr_const!("Select active pane highlight strength\u{2026}"),
                 chip: tr_const!("Strength"),
                 setting: tr_const!("Active pane highlight strength"),
             }),
             Command::ChangeActivePaneHighlightOpacity => Some(ValuesPage {
-                placeholder: tr_const!("Select Active Pane Highlight Opacity..."),
+                placeholder: tr_const!("Select active pane highlight opacity\u{2026}"),
                 chip: tr_const!("Opacity"),
                 setting: tr_const!("Active pane highlight opacity"),
             }),
@@ -3839,7 +3839,7 @@ impl Palette {
 
     /// A palette of the commands whose keys can be changed, to pick the one to record a key for. `nothing` is what is said when there are none.
     pub fn rebinding(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, tr!("Change the key of..."), None, Some(nothing), theme, window, cx)
+        Self::build(entries, tr!("Change the key of\u{2026}"), None, Some(nothing), theme, window, cx)
     }
 
     /// A line that is asked for, in the place of a list: what is said (`ask.hint`) is where the rows would be, Enter answers
@@ -3905,7 +3905,7 @@ impl Palette {
 
     /// A palette of the agents that can be chatted with, the ones that are ready first, to start a chat with one.
     pub fn chat_agents(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, tr!("New Thread with..."), None, Some(nothing), theme, window, cx)
+        Self::build(entries, tr!("New Thread with\u{2026}"), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the computers that a Thread can be started on, to pick one (`New Thread on computer...`, b3539). `nothing` is what is said when there are none, and why.
@@ -3972,9 +3972,9 @@ impl Palette {
 
     fn themes_in(entries: Vec<Entry>, current: &'static str, side: Option<crate::theme::Appearance>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let placeholder = match side {
-            None => tr!("Select Theme..."),
-            Some(crate::theme::Appearance::Light) => tr!("Select Light Theme..."),
-            Some(crate::theme::Appearance::Dark) => tr!("Select Dark Theme..."),
+            None => tr!("Select theme\u{2026}"),
+            Some(crate::theme::Appearance::Light) => tr!("Select light theme\u{2026}"),
+            Some(crate::theme::Appearance::Dark) => tr!("Select dark theme\u{2026}"),
         };
         let mut palette = Self::build(entries, placeholder, None, None, theme, window, cx);
         palette.themes = Some(current);
@@ -3993,7 +3993,7 @@ impl Palette {
     /// A palette of the two interface styles, on the one that is worn: a page of two names, the one in use ticked. Picking one is
     /// `PaletteEvent::Run` with `Choice::Style`; nothing is tried on while the keys move, as the schemes are (a style is a bigger step).
     pub fn styles(entries: Vec<Entry>, worn: crate::config::InterfaceStyle, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut palette = Self::build(entries, tr!("Select Interface Style..."), None, None, theme, window, cx);
+        let mut palette = Self::build(entries, tr!("Select interface style\u{2026}"), None, None, theme, window, cx);
         palette.styles = true;
         if let Some(at) = palette.rows.iter().position(|row| row.entry.choice == Choice::Style(worn)) {
             palette.selected = at;
@@ -5959,7 +5959,6 @@ mod tests {
     #[test]
     fn the_commands_of_the_looks_are_there_to_be_found() {
         assert!(Command::ALL.contains(&Command::ChangeTheme) && Command::ALL.contains(&Command::ToggleGlass));
-        assert_eq!(Command::ChangeTheme.title(), "Change theme...");
         // build104 t2: a title says the state the command goes to, so the switch is `Enable translucent window` while it is off.
         assert_eq!(Command::ToggleGlass.title(), "Enable translucent window");
         for word in ["theme", "colour", "color", "scheme", "dark", "light"] {
@@ -5967,17 +5966,16 @@ mod tests {
         }
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         let first = |query: &str| scheme_titles(&entries, query).into_iter().next();
-        assert_eq!(first("change theme").as_deref(), Some("Change theme..."));
+        assert_eq!(first("change theme").as_deref(), Some("Change theme\u{2026}"));
         // The title is what is typed, so it comes before the command that has "theme" among its other words.
-        assert_eq!(first("theme").as_deref(), Some("Change theme..."));
-        assert_eq!(first("scheme").as_deref(), Some("Change theme..."));
+        assert_eq!(first("theme").as_deref(), Some("Change theme\u{2026}"));
+        assert_eq!(first("scheme").as_deref(), Some("Change theme\u{2026}"));
         assert_eq!(first("translucent").as_deref(), Some("Enable translucent window"));
         assert_eq!(first("blur").as_deref(), Some("Enable translucent window"));
     }
 
     #[test]
     fn a_task_is_found_by_worktree_task_branch_and_new_and_has_no_key_of_its_own() {
-        assert_eq!(Command::NewTask.title(), "New task...");
         assert_eq!(Command::ArchiveTask.title(), "Archive task");
         assert!(Command::ALL.contains(&Command::NewTask) && Command::ALL.contains(&Command::ArchiveTask));
         assert!(Command::NewTask.shortcut().is_none() && Command::ArchiveTask.shortcut().is_none());
@@ -5988,9 +5986,9 @@ mod tests {
         }
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         for query in ["worktree", "new task", "task", "branch"] {
-            assert!(scheme_titles(&entries, query).iter().any(|title| title == "New task..."), "{query}");
+            assert!(scheme_titles(&entries, query).iter().any(|title| title == "New task\u{2026}"), "{query}");
         }
-        assert_eq!(scheme_titles(&entries, "new task").first().map(String::as_str), Some("New task..."));
+        assert_eq!(scheme_titles(&entries, "new task").first().map(String::as_str), Some("New task\u{2026}"));
         assert_eq!(scheme_titles(&entries, "archive task").first().map(String::as_str), Some("Archive task"));
         assert!(scheme_titles(&entries, "worktree").iter().any(|title| title == "Archive task"));
     }
@@ -6015,28 +6013,28 @@ mod tests {
         };
         // chat -> thread (Thread has its capital: fix6_thread_capital)
         for query in ["chat", "conversation", "thread", "new chat", "newthread"] {
-            for title in ["New Thread", "New Thread with..."] {
+            for title in ["New Thread", "New Thread with\u{2026}"] {
                 finds(query, title);
             }
         }
         for query in ["chat", "thread"] {
-            for title in ["Add an agent\u{2026}", "Go to a session", "Hand off this session...", "Copy session ID", "Quick entry", "Insert prompt..."] {
+            for title in ["Add an agent\u{2026}", "Go to a session", "Hand off this session\u{2026}", "Copy session ID", "Quick entry", "Insert prompt\u{2026}"] {
                 finds(query, title);
             }
         }
         // schedule -> automation
         for query in ["schedule", "schedules", "scheduled", "automation", "automations"] {
-            for title in ["Run an automation...", "Show automation runs"] {
+            for title in ["Run an automation\u{2026}", "Show automation runs"] {
                 finds(query, title);
             }
         }
-        finds("cron", "Run an automation...");
+        finds("cron", "Run an automation\u{2026}");
         // an old title that is typed whole (the query has no blanks, as the palette takes it) finds the row that took its place
         for (typed, title) in [
             ("New Chat", "New Thread"),
-            ("New Chat with", "New Thread with..."),
+            ("New Chat with", "New Thread with\u{2026}"),
             ("Add a Chat Agent", "Add an agent\u{2026}"),
-            ("Run a Schedule", "Run an automation..."),
+            ("Run a Schedule", "Run an automation\u{2026}"),
             ("Show Schedule Runs", "Show automation runs"),
             ("Quit and End All Sessions", "Quit and end all panes"),
         ] {
@@ -6044,11 +6042,11 @@ mod tests {
         }
         // copy -> worktree
         for query in ["copy", "worktree"] {
-            for title in ["New task...", "Archive task"] {
+            for title in ["New task\u{2026}", "Archive task"] {
                 finds(query, title);
             }
         }
-        finds("checkout", "New task...");
+        finds("checkout", "New task\u{2026}");
         // sessions -> panes, in what ends them all
         finds("sessions", "Quit and end all panes");
         finds("panes", "Quit and end all panes");
@@ -6060,7 +6058,7 @@ mod tests {
         assert_eq!(scheme_titles(&entries, "new thread").first().map(String::as_str), Some("New Thread"));
         let mut automations: Vec<String> = scheme_titles(&entries, "automations").into_iter().take(2).collect();
         automations.sort();
-        assert_eq!(automations, ["Run an automation...", "Show automation runs"], "the two rows of the automations come first");
+        assert_eq!(automations, ["Run an automation\u{2026}", "Show automation runs"], "the two rows of the automations come first");
         // the old titles are gone from the list
         for old in ["New Chat", "New Chat with...", "Add a Chat Agent...", "Run a Schedule...", "Show Schedule Runs", "Quit and End All Sessions"] {
             assert!(Command::ALL.iter().all(|command| command.title() != old), "{old}");

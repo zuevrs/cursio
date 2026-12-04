@@ -309,7 +309,7 @@ pub enum Failure {
 impl Failure {
     pub fn words(&self) -> String {
         match self {
-            Failure::Cancelled => tr!("Cancelled. Nothing was left behind.").to_string(),
+            Failure::Cancelled => tr!("Canceled. Nothing was left behind.").to_string(),
             Failure::Said(said) => said.clone(),
         }
     }

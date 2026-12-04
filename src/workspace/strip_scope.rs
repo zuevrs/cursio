@@ -157,10 +157,10 @@ pub(super) fn plan(facts: &Facts, query: &str, typed: Option<PathBuf>) -> Vec<Li
     // A project that was given another name is still found by the name of its folder.
     lines.extend(facts.listed.iter().filter(|listed| said(&listed.name) || said(&projects::name_of(&listed.root))).map(|listed| Line::Row(Target::Project(listed.root.clone()))));
     let mut doors: Vec<Target> = Vec::new();
-    if facts.local && said(tr!("Open Folder\u{2026}")) {
+    if facts.local && said(tr!("Open folder\u{2026}")) {
         doors.push(Target::OpenFolder);
     }
-    if said(tr!("Add Computer\u{2026}")) {
+    if said(tr!("Add computer\u{2026}")) {
         doors.push(Target::AddComputer);
     }
     if !lines.is_empty() && !doors.is_empty() {
@@ -234,8 +234,8 @@ impl Shown {
                 let words = tr_f!("Open {folder}", folder = projects::shown(path, facts.home.as_deref()));
                 plain("strip-scope-folder", assets::FOLDER_OPEN, words)
             }
-            Target::OpenFolder => plain("strip-scope-open-folder", assets::FOLDER_PLUS, tr!("Open Folder\u{2026}").to_string()),
-            Target::AddComputer => plain("strip-scope-add-computer", assets::SERVER, tr!("Add Computer\u{2026}").to_string()),
+            Target::OpenFolder => plain("strip-scope-open-folder", assets::FOLDER_PLUS, tr!("Open folder\u{2026}").to_string()),
+            Target::AddComputer => plain("strip-scope-add-computer", assets::SERVER, tr!("Add computer\u{2026}").to_string()),
         }
     }
 

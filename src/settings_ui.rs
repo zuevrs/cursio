@@ -1381,7 +1381,7 @@ impl SettingsView {
             field
         });
         let fallback = cx.new(|cx| {
-            let mut field = Field::new(tr!("Symbols Nerd Font Mono, ..."), theme, 13.0, window, cx);
+            let mut field = Field::new(tr!("Symbols Nerd Font Mono, \u{2026}"), theme, 13.0, window, cx);
             field.preset(&crate::termfont::list_text(&fallback_names(&config.font)), window, cx);
             field
         });
@@ -4452,12 +4452,12 @@ impl SettingsView {
         if general_page::menu_bar_click_applies(&self.config) {
             items.push(self.row_mac_only(
                 mac_only::MacOnly::MenuBarClick,
-                note(tr!(crate::os_words::system_words(tr_const!("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window")))),
+                note(tr!(crate::os_words::system_words(tr_const!("Opens the quick entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window")))),
                 "menu bar icon click left right quick entry bar menu status item",
                 || {
                     self.segments(
                         "menubar-click",
-                        &[(tr!("Quick Entry"), config::MenubarClick::Bar), (tr!("Menu"), config::MenubarClick::Menu)],
+                        &[(tr!("Quick entry"), config::MenubarClick::Bar), (tr!("Menu"), config::MenubarClick::Menu)],
                         self.config.menubar_click,
                         Pick::MenubarClick,
                         cx,
@@ -4774,7 +4774,7 @@ impl SettingsView {
             }
             Page::Appearance => {
                 let mut rows = vec![
-                (tr!("Theme"), page_words::auto_follows().to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
+                (tr!("Theme"), page_words::auto_follows().to_string(), "dark light colours colors appearance auto system mode follows when Cursio opens", None),
                 // The one row that says where the tabs stand stands under `Theme`, where the row `Tabs` stood (the page's order, `terminal_page.rs`; his A1163d).
                 (
                     tr!("Tab position"),
@@ -4848,7 +4848,7 @@ impl SettingsView {
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Animation style"), terminal_page::animation_style_words(&self.config, self.motion_less), terminal_page::ANIMATION_STYLE_WORDS, None),
                 // After `Animation style` and before the import (the page's order, `terminal_page.rs`).
-                (tr!("Diff colours"), terminal_page::diff_colours_about().to_string(), terminal_page::DIFF_COLOURS_WORDS, None),
+                (tr!("Diff colors"), terminal_page::diff_colours_about().to_string(), terminal_page::DIFF_COLOURS_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Pane head"), tr!(terminal_page::PANE_HEAD_ABOUT).to_string(), terminal_page::PANE_HEAD_WORDS, None),
                 // The block of the looks, one strip for each mode (`theme_pair.rs`): after the last row of the look's own and before the list of the person's own looks (the page's order, `terminal_page.rs`).
@@ -4957,7 +4957,7 @@ impl SettingsView {
                 if general_page::menu_bar_click_applies(&self.config) {
                     entries.push((
                         tr!("Click on the menu bar icon"),
-                        tr!(crate::os_words::system_words(tr_const!("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window"))).to_string(),
+                        tr!(crate::os_words::system_words(tr_const!("Opens the quick entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window"))).to_string(),
                         "menu bar icon click left right quick entry bar menu status item",
                         None,
                     ));
@@ -5077,7 +5077,7 @@ impl SettingsView {
                 (tr!(crate::os_words::system_words(tr_const!("Option-click moves the cursor"))), tr!(terminal_page::ALT_CLICK.0).to_string(), terminal_page::ALT_CLICK.1, None),
                 (tr!("Prefer generated titles"), tr!(terminal_page::TAB_TITLE.0).to_string(), terminal_page::TAB_TITLE.1, None),
                 (
-                    tr!("Make hard-to-read colours readable"),
+                    tr!("Make hard-to-read colors readable"),
                     self.min_contrast_words().to_string(),
                     "contrast readable illegible dim dark colour color floor minimum contrast",
                     None,
@@ -5108,7 +5108,7 @@ impl SettingsView {
                 (
                     tr!("Show the rest of a command"),
                     crate::keymap::typeahead_keys::about().to_string(),
-                    "suggest autosuggest complete history inline grey continue warp fish",
+                    "suggest autosuggest complete history inline grey gray continue warp fish",
                     None,
                 ),
                 (
@@ -5157,7 +5157,7 @@ impl SettingsView {
                 (
                     tr!("Ligatures"),
                     tr!("Joins -> => != where the font has them").to_string(),
-                    "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
+                    "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour color nor at the cursor",
                     None,
                 ),
                 (tr!("Font style"), tr!(terminal_page::FONT_STYLE.0).to_string(), terminal_page::FONT_STYLE.1, None),
@@ -5185,11 +5185,11 @@ impl SettingsView {
                 (tr!("Cursor preview"), String::new(), "cursor preview sample trail style shape try press click terminal pane", None),
                 (tr!("Match the program's background"), tr!(terminal_page::MATCH_BACKGROUND.0).to_string(), terminal_page::MATCH_BACKGROUND.1, None),
                 (tr!("Match the head"), self.match_head_words().to_string(), terminal_page::MATCH_HEAD.1, None),
-                (tr!("Padding colour"), tr!(terminal_page::PADDING_COLOUR.0).to_string(), terminal_page::PADDING_COLOUR.1, None),
+                (tr!("Padding color"), tr!(terminal_page::PADDING_COLOUR.0).to_string(), terminal_page::PADDING_COLOUR.1, None),
                 (tr!("Use Display P3"), tr!(terminal_page::DISPLAY_P3.0).to_string(), terminal_page::DISPLAY_P3.1, None),
                 (tr!("Round selection corners"), selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
                 (tr!("Reversed selection"), tr!(selection_rows::SELECTION_REVERSE_ABOUT).to_string(), selection_rows::SELECTION_REVERSE_WORDS, None),
-                (tr!("Selection colours"), String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
+                (tr!("Selection colors"), String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
                 (tr!("Keep panes even"), pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),
                 (tr!("Pane buttons at rest"), tr!(pane_rows::PANE_BUTTONS_REST_ABOUT).to_string(), pane_rows::PANE_BUTTONS_REST_WORDS, None),
                 (tr!("Terminal anchoring"), tr!(pane_rows::GRID_ANCHOR.0).to_string(), pane_rows::GRID_ANCHOR.1, None),
@@ -5210,7 +5210,7 @@ impl SettingsView {
                 (
                     tr!("Keep each pane\u{2019}s history on disk"),
                     tr!("Restores the last 5,000 lines after a restart; off deletes them").to_string(),
-                    "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
+                    "scrollback history save disk persist restore restart crash lines private colours colors folder only you can read",
                     None,
                 ),
                 (tr!("Keep a tape of each agent pane"), tr!(terminal_page::PANE_TAPE.0).to_string(), terminal_page::PANE_TAPE.1, None),
@@ -5985,7 +5985,7 @@ fn page_follow_target(scroll: &ScrollHandle, page: Page) -> usize {
 }
 
 /// What a PC's switch of the three keys that work from any app says under its title, and what a search for it is shown (`SettingsView::pc_keys_row`).
-const PC_KEYS_ABOUT: &str = tr_const!("Ctrl+Alt+C shows Cursio, Ctrl+Alt+I answers agents and Ctrl+Alt+Q opens Quick Entry. They start off: on some keyboards AltGr types a letter, and Windows reads it as Ctrl+Alt");
+const PC_KEYS_ABOUT: &str = tr_const!("Ctrl+Alt+C shows Cursio, Ctrl+Alt+I answers agents and Ctrl+Alt+Q opens quick entry. They start off: on some keyboards AltGr types a letter, and Windows reads it as Ctrl+Alt");
 
 /// What the search finds that switch by.
 const PC_KEYS_WORDS: &str = "hotkey global keys any app altgr ctrl alt summon answer quick entry";
@@ -6005,9 +6005,9 @@ fn shortcut_name(which: Shortcut) -> &'static str {
         Shortcut::Agents => tr!("Answer agents"),
         Shortcut::Region => tr!("Point at the screen"),
         Shortcut::NextWaiting => tr!("Next agent that waits"),
-        Shortcut::QuickEntry => tr!("Quick Entry"),
+        Shortcut::QuickEntry => tr!("Quick entry"),
         Shortcut::Capture => tr!("Capture the window in front"),
-        Shortcut::QuickTerminal => tr!("Show Quick Terminal"),
+        Shortcut::QuickTerminal => tr!("Show quick terminal"),
     }
 }
 

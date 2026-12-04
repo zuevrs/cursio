@@ -616,7 +616,7 @@ impl SettingsView {
             named.push(tr!("Library").to_string());
         }
         if ticks.built_in {
-            named.push(tr!("Built in").to_string());
+            named.push(tr!("Built-in").to_string());
         }
         match named.len() {
             0 => SharedString::from(tr!("No place")),
@@ -641,7 +641,7 @@ impl SettingsView {
             lines.push((Scope::Project, self.customize_project_words(), tr!("this folder")));
         }
         lines.push((Scope::Library, tr!("Library").to_string(), tr!("kept by Cursio")));
-        lines.push((Scope::BuiltIn, tr!("Built in").to_string(), tr!("put there by the agent")));
+        lines.push((Scope::BuiltIn, tr!("Built-in").to_string(), tr!("put there by the agent")));
         let rows = lines.into_iter().map(|(scope, label, note)| {
             let id = format!("customize-scope-{}", scope_key(scope).to_lowercase().replace(' ', "-"));
             let on = ticks.has(scope);
@@ -1050,7 +1050,7 @@ fn scope_key(scope: Scope) -> &'static str {
         Scope::User => tr_const!("User"),
         Scope::Project => tr_const!("Project"),
         Scope::Library => tr_const!("Library"),
-        Scope::BuiltIn => tr_const!("Built in"),
+        Scope::BuiltIn => tr_const!("Built-in"),
     }
 }
 

@@ -171,8 +171,8 @@ fn the_view_menu_and_the_palette_open_the_same_list(cx: &mut TestAppContext) {
 fn what_the_foot_line_says_is_kept_and_the_same_words_are_one_row_and_a_question_is_not_kept(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2]]);
     run(cx, handle, &view, |ws, _, cx| {
-        ws.notice("Task cancelled. Its worktree is still there", false, cx);
-        ws.notice("Task cancelled. Its worktree is still there", false, cx);
+        ws.notice("Task canceled. Its worktree is still there", false, cx);
+        ws.notice("Task canceled. Its worktree is still there", false, cx);
         ws.tell("Worktree removed".to_string(), cx);
         ws.tell_to_read("Archived two sessions. Undo is in the list".to_string(), cx);
         ws.notice("The config was not saved", true, cx);
@@ -181,7 +181,7 @@ fn what_the_foot_line_says_is_kept_and_the_same_words_are_one_row_and_a_question
     let said = words(cx, &view);
     assert_eq!(said.len(), 5, "{said:?}");
     assert_eq!(said[0], "Archived", "the one that offers a button is a fact too");
-    assert!(said.contains(&"Task cancelled. Its worktree is still there".to_string()) && said.contains(&"Worktree removed".to_string()), "{said:?}");
+    assert!(said.contains(&"Task canceled. Its worktree is still there".to_string()) && said.contains(&"Worktree removed".to_string()), "{said:?}");
     let problems: Vec<Kind> = cx.update(|cx| view.read(cx).notices_list.list.newest_first().map(|notice| notice.kind).collect());
     assert_eq!(problems.iter().filter(|kind| **kind == Kind::Problem).count(), 1, "only the line that said something went wrong is a problem: {problems:?}");
     assert_eq!(cx.update(|cx| view.read(cx).notices_unseen()), 1);

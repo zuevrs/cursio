@@ -966,8 +966,8 @@ mod tests {
         assert_eq!(with_hook_line(plain.clone(), false), plain, "no Manager to add it to: the menu is as it was");
         let with = with_hook_line(plain.clone(), true);
         let labels: Vec<&str> = with.iter().map(|(label, _, _)| *label).collect();
-        assert_eq!(&labels[..4], ["Rename tab", "Mark agent\u{2026}", "Add to Manager\u{2026}", "Pin tab"]);
-        assert_eq!(with[2], ("Add to Manager\u{2026}", "adopt", TabDo::Hook));
+        assert_eq!(&labels[..4], ["Rename tab", "Mark agent\u{2026}", "Add to manager\u{2026}", "Pin tab"]);
+        assert_eq!(with[2], ("Add to manager\u{2026}", "adopt", TabDo::Hook));
         assert_eq!(with.len(), plain.len() + 1);
         // The keys of the lines stay what the scripts know them by: one each.
         let mut keys: Vec<&str> = with.iter().map(|(_, key, _)| *key).collect();

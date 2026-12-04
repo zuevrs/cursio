@@ -96,7 +96,7 @@ fn the_word_changes_lists_show_what_changed_first_and_not_a_title_that_spells_it
     }
     // The title that only spells the word is lowered, not left out: the list of commands still has it, after the rows that have the word.
     let found = command_titles(&search(&entries, &nothing_picked(), Narrow::Commands, "changes"));
-    let spread = found.iter().position(|title| title == "Change interface style...").expect("it is still found");
+    let spread = found.iter().position(|title| title == "Change interface style\u{2026}").expect("it is still found");
     let own = found.iter().position(|title| title == "Show what changed").expect("it is found");
     assert!(own < spread, "{found:?}");
 }

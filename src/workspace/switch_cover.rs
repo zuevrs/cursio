@@ -149,13 +149,13 @@ impl Switching {
     /// that instead, with the seconds once they are worth telling (`adapters::preparing_line`, the words of the Thread's own start line).
     pub(super) fn words(&self) -> String {
         match self.to {
-            Form::Terminal => tr_f!("Opening {} in Terminal...", self.agent),
+            Form::Terminal => tr_f!("Opening {} in Terminal\u{2026}", self.agent),
             Form::Chat => match self.seen.preparing {
                 Some(secs) => {
                     let who = crate::adapters::display_of(&self.agent).map_or(self.agent.as_str(), |display| display);
                     crate::adapters::preparing_line(who, secs)
                 }
-                None => tr!("Opening the Thread...").to_string(),
+                None => tr!("Opening the Thread\u{2026}").to_string(),
             },
         }
     }
@@ -199,7 +199,7 @@ impl Switching {
             look: rail::Look::Idle,
             unseen: false,
             limit: false,
-            said: format!("{} \u{b7} {}", self.agent, self.words().trim_end_matches('.')),
+            said: format!("{} \u{b7} {}", self.agent, self.words().trim_end_matches(['.', '\u{2026}'])),
         }
     }
 }
@@ -726,9 +726,9 @@ mod tests {
     fn the_card_is_there_from_the_press_and_says_what_is_opened() {
         let began = Instant::now();
         let to_screen = held(Form::Terminal, began);
-        assert_eq!(switch_cover(Some(&to_screen), false, false, began), Cover::Card { words: "Opening omp in Terminal...".to_string() });
+        assert_eq!(switch_cover(Some(&to_screen), false, false, began), Cover::Card { words: "Opening omp in Terminal\u{2026}".to_string() });
         let to_chat = held(Form::Chat, began);
-        assert_eq!(switch_cover(Some(&to_chat), false, false, began), Cover::Card { words: "Opening the Thread...".to_string() });
+        assert_eq!(switch_cover(Some(&to_chat), false, false, began), Cover::Card { words: "Opening the Thread\u{2026}".to_string() });
         // And it stays while the form takes its time, up to the last moment before it gives up.
         let late = began + GIVES_UP_AFTER - Duration::from_millis(1);
         assert!(matches!(switch_cover(Some(&to_screen), false, false, late), Cover::Card { .. }));
@@ -752,8 +752,8 @@ mod tests {
         // The way to the agent's own screen has no install to name, and the card with nothing to name says what it always said.
         let mut screen = held(Form::Terminal, began);
         screen.seen.preparing = Some(4);
-        assert_eq!(screen.words(), "Opening omp in Terminal...");
-        assert_eq!(held(Form::Chat, began).words(), "Opening the Thread...");
+        assert_eq!(screen.words(), "Opening omp in Terminal\u{2026}");
+        assert_eq!(held(Form::Chat, began).words(), "Opening the Thread\u{2026}");
     }
 
     /// fix105: the first thing a Thread says while its adapter is put on this computer is the install, and that made the Thread's view exist
@@ -876,7 +876,7 @@ mod tests {
         assert_eq!(switching.then_says, None, "a switch says nothing of its own beginning unless it was given words");
         switching.then_says = Some("omp began a new session".to_string());
         // The card is what is shown until the form has drawn, and the words are not in it.
-        assert_eq!(switch_cover(Some(&switching), false, false, Instant::now()), Cover::Card { words: "Opening omp in Terminal...".to_string() });
+        assert_eq!(switch_cover(Some(&switching), false, false, Instant::now()), Cover::Card { words: "Opening omp in Terminal\u{2026}".to_string() });
         assert_eq!(switching.then_says.as_deref(), Some("omp began a new session"));
     }
 

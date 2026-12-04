@@ -61,7 +61,7 @@ fn the_palettes_scene_opens_the_card_and_the_card_is_put_away_by_escape_with_not
         let local = o.shell.read(cx).local();
         local.update(cx, |_, cx| cx.emit(WorkspaceEvent::Scene));
     });
-    let card = card_of(cx, &o).expect("the palette's Scene... opens the card");
+    let card = card_of(cx, &o).expect("the palette's Scene\u{2026} opens the card");
     assert_eq!(pointed(cx, &card), "glyphs", "the card opens on the background that stands: the field of letters is what a file that says nothing gets");
     cx.update(|cx| card.update(cx, |_, cx| cx.emit(SceneCardEvent::Close)));
     assert!(card_of(cx, &o).is_none(), "Escape, or the close button, puts the card away");

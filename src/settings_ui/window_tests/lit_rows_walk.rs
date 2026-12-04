@@ -82,11 +82,20 @@ fn open(cx: &mut TestAppContext, config: &Config, size: (f32, f32), project: boo
 fn every_row(cx: &mut TestAppContext, config: &Config, project: bool) -> Vec<(Page, &'static str, Option<&'static str>)> {
     let (handle, view) = open(cx, config, WIDE, project);
     let mut rows: Vec<(Page, &'static str, Option<&'static str>)> = Vec::new();
+    let mut known: Vec<&'static str> = Vec::new();
     cx.update(|cx| {
         for page in Page::ALL {
-            for (title, _, _, group) in view.read(cx).searchable_of(page) {
-                if !rows.iter().any(|(_, known, _)| *known == title) {
-                    rows.push((page, title, group));
+            let listed = view.read(cx).searchable_of(page);
+            for (title, _, _, group) in &listed {
+                if known.contains(title) {
+                    continue;
+                }
+                known.push(*title);
+                // A title that one page lists twice is one word for two rows (`Quick entry` is the key from any app and the key of the command in
+                // Cursio, since the two were told apart by a capital only): the search lights both and `settings-lit` names the lower one, which the
+                // page does not scroll to. The walk names a row by its title alone, so it does not go to a title that is not one row's.
+                if listed.iter().filter(|(other, ..)| other == title).count() == 1 {
+                    rows.push((page, *title, *group));
                 }
             }
         }

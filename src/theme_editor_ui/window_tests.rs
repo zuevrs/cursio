@@ -153,7 +153,7 @@ fn a_colour_that_is_not_finished_is_refused_and_one_that_is_hard_to_read_is_not(
     });
     ask(cx, &sheet, |view, _, cx| view.press_save(cx));
     let said = says(cx, &sheet);
-    assert!(said.contains("save says: The cursor colour is not finished: write it as #rrggbb"), "{said}");
+    assert!(said.contains("save says: The cursor color is not finished: write it as #rrggbb"), "{said}");
     assert!(!dir.join("murky.toml").exists());
     // The text in the colour of the panes: nobody could read it. The sheet says so in its one line, and the look is saved all the same.
     ask(cx, &sheet, |view, window, cx| {

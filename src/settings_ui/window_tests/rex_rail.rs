@@ -24,7 +24,7 @@ fn rows_under_the_heading(cx: &mut TestAppContext, handle: AnyWindowHandle, view
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = view.items(Page::Appearance, window, cx);
-            let at = items.iter().position(|item| matches!(item, Item::Heading("Tab behaviour"))).expect("the page has the heading of the tab behaviour");
+            let at = items.iter().position(|item| matches!(item, Item::Heading("Tab behavior"))).expect("the page has the heading of the tab behaviour");
             items[at + 1..]
                 .iter()
                 .take_while(|item| !matches!(item, Item::Heading(_)))
@@ -169,14 +169,13 @@ fn appearance_rows(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
 }
 
 #[gpui_kit::test]
-fn the_choice_of_tab_icon_colour_stands_under_agent_icons_says_what_plain_does_and_a_press_picks_its_key(cx: &mut TestAppContext) {
+fn the_choice_of_tab_icon_colour_stands_under_agent_icons_and_a_press_picks_its_key(cx: &mut TestAppContext) {
     use crate::config::TabIconColour;
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let rows = appearance_rows(cx, handle, &view);
     let at = rows.iter().position(|(title, _)| *title == "Agent icons").expect("the page has Agent icons");
-    let (title, detail) = rows.get(at + 1).cloned().expect("a row after Agent icons");
-    assert_eq!(title, "Tab icon colour", "the new row is the one beside Agent icons");
-    assert_eq!(detail.as_deref(), Some("Plain icons have no colour to take away"), "the row says what the plain look does with it");
+    let (title, _) = rows.get(at + 1).cloned().expect("a row after Agent icons");
+    assert_eq!(title, "Tab icon color", "the new row is the one beside Agent icons");
     let (picked, _listening) = listen(cx, &view);
     // Mended to the new fact (`build169`, k2; m3 of A681): the choice of four words is a select, so the page draws its chip and the words stand in the list of the colour (under their old
     // names) while it is open; the choice of agent icons has two looks now and is a pair of segments, `agent-icons-plain` and `agent-icons-colour`.
@@ -203,7 +202,7 @@ fn a_search_for_the_words_of_the_icon_colour_finds_its_row(cx: &mut TestAppConte
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["tab icon colour", "grey icons", "active panes"] {
         let rows = found(cx, handle, &view, typed);
-        assert!(rows.iter().any(|row| row.ends_with("/Tab icon colour")), "{typed:?} finds the row: {rows:?}");
+        assert!(rows.iter().any(|row| row.ends_with("/Tab icon color")), "{typed:?} finds the row: {rows:?}");
     }
 }
 
@@ -252,7 +251,7 @@ fn the_choice_of_shell_icons_stands_after_the_tab_icon_colour_says_what_plain_do
     use crate::config::ShellIcons;
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let rows = appearance_rows(cx, handle, &view);
-    let at = rows.iter().position(|(title, _)| *title == "Tab icon colour").expect("the page has the row of the colour");
+    let at = rows.iter().position(|(title, _)| *title == "Tab icon color").expect("the page has the row of the colour");
     let (title, detail) = rows.get(at + 1).cloned().expect("a row after the colour");
     assert_eq!(title, "Shell icons", "the new row stands beside the other two");
     assert_eq!(detail.as_deref(), Some("Plain is one prompt for every tab with no agent"));

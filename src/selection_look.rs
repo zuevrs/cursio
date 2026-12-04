@@ -78,7 +78,7 @@ impl LeftOut {
         match self.against {
             Against::Pane => tr_f!("Reads {read} to 1 on the pane; needs {least}. The look's own fill is used", read = read, least = least),
             Against::PaneText => tr_f!("The pane's text reads {read} to 1 on it; needs {least}. The look's own fill is used", read = read, least = least),
-            Against::Fill => tr_f!("Reads {read} to 1 on the fill; needs {least}. The look's own text colour is used", read = read, least = least),
+            Against::Fill => tr_f!("Reads {read} to 1 on the fill; needs {least}. The look's own text color is used", read = read, least = least),
         }
     }
 }
@@ -358,7 +358,7 @@ mod tests {
         let pane = LeftOut { read: 1.04, least: 1.5, against: Against::Pane }.words();
         assert!(pane.contains("1.0 to 1 on the pane") && pane.contains("1.5") && pane.contains("look's own fill"), "{pane}");
         let text = LeftOut { read: 2.0, least: 2.5, against: Against::Fill }.words();
-        assert!(text.contains("2.0 to 1 on the fill") && text.contains("2.5") && text.contains("own text colour"), "{text}");
+        assert!(text.contains("2.0 to 1 on the fill") && text.contains("2.5") && text.contains("own text color"), "{text}");
         let lost = LeftOut { read: 1.2, least: 2.5, against: Against::PaneText }.words();
         assert!(lost.contains("pane's text reads 1.2 to 1") && lost.contains("own fill"), "{lost}");
     }

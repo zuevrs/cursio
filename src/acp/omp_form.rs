@@ -332,7 +332,7 @@ pub fn answered(page: &str, retry: Option<&Retry>, result: &Value) -> Answered {
         // Only a field that is asked can be asked again; a rule that is broken by one that is not (a required choice with nothing to choose, a name that the form does not have)
         // cannot be mended by the person.
         let Some(&place) = by_name.get(name.as_str()) else {
-            return Answered::Gave(tr_f!("The form could not be answered ({field}: {why}), so it was cancelled and the turn is over.", field = name, why = words));
+            return Answered::Gave(tr_f!("The form could not be answered ({field}: {why}), so it was canceled and the turn is over.", field = name, why = words));
         };
         if had.insert(place) {
             let question = questions.get(place).map_or("", String::as_str);
@@ -342,7 +342,7 @@ pub fn answered(page: &str, retry: Option<&Retry>, result: &Value) -> Answered {
     }
     if round > MOST_ROUNDS {
         let why = lines.join("; ");
-        return Answered::Gave(tr_f!("The form could not be answered ({why}), so it was cancelled and the turn is over.", why = why));
+        return Answered::Gave(tr_f!("The form could not be answered ({why}), so it was canceled and the turn is over.", why = why));
     }
     let mut held = submitted;
     for (place, _) in &again {

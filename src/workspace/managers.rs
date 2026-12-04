@@ -5,7 +5,7 @@
 //!
 //! What it is to do is told by the brief, and the person's to send: the words that say where to read how (`cursio --skill`), put on the agent's
 //! line and never sent with Enter (see `manager::brief_words`). "New Manager" starts a Thread that is marked and has the brief on its line; an
-//! agent that already runs is marked from the palette ("Make this agent a manager": the mark and nothing more), and "Brief this Manager" in the
+//! agent that already runs is marked from the palette ("Make this agent a manager": the mark and nothing more), and "Brief this manager" in the
 //! menu of its pane (or the palette) puts the words on its line.
 //!
 //! A pane that was not started by the manager can be put under it after the fact (`wire::Request::Adopt`): by carrying a row of the Sessions
@@ -71,15 +71,15 @@ pub(super) struct ManagerLine {
 pub(super) fn manager_menu(served: bool, is_manager: bool, has_agent: bool, managers_to_join: bool) -> Vec<ManagerLine> {
     let line = |label: &str, key: &'static str, what| ManagerLine { label: label.to_string(), key, what, why_not: (!served).then_some(tr!(OLDER_SERVER)) };
     if !served {
-        return if has_agent { vec![line(tr!("Add to Manager\u{2026}"), "manager-adopt", ManagerDo::Adopt)] } else { Vec::new() };
+        return if has_agent { vec![line(tr!("Add to manager\u{2026}"), "manager-adopt", ManagerDo::Adopt)] } else { Vec::new() };
     }
     let mut lines = if is_manager {
-        vec![line(tr!("Brief this Manager"), "manager-brief", ManagerDo::Brief), line(tr!("Unmark this Manager"), "manager-unmark", ManagerDo::Unmake)]
+        vec![line(tr!("Brief this manager"), "manager-brief", ManagerDo::Brief), line(tr!("Unmark this manager"), "manager-unmark", ManagerDo::Unmake)]
     } else {
         Vec::new()
     };
     if has_agent && managers_to_join {
-        lines.push(line(tr!("Add to Manager\u{2026}"), "manager-adopt", ManagerDo::Adopt));
+        lines.push(line(tr!("Add to manager\u{2026}"), "manager-adopt", ManagerDo::Adopt));
     }
     lines
 }
@@ -430,15 +430,14 @@ mod tests {
 
     #[test]
     fn the_palette_says_the_two_manager_lines_that_it_shares_with_the_menu_of_a_pane_in_the_words_of_the_menu() {
-        // One door, one set of words: the palette's `Brief this manager` is the menu's `Brief this Manager`. They differ in the one capital
-        // only because each follows its own rule: the palette's rows are in sentence case with Thread and Terminal for the only names
-        // (`palette/titles_tests.rs`), and the menu keeps Manager as a name (`rules_tests/menus_tests.rs`).
+        // One door, one set of words: the palette's `Brief this manager` is the menu's. They used to differ in the one capital (the menu had
+        // `Manager`); both are in sentence case now, so the two are held to the same letters.
         // Mended to the new fact: the menu has no line that makes a Manager now, so the palette's `Make this agent a manager` has no line of the menu
         // to be the same as. It is the one way to the mark, and the pages quote its words (`docs_tests`), so it is held to them here.
         use crate::palette::Command;
         let menu = manager_menu(true, true, true, false);
-        assert_eq!(Command::BriefManager.title().to_lowercase(), menu[0].label.to_lowercase());
-        assert_eq!(Command::UnmakeManager.title().to_lowercase(), menu[1].label.to_lowercase());
+        assert_eq!(Command::BriefManager.title(), menu[0].label);
+        assert_eq!(Command::UnmakeManager.title(), menu[1].label);
         assert_eq!(Command::MakeManager.title(), "Make this agent a manager");
     }
 
@@ -464,7 +463,7 @@ mod tests {
         // Mended to the new fact: the menu has no line that makes a Manager, so what is greyed for an agent is `Add to Manager...` alone.
         let lines = manager_menu(false, false, true, false);
         assert_eq!(seen(&lines), [("manager-adopt", false)]);
-        assert_eq!(lines[0].label, "Add to Manager\u{2026}");
+        assert_eq!(lines[0].label, "Add to manager\u{2026}");
         assert!(lines.iter().all(|line| line.why_not == Some(OLDER_SERVER)));
         // Said as the owner worded it: where to quit, and that it is opened again.
         assert_eq!(
