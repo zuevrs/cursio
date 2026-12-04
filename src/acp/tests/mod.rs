@@ -1219,3 +1219,15 @@ mod answered_nothing;
 mod helper_names;
 // The usage ring of Grok Build, which says no `usage_update`: the count of tokens beside each update over the window that each model says in `session/new`, and no ring where either is not known.
 mod total_tokens_ring;
+// What the tests of the helper cards of Devin, Antigravity, Hermes Agent, Gemini CLI and Grok share.
+mod helper_card_support;
+// The call of Devin that hands work to a helper, from the frames of a real turn: one card with its kind and its task, the helper's own call under it, and its end with the summary and then the last words.
+mod devin_helper_card;
+// The call of Antigravity that hands work to a helper, from the frames of a real turn: its capitalised input keys make the card's name, prompt and kind, and where the helper works is one quiet fact of the card.
+mod antigravity_helper_card;
+// The `delegate_task` call of Hermes Agent, from the frames of a real turn: one helper card with the goals as its prompt, and its dispatch said in plain words and not as the raw JSON that the agent sends.
+mod hermes_helper_card;
+// The call of Gemini CLI that hands work to a helper, named by its id: a refusal that no call began is a failed helper entry with the policy's own words, and no row titled `tool call`.
+mod gemini_helper_card;
+// Grok's helper call ends with a line of the program's own bookkeeping in its text: the card leaves it out of what the helper said, and keeps every other text whole.
+mod grok_helper_meta;

@@ -9305,3 +9305,5 @@ This part of the Thread could not be read back.	Эту часть Треда н�
 # src/chat_ui/subagent_list.rs (`words`): the head of the list of subagents, and the one line of why the side view of one has no words, where its agent sends none
 {agent} does not send what a subagent says, only the steps it takes.	{agent} не присылает слова субагента, только его шаги.
 This subagent's steps and words are not sent to this window.	Шаги и слова этого субагента не приходят в это окно.
+# src/vendors/hermes.rs (a call that hands work to helpers in the background: its card ends with these words)
+dispatched in the background	запущено в фоне

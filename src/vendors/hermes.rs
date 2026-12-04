@@ -46,7 +46,10 @@
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
+use super::reword::{Earlier, HelperFrame};
 use super::{CallWords, Reworded, VendorAcpQuirks, VendorId, VendorSpec};
+use crate::hooks::text;
+use serde_json::{Value, json};
 
 /// What Hermes keeps of the seven kinds of the Customize view (`customize.rs`). It has skills, servers, hooks and a plugin folder of its own. Its servers are the `mcp_servers:` mapping of `config.yaml`, and
 /// the Customize view lists their NAMES from the lines of that file (`yaml_mcp.rs`; a file that does not read cleanly is a line in words and no count). Its hooks are the `hooks:` mapping of the same
@@ -174,6 +177,15 @@ impl VendorAcpQuirks for HermesQuirks {
         &["hermes_cli"]
     }
 
+    /// A call that hands work to helpers (`delegate_task`), and the update that says it was dispatched, worded as every agent's helper call is (`delegation_call`, `dispatch_update`). A call of any other title, and an update
+    /// that says anything other than `dispatched`, are left as they came.
+    fn helper_frame(&self, update: &Value, earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
+        // The update that says the helpers were dispatched is read only for a call that was told as a delegation (its input holds the goals), so that words that only look like it, in the result of another call, are left as they are.
+        let delegated = earlier.is_some_and(|call| call.input.is_some_and(|input| input.get("prompt").is_some()));
+        let dispatched = if delegated { dispatch_update(update) } else { None };
+        dispatched.or_else(|| delegation_call(update)).map(|update| HelperFrame::Said { update, fact: None })
+    }
+
     /// SEEN on 0.23.6 (2026-12-05, its own `gateway.log` beside the Thread's timeline): a start of a Thread took 47.5 s, 6.7 s of them to answer `initialize` and then about 34 s for the gateway that every screen and Thread of one
     /// home shares to start, because none ran (it leaves after ten minutes with no client): its imports, its plugins, then the MCP servers of the person's own Hermes (8.5 s, one of them fetched by `npx`), then its tools. Nothing was downloaded.
     fn slow_start_reason(&self) -> Option<&'static str> {
@@ -236,6 +248,93 @@ fn without_numbered_fences(text: &str) -> Option<String> {
         }
     }
     left_out.then(|| kept.join("\n"))
+}
+
+// ---- a call that hands work to helpers ----------------------------------------------------------
+
+/// How Hermes Agent words a call that hands work to helpers. SEEN on 0.23.6 (a real turn that handed a read to one helper): the call is a `tool_call` titled `delegate_task: 1 tasks: Read the file README.md in the fold...`
+/// (the number of goals, then the first goal cut at forty characters with three dots), kind `execute`, with no `name`, no `_meta` and no input; its content is one text, `Delegating 1 tasks`, a blank line, and the goals,
+/// each on a line of its own with its number (`1. Read the file README.md ...`). A tenth of a second later an update completes the call with the one text `{"status": "dispatched", "mode": "background", "count": 1,
+/// "delegation_id": "deleg_...", "goals": [...]}`: the helpers go on in the background, and what they found comes as a new message of the agent after the turn is over, which names no delegation. The helper's own calls
+/// (`read_file: README.md`) are calls of the Thread's own, with nothing that says whose they are.
+///
+/// The call is worded as the Thread words the helper call of any agent (`delegate`, kind `subagent`, the goals as the prompt of its input, the first goal as its title), ONE card for the goals of a call, as the call is one
+/// and the helpers' words come in one message; the title says how many more goals there are (`... (+1 more)`).
+const DELEGATION: &str = "delegate_task:";
+
+/// The longest line of a goal that a title keeps.
+const MOST_GOAL: usize = 120;
+
+/// The words of the text blocks of a call's content, in the order they came, joined by line breaks. A block is a text (`{type: "text", text}`) or holds one (`{type: "content", content: {type: "text", text}}`).
+fn said_in(update: &Value) -> String {
+    let blocks = update.get("content").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    blocks.iter().filter_map(|block| block.get("content").unwrap_or(block).get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n")
+}
+
+/// A goal without the number that a list put in front of it (`1. `), if it has one.
+fn without_number(goal: &str) -> &str {
+    let goal = goal.trim();
+    let digits = goal.bytes().take_while(u8::is_ascii_digit).count();
+    match goal[digits..].strip_prefix(". ") {
+        Some(rest) if digits > 0 => rest.trim_start(),
+        _ => goal,
+    }
+}
+
+/// The first line of a text of goals as the title of a card says it: without its number and cut at `MOST_GOAL` characters (the last a `…` where it was cut). `None` where there is no line with words.
+fn first_goal(goals: &str) -> Option<String> {
+    let line = without_number(goals.lines().map(str::trim).find(|line| !line.is_empty())?);
+    if line.chars().count() <= MOST_GOAL {
+        return Some(line.to_string());
+    }
+    Some(line.chars().take(MOST_GOAL - 1).chain(std::iter::once('…')).collect())
+}
+
+/// The title of the card of a call that handed `count` goals over, the first of which is `first`: the goal, and how many more there are where there are.
+fn delegation_title(first: &str, count: usize) -> String {
+    if count > 1 { format!("{first} (+{} more)", count - 1) } else { first.to_string() }
+}
+
+/// The frame of a call that hands work to helpers, as the engine reads one from every agent, or `None` for any other: a title that begins `delegate_task:`. The number of goals is the first word after it, and the goals are the
+/// lines of the content after its first line (`Delegating N tasks`); the call has no input, so the goals are made one (`prompt`) and the content, which the card's prompt says, is left out, so that it is not shown twice.
+fn delegation_call(update: &Value) -> Option<Value> {
+    let named = text(update, "title")?.trim().strip_prefix(DELEGATION)?.trim();
+    let count = named.split_whitespace().next().and_then(|word| word.parse::<usize>().ok()).unwrap_or(1).max(1);
+    let said = said_in(update);
+    let goals = said.split_once('\n').map_or("", |(_, goals)| goals.trim());
+    let goals = if count == 1 { without_number(goals) } else { goals };
+    let first = first_goal(goals).or_else(|| named.split_once(':').map(|(_, goal)| goal.trim().to_string()).filter(|goal| !goal.is_empty()));
+    let mut frame = update.as_object()?.clone();
+    frame.insert("name".into(), json!("delegate"));
+    frame.insert("kind".into(), json!("subagent"));
+    if let Some(first) = &first {
+        frame.insert("title".into(), json!(delegation_title(first, count)));
+    }
+    if !goals.is_empty() && !frame.contains_key("rawInput") {
+        frame.insert("rawInput".into(), json!({ "prompt": goals }));
+    }
+    frame.remove("content");
+    Some(Value::Object(frame))
+}
+
+/// The frame of the update that says the helpers were dispatched, as the engine reads one from every agent, or `None` for any other words: the one text of its content is a JSON object whose `status` is `dispatched`
+/// and that has a `delegation_id`. Its words are `dispatched in the background` and not the JSON, and the title is made again from the `goals` it holds, as the call's was, in case the call's was cut.
+fn dispatch_update(update: &Value) -> Option<Value> {
+    let said = said_in(update);
+    let result: Value = serde_json::from_str(said.trim()).ok().filter(Value::is_object)?;
+    if text(&result, "status")? != "dispatched" {
+        return None;
+    }
+    text(&result, "delegation_id")?;
+    let goals: Vec<&str> = result.get("goals").and_then(Value::as_array).map_or_else(Vec::new, |goals| goals.iter().filter_map(Value::as_str).collect());
+    let mut frame = update.as_object()?.clone();
+    frame.insert("name".into(), json!("delegate"));
+    frame.insert("kind".into(), json!("subagent"));
+    if let Some(first) = goals.first().and_then(|goal| first_goal(goal)) {
+        frame.insert("title".into(), json!(delegation_title(&first, goals.len())));
+    }
+    frame.insert("content".into(), json!([{ "type": "content", "content": { "type": "text", "text": tr!("dispatched in the background") } }]));
+    Some(Value::Object(frame))
 }
 
 /// The box of Hermes Agent 0.23.2, between two rules as wide as the screen (`Edge::Flush`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns and 70): `❯` and a space at the left

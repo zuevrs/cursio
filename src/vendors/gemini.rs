@@ -10,6 +10,7 @@
 //! Windows, and the `theme` key of the settings sheet. Where a cell says `0.68.0` it is a fact of that version and that day, never of "latest".
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
+use super::reword::{Earlier, HelperFrame};
 use super::{CallWords, McpConfigShape, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsFile, folder_file, project_file};
 use super::SettingsSheet;
@@ -393,6 +394,41 @@ impl VendorAcpQuirks for GeminiQuirks {
         let spaced = rest.starts_with(char::is_whitespace);
         (spaced && !name.is_empty() && name.len() <= MOST_MODE_NAME && name.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-'))).then(|| name.to_string())
     }
+
+    /// A call by Gemini CLI has no name of its tool in its frame (no `name`, no `_meta`), but its id says it (`name_in_id`). That name is the title of an update that no call began and that has no title of its own (a title
+    /// is what a row is said by, and the Thread's own for such a frame is `tool call`), and for the call that hands work to a helper, `invoke_agent`, it is the name of the call as well, which is what makes it a helper's.
+    /// Any other call is told as it came, so no other tool is named by a guess; an id of any other shape is no one's.
+    fn helper_frame(&self, update: &Value, earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
+        let name = name_in_id(text(update, "toolCallId")?)?;
+        let titled = earlier.is_none() && text(update, "title").is_none();
+        let named = name == HELPER_TOOL && text(update, "name").is_none();
+        if !titled && !named {
+            return None;
+        }
+        let mut frame = update.as_object()?.clone();
+        if titled {
+            frame.insert("title".into(), json!(name));
+        }
+        if named {
+            frame.insert("name".into(), json!(name));
+        }
+        Some(HelperFrame::Said { update: Value::Object(frame), fact: None })
+    }
+}
+
+/// The tool of Gemini CLI that hands work to a helper: its docs call the tool `invoke_agent` and the helper the `Generalist Agent`. SEEN (a real turn whose policy refused it): the call is told by ONE update and no
+/// `tool_call`, for the id `invoke_agent__invoke_agent_<digits>`, kind `think`, status `failed`, no title, and the one text `Tool execution for "Generalist Agent" denied by policy.`. A call that was let through
+/// is not seen yet, so it is read as the call of any helper is.
+const HELPER_TOOL: &str = "invoke_agent";
+
+/// The name of the tool that the id of a call of Gemini CLI says. SEEN on 0.68.0 (`traces/gemini/gemini_read.jsonl`): `read_file__read_file_1796398418631_0`, the name, two underscores, the same name, an underscore, the
+/// time in milliseconds, an underscore and a count; the call of a tool of a server is `mcp_cursio_pane_list__mcp_cursio_pane_list_1796399407535_0`. An id of another shape (another agent's, or one whose two names differ) is no
+/// one's, and so `None`.
+fn name_in_id(id: &str) -> Option<&str> {
+    let (name, rest) = id.split_once("__")?;
+    let stamp = rest.strip_prefix(name)?.strip_prefix('_')?;
+    let numbers = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    (!name.is_empty() && name.len() <= MOST_TOOL_NAME && stamp.split('_').count() <= 2 && stamp.split('_').all(numbers)).then_some(name)
 }
 
 /// The longest name of a mode that `mode_said_in_words` takes for one: the ids of Gemini CLI's modes are a word.

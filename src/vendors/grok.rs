@@ -21,6 +21,7 @@
 //! A Thread (`agent stdio`) is not asked. Whether the folder of a fresh Worktree asks again is owed.
 
 use super::draft_frame::{DraftFrame, Edge};
+use super::reword::{Earlier, HelperFrame};
 use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorRpcAction, VendorSpec};
 use crate::elicit::Outcome;
 use crate::hooks::{Told, Verdict, first_text, other_step, pretty_json, run_for, text};
@@ -97,6 +98,11 @@ impl VendorAcpQuirks for GrokQuirks {
             Some(often) => format!("Scheduled task ran (every {often})"),
             None => "Scheduled task ran".to_string(),
         })
+    }
+
+    /// The end of a helper's call without the line of bookkeeping that Grok puts under the helper's words (see `without_meta_line`), or `None` where there is none.
+    fn helper_frame(&self, update: &Value, _earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
+        without_meta_line(update).map(|update| HelperFrame::Said { update, fact: None })
     }
 }
 
@@ -222,6 +228,92 @@ fn question_reply(request: &Value, outcome: Outcome<'_>) -> Value {
         reply["annotations"] = Value::Object(annotations);
     }
     reply
+}
+
+/// The tags of the line that Grok ends the output of a helper with. SEEN on 1.0.89 (a real helper turn, whose `spawn_subagent` call ended with the text `...` and then `<subagent_meta>id=..., tool_calls=1, turns=1,
+/// duration_ms=5239</subagent_meta>` on a line of its own); the `rawOutput` of that update is `{type: "SubagentCompleted", output, subagent_id, subagent_type}`, with the helper's words and none of these numbers.
+const META_OPEN: &str = "<subagent_meta>";
+const META_CLOSE: &str = "</subagent_meta>";
+
+/// The words of a block of a call's content: the text of `{type: "text", text}`, or of `{type: "content", content: {type: "text", text}}`.
+fn block_words(block: &Value) -> Option<&str> {
+    block.pointer("/content/text").or_else(|| block.pointer("/text")).and_then(Value::as_str)
+}
+
+/// The same text, to be written over.
+fn block_words_mut(block: &mut Value) -> Option<&mut Value> {
+    if block.pointer("/content/text").is_some_and(Value::is_string) {
+        block.pointer_mut("/content/text")
+    } else if block.pointer("/text").is_some_and(Value::is_string) {
+        block.pointer_mut("/text")
+    } else {
+        None
+    }
+}
+
+/// The numbers that the bookkeeping line of a helper holds, as far as it says them.
+#[derive(Default)]
+struct HelperNumbers {
+    tool_calls: Option<u64>,
+    duration_ms: Option<u64>,
+}
+
+/// A text without its LAST line where that line is the bookkeeping of a helper, and the numbers it says: the line, trimmed, begins with `<subagent_meta>` and ends with `</subagent_meta>` and has neither tag in
+/// between. The blank lines that parted it from the words go with it. A text whose last line only mentions the tag, begins or ends otherwise, or has the line before another line of words, is kept to the byte,
+/// and so is a line that stands anywhere but at the end.
+fn meta_line_of(words: &str) -> Option<(&str, HelperNumbers)> {
+    let body = words.trim_end();
+    let start = body.rfind('\n').map_or(0, |at| at + 1);
+    let inner = body[start..].trim().strip_prefix(META_OPEN)?.strip_suffix(META_CLOSE)?;
+    if inner.contains(META_OPEN) || inner.contains(META_CLOSE) {
+        return None;
+    }
+    let number = |key: &str| inner.split(',').find_map(|part| part.trim().strip_prefix(key)?.strip_prefix('=')?.trim().parse::<u64>().ok());
+    Some((body[..start].trim_end(), HelperNumbers { tool_calls: number("tool_calls"), duration_ms: number("duration_ms") }))
+}
+
+/// What a helper's call ends with: the call named `spawn_subagent` by the program's own `_meta["x.ai/tool"]`, or an output that says `SubagentCompleted`.
+fn ends_a_helper(update: &Value) -> bool {
+    update.pointer("/rawOutput/type").and_then(Value::as_str) == Some("SubagentCompleted")
+        || update.get("_meta").and_then(|meta| meta.get("x.ai/tool")).and_then(|tool| tool.get("name")).and_then(Value::as_str) == Some("spawn_subagent")
+}
+
+/// The update that ends a helper's call as the engine reads one from every agent, without the bookkeeping line in its text (and in the `output` of its `rawOutput`, where that has it too), or `None` where the
+/// update ends no helper's call or has no such line at the end of its words. The helper's words are kept whole. What the line counted (`tool_calls`, `duration_ms`) is put in `rawOutput` for the roster beside the
+/// call, where that has no number of its own under the name: a number that the program says there is the one that stands.
+fn without_meta_line(update: &Value) -> Option<Value> {
+    if !ends_a_helper(update) {
+        return None;
+    }
+    let mut frame = update.clone();
+    let numbers = frame.get_mut("content").and_then(Value::as_array_mut).and_then(|blocks| {
+        let at = blocks.iter().rposition(|block| block_words(block).is_some())?;
+        let (kept, numbers) = meta_line_of(block_words(&blocks[at])?)?;
+        let kept = kept.to_string();
+        if kept.is_empty() {
+            blocks.remove(at);
+        } else {
+            *block_words_mut(&mut blocks[at])? = Value::String(kept);
+        }
+        Some(numbers)
+    });
+    if let Some(raw) = frame.get_mut("rawOutput").and_then(Value::as_object_mut) {
+        let said = raw.get("output").and_then(Value::as_str).and_then(meta_line_of).map(|(kept, numbers)| (kept.to_string(), numbers));
+        let said = said.map(|(kept, numbers)| {
+            raw.insert("output".into(), Value::String(kept));
+            numbers
+        });
+        if let Some(numbers) = numbers.as_ref().or(said.as_ref()) {
+            for (key, number) in [("tool_calls", numbers.tool_calls), ("duration_ms", numbers.duration_ms)] {
+                if let Some(number) = number
+                    && !raw.contains_key(key)
+                {
+                    raw.insert(key.into(), json!(number));
+                }
+            }
+        }
+    }
+    (numbers.is_some() || frame != *update).then_some(frame)
 }
 
 /// The number of a line of a file and the arrow that Grok puts after it (`12→text`), with the rest of the line: `None` for a line that does not begin so. Spaces before the number are the program's padding.

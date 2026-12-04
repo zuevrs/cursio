@@ -1,4 +1,13 @@
 use super::*;
+use crate::vendors::reword::{Earlier, HelperFrame};
+
+/// What the engine made of the words that a card said of a frame (`Engine::helper_frame_taken`).
+enum Taken {
+    /// The frame is told as it is, or as this one (the card worded it in the shape that every agent's is), and the card of its call has this quiet fact where the card said one.
+    Told(Option<Value>, Option<String>),
+    /// The frame was a word of a helper's life and no call: it is told in the roster and in the card of the call that began the helper, and says nothing more.
+    Spent,
+}
 
 /// How many of the messages that the agent says it holds behind its turn (omp's `queue_update`) are read from one list and kept in the Thread's queue. A
 /// person has a few waiting; a list of thirty thousand was five seconds of work, each message compared with every one before it, and a Thread of rows that
@@ -248,6 +257,12 @@ impl Engine {
         // What a card's program writes into the words of a result for the model's sake is not for the card of the call: the unified Cursor Agent's helper blocks (`result_without_marks`).
         let unmarked = self.vendor().and_then(|card| card.acp_quirks.result_without_marks(update));
         let update = unmarked.as_ref().unwrap_or(update);
+        // A call that hands work to a helper, and the words of a helper's life that are no call, as the card of an agent that words them in a way of its own says them (`helper_frame`).
+        let (worded, fact) = match self.helper_frame_taken(update, out) {
+            Taken::Spent => return,
+            Taken::Told(worded, fact) => (worded, fact),
+        };
+        let update = worded.as_ref().unwrap_or(update);
         // The answer of `/context` says the window that Claude Code works in, and the usage ring says the same from then on (`context_window.rs`).
         self.learn_context_window(update, out);
         // The answer of `/mcp` to a login that a Thread cannot do says where it is done, at the turn's end (`mcp_sign_in.rs`).
@@ -756,7 +771,8 @@ impl Engine {
         }
         // Only the plan that an agent tells with the ACP `plan` update is kept from shrinking while it works (`plan_hold`).
         self.plan_hold.mark_plan_update(text(update, "sessionUpdate") == Some("plan"));
-        for draw in self.transcript.update(update) {
+        for mut draw in self.transcript.update(update) {
+            self.helper_card_told(&mut draw, fact.as_deref());
             self.show(draw, out);
         }
         self.plan_hold.mark_plan_update(false);
@@ -1055,3 +1071,129 @@ impl Engine {
         }
     }
 }
+
+// ---- the helpers whose words the card of the agent has to say ------------------------------------------------------------
+
+impl Engine {
+    /// What the card of the agent says of a frame of a call (`VendorAcpQuirks::helper_frame`), and what is done with it. A call that hands work to a helper, worded in the shape that every agent's is, is read in place of the
+    /// frame that came. A word of a helper's life that no call carries (it began, it is over) is kept in the roster and told in the card of the call that began the helper, and the frame is no row. A call that the helper made is
+    /// a step of that card.
+    fn helper_frame_taken(&mut self, update: &Value, out: &mut Vec<Out>) -> Taken {
+        let told = Taken::Told(None, None);
+        if !matches!(text(update, "sessionUpdate"), Some("tool_call" | "tool_call_update")) {
+            return told;
+        }
+        let Some(id) = text(update, "toolCallId") else {
+            return told;
+        };
+        let frame = {
+            let live = self.transcript.live_id(id);
+            let earlier = self.transcript.tools.get(&live).map(|tool| Earlier { title: self.transcript.tool_title(&live).unwrap_or_default(), input: tool.input.as_ref() });
+            self.vendor().and_then(|card| card.acp_quirks.helper_frame(update, earlier))
+        };
+        let Some(frame) = frame else {
+            return told;
+        };
+        match frame {
+            HelperFrame::Said { update, fact } => Taken::Told(Some(update), fact),
+            HelperFrame::Step(helper) => Taken::Told(self.step_of(update, &helper), None),
+            HelperFrame::Began { helper, task, kind, title, model } => {
+                self.helper_began(&helper, &task, kind, title, model, out);
+                Taken::Spent
+            }
+            HelperFrame::Over { helper, ok, words } => {
+                self.helper_over(&helper, ok, &words, out);
+                Taken::Spent
+            }
+        }
+    }
+
+    /// A call that a helper made, as a step of the card of the call that began the helper: its update with that call as its parent, where the roster knows which call that is and the update names no parent of its own.
+    fn step_of(&self, update: &Value, helper: &str) -> Option<Value> {
+        if child::parent_of(update).is_some() {
+            return None;
+        }
+        let call = self.chat.roster.agents().iter().find(|sub| sub.id == helper)?.parent_call.clone()?;
+        let mut said = update.as_object()?.clone();
+        said.insert("parentToolCallId".to_string(), json!(call));
+        Some(Value::Object(said))
+    }
+
+    /// The helper `helper` began what `task` sent it to do, in a frame that is no call: the open call that sent that task, and that no helper is bound to yet, is the helper's card from now on, and the roster has the helper at work.
+    /// A task that no call sent, or that two calls sent, binds nothing: the helper's steps stand where they stand, as the steps of a helper that was never told of do.
+    fn helper_began(&mut self, helper: &str, task: &str, kind: Option<String>, title: Option<String>, model: Option<String>, out: &mut Vec<Out>) {
+        let wanted = child::assignment_of(Some(&json!({"prompt": task})));
+        if wanted.is_none() || helper.is_empty() || helper.chars().count() > MOST_HELPER_ID {
+            return;
+        }
+        let call = {
+            let bound: Vec<&str> = self.chat.roster.agents().iter().filter_map(|sub| sub.parent_call.as_deref()).collect();
+            let mut sent = self.transcript.tools.iter().filter(|(id, tool)| !bound.contains(&id.as_str()) && child::assignment_of(tool.input.as_ref()) == wanted).map(|(id, _)| id.clone());
+            match (sent.next(), sent.next()) {
+                (Some(call), None) => call,
+                _ => return,
+            }
+        };
+        let said = |words: Option<String>| words.map(|words| cut(words.trim(), MOST_STEP)).filter(|words| !words.is_empty());
+        let title = said(title).or_else(|| self.transcript.tool_title(&call).map(str::to_string)).unwrap_or_else(|| "Subagent".to_string());
+        let agent = said(kind).unwrap_or_else(|| "subagent".to_string());
+        let sub = plan::Subagent {
+            id: helper.to_string(),
+            agent: agent.clone(),
+            description: title.clone(),
+            task: title.clone(),
+            status: plan::AgentStatus::Running,
+            parent_call: Some(call.clone()),
+            glance: said(model).map(|model| plan::Glance { model: Some(model), ..plan::Glance::default() }),
+            ..plan::Subagent::default()
+        };
+        if self.chat.roster.told_by_task(&call, vec![sub]) {
+            let items = self.chat.roster.agents().to_vec();
+            self.window(out, chat::Event::Subagents { items });
+        }
+        if !self.is_replaying() {
+            let note = crate::wire::SubagentNote { id: helper.to_string(), name: Some(agent), task: Some(title.clone()), activity: Some(title), done: false };
+            self.tell(Told { subagent: Some(note), ..Told::default() }, out);
+        }
+    }
+
+    /// The helper `helper` is over, in a frame that is no call: the roster has how it went, and the card of the call that began it ends with the words of the end, as `ok` says. The call goes on to say its own end after
+    /// this (its last words), which the card takes over from these. A helper that was never told of, or whose end was told, says nothing.
+    fn helper_over(&mut self, helper: &str, ok: bool, words: &str, out: &mut Vec<Out>) {
+        let Some(known) = self.chat.roster.agents().iter().find(|sub| sub.id == helper).cloned() else {
+            return;
+        };
+        let Some(call) = known.parent_call.clone().filter(|_| !known.status.is_over()) else {
+            return;
+        };
+        let status = if ok { plan::AgentStatus::Completed } else { plan::AgentStatus::Failed };
+        if self.chat.roster.told_by_task(&call, vec![plan::Subagent { id: helper.to_string(), status, ..plan::Subagent::default() }]) {
+            let items = self.chat.roster.agents().to_vec();
+            self.window(out, chat::Event::Subagents { items });
+        }
+        let title = self.transcript.tool_title(&call).map(str::to_string).unwrap_or_else(|| known.description.clone());
+        let details = super::super::transcript::cap(words.lines().map(str::trim).filter(|line| !line.is_empty()).map(|line| Detail::Output(cut(line, MOST_LINE))).collect());
+        self.show(Draw::Ended { id: call, title: title.clone(), ok, details, printed: None }, out);
+        if !self.is_replaying() {
+            let note = crate::wire::SubagentNote { id: helper.to_string(), name: Some(known.agent), task: Some(title), activity: None, done: true };
+            self.tell(Told { subagent: Some(note), ..Told::default() }, out);
+        }
+    }
+
+    /// What is added to a draw of the transcript that the card of a helper worded: the quiet fact of the card where the card said one, and the end of a call whose helper said that it failed, which is a failure whatever
+    /// the call says of its own end (the call completes as a call of any tool does).
+    fn helper_card_told(&self, draw: &mut Draw, fact: Option<&str>) {
+        match draw {
+            Draw::Began { kind, args, .. } | Draw::Info { kind, args, .. } if *kind == child::KIND => {
+                if let Some(fact) = fact {
+                    args.get_or_insert_with(|| fact.to_string());
+                }
+            }
+            Draw::Ended { id, ok, .. } if *ok && self.chat.roster.agents().iter().any(|sub| sub.parent_call.as_deref() == Some(id.as_str()) && sub.status == plan::AgentStatus::Failed) => *ok = false,
+            _ => {}
+        }
+    }
+}
+
+/// The most characters of the name that an agent gives a helper of its own, which the roster keeps (as `plan::snapshot_of` reads one).
+const MOST_HELPER_ID: usize = 200;

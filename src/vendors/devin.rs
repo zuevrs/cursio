@@ -17,6 +17,7 @@
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
+use super::reword::{Earlier, HelperFrame};
 use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, normal, other_step, run_for, text, wants};
 use crate::install::{Hooked, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json};
@@ -246,16 +247,55 @@ pub struct DevinHooks;
 
 pub static HOOKS: DevinHooks = DevinHooks;
 
-/// How Devin words a call that the Thread says in a shape of its own: a read. SEEN on 3000.14.30821 (the real read of `notes.txt`): the call is titled `Read file`, a title that names no file, and the file is
-/// in `locations` and in `rawInput.file_path`, so a row said as `Read` and a link to a file called `file`, which is none.
+/// How Devin words a call that the Thread says in a shape of its own: a read, and a call that hands work to a helper. SEEN on 3000.14.30821 (the real read of `notes.txt`): the call is titled `Read file`, a title that names
+/// no file, and the file is in `locations` and in `rawInput.file_path`, so a row said as `Read` and a link to a file called `file`, which is none.
+///
+/// SEEN on 3000.14.30821 (a real turn that handed a read to a helper): the call is named only in `_meta["cognition.ai/inferenceToolName"]` (`run_subagent`), titled `Ran explore subagent TITLE` with no kind, and its input is
+/// `{profile: "subagent_explore", task, title}`; the helper's own life is then told as updates of an id that no call began, the helper's (eight hexadecimal digits: `39614bb8`): one that says it began (`_meta["cognition.ai/subagent_started"]`:
+/// `agentId`, `title`, `task` that repeats the call's, `profile`, `model`), and one that says it is over (`subagent_completed`: `agentId`, `success`, `summary`). Each call that the helper makes says whose it is in
+/// `_meta["cognition.ai/subagent_context"].parentAgentId`. The call itself ends last, with the helper's last words as its content.
 pub struct DevinQuirks;
 
 pub static ACP_QUIRKS: DevinQuirks = DevinQuirks;
 
+/// The `_meta` keys under which Devin tells the life of a helper (see `DevinQuirks`).
+const HELPER_STARTED: &str = "cognition.ai/subagent_started";
+const HELPER_COMPLETED: &str = "cognition.ai/subagent_completed";
+const HELPER_CONTEXT: &str = "cognition.ai/subagent_context";
+
+/// The longest id of a helper that is kept: the eight digits of a real one are far from it.
+const MOST_HELPER_ID: usize = 200;
+
+/// The name of the tool that a frame says it is of, which Devin tells in `_meta["cognition.ai/inferenceToolName"]` (the call that hands work to a helper is `run_subagent`).
+const TOOL_NAME: &str = "cognition.ai/inferenceToolName";
+
+/// What a call that hands work to a helper is called, from its input (`{profile: "subagent_KIND", task, title}`): its `title`, which is a line of what the helper was sent to do, where Devin's own title of the call is
+/// `Ran KIND subagent TITLE`. An input of another shape, a frame that names another tool (a tool's input may have a `title` and a `task` too), and a title that is empty or has a control character in it (a line break
+/// would end the title in the middle), say nothing.
+fn helper_title(call: &CallWords<'_>) -> Option<String> {
+    if call.meta.and_then(|meta| text(meta, TOOL_NAME)).is_some_and(|named| named != "run_subagent") {
+        return None;
+    }
+    let input = call.input?;
+    text(input, "profile").filter(|profile| profile.starts_with("subagent_"))?;
+    text(input, "task")?;
+    let title = text(input, "title")?.trim();
+    (!title.contains(char::is_control)).then(|| title.to_string())
+}
+
+/// The id of a helper as a frame says it: one word, not too long.
+fn helper_id(said: &Value) -> Option<String> {
+    text(said, "agentId").map(str::trim).filter(|id| id.chars().count() <= MOST_HELPER_ID).map(str::to_string)
+}
+
 impl VendorAcpQuirks for DevinQuirks {
     /// A read whose title names no file (`Read file`, `file`, none at all) is said from the file that the call named, as `Read` and its path, so that the row names the file and says its folder quietly and a press
-    /// opens it. A title that names one, a call of another kind and a read that named no file are left as they were said.
+    /// opens it. A title that names one, a call of another kind and a read that named no file are left as they were said. A call that hands work to a helper is said by the `title` of its input, in every frame of it: the
+    /// title that Devin gives the call says the kind of helper and then the same words, and the chip of the card has the kind already.
     fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        if let Some(title) = helper_title(call) {
+            return Some(Reworded::titled(title));
+        }
         if call.kind != "read" || !matches!(call.title.trim().to_ascii_lowercase().as_str(), "" | "file" | "read file") {
             return None;
         }
@@ -267,6 +307,32 @@ impl VendorAcpQuirks for DevinQuirks {
     /// both), so a Thread sends such a message at once as the prompt that it is. The `/` of the key is `~1` in a JSON pointer.
     fn prompt_in_turn_flag(&self) -> Option<&'static str> {
         Some("/agentCapabilities/_meta/cognition.ai~1midTurnPrompts")
+    }
+
+    /// The words of a helper's life, which Devin tells as updates of an id that no call began (`DevinQuirks`): that it began, with the task that the call sent, and that it is over, with how it went and a summary. And a call
+    /// that the helper made, which says whose it is. An update of an id that a call began is the call's own, whatever it carries; any other update is left as it came.
+    fn helper_frame(&self, update: &Value, earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
+        let meta = update.get("_meta")?;
+        if earlier.is_none() {
+            if let Some(started) = meta.get(HELPER_STARTED) {
+                let task = text(started, "task")?;
+                let said = |key: &str| text(started, key).map(|words| words.trim().to_string());
+                // The kind of helper is `Explore` here and `subagent_explore` in the input of the call, and the card says the plain one, in the plain case: `explore`.
+                return Some(HelperFrame::Began {
+                    helper: helper_id(started)?,
+                    task: task.to_string(),
+                    kind: said("profile").map(|kind| kind.to_lowercase()),
+                    title: said("title"),
+                    model: said("model"),
+                });
+            }
+            if let Some(over) = meta.get(HELPER_COMPLETED) {
+                let ok = over.get("success").and_then(Value::as_bool).unwrap_or(true);
+                return Some(HelperFrame::Over { helper: helper_id(over)?, ok, words: text(over, "summary").unwrap_or_default().to_string() });
+            }
+        }
+        let whose = text(meta.get(HELPER_CONTEXT)?, "parentAgentId")?.trim();
+        (!whose.is_empty() && whose.chars().count() <= MOST_HELPER_ID).then(|| HelperFrame::Step(whose.to_string()))
     }
 }
 

@@ -1543,6 +1543,14 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn scheduled_task_note(&self, _text: &str) -> Option<String> {
         None
     }
+
+    /// How this agent says a frame that belongs to a helper, where no other agent says it so (`reword::HelperFrame`): the call that hands work to a helper, worded in the shape that the engine reads of every
+    /// agent's, and the words of a helper's own life that no call carries (that it began, that a call is its step, that it is over). The frame is one `tool_call` or `tool_call_update`; `earlier` is what the engine has of
+    /// the call of its `toolCallId` where a call was told before it, and `None` for an update that comes with no call before it, which a card can word. Asked of every such frame, so it must say `None` of a frame it does not
+    /// know to the byte. `None` for every agent whose helpers are told in the shape that the engine reads.
+    fn helper_frame(&self, _update: &serde_json::Value, _earlier: Option<reword::Earlier<'_>>) -> Option<reword::HelperFrame> {
+        None
+    }
 }
 
 /// What a card that has nothing to say of its agent's wording starts from. Every real card says something of its own now (the six newer ones reword a call), so the app itself names it

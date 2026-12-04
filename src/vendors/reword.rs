@@ -82,3 +82,28 @@ impl Reworded {
         self
     }
 }
+
+/// What the engine has of the call that a frame is of, when a frame of a call of that id was told before: the title that the call has now (as the engine says it, which may be what a card made of the agent's)
+/// and what it was given, where the agent said it.
+#[derive(Clone, Copy, Debug)]
+pub struct Earlier<'a> {
+    pub title: &'a str,
+    pub input: Option<&'a Value>,
+}
+
+/// What a card says of one frame of its agent that belongs to a helper (`VendorAcpQuirks::helper_frame`): the frames that an agent words in a way that no other does, which the engine reads in the shape
+/// that the others have. The card reads one frame by itself and keeps nothing; what has to be remembered from one frame to the next (which call began which helper) is the engine's, in its roster.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HelperFrame {
+    /// The frame as every agent's call that hands work to a helper words it (a `name` that is the tool's, a `title`, a `rawInput` with `description`, `prompt` and `subagent_type`, the words of its end as
+    /// `content`): the engine reads this in place of the frame that the agent sent. `fact` is one quiet line for the card of the call, where the agent said a thing about the helper that the card has a
+    /// place for.
+    Said { update: Value, fact: Option<String> },
+    /// The frame says that the helper `helper` began, and what it was sent to do (`task`, as the call that sent it said it); `kind` is the kind of helper, `title` what it is called and `model` the model it runs,
+    /// where the frame says them. It is no call of its own and draws no row: the card of the call that was sent that task is the helper's card from now on.
+    Began { helper: String, task: String, kind: Option<String>, title: Option<String>, model: Option<String> },
+    /// The frame is a call that the helper `helper` made: it is a step of the card of the call that began that helper, where the engine knows which that is.
+    Step(String),
+    /// The frame says that the helper `helper` is over: `ok` is how it went and `words` is what it says of it. It draws no row; the card of the call that began the helper ends with the words.
+    Over { helper: String, ok: bool, words: String },
+}

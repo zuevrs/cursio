@@ -129,6 +129,8 @@ fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and
     // name, so the card leaves the row as it came, and the rows told below are the same words as before.
     // Mended to the new fact again (Gemini's `[MODE_UPDATE] NAME` message): a fourth word is the card's, `mode_said_in_words`, which names the mode where a whole message is that notice and nothing else. Nothing
     // of it is in this turn either: no mode is changed in it, so no such message comes and the rows told below are the same words as before (`gemini_mode_words` holds the notice).
+    // Mended to the new fact again: a fifth word is the card's, `helper_frame`, which names a call by the tool that its id says (`NAME__NAME_TIME`) where the frame has no title, and the call that hands work to a
+    // helper, `invoke_agent`, as that tool. The id of this turn's call is of that shape and its frames have a title, so the card leaves both of them as they came.
     let card = include_str!("../../vendors/gemini.rs");
     assert!(!card.contains("acp_quirks: &super::NO_QUIRKS") && card.contains("acp_quirks: &ACP_QUIRKS"), "the card names the quirks of its replay");
     let overridden: Vec<&str> = card
@@ -142,8 +144,8 @@ fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and
         .collect();
     assert_eq!(
         overridden,
-        ["is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words"],
-        "no word of how a turn is told is the card's but the one that says a call by its names and the one that says a mode"
+        ["is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame"],
+        "no word of how a turn is told is the card's but the ones that say a call by its names, the one that says a mode and the one that words a helper's frame"
     );
     let mut talk = up_on_real_answers(thread_of(VendorId::Gemini));
     say(&mut talk, "Read the file notes.txt in the current folder with your read tool and tell me its first word.");

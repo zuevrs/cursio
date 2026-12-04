@@ -326,13 +326,15 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     assert!(agy.starts_with("antigravity Antigravity   acp: agy acp\n"), "{agy}");
     // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21, `antigravity_hooks_tests`): its card has hooks now, so its second line says `hooks: hooks`.
     // Mended to the new fact (b5380): its card names one quirk, the words of a call of a tool of Cursio's own server (`reword_call`); the pin said `quirks: 0`.
-    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 1") && agy.contains("hooks: hooks"), "{agy}");
+    // Mended to the new fact again (the call that hands work to a helper): a second, `helper_frame`, which words that call as a card named by the helper's role; the pin said `quirks: 1`.
+    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 2") && agy.contains("hooks: hooks"), "{agy}");
     // Devin's card comes last, after Antigravity's: it goes through no adapter and does not wake a session it has not been seen to load. Mended to the new fact (b5379): it
     // starts only the tools of its own list and ignores those of `session/new`, so its card says the third door, `file`; the pin said `tools: stdio`. Mended to the new fact again (b5377): its card names one
     // quirk, the words of a read whose title names no file (`reword_call`); the pin said `has no quirk of its own` and `quirks: 0`.
     // Mended to the new fact again (a message into the turn that runs): a second, `prompt_in_turn_flag`, where its handshake says that it takes mid-turn prompts; the pin said `quirks: 1`.
+    // Mended to the new fact once more (a helper's life): a third, `helper_frame`, which words that a helper began and that it is over; the pin said `quirks: 2`.
     let devin = text.lines().skip(24).take(2).collect::<Vec<_>>().join("\n");
-    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: file") && devin.contains("wake: never") && devin.contains("quirks: 2"), "{devin}");
+    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: file") && devin.contains("wake: never") && devin.contains("quirks: 3"), "{devin}");
 }
 
 #[test]

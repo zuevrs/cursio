@@ -28,6 +28,7 @@
 //! whether that sign-in writes `modelProvider` into its settings (it keeps the route in the system keyring, which is never read here); and a Thread that comes back after it was let go of
 //! while quiet (`wake`).
 
+use super::reword::{Earlier, HelperFrame};
 use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 
 use super::draft_frame::{DraftFrame, Edge};
@@ -48,14 +49,29 @@ pub static HOOKS: AntigravityHooks = AntigravityHooks;
 
 /// How Antigravity words a call that the Thread says in its own shape: a tool of Cursio's own server. SEEN on 1.5.14 (the real call of `pane_list`): the title is `Run mcp_cursio_pane_list`, a verb and a machine name
 /// where the person knows the server and the tool, and the call's `rawInput` is `{"toolSummary": "..."}`, a line that the agent wrote about the call and not what the tool was given.
+///
+/// And a call that hands work to a helper. SEEN on 1.5.14 (the real call that handed a read to a helper): the call is named `invoke_subagent` (a top-level `name`), titled `Run invoke_subagent` with the kind `other`, and its `rawInput`
+/// is `{Prompt, Role, TypeName, Workspace}`: what the helper is sent to do, the name it is given (`README Reader`), the kind of helper (`research`) and where it works (`inherit`, or `branch`). An update that completes the call follows
+/// at once with the same input and no output, and nothing later says how the helper went: the helper's own calls are calls of the Thread's own, with no word of whose they are.
 pub struct AntigravityQuirks;
 
 pub static ACP_QUIRKS: AntigravityQuirks = AntigravityQuirks;
 
+/// The longest word of where a helper works that the card says (`inherit` and `branch` are what the agent says).
+const MOST_WORKSPACE: usize = 40;
+
 impl VendorAcpQuirks for AntigravityQuirks {
     /// A read, and a call of a tool of Cursio's own server, said as every agent's are (`Read` and the file's path, `Ran pane_list in cursio`). The server and the tool are joined by a single underscore in the agent's name, so they can be told
     /// apart only where the server is known: Cursio's is, and a title that names another server is left as it was said. What the agent put in `rawInput` is its own summary of the call, so no words of what the tool was given follow.
+    /// A call that hands work to a helper is said by the `Role` that it gave the helper (`README Reader`), in every frame of it, where the title is `Run invoke_subagent`; an input with no `Role` leaves the title the call has.
     fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        if let Some(input) = call.input
+            && text(input, "Prompt").is_some()
+            && let Some(role) = text(input, "Role").map(str::trim)
+            && !role.contains(char::is_control)
+        {
+            return Some(Reworded::titled(role));
+        }
         if call.kind == "read"
             && let Some(name) = call.title.trim().strip_prefix("File ")
         {
@@ -65,6 +81,19 @@ impl VendorAcpQuirks for AntigravityQuirks {
         }
         let tool = call.title.trim().strip_prefix("Run mcp_")?.strip_prefix(crate::mcp_setup::NAME)?.strip_prefix('_')?;
         Reworded::mcp(crate::mcp_setup::NAME, tool).map(|said| said.with_given(json!({})))
+    }
+
+    /// Where the helper works, as one quiet fact on the card of the call that hands work to it (`workspace: inherit`): the `Workspace` of its input, which stands beside a `Prompt` in that call and in no other. The
+    /// frame is told as it came; only the fact is the card's. A frame whose input has no `Prompt` and a `Workspace`, or a `Workspace` that is empty or has a control character in it, says nothing.
+    fn helper_frame(&self, update: &Value, _earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
+        let input = update.get("rawInput")?;
+        text(input, "Prompt")?;
+        let place = text(input, "Workspace")?.trim();
+        if place.contains(char::is_control) {
+            return None;
+        }
+        let place: String = place.chars().take(MOST_WORKSPACE).collect();
+        Some(HelperFrame::Said { update: update.clone(), fact: Some(format!("workspace: {place}")) })
     }
 }
 

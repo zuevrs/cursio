@@ -97,11 +97,13 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Gemini CLI's card says the two words that it writes in the replay of a saved session and nobody typed (b4736, moved here from the transcript): its own context and the placeholder of the answer of a tool.
     // Mended to the new fact (b5380): Gemini CLI words a tool of a server as `TOOL (SERVER MCP Server)`, and the card says it the way the window reads it (`reword_call`).
     // Gemini CLI tells a change of its mode as a message of its own (`[MODE_UPDATE] plan`) and no `current_mode_update`: the card says the one word of it, and the engine says the mode where a mode is said.
-    (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words"]),
+    // Mended to the new fact: `helper_frame` names a call by the tool that its id says where the frame has no title, and the call that hands work to a helper (`invoke_agent`) as that tool.
+    (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame"]),
     // Grok calls a tool of a server through its own `use_tool` and the card says it the way the window reads it (b5380); a read gives back the number of its first line, which the card leaves out (b5361).
     // Mended to the new fact: Grok asks its questions with a request of its own (`_x.ai/ask_user_question`), which the card reads as a form (`handle_custom_rpc`) and whose answer it words the way Grok reads it (`form_reply`).
     // Grok tells its own prompts as the person's message (the plan writer of `/goal`, the fires of `/loop`, a helper's prompt): the card says that only what this window sent is the person's in a live session, and words the fire of a scheduled task as one note.
-    (VendorId::Grok, &["read_result_without_numbers", "reword_call", "handle_custom_rpc", "form_reply", "live_user_words_are_ours_only", "scheduled_task_note"]),
+    // Mended to the new fact: `helper_frame` takes the line of bookkeeping that Grok puts under a helper's words out of the end of the helper's call.
+    (VendorId::Grok, &["read_result_without_numbers", "reword_call", "handle_custom_rpc", "form_reply", "live_user_words_are_ours_only", "scheduled_task_note", "helper_frame"]),
     // The card of Droid overrides the three methods of a Stop that leaves a command (a real run of November 2026: `session/cancel` answered `cancelled` and the process kept); a saved trace of how it words a tool result has not been looked at.
     // Mended to the new fact (b5380): the first frame of a call of a tool of a server names the server and the tool in its `_meta`, and the card says the call the way the window reads it (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Droid's `initialize` says that it takes a second prompt into the turn that runs, so a message that is sent into a turn goes at once as a prompt.
@@ -115,12 +117,15 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact (b5380): the server that a client sent is called `editor_NAME_HASH` by Hermes Agent, and the card says the call of its tool with the name that was sent (`reword_call`).
     // Mended to the new fact: `inline_launcher_words` names Hermes Agent's launcher, a Python program that is given on the command line of its process (0.23.6), so that the pane that runs its screen is called `hermes`.
     // Mended to the new fact: `slow_start_reason` says why a start of it is long whenever it is (its own background gateway, most of it), and `says_it_is_preparing` reads the lines that its launcher prints while it syncs dependencies (a new data root, the first run after an update) so that the Thread counts those seconds.
-    (VendorId::Hermes, &["read_result_without_numbers", "start_means_setup", "reword_call", "inline_launcher_words", "slow_start_reason", "says_it_is_preparing"]),
+    // Mended to the new fact: `helper_frame` words the call that Hermes Agent makes to delegate work as one helper card with its goals.
+    (VendorId::Hermes, &["read_result_without_numbers", "start_means_setup", "reword_call", "inline_launcher_words", "slow_start_reason", "says_it_is_preparing", "helper_frame"]),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
-    (VendorId::Antigravity, &["reword_call"]),
+    // Mended to the new fact: `helper_frame` words the call that hands work to a helper as a card named by the helper's role.
+    (VendorId::Antigravity, &["reword_call", "helper_frame"]),
     // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Devin's `initialize` says that it takes a second prompt into the turn that runs (`cognition.ai/midTurnPrompts`), as Droid's does.
-    (VendorId::Devin, &["reword_call", "prompt_in_turn_flag"]),
+    // Mended to the new fact: `helper_frame` words the life of a helper (that it began, and that it is over) that Devin tells as updates of an id that no call began.
+    (VendorId::Devin, &["reword_call", "prompt_in_turn_flag", "helper_frame"]),
 ];
 
 /// The quirks that this agent's card turns on, by the name of the method.

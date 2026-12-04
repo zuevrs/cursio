@@ -18,8 +18,9 @@ const PARENT_KEYS: [&str; 6] = [
 ];
 
 /// The names under which agents call the tool that starts a child, as `_meta` or `name` say it (case does not matter). `spawn_subagent` is the unified `cursor-agent`'s (2.0.9), `invoke_subagent`
-/// is Antigravity's (its frames carry the tool as `name`) and `run_subagent` is Devin's (its frames carry it in `_meta["cognition.ai/inferenceToolName"]`, which `dialect::tool_name_of` reads).
-const CHILD_TOOLS: [&str; 10] = ["task", "agent", "subagent", "sub_agent", "spawn_agent", "spawnagent", "delegate", "spawn_subagent", "invoke_subagent", "run_subagent"];
+/// is Antigravity's (its frames carry the tool as `name`), `run_subagent` is Devin's (its frames carry it in `_meta["cognition.ai/inferenceToolName"]`, which `dialect::tool_name_of` reads) and `invoke_agent`
+/// is Gemini CLI's (its name is only in the id of the call, `NAME__NAME_TIME`).
+const CHILD_TOOLS: [&str; 11] = ["task", "agent", "subagent", "sub_agent", "spawn_agent", "spawnagent", "delegate", "spawn_subagent", "invoke_subagent", "run_subagent", "invoke_agent"];
 
 /// What kind of call that starts a child it is, as the window is told: a kind of its own, since none of those of the protocol says it.
 pub(super) const KIND: &str = "subagent";
@@ -146,8 +147,14 @@ pub(super) fn agent_of(name: Option<&str>, title: &str, input: Option<&Value>) -
     }
     let named = name.is_some_and(is_child_tool) || (name.is_none() && is_child_tool(title.trim()));
     // A tool of that name that was given a task to do (a `prompt`, a `description`) starts a child; one that was given nothing yet may be
-    // told of before its input is, and is one all the same by its name.
-    named.then(|| said("agent").unwrap_or_default())
+    // told of before its input is, and is one all the same by its name. Its kind is said by the `agent` of omp's, the `TypeName` of Antigravity's or the `profile` of Devin's
+    // (`subagent_explore`: the plain word is `explore`), which are read for a tool that is named so and for no other (a `profile` is the input of any browser).
+    named.then(|| said("agent").or_else(|| said("TypeName")).or_else(|| said("profile").map(|profile| plain_profile(&profile))).unwrap_or_default())
+}
+
+/// The kind of helper that a profile names: Devin words it `subagent_explore` and the plain word is the one after the `subagent_`; a profile that is only that, or has no such head, is read as it is.
+fn plain_profile(profile: &str) -> String {
+    profile.strip_prefix("subagent_").filter(|plain| !plain.trim().is_empty()).unwrap_or(profile).trim().to_string()
 }
 
 /// What a call that starts a child was sent to do, in a line, when the input says: its `description`, or, for omp's batch, that of the
@@ -172,7 +179,7 @@ pub(super) fn about_of(input: Option<&Value>) -> Option<String> {
 const MOST_ASSIGNED: usize = 8_000;
 
 /// What a call that starts a child was sent to do, whole and as the agent wrote it, for the card that rests on its row (`t2`): the `prompt` of
-/// Claude Code's `Task`, the `assignment` of omp's, the `message` of Codex's spawn. For omp's batch each task is told, under its `description` in
+/// Claude Code's `Task` (`Prompt` for Antigravity's), the `assignment` of omp's, the `message` of Codex's spawn, the `task` of Devin's. For omp's batch each task is told, under its `description` in
 /// bold where that says something other than the task itself. Nothing for an input with no words in it: a call that was sent nothing has no card.
 /// Marks that move a terminal are not words and are taken out (a line end and a tab stay).
 pub(super) fn assignment_of(input: Option<&Value>) -> Option<String> {
@@ -193,7 +200,7 @@ pub(super) fn assignment_of(input: Option<&Value>) -> Option<String> {
             })
             .collect::<Vec<_>>()
             .join("\n\n"),
-        None => ["prompt", "assignment", "message", "context"]
+        None => ["prompt", "Prompt", "assignment", "message", "context", "task"]
             .iter()
             .find_map(|key| text(input, key).map(str::trim).filter(|words| !words.is_empty()))
             .unwrap_or_default()
