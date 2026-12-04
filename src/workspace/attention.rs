@@ -577,6 +577,10 @@ impl Workspace {
                     let status = crate::machines::status_of(&link);
                     self.machines.update(cx, |machines, cx| machines.set_status(name, status, cx));
                 }
+                // A Computer that is reached again may answer with another server than the one it had (it restarted): the panes that went with the old one are made again (`carry_on_lost`).
+                if link == crate::session::Condition::Up {
+                    self.carry_on_lost_soon(window, cx);
+                }
                 cx.notify();
             }
             // The computer has not answered for a few seconds, or has: its chip offers `Retry now` while it does not, and the head of

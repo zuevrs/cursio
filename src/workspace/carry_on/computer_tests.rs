@@ -16,6 +16,9 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
+/// A Computer whose server is replaced while its window stays open (`Workspace::carry_on_lost`).
+mod live;
+
 /// A far end in this process for the Computer `name`, which says that these are the programs on it.
 fn computer_that_has(name: &str, programs: &[String]) -> Arc<Far> {
     let found: HashSet<String> = programs.iter().cloned().collect();

@@ -3182,6 +3182,9 @@ pub struct Workspace {
     plugin_state: plugins::State,
     /// Saved agents from the previous session waiting for staggered launch or on-demand resume (`Command::ResumeLastSessionAgents`).
     pending_carry_on: HashMap<PaneId, crate::config::SavedAgent>,
+    /// Whether the session server of this Computer was replaced while the window stayed open (`carry_on_lost`): the list of panes that the window met the server with
+    /// (`Session::panes`) is then that of the server that went, and says nothing of what runs there now.
+    server_replaced: bool,
     /// The note that says a program opened a tab, with its Go button (`pill.rs`).
     tab_pill: pill::Pills,
     /// The line at the foot of the window that says what the window just did (`notice.rs`).

@@ -32,6 +32,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Delay between staggered agent launches after a restart.
 pub(crate) const RESUME_STAGGER: Duration = Duration::from_millis(700);
 
+/// How long after the link to a Computer is up again its panes are looked at for the ones that went with a server that was replaced (`carry_on_lost`): each pane hears that it
+/// is gone from a queue of its own as the link comes up (`Session::resume`), a moment after the window hears of the link, and the Computer lists the panes it has now in that time.
+pub(crate) const LOST_SETTLE: Duration = Duration::from_millis(400);
+
 /// What `carry_on` decides to do for a `SavedAgent` when restoring a pane after a server restart.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum WhatToDo {
@@ -733,9 +737,18 @@ impl Workspace {
 
     /// What agent is currently running in pane `id`, to be saved in `TabState.agents` for the next restart.
     pub(super) fn saved_agent_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<SavedAgent> {
+        if self.panes.get(&id)?.terminal.read(cx).lost {
+            return None;
+        }
+        self.saved_agent_held_in(id, cx)
+    }
+
+    /// What agent is in pane `id`, as far as the pane itself holds it: its Thread, its screen's agent and session. Also for a pane that went with a server that was replaced
+    /// (`carry_on_lost`), which still holds what was in it. None for a pane whose program ended.
+    fn saved_agent_held_in(&self, id: PaneId, cx: &gpui_kit::App) -> Option<SavedAgent> {
         let pane = self.panes.get(&id)?;
         let terminal = pane.terminal.read(cx);
-        if terminal.exited.is_some() || terminal.lost {
+        if terminal.exited.is_some() {
             return None;
         }
         let now = SystemTime::now()
@@ -1092,9 +1105,16 @@ impl Workspace {
 
     /// The sessions that agents are in right now on the Computer of this window: those of the panes that the server was already running when the window met it (another
     /// window's, or an earlier start of this one), and those of the panes of this window that are in one (said by the agent, by its Thread, or started back to it a moment ago).
-    /// A pane whose record still waits is not one of them: the session it holds is the one that is to be gone back to.
+    /// A pane whose record still waits is not one of them: the session it holds is the one that is to be gone back to. Where the Computer's server was replaced under the window, the
+    /// list that the window met the server with is the old server's and is not asked (`server_replaced`): the panes that the new one runs are the window's own by now, each told as it appeared.
     fn sessions_up_there(&self, cx: &gpui_kit::App) -> HashSet<String> {
-        let of_the_server = self.session.panes().iter().filter(|info| info.exited.is_none()).filter_map(|info| info.status.as_ref()?.session.clone());
+        let of_the_server = self
+            .session
+            .panes()
+            .iter()
+            .filter(|_| !self.server_replaced)
+            .filter(|info| info.exited.is_none())
+            .filter_map(|info| info.status.as_ref()?.session.clone());
         let of_the_window = self.panes.iter().filter(|(id, _)| !self.pending_carry_on.contains_key(*id)).filter_map(|(_, pane)| {
             let terminal = pane.terminal.read(cx);
             if terminal.exited.is_some() {
@@ -1159,6 +1179,111 @@ impl Workspace {
             self.say_here(tr_f!("Resumed {agents} on {computer}", agents = crate::firstrun::and_list(&names), computer = computer), false, cx);
         }
         self.touch(cx);
+    }
+
+    /// The link to a Computer is up again. If the server that answers is another one (the Computer restarted, or its session server was ended and another began), the panes of this window are
+    /// gone with the old one, and each hears of it (`Terminal::lost`) a moment after the window hears of the link: they are looked at after that moment (`LOST_SETTLE`, `carry_on_lost`).
+    pub(super) fn carry_on_lost_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_none() {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(LOST_SETTLE).await;
+            let _ = this.update_in(cx, |this, window, cx| this.carry_on_lost(window, cx));
+        })
+        .detach();
+    }
+
+    /// A Computer whose session server was replaced while its window stayed open: every pane of the window went with the server that held it, and no program of theirs is running. Each is made again
+    /// where it stood, as a shell in the folder it was last in and with the screen it had (`remake_lost_pane`), and the agents that were in them come back by themselves, as they do in a window that is
+    /// opened after the Computer restarted (`carry_on_there`): no click on `Resume thread` and no line typed. What decides it is the same: the programs that the Computer says it has, and never a second
+    /// copy of an agent that is up there already. A pane that no tab holds, the Browser, and a pane that is not gone are left as they are.
+    pub(super) fn carry_on_lost(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_none() {
+            return;
+        }
+        let lost: Vec<PaneId> = self
+            .tabs
+            .iter()
+            .flat_map(|tab| self.float.panes(tab))
+            .filter(|id| self.panes.get(id).is_some_and(|pane| pane.browser.is_none() && pane.terminal.read(cx).lost))
+            .collect();
+        if lost.is_empty() {
+            return;
+        }
+        self.server_replaced = true;
+        let mut made: Vec<(u32, PaneId)> = Vec::new();
+        for id in lost {
+            // What was in a pane is read before the pane is let go of; a record that still waited for its turn (`pending_carry_on`) is the one the pane holds.
+            let record = self.pending_carry_on.remove(&id).or_else(|| self.saved_agent_held_in(id, cx));
+            let Some(new) = self.remake_lost_pane(id, window, cx) else {
+                continue;
+            };
+            if let Some(record) = record {
+                self.pending_carry_on.insert(new, record);
+            }
+            made.push((id, new));
+        }
+        // The words that Threads left in their fields are kept under the number their panes had, and the server that is there now numbers its panes again (`restore` does the same for a layout).
+        ChatView::carry_drafts_of_a_restart(self.machine.as_deref().unwrap_or(""), &made);
+        // A helper stands under its Manager's new pane, as a layout that is opened again puts it: the links of the window were made for the old numbers, which the new server has none of.
+        for &(old, new) in &made {
+            let parent = rail::parent_of(&(self.machine.clone(), old)).and_then(|(_, parent)| made.iter().find(|(was, _)| *was == parent).map(|(_, now)| *now));
+            rail::set_parent(&(self.machine.clone(), old), None);
+            if let Some(parent) = parent.filter(|parent| *parent != new) {
+                self.session.restore_parent(new, parent);
+                rail::set_parent(&(self.machine.clone(), new), Some((self.machine.clone(), parent)));
+            }
+        }
+        self.close_peek(window, cx);
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+        self.carry_on_there(window, cx);
+    }
+
+    /// A pane that went with a server that was replaced, made again as a shell in the place it had: the same tab, room and neighbours, the keyboard where it was, its name, its mark and its project, in the
+    /// folder it was last in. It shows the screen that the old one had, as the pane of a window that is opened again does (`Terminal::revive`), and the old pane is let go of. None where no tab holds the pane.
+    /// Nothing is told to the server of the pane that went: its number is another pane's there (`Session::replace_pane` is said to nobody, for a pane that is gone).
+    fn remake_lost_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        let ix = self.tabs.iter().position(|tab| self.float.holds(tab, id))?;
+        let (mark, project, given_name, dims, cwd) = {
+            let pane = self.panes.get(&id)?;
+            let terminal = pane.terminal.read(cx);
+            (pane.mark, pane.project.clone(), pane.given_name.clone(), terminal.dimensions(), terminal.cwd.clone())
+        };
+        super::panes::forget_pane_hud(&self.hud_key(id));
+        self.idle_pane_gone(id);
+        // The Thread that goes may have asked its agent to be signed in: the window remembers it, as it does for a tab that is closed (`sign_in_memory.rs`).
+        self.look_for_sign_in(id, cx);
+        if let Some(old_pane) = self.panes.remove(&id)
+            && let Some(chat) = &old_pane.chat
+        {
+            chat.read(cx).draft_save_now(cx);
+        }
+        let new = self.spawn_pane(cwd, None, window, cx);
+        if let Some(made) = self.panes.get_mut(&new) {
+            made.mark = mark;
+            made.given_name = given_name;
+            made.project = project;
+            made.terminal.update(cx, |terminal, _| {
+                terminal.copy_dimensions(dims);
+                terminal.revive = Some(id);
+            });
+        }
+        self.session.replace_pane(id, new);
+        let tab = &mut self.tabs[ix];
+        tab.root.replace(id, new);
+        self.float.replace(tab.id, id, new);
+        if tab.focused == id {
+            tab.focused = new;
+        }
+        if tab.zoomed == Some(id) {
+            tab.zoomed = Some(new);
+        }
+        self.card_moved(id, new);
+        self.isolation_moved(id, new);
+        Some(new)
     }
 }
 
