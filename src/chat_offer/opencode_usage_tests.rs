@@ -7,7 +7,7 @@ use super::screen_lists_tests::{thread_of, typed_forms};
 use super::*;
 use crate::vendors::VendorId;
 
-/// What OpenCode 2.4.4 said it has in its `available_commands_update` (`.par/ref/owner_2026-12-04/a1248/wire/v2_2.4.4.jsonl`): neither `usage` nor `stats` is one of them.
+/// What OpenCode 2.4.4 said it has in its `available_commands_update` (the recording of its wire made on 2026-12-04): neither `usage` nor `stats` is one of them.
 const RECORDED_2_4_4: [&str; 8] = ["init", "review", "goal", "automation", "compact", "opencode", "report", "browser"];
 
 fn skill(name: &str) -> Skill {

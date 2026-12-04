@@ -1,7 +1,7 @@
 //! The word of each agent's own screen that goes back to an earlier message in the agent's REAL history, for the six agents of the third parity study (b5532). A Thread cannot do it: ACP has no
 //! call that cuts a session at a message (`session/fork` copies the whole session and takes no anchor; Droid and Hermes say `fork` at the handshake, and Hermes' recorded fork answers only
 //! the lineage of the copy, `_meta.hermes.sessionProvenance`; Gemini CLI, Grok, Devin and Antigravity say no `fork` at all), so what the Thread owes is to say where the screen is, and never to
-//! send the word to the model as words. The words are from the agents' own pages (`.par/runs/study_thread_parity_group_c_1205/docs/`): Droid's `/rewind-conversation`, Hermes' and Grok's
+//! send the word to the model as words. The words are from the agents' own pages (the pages that the third parity study saved): Droid's `/rewind-conversation`, Hermes' and Grok's
 //! and Antigravity's `/rewind`, Gemini CLI's `/rewind` and `/restore`, and Devin's `/steps`, which lists the steps that its `/fork [step]` and `/revert [step]` take (those two are the window's own
 //! in every Thread: `Builtin::Fork` and `Builtin::Undo`).
 
