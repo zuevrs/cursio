@@ -1172,3 +1172,5 @@ mod opencode_retry;
 mod grok_read_real;
 // The fork of a Hermes Agent session as its protocol really answered it, line by line from the recording: the session that is gone back to, the late updates of the old one that are not the Thread's, and what is said next (b5360).
 mod hermes_fork_real;
+// No recording in `src/vendors/traces/` holds the address of the computer that made it: Grok's own `hostname` is the fixed sample `host`, and a private-range address in any file fails.
+mod trace_files_clean;
