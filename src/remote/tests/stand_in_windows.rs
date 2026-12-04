@@ -8,7 +8,8 @@ use std::io::Write as _;
 use std::time::Instant;
 
 /// The program. Its lines are read from the file beside it, with the same name and the ending `script`, one line at a time:
-/// `echo TEXT` and `err TEXT` (a line on the output and on the error output), `raw TEXT` (the text as it is, `\n` standing for a line break, and no more), `sleep SECONDS`, `stay` (an hour),
+/// `echo TEXT` and `err TEXT` (a line on the output and on the error output), `raw TEXT` (the text as it is, `\n` standing for a line break, and no more), `err-hex BYTES` (a line on the error
+/// output made of the bytes that are written as pairs of hexadecimal digits: the words of a code page), `sleep SECONDS`, `stay` (an hour),
 /// `pid FILE` (its own number into the file), `touch FILE`, `args FILE` (the words it was given, one after the other with a NUL between), `out-bytes N` and `err-bytes N` (that many letters),
 /// `yes TEXT` (a line for ever, until nobody reads), `cat` (what is given to it, given back) and `exit CODE`. A far end that is a shell is told by three more: `env NAME=VALUE` (for the shell),
 /// `said-to-be TEXT` (when what ssh is asked to run names `uname`, say TEXT and end: the far end is of another kind) and `here BASH` (what ssh is asked to run, its last word, is a line for `sh`:
@@ -48,6 +49,12 @@ fn main() {
             "raw" => {
                 let _ = out.write_all(rest.replace("\\n", "\n").as_bytes());
                 let _ = out.flush();
+            }
+            "err-hex" => {
+                let bytes: Vec<u8> = rest.split_whitespace().filter_map(|pair| u8::from_str_radix(pair, 16).ok()).collect();
+                let _ = err.write_all(&bytes);
+                let _ = err.write_all(b"\n");
+                let _ = err.flush();
             }
             "sleep" => std::thread::sleep(std::time::Duration::from_secs_f64(rest.trim().parse().unwrap_or(0.0))),
             "stay" => std::thread::sleep(std::time::Duration::from_secs(3600)),
@@ -185,6 +192,22 @@ fn comes_back<T: Send>(pid_file: &Path, call: impl FnOnce() -> T + Send) -> T {
         }
         calling.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
+}
+
+#[test]
+fn what_a_far_windows_printed_in_its_code_page_is_told_in_letters_when_ssh_ends_with_it() {
+    use super::far_words::{IN_1251, IN_866, RUSSIAN};
+    for (page, bytes) in [(866, IN_866), (1251, IN_1251)] {
+        let hex: String = bytes.iter().map(|byte| format!("{byte:02x} ")).collect();
+        let fake = StandIn::new(&format!("ssh-page-{page}"), &format!("err-hex {hex}\nexit 255"));
+        let error = exec_with(fake.program(), &machine(), &["ps".to_string()], false).unwrap_err().to_string();
+        assert!(!error.contains('\u{fffd}'), "the bytes of page {page} came out as replacement characters: {error:?}");
+        // The same words that the console's page gives the bytes anywhere else (`far_text`), and where this PC's page is theirs, the sentence.
+        assert!(error.contains(&far_text(bytes)), "{error:?}");
+        if far_text(bytes) == RUSSIAN {
+            assert!(error.contains(RUSSIAN), "{error:?}");
+        }
+    }
 }
 
 #[test]

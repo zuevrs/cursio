@@ -162,19 +162,19 @@ fn what_is_said_beside_a_machine_is_one_plain_line_whatever_the_host_in_the_file
     assert!(lines[0].1.starts_with("me@nas") && lines[0].1.contains("fake") && lines[0].1.contains("red"), "the words that are left are still the words: {:?}", lines[0].1);
     assert_eq!(lines[1].1, "devbox");
     // So the answer of the helper is one line for each computer, and the first word of each is its name.
-    let said = render(&lines, true);
+    let said = render(&lines, true, None);
     assert_eq!(said.lines().map(|line| line.split('\t').next().unwrap_or("")).collect::<Vec<_>>(), ["nas", "box"], "{said:?}");
 }
 
 #[test]
 fn a_name_the_shell_would_split_is_left_out_and_no_more_than_two_hundred_are_offered() {
     let lines = vec![pair("ok", "fine"), pair("two words", "split"), pair("", "empty"), pair("tab\there", "x"), pair("plain", "")];
-    assert_eq!(render(&lines, false), "ok\nplain\n");
+    assert_eq!(render(&lines, false, None), "ok\nplain\n");
     // With the words, a tab and the words; a name with none says only itself.
-    assert_eq!(render(&lines, true), "ok\tfine\nplain\n");
+    assert_eq!(render(&lines, true, None), "ok\tfine\nplain\n");
     let many: Vec<(String, String)> = (0..500).map(|n| pair(&n.to_string(), "")).collect();
-    assert_eq!(render(&many, false).lines().count(), 200);
-    assert_eq!(render(&[], true), "");
+    assert_eq!(render(&many, false, None).lines().count(), 200);
+    assert_eq!(render(&[], true, None), "");
 }
 
 #[test]
@@ -203,8 +203,11 @@ fn a_name_that_bash_would_run_or_change_is_left_out_and_the_others_are_kept() {
     ];
     let mut lines: Vec<(String, String)> = hostile.iter().map(|name| pair(name, "x")).collect();
     lines.extend([pair("box", "me@box"), pair("build-01.example.com", ""), pair("me@nas:22", ""), pair("caf\u{e9}", ""), pair("a~b", "")]);
-    assert_eq!(render(&lines, false), "box\nbuild-01.example.com\nme@nas:22\ncaf\u{e9}\na~b\n");
-    assert_eq!(render(&lines, true), "box\tme@box\nbuild-01.example.com\nme@nas:22\ncaf\u{e9}\na~b\n");
+    // Whatever the script that asks, but PowerShell's (which quotes: see `names_shell_tests`): the shells that read a name, and a person who asks by hand and says no shell.
+    for shell in [None, Some(Shell::Bash), Some(Shell::Zsh), Some(Shell::Fish)] {
+        assert_eq!(render(&lines, false, shell), "box\nbuild-01.example.com\nme@nas:22\ncaf\u{e9}\na~b\n", "{shell:?}");
+        assert_eq!(render(&lines, true, shell), "box\tme@box\nbuild-01.example.com\nme@nas:22\ncaf\u{e9}\na~b\n", "{shell:?}");
+    }
 }
 
 // ---- never in the way -----------------------------------------------------------------------
@@ -237,7 +240,7 @@ fn no_config() -> Config {
 fn said(kind: Names, described: bool, within: Duration, panes: fn() -> Option<Vec<PaneInfo>>, config: fn() -> Config) -> (i32, String, Duration) {
     let began = Instant::now();
     let mut out = Vec::new();
-    let code = command_in(kind, described, within, panes, config, &mut out);
+    let code = command_in(kind, described, None, within, panes, config, &mut out);
     (code, String::from_utf8(out).unwrap(), began.elapsed())
 }
 

@@ -209,6 +209,23 @@ fn a_name_that_powershell_reads_as_more_than_one_word_is_offered_in_quotes() {
 }
 
 #[test]
+fn the_names_that_the_helper_gives_powershell_are_offered_in_quotes_whole_and_the_others_are_not_there() {
+    // The stand-in says here what the helper says to the script of PowerShell (`names::render`, with the shell it is asked for): a Computer that is called what bash would run, or has a space
+    // or a quote in its name, is there, and is offered inside single quotes, where PowerShell reads nothing of it. A name with a line end or an escape in it is not given at all.
+    let names = ["my box", "it's here", "$(Get-Date)", "$HOME", "`ls`", "a;b", "a&b", "[x]", "*", "{a,b}", "~root", "say \"hi\"", "x@(a|b)"];
+    let mut lines: Vec<(String, String)> = names.iter().map(|name| (name.to_string(), "words".to_string())).collect();
+    lines.extend(["two\nlines", "esc\u{1b}[31m", "box"].map(|name| (name.to_string(), "x".to_string())));
+    let machines = names::render(&lines, true, Some(Shell::PowerShell));
+    assert!(!machines.contains("two\nlines") && !machines.contains('\u{1b}'), "{machines:?}");
+    let Some(said) = asked_among("helper-names", &machines, &["cursio read --machine "]) else {
+        eprintln!("SKIPPED: no PowerShell here to run the script");
+        return;
+    };
+    let expect: Vec<String> = names.iter().map(|name| format!("'{}'", name.replace('\'', "''"))).chain(["box".to_string()]).collect();
+    assert_eq!(offered(&said, "cursio read --machine "), expect);
+}
+
+#[test]
 fn a_name_with_letters_outside_ascii_is_offered_as_it_is_in_a_window_that_has_the_oem_code_page() {
     // `cursio` prints UTF-8, and what a program prints is read by PowerShell as the code page of the console, which in a window of a PC is the OEM one (437, or 866 on a Russian one) and not
     // UTF-8: a name with an accent came as its letters and two others, and a name in Cyrillic as a row of lines and boxes. Names are the person's own, in any letters.

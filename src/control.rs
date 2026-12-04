@@ -1312,7 +1312,7 @@ pub fn find_machine(config: &Config, name: &str) -> Result<MachineConfig, String
     config
         .machine(name)
         .cloned()
-        .ok_or_else(|| format!("no machine is called {name} ({})", config.machine_names()))
+        .ok_or_else(|| format!("no machine is called {} ({})", remote::one_line(name), remote::one_line(&config.machine_names())))
 }
 
 /// Makes the commands that follow be about a machine.
@@ -1340,7 +1340,7 @@ pub fn connect_to(machine: Option<&MachineConfig>, start: bool) -> Result<Line, 
         None => Line::open(start).map_err(|error| server_words(&error)),
         Some(machine) => remote::connect_machine(machine)
             .and_then(Line::over)
-            .map_err(|error| format!("{}: {}", machine.name, crate::io_words::why(&error))),
+            .map_err(|error| format!("{}: {}", remote::one_line(&machine.name), crate::io_words::why(&error))),
     }
 }
 

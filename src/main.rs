@@ -1212,7 +1212,7 @@ fn on_machine_with(
     Some(match remote::exec_with(program, &machine, &args, true) {
         // The far shell could not run Cursio: what it said, and where to look, in the Computer's words. The exit is the shell's own.
         Ok(done) if remote::cursio_is_not_there(done.code, &done.stderr) => {
-            let _ = writeln!(err, "cursio: {}: {}", machine.name, remote::not_there_words(&machine, done.code, &done.stderr));
+            let _ = writeln!(err, "cursio: {}: {}", remote::one_line(&machine.name), remote::not_there_words(&machine, done.code, &done.stderr));
             done.code
         }
         Ok(done) => {
@@ -1220,7 +1220,7 @@ fn on_machine_with(
             done.code
         }
         Err(error) => {
-            let _ = writeln!(err, "cursio: {}: {}", machine.name, crate::io_words::why(&error));
+            let _ = writeln!(err, "cursio: {}: {}", remote::one_line(&machine.name), crate::io_words::why(&error));
             1
         }
     })

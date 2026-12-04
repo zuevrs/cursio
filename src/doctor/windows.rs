@@ -172,7 +172,7 @@ pub(super) fn hooks_silent_words(places: &[String]) -> String {
 /// differently, and what puts it right: the variable that Claude Code reads for its own bash set to the one that a wider look found (`wider`), or Git for Windows got.
 pub(super) fn status_line_without_bash(own: &str, wider: Option<&str>) -> Line {
     let fix = match wider {
-        Some(bash) => format!("setx CLAUDE_CODE_GIT_BASH_PATH \"{bash}\""),
+        Some(bash) => setx_line("CLAUDE_CODE_GIT_BASH_PATH", bash),
         None => tr!("install Git for Windows, or set CLAUDE_CODE_GIT_BASH_PATH to the bash.exe of the Git you have").to_string(),
     };
     let says = tr_f!(
@@ -180,6 +180,64 @@ pub(super) fn status_line_without_bash(own: &str, wider: Option<&str>) -> Line {
         status = own
     );
     line(Mark::Fix, "status line", says, Some(&fix))
+}
+
+/// `setx VARIABLE VALUE` as a person types it at a prompt, to be run in cmd or in PowerShell (it is said, and never run here): the value in double quotes, as it has always been said, where it has no
+/// percent sign. Where it has one, cmd would read `%name%` in it even inside the quotes and put the variable of that name in its place (a Windows path may have one: a folder that is called `%USERNAME%`
+/// was made by a program that did not expand it), so then the line is made in pieces, as `word_around_percents` says.
+pub(super) fn setx_line(variable: &str, value: &str) -> String {
+    if value.contains('%') { format!("setx {variable} {}", word_around_percents(value)) } else { format!("setx {variable} \"{value}\"") }
+}
+
+/// What can stand in a word of a command line without a quote and be read the same by cmd, PowerShell and the program that is given the word: letters, digits, and the marks of a path.
+fn is_plain_in_a_word(ch: char) -> bool {
+    ch.is_alphanumeric() || matches!(ch, '_' | '.' | ':' | '\\' | '/' | '-')
+}
+
+/// `value`, which has a percent sign in it, as one word that cmd leaves as it is and that PowerShell and the program read as `value`.
+///
+/// cmd takes the text between two percent signs for the name of a variable, quotes or none, and puts the variable in its place where one of that name is defined; what it does not
+/// take is a name that has a quote in it. So the text between two runs of percent signs is put in double quotes, which the program that reads the word takes out again, and the percent
+/// signs stay out of the quotes. Another text is quoted only where it has a mark in it that a shell reads (a space, `&`, a bracket), and the most of a path is left as it is. A quote
+/// is never put after a backslash, where the program would read it as a quote of the text: the backslashes at the end of a quoted text are put after the quote. And PowerShell reads a word
+/// that begins with a quote as a word of its own, so the word begins with its first letter (and the marks of a path before it, `\\s` of `\\server`), as it is, before the first quote.
+fn word_around_percents(value: &str) -> String {
+    // The runs of percent signs and the texts between them, in order: one kind, and then the other.
+    let mut pieces: Vec<(bool, &str)> = Vec::new();
+    let mut rest = value;
+    while !rest.is_empty() {
+        let percents = rest.starts_with('%');
+        let end = rest.find(|ch| (ch == '%') != percents).unwrap_or(rest.len());
+        pieces.push((percents, &rest[..end]));
+        rest = &rest[end..];
+    }
+    let mut word = String::new();
+    for (at, &(percents, text)) in pieces.iter().enumerate() {
+        let between = at > 0 && at + 1 < pieces.len();
+        if percents || (!between && text.chars().all(is_plain_in_a_word)) {
+            word.push_str(text);
+            continue;
+        }
+        let mut text = text;
+        if at == 0 {
+            let head = text.char_indices().take_while(|&(_, ch)| is_plain_in_a_word(ch)).find(|&(_, ch)| ch.is_alphanumeric()).map_or(0, |(from, ch)| from + ch.len_utf8());
+            word.push_str(&text[..head]);
+            text = &text[head..];
+        }
+        let inside = text.trim_end_matches('\\');
+        let backslashes = &text[inside.len()..];
+        word.push('"');
+        word.push_str(inside);
+        // A text of nothing but backslashes cannot stand after its quote: it has no quote to stand after, so each is two, and the quote closes.
+        if inside.is_empty() {
+            word.push_str(&backslashes.replace('\\', "\\\\"));
+        }
+        word.push('"');
+        if !inside.is_empty() {
+            word.push_str(backslashes);
+        }
+    }
+    word
 }
 
 /// The coding agents that were found, each with the file that was found for it (`claude.exe`, `cursor-agent.cmd`): a program on Windows has more
@@ -244,3 +302,6 @@ pub(super) fn gather(found: &[String]) -> Option<Facts> {
 pub(super) fn gather(_found: &[String]) -> Option<Facts> {
     None
 }
+
+#[cfg(test)]
+mod setx_tests;

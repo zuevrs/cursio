@@ -402,7 +402,7 @@ fn bash() -> String {
          \x20           case \"$word\" in --machine|--machine=*) return 0 ;; esac\n\
          \x20       done\n\
          \x20   fi\n\
-         \x20   cursio completions names \"$1\" 2>/dev/null\n\
+         \x20   cursio completions names \"$1\" --shell bash 2>/dev/null\n\
          }\n\
          _cursio_first() {\n\
          \x20   local i start=2\n\
@@ -484,7 +484,7 @@ fn zsh() -> String {
          \x20           case \"$word\" in --machine|--machine=*) return 0 ;; esac\n\
          \x20       done\n\
          \x20   fi\n\
-         \x20   cursio completions names \"$1\" 2>/dev/null\n\
+         \x20   cursio completions names \"$1\" --shell zsh 2>/dev/null\n\
          }\n\
          _cursio_first() {\n\
          \x20   local i start=3\n\
@@ -585,7 +585,7 @@ fn fish() -> String {
          \x20           end\n\
          \x20       end\n\
          \x20   end\n\
-         \x20   cursio completions names $argv[1] --described 2>/dev/null\n\
+         \x20   cursio completions names $argv[1] --described --shell fish 2>/dev/null\n\
          end\n\
          function __cursio_first\n\
          \x20   set -l tokens (commandline -opc)\n\
@@ -693,7 +693,7 @@ const POWERSHELL_ENGINE: &str = r#"    # A word that was begun in quotes comes w
         $console = $null
         try { $console = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
         try {
-            foreach ($line in @(& $program completions names $kind --described 2>$null)) {
+            foreach ($line in @(& $program completions names $kind --described --shell powershell 2>$null)) {
                 $name, $about = ([string]$line) -split "`t", 2
                 if ($name) { & $add $name $about }
             }
@@ -1031,16 +1031,18 @@ pub const USAGE: &str = "usage: cursio completions zsh|bash|fish|powershell
        says that there is nothing to take out
        The scripts complete the numbers of panes and tabs and the names of machines
        (after --machine, and where a verb takes one) by asking, while you type,
-       cursio completions names panes|tabs|machines [--described]
+       cursio completions names panes|tabs|machines [--described] [--shell SHELL]
        one to a line, from the session server of this computer (never started for
-       it) and from the config; nothing after 300 ms or on any failure. It is for the
+       it) and from the config; nothing after 300 ms or on any failure. A name that
+       the shell the script is for would run or change is left out (--shell says
+       which: PowerShell quotes every name, so it is given more). It is for the
        scripts, not for you to type
 ";
 
 /// `cursio completions ...`.
 pub fn command(args: &[String]) -> i32 {
     let mut free: Vec<&str> = Vec::new();
-    let (mut yes, mut folder, mut described, mut dry) = (false, None, false, false);
+    let (mut yes, mut folder, mut described, mut dry, mut asking) = (false, None, false, false, None);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -1051,6 +1053,13 @@ pub fn command(args: &[String]) -> i32 {
             "--yes" | "-y" => yes = true,
             "--dry-run" => dry = true,
             "--described" => described = true,
+            "--shell" => match rest.next().and_then(|word| Shell::of_word(word)) {
+                Some(shell) => asking = Some(shell),
+                None => {
+                    eprintln!("cursio: completions: --shell needs zsh, bash, fish or powershell\n{USAGE}");
+                    return 2;
+                }
+            },
             "--dir" => match rest.next() {
                 Some(dir) => folder = Some(PathBuf::from(dir)),
                 None => {
@@ -1071,7 +1080,7 @@ pub fn command(args: &[String]) -> i32 {
             0
         }
         ["names", kind] => match Names::of_word(kind) {
-            Some(kind) => names::command(kind, described, &mut std::io::stdout()),
+            Some(kind) => names::command(kind, described, asking, &mut std::io::stdout()),
             None => {
                 eprintln!("cursio: completions: names of what? panes, tabs or machines");
                 2
@@ -1142,6 +1151,8 @@ pub mod uninstall;
 mod new_verbs_tests;
 #[cfg(test)]
 mod names_tests;
+#[cfg(test)]
+mod names_shell_tests;
 #[cfg(test)]
 mod disk_failure_tests;
 #[cfg(test)]

@@ -1604,6 +1604,7 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
             ("zsh", "generate zsh completions"),
             ("bash", "generate bash completions"),
             ("fish", "generate fish completions"),
+            ("powershell", "generate PowerShell completions"),
         ],
         _ => &[],
     };
@@ -1897,6 +1898,8 @@ mod link_tests;
 mod mode_tests;
 #[cfg(test)]
 mod git_verbs_tests;
+#[cfg(test)]
+mod shell_words_tests;
 #[cfg(test)]
 mod windows_programs_tests;
 #[cfg(test)]

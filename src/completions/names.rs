@@ -6,6 +6,7 @@
 //!
 //! `POINTING` is the table of where a name stands on the line, and the three scripts are made from it, as they are from `VERBS`.
 
+use super::Shell;
 use crate::wire::PaneInfo;
 use std::io::Write;
 use std::time::Duration;
@@ -172,18 +173,36 @@ pub fn machine_lines(config: &crate::config::Config) -> Vec<Line> {
     config.machines.iter().map(|machine| (machine.name.trim().to_string(), beside(&machine.host))).collect()
 }
 
-/// Whether a shell takes `name` for the one word that it is. The shells split what they are given at white space, and bash's `compgen -W` also expands what it
-/// is given: `$(...)`, a backquote and `<(...)` are run, `$HOME`, `{a,b}`, `~root`, quotes and a `\` are read, and `*`, `?`, `[a-z]` and `@(a|b)` are matched
-/// against the files of the folder the person is in. A name that is a Computer's own, called anything, is not to be run or changed by a Tab.
-fn is_one_word(name: &str) -> bool {
-    !name.is_empty() && !name.starts_with('~') && !name.chars().any(|mark| mark.is_whitespace() || mark.is_control() || "$`\\'\"<>{}*?[]()".contains(mark))
+/// Whether the script of `shell` takes `name` for the one word that it is, which is the question that is put to the shell the completion is written for: the helper is told
+/// it with `--shell`, and a script that does not say (`None`: an older one, or a person who asks by hand) is held to the strictest of them. A name that is a Computer's own,
+/// called anything, is not to be run or changed by a Tab.
+///
+/// bash's `compgen -W` expands what it is given: `$(...)`, a backquote and `<(...)` are run, `$HOME`, `{a,b}`, `~root`, quotes and a `\` are read, and `*`, `?`, `[a-z]` and
+/// `@(a|b)` are matched against the files of the folder the person is in, and the word that comes back is split at white space: so for bash a name is left out that has any of those in it.
+/// zsh and fish are held to the same list for now: their scripts hand a name on as it is, but no zsh or fish was here to try a name like those, and a name that is left out costs a person
+/// a word typed in full, where one that is run costs more.
+///
+/// The script of PowerShell reads nothing of a name: what it is not bare it writes in single quotes (`$add`: a quote of a name is doubled), where PowerShell reads nothing at all, so a
+/// space, a `$`, a quote, a bracket or a `*` in a name is that letter and no more, and the person is given the name quoted whole. What no quote makes one word is a name that has a
+/// line end in it (it would begin the line of another name), a tab (it ends the name, and begins the words beside it) or another control character (an escape is read by the terminal
+/// that shows the menu): those are left out, and so is a name that is nothing.
+fn is_one_word(name: &str, shell: Option<Shell>) -> bool {
+    if name.is_empty() || name.chars().any(|mark| mark.is_control() || matches!(mark, '\u{2028}' | '\u{2029}')) {
+        return false;
+    }
+    match shell {
+        Some(Shell::PowerShell) => true,
+        Some(Shell::Bash | Shell::Zsh | Shell::Fish) | None => {
+            !name.starts_with('~') && !name.chars().any(|mark| mark.is_whitespace() || "$`\\'\"<>{}*?[]()".contains(mark))
+        }
+    }
 }
 
 /// What `cursio completions names` prints: one name to a line, and with `described` a tab and the few words after each. A name that is not one word
-/// to every shell (`is_one_word`) is left out, and no more than `MOST` are offered.
-pub fn render(lines: &[Line], described: bool) -> String {
+/// to the shell that asks (`is_one_word`) is left out, and no more than `MOST` are offered.
+pub fn render(lines: &[Line], described: bool, shell: Option<Shell>) -> String {
     let mut text = String::new();
-    for (name, about) in lines.iter().filter(|(name, _)| is_one_word(name)).take(MOST) {
+    for (name, about) in lines.iter().filter(|(name, _)| is_one_word(name, shell)).take(MOST) {
         text.push_str(name);
         if described && !about.is_empty() {
             text.push('\t');
@@ -214,10 +233,10 @@ fn load_config() -> crate::config::Config {
     crate::config::Config::load().0
 }
 
-/// `cursio completions names KIND [--described]`: the names, written to `out` as `render` has them. Always 0: a completion that cannot be had is
-/// an empty one, and no word of it is an error.
-pub fn command(kind: Names, described: bool, out: &mut dyn Write) -> i32 {
-    command_in(kind, described, WITHIN, panes_here, load_config, out)
+/// `cursio completions names KIND [--described] [--shell SHELL]`: the names, written to `out` as `render` has them for the shell that asks. Always 0: a completion that cannot be
+/// had is an empty one, and no word of it is an error.
+pub fn command(kind: Names, described: bool, shell: Option<Shell>, out: &mut dyn Write) -> i32 {
+    command_in(kind, described, shell, WITHIN, panes_here, load_config, out)
 }
 
 /// `command` with the time it may take and where the names come from given, for a test that has no session server (and must not ask the one of
@@ -225,12 +244,13 @@ pub fn command(kind: Names, described: bool, out: &mut dyn Write) -> i32 {
 pub fn command_in(
     kind: Names,
     described: bool,
+    shell: Option<Shell>,
     within: Duration,
     panes: fn() -> Option<Vec<PaneInfo>>,
     config: fn() -> crate::config::Config,
     out: &mut dyn Write,
 ) -> i32 {
     let lines = bounded(within, move || lines_of(kind, panes, config)).unwrap_or_default();
-    let _ = out.write_all(render(&lines, described).as_bytes());
+    let _ = out.write_all(render(&lines, described, shell).as_bytes());
     0
 }

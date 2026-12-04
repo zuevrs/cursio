@@ -331,18 +331,18 @@ pub enum Step {
 }
 
 impl Step {
-    /// In words, for a row that shows it.
+    /// In words, for a row that shows it: in the language of the window, and each as one sentence of the table (`i18n/ru.tsv`), none made of pieces.
     pub fn words(self) -> String {
         match self {
-            Step::Asking => "Asking what is there\u{2026}".to_string(),
-            Step::Sending { sent, of } => format!("Sending Cursio\u{2026} {} of {}", mib(sent), mib(of)),
-            Step::Switching => "Checking it runs there, and switching\u{2026}".to_string(),
+            Step::Asking => tr!("Asking what is there\u{2026}").to_string(),
+            Step::Sending { sent, of } => tr_f!("Sending Cursio\u{2026} {sent} of {of}", sent = mib(sent), of = mib(of)),
+            Step::Switching => tr!("Checking it runs there, and switching\u{2026}").to_string(),
         }
     }
 }
 
 fn mib(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / (1 << 20) as f64)
+    tr_f!("{size} MB", size = format!("{:.1}", bytes as f64 / (1 << 20) as f64))
 }
 
 /// What came of it, for the words of the settings.
@@ -361,19 +361,27 @@ pub struct Outcome {
 impl Outcome {
     /// What was done, and what is to be done about it: the connection that is open is the one before, and the next one
     /// starts this build. A session server that is running is not ended: what runs in it would end with it.
-    pub fn words(&self, name: &str) -> String {
+    ///
+    /// In the language of the window. The sentence that says what was done is one of the table for each way it can be (put, or gone back to), the one that says what is kept is another, and
+    /// what to do next a third: they are put one after the other, as the sentences of a paragraph are, and none is made of pieces of another.
+    pub fn words(&self, computer: &str) -> String {
+        let now = self.build.as_str();
+        // The name is the config's text, whatever it is: it is said as a line of words (`remote::one_line`).
+        let computer = crate::remote::one_line(computer);
         if self.nothing {
-            return format!("{name} runs this build ({}) already: nothing was changed.", self.build);
+            return tr_f!("{name} runs this build ({build}) already: nothing was changed.", name = computer, build = now);
         }
-        let did = if self.rolled_back { "Went back to" } else { "Put" };
-        let kept = match &self.previous {
-            Some(previous) => format!(" The one before ({previous}) is kept, to go back to."),
-            None => String::new(),
+        let did = if self.rolled_back {
+            tr_f!("Went back to build {build} on {name}.", build = now, name = computer)
+        } else {
+            tr_f!("Put build {build} on {name}.", build = now, name = computer)
         };
-        format!(
-            "{did} build {} on {name}.{kept} Reconnect to use it: what is open now still runs the one before, and nothing there was ended.",
-            self.build
-        )
+        let mut said = vec![did];
+        if let Some(before) = &self.previous {
+            said.push(tr_f!("The one before ({previous}) is kept, to go back to.", previous = before));
+        }
+        said.push(tr!("Reconnect to use it: what is open now still runs the one before, and nothing there was ended.").to_string());
+        said.join(" ")
     }
 }
 
@@ -708,6 +716,8 @@ mod hostile_tests;
 mod windows_tests;
 #[cfg(test)]
 mod windows_window_tests;
+#[cfg(test)]
+mod words_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

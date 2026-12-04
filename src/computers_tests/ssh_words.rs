@@ -9,6 +9,10 @@ use crate::remote::{explain, needs_of, Needs};
 /// The Computer, as the config says where it is.
 const HOST: &str = "me@devbox.example.com";
 
+/// What is told to do about a file of ssh's that others can reach: `chmod 600` where a file has a mode, and where it has an access list (Windows) the command of that.
+const MENDED_BY_MODE_OR_LIST: &str = if cfg!(windows) { "icacls FILE /inheritance:r" } else { "chmod 600" };
+const KEY_MENDED_BY_MODE_OR_LIST: &str = if cfg!(windows) { "icacls FILE /inheritance:r" } else { "`chmod 600` it" };
+
 struct Row {
     /// What ssh says, as it prints it.
     says: &'static str,
@@ -153,7 +157,7 @@ const ROWS: &[Row] = &[
     ),
     row(
         "Bad owner or permissions on /Users/me/.ssh/config",
-        &["Bad owner or permissions on /Users/me/.ssh/config", HOST, "chmod 600"],
+        &["Bad owner or permissions on /Users/me/.ssh/config", HOST, MENDED_BY_MODE_OR_LIST],
     ),
     row(
         "no such identity: ~/.ssh/id_x: No such file or directory",
@@ -169,7 +173,7 @@ const ROWS: &[Row] = &[
     ),
     row(
         "Load key \"/Users/me/.ssh/id_x\": Permission denied",
-        &["Permission denied", HOST, "`chmod 600` it"],
+        &["Permission denied", HOST, KEY_MENDED_BY_MODE_OR_LIST],
     ),
     row(
         "Control socket connect(~/.ssh/cm-x): No such file or directory",

@@ -68,18 +68,15 @@ thread_local! {
 
 /// Makes `program()` say `program` on this thread until the guard is dropped (a pass or a panic alike).
 #[cfg(test)]
-#[cfg(unix)]
 pub(crate) fn program_in_test(program: &str) -> ProgramInTest {
     PROGRAM_IN_TEST.with(|stands| *stands.borrow_mut() = Some(program.to_string()));
     ProgramInTest
 }
 
 #[cfg(test)]
-#[cfg(unix)]
 pub(crate) struct ProgramInTest;
 
 #[cfg(test)]
-#[cfg(unix)]
 impl Drop for ProgramInTest {
     fn drop(&mut self) {
         PROGRAM_IN_TEST.with(|stands| *stands.borrow_mut() = None);
@@ -347,22 +344,21 @@ pub fn cursio_is_not_there(code: i32, said: &str) -> bool {
 /// worded for the Computer: its `command` is the place that is looked at when it has one, and `cursio machine update NAME` puts Cursio
 /// where it is looked for when it has none (and for a Computer that has a `command` it does not: see `remote_update`).
 pub fn not_there_words(machine: &MachineConfig, code: i32, said: &str) -> String {
-    let heard = match spoken(said).next() {
-        Some(line) => format!(" and said: {}", crate::graphemes::head(line, 200)),
+    // The name, the place and the command are the config's text, and what the far shell said is a stranger's: each is a line of words here, as `one_line` makes it.
+    let (name, host) = (one_line(&machine.name), one_line(&machine.host));
+    let heard = match spoken(said).map(one_line).find(|line| !line.trim().is_empty()) {
+        Some(line) => format!(" and said: {}", crate::graphemes::head(line.trim(), 200)),
         None => " and said nothing".to_string(),
     };
     let mend = match machine.command.as_deref().map(str::trim).filter(|command| !command.is_empty()) {
         Some(command) => format!(
-            "Its `command` is `{command}`: correct it in Settings, Computers, or take it out and put Cursio there with \
-             `cursio machine update {}`.",
-            machine.name
+            "Its `command` is `{}`: correct it in Settings, Computers, or take it out and put Cursio there with \
+             `cursio machine update {name}`.",
+            one_line(command)
         ),
-        None => format!(
-            "Put it there with `cursio machine update {}`, or give its place as the `command` of the Computer in Settings, Computers.",
-            machine.name
-        ),
+        None => format!("Put it there with `cursio machine update {name}`, or give its place as the `command` of the Computer in Settings, Computers."),
     };
-    format!("{NOT_THERE}\n{} ended with exit {code}{heard}\n{mend}", machine.host)
+    format!("{NOT_THERE}\n{host} ended with exit {code}{heard}\n{mend}")
 }
 
 /// Whether this can be given to ssh as the place to go to: `user@host`, or a
@@ -575,13 +571,15 @@ pub fn row_state(needs: Option<Needs>, reached: bool, asked: bool, host: &str) -
 /// was the one line that ever met the old words, and a refused connection to a Mac got "Is it on, and is the network up?" and no mention
 /// of the one switch that is usually off.
 pub fn explain(said: &str, host: &str) -> String {
+    let said = without_octal_escapes(said);
+    let said = said.as_str();
     let heard: Vec<&str> = spoken(said).collect();
     let tail = heard.len().saturating_sub(8);
     let mut text = heard[tail..].iter().map(|line| line.strip_prefix("ssh: ").unwrap_or(line)).collect::<Vec<_>>().join("\n");
     if text.is_empty() {
         text = format!("{host} closed the connection without saying why");
     }
-    let told = match advice(said, host) {
+    let told = match advice(said, host, cfg!(windows)) {
         Some(advice) => format!("{text}\n\n{advice}"),
         None => text,
     };
@@ -594,10 +592,76 @@ pub(crate) fn without_marks(text: &str) -> String {
     crate::wire::without_turning(&crate::escapes::without_escapes(text)).chars().map(|ch| if ch.is_control() && ch != '\n' { ' ' } else { ch }).collect()
 }
 
+/// The name of a Computer, its place or its command (the config's text, which can be anything: the page of Settings takes a name with an escape in it as it takes any other), or the words of a
+/// far end, as a line of words says them. What a terminal reads as a command and a mark that turns the line round are taken out and a return or a bell is a space (`without_marks`), and a line end is a
+/// space too, so that the words stay the one line that they stand in (`cursio: NAME: ...`). Every line of this program that says a Computer by its name says it with this one.
+pub(crate) fn one_line(text: &str) -> String {
+    without_marks(text).replace('\n', " ")
+}
+
+/// What ssh and a far end printed on the error output, as text: as it is where it is UTF-8, and where it is not, in the code page of this computer's console, which is what a
+/// program of Windows prints in (866 on a Russian one, where UTF-8 reads it as replacement characters). Where there is no such page the bytes that are no text are `\u{fffd}`.
+fn far_text(bytes: &[u8]) -> String {
+    crate::acp::program_text(bytes)
+}
+
+/// ssh's own lines write a letter outside ASCII (in the name of a computer, in a path: `Identity file C:\\Users\\\320\237\321\200...`) as a backslash and three octal digits for each
+/// byte of its UTF-8, and a backslash of its own twice. The bytes that make letters are put back as the letters. A doubled backslash stays as it is (so `\\320` is a backslash and a
+/// number, as ssh said it), and so do the digits that are not the bytes of a letter: ssh wrote them, and that is all that is known of them.
+fn without_octal_escapes(said: &str) -> String {
+    if !said.contains('\\') {
+        return said.to_string();
+    }
+    let bytes = said.as_bytes();
+    let mut text = String::with_capacity(said.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let Some(next) = said[at..].find('\\') else {
+            text.push_str(&said[at..]);
+            break;
+        };
+        text.push_str(&said[at..at + next]);
+        at += next;
+        if bytes.get(at + 1) == Some(&b'\\') {
+            text.push_str("\\\\");
+            at += 2;
+            continue;
+        }
+        let mut run = Vec::new();
+        while let Some(byte) = octal_byte_at(bytes, at + run.len() * 4) {
+            run.push(byte);
+        }
+        let whole = match std::str::from_utf8(&run) {
+            Ok(_) => run.len(),
+            Err(error) => error.valid_up_to(),
+        };
+        match std::str::from_utf8(&run[..whole]) {
+            Ok(letters) if whole > 0 => {
+                text.push_str(letters);
+                at += whole * 4;
+            }
+            _ => {
+                text.push('\\');
+                at += 1;
+            }
+        }
+    }
+    text
+}
+
+/// The byte that `\ooo` at `at` is, when it is one of 128 or more (`\200` to `\377`): what a letter outside ASCII is made of.
+fn octal_byte_at(bytes: &[u8], at: usize) -> Option<u8> {
+    let [b'\\', high @ (b'2' | b'3'), middle @ b'0'..=b'7', low @ b'0'..=b'7'] = bytes.get(at..at + 4)? else {
+        return None;
+    };
+    Some((high - b'0') * 64 + (middle - b'0') * 8 + (low - b'0'))
+}
+
 /// What a person is to do about what ssh said, for the things that go wrong most. A paragraph says the Computer first and never begins
 /// with ssh's own `ssh:`; it says what is wrong in plain words and then what to do, and it never tells anyone to turn a check of ssh off
-/// (a changed host key is for the person to find out about). `None` for what is not known: ssh's own words are all there is to give.
-fn advice(said: &str, host: &str) -> Option<String> {
+/// (a changed host key is for the person to find out about). `None` for what is not known: ssh's own words are all there is to give. `windows` says that the ssh that was run is the
+/// one of Windows, where a file has an access list and no mode: what is told of a file of ssh's that others can reach is then said in the words of that (`own_file_advice`).
+fn advice(said: &str, host: &str, windows: bool) -> Option<String> {
     if let Some(needs) = needs_of(said) {
         let hint = needs.hint(host);
         let lower = said.to_lowercase();
@@ -614,7 +678,7 @@ fn advice(said: &str, host: &str) -> Option<String> {
             _ => hint,
         });
     }
-    own_file_advice(said, host).or_else(|| way_advice(said, host)).or_else(|| home_advice(said, host))
+    own_file_advice(said, host, windows).or_else(|| way_advice(said, host)).or_else(|| home_advice(said, host))
 }
 
 /// What ssh says of a file of its own is told by the line itself, never by a word anywhere in the text (a key may be called `timed out`
@@ -622,14 +686,24 @@ fn advice(said: &str, host: &str) -> Option<String> {
 ///
 /// ssh's shared connections (`ControlMaster`, whose `ControlPath` is a socket in `/tmp` or the like) stay Unix-only: the OpenSSH of Windows
 /// makes none, and Cursio makes none of its own, so the line about a `ControlPath` is only ever said of a Unix computer.
-fn own_file_advice(said: &str, host: &str) -> Option<String> {
+///
+/// A file that ssh does not trust for who can reach it is mended by `chmod 600` where the file has a mode, and on Windows (`windows`), where `chmod` is no command and a file has an owner and
+/// an access list, by the list: only its owner may be on it (SYSTEM and the Administrators may be too), which `icacls` makes so.
+fn own_file_advice(said: &str, host: &str, windows: bool) -> Option<String> {
     let lines: Vec<String> = said.lines().map(|line| line.trim().to_lowercase()).collect();
     let starts = |begins: &[&str]| lines.iter().any(|line| begins.iter().any(|begin| line.starts_with(begin)));
     let has = |words: &[&str]| lines.iter().any(|line| words.iter().any(|word| line.contains(word)));
+    const ICACLS: &str = "`icacls FILE /inheritance:r` takes the access that the file inherits away, and `icacls FILE /grant:r YOU:F` gives it to you \
+                          (FILE is the file named above, YOU is your Windows account name)";
     Some(if has(&["bad owner or permissions"]) {
+        let mend = if windows {
+            format!("Windows ssh wants the file to be yours, and open to you alone (SYSTEM and the Administrators may have it too): {ICACLS}.")
+        } else {
+            "`chmod 600` the file, and keep it yours alone.".to_string()
+        };
         format!(
             "{host} cannot be reached, because ssh does not trust a file of its settings that it names above: its owner or its \
-             permissions are wrong. `chmod 600` the file, and keep it yours alone."
+             permissions are wrong. {mend}"
         )
     } else if has(&["bad configuration option", "unsupported option"]) {
         format!(
@@ -642,9 +716,14 @@ fn own_file_advice(said: &str, host: &str) -> Option<String> {
              entry in ~/.ssh/config, or put the key back (`-i` in the `ssh_args` of the Computer does the same)."
         )
     } else if starts(&["load key "]) {
+        let reach = if windows {
+            format!("is open to someone else besides you (Windows ssh wants it to be yours alone: {ICACLS})")
+        } else {
+            "can be read only by someone else (`chmod 600` it)".to_string()
+        };
         format!(
             "The key that ssh was to use for {host} cannot be read: the file named above is damaged, is not a private key, is of a \
-             format that this ssh is too old for, or can be read only by someone else (`chmod 600` it). Use the other file of the pair, \
+             format that this ssh is too old for, or {reach}. Use the other file of the pair, \
              the one without `.pub`, or make the key again with `ssh-keygen`."
         )
     } else if lines.iter().any(|line| line.starts_with("control socket connect(")) {
@@ -870,7 +949,7 @@ fn run_there_bytes(program: &str, machine: &MachineConfig, script: &str, most: u
     if let Some(patience) = printed.late {
         return Err(late_words(&machine.host, patience));
     }
-    let said = String::from_utf8_lossy(&printed.stderr).into_owned();
+    let said = far_text(&printed.stderr);
     match printed.status.code() {
         Some(0) => Ok(printed.stdout),
         // ssh itself ends with 255 when it could not do what it was asked.
@@ -1186,7 +1265,7 @@ fn install_with(
     if let Some(patience) = printed.late {
         return Err(late_words(&machine.host, patience));
     }
-    let said = String::from_utf8_lossy(&printed.stderr).into_owned();
+    let said = far_text(&printed.stderr);
     if !printed.status.success() {
         return Err(match printed.status.code() {
             Some(255) | None => explain(&said, &machine.host),
@@ -1255,7 +1334,7 @@ pub(crate) fn exec_with(program: &str, machine: &MachineConfig, args: &[String],
         return Err(io::Error::other(late_words(&machine.host, patience)));
     }
     let stdout = String::from_utf8_lossy(&printed.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&printed.stderr).into_owned();
+    let stderr = far_text(&printed.stderr);
     // ssh itself ends with 255 when it could not do what it was asked, also when it says nothing of why: that is `explain`'s "closed the
     // connection without saying why", and not an exit with no words.
     let code = printed.status.code().unwrap_or(255);
@@ -1348,7 +1427,7 @@ impl Over {
             return Err(late_words(&self.machine.host, patience));
         }
         let stdout = String::from_utf8_lossy(&printed.stdout).into_owned();
-        let stderr = String::from_utf8_lossy(&printed.stderr).into_owned();
+        let stderr = far_text(&printed.stderr);
         match printed.status.code() {
             Some(255) | None => Err(explain(&stderr, &self.machine.host)),
             Some(code) => Ok(Executed { code, stdout, stderr }),
@@ -1578,7 +1657,7 @@ pub(crate) fn connect_inner(program: &str, machine: &MachineConfig, timeout: Dur
 
     // What ssh complains about is kept for the error. The sender is dropped
     // when the listening ends, which is how it is told.
-    let said = Arc::new(Mutex::new(String::new()));
+    let said = Arc::new(Mutex::new(Vec::<u8>::new()));
     let (listening_over, listened) = mpsc::channel::<()>();
     {
         let said = said.clone();
@@ -1594,7 +1673,7 @@ pub(crate) fn connect_inner(program: &str, machine: &MachineConfig, timeout: Dur
                     }
                     let mut said = said.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                     if said.len() < KEEP {
-                        said.push_str(&String::from_utf8_lossy(&chunk[..read]));
+                        said.extend_from_slice(&chunk[..read]);
                     }
                 }
             })?;
@@ -1658,7 +1737,7 @@ pub(crate) fn connect_inner(program: &str, machine: &MachineConfig, timeout: Dur
             // for long, though: something ssh started (a proxy, a helper) may
             // hold the pipe open after ssh itself is gone.
             let _ = listened.recv_timeout(LAST_WORDS);
-            let said = said.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+            let said = far_text(&said.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
             // What ssh and the far end said on the error output is the answer when there is any (without ssh's own note that it added a
             // key to its list). With none, a far end that talked and never said the line is a login that talks, and one that said
             // nothing and was waited for is a computer that did not answer.
@@ -1713,6 +1792,9 @@ mod tests {
 
     mod hostile_cuts;
     mod told;
+    mod far_words;
+    mod own_files;
+    mod computer_names;
     mod windows_computer;
     mod windows_ssh;
     mod windows_window;
