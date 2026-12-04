@@ -71,6 +71,6 @@ fn an_agent_that_is_not_omp_and_omp_in_its_other_way_are_started_as_they_were() 
     let shared = work_folder("omp-folders-others-shared");
     for line in [&["npx", "-y", "@agentclientprotocol/claude-agent-acp"][..], &["codex"][..], &["omp", "acp"][..]] {
         let options = Options { command: words(line), cwd: project.clone(), ..chatty() };
-        assert_eq!(command_to_start_with_folders(&options, &[shared.clone()]), command_to_start(&options), "{line:?}: no flag on a line that is not omp's own protocol");
+        assert_eq!(command_to_start_with_folders(&options, std::slice::from_ref(&shared)), command_to_start(&options), "{line:?}: no flag on a line that is not omp's own protocol");
     }
 }

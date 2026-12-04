@@ -126,6 +126,8 @@ pub struct Rows {
     backed_off: u32,
     /// How many looks the rows have lain in the file since they went there.
     filed_for: u32,
+    /// The list that a write is handed where `live` could not be set, which the code before it rules out: it stands there so that no call of the code can panic, and it is never filled.
+    spare: Vec<Item>,
 }
 
 /// What is known of the file that holds, or held, the rows.
@@ -393,7 +395,10 @@ impl DerefMut for Rows {
         self.touched.store(true, Ordering::Relaxed);
         self.changed.store(true, Ordering::Relaxed);
         self.memos.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
-        self.live.get_mut().expect("the rows are in memory")
+        match self.live.get_mut() {
+            Some(rows) => rows,
+            None => &mut self.spare,
+        }
     }
 }
 

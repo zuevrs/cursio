@@ -96,8 +96,11 @@ fn roster(told: &[chat::Event]) -> Vec<plan::Subagent> {
     told.iter().rev().find_map(|event| if let chat::Event::Subagents { items } = event { Some(items.clone()) } else { None }).unwrap_or_default()
 }
 
-/// What the pane was told of its helpers, in order: the id, the name, what it is for, what it did last and whether it ended.
-fn notes(talk: &Talk) -> Vec<(String, Option<String>, Option<String>, Option<String>, bool)> {
+/// One helper as the pane was told of it: the id, the name, what it is for, what it did last and whether it ended.
+type HelperNote = (String, Option<String>, Option<String>, Option<String>, bool);
+
+/// What the pane was told of its helpers, in order.
+fn notes(talk: &Talk) -> Vec<HelperNote> {
     talk.told
         .iter()
         .filter_map(|told| told.subagent.as_ref())

@@ -16,7 +16,23 @@ impl SettingsView {
     /// One row of a group, in the kit's one shape: the name, the one short line of words under it where it has one, and the control at the right. More is no setting that a project may say for
     /// itself, so where `This project` is chosen it is drawn as it is (`Differs::May`, as a pointer is).
     pub(super) fn more_row(&self, title: &'static str, hint: Option<(SharedString, Hsla)>, control: impl IntoElement + 'static) -> Row {
-        let Item::Row(row) = self.row_told(title, hint, "", control) else { unreachable!("a row is a row") };
+        let row = match self.row_told(title, hint, "", control) {
+            Item::Row(row) => row,
+            // `row_told` makes a row and nothing else; the table of `panic_rules` allows no call here that panics, so were it ever another item a quiet row of the title stands in.
+            _ => Row {
+                title,
+                detail: None,
+                words: "",
+                control: div().into_any_element(),
+                fit: RowFit::Line,
+                flip: None,
+                differs: project_scope::Differs::May,
+                pointed: None,
+                detail_name: None,
+                words_least: None,
+                searched: true,
+            },
+        };
         Row { differs: project_scope::Differs::May, ..row }
     }
 

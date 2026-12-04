@@ -79,7 +79,7 @@ fn a_bare_slash_does_not_list_the_update(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn an_agent_whose_card_has_no_update_line_gets_one_line_and_asks_nothing(cx: &mut TestAppContext) {
     // Every card of a build has a line; the tenth card of the tests is the one that has none.
-    crate::vendors::with_tenth(|| {
+    crate::testkit::vendors::with_tenth(|| {
         let (_guard, handle, terminal, view) = slash_window(cx, thread_of("Tenth Agent"));
         let (asked, _listening) = update_asked(cx, &view);
         let card = crate::vendors::by_name("Tenth Agent").expect("the tenth card is among the cards inside with_tenth").spec();

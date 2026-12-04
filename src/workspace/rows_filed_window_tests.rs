@@ -6,7 +6,7 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
 use crate::chat::Event;
-use crate::chat::{MIN_ROWS, QUIET_LOOKS};
+use crate::chat::filed_rows::{MIN_ROWS, QUIET_LOOKS};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// A Thread that has been told `turns` turns of three rows each (the question, the answer and the footer).

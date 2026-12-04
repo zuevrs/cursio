@@ -13,11 +13,11 @@ fn tool(at: usize) -> Item {
         kind: "execute".into(),
         state: [ToolState::Running, ToolState::Done, ToolState::Failed, ToolState::Stopped][at % 4],
         details: vec![Detail::Output(format!("line {at}")), Detail::Exit(0), Detail::Cut { added: 2, removed: 1, files: 1 }],
-        whole: if at % 3 == 0 { vec![Detail::Added("let a = 1;".into()), Detail::Skip(4)] } else { Vec::new() },
-        parent: (at % 5 == 0).then(|| "call-parent".to_string()),
-        agent: (at % 7 == 0).then(|| "explorer".to_string()),
-        args: (at % 2 == 0).then(|| "{\"path\":\"src\"}".to_string()),
-        purpose: (at % 11 == 0).then(|| "list the folder".to_string()),
+        whole: if at.is_multiple_of(3) { vec![Detail::Added("let a = 1;".into()), Detail::Skip(4)] } else { Vec::new() },
+        parent: at.is_multiple_of(5).then(|| "call-parent".to_string()),
+        agent: at.is_multiple_of(7).then(|| "explorer".to_string()),
+        args: at.is_multiple_of(2).then(|| "{\"path\":\"src\"}".to_string()),
+        purpose: at.is_multiple_of(11).then(|| "list the folder".to_string()),
     })
 }
 
@@ -25,12 +25,12 @@ fn tool(at: usize) -> Item {
 fn rows_of(count: usize) -> Vec<Item> {
     (0..count)
         .map(|at| match at % 8 {
-            0 => Item::User { text: format!("Question {at}"), queued: at % 16 == 0, files: if at % 24 == 0 { vec!["/w/a.rs".into()] } else { Vec::new() } },
+            0 => Item::User { text: format!("Question {at}"), queued: at.is_multiple_of(16), files: if at.is_multiple_of(24) { vec!["/w/a.rs".into()] } else { Vec::new() } },
             1 => Item::Thought(format!("Thinking about {at}")),
             2 => tool(at),
             3 => Item::Said(format!("# Answer {at}\n\nSome words and `code`.\n")),
             4 => Item::Footer { how: [How::Fine, How::Stopped, How::Failed][at % 3], words: format!("done {at}"), secs: at as u64 },
-            5 => Item::Note { text: format!("Note {at}"), bad: at % 13 == 0 },
+            5 => Item::Note { text: format!("Note {at}"), bad: at.is_multiple_of(13) },
             6 => Item::Plan(vec![Step { what: format!("Step {at}"), status: StepStatus::Doing }]),
             _ => Item::Checkpoint { turn: at as u32, scope: "s".into(), root: "/w".into(), files: 2 },
         })
@@ -45,7 +45,7 @@ fn ask(id: u64, answered: bool) -> Item {
         details: Vec::new(),
         offers: Vec::new(),
         shape: Default::default(),
-        answer: answered.then(|| Answer { label: None, ok: true }),
+        answer: answered.then_some(Answer { label: None, ok: true }),
     }))
 }
 

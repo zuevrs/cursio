@@ -1290,7 +1290,7 @@ impl Workspace {
     }
 
     /// `tune_history`, where `own_look` says whether this is the window's own look (`look_for_quiet`, once a second) or a change of focus that asks for the same. Both lighten the tabs that
-    /// have been out of view and restore the ones in front; only the window's own look is one of the quiet looks that the rows of a Thread out of sight wait for (`chat::QUIET_LOOKS`), or the
+    /// have been out of view and restore the ones in front; only the window's own look is one of the quiet looks that the rows of a Thread out of sight wait for (`chat::filed_rows::QUIET_LOOKS`), or the
     /// Threads that were left a few seconds ago would be filed by as many changes of focus as a person makes in a minute.
     fn tune_history_with(&mut self, own_look: bool, cx: &mut Context<Self>) {
         self.tune_history_looking(light_after(), own_look, cx);
