@@ -939,15 +939,16 @@ impl Workspace {
         let Some(switch) = self.switch_of(id, cx) else {
             return false;
         };
-        session.or(switch.session.as_deref()).is_some_and(|session| !self.session_written(&switch, session))
+        session.or(switch.session.as_deref()).is_some_and(|session| !self.session_written(id, &switch, session, cx))
     }
 
     /// What a switch goes back to: the session of the pane when its agent has written it, else the newest that the agent wrote in its
     /// folder since it began and that nobody said (`sessions_not_the_screens`: not one that another pane of this window is in, not one that any Thread of it, a side's or a fork's,
     /// was in, and not a file that was made before the screen began), and none at all where another screen of the same agent stands in the
     /// same folder with no session named either (`has_rival`) or where the screen is one that nothing was sent into (`nothing_to_find`: an agent that keeps files). A Thread's session that was never
-    /// written (nothing was said in it) is gone back to by no one, and the agent's own screen begins a new one. A computer far away keeps its own files, which are not looked into
-    /// from here. Where nothing is found the other form begins anew (`Back::New`), and says so in the line that every new Thread of a switch has (`begins_anew_words`).
+    /// written (nothing was said in it) is gone back to by no one, and the agent's own screen begins a new one, on a computer far away too, where the Thread is asked what it has said
+    /// (`session_written`) because that computer keeps its own files, which are not looked into from here. Where nothing is found the other form begins anew (`Back::New`), and says so
+    /// in the line that every new Thread of a switch has (`begins_anew_words`).
     ///
     /// The hooks of an agent name the session of its screen with its first word, not at its start: every card's `SessionStart` is a `Verdict::Clear`, and `hooks::with_session` gives
     /// a session only to a report that says something (`Verdict::Say`). So a screen with no session known is either one that nobody spoke in, which has no file, or one whose hooks
@@ -955,7 +956,7 @@ impl Workspace {
     fn back_of(&self, id: PaneId, switch: &Switch, cx: &gpui_kit::App) -> sessions::Back {
         sessions::back_to(
             switch.session.as_deref(),
-            |session| self.session_written(switch, session),
+            |session| self.session_written(id, switch, session, cx),
             || {
                 let cwd = switch.cwd.as_deref().filter(|_| self.machine.is_none())?;
                 if self.nothing_to_find(id, switch, cx) || self.has_rival(id, switch, cx) {
@@ -1016,11 +1017,17 @@ impl Workspace {
     }
 
     /// Whether the agent of a Thread has written `session`, so that its own screen can go on from it (`sessions::written_of`). Only the
-    /// Thread's way out is asked: a Terminal's session is what the agent said itself, or what it was started to go back to, and a
-    /// computer far away keeps its own files, which are not looked into from here. Where there is no folder to look in, as before.
-    fn session_written(&self, switch: &Switch, session: &str) -> bool {
+    /// Thread's way out is asked: a Terminal's session is what the agent said itself, or what it was started to go back to. The files of a
+    /// computer far away are not looked into from here, so a Thread there is asked what it knows itself: an agent files its session with the
+    /// first message, and a Thread that nothing was said in (and that went back to no session) holds the id of one that does not exist, which
+    /// the screen asked for it would answer with its own error and end (`claude --resume ID`, `No conversation found`), leaving the pane a
+    /// shell. It begins anew there, as it does on this Mac. Where there is no folder to look in, as before.
+    fn session_written(&self, id: PaneId, switch: &Switch, session: &str, cx: &gpui_kit::App) -> bool {
         match switch.cwd.as_deref() {
             Some(cwd) if self.machine.is_none() && switch.from == Form::Chat => sessions::written_here(switch.product, cwd, session),
+            _ if self.machine.is_some() && switch.from == Form::Chat => {
+                self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_none_or(super::carry_on::thread_spoken)
+            }
             _ => true,
         }
     }

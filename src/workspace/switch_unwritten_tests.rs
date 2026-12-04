@@ -493,9 +493,48 @@ fn a_screen_that_was_asked_for_by_a_thread_with_nothing_written_is_never_typed_a
 }
 
 #[gpui_kit::test]
-fn a_thread_on_another_computer_goes_back_to_its_session_as_it_did_for_what_is_there_is_not_looked_into_from_here(cx: &mut TestAppContext) {
-    let (product, case) = (Product::Omp, Case::NoMessage);
+fn a_thread_on_another_computer_that_was_spoken_in_goes_back_to_its_session_as_it_did_for_what_is_there_is_not_looked_into_from_here(cx: &mut TestAppContext) {
+    // Mended to the new fact: a Computer's Thread used to go back to its session whatever had been said in it (`Case::NoMessage` pinned that, and ended in the agent's own `not found`).
+    // It still does where something was said in it, which is when the agent has filed the session over there.
+    let (product, case) = (Product::Omp, Case::OneMessage);
     let dir = folder("far-away");
+    let (root, session) = (dir.join("project"), session_of(product));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let (_guard, handle, workspace) = scene(cx, 520, product, &session, &root);
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.machine = Some("devbox".to_string());
+            cx.notify();
+        })
+    });
+    with(cx, handle, &workspace, |ws, _, cx| {
+        ws.panes[&520].terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[chat::Event::User { text: "question 1".into(), queued: false, files: Vec::new() }], cx);
+        });
+    });
+    let opening = with(cx, handle, &workspace, |ws, window, cx| {
+        ws.switch_form_with(520, None, false, window, cx);
+        ws.tabs[0].focused
+    });
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(command_of(ws, opening, cx), terminal_command(product, Some(&session)), "{case:?}: its files are over there, and not looked into");
+    });
+    with(cx, handle, &workspace, |ws, _, cx| {
+        screen_is_up(ws, opening, product.key(), &root, cx);
+        let_card_in(ws, opening, Duration::from_millis(400));
+        ws.watch_switch(opening, cx);
+        assert_eq!(note_of(ws, opening), None, "nothing is said of a beginning that was not one");
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn a_thread_on_another_computer_that_nothing_was_said_in_begins_its_screen_anew_as_one_on_this_computer_does(cx: &mut TestAppContext) {
+    // The files over there are not looked into from here, but the Thread knows whether anything was said in it, and an agent files its session with the first message: asked for the
+    // id of a Thread that was quiet, the screen says that it has no such session and ends, which left the pane a shell (`fix32_omp_back_to_terminal`, over a Computer).
+    let (product, case) = (Product::Omp, Case::NoMessage);
+    let dir = folder("far-away-quiet");
     let (root, session) = (dir.join("project"), session_of(product));
     let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, 520, product, &session, &root);
@@ -511,13 +550,13 @@ fn a_thread_on_another_computer_goes_back_to_its_session_as_it_did_for_what_is_t
     });
     cx.update(|cx| {
         let ws = workspace.read(cx);
-        assert_eq!(command_of(ws, opening, cx), terminal_command(product, Some(&session)), "{case:?}: its files are over there, and not looked into");
+        assert_eq!(command_of(ws, opening, cx), terminal_command(product, None), "{case:?}: there is no session over there to go back to, and none is asked for");
     });
     with(cx, handle, &workspace, |ws, _, cx| {
         screen_is_up(ws, opening, product.key(), &root, cx);
         let_card_in(ws, opening, Duration::from_millis(400));
         ws.watch_switch(opening, cx);
-        assert_eq!(note_of(ws, opening), None, "nothing is said of a beginning that was not one");
+        assert_eq!(note_of(ws, opening), Some(anew_words(product)), "and the screen says that it begins empty, in the words of a Thread on this Mac");
     });
     let _ = std::fs::remove_dir_all(&dir);
 }
