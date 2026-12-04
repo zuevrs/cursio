@@ -9275,5 +9275,6 @@ Claude sends a summary of each thought and a Thread shows it as a Thought. Takes
 {} could not branch the session at that message: {}	{} не смог ответвить сессию от этого сообщения: {}
 Forked {} into a new tab at turn {}: the agent keeps what was said up to there and nothing after it	{} ответвлён в новую вкладку с хода {}: агент помнит всё сказанное до этого места и ничего после него
 The edited message was not sent. Its words: {words}	Исправленное сообщение не отправлено. Его слова: {words}
+Google says Gemini CLI is no longer supported for Gemini Code Assist for individuals (a personal Google account). A Google Workspace or Google Cloud account may still sign in.	Google сообщает, что Gemini CLI больше не поддерживает Gemini Code Assist for individuals (личный аккаунт Google). Аккаунт Google Workspace или Google Cloud может ещё подойти.
 Google says: “{said}”	Google сообщает: “{said}”
 A Gemini API key or Vertex AI still works, and so does Antigravity, the agent Google names: Settings, Agents has it, with its install line where it is not installed.	Ключ Gemini API или Vertex AI по-прежнему работают, как и Antigravity, агент, которого называет Google: он есть в Настройках, на странице «Агенты», а там, где он ещё не установлен, там и строка его установки.

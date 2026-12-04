@@ -403,6 +403,15 @@ pub fn thread_sign_in_words(spec: &crate::vendors::VendorSpec) -> Option<String>
     })
 }
 
+/// What the card of a sign-in in a Thread says under the way that opens the agent's own screen, BEFORE the person goes there, where the agent is known to refuse some accounts there (his A1273: Gemini CLI's
+/// `Log in with Google` ends for a personal Google account in Google's refusal, while the browser says that the sign-in went well). The way stays: Google's own sentence is about `Gemini Code Assist for individuals`,
+/// and an account of a company or of Google Cloud may still pass. None for every other card.
+pub fn thread_sign_in_warning(spec: &crate::vendors::VendorSpec) -> Option<String> {
+    (spec.id == crate::vendors::VendorId::Gemini).then(|| {
+        tr!("Google says Gemini CLI is no longer supported for Gemini Code Assist for individuals (a personal Google account). A Google Workspace or Google Cloud account may still sign in.").to_string()
+    })
+}
+
 /// What a card of a sign-in, and the page of the agent in Settings, say once the agent's own screen refused the account (`sign_in_refused`): Google's sentence as Google's, with its address, and what is left
 /// to do, in the words that both places share. Empty for a card that has no refusal to tell. Google's sentence is the agent's own screen's and stays as it printed it.
 pub fn refused_words(spec: &crate::vendors::VendorSpec) -> Vec<String> {

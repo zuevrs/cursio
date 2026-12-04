@@ -106,7 +106,10 @@ fn the_card_of_an_agent_whose_first_screen_asks_says_that_it_is_quit_to_come_bac
     // Mended to the new fact (b4746): what the line says to do on the screen is the card's own (`firstrun::code_words`: Gemini CLI's first screen asks the folder first), so the pin is that the line is the words of the three
     // places that offer the sign-in with the agent's name (`thread_sign_in_words`), under what the agent says of the way.
     let words = crate::firstrun::thread_sign_in_words(crate::welcome::Agent::Gemini.spec()).expect("the card sends its sign-in to a terminal");
-    assert_eq!(rows[0].as_deref(), Some(format!("Log in with your Google account\n{words}").as_str()));
+    // MENDED to a new fact (his A1273, 2026-12-06): Google refuses a personal account on Gemini CLI's own screen, so the row of Google carries one more line, before the person goes there, that says so and that a
+    // company's or Cloud account may still pass (`thread_sign_in_warning`); the way stays.
+    let warning = crate::firstrun::thread_sign_in_warning(crate::welcome::Agent::Gemini.spec()).expect("the row of Google warns");
+    assert_eq!(rows[0].as_deref(), Some(format!("Log in with your Google account\n{words}\n{warning}").as_str()));
     assert!(words.ends_with(", quit it, and you are back here."), "a first screen goes on after the sign-in, so it is quit: {words}");
     for (way, row) in rows.iter().enumerate().skip(1) {
         assert_eq!(row.as_deref(), Some(ways[way].1), "{}: no line under a way that has no page", ways[way].0);

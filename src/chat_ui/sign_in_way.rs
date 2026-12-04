@@ -13,6 +13,11 @@ impl ChatView {
         crate::firstrun::thread_sign_in_words(self.terminal.read(cx).agent_card()?)
     }
 
+    /// What the card says under that line, before the person goes to the agent's own screen, where its card knows that the screen refuses some accounts (`firstrun::thread_sign_in_warning`).
+    fn sign_in_card_warning(&self, cx: &App) -> Option<String> {
+        crate::firstrun::thread_sign_in_warning(self.terminal.read(cx).agent_card()?)
+    }
+
     /// What the agent's own screen said when it refused the account, once a person is back from it (`sign_in_refused`): Google's sentence as Google's and what is left to do, as two quiet lines of
     /// the card under its own, in the words of the page of the agent in Settings (`firstrun::refused_words`). Nothing where the agent refused nothing, or has come up signed in since.
     pub(super) fn sign_in_refused_notes(&self, spec: &mut ask_card::Spec, cx: &App) {
@@ -28,6 +33,10 @@ impl ChatView {
     pub(super) fn sign_in_opens(&self, ask: &chat::Ask, spec: &mut ask_card::Spec, cx: &App) {
         let Some(line) = self.sign_in_card_line(cx) else {
             return;
+        };
+        let line = match self.sign_in_card_warning(cx) {
+            Some(warning) => format!("{line}\n{warning}"),
+            None => line,
         };
         let at_terminal = |offer: usize| ask.shape.ways.get(offer).is_some_and(|way| way == chat::WAY_AT_TERMINAL);
         if spec.rows.is_empty() {
