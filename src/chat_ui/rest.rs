@@ -22,7 +22,7 @@
 use super::*;
 use std::cell::Cell;
 use std::rc::Rc;
-use widgets::Tempo;
+use widgets::{Curve, Tempo};
 
 /// Where the end of the conversation rests, as a share of the height of the pane: Cursor's rests at 540 to 580 points of a window of
 /// 1,045 (study E6), and the pane is the window less its bars.
@@ -62,6 +62,11 @@ fn wanted(working: bool, marks: &Marks) -> Option<f32> {
     (height > 0.0).then(|| rest_room(crate::scale::design(height), crate::scale::design(marks.card.get() - top)))
 }
 
+/// The move of the rows from where they stood to their place when the page gives the end to the follow (`ChatView::rows_stand_on`): the way is what the end had gone over the place
+/// that the follow keeps for it and the line that the work keeps under the row, up to a few lines, and it is the end of the answer that is being read that goes up it, so it is the
+/// gentlest move of the room: 300 ms (`Tempo::ROLL`), slow to begin and settling, on which no frame takes more than a tenth of the way.
+const HAND_OVER: Tempo = Tempo { time: Tempo::ROLL.time, curve: Curve::EASE_OUT };
+
 /// The room under the end of the conversation, and the move it makes between one size and another. It is told what it should be at each
 /// frame and says what it is; a change of less than `BAND` is not a change.
 #[derive(Default)]
@@ -74,10 +79,11 @@ pub(super) struct Room {
     /// The room is the one that a page gave (see `keep`) and the rest has not laid it out since.
     paged: bool,
     /// How far the room that is asked for is above the one that is laid out, while the room under the last row gives up the height of a bar that came
-    /// over the field: from where it began, and when. It goes to none over `Tempo::LEAVE` (`drawn`).
-    owed: Option<(f32, Instant)>,
-    /// What the rows stood on in the frame in which the foot of the list moved, until the next frame lays the room again (`give_up`, `drawn`).
-    stood: Option<f32>,
+    /// over the field, or the list was put to the end by the page: from where it began, when, and on which move. It goes to none over that move (`drawn`).
+    owed: Option<(f32, Instant, Tempo)>,
+    /// What the rows stood on in the frame in which the foot of the list moved, or the page put the list to the end, and the move that they come to their place on, until the next
+    /// frame lays the room again (`give_up`, `hands_over_from`, `drawn`).
+    stood: Option<(f32, Tempo)>,
 }
 
 impl Room {
@@ -132,34 +138,41 @@ impl Room {
     fn give_up(&mut self, by: f32, stood: f32) {
         self.to = self.to.map(|to| (to + by).max(0.0));
         self.from = (self.from + by).max(0.0);
-        self.stood = Some(stood);
+        self.stood = Some((stood, Tempo::LEAVE));
     }
 
     /// The room that the rows are laid out with in the frame of `now`, when the rest and the line ask for `target`. Where a bar took more than the room had
     /// (`give_up`), the rows have stood where they were and their room is less than none for a moment: it comes up to `target` over `Tempo::LEAVE`, which is
-    /// the rows rising by the part that was missing and no more; where motion is not wanted it is there at once.
+    /// the rows rising by the part that was missing and no more; where the page put the list to the end (`hands_over_from`) the rows come to their place over `HAND_OVER`
+    /// from where they stood, and that is up or down by what `target` is to what they stood on. Where motion is not wanted it is there at once.
     fn drawn(&mut self, target: f32, now: Instant, moves: bool) -> f32 {
-        if let Some(stood) = self.stood.take() {
-            self.owed = moves.then_some((target - stood, now)).filter(|(owed, _)| owed.abs() > 0.5);
+        if let Some((stood, tempo)) = self.stood.take() {
+            self.owed = moves.then_some((target - stood, now, tempo)).filter(|(owed, ..)| owed.abs() > 0.5);
         }
-        let Some((owed, began)) = self.owed else { return target };
-        let done = now.saturating_duration_since(began).as_secs_f32() / Tempo::LEAVE.time.as_secs_f32();
+        let Some((owed, began, tempo)) = self.owed else { return target };
+        let done = now.saturating_duration_since(began).as_secs_f32() / tempo.time.as_secs_f32();
         if done >= 1.0 {
             self.owed = None;
             return target;
         }
-        target - owed * (1.0 - Tempo::LEAVE.curve.at(done))
+        target - owed * (1.0 - tempo.curve.at(done))
     }
 
     /// Whether the room still gives up the height of a bar, and a frame is wanted.
     fn owing(&self, now: Instant) -> bool {
-        self.owed.is_some_and(|(_, began)| now.saturating_duration_since(began) < Tempo::LEAVE.time)
+        self.owed.is_some_and(|(_, began, tempo)| now.saturating_duration_since(began) < tempo.time)
     }
 
     /// The rows stood on `room` until this frame, which is more than they are to stand on: `drawn` brings the room down from it to what it is to be over `Tempo::LEAVE`. A frame in which
     /// a bar made the room give up its height has said so already, and that is what stands.
     fn lowers_from(&mut self, room: f32) {
-        self.stood.get_or_insert(room);
+        self.stood.get_or_insert((room, Tempo::LEAVE));
+    }
+
+    /// The rows stood on `room` until this frame, in which the page gave the end to the follow and the list is put to the end: `drawn` takes them from it to what the room is to be over
+    /// `HAND_OVER`. A frame in which a bar made the room give up its height has said so already, and that is what stands.
+    fn hands_over_from(&mut self, room: f32) {
+        self.stood.get_or_insert((room, HAND_OVER));
     }
 }
 
@@ -437,6 +450,14 @@ impl ChatView {
         room
     }
 
+    /// The page gave the end to the follow in this frame and the list is put to the end: the rows of the last frame stood on `stood` under the last row (`Page::take_hand_over_stood`;
+    /// less than none where the end was past the place that the follow keeps for it), and they stand on it in this frame and come to their place over `HAND_OVER`
+    /// (`Room::drawn`), where the whole of the way, and the line that the work keeps under the row, was taken in one frame and the end of the answer jumped. Where motion is
+    /// not wanted the room is what it is to be at once.
+    pub(super) fn rows_stand_on(&mut self, stood: f32) {
+        self.rest.room.hands_over_from(stood);
+    }
+
     /// The work of a turn folds into one line when the turn ends, over `Tempo::OPEN`, and the room under the end (the rest's and the line's) goes over `Tempo::LEAVE` in the same
     /// frames. A list that ends against the foot of its box carries its rows down by the room that goes, and the rows over the answer give up their height from the second frame of their
     /// move only, so the answer was put back for a frame or two before it came up. The turn keeps the room that it had until the time of the fold (`page::fold_time`) has gone, and
@@ -470,6 +491,9 @@ impl ChatView {
 // The arithmetic of a room that gives up the height of a bar (no window needed).
 #[cfg(test)]
 mod bar_tests;
+// The arithmetic of the rows that come to their place when the page gives the end to the follow (no window needed).
+#[cfg(test)]
+mod hand_over_tests;
 
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]

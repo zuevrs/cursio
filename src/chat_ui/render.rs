@@ -519,9 +519,14 @@ impl ChatView {
             self.reveal_inset(owner, S4 - margin, cx);
         }
         // The page gave the end to the follow in this frame (the answer outgrew the room under it): the list is put to the end, and follows it,
-        // before the rows are laid out, so that no frame is drawn with the end out of the box.
+        // before the rows are laid out, so that no frame is drawn with the end out of the box. The rows stand where they stood and come to their
+        // place as a move, and are not taken there in one frame (`rows_stand_on`).
         if self.rest.page.take_hand_over() {
+            let stood = self.rest.page.take_hand_over_stood();
             self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+            if let Some(stood) = stood {
+                self.rows_stand_on(stood);
+            }
         }
         // A glide of the list to a message that a key between messages went to (`prompt_walk`): the list is taken the part of the way that the time says,
         // before the rows are laid out, and put at the message to the last bit when the time is up.

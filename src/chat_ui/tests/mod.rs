@@ -178,6 +178,8 @@ mod slash_doors;
 // `/exit` and `/quit` as doors (b2399): found by typing, never in a bare slash.
 mod slash_exit_doors;
 mod page_over_air;
+// Where the end stood when the page gave it to the follow, for the rows to come to their place as a move (his A1254c).
+mod page_hand_over_stood;
 // The first menu of the model on the chip of an agent with one list or with nothing to choose, where the tabs are (his A994, b2224, b2257 and b2320).
 mod chip_opens_in_thread;
 // The words of the live line stand 1200 ms before others take their place, and a change of verb rolls in over 300 ms (b2491, his A987a).

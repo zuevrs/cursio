@@ -8,6 +8,7 @@
 use super::*;
 use crate::chat::How;
 
+mod hand_over;
 mod markdown;
 mod second_message;
 

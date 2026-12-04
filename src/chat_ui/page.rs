@@ -80,6 +80,10 @@ const BLIND: u8 = 3;
 /// The end of the last row is in sight when it is no further below the bottom of the box than this, in points.
 const SIGHT: f32 = 0.5;
 
+/// How far from the place that the follow puts the end the end of the last row may have stood for the list to be seen to go there, in points: a few lines. A way that is longer
+/// is the list's to go at once, as it goes to the end of an answer that came whole and is taller than the box.
+const HAND_OVER_REACH: f32 = 160.0;
+
 /// How long the work of a turn takes to fold when the fold is a move of the window: its time (`Tempo::OPEN`), the moment that the last frame
 /// of a move is drawn in (`Disclosures::look`) and a frame more. Where motion is not wanted the fold is a step of one frame and there is
 /// no time to wait for.
@@ -143,6 +147,15 @@ pub(super) fn margin_for(width: f32) -> f32 {
 /// end is below the box already.
 pub(super) fn room_for(bottom: f32, end: f32) -> f32 {
     (bottom - END - end + RESERVE).max(0.0)
+}
+
+/// What the end of the last row stood on, in the terms of the follow, when the frame before drew it: the room that the follow would have had to leave under the row for the
+/// row to stand where it stood, which is the blank between its end and the `END` over the foot of the box. Less than none where the end was past that place (the answer outgrew
+/// the room, or the turn ended with the end down in the strip over the field), more where it had air. None where the end was not drawn, and where it stood further from
+/// the place than the list is seen to go (`HAND_OVER_REACH`).
+fn stood_on(frame: &Frame) -> Option<f32> {
+    let stood = frame.bottom - END - frame.end?;
+    (stood.abs() <= HAND_OVER_REACH).then_some(stood)
 }
 
 /// Why the page was let go of: what a test reads of it (and no one else).
@@ -338,6 +351,9 @@ pub(super) struct Page {
     followed: bool,
     /// The page let go for `followed` in this frame, and the list is to be put to the end before it is laid out (`take_hand_over`).
     hand_over: bool,
+    /// Where the end of the last row stood in the frame that gave the end to the follow, counted from where the follow puts it (`stood_on`): the rows stand there for the
+    /// frame that the list is put to the end in and come up to their place as a move (`take_hand_over_stood`), where they would have been taken up by a jump.
+    hand_over_from: Option<f32>,
     /// The move of the message to its line ended in this frame: the item and its margin, for the list to be put to stand on it (`take_settle`).
     settle: Option<(usize, f32)>,
     /// How many times a hand had moved the list when the page began (`hands_at`): the end that the page keeps is the page's until the count is another (`pill`).
@@ -489,6 +505,7 @@ impl Page {
         // A message of the reader's begins a turn of its own: the follow that the last one ended in is over.
         self.followed = false;
         self.hand_over = false;
+        self.hand_over_from = None;
         self.armed = page.then_some(items);
     }
 
@@ -573,6 +590,7 @@ impl Page {
         // A Thread that began again has no turn that the list followed the end of.
         self.followed = false;
         self.hand_over = false;
+        self.hand_over_from = None;
         self.let_go(Why::Switched);
     }
 
@@ -589,6 +607,15 @@ impl Page {
     /// laid out. Asked by the frame once, after `room_now`.
     pub(super) fn take_hand_over(&mut self) -> bool {
         std::mem::take(&mut self.hand_over)
+    }
+
+    /// Where the end of the last row stood in the frame before the one that gives the end to the follow, counted from where the follow puts it (`END` over the foot of
+    /// the box): under that place by this much where it is negative (the answer outgrew the room in one breath, or the turn ended with its end in the strip over the field),
+    /// over it where it has air. The list is put to the end at once and the rows stand where they stood, on that room under the last row, and come to their place as a move
+    /// (`ChatView::rows_stand_on`), where they were taken up in one frame by the whole of it, and by the line that the agent's work keeps under the row as well. None where
+    /// the end was not drawn, or is further than the list is seen to go (`HAND_OVER_REACH`). Asked once, with `take_hand_over`.
+    pub(super) fn take_hand_over_stood(&mut self) -> Option<f32> {
+        self.hand_over_from.take()
     }
 
     fn let_go(&mut self, _why: Why) {
@@ -668,9 +695,10 @@ impl Page {
 
     /// The turn is over and the end of the list is in plain view without the air that the list keeps under its last row: the room is used up, and the end goes to
     /// the follow (`take_hand_over`), with no room under it in this very frame, or the list would be put to the end of the room that is about to go.
-    fn end_to_the_follow(&mut self) -> Option<f32> {
+    fn end_to_the_follow(&mut self, frame: &Frame) -> Option<f32> {
         self.let_go(Why::Over);
         self.hand_over = true;
+        self.hand_over_from = stood_on(frame);
         Some(0.0)
     }
 
@@ -730,11 +758,11 @@ impl Page {
                     // The end is in plain view but the air under it is not: the answer left less than the list keeps under its last row, whose line of buttons would be under the strip
                     // over the field, with the end of the list short of where it is put to rest. That is the room used up, as it is for an answer that outgrows it while the turn works
                     // (below): the end goes to the follow.
-                    Some(end) if end <= frame.bottom + SIGHT => return self.end_to_the_follow(),
+                    Some(end) if end <= frame.bottom + SIGHT => return self.end_to_the_follow(frame),
                     // The row that ends the turn (its footer) is the last, and has not been drawn: it is looked at in the next frame.
                     None if held.row_came(frame) => {}
                     // The answer that came whole is taller than the box: nothing handed its end to the follow while the turn ran, and it is handed now.
-                    _ if held.whole => return self.end_to_the_follow(),
+                    _ if held.whole => return self.end_to_the_follow(frame),
                     _ => {
                         self.let_go(Why::Over);
                         return None;
@@ -744,12 +772,13 @@ impl Page {
         } else if held.over && held.air_taken(frame) {
             // The end came down after the room was kept (what is left of the answer came into view, or the line that ends the turn was drawn a frame after the turn was seen
             // to be over): the same as above, a frame later.
-            return self.end_to_the_follow();
+            return self.end_to_the_follow(frame);
         }
         // The answer of a turn that goes on is longer than the room: the page is let go of and the list follows the end, as it does for any turn.
         if held.landed && frame.working && held.outgrown(frame) {
             self.let_go(Why::Followed);
             (self.followed, self.hand_over) = (true, true);
+            self.hand_over_from = stood_on(frame);
             return None;
         }
         let room = match frame.end {
