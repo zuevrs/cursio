@@ -99,6 +99,33 @@ fn the_colour_that_is_picked_again_and_the_swatch_of_none_give_back_the_agents_o
     assert_eq!(tint_of(cx, &view, 1), None);
 }
 
+/// The wash of each row of the list, as the window tells it.
+fn washes(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<Option<u32>> {
+    cx.update(|cx| view.read(cx).sidebar_rows(cx).iter().map(|row| row.wash).collect())
+}
+
+#[gpui_kit::test]
+fn the_colour_of_a_tab_is_the_wash_of_its_row_and_only_of_its_row(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx);
+    assert_eq!(washes(cx, &view), [None, None], "a tab nobody coloured has no wash");
+    open_menu(cx, handle, &view, 0);
+    click(cx, handle, "tab-menu-", "tab-menu-color-sky");
+    settle(cx, handle);
+    let sky = crate::mark::TINTS.iter().find(|(name, _)| *name == "sky").map(|(_, rgb)| *rgb).expect("sky is one of the colours");
+    assert_eq!(washes(cx, &view), [Some(sky), None], "the row of the tab that was coloured has its colour, the other is as it was");
+    open_menu(cx, handle, &view, 0);
+    click(cx, handle, "tab-menu-", "tab-menu-color-none");
+    settle(cx, handle);
+    assert_eq!(washes(cx, &view), [None, None], "none takes the wash off");
+}
+
+#[gpui_kit::test]
+fn a_picture_alone_gives_the_tab_no_wash(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = open(cx);
+    cx.update(|cx| view.update(cx, |ws, _| ws.panes.get_mut(&1).expect("pane 1").mark = crate::mark::Mark::default().with_glyph(Some(1))));
+    assert_eq!(washes(cx, &view), [None, None], "a picture is the tile's; only a colour lies over the tab");
+}
+
 #[gpui_kit::test]
 fn shift_cmd_r_starts_renaming_the_tab_in_front(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx);

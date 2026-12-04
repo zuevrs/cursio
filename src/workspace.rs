@@ -149,6 +149,7 @@ mod empty_window;
 // What the window with no tab keeps beside its card: the bar's buttons that have a door there, and the button that gives the closed tab back (`build156`, D1 to D3).
 mod empty_window_bar;
 mod tab_pulse;
+mod tab_wash;
 // The line over the field of a Thread that offers the next step of git and GitHub, from the window's side (`g1`, `build95_git_where_the_thread_is`).
 mod git_bar;
 // The chips of the links to the project's own issues and pull requests in a Thread: what GitHub says of them is read away from the window (`g5`).

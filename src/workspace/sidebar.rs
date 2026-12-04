@@ -1517,6 +1517,7 @@ impl Workspace {
                     each,
                     // The icon is the pane's that speaks for the tab (that the title names, for a pile): it shows its colour as the rule of `tab_icon_colour` says for that pane.
                     colour: self.tab_in_colour(ix, front.is_none_or(|badge| badge.pane == tab.focused)),
+                    wash: self.tab_wash(tab),
                     // Told only for the rows of another window's list (`far_tabs`): this window's own are asked at the draw (`side_model_line`).
                     model: None,
                     kept: self.row_kept(tab.id, &leaves, look == rail::Look::Working, held, cx),
@@ -1855,7 +1856,9 @@ impl Workspace {
             .cursor_pointer()
             // The rows chosen with the one in front: one flat step of the ground. The row in front has none of its own: its fill is the plate under the rows
             // (`side_plate`), which glides to it when another tab has come to the front.
-            .when(selected && !picked, |this| this.bg(design::selected(&theme, surface)));
+            .when(selected && !picked, |this| this.bg(design::selected(&theme, surface)))
+            // The colour the person gave the tab lies over the whole row, under what is in it (`tab_wash`): the first child.
+            .when_some(row.wash, |this, rgb| this.child(super::tab_wash::wash(rgb, Form::Control)));
         // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under). The row in front is not
         // lit for it, except while the plate is still on its way to it: the pointer that picked the row is on it, and it keeps the look it had until the plate has come.
         let still = selected || (picked && !self.sidebar.plate.flying());
