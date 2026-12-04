@@ -1182,3 +1182,5 @@ mod hermes_fork_real;
 mod trace_files_clean;
 // A session that begins with a command (`/mcp`, `/goal ...`) is not named by the command's text, which Claude Code's adapter sends as the title: the name waits for the real one.
 mod title_of_a_command;
+// The usage ring of a Claude Code Thread says the window that Claude Code said in its answer to `/context`, for the model that answered.
+mod claude_context_window;

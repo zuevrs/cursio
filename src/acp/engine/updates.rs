@@ -242,6 +242,8 @@ impl Engine {
         }
         let filled = self.transcript.filled_in(update);
         let update = filled.as_ref().unwrap_or(update);
+        // The answer of `/context` says the window that Claude Code works in, and the usage ring says the same from then on (`context_window.rs`).
+        self.learn_context_window(update, out);
         // A word or a call of an agent that begins turns by itself, with none open, begins one; what it says of one that is open keeps it open (`own_turn.rs`).
         if child_session.is_none() {
             self.own_turn_work(update, out);
@@ -773,9 +775,11 @@ impl Engine {
         }
     }
 
-    /// A turn that begins with a command is remembered by the command's name, a few of the last (`typed_commands`).
+    /// A turn that begins with a command is remembered by the command's name, a few of the last (`typed_commands`), and the turn at work by its own (`turn_command`).
     pub(super) fn note_command_typed(&mut self, text: &str) {
-        let Some(word) = crate::thread_titles::command_word(text) else {
+        let word = crate::thread_titles::command_word(text);
+        self.turn_command = word.map(str::to_string);
+        let Some(word) = word else {
             return;
         };
         if self.typed_commands.iter().any(|typed| typed == word) {

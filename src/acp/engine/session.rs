@@ -1458,6 +1458,7 @@ impl Engine {
         let Some(usage) = Transcript::usage_of(update) else {
             return;
         };
+        let usage = self.with_own_window(usage);
         if self.is_replaying() {
             self.last_usage = crate::thread_usage::parse_usage_update(update);
         } else if let Some(vendor) = self.vendor()

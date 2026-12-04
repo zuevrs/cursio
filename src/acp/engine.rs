@@ -48,6 +48,8 @@ mod own_turn;
 mod provider_retry;
 mod secret_ask;
 mod helper_record;
+// The window that Claude Code says in its answer to `/context`, which the usage ring takes in place of the adapter's size.
+mod context_window;
 // What the agent asked of itself to be woken for (`ScheduleWakeup`, `CronCreate`): a Thread that has one to come is not let go of.
 mod wakeups;
 // How often the program asks for a tick: quickly while the engine counts something, once for each beat while it waits for the person.
@@ -932,6 +934,10 @@ pub struct Engine {
     /// The names of the commands (`mcp`, `goal`, without the slash) that the person began a turn with in this Thread, the last few: a title that is only the text of one of
     /// them is the agent's name for a first message that was a command, and not a name (`learn_title`).
     typed_commands: Vec<String>,
+    /// The name of the command that the turn at work (or the last one) began with, none when it began with words (`context_window.rs`).
+    turn_command: Option<String>,
+    /// The window that Claude Code said in its answer to `/context`, with the model that answered, for the usage ring (`context_window.rs`).
+    own_window: Option<(Option<String>, u64)>,
     /// The way that is gone through at the terminal, while it is.
     signing: Option<Signing>,
     /// Whether it was said that the agent does not read, for the connection that is (it is said once, and not at every line).
@@ -1181,6 +1187,8 @@ impl Engine {
             signed_in: false,
             titled: None,
             typed_commands: Vec::new(),
+            turn_command: None,
+            own_window: None,
             signing: None,
             not_read_said: false,
             keeping: keep::Keeping::default(),
