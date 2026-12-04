@@ -1719,6 +1719,9 @@ mod thinking_door_tests;
 // `/usage` and `/stats` of OpenCode's screen, which a Thread of it says where they are (b5524).
 #[cfg(test)]
 mod opencode_usage_tests;
+// The words that go back in an agent's real history, which six agents' screens have and a Thread cannot do (b5532).
+#[cfg(test)]
+mod rewind_doors_tests;
 // The commands of Droid's and Hermes Agent's own screens: said where the screen is, never sent to the agent as words.
 #[cfg(test)]
 mod droid_hermes_screen_tests;
