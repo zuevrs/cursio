@@ -5336,12 +5336,18 @@ impl OmpRpcBridge {
                         self.stopped = false;
                     }
                     RpcEvent::AgentEnd { messages, yielded, is_terminal, awaiting_async_work } => {
+                        let was_stopped = self.stopped;
                         self.streaming = false;
                         self.picking = None;
                         self.stopped = false;
                         self.cancel_all_host_tools();
                         self.send_cmd(RpcCommand::GetSessionStats, &mut to_rpc);
-                        if let Some(acp_id) = self.pending_prompt_acp_id.take() {
+                        // A PAUSE is an `agent_end` that says both `yielded` and `isTerminal` are false (omp 19.4.3): the model's loop stopped and the session goes on by itself (a reminder of open todos, a retry,
+                        // a compaction or a hook that continues the run). A run opens at its first `agent_start` and closes at exactly one terminal `agent_end`, which `prompt_result` follows, so the prompt is
+                        // not answered at a pause: the turn would end there and the rest of the run would go on with no turn around it. It is answered at the end that yields, or at `prompt_result`. An omp that
+                        // says less (an older one says neither flag) and a turn that the person stopped are answered at this end, as they always were.
+                        let pause = !was_stopped && yielded.as_bool() == Some(false) && is_terminal.as_bool() == Some(false);
+                        if !pause && let Some(acp_id) = self.pending_prompt_acp_id.take() {
                             let last_assistant = messages.iter().rev().find(|m| {
                                 m.get("role").and_then(Value::as_str) == Some("assistant")
                                     || m.get("message").and_then(|inner| inner.get("role")).and_then(Value::as_str) == Some("assistant")

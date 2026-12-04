@@ -96,10 +96,11 @@ fn a_prompt_result_that_says_not_settled_with_no_end_before_it_is_told_ahead_of_
 
 #[test]
 fn an_end_that_omp_does_not_call_a_yield_is_answered_at_once_as_it_always_was() {
+    // Mended to the new fact (omp 19.4.3's pause, below): an end that says BOTH flags false is held open until the run ends, so a lone flag is the cell that stays: it says too little to be called a pause.
     for (extra, why) in [
         ("", "omp says nothing of the run"),
-        (r#""isTerminal":false"#, "the run goes on (a retry, a continuation)"),
-        (r#""yielded":false"#, "omp says that it did not yield"),
+        (r#""isTerminal":false"#, "omp says the run is not over and says nothing of a yield"),
+        (r#""yielded":false"#, "omp says that it did not yield and says nothing of the run"),
         (r#""yielded":false,"isTerminal":true"#, "`yielded` is asked first"),
         (r#""yielded":"yes","isTerminal":1"#, "words of another type are no word"),
         (r#""isTerminal":"true""#, "a text is no word"),
@@ -182,6 +183,100 @@ fn omps_words_on_a_session_where_no_prompt_was_asked_tell_the_engine_nothing() {
     }
     bridge.from_engine(&json!({"jsonrpc": "2.0", "id": 4, "method": "session/prompt", "params": {"sessionId": "s1", "prompt": [{"type": "text", "text": "again"}]}}).to_string());
     assert_eq!(feed(&mut bridge, &agent_end("")), ["answer:end_turn"]);
+}
+
+// ---- a pause that the session goes on from by itself -------------------------------------------------------------------------------------
+
+const AGENT_START: &str = r#"{"type":"agent_start"}"#;
+
+/// The end that omp 19.4.3 writes when the model's loop stopped and the session goes on by itself: as the real wire has it (two todos open, the model answered with text only, a
+/// reminder follows), `isTerminal` and `yielded` both false.
+fn pause() -> String {
+    agent_end(r#""isTerminal":false,"yielded":false"#)
+}
+
+/// The end that closes the run: it yields, and `prompt_result` follows it.
+fn run_ends() -> String {
+    agent_end(r#""isTerminal":true,"yielded":true"#)
+}
+
+/// What the person's Stop says to the bridge.
+fn stop(bridge: &mut OmpRpcBridge) {
+    bridge.from_engine(&json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": "s1"}}).to_string());
+}
+
+#[test]
+fn a_pause_that_the_session_goes_on_from_by_itself_does_not_answer_the_prompt_and_the_end_that_yields_does() {
+    // The order of the real wire of omp 19.4.3 with a todo reminder: agent_start, the loop, agent_end {isTerminal:false, yielded:false}, agent_start, the loop, agent_end
+    // {isTerminal:true, yielded:true}, prompt_result {completed, sessionSettled:true}, session_settled. The first end is no end of the turn: the run goes on by itself.
+    let mut bridge = asked();
+    assert_eq!(feed(&mut bridge, AGENT_START), NOTHING);
+    assert_eq!(feed(&mut bridge, &pause()), NOTHING, "the turn is not over");
+    assert_eq!(feed(&mut bridge, AGENT_START), NOTHING);
+    assert_eq!(feed(&mut bridge, &run_ends()), NOTHING, "the end that yields waits for omp's word on the session, as every one does");
+    assert_eq!(feed(&mut bridge, &prompt_result("true")), ["answer:end_turn"], "the prompt is answered once, when the run ends");
+    assert_eq!(feed(&mut bridge, SESSION_SETTLED), NOTHING);
+}
+
+#[test]
+fn a_run_that_pauses_again_and_again_is_answered_once_when_it_ends() {
+    let mut bridge = asked();
+    for _ in 0..3 {
+        assert_eq!(feed(&mut bridge, AGENT_START), NOTHING);
+        assert_eq!(feed(&mut bridge, &pause()), NOTHING);
+    }
+    assert_eq!(feed(&mut bridge, AGENT_START), NOTHING);
+    assert_eq!(feed(&mut bridge, &run_ends()), NOTHING);
+    assert_eq!(feed(&mut bridge, &prompt_result("true")), ["answer:end_turn"]);
+}
+
+#[test]
+fn a_pause_that_no_end_follows_is_answered_by_the_prompt_result_and_by_the_word_that_the_session_is_quiet() {
+    let mut bridge = asked();
+    assert_eq!(feed(&mut bridge, &pause()), NOTHING);
+    assert_eq!(feed(&mut bridge, &prompt_result("true")), ["answer:end_turn"], "omp's own word that the prompt is over answers it");
+    // And what omp says of a session that is not settled is told ahead of the answer, as for any prompt.
+    let mut bridge = asked();
+    assert_eq!(feed(&mut bridge, &pause()), NOTHING);
+    assert_eq!(feed(&mut bridge, &prompt_result("false")), ["settled=false", "answer:end_turn"]);
+    // An omp whose `prompt_result` never comes is answered by the frame that says the session is quiet.
+    let mut bridge = asked();
+    assert_eq!(feed(&mut bridge, &pause()), NOTHING);
+    assert_eq!(feed(&mut bridge, SESSION_SETTLED), ["answer:end_turn"]);
+}
+
+#[test]
+fn a_loop_that_failed_and_that_omp_goes_on_from_is_not_the_failure_of_the_turn_and_the_end_of_the_run_decides() {
+    let failed_pause = r#"{"type":"agent_end","isTerminal":false,"yielded":false,"messages":[{"role":"assistant","stopReason":"error","errorMessage":"overloaded","errorStatus":503}]}"#;
+    let mut bridge = asked();
+    assert_eq!(feed(&mut bridge, failed_pause), NOTHING, "omp tries again: the turn is not over");
+    assert_eq!(feed(&mut bridge, AGENT_START), NOTHING);
+    assert_eq!(feed(&mut bridge, &run_ends()), NOTHING);
+    assert_eq!(feed(&mut bridge, &prompt_result("true")), ["answer:end_turn"], "the second try went well, and the turn with it");
+    // A run that ends in a failure of its own is the turn's failure, in its words and not in those of the pause.
+    let mut bridge = asked();
+    feed(&mut bridge, failed_pause);
+    let failed_end = r#"{"type":"agent_end","isTerminal":true,"yielded":true,"messages":[{"role":"assistant","stopReason":"error","errorMessage":"boom","errorStatus":500}]}"#;
+    assert_eq!(feed(&mut bridge, failed_end), NOTHING);
+    assert_eq!(feed(&mut bridge, &prompt_result("true")), ["failure:boom"]);
+}
+
+#[test]
+fn a_turn_that_the_person_stopped_is_answered_at_its_end_whatever_omp_calls_that_end() {
+    let aborted_pause = r#"{"type":"agent_end","isTerminal":false,"yielded":false,"messages":[{"role":"assistant","stopReason":"aborted"}]}"#;
+    let mut bridge = asked();
+    stop(&mut bridge);
+    assert_eq!(feed(&mut bridge, aborted_pause), ["answer:cancelled"], "Stop ends the turn, and nothing waits for a continuation that was stopped");
+    // A Stop that was said before the next prompt is spent by it: a pause in that turn is a pause.
+    let mut bridge = asked();
+    stop(&mut bridge);
+    bridge.from_engine(&json!({"jsonrpc": "2.0", "id": 4, "method": "session/prompt", "params": {"sessionId": "s1", "prompt": [{"type": "text", "text": "again"}]}}).to_string());
+    assert_eq!(feed(&mut bridge, &pause()), NOTHING);
+    // And the run's next frame of `agent_start` spends it too.
+    let mut bridge = asked();
+    stop(&mut bridge);
+    assert_eq!(feed(&mut bridge, AGENT_START), NOTHING);
+    assert_eq!(feed(&mut bridge, &pause()), NOTHING);
 }
 
 // ---- the engine ---------------------------------------------------------------------------------------------------------------------------
