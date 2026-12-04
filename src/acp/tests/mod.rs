@@ -1079,6 +1079,8 @@ mod program_with_space;
 mod droid_dialect;
 // Hermes Agent as its card and a stand-in of its handshake say it is: greeted, a read, a change asked about, a stop, a fork and its terminal sign-in.
 mod hermes_wire;
+// A Hermes Agent that was never set up refuses `session/new` as a fault of its own beside its one terminal way: the Thread asks to set it up, and the same words anywhere else are a failure like any other.
+mod hermes_never_set_up;
 // The Thread that the switch from a Hermes screen opens asks for the WHOLE id of the session that the screen's hook told, never the eight characters of its banner.
 mod hermes_screen_session;
 // How long a Thread waits for `initialize`: 30 s, and what a card that says its start is long is given (b3472: the launcher of Hermes Agent syncs a new data root first).

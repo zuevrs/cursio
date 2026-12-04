@@ -97,7 +97,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // the list has (the window draws it in the quietest ink; nothing is hidden).
     (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another"]),
     // Hermes Agent has one: the answer of its read tool is a header and then the lines of the file in a fence, each numbered (`1|one`), which the row of the call leaves out (b4737). No other recorded turn of it differs from the default words.
-    (VendorId::Hermes, &["read_result_without_numbers"]),
+    // Mended to the new fact: `start_means_setup` reads the refusal that a Hermes with no provider makes of a new session (`Internal error`, `storage_unavailable`, beside its one way, the terminal setup) as a want of sign-in.
+    (VendorId::Hermes, &["read_result_without_numbers", "start_means_setup"]),
     (VendorId::Antigravity, &[]),
     (VendorId::Devin, &[]),
 ];

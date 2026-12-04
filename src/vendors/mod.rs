@@ -992,6 +992,14 @@ pub trait VendorAcpQuirks: Send + Sync {
         false
     }
 
+    /// Whether the refusal of a NEW session says that the agent was never set up, though the agent words it as a fault of its own (Hermes Agent with no provider: `Internal error` with the details
+    /// `storage_unavailable`). `ways` are the ways to sign in that `initialize` listed, each by its id and whether it is one that runs at a terminal: the refusal is read by that pair
+    /// of facts and never by the words alone, so the same words beside another way, or at a prompt, are a fault like any other. The engine then asks for the sign-in as it does for the
+    /// protocol's own `Authentication required`.
+    fn start_means_setup(&self, _code: i64, _data: Option<&serde_json::Value>, _ways: &[(&str, bool)]) -> bool {
+        false
+    }
+
     /// Normalizes a vendor-specific shell command output (`omp`'s `$ cmd` echo, `Wall time:` footer, and `Command exited with code N`),
     /// returning `(kept_content_blocks, exit_code)`.
     fn normalize_shell_output(

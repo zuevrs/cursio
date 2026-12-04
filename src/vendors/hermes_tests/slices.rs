@@ -11,12 +11,14 @@ use crate::vendors::wake::Wake;
 use crate::vendors::{NO_QUIRKS, ToolsDoor, VendorAcpQuirks};
 
 #[test]
-fn its_quirks_are_the_default_ones_but_for_the_numbered_fence_of_a_read() {
+fn its_quirks_are_the_default_ones_but_for_the_numbered_fence_of_a_read_and_the_refusal_of_a_start_with_no_provider() {
     // Mended to the new fact (b4737): this said that the card had `NO_QUIRKS`, because the numbered fence of a file it read (`1|one`) was a dialect that no method of the trait could word. `read_result_without_numbers`
-    // words it (`read_numbers.rs` of this folder; `doctor::cards_tests` names it), and the card says nothing else, so the other words are the default ones.
+    // words it (`read_numbers.rs` of this folder; `doctor::cards_tests` names it), and the card says nothing else, so the other words are the default ones. Mended again: `start_means_setup` is the second word
+    // (`sign_in.rs` of this folder says when it is true), and what it is given that is no such refusal is the default `false`.
     let quirks = hermes().acp_quirks;
     assert!(!std::ptr::addr_eq(quirks, &NO_QUIRKS as &dyn VendorAcpQuirks), "the card has a quirk of its own now");
     assert!(quirks.read_result_without_numbers("Read a.txt - 1 total line\n```\n1|one\n```").is_some());
+    assert!(!quirks.start_means_setup(-32603, None, &[("hermes-setup", true)]));
     assert!(!quirks.stop_leaves_commands() && quirks.hidden_commands().is_empty() && quirks.kindless_title_words().is_empty());
     assert!(!quirks.is_replay_preamble("<session_context>\n</session_context>") && !quirks.is_replay_tool_answer("[Function Response: read_file]"));
 }

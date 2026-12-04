@@ -4,7 +4,7 @@
 use super::hermes;
 use crate::catalogue::AuthHint;
 use crate::vendors::first_hour::SignedIn;
-use crate::vendors::{by_key, windows};
+use crate::vendors::{VendorId, by_key, windows};
 use crate::welcome::Agent;
 
 fn agent() -> Agent {
@@ -65,4 +65,35 @@ fn the_one_line_to_install_it_is_its_installers_own_and_a_pc_is_shown_no_line() 
     assert!(windows::install_for(spec, true).is_empty());
     assert_eq!(windows::install_here(spec).is_empty(), cfg!(windows));
     assert_eq!(crate::firstrun::install_line(agent()), if cfg!(windows) { None } else { Some(LINE) });
+}
+
+#[test]
+fn a_refused_new_session_is_read_as_never_set_up_only_by_its_code_its_details_and_its_one_terminal_way() {
+    // What 0.23.2 says when its home has no model section (the Thread's side is `acp::tests::hermes_never_set_up`): the code -32603, the details `storage_unavailable`, and the one way that
+    // `initialize` listed, its terminal setup. Its log words the same refusal as a receipt that was refused, so the words alone say nothing and are never read alone.
+    let quirks = hermes().acp_quirks;
+    let real = serde_json::json!({"details": "storage_unavailable"});
+    let only = [("hermes-setup", true)];
+    assert!(quirks.start_means_setup(-32603, Some(&real), &only));
+    // The ways beside which the same words are a fault like any other: two ways (the home with its model section kept lists two and starts), the right id that is no terminal way, another id, none.
+    let ways: [&[(&str, bool)]; 5] = [&[("custom", false), ("hermes-setup", true)], &[("hermes-setup", true), ("hermes-setup", true)], &[("hermes-setup", false)], &[("custom", true)], &[]];
+    for ways in ways {
+        assert!(!quirks.start_means_setup(-32603, Some(&real), ways), "{ways:?}");
+    }
+    // Another code (the protocol's own `Authentication required` needs no reading), details that only begin like the real ones, the words under another name, and nothing under it.
+    let wrong = [
+        (-32602, Some(real.clone())),
+        (-32000, Some(real.clone())),
+        (-32603, Some(serde_json::json!({"details": "storage_unavailable at restore_policy"}))),
+        (-32603, Some(serde_json::json!({"message": "storage_unavailable"}))),
+        (-32603, Some(serde_json::json!("storage_unavailable"))),
+        (-32603, None),
+    ];
+    for (code, data) in &wrong {
+        assert!(!quirks.start_means_setup(*code, data.as_ref(), &only), "{code} {data:?}");
+    }
+    // No other card reads it: the default says that nothing is meant by a refusal.
+    for id in VendorId::ALL.iter().copied().filter(|id| *id != VendorId::Hermes) {
+        assert!(!id.spec().acp_quirks.start_means_setup(-32603, Some(&real), &only), "{}", id.spec().key);
+    }
 }

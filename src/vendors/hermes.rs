@@ -125,6 +125,17 @@ impl VendorAcpQuirks for HermesQuirks {
     fn read_result_without_numbers(&self, text: &str) -> Option<String> {
         without_numbered_fences(text)
     }
+
+    /// A Hermes that was installed and never set up refuses `session/new` with the code -32603 (`Internal error`) and the details `storage_unavailable`, after 8 to 10 seconds, three runs of three (SEEN
+    /// on 0.23.2, its home after the first start and its `config.yaml` with no model section, which is what `hermes acp` finds before `hermes setup`). Its own log says why (`receipt refused:
+    /// storage_unavailable at restore_policy`), so the words mislead: nothing is wrong with a storage. What tells it from a real fault is what it listed first: ONE way to sign in, its terminal setup
+    /// (`hermes-setup`, kind `terminal`). The same home with the model section kept lists TWO ways (`custom` and `hermes-setup`) and starts. So the three together say "not set up", and the same
+    /// words beside another way, under another code, or from another agent's card do not.
+    fn start_means_setup(&self, code: i64, data: Option<&serde_json::Value>, ways: &[(&str, bool)]) -> bool {
+        code == -32603
+            && data.and_then(|data| data.get("details")).and_then(serde_json::Value::as_str) == Some("storage_unavailable")
+            && matches!(ways, [("hermes-setup", true)])
+    }
 }
 
 /// Whether a line of a file as Hermes Agent numbers it: digits (after the spaces that pad them), a bar, then the line itself, which may be empty (`12|`).

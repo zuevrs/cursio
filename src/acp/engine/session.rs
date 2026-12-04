@@ -1020,7 +1020,18 @@ impl Engine {
         true
     }
 
-    pub(super) fn session_failed(&mut self, failure: Failure, out: &mut Vec<Out>) {
+    /// Whether the card of the agent that is here reads the refusal of a NEW session as "this agent was never set up" (`VendorAcpQuirks::start_means_setup`), by the code, the details and the ways to
+    /// sign in that `initialize` listed. A session that is gone back to (`session/load`, a resume, a fork, a Thread that wakes) was set up when it began, so it has no such reading.
+    fn start_means_setup(&self, failure: &Failure) -> bool {
+        let new = self.opts.resume.is_none() && self.opts.fork.is_none() && self.forked.is_none() && !self.waking;
+        if !new {
+            return false;
+        }
+        let ways: Vec<(&str, bool)> = self.ways.iter().map(|way| (way.id.as_str(), matches!(way.login, Login::Terminal { .. }))).collect();
+        self.vendor().is_some_and(|card| card.acp_quirks.start_means_setup(failure.code, failure.data.as_ref(), &ways))
+    }
+
+    pub(super) fn session_failed(&mut self, mut failure: Failure, out: &mut Vec<Out>) {
         // The fork was made and only going back to it failed: the chat is up in it all the same, with nothing of what was said shown.
         if let Some(made) = self.forked.clone().filter(|_| self.opts.fork.is_some()) {
             self.replaying = false;
@@ -1031,6 +1042,11 @@ impl Engine {
             // With what the agent said when it made the fork: a bare session id would be taken for an agent that has no settings, and the model's chip would open nothing.
             let answer = self.forked_answer.take().unwrap_or_else(|| json!({"sessionId": made}));
             return self.session_ready(answer, out);
+        }
+        // A start that its card reads as "never set up" is the refusal that asks to be signed in, whatever code the agent worded it under: it is taken for the protocol's own here, once, so that every
+        // way below that tells a want of sign-in from a fault of the tools or of the door reads it so too (an agent that has no provider is not one that is asked again without its tools).
+        if self.start_means_setup(&failure) {
+            failure.code = AUTH_REQUIRED;
         }
         // A start that failed for want of the agent's own services is asked for again once, in silence (b888): before the ways below, which take a failure of a
         // start for the tool servers' or the door's and would give the person's tools up for what the machine did.
