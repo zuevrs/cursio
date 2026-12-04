@@ -21,7 +21,7 @@ How it works, in short: [The window](#the-window), [A Thread](#a-thread), [From 
 
 You get a conversation with a coding agent in your project's folder, drawn as messages and rows instead of a screen of text. Nothing is sent until you write.
 
-1. Open Cursio. The first time, a setup screen shows a mark for each agent it knows, with a dot that says whether it is ready, has to sign in or is not installed. Press **Continue**.
+1. Open Cursio. The first time, a setup screen shows a mark for each agent it knows: `Ready` where the agent says it is signed in, `Found` where it is here and cannot say, and a quiet `Sign in` on the row of each that is not ready. One line names the agents that are not installed, with `Install…`. Press **Continue**.
 2. One switch on that screen, *Let Cursio watch and teach my agents*, is on. It gives each agent that is ready a few lines in its own settings, so that Cursio can tell when the agent works, waits or asks you, and a short skill that tells the agent how to use Cursio.
 3. Only the agents' own settings folders change. *What exactly?* lists each file, and Settings, Agents undoes it.
 4. If agents have worked in folders before, a second page, *Pick a folder to start in*, offers up to six of them. Pick one and press **Start**, and a Thread opens in that folder with an agent that is ready.
@@ -32,7 +32,7 @@ You get a conversation with a coding agent in your project's folder, drawn as me
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/thread-at-work-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="img/thread-at-work-light.png">
-  <img alt="A Thread with Claude Code at work: rows for what it read, searched and edited (src/acp/wire.rs, 12 added and 1 taken out), a command running, and a dim line under the last row that says what it does now." src="img/thread-at-work-light.png">
+  <img alt="A Thread with Claude Code at work. A line says it explored 2 files and made 2 searches, a second says it is editing 2 files and has run 2 commands (+13 −1) and opens into the rows, and the last row, Running cargo test, is the one in progress." src="img/thread-at-work-light.png">
 </picture>
 
 Cursio never installs an agent. With none found, *Show how to install* types the install line into a new tab and leaves the Return to you. The palette's *Set up agents* shows the setup screen again, and [INSTALL.md](INSTALL.md#4-the-first-screen) goes through it step by step.
@@ -41,7 +41,7 @@ Cursio never installs an agent. With none found, *Show how to install* types the
 
 ## Run several agents at once
 
-You get Claude Code, Codex, Gemini CLI and your other agents side by side, each in its own tab or pane, and a dot that tells you which one waits for you.
+You get Claude Code, Codex, Antigravity and your other agents side by side, each in its own tab or pane, and a dot that tells you which one waits for you.
 
 1. ⌘T opens a tab. It shows a page of tiles, one for each agent that is here. Return or a click starts the tile with the ring, and a digit starts that tile.
 2. ⌘D splits the pane to the right, ⇧⌘D splits it down, and ⌘W closes it. The new pane of a Thread is the same page of tiles, so Return starts a second Thread of the same agent in the same folder.
@@ -49,7 +49,19 @@ You get Claude Code, Codex, Gemini CLI and your other agents side by side, each 
 4. To start an agent by name, press ⌘P and type it. Return starts it in a new tab, ⌘Return beside the current pane, and ⌥⌘N starts a Thread.
 5. Tabs run down the left as a list, or along the top: `tabs = "horizontal"` in the config.
 
-Cursio knows by name Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok, dsh and Hermes Agent, and others such as Aider, Amp and Droid. A program of yours is an agent too: `[[agents]]` in the config names it ([REFERENCE.md](REFERENCE.md#settings)). Gemini CLI's own README says that free individual access and Google AI Pro and Ultra moved to Antigravity CLI on 18 June 2026, while Cursio still offers Gemini CLI's Google sign-in and Google's pages do not agree, so check what your account gets.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/side-by-side-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="img/side-by-side-light.png">
+  <img alt="Three Threads side by side, each with its agent's name over it. Claude Code has answered and offers a fix, Codex is running the tests, and Antigravity asks to edit docs/design.md with the change shown." src="img/side-by-side-light.png">
+</picture>
+
+Cursio knows by name Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok, dsh, Hermes Agent, Droid, Antigravity and Devin, and others such as Aider and Amp. A program of yours is an agent too: `[[agents]]` in the config names it ([REFERENCE.md](REFERENCE.md#settings)). Gemini CLI's own README says that free individual access and Google AI Pro and Ultra moved to Antigravity CLI on 18 June 2026, while Cursio still offers Gemini CLI's Google sign-in and Google's pages do not agree, so check what your account gets.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/new-tab-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="img/new-tab-light.png">
+  <img alt="The page of a new tab: a tile for each of thirteen agents, the Browser and the Terminal, over a list of tabs and sessions at the left. Claude Code is lit and Return starts it." src="img/new-tab-light.png">
+</picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/settings-agents-dark.png">
@@ -68,15 +80,21 @@ You get to answer an agent without going to its tab, or even to the window.
 3. Click a mark. A card opens with what the agent was asked, what it said, its screen, the choices it offers and a field to answer in.
 4. ⌃⌥I opens the card of the agent that wants you most, from anywhere.
 5. In the window, ⌘J goes to the next pane that needs you, and a dot on a tab says that a pane wants a look.
-6. ⇧⌘\\ shows the Board, which puts every tab that has an agent on one screen, in lanes by how it stands.
+6. ⇧⌘\\ shows the Board, which puts every tab that has an agent on one screen, in lanes by how it stands. An agent that asks has a card with the answers it offers, and a click on one answers it.
 
 When the window is behind another app or hidden, Cursio speaks up through the system, and the number on the Dock icon is how many agents ask for you.
 
 A right-click on the Cursio icon in the Dock (on Windows, on its button in the taskbar) lists New Thread and New Terminal, the agents that wait for you and your recent projects. A press on an agent that waits opens its Thread. On a Mac, Spotlight finds your Threads by their name and project, and Enter opens the Thread.
 
-For Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, Droid, Antigravity, pi, OpenCode, dsh and Devin, `cursio hooks install` puts a few lines in the agent's own settings, keeping what was there. The setup screen does it for you. An agent that is a Thread says exactly how it stands, and omp says it by itself. For any other program Cursio goes by its screen falling quiet.
+For Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, Droid, Antigravity, Devin, pi, OpenCode, dsh and Hermes Agent, `cursio hooks install` puts a few lines in the agent's own settings, keeping what was there. The setup screen does it for you. An agent that is a Thread says exactly how it stands, and omp says it by itself. For any other program Cursio goes by its screen falling quiet.
 
 [agents.md](agents.md) has each agent: what is changed, what is read, and how to take it back.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/board-cards-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="img/board-cards-light.png">
+  <img alt="The Board with a card for each agent that is not done. Codex asks whether to drop the legacy table and its card has three answers to click. Gemini CLI failed its tests and has Open. Claude Code is working and OpenCode is done." src="img/board-cards-light.png">
+</picture>
 
 <img alt="Two agents wait for you, and the rail has a card for each. The first is answered with a click on one of its choices, which is held for a moment so that it can be taken back; the second is answered by writing in its field. Both go on working." src="img/gif/rail-reply.gif">
 
@@ -115,7 +133,7 @@ A checkpoint is a git commit that no branch has, under `refs/cursio/checkpoints`
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/branch-ready-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="img/branch-ready-light.png">
-  <img alt="A Thread at the end of a turn, with the three changed files and Review, Undo all and Keep all. At the right is the Changes panel on its Branch view: pull request 12, ready to merge, with a Merge button." src="img/branch-ready-light.png">
+  <img alt="A Thread at the end of a turn, with a line for what it did, its answer and a card of the three changed files with Undo all, Keep all and Review. At the right the Changes panel on its Branch view: pull request 12 is open and ready to merge, with a Merge button." src="img/branch-ready-light.png">
 </picture>
 
 **Next:** [Run a team with a Manager and the Board](#run-a-team-with-a-manager-and-the-board).
@@ -139,7 +157,7 @@ A helper never starts with more power than its Manager: such a start is refused 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/board-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="img/board-light.png">
-  <img alt="The Board with a card for each tab that has an agent. The Manager claude says 1 needs you and 1 failed, and under it are the cards of its helpers: reviewer (Needs you) and fixer (Failed). gemini is at work on Refactoring src/main.rs, and opencode is done: Settings page written." src="img/board-light.png">
+  <img alt="The Board with a Manager. The card of Claude Code, which leads the release, says it is working and has three helpers under it: reviewer (Codex) needs you, docs (Antigravity) is done and builder (pi) is working. OpenCode works in a tab of its own." src="img/board-light.png">
 </picture>
 
 **Next:** [Give a task its own Worktree, up to the pull request](#give-a-task-its-own-worktree-up-to-the-pull-request).
@@ -235,7 +253,7 @@ When the agent asks, the question is a card over the field: Allow, Reject or Alw
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/thread-asks-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="img/thread-asks-light.png">
-  <img alt="A Thread that asks before it edits: a card says Edit src/lib.rs? and shows the change as a diff, with Always allow, Reject and Allow." src="img/thread-asks-light.png">
+  <img alt="A Thread that asks before it edits: a card says Edit src/lib.rs? and shows the change as a diff, with Always allow, Reject and Allow. The pane has an amber edge while it waits for you." src="img/thread-asks-light.png">
 </picture>
 
 At the end of a turn that changed files, the Thread lists them with Review, Undo all and Keep all ([Take a turn back](#take-a-turn-back)).
