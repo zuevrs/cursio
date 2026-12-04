@@ -459,17 +459,79 @@ impl Link {
 /// The program that is Codex here: the one that was asked for, else what `CODEX_PATH` names (the adapter's own way of
 /// saying it), else `codex` from the PATH.
 pub(crate) fn codex_program() -> String {
-    ["CURSIO_CODEX", "CODEX_PATH"]
-        .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+    program_among(named_codex(), &[])
+}
+
+/// What the person's own environment names as Codex: `CURSIO_CODEX`, else `CODEX_PATH`; an empty word names none.
+fn named_codex() -> Option<String> {
+    ["CURSIO_CODEX", "CODEX_PATH"].iter().find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+}
+
+/// The `codex` that the relay of a Thread is told to run (`CURSIO_CODEX` on the adapter's environment, `acp::cli::agent_command`): what the person named, else the `codex` that `dirs` have,
+/// as a way from the root, else the bare name. The relay runs in the adapter's environment, which puts the adapter's own `node_modules/.bin` FIRST in the PATH, so a bare `codex` goes
+/// to the script of the adapter's package; and the lean first install (`adapters::own`) leaves out the program that script runs (`Missing optional dependency @openai/codex-darwin-arm64`,
+/// exit 1, no Thread). A way from the root is run as it is (`agents::way_to`), whatever the PATH of the relay says.
+pub(crate) fn codex_program_in(dirs: &[PathBuf]) -> String {
+    program_among(named_codex(), dirs)
+}
+
+/// The rule of `codex_program_in` with the person's word handed in. A way that is not text is left to the bare name: the relay reads the word as text (`codex_program`).
+fn program_among(named: Option<String>, dirs: &[PathBuf]) -> String {
+    named
+        .or_else(|| crate::agents::find("codex", dirs).and_then(|program| program.to_str().map(str::to_string)))
         .unwrap_or_else(|| "codex".to_string())
 }
 
 /// Whether the Codex adapter of a Thread runs a `codex` other than the one that its own package brings: the person named one (`CODEX_PATH`), or this program is Cursio's own file and
-/// `acp::cli::agent_command` puts its relay (`cursio app-server`, which runs the person's `codex`) in the adapter's place. Where it is so the 400 MB `codex` that `@openai/codex` carries as
-/// an optional package is never run, and the first Thread does not fetch it (`adapters::own`). A build that is not named `cursio` (a test binary) is none: the adapter runs its own.
-pub(crate) fn adapter_runs_another_codex() -> bool {
-    std::env::var_os("CODEX_PATH").is_some() || std::env::current_exe().is_ok_and(|exe| crate::remote_update::is_cursio_path(&exe))
+/// `acp::cli::agent_command` puts its relay (`cursio app-server`) in the adapter's place, AND the relay has a program to run: one that the person named (`CURSIO_CODEX`) or a `codex`
+/// that `dirs` have. Where it is so the 400 MB `codex` that `@openai/codex` carries as an optional package is never run, and the first Thread does not fetch it (`adapters::own`);
+/// where the person has no `codex` the relay would run the adapter's own, so the package comes whole. A build that is not named `cursio` (a test binary) is none: the adapter runs its own.
+pub(crate) fn adapter_runs_another_codex(dirs: &[PathBuf]) -> bool {
+    runs_another_codex(
+        std::env::var_os("CODEX_PATH").is_some(),
+        is_cursio_itself(),
+        std::env::var_os("CURSIO_CODEX").is_some_and(|word| !word.is_empty()),
+        crate::agents::find("codex", dirs).is_some(),
+    )
+}
+
+/// The rule of `adapter_runs_another_codex`, the four facts handed in: the person's `CODEX_PATH`; this program is Cursio's own file (the relay stands in the adapter's place);
+/// the person named the relay's program; a `codex` is found for it.
+fn runs_another_codex(path_named: bool, is_cursio: bool, relay_named: bool, found: bool) -> bool {
+    path_named || (is_cursio && (relay_named || found))
+}
+
+/// Whether the file that runs is Cursio's own (`remote_update::is_cursio_path`).
+fn is_cursio_itself() -> bool {
+    #[cfg(test)]
+    if AS_CURSIO.with(std::cell::Cell::get) {
+        return true;
+    }
+    std::env::current_exe().is_ok_and(|exe| crate::remote_update::is_cursio_path(&exe))
+}
+
+#[cfg(test)]
+thread_local! {
+    static AS_CURSIO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What a test holds while it says, for its own thread, that the file that runs is Cursio's: the test binary is `cursio-<digits>`, which is none.
+#[cfg(all(test, unix))]
+pub(crate) struct AsCursio;
+
+#[cfg(all(test, unix))]
+impl AsCursio {
+    pub(crate) fn begin() -> AsCursio {
+        AS_CURSIO.with(|cell| cell.set(true));
+        AsCursio
+    }
+}
+
+#[cfg(all(test, unix))]
+impl Drop for AsCursio {
+    fn drop(&mut self) {
+        AS_CURSIO.with(|cell| cell.set(false));
+    }
 }
 
 /// The environment variable naming the side-channel Unix socket through which `cursio acp` sends `turn/steer` to the
@@ -1244,6 +1306,10 @@ mod proxy_path_tests;
 /// Which `codex` the local relay of a Thread starts (fix114 q1).
 #[cfg(test)]
 mod program_tests;
+
+/// The person's `codex` that the adapter is told to run by its whole way, and when the relay has one to run at all (a fresh adapter folder).
+#[cfg(test)]
+mod own_codex_tests;
 
 /// The compile cache of Node on the start of the adapter from its folder (build89 s1).
 #[cfg(test)]

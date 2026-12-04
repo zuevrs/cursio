@@ -23,7 +23,8 @@ pub enum Reach {
     /// on this computer, and not a script that a program cannot start without a shell.
     Variable(&'static str),
     /// Cursio's own relay (`cursio app-server`) runs the person's program in the adapter's place, so the adapter's own copy is never run: Codex. It is open wherever the relay is
-    /// Cursio's own file, found or no program found (a program that is not there is told in the words of an agent that is not installed, and fetching a copy would not run it either).
+    /// Cursio's own file AND has a program to run: one that the person named or a `codex` that is found, by its whole way (`codex_bridge::codex_program_in`). With none the relay
+    /// would run the adapter's own `codex` by its bare name, which a lean install leaves without its program (`Missing optional dependency`, no Thread): the package comes whole.
     Relay,
 }
 

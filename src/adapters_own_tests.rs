@@ -241,6 +241,35 @@ fn the_card_is_told_what_is_fetched_and_how_big_before_it_is() {
     }
 }
 
+/// Codex's relay runs a `codex`, and a lean install leaves the adapter's own without its program (`Missing optional dependency @openai/codex-darwin-arm64`, a Thread that ends at
+/// its first start): the install is lean only where the relay has a `codex` to run, one that the person's PATH has. A test binary is not Cursio's own file, which is where the
+/// relay stands in the adapter's place, so the test says that it is (for its own thread).
+#[cfg(unix)]
+#[test]
+fn codex_is_fetched_lean_only_where_a_codex_of_the_persons_is_there_for_the_relay_to_run() {
+    // What the computer's own environment names is not what is looked at here (as for Claude Code's variable): where a run of the tests has one, there is nothing to tell.
+    if ["CODEX_PATH", "CURSIO_CODEX"].iter().any(|name| std::env::var_os(name).is_some()) {
+        return;
+    }
+    let _as_cursio = crate::codex_bridge::AsCursio::begin();
+    let codex = known().into_iter().find(|adapter| adapter.name == "codex").expect("Codex is a known adapter");
+    let card = card_of(&codex).expect("the card of Codex names its program");
+    let line: Vec<String> = "npx -y @agentclientprotocol/codex-acp".split_whitespace().map(str::to_string).collect();
+
+    // No `codex` in any place: the relay would run the adapter's own by its bare name, so the package comes whole, program and all.
+    let none = Machine::new("adapters-own-codex-none");
+    assert_eq!(own_of(&none.w(), &codex), Own::Nothing);
+    assert!(!install_flags(&codex, lean_wanted(&none.w(), &codex)).contains(&"--omit=optional"), "the optional package that holds the program is fetched");
+    assert_eq!(fetch_plan(&none.w(), &line), Some(FetchPlan { whole: true, mb: card.whole_mb + card.lean_mb }));
+
+    // The person's own `codex` is in a folder of their PATH: the relay runs it, and the adapter's own program is left out.
+    let own = Machine::new("adapters-own-codex-found");
+    stage::executable(&own.bin.join("codex"), "#!/bin/sh\nexit 0\n");
+    assert_eq!(own_of(&own.w(), &codex), Own::Relay);
+    assert!(install_flags(&codex, lean_wanted(&own.w(), &codex)).contains(&"--omit=optional"), "the optional package is left out");
+    assert_eq!(fetch_plan(&own.w(), &line), Some(FetchPlan { whole: false, mb: card.lean_mb }));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_stop_ends_the_fetch_with_everything_npm_started_and_the_next_start_is_not_stopped() {

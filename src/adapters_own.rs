@@ -5,7 +5,8 @@
 //! 400 MB on disk), and run it when nothing else is named. A person who has the agent has that program already, and Cursio already points the adapter at it where it can
 //! (`acp::cli::own_program_env` for Claude Code's `CLAUDE_CODE_EXECUTABLE`, the relay of `codex_bridge` for Codex), so the copy that was fetched was never run. Here:
 //!   - `lean_wanted`: whether the install leaves the optional packages out (`npm install --omit=optional`), which is the case wherever the way to the person's program is open
-//!     (`npm_spec::Reach`); the first Thread then fetches the adapter and its libraries (12 MB for Claude Code, 3 MB for Codex) and not the program;
+//!     (`npm_spec::Reach`: for Codex only where a `codex` is named or found, for the relay has none to run otherwise); the first Thread then fetches the adapter and its libraries
+//!     (12 MB for Claude Code, 3 MB for Codex) and not the program;
 //!   - `program_is_missing`: npm treats a package that fails to arrive as optional and goes on without it, so an install whose line dropped after the small part "succeeds" and the
 //!     first Thread dies later with the adapter's own sentence (`Claude native binary not found for darwin-arm64`); a whole install is looked at for its program before it is put in
 //!     place, and the one that lacks it is told as `Reason::NoProgram`;
@@ -131,8 +132,9 @@ pub(crate) enum Own {
 pub(crate) fn own_of(w: &Where, adapter: &Adapter) -> Own {
     let Some(card) = card_of(adapter) else { return Own::Nothing };
     match card.reach {
+        // The relay runs the person's `codex`: where there is none to run (none named, none found) it stands in for nothing, and the package that carries the program comes whole.
         Reach::Relay => {
-            if crate::codex_bridge::adapter_runs_another_codex() {
+            if crate::codex_bridge::adapter_runs_another_codex(&own_dirs(w)) {
                 Own::Relay
             } else {
                 Own::Nothing

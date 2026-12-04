@@ -937,7 +937,9 @@ pub(super) fn agent_command(start: &Start) -> Built {
             && let Ok(exe) = std::env::current_exe()
             && is_cursio_file(&exe)
         {
-            cmd.env("CURSIO_CODEX", crate::codex_bridge::codex_program()).env("CODEX_PATH", exe);
+            // The person's `codex` goes by its whole way, found here before the adapter's folder is put first in the PATH below: a bare `codex` is looked up there by the relay, and the
+            // adapter's own script of that name is what it finds (a lean install has no program under it: `Missing optional dependency @openai/codex-darwin-arm64`).
+            cmd.env("CURSIO_CODEX", crate::codex_bridge::codex_program_in(&crate::agents::search_dirs())).env("CODEX_PATH", exe);
         }
         sock
     });
