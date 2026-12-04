@@ -1,6 +1,7 @@
 //! Two mends of the CI workflow that stood between a run and its verdict (b3698, b2016): the Tests step of the Linux job, and the dependency check
 //! on our own Mac. They are read as text, like the rest of this module; `release/runner/test_deny_check.sh` runs the script of the second one
-//! with a stand-in cargo, by hand like the other tests of `release/runner/`.
+//! with a stand-in cargo, by hand like the other tests of `release/runner/`. A third test holds the step that tells the two jobs that compile whether
+//! the crate is cut into packages.
 
 use super::*;
 
@@ -51,4 +52,43 @@ fn the_dependency_check_on_our_mac_fetches_in_a_loop_and_then_judges_offline() {
     }
     assert_eq!(code.last(), Some(&"fi"), "the check is the last thing the script does, so its status is the script's");
     assert!(!code.iter().any(|line| line.starts_with("exit 0") || line.contains("|| true")), "nothing in the script turns a failed check into a good job: {code:?}");
+}
+
+/// The crate may be cut into packages (a `core/Cargo.toml` in the checkout). A bare `cargo clippy --all-targets` or `cargo test` at the top then covers the app
+/// alone, and the rest would go unchecked without a word. So each of the two jobs that compile has ONE step, `The crate`, that asks once and sets `ALL_PACKAGES`
+/// (`--workspace`, or nothing) for the commands after it; the Linux job sets `FAST_PACKAGES` too, the opt-level 0 of the other packages for its tests. The step
+/// stands right after the guard, so the guard stays the first thing a job does on our own Mac. Every clippy and test command reads the names, unquoted because
+/// each is a flag or nothing (a quoted empty one would be an empty argument to cargo); no other step asks for the layout, and no command names `--workspace` itself,
+/// which would change the commands of the crate while it is one package. The dependency check reads the whole lock file and needs none of it.
+#[test]
+fn the_jobs_that_compile_ask_once_whether_the_crate_is_cut_and_every_command_follows_the_answer() {
+    let ci = read(".github/workflows/ci.yml");
+    let all = jobs(&ci);
+    for (job, commands, sets_fast) in [("linux", 3, true), ("macos", 2, false)] {
+        let steps = the_job(&all, job).steps();
+        let at = steps.iter().position(|step| field(step, "name").as_deref() == Some("The crate")).unwrap_or_else(|| panic!("the {job} job has a step called The crate"));
+        assert_eq!(at, 2, "{job}: The crate stands after the checkout and the guard, and before every command that reads what it sets");
+        let said = field(&steps[at], "run").expect("the step runs something");
+        assert!(said.contains("[ -f core/Cargo.toml ]"), "{job}: the step asks whether core/Cargo.toml is in the checkout: {said}");
+        assert!(said.contains("\"ALL_PACKAGES=--workspace\"") && said.contains("\"ALL_PACKAGES=\""), "{job}: the step sets ALL_PACKAGES to --workspace, or to nothing: {said}");
+        assert_eq!(said.contains("FAST_PACKAGES="), sets_fast, "{job}: only the Linux job sets FAST_PACKAGES, because only its tests are built at opt-level 0: {said}");
+        let mut readers = 0;
+        for (number, step) in steps.iter().enumerate() {
+            let Some(run) = field(step, "run") else { continue };
+            if number != at {
+                assert!(!run.contains("core/Cargo.toml") && !run.contains("--workspace"), "{job}: only the step The crate asks for the layout: {run}");
+            }
+            if run.contains("cargo clippy") || run.contains("cargo test") {
+                readers += 1;
+                assert!(number > at && run.contains(" $ALL_PACKAGES"), "{job}: this command does not cover every package when the crate is cut: {run}");
+                assert!(!run.contains("\"$ALL_PACKAGES\"") && !run.contains("\"$FAST_PACKAGES\""), "{job}: the names are read unquoted, so that an empty one leaves no argument: {run}");
+                if sets_fast && field(step, "name").as_deref() == Some("Tests") {
+                    assert!(run.contains("--config profile.release.package.cursio.opt-level=0 $ALL_PACKAGES $FAST_PACKAGES"), "{job}: the tests build every package at opt-level 0: {run}");
+                }
+            }
+        }
+        assert_eq!(readers, commands, "{job}: {commands} commands run clippy or the tests there");
+    }
+    let dependencies = the_job(&all, "dependencies").steps();
+    assert!(dependencies.iter().all(|step| field(step, "name").as_deref() != Some("The crate")), "the dependency check reads the whole lock file and asks nothing of the layout");
 }

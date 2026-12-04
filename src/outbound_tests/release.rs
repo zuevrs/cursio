@@ -112,10 +112,12 @@ fn the_reader_of_the_workflows_finds_every_step() {
     // jobs the Mac's build tools, the Linux job the Linux target and its clippy, the dependencies job cargo-deny of its own: twenty-three steps
     // (ten, eight and five), fifteen of them with a `run:`. The dmg job gained the same two guards: twenty-two steps in release.yml (twenty
     // and two), seventeen with a `run:`.
-    assert_eq!(ci.len(), 23, "ci.yml has twenty-three steps (ten, eight and five); the reader found {}", ci.len());
+    // MENDED to the new fact, not loosened: the crate may be cut into packages, and each of the two jobs that compile gained one step, `The crate`,
+    // that says so once (it has a `run:`): twenty-five steps in ci.yml (eleven, nine and five), seventeen of them with a `run:`.
+    assert_eq!(ci.len(), 25, "ci.yml has twenty-five steps (eleven, nine and five); the reader found {}", ci.len());
     assert_eq!(release.len(), 22, "release.yml has twenty-two steps (twenty and two); the reader found {}", release.len());
     let runs = ci.iter().chain(&release).filter(|step| step.value_of("run").is_some()).count();
-    assert_eq!(runs, 32, "fifteen steps of ci.yml and seventeen of release.yml have a `run:`; the reader found {runs}");
+    assert_eq!(runs, 34, "seventeen steps of ci.yml and seventeen of release.yml have a `run:`; the reader found {runs}");
 }
 
 /// `actions/checkout` leaves the run's token in `.git/config` unless it is told not to, and every later step (cargo runs the `build.rs`

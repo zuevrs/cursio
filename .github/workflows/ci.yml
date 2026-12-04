@@ -20,6 +20,10 @@ name: CI
 #   it asks for macOS too. Our own Mac costs nothing a minute. With no variable it stays as it was, by hand, on a version tag and once a
 #   week, and the box is not read, because GitHub's macOS minutes cost ten times as much as Linux ones in a private repository. (A public
 #   repository pays nothing for them: then delete the second half of that `if:`.)
+# * The crate. One package today. When core/Cargo.toml is in the checkout the crate is cut into packages, and cargo run at the top of it
+#   then covers the app alone unless told otherwise: the step "The crate" of the two jobs that compile says so once (ALL_PACKAGES is
+#   --workspace, and FAST_PACKAGES is the fast profile of the other packages for the Linux tests), and their clippy and test commands
+#   read the two names. With no such file both are empty and each command is what it was.
 # * The dependencies, in every run (the weekly one too): licences, known vulnerabilities and where the code comes from (see deny.toml).
 #
 # A pull request from a FORK never runs on our own Mac (it would be a stranger's code on our machine): the `if:` of every job says so,
@@ -74,6 +78,20 @@ jobs:
       - name: Wait for a quiet Mac
         if: runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh
+      # One package or several: see "The crate" at the top. Read once, here, after the guard (which stays the first thing a job does on our
+      # own Mac), and used by the commands below. They read the two names unquoted on purpose: each is a flag, a few flags or nothing.
+      - name: The crate
+        shell: bash
+        run: |
+          if [ -f core/Cargo.toml ]; then
+            echo "ALL_PACKAGES=--workspace" >> "$GITHUB_ENV"
+            echo "FAST_PACKAGES=--config profile.release.package.cursio-core.opt-level=0 --config profile.release.package.cursio-testkit.opt-level=0" >> "$GITHUB_ENV"
+            echo "The crate is cut into packages: every command below covers all of them."
+          else
+            echo "ALL_PACKAGES=" >> "$GITHUB_ENV"
+            echo "FAST_PACKAGES=" >> "$GITHUB_ENV"
+            echo "The crate is one package."
+          fi
       # GitHub's machines have no compiler of ours: this action installs it. Not on our own Mac: its toolchain is the machine's own, the
       # other builds on the machine use it, and the action reinstalls it with the minimal profile (it took clippy out of it under them).
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -99,7 +117,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.environment == 'github-hosted'
       - name: Clippy
-        run: cargo clippy --locked --release --all-targets --no-default-features -- -D warnings
+        run: cargo clippy --locked --release --all-targets --no-default-features $ALL_PACKAGES -- -D warnings
       # A test that fails in the whole run and passes alone is one that the load of the runner broke: it is run again alone and does not make
       # the job red; one that fails alone too does (release/runner/retest_alone.sh, the local gate's own rule). --no-fail-fast keeps every
       # target of cargo in the run, so that none is left unrun behind a failure that passes alone.
@@ -111,14 +129,14 @@ jobs:
       - name: Tests
         env:
           RUST_MIN_STACK: "67108864"
-        run: bash release/runner/retest_alone.sh cargo test --locked --release --no-default-features --no-fail-fast --config profile.release.package.cursio.opt-level=0
+        run: bash release/runner/retest_alone.sh cargo test --locked --release --no-default-features --no-fail-fast --config profile.release.package.cursio.opt-level=0 $ALL_PACKAGES $FAST_PACKAGES
       # What the local gate does for the Linux computers: GitHub's Linux runner builds that target natively and needs neither step.
       - name: Linux target (our own Mac)
         if: runner.environment == 'self-hosted'
         run: rustup target add x86_64-unknown-linux-gnu
       - name: Clippy for the Linux target (our own Mac)
         if: runner.environment == 'self-hosted'
-        run: cargo clippy --locked --release --no-default-features --target x86_64-unknown-linux-gnu --all-targets -- -D warnings
+        run: cargo clippy --locked --release --no-default-features --target x86_64-unknown-linux-gnu --all-targets $ALL_PACKAGES -- -D warnings
       - name: Let the Mac go
         if: always() && runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh release
@@ -150,6 +168,17 @@ jobs:
       - name: Wait for a quiet Mac
         if: runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh
+      # One package or several: as in the Linux job above.
+      - name: The crate
+        shell: bash
+        run: |
+          if [ -f core/Cargo.toml ]; then
+            echo "ALL_PACKAGES=--workspace" >> "$GITHUB_ENV"
+            echo "The crate is cut into packages: every command below covers all of them."
+          else
+            echo "ALL_PACKAGES=" >> "$GITHUB_ENV"
+            echo "The crate is one package."
+          fi
       # GitHub's machines have no compiler of ours: this action installs it. Not on our own Mac: its toolchain is the machine's own, the
       # other builds on the machine use it, and the action reinstalls it with the minimal profile (it took clippy out of it under them).
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -176,13 +205,13 @@ jobs:
       # With `--features offscreen`, the shape the tests are written for (docs/REFERENCE.md): many test modules use what
       # `gpui-kit/test-support` gives, so the plain window shape does not compile its own test target.
       - name: Clippy
-        run: cargo clippy --locked --release --all-targets --features offscreen -- -D warnings
+        run: cargo clippy --locked --release --all-targets --features offscreen $ALL_PACKAGES -- -D warnings
       # No test is left out: the eight that failed on a runner (they read the browsers and editors of the machine, the speed of its
       # frames and threads, or its clock) were made independent of it. A test that fails here and never in a local gate is a test that
       # reads the machine: mend the test, and do not skip it. One that fails only when the whole run is loaded is run again alone and does not
       # make the job red (it is named in the job's summary, to be mended); one that fails alone too does (release/runner/retest_alone.sh).
       - name: Tests
-        run: bash release/runner/retest_alone.sh cargo test --locked --release --features offscreen --no-fail-fast
+        run: bash release/runner/retest_alone.sh cargo test --locked --release --features offscreen --no-fail-fast $ALL_PACKAGES
       - name: Let the Mac go
         if: always() && runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh release

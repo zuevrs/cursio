@@ -394,7 +394,9 @@ fn the_linux_job_also_checks_the_linux_target_on_our_mac() {
         assert_eq!(field(&linux[at], "if").as_deref(), Some("runner.environment == 'self-hosted'"), "the Linux target is checked on our own machine only");
     }
     let line = field(&linux[at_clippy], "run").unwrap();
-    assert_eq!(line, "cargo clippy --locked --release --no-default-features --target x86_64-unknown-linux-gnu --all-targets -- -D warnings", "the same command as the gate's");
+    // MENDED to the new fact, not loosened: when the crate is cut into packages the gate's own command names every package, so the command now ends in the name
+    // `$ALL_PACKAGES` that the step `The crate` sets (`--workspace` then, nothing while the crate is one package: the command as it was).
+    assert_eq!(line, "cargo clippy --locked --release --no-default-features --target x86_64-unknown-linux-gnu --all-targets $ALL_PACKAGES -- -D warnings", "the same command as the gate's");
 }
 
 #[test]
