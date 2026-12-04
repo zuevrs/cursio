@@ -129,6 +129,8 @@ mod newroom;
 // chooses what runs in it (`design32_new_tab_start_page`; it took the place of the grid that `design29_new_tab_start_screen` drew in the room of an empty Thread).
 pub(crate) mod start_page;
 mod notes;
+// How freely omp acts, as the chip of the access (its `tools.approvalMode`, which omp does not tell a window as an option of the session).
+mod omp_approval;
 mod omp_settings;
 // The sheet of omp's settings over the screen of omp that a pane shows (`workspace::omp_door`), held by the pane.
 pub(crate) use omp_settings::Door as OmpDoor;
@@ -2160,6 +2162,7 @@ impl ChatView {
                 this.logout_sheet_follows(cx);
                 this.info_sheet_follows(cx);
                 this.keep_time(cx);
+                this.approval_follows(cx);
                 cx.notify();
             }),
             cx.on_app_quit(|this, cx| {
@@ -2393,6 +2396,8 @@ impl ChatView {
         view.draft_restore(window, cx);
         view.address(window, cx);
         view.keep_time(cx);
+        // A Thread of omp that is already up when its window is made (a pane that comes back from omp's own screen) has no event to wait for: its approval is read now.
+        view.approval_follows(cx);
         view.read_earlier_prompts(cx);
         view
     }

@@ -211,8 +211,9 @@ fn the_table_never_says_what_an_agents_own_card_denies() {
         let kind = if at.option == "mode" { look.mode_kind(at.value) } else { look.other_kind(at.option, at.value) };
         assert_eq!(kind, Some(ModeKind::Plan), "{:?}: `{}` of `{}` is a plan by its card", at.agent, at.value, at.option);
     }
-    // Every row of the table is for the option `mode`: the table is of the mode's values, which `chat_options::fixtures` carry.
-    assert!(TABLE.iter().all(|fact| fact.option == "mode"));
+    // Mended to the new fact (omp's approval chip): every row of the table is for the option `mode`, which `chat_options::fixtures` carry, except omp's three. They are for its `tools.approvalMode`:
+    // omp tells no mode over its own protocol, and the window gives the footer that setting of its config as the mode (`omp_approval`, `tests/omp_approval_rule.rs`).
+    assert!(TABLE.iter().all(|fact| fact.option == "mode" || (fact.agent == VendorId::Omp && fact.option == "tools.approvalMode")));
 }
 
 #[test]

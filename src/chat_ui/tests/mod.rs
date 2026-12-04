@@ -48,6 +48,8 @@ mod model_menu_plan;
 mod models_odd_shapes;
 mod form_calm_rule;
 mod composer_row_rule;
+// omp's approval mode as the mode of the access chip, as data (`omp_approval`).
+mod omp_approval_rule;
 mod foot_chain_picture;
 mod cache_hint;
 mod attach_fill;

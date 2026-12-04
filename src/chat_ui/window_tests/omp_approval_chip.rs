@@ -1,0 +1,384 @@
+//! omp's approval mode as the access chip of a Thread of omp, in the window: what the chip says and its menu holds, what a press does to omp's config (and that the session is told nothing),
+//! what the Thread says of the change, and when no chip is made at all. The data is `tests/omp_approval_rule.rs`. No real omp is run: `omp config` is a stand-in that holds the one
+//! value (`ApprovalRunner`), put in the place of the program (`stand_in_for_omp`), and the Thread is told by hand what omp over its own protocol tells: its model and how much it
+//! thinks, and no mode.
+
+use super::model_notes::{lines, press, reds, seen, step};
+use super::*;
+use crate::chat_ui::access::{self, Level};
+use crate::chat_ui::omp_approval::ID;
+use crate::omp_config::{Error, Out, Runner};
+use crate::testkit::chat_options::fixtures;
+use serde_json::json;
+use std::sync::{Arc, Mutex};
+
+const ASKED: &str = "config get tools.approvalMode --json";
+
+/// omp's `config` for the one setting: it holds a value, says it for `get`, takes a new one for `set`, and writes down every call it was asked.
+struct ApprovalRunner {
+    held: Mutex<String>,
+    calls: Mutex<Vec<String>>,
+    /// What the next `set` fails with, as its stderr.
+    refuses: Mutex<Option<String>>,
+    /// The layer that `set` says decides the value above the config.
+    overridden: Mutex<Option<String>>,
+    /// `get` fails.
+    unreadable: Mutex<bool>,
+}
+
+impl ApprovalRunner {
+    fn holding(value: &str) -> Arc<Self> {
+        Arc::new(Self {
+            held: Mutex::new(value.to_string()),
+            calls: Mutex::new(Vec::new()),
+            refuses: Mutex::new(None),
+            overridden: Mutex::new(None),
+            unreadable: Mutex::new(false),
+        })
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn held(&self) -> String {
+        self.held.lock().unwrap().clone()
+    }
+
+    /// Somebody else changes the file: omp's own screen, or the settings sheet.
+    fn changed_outside(&self, value: &str) {
+        *self.held.lock().unwrap() = value.to_string();
+    }
+
+    fn refuse_next(&self, stderr: &str) {
+        *self.refuses.lock().unwrap() = Some(stderr.to_string());
+    }
+
+    fn say_overridden_by(&self, layer: &str) {
+        *self.overridden.lock().unwrap() = Some(layer.to_string());
+    }
+
+    fn cannot_be_read(&self) {
+        *self.unreadable.lock().unwrap() = true;
+    }
+}
+
+impl Runner for ApprovalRunner {
+    fn run(&self, args: &[String]) -> Result<Out, Error> {
+        self.calls.lock().unwrap().push(args.join(" "));
+        let words: Vec<&str> = args.iter().map(String::as_str).collect();
+        let said = |stdout: String| Ok(Out { stdout, stderr: String::new(), status: 0 });
+        let failed = |stderr: &str| Ok(Out { stdout: String::new(), stderr: stderr.to_string(), status: 1 });
+        match words.as_slice() {
+            ["config", "get", "tools.approvalMode", "--json"] => {
+                if *self.unreadable.lock().unwrap() {
+                    return failed("Error: could not read config.yml");
+                }
+                said(json!({"key": "tools.approvalMode", "value": self.held(), "type": "enum", "description": "When omp asks before it runs a tool"}).to_string())
+            }
+            ["config", "set", "tools.approvalMode", value, "--json"] => {
+                if let Some(stderr) = self.refuses.lock().unwrap().take() {
+                    return failed(&stderr);
+                }
+                *self.held.lock().unwrap() = value.to_string();
+                let mut body = json!({"key": "tools.approvalMode", "value": value});
+                if let Some(layer) = self.overridden.lock().unwrap().clone() {
+                    body["overriddenBy"] = json!(layer);
+                }
+                said(body.to_string())
+            }
+            other => failed(&format!("unexpected args: {other:?}")),
+        }
+    }
+}
+
+fn hello(who: &str) -> Event {
+    Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s-omp".into()) }
+}
+
+/// What omp over its own protocol (`omp --mode rpc`) tells of what can be changed: its model and how much it thinks, and NO mode (`omp_rpc`).
+fn native_settings() -> Event {
+    let mut said = fixtures::omp_reasoning();
+    said["configOptions"].as_array_mut().expect("omp has options").retain(|option| option["id"] != "mode");
+    said.as_object_mut().expect("an object").remove("modes");
+    Event::Settings { items: fixtures::learned(&said) }
+}
+
+/// A Thread of omp that is up, as omp's own protocol tells it.
+fn omp_says() -> Vec<Event> {
+    vec![hello("omp"), Event::Rewindable { can: true }, native_settings()]
+}
+
+fn frame() -> String {
+    format!("chat-setting-{ID}")
+}
+
+fn row_name(value: &str) -> String {
+    format!("chat-setting-{ID}-{}", crate::probe::slug(value, || "value".to_string()))
+}
+
+/// What the chip says and holds now, as the bar is given it.
+fn chip(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<access::Plan> {
+    cx.update(|cx| {
+        let setup = view.read(cx).setup(cx);
+        access::plan_of(&setup.who, &setup.footer, None)
+    })
+}
+
+fn words_of(cx: &mut TestAppContext, view: &Entity<ChatView>) -> String {
+    chip(cx, view).map(|plan| plan.words).unwrap_or_default()
+}
+
+/// A Thread of omp over `said` with `omp`'s config in the place of the program, a turn in it when `after_a_turn`, drawn once.
+fn omp_window(
+    cx: &mut TestAppContext,
+    omp: &Arc<ApprovalRunner>,
+    after_a_turn: bool,
+) -> (impl Drop + use<>, WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let in_place = crate::chat_ui::stand_in_for_omp(omp.clone());
+    let mut said = omp_says();
+    if after_a_turn {
+        said.extend(one_turn());
+    }
+    let (guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.run_until_parked();
+    step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
+    (in_place, guard, handle, terminal, view)
+}
+
+#[gpui_kit::test]
+fn a_thread_of_omp_that_is_up_has_the_access_chip_made_of_omps_config_and_its_menu_has_a_row_for_each_value(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("yolo");
+    let (_in_place, _guard, handle, _terminal, view) = omp_window(cx, &omp, false);
+    assert_eq!(omp.calls(), [ASKED], "read once, as the sheet reads it, when the window was made over a Thread that was up");
+    let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
+    assert!(
+        boxes.contains_key("chat-opt-mode") && boxes.contains_key("chat-access-words") && boxes.contains_key(&frame()),
+        "the chip of the access is in the bar, with the word on it: {:?}",
+        names_with(&boxes, "chat-")
+    );
+    let plan = chip(cx, &view).expect("a chip");
+    assert_eq!((plan.words.as_str(), plan.level), ("Full access", Some(Level::Full)), "omp asks about nothing unless it was told to, and the chip says it");
+
+    press(cx, handle, &frame());
+    let open = seen(cx, handle);
+    let at = |value: &str| *open.get(&row_name(value)).unwrap_or_else(|| panic!("a row of {value}: {:?}", names_with(&open, &format!("chat-setting-{ID}-"))));
+    let (ask, write, yolo, remember) = (at("always-ask"), at("write"), at("yolo"), at("always-ask-cached"));
+    assert!(ask.1 < write.1 && write.1 < yolo.1, "the levels from the most careful to the freest: {ask:?} {write:?} {yolo:?}");
+    assert!(remember.1 > yolo.1 + yolo.3 - 1.0, "and the value that is no level under them: {yolo:?} {remember:?}");
+    assert_eq!(names_with(&open, &format!("chat-setting-{ID}-")).len(), 4, "the four values of omp and nothing else: {:?}", names_with(&open, "chat-setting-"));
+    assert!(!open.contains_key("chat-access-plan-track"), "no switch of a plan: omp's has none here");
+}
+
+#[gpui_kit::test]
+fn a_thread_that_comes_up_after_its_window_is_given_the_chip_once_it_says_it_is_omp_and_no_other_agent_is_asked_about_it(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("write");
+    let _in_place = crate::chat_ui::stand_in_for_omp(omp.clone());
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.run_until_parked();
+    assert_eq!(omp.calls(), Vec::<String>::new(), "the Thread of Claude Code asks omp for nothing");
+    assert!(chip(cx, &view).is_none(), "and has no chip of the approval");
+
+    // The pane notifies its watchers after a batch of what the agent said (`hear_chat`'s caller); `hears` is the test's way in and does not, so the notice is made here.
+    step(cx, handle, |_, cx| terminal.update(cx, |terminal, cx| { terminal.hears(&omp_says(), cx); cx.notify(); }));
+    cx.run_until_parked();
+    assert_eq!(omp.calls(), [ASKED], "omp was said to be up: its config is read");
+    assert_eq!(words_of(cx, &view), "Auto-accept edits", "and the chip says what the config holds");
+    let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
+    assert!(boxes.contains_key("chat-opt-mode"), "the chip is drawn: {:?}", names_with(&boxes, "chat-"));
+
+    // What omp tells after that does not read the config again.
+    step(cx, handle, |_, cx| terminal.update(cx, |terminal, cx| { terminal.hears(&[hello("omp"), native_settings()], cx); cx.notify(); }));
+    cx.run_until_parked();
+    assert_eq!(omp.calls(), [ASKED], "once is enough: the chip is kept by the Thread");
+}
+
+#[gpui_kit::test]
+fn a_level_picked_in_the_menu_is_written_to_omps_config_and_not_said_to_the_session_the_chip_says_it_and_the_thread_notes_it(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("yolo");
+    let (_in_place, _guard, handle, terminal, view) = omp_window(cx, &omp, true);
+    forget_told();
+    press(cx, handle, &frame());
+    seen(cx, handle);
+    press(cx, handle, &row_name("always-ask"));
+    assert_eq!(words_of(cx, &view), "Supervised", "the chip says the pick at once, before omp has answered");
+    cx.run_until_parked();
+    assert_eq!(omp.calls(), [ASKED, "config set tools.approvalMode always-ask --json"], "the config is written, by the sheet's own call");
+    assert_eq!(omp.held(), "always-ask");
+    assert_eq!(said_so(), Vec::<chat::Input>::new(), "the session is told nothing: the approval is a setting of omp's config, no option of the session");
+    assert_eq!(lines(cx, &terminal), ["Approval mode set to Supervised."], "the Thread says it as it says the change of any setting");
+    assert_eq!(words_of(cx, &view), "Supervised");
+    let drawn = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
+    assert!(drawn.contains_key("chat-opt-mode-mark"), "the chip has the picture of its level: {:?}", names_with(&drawn, "chat-"));
+
+    // A second pick says its own words in the place of the first: one line.
+    press(cx, handle, &frame());
+    seen(cx, handle);
+    press(cx, handle, &row_name("always-ask-cached"));
+    cx.run_until_parked();
+    assert_eq!(omp.held(), "always-ask-cached");
+    assert_eq!(lines(cx, &terminal), ["Approval mode set to Ask and remember."], "one line, with the last of the run");
+    let plan = chip(cx, &view).expect("a chip");
+    assert_eq!((plan.words.as_str(), plan.level), ("Ask and remember", None), "the value that is no level says omp's words, and no level row is lit");
+
+    // Back to where the run began: nothing to say, and the line goes.
+    press(cx, handle, &frame());
+    seen(cx, handle);
+    press(cx, handle, &row_name("yolo"));
+    cx.run_until_parked();
+    assert_eq!(omp.held(), "yolo");
+    assert_eq!(lines(cx, &terminal), Vec::<String>::new(), "the Thread is as it was before the first press");
+    assert_eq!(said_so(), Vec::<chat::Input>::new());
+}
+
+#[gpui_kit::test]
+fn a_pick_in_a_thread_where_nobody_has_written_leaves_no_line_and_the_pick_that_is_already_on_changes_nothing(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("yolo");
+    let (_in_place, _guard, handle, terminal, view) = omp_window(cx, &omp, false);
+    press(cx, handle, &frame());
+    seen(cx, handle);
+    press(cx, handle, &row_name("write"));
+    cx.run_until_parked();
+    assert_eq!(omp.held(), "write", "the config is written");
+    assert_eq!(lines(cx, &terminal), Vec::<String>::new(), "no line in a Thread with no word of the person in it: the chip under the field says the value");
+    assert_eq!(words_of(cx, &view), "Auto-accept edits");
+    // The row that is lit says the same again: nothing is written.
+    let before = omp.calls();
+    press(cx, handle, &frame());
+    seen(cx, handle);
+    press(cx, handle, &row_name("write"));
+    cx.run_until_parked();
+    assert_eq!(omp.calls(), before, "the value that is on is not written again");
+}
+
+#[gpui_kit::test]
+fn picks_that_come_while_a_write_is_under_way_are_written_one_after_the_other_and_the_last_is_what_stays(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("yolo");
+    let (_in_place, _guard, _handle, terminal, view) = omp_window(cx, &omp, true);
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            assert!(view.approval_pick("always-ask", cx), "the first is taken");
+            assert!(view.approval_pick("always-ask-cached", cx), "and the second, which waits for the first");
+            assert!(view.approval_pick("write", cx), "and the third, which takes the place of the second");
+            assert!(!view.approval_pick("no such mode", cx), "a value that is none of omp's four is not taken");
+        });
+    });
+    assert_eq!(words_of(cx, &view), "Auto-accept edits", "the chip says the last pick at once");
+    cx.run_until_parked();
+    assert_eq!(
+        omp.calls(),
+        [ASKED, "config set tools.approvalMode always-ask --json", "config set tools.approvalMode write --json"],
+        "one call at a time, the pick that was overtaken is not written: two writers never race for the file"
+    );
+    assert_eq!(omp.held(), "write");
+    assert_eq!(lines(cx, &terminal), ["Approval mode set to Auto-accept edits."]);
+    assert_eq!(words_of(cx, &view), "Auto-accept edits");
+}
+
+#[gpui_kit::test]
+fn a_write_that_omp_refuses_takes_the_chip_back_to_what_the_config_holds_and_the_thread_says_why(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("yolo");
+    let (_in_place, _guard, handle, terminal, view) = omp_window(cx, &omp, true);
+    omp.refuse_next("Error: could not write config.yml: permission denied");
+    press(cx, handle, &frame());
+    seen(cx, handle);
+    press(cx, handle, &row_name("always-ask"));
+    assert_eq!(words_of(cx, &view), "Supervised", "the chip says the pick until omp has said");
+    cx.run_until_parked();
+    assert_eq!(omp.held(), "yolo", "nothing was written");
+    assert_eq!(words_of(cx, &view), "Full access", "the chip is back to what the config holds");
+    assert_eq!(reds(cx, &terminal), ["The approval mode was not changed: could not write config.yml: permission denied"], "red, and in omp's own words of why");
+    assert_eq!(lines(cx, &terminal), Vec::<String>::new(), "and no line says that the mode was set");
+    // The next pick is written as usual.
+    press(cx, handle, &frame());
+    seen(cx, handle);
+    press(cx, handle, &row_name("always-ask"));
+    cx.run_until_parked();
+    assert_eq!((omp.held(), words_of(cx, &view)), ("always-ask".to_string(), "Supervised".to_string()));
+}
+
+#[gpui_kit::test]
+fn a_value_that_a_layer_above_the_config_decides_is_said_after_the_note_of_the_change(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("yolo");
+    let (_in_place, _guard, handle, terminal, _view) = omp_window(cx, &omp, true);
+    omp.say_overridden_by("project");
+    press(cx, handle, &frame());
+    seen(cx, handle);
+    press(cx, handle, &row_name("always-ask"));
+    cx.run_until_parked();
+    assert_eq!(lines(cx, &terminal), ["Approval mode set to Supervised.", "This project's settings win here"], "the change, and who decides above it, in the words of the sheet");
+}
+
+#[gpui_kit::test]
+fn a_thread_whose_config_cannot_be_read_has_no_chip_and_is_not_asked_again_until_it_comes_back_to_ready(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("yolo");
+    omp.cannot_be_read();
+    let (_in_place, _guard, handle, terminal, view) = omp_window(cx, &omp, false);
+    assert!(chip(cx, &view).is_none(), "nothing is made up for a value that was not read");
+    let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
+    assert!(!boxes.contains_key("chat-opt-mode"), "{:?}", names_with(&boxes, "chat-"));
+    step(cx, handle, |_, cx| terminal.update(cx, |terminal, cx| terminal.hears(&[native_settings(), native_settings()], cx)));
+    cx.run_until_parked();
+    assert_eq!(omp.calls(), [ASKED], "asked once and not at every word of omp's");
+}
+
+#[gpui_kit::test]
+fn the_settings_sheet_that_is_closed_reads_the_mode_again_because_it_may_have_changed_it(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("yolo");
+    let (_in_place, _guard, handle, _terminal, view) = omp_window(cx, &omp, false);
+    assert_eq!(words_of(cx, &view), "Full access");
+    let runner: Arc<dyn Runner + Send + Sync> = omp.clone();
+    step(cx, handle, |window, cx| view.update(cx, |view, cx| view.open_omp_settings_with_runner(runner, None, None, window, cx)));
+    cx.run_until_parked();
+    // The sheet's Tools tab (or omp's own screen) writes the file.
+    omp.changed_outside("write");
+    assert_eq!(words_of(cx, &view), "Full access", "the chip does not know yet");
+    step(cx, handle, |window, cx| view.update(cx, |view, cx| view.close_omp_settings(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(words_of(cx, &view), "Auto-accept edits", "the sheet was closed: the file is read again");
+}
+
+#[gpui_kit::test]
+fn the_key_that_steps_the_mode_of_an_agent_never_walks_omps_approval_whose_config_every_omp_shares(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("always-ask");
+    let (_in_place, _guard, _handle, _terminal, view) = omp_window(cx, &omp, true);
+    assert_eq!(words_of(cx, &view), "Supervised");
+    forget_told();
+    let stepped = cx.update(|cx| view.update(cx, |view, cx| view.step_mode(cx)));
+    cx.run_until_parked();
+    assert!(!stepped, "the key is left to the window, as it is for an agent with no mode");
+    assert_eq!(omp.calls(), [ASKED], "nothing was written");
+    assert_eq!((omp.held(), words_of(cx, &view)), ("always-ask".to_string(), "Supervised".to_string()));
+    assert_eq!(said_so(), Vec::<chat::Input>::new());
+}
+
+#[gpui_kit::test]
+fn omp_over_acp_keeps_its_own_list_of_modes_and_its_config_is_not_asked_at_all(cx: &mut TestAppContext) {
+    // `omp acp` tells a Default and a Plan of its own: that list is the chip's.
+    let omp = ApprovalRunner::holding("yolo");
+    let _in_place = crate::chat_ui::stand_in_for_omp(omp.clone());
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("omp"), Event::Settings { items: fixtures::learned(&fixtures::omp_reasoning()) }]);
+    cx.run_until_parked();
+    let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
+    assert!(boxes.contains_key("chat-opt-mode"), "the chip of its Default and Plan is there: {:?}", names_with(&boxes, "chat-"));
+    let plan = chip(cx, &view).expect("a chip");
+    assert!(plan.own.is_some() && plan.option == "mode", "its own list, not the approval: {plan:?}");
+    assert_eq!(omp.calls(), Vec::<String>::new(), "omp's config is not asked");
+}
+
+#[gpui_kit::test]
+fn a_thread_that_omp_was_started_on_with_a_flag_that_sets_the_mode_has_no_chip_and_omp_is_not_asked(cx: &mut TestAppContext) {
+    // `--approval-mode` (and `--auto-approve`, `--yolo`) win over the config for that run: a change of the config would not reach it, so the chip would say what is not so.
+    let omp = ApprovalRunner::holding("yolo");
+    let _in_place = crate::chat_ui::stand_in_for_omp(omp.clone());
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let line = "\"$CURSIO_BIN\" acp --name \"omp\" -- omp --mode rpc --approval-mode always-ask";
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.remember_chat_command(Some(line.to_string()))));
+    assert!(cx.update(|cx| terminal.read(cx).chat_command().is_some()), "the Thread knows the line it was started with");
+    step(cx, handle, |_, cx| terminal.update(cx, |terminal, cx| terminal.hears(&omp_says(), cx)));
+    cx.run_until_parked();
+    assert_eq!(omp.calls(), Vec::<String>::new(), "a run with a mode of its own is not asked about it");
+    assert!(chip(cx, &view).is_none(), "and has no chip of the approval");
+    let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
+    assert!(!boxes.contains_key("chat-opt-mode"), "{:?}", names_with(&boxes, "chat-"));
+}

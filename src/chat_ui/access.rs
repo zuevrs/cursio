@@ -8,7 +8,8 @@
 //! `agent`) shows the agent's own words on the chip and no level, and is a row of its own under the levels, in the agent's own words with its own note (`Plan::others`): the chip is
 //! the one door to the mode, since the menu of the model has no row for it, so every value that the agent has is a row here and a Thread that stands in one of them can be put
 //! back. The start lines of an agent and what they allow are `vendors::power`'s, which this does not touch: that table is about what a helper may be started with, this one is
-//! about what a person sees and chooses.
+//! about what a person sees and chooses. omp has no mode among the options it tells a window: how freely it acts is `tools.approvalMode` of its own config, which the Thread reads and writes itself and
+//! gives the footer as the agent's mode (`omp_approval`), so its chip is made by this table like the others.
 //!
 //! A row sends the agent's own option change by the path the model's menu rows use (`ChatView::set`), so the Thread keeps the same quiet note (`Mode set to Accept Edits.`). This
 //! never answers a helper's ask and never raises the power of a helper above its Manager: those are the server's (`server_power`), and a change of mode here is the person's own.
@@ -95,6 +96,12 @@ pub(super) const TABLE: &[Fact] = &[
     fact(VendorId::Gemini, "mode", "default", Level::Supervised),
     fact(VendorId::Gemini, "mode", "autoEdit", Level::AutoEdits),
     fact(VendorId::Gemini, "mode", "yolo", Level::Full),
+    // omp's `tools.approvalMode`, which the window reads from omp's config and gives the footer as its mode (`omp_approval`). By omp's own table of what each value auto-approves: `always-ask` reads and asks
+    // before a write and a command, `write` reads and writes and asks before a command, `yolo` asks about nothing. `always-ask-cached` asks for more than the first does (it asks before a file it has not
+    // been granted is read too), so it is no level and shows omp's own words.
+    fact(VendorId::Omp, super::omp_approval::ID, "always-ask", Level::Supervised),
+    fact(VendorId::Omp, super::omp_approval::ID, "write", Level::AutoEdits),
+    fact(VendorId::Omp, super::omp_approval::ID, "yolo", Level::Full),
 ];
 
 /// Where an agent has its plan, as a value to switch on.
@@ -106,7 +113,8 @@ pub(super) struct PlanAt {
 }
 
 /// The agents that have levels and a plan beside them, and where the plan is: in the mode for Claude and Gemini, in a `collaboration_mode` of its own for the newest Codex (whose mode is
-/// the level). An agent that has a `plan` and no levels (omp, Cursor Agent, OpenCode, dsh) has it as a row of its own list of modes, which its chip opens.
+/// the level). An agent that has a `plan` and no levels (Cursor Agent, OpenCode, dsh, and omp over `acp`, which tells a Default and a Plan) has it as a row of its own list of modes, which its chip
+/// opens; omp on its own protocol has no plan to switch, its chip is the approval's levels alone.
 pub(super) const PLANS: &[PlanAt] = &[
     PlanAt { agent: VendorId::Claude, option: "mode", value: "plan" },
     PlanAt { agent: VendorId::Codex, option: "collaboration_mode", value: "plan" },
@@ -407,13 +415,11 @@ impl ChatView {
                     let margin = if before_words { field::ink_margin(level.picture()) } else { 0.0 };
                     vec![named(div().flex_none().mr(px(margin)).child(picture), || "chat-opt-mode-mark".to_string()).into_any_element()]
                 }
-                None => setup
-                    .settings
-                    .iter()
-                    .find(|setting| setting.id == plan.option)
-                    .and_then(|setting| mode_rows::chip_lead(mode_rows::look_of(&setup.who), &setting.id, &setting.current, setting.current_name(), ink, theme))
-                    .into_iter()
-                    .collect(),
+                // The value that the agent's option holds and its name for it; omp's approval is no option of the session, so the chip's own words stand for it.
+                None => {
+                    let (value, name) = setup.settings.iter().find(|setting| setting.id == plan.option).map_or((plan.current.as_str(), plan.words.as_str()), |setting| (setting.current.as_str(), setting.current_name()));
+                    mode_rows::chip_lead(mode_rows::look_of(&setup.who), &plan.option, value, name, ink, theme).into_iter().collect()
+                }
             }
         };
         let mut parts = mark(true);

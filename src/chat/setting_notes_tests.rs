@@ -3,7 +3,7 @@
 //! move that comes back to where the run began takes the note away, and an agent's refusal leaves its red note alone. A Thread that nobody has written to
 //! has no note for a press, because the chip under its field already says the value (`fix474`); a typed command answers there as everywhere.
 
-use super::setting_notes::{Called, Noted, WHAT_CONTEXT, WHAT_MODE, WHAT_MODEL, WHAT_THINKING, drawn, set_words};
+use super::setting_notes::{Called, Noted, WHAT_APPROVAL, WHAT_CONTEXT, WHAT_MODE, WHAT_MODEL, WHAT_THINKING, drawn, set_words};
 use super::*;
 
 fn setting(id: &str, category: &str, current: &str, values: &[&str]) -> Setting {
@@ -404,7 +404,7 @@ fn the_run_is_about_one_setting_by_its_words_as_well_as_its_id() {
     assert_eq!(words(&log), vec!["Model set to B.", "Context set to 1M."]);
 }
 
-/// What the window draws for the note of a change is `what: title`, whichever of the four things changed, and a title keeps whatever it holds (a full stop, the words
+/// What the window draws for the note of a change is `what: title`, whichever of the five things changed, and a title keeps whatever it holds (a full stop, the words
 /// `set to`); a note that is not the words of `set_words` has none, so every other note is drawn as it was.
 #[test]
 fn the_drawn_words_of_a_change_are_what_it_is_of_and_its_title_and_no_other_note_has_any() {
@@ -413,11 +413,12 @@ fn the_drawn_words_of_a_change_are_what_it_is_of_and_its_title_and_no_other_note
         (WHAT_MODEL, "Claude Opus 4.1", "Model: Claude Opus 4.1"),
         (WHAT_MODE, "build", "Mode: build"),
         (WHAT_CONTEXT, "1M", "Context: 1M"),
+        (WHAT_APPROVAL, "Ask and remember", "Approval mode: Ask and remember"),
         (WHAT_MODEL, "GPT-5.2 set to go.", "Model: GPT-5.2 set to go."),
     ] {
         assert_eq!(drawn(&set_words(what, title)).as_deref(), Some(said), "{what} {title}");
     }
-    for not in ["", "Model set to", "Model set to .", "Model set to  .", "Sandbox set to Read only.", "model set to x.", "effort did not change to high: no", "Continued with Codex", "Thinking: Default"] {
+    for not in ["", "Model set to", "Model set to .", "Model set to  .", "Sandbox set to Read only.", "Approval mode set to", "approval mode set to x.", "model set to x.", "effort did not change to high: no", "Continued with Codex", "Thinking: Default"] {
         assert_eq!(drawn(not), None, "{not:?}");
     }
 }

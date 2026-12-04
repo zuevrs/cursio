@@ -26,6 +26,10 @@ pub const OMP_DEFAULT_MODE_NOTE: &str = "Full tool access to edit files and run 
 /// Explanatory note shown in the effort menu when `omp acp` reports only 2 thinking levels (`Off` and `Auto`).
 pub const OMP_NON_REASONING_NOTE: &str = "This model has no thinking levels";
 
+/// The id that omp's config keeps how freely it acts under (`omp config get tools.approvalMode`). omp does not tell a window this as an option of its session, so a Thread reads it from the config
+/// and gives its chip the value as the mode (`chat_ui::omp_approval`).
+pub const APPROVAL_MODE_KEY: &str = "tools.approvalMode";
+
 /// How long the engine holds a setting that omp's answer to a change still says the old value of, for omp's own `config_option_update`
 /// (`old_value_in_change_answer`). The first real sweep of 2026-11-04 (row 19) read an update about 100 ms after the answer, by its report: no capture
 /// of it is kept in this tree, and the tap of the real `omp --mode rpc` 18.14.0 the same day (`fix197`, b829) shows none: its answer to `set_model` says
@@ -275,10 +279,15 @@ pub const SPEC: VendorSpec = VendorSpec {
 };
 
 /// What kind each of omp's two modes is (`mode_look`): `plan` is "read-only planning mode that drafts a plan to a markdown file before any code changes" (its own words,
-/// the frame of `chat_options.rs`); `default` is "standard ACP headless mode", which says nothing of what is asked.
+/// the frame of `chat_options.rs`); `default` is "standard ACP headless mode", which says nothing of what is asked. After them stand the four values of `tools.approvalMode`, which a
+/// Thread gives its chip as its mode (`chat_ui::omp_approval`) and which omp's own table of them words as what each auto-approves: `always-ask` reads by itself and asks before a write and a
+/// command, `always-ask-cached` asks so and also before it reads a file it has not been granted, `write` reads and writes by itself and asks before a command, `yolo` asks about nothing.
 const MODE_LOOK: super::mode_look::ModeLook = {
     use super::mode_look::ModeKind::*;
-    super::mode_look::ModeLook { modes: &[("default", Other), ("plan", Plan)], others: &[] }
+    super::mode_look::ModeLook {
+        modes: &[("default", Other), ("plan", Plan), ("always-ask", AsksFirst), ("always-ask-cached", AsksFirst), ("write", EditsOnly), ("yolo", FullAccess)],
+        others: &[],
+    }
 };
 
 /// omp's reader of what runs now: the clock of its session files (`sessions::write_clock`).

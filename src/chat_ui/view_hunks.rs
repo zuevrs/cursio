@@ -77,6 +77,10 @@ impl ChatView {
     /// The agent is told that the setting `id` is to be `value`, and the Thread says so (`ChatLog::note_setting`) where the agent was told: whether it was. Where it
     /// could not be told, `tell` has said why and nothing is written. `typed` is a command, which answers for the value in use too; a press on a lit row does not.
     pub(super) fn change(&mut self, id: &str, value: &str, called: Option<&chat::setting_notes::Called>, typed: bool, cx: &mut Context<Self>) -> bool {
+        // omp's approval mode is a setting of omp's own config and no option of the session: it is written there, and the Thread says it when that is done (`omp_approval`).
+        if id == omp_approval::ID {
+            return self.approval_pick(value, cx);
+        }
         // A level that the agent's own settings force is not asked for: the agent would take no notice (`vendors::forced_effort`), and the menu says why it has no slider.
         // A command that was typed says so in a plain note, and nothing is sent.
         if let Some(forced) = self.forced_level_of(id, cx) {
@@ -181,7 +185,7 @@ impl ChatView {
         // or the agent's own list of modes where the table of levels has none of its values. It is the option of the mode, whatever it says.
         if let Some(control) = &footer.mode
             && calm.has(slots::Slot::Mode)
-            && settings.iter().any(|setting| setting.id == control.id)
+            && (settings.iter().any(|setting| setting.id == control.id) || control.id == omp_approval::ID)
             && let Some(entry) = self.access_entry(cx, setup, at_of(&control.id), live.clone(), &view, room)
         {
             entries.push(entry);

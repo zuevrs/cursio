@@ -16,4 +16,6 @@ pub(super) struct Memory {
     pub(super) checkout: Moving,
     /// When the agent last finished a turn that this Thread watched.
     pub(super) cache: Seen,
+    /// What the chip of the access says of omp's approval mode, which omp does not tell as an option of the session (`omp_approval`).
+    pub(super) approval: super::omp_approval::State,
 }

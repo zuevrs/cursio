@@ -74,6 +74,11 @@ impl ChatView {
             footer.recommend(&log.recommended);
             footer.efforts(&log.efforts);
         }
+        // omp tells no mode of its own over its own protocol, and how freely it acts is its approval mode, which the window reads from its config: the footer is given that as the agent's mode,
+        // so that the chip of the access, its menu and its place in the bar are the ones every agent has (`omp_approval`). An agent that told a mode keeps it.
+        if ready && footer.mode.is_none() {
+            footer.mode = self.approval_control();
+        }
         // The models that the person left out of this agent's list (`[model_hidden]`) are no rows of it, in the menu of the chip and in the first menu's own tab; the one in use is.
         if let Some(model) = footer.model.as_mut() {
             super::model_hidden::leave_out(model, self.hidden_for(&who));

@@ -1408,7 +1408,22 @@ impl ChatView {
     pub(in crate::chat_ui) fn close_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.omp_sheet.take().is_some() {
             window.focus(&self.focus, cx);
+            // The sheet has the approval mode among its settings, so the chip of the access reads it again.
+            self.approval_refresh(cx);
             cx.notify();
+        }
+    }
+
+    /// Whether the window may ask omp's `config` by itself, with no sheet open (the chip of the approval does). A test never runs the program: it asks only the stand-in it has put in its place
+    /// (`stand_in_for_omp`), and only for a Thread on this computer, whose runner that is.
+    pub(in crate::chat_ui) fn may_ask_omp_config(&self) -> bool {
+        #[cfg(test)]
+        {
+            self.local && STAND_IN.with(|cell| cell.borrow().is_some())
+        }
+        #[cfg(not(test))]
+        {
+            true
         }
     }
 
@@ -1438,7 +1453,7 @@ impl ChatView {
 
     /// Where omp's `config` is run for this thread: on this computer with the thread's profile (an account's folder, unless the
     /// environment already names one), or on the thread's computer over ssh. The profile and the computer are for the foot line.
-    fn omp_runner(&self) -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>, Option<String>) {
+    pub(in crate::chat_ui) fn omp_runner(&self) -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>, Option<String>) {
         if self.local {
             let (runner, profile) = local_runner();
             return (runner, profile, None);

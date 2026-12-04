@@ -9237,3 +9237,9 @@ Codex trusts {count} programs now. A Codex that is open runs them from its next 
 That program is not what it was when this was drawn, so Codex was told nothing. Look at it again	Программа изменилась после того, как вы её увидели, поэтому Codex не уведомлён. Посмотрите на неё ещё раз
 Codex trusts {told} of them now; {gone} changed since this was drawn and were left alone	Теперь Codex доверяет {told} из них; {gone} изменились после показа, и их не тронули
 Codex was not told: {problem}	Codex не уведомлён: {problem}
+# src/chat_ui/omp_approval.rs
+Ask before commands, edits and reading new files.	Спрашивать перед командами, правками и чтением новых файлов.
+Ask and remember	Спрашивать и запоминать
+Approval mode	Режим одобрения
+The approval mode was not changed: {why}	Режим одобрения не изменён: {why}
+The approval mode was not changed	Режим одобрения не изменён

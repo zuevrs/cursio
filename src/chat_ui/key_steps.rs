@@ -22,7 +22,8 @@ impl ChatView {
     /// the agent lists no mode, or none but the one that is on, the key is for what it was before.
     pub(super) fn step_mode(&mut self, cx: &mut Context<Self>) -> bool {
         let setup = self.setup_for_count(cx);
-        let Some(control) = setup.footer.mode.as_ref() else {
+        // omp's approval mode stands where a mode does, but a key that is pressed again and again, and without looking, never walks it: it is chosen from the menu.
+        let Some(control) = setup.footer.mode.as_ref().filter(|control| control.id != omp_approval::ID) else {
             return false;
         };
         let look = super::mode_rows::look_of(&setup.who);
