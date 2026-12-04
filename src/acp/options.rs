@@ -105,6 +105,10 @@ pub struct Options {
     /// Tell the agent that this program runs commands for it (`--client-terminal`: ACP `clientCapabilities.terminal`, which `engine::client_terminal`
     /// answers). A spike of fix188 (t3): no card turns it on, so only a stand-in that is run with the flag is ever told.
     pub client_terminal: bool,
+    /// How many times the usual wait for `initialize` the agent is given, because the computer it starts on is busy (`computer_load::start_factor`): 1 is the usual wait and
+    /// `computer_load::MOST_START_FACTOR` the most. It is read once, where the program that runs the Thread begins (`cli::command`), and carried here, so that the engine never asks the
+    /// computer anything and every test, replay and recording of it keeps the usual wait: `parse_args` leaves it 1.
+    pub start_factor: u32,
 }
 
 thread_local! {
@@ -391,6 +395,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         omp_rpc: false,
         side: None,
         client_terminal: false,
+        start_factor: 1,
     };
     // The words are cut once, as the reading of a helper's start line cuts them (`walk_options`): the options that stand before the agent, each with the word that it takes, and the agent's own
     // words after them.

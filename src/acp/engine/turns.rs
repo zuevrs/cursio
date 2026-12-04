@@ -1367,8 +1367,9 @@ impl Engine {
             }
             // A launcher is past the window of a program on the disk and is given more: the terminal's own screen says so, once. The Thread is
             // told nothing, for any row of the log takes away its line of the start (`Starting NAME...` is drawn while the log is empty).
-            // The same for an agent whose card says that its start is long (`initialize_within_secs`): it is given more than the 30 s and says so at the 30th.
-            Phase::Init(_) if !self.fetching_said && self.start_within() > START_WITHIN && self.now.saturating_sub(self.since) > START_WITHIN => {
+            // The same for an agent whose card says that its start is long (`initialize_within_secs`): it is given more than the 30 s and says so at the 30th. The wait that a busy computer adds
+            // is not counted here (`start_window(1)`): it has its own line in the Thread, and the screen says nothing new of it.
+            Phase::Init(_) if !self.fetching_said && self.start_window(1) > START_WITHIN && self.now.saturating_sub(self.since) > START_WITHIN => {
                 self.fetching_said = true;
                 let name = self.opts.command.first().map(|program| base_name(program)).unwrap_or_default();
                 let why = if self.launcher().is_some() { "it may be downloading a new release" } else { "a first start can take a minute or two" };
@@ -1443,9 +1444,18 @@ impl Engine {
     }
 
     /// How long the agent has to answer `initialize`: a launcher is given longer, for it asks the registry and downloads before it runs it, and so is an agent whose card says that its start is long
-    /// (`VendorSpec::initialize_within_secs`, b3472: one that syncs a new data root first). The engine names no agent: a card that says nothing keeps `START_WITHIN`.
+    /// (`VendorSpec::initialize_within_secs`, b3472: one that syncs a new data root first), and the computer that the agent starts on, when it is busy, lengthens the wait of a program on the disk
+    /// and of a card (`Options::start_factor`, from `computer_load::start_factor`: the load for each core, rounded up). The engine names no agent and reads no load: a card that says nothing keeps
+    /// `START_WITHIN`, and options that say no factor are the usual wait.
     fn start_within(&self) -> Duration {
+        self.start_window(self.opts.start_factor)
+    }
+
+    /// `start_within` for a computer that lengthens a start `factor` times: the wait of the card or the program on the disk times it, held between 1 and `MOST_START_FACTOR` (a factor of
+    /// none would end a start in its first tick), and a launcher's own wait where that is longer, since what it waits for is mostly the network. 1 is the wait as it was before the load had a say.
+    fn start_window(&self, factor: u32) -> Duration {
         let own = self.vendor().and_then(|card| card.initialize_within_secs).map_or(START_WITHIN, |secs| Duration::from_secs(secs).max(START_WITHIN));
+        let own = own.saturating_mul(factor.clamp(1, crate::acp::computer_load::MOST_START_FACTOR));
         if self.launcher().is_none() {
             return own;
         }

@@ -979,6 +979,7 @@ mod tests {
                 fork_at: None,
                 side: None,
                 client_terminal: false,
+                start_factor: 1,
                 list: false,
                 tools: crate::config::ChatTools::None,
                 mcp_servers: Vec::new(),

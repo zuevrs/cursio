@@ -1,5 +1,6 @@
 use super::narrow::Class;
 use super::*;
+use crate::acp::computer_load::is_busy;
 use crate::vendors::own_files::is_agents_own;
 use gpui_kit::RenderOnce;
 use crate::design::{Form, Shaped};
@@ -329,17 +330,6 @@ fn steady() -> bool {
     }
 }
 
-/// How many times its cores the one-minute load of the Mac must be above for the line of a silent start to say that the Mac is busy. A start that has said
-/// nothing for what its card calls a typical wait is most often a start on a machine that has more to do than it can: omp's session comes 14 to 17 s after the
-/// request on a loaded Mac. The load is a number the system already keeps (`getloadavg` is a call, not a program that is started), so the line can say it for nothing.
-const BUSY_TIMES_CORES: f64 = 1.5;
-
-/// Whether a Mac of `cores` cores with the one-minute load `load` is busy: the load is more than `BUSY_TIMES_CORES` times the cores. A load that is not a number, and a
-/// count of no cores, say nothing.
-pub(super) fn is_busy(load: f64, cores: usize) -> bool {
-    cores > 0 && load.is_finite() && load > BUSY_TIMES_CORES * cores as f64
-}
-
 /// What the line says of a busy Mac: `The Mac is busy (load 16)`, the load as a whole number, the way `uptime` words it.
 pub(super) fn busy_words(load: f64) -> String {
     tr_f!("The Mac is busy (load {})", load.round() as u64)
@@ -377,20 +367,12 @@ fn load_now() -> Option<(f64, usize)> {
     {
         LOAD_IN_TEST.with(std::cell::Cell::get)
     }
-    #[cfg(all(not(test), unix))]
+    #[cfg(not(test))]
     {
         if steady() {
             return None;
         }
-        let mut average = [0.0_f64];
-        // SAFETY: `getloadavg` writes at most as many numbers as it is asked for, and one is asked for into a buffer of one.
-        let got = unsafe { libc::getloadavg(average.as_mut_ptr(), 1) };
-        let cores = std::thread::available_parallelism().ok()?.get();
-        (got == 1).then_some((average[0], cores))
-    }
-    #[cfg(all(not(test), not(unix)))]
-    {
-        None
+        crate::acp::computer_load::machine_load()
     }
 }
 

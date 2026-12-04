@@ -18,6 +18,8 @@ mod ask;
 mod auth;
 mod child;
 mod cli;
+// How busy the computer is that an agent starts on, and the longer wait for `initialize` that a busy one is given.
+pub(crate) mod computer_load;
 mod dialect;
 mod direct;
 pub(crate) mod dsh_history;

@@ -164,6 +164,8 @@ mod sign_in_screen;
 // Devin takes the tool servers of a new session and starts none of them, only those of its own list: a Thread of it is sent none, is not told that Cursio's tools are there, and says so in its footer (b5379).
 mod devin_tools_door;
 mod droid_tools_round_trip;
+// How long an agent is given to answer `initialize` on a computer that is busy: the usual 30 s times the factor that the options carry.
+mod start_load;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
@@ -189,6 +191,7 @@ pub(super) fn options(interactive: bool) -> Options {
         checkpoints: None,
         omp_rpc: false,
         client_terminal: false,
+        start_factor: 1,
     }
 }
 

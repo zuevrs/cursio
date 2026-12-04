@@ -7311,6 +7311,7 @@ mod tests {
             checkpoints: None,
             omp_rpc: true,
             client_terminal: false,
+            start_factor: 1,
         };
         let mut engine = Engine::new(opts);
         let mut bridge = OmpRpcBridge::new();
@@ -8292,6 +8293,7 @@ modelPresets:
             checkpoints: None,
             omp_rpc: true,
             client_terminal: false,
+            start_factor: 1,
         };
         let mut engine = Engine::new(opts);
         let start_outs = engine.on(Ev::Start, Duration::ZERO);

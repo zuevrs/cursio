@@ -624,6 +624,9 @@ pub fn command(args: &[String]) -> i32 {
     if options.side.is_none() {
         options.checkpoints = Some(checkpoints_by_config);
     }
+    // A start on a computer that is busy is given a longer wait for `initialize` (`computer_load::start_factor`). It is read here, once, on the computer the agent runs on, and carried in the
+    // options, so that the engine asks the machine nothing and its tests keep the usual wait.
+    options.start_factor = super::computer_load::start_factor_here();
     run(options)
 }
 

@@ -497,6 +497,7 @@ mod tests {
             checkpoints: None,
             omp_rpc: false,
             client_terminal: false,
+            start_factor: 1,
         });
         let mut now = Duration::from_millis(50);
         let _ = engine.on(Ev::Start, now);
