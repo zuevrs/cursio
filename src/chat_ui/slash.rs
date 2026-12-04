@@ -32,9 +32,13 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Enter on a message that begins with a `/`: whether a command took it, of the window's own or of the agent's screen (it is run, or
+    /// Enter on a message that begins with a `/`, or with a `!` and a command: whether a command took it, of the window's own or of the agent's screen (it is run, or
     /// the thread says why it cannot be), so that it is not for the agent. What is the agent's goes on as it was typed.
     pub(super) fn run_typed(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // A line that begins with `!` is a shell line where `/shell` is the window's (`run_bang`).
+        if self.run_bang(text, window, cx) {
+            return true;
+        }
         if !text.starts_with('/') {
             return false;
         }

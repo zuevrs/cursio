@@ -160,6 +160,7 @@ mod mentions_and_drafts;
 mod draft_carry;
 mod edit_and_revert;
 mod menus_and_slash;
+mod bang_line;
 mod bars;
 mod light_rows;
 mod fold_failures;

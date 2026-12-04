@@ -1,8 +1,11 @@
 //! `/shell LINE`: the command is asked of the agent in words, and the agent runs it in its own terminal by its own leave (b3392). The window runs nothing
 //! itself, so the agent's permission for a command is asked as for any other, and a helper never gets more power than its Manager has.
+//!
+//! A message that begins with `!` and a command (`!ls`) is the same: the screens of Claude Code and of Codex run such a line at once, and the Thread asks the agent to run it
+//! as `/shell` does (`run_bang`).
 
 use super::*;
-use crate::chat_offer::Talk;
+use crate::chat_offer::{Builtin, Said, Talk};
 
 /// The fence that holds `line` in a message: three backticks, or one more than the longest run of them in the line, so that a command that has
 /// backticks in it does not end its own block.
@@ -18,7 +21,34 @@ pub(super) fn shell_words(line: &str) -> String {
     [tr!("Run this command in the terminal and show me what it prints:"), "", opening.as_str(), line, fence.as_str()].join("\n")
 }
 
+/// The command that a message asks for when it begins with `!`, as the agent's own screen takes it: what follows the `!`, when that begins with something that is not a blank and not
+/// another `!`. `! ls` is a sentence with a mark in front of it, and `!!` is somebody's emphasis (a shell's `!!` repeats the line before it, which an agent's terminal has none of).
+pub(super) fn bang_line(text: &str) -> Option<&str> {
+    let line = text.strip_prefix('!')?;
+    let first = line.chars().next()?;
+    (!first.is_whitespace() && first != '!').then_some(line.trim())
+}
+
 impl ChatView {
+    /// Enter on a message that begins with `!` and a command: where `/shell` is the window's, it is `/shell` with that command (`run_shell`), so the agent runs it in its terminal by its own
+    /// leave and the answer is a row of a command. The window runs nothing itself. omp runs such a line itself, and an agent whose screen has a `/shell` of its own, or a line of several lines,
+    /// takes the words as they were typed. Whether the message was taken.
+    pub(super) fn run_bang(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(line) = bang_line(text) else { return false };
+        if self.is_omp_thread(cx) {
+            return false;
+        }
+        let Some(talk) = self.talk(cx) else { return false };
+        let skills = self.mentions.skills.clone().unwrap_or_default();
+        match chat_offer::said(&talk, &skills, &format!("/{} {line}", Builtin::Shell.names()[0])) {
+            Said::Own(Builtin::Shell, words) => {
+                self.run_shell(&words, text, &talk, window, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// `/shell`: the line after the name is asked of the agent in words (`shell_words`) and leaves the field as a message that was sent does. With no
     /// line there is nothing to run, and the field keeps the name with a space after it, ready for the line. A turn that is at work is not steered by
     /// it: the Thread says so, and the field keeps what it had.
@@ -57,6 +87,17 @@ mod tests {
         assert_eq!(fence_for("echo `date`"), "```");
         assert_eq!(fence_for("echo ```x```"), "````");
         assert_eq!(fence_for("echo ````"), "`````");
+    }
+
+    #[test]
+    fn a_message_is_a_command_when_it_begins_with_a_bang_and_something_that_is_not_a_blank_or_another_bang() {
+        assert_eq!(bang_line("!ls"), Some("ls"));
+        assert_eq!(bang_line("!ls -la | wc -l"), Some("ls -la | wc -l"));
+        assert_eq!(bang_line("!important thing"), Some("important thing"), "the screen of the agent takes this one for a command too");
+        assert_eq!(bang_line("!git status  "), Some("git status"), "the blanks at the end are not part of it");
+        for words in ["", "!", "! ls", "!\tls", "!!", "!!ls", "wow! ls", " !ls", "ls!", "/!ls", "Hello!"] {
+            assert_eq!(bang_line(words), None, "{words:?} is words");
+        }
     }
 
     #[test]
