@@ -609,6 +609,9 @@ pub struct VendorSpec {
     /// `Open in Terminal`, which a row offers where the line needs the person, TYPES it into a new terminal tab, where Return is the person's.
     /// `None` where no line can stand: a newer version of that agent is told, and the row says in plain words to update it in its own screen.
     pub update_line: Option<&'static str>,
+    /// The agent's own way to a newer MAJOR line where `update_line` stays inside the line that runs (`update_feed::Major`): the row of such a jump says what the agent says it does and
+    /// offers `Open in Terminal`, which types the line and never runs it. `None` for an agent whose `update_line` goes across lines.
+    pub update_major: Option<update_feed::Major>,
     /// The one mode of the agent in which it only reads, and what is known of a fork of its session (`side`): a SIDE, a question asked beside
     /// a Thread, is offered only for an agent that has one (`chat_ui/side`). `side::NO_SIDE` says it has none, and then it is never offered.
     pub side: Option<side::SideWay>,

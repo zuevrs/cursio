@@ -141,15 +141,29 @@ pub(super) struct AgentNewer {
 }
 
 impl AgentNewer {
+    /// The card's own way across to a newer MAJOR line where this is such a jump (`Newer::major`): the page says what the agent says that the line does and its button is `Open in Terminal`,
+    /// which types that line and never runs it.
+    pub(super) fn major(&self) -> Option<crate::vendors::update_feed::Major> {
+        update_check::agents::jump_of(self.vendor, &self.installed, &self.newest)
+    }
+
     /// The quiet line after the name: `2.1.9 is out, you have 2.1.2`.
     pub(super) fn sentence(&self) -> String {
-        tr_f!("{} is out, you have {}", self.newest, self.installed)
+        self.and_the_jump(tr_f!("{} is out, you have {}", self.newest, self.installed))
     }
 
     /// The same words as they are drawn: `you have 2.1.2` is held together by non-breaking spaces, so that a row too narrow for the
     /// whole line breaks it after `out,` and never leaves the version alone on a line of its own.
     pub(super) fn drawn(&self) -> String {
-        tr_f!("{} is out, you\u{a0}have\u{a0}{}", self.newest, self.installed)
+        self.and_the_jump(tr_f!("{} is out, you\u{a0}have\u{a0}{}", self.newest, self.installed))
+    }
+
+    /// `out`, and for a jump to a newer major line what the agent says that its own line does.
+    fn and_the_jump(&self, out: String) -> String {
+        match self.major() {
+            Some(major) => tr_f!("{out}. `{line}` will {words}.", out = out, line = major.line, words = major.words),
+            None => out,
+        }
     }
 
     /// The agents of `record` that the look found a newer version of, in the order of the Agents page, each with the line that its card updates it by (none: it is told and
@@ -157,7 +171,10 @@ impl AgentNewer {
     pub(super) fn found_in(record: &Record) -> Vec<AgentNewer> {
         update_check::agents::newer(record)
             .into_iter()
-            .map(|found| AgentNewer { vendor: found.vendor, installed: found.installed, newest: found.newest, line: found.vendor.spec().update_line })
+            .map(|found| {
+                let major = found.major();
+                AgentNewer { vendor: found.vendor, installed: found.installed, newest: found.newest, line: major.map(|major| major.line).or(found.vendor.spec().update_line) }
+            })
             .collect()
     }
 }

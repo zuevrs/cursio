@@ -96,7 +96,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let folder = self.current_directory(cx).or_else(crate::procinfo::home);
-        let press = in_front && self.machine.is_none() && self.config.agent_update_return() && follow::is_plain(line);
+        // The jump to a newer major line (`vendors::update_feed::Major`) is typed and left: Return is never pressed for it, whatever the person allowed for the other lines.
+        let jump = crate::vendors::by_key(key).and_then(|vendor| vendor.spec().update_major).is_some_and(|major| major.line == line);
+        let press = in_front && self.machine.is_none() && self.config.agent_update_return() && follow::is_plain(line) && !jump;
         self.open_tab(folder, Some(if press { format!("{line}\r") } else { line.to_string() }), window, cx);
         let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
         self.update.follows.retain(|follow| follow.key != key);
@@ -119,15 +121,22 @@ impl Workspace {
         self.agent_update_in_place(key, line, before, cx);
     }
 
-    /// Whether a press of the Agents page's `Update` for this key opens a tab: only where the row says that its update needs the person.
+    /// Whether a press of the Agents page's `Update` for this key opens a tab: where the row says that its update needs the person, and where the newest version is of a later major line
+    /// than the one that runs and the card has its own way across (`agent_update_major`): that line is typed and never run.
     pub fn agent_update_opens_a_tab(&self, key: &str) -> bool {
-        self.update.runs.iter().any(|run| run.key == key && run.state.needs_the_person())
+        self.update.runs.iter().any(|run| run.key == key && run.state.needs_the_person()) || self.agent_update_major(key).is_some()
     }
 
-    /// The card's key, its update line and the version the check found for the agent with this key; none where its card has no line.
+    /// The jump to a newer major line that the row of the agent with this key stands for, where it is one (`Newer::major`): the line to type and what the agent says that it does.
+    pub fn agent_update_major(&self, key: &str) -> Option<crate::vendors::update_feed::Major> {
+        crate::update_check::agents::newer(&self.update.record).into_iter().find(|found| found.vendor.spec().key == key)?.major()
+    }
+
+    /// The card's key, the line a press types or runs and the version the check found for the agent with this key; none where its card has no line. The line is the card's update line,
+    /// or the jump to the newer major line where the row is one (`agent_update_major`).
     fn agent_update_asked(&self, key: &str) -> Option<(&'static str, &'static str, Option<String>)> {
         let spec = crate::vendors::by_key(key)?.spec();
-        let line = spec.update_line?;
+        let line = self.agent_update_major(spec.key).map(|major| major.line).or(spec.update_line)?;
         let before = self.update.record.agents.iter().find(|look| look.key == spec.key).map(|look| look.installed.clone());
         Some((spec.key, line, before))
     }
@@ -167,6 +176,9 @@ impl Workspace {
         }
         self.update.runs[at].task = None;
         self.update.runs[at].seen = self.update.list;
+        if matches!(came, run::State::Stayed { .. }) {
+            self.agent_update_stuck(key);
+        }
         match &came {
             run::State::Done { now } => {
                 self.agent_update_took(key, now);
@@ -184,11 +196,22 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A line that ended well and left the agent on the version it was on cannot take the newest one: the window keeps that, in the file too, so that the row does not come back for that
+    /// version (`Record::stick`). The row stays in the list with its words until it has been seen, and the rows are made again from the record after that (`agent_update_unlisted`).
+    fn agent_update_stuck(&mut self, key: &str) {
+        let Some(newest) = self.update.record.agents.iter().find(|look| look.key == key).map(|look| look.newest.clone()) else { return };
+        self.update.record.stick(key, &newest);
+        if self.update.keeps_file() {
+            self.update.record.save(&self.update.path);
+        }
+    }
+
     /// What a run that failed, or needs the person, came to is one of the notices: the row says it while the list is open, and this keeps it.
     fn agent_update_run_noted(&mut self, key: &str, came: &run::State, cx: &mut Context<Self>) {
         let Some(name) = crate::vendors::by_key(key).map(|vendor| vendor.spec().display_name) else { return };
         let (words, details) = match came {
             run::State::Failed { why } => (tr_f!("The update of {name} failed", name = name), why.clone()),
+            run::State::Stayed { still } => (tr_f!("The update of {name} failed", name = name), tr_f!("it is still on {}", still)),
             run::State::NeedsTerminal(needs) => (tr_f!("The update of {name} needs you: open it in a Terminal", name = name), needs.words()),
             _ => return,
         };
@@ -493,8 +516,10 @@ impl Workspace {
     pub(super) fn agent_update_unlisted(&mut self) {
         let had = self.update.follows.iter().any(|follow| follow.seen && matches!(follow.stage, Stage::Over(Ending::Took { .. })));
         self.update.follows.retain(|follow| !(follow.seen && follow.stage.is_over()));
+        // A line that left the agent where it was is let go of with its row, and the rows are made again without the version that it could not take (`Record::is_stuck`).
+        let stuck = self.update.runs.iter().any(|run| run.seen && matches!(run.state, run::State::Stayed { .. }));
         self.update.runs.retain(|run| !(run.seen && run.state.needs_the_person()));
-        if had {
+        if had || stuck {
             let record = self.update.record.clone();
             self.update.learn(record);
         }
@@ -524,7 +549,7 @@ impl Workspace {
         match &self.update.runs.iter().find(|run| run.key == key)?.state {
             run::State::Done { .. } => Some(theme.ok),
             run::State::NeedsTerminal(_) => Some(theme.warn),
-            run::State::Failed { .. } => Some(theme.danger),
+            run::State::Failed { .. } | run::State::Stayed { .. } => Some(theme.danger),
             run::State::Idle | run::State::Running => None,
         }
     }

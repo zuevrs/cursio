@@ -43,7 +43,7 @@ fn script(dir: &Path, key: &str, label: &str, newest: &str) -> String {
         r#"#!/bin/sh
 case "$1" in
   --version) cat '{d}/{key}.version' ;;
-  update)
+  update|upgrade)
     echo '{key}' >> '{d}/ran'
     case "$(cat '{d}/{key}.mode' 2>/dev/null)" in
       partway) echo '2.1.5 ({label})' > '{d}/{key}.version' ;;
@@ -230,16 +230,28 @@ fn an_update_that_took_part_of_the_way_leaves_the_row_with_the_version_it_is_on_
     assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 1);
 }
 
+// Mended to the new fact (the update that could never take and was offered again and again): the end that changed nothing is `State::Stayed`, which says what the failure said, and the
+// window keeps that the newest version was tried (`agents_stuck` of the file), so that the row does not come back for it.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_line_that_ends_well_and_changes_nothing_is_a_failure_that_says_what_the_agent_is_still_on(cx: &mut TestAppContext) {
+fn a_line_that_ends_well_and_changes_nothing_says_what_the_agent_is_still_on_and_is_not_offered_again_for_that_version(cx: &mut TestAppContext) {
     let scene = open_agents(cx, "same", &[CLAUDE]);
     ends(&scene.3, "claude", "same");
+    toggle_list(cx, &scene);
     press_update(cx, &scene, 0);
     finish(cx, &scene);
     let runs = runs_of(cx, &scene);
-    assert!(matches!(&runs[..], [("claude", State::Failed { why })] if why.contains("2.1.2")), "{runs:?}");
+    assert!(matches!(&runs[..], [("claude", State::Stayed { still })] if still == "2.1.2"), "{runs:?}");
     assert_eq!(scene.2.read_with(cx, |ws, _| ws.update.record.agents[0].installed.clone()), "2.1.2", "nothing was learnt");
+    assert!(row_of(cx, &scene, "Claude Code").0.starts_with("Update failed: it is still on 2.1.2"), "the row says why while the list that was open shows it");
+    assert!(scene.2.read_with(cx, |ws, _| ws.update.record.is_stuck("claude", "2.1.9")), "and the window keeps that this version was tried");
+    // The list is shut: what it showed has been seen, the row is let go of and is not made again from the record, for the version that cannot be taken.
+    toggle_list(cx, &scene);
+    assert!(runs_of(cx, &scene).is_empty());
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 0, "the mark does not count it");
+    let kept = update_check::Record::load(&scene.3.join("update.json"));
+    assert!(kept.is_stuck("claude", "2.1.9"), "the file has it, so that a start does not offer it again: {:?}", kept.agents_stuck);
+    assert!(!kept.is_stuck("claude", "2.2.0"), "a newer one that comes later is offered");
 }
 
 #[cfg(unix)]
@@ -410,4 +422,82 @@ fn a_failed_update_leaves_a_notice_of_its_own_so_that_it_is_not_lost_with_the_li
     finish(cx, &scene);
     let said: Vec<String> = scene.2.read_with(cx, |ws, _| ws.notices_list.list.newest_first().map(|notice| notice.words.clone()).collect());
     assert!(said.iter().any(|words| words.contains("Claude Code") && words.contains("failed")), "{said:?}");
+}
+
+/// OpenCode on its 1 line with a 2 out, and on its 2 line with a newer 2 out: the first has the card's own way across (`opencode upgrade --major`), the second the ordinary line.
+#[cfg(unix)]
+const OPENCODE_ONE: Stand = ("opencode", "OpenCode", "1.19.6", "2.4.4");
+#[cfg(unix)]
+const OPENCODE_TWO: Stand = ("opencode", "OpenCode", "2.3.0", "2.4.4");
+
+/// The line that the new tab was opened with, as its terminal holds it.
+#[cfg(unix)]
+fn typed_in_the_tab(cx: &mut TestAppContext, scene: &Scene) -> Option<String> {
+    let (_, terminal) = the_tab(cx, scene);
+    terminal.read_with(cx, |terminal, _| terminal.initial_command().map(str::to_string))
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_newer_major_line_says_what_the_agents_own_line_will_do_and_is_typed_into_a_tab_and_never_run_whatever_the_switch_says(cx: &mut TestAppContext) {
+    let scene = open_agents(cx, "major", &[OPENCODE_ONE]);
+    // The switch that presses Return for a plain line is ON: the jump removes the old version, so it stays the person's.
+    scene.2.update(cx, |ws, _| ws.config.agent_update_return = Some(true));
+    assert_eq!(
+        row_of(cx, &scene, "OpenCode").0,
+        "1.19.6 \u{2192} 2.4.4 \u{b7} `opencode upgrade --major` will upgrade to OpenCode 2 and remove OpenCode 1.",
+        "the row names the line and says what it does in the agent's words"
+    );
+    let tabs = tabs_of(cx, &scene);
+    // The list's own button is the Terminal's for this row, and so is a press that asks for the update.
+    press_update(cx, &scene, 0);
+    cx.run_until_parked();
+    assert!(runs_of(cx, &scene).is_empty(), "nothing runs in place for a jump of lines");
+    assert_eq!(tabs_of(cx, &scene), tabs + 1, "a tab opened");
+    let (pane, _) = the_tab(cx, &scene);
+    assert_eq!(typed_in_the_tab(cx, &scene).as_deref(), Some("opencode upgrade --major"), "typed with no Return, though the switch that presses one is on");
+    assert_eq!(follows(cx, &scene), [("opencode", pane, Stage::Typed)], "the tab is followed, as any typed line is");
+    assert!(ran(&scene.3).is_empty(), "no program of the agent was run by the window");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_page_of_the_agents_types_the_jump_too_and_a_newer_version_of_the_same_line_runs_in_place_as_before(cx: &mut TestAppContext) {
+    // Each window is let go of before the next one opens: the windows of the tests share one lock, which a window that is still held would never give.
+    {
+        let scene = open_agents(cx, "major-page", &[OPENCODE_ONE]);
+        let (handle, workspace) = (scene.1, scene.2.clone());
+        let tabs = tabs_of(cx, &scene);
+        handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.agent_update_by_key("opencode", true, window, cx))).expect("the window is open");
+        cx.run_until_parked();
+        assert_eq!(tabs_of(cx, &scene), tabs + 1, "the page's Update opens the tab for a jump");
+        assert_eq!(typed_in_the_tab(cx, &scene).as_deref(), Some("opencode upgrade --major"));
+        assert!(runs_of(cx, &scene).is_empty() && ran(&scene.3).is_empty(), "nothing ran");
+    }
+    {
+        let scene = open_agents(cx, "major-same-line", &[OPENCODE_TWO]);
+        assert_eq!(row_of(cx, &scene, "OpenCode"), ("2.3.0 \u{2192} 2.4.4".to_string(), true), "no line across: the row is the ordinary one");
+        press_update(cx, &scene, 0);
+        finish(cx, &scene);
+        assert_eq!(runs_of(cx, &scene), [("opencode", State::Done { now: "2.4.4".into() })]);
+        assert_eq!(ran(&scene.3), ["opencode"], "its own line ran, once, in place");
+    }
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_look_that_comes_later_keeps_the_versions_that_could_not_be_reached_and_offers_a_newer_one(cx: &mut TestAppContext) {
+    let scene = open_agents(cx, "stuck-kept", &[CLAUDE]);
+    let looked = |newest: &str| Record {
+        agents_answered: update_check::now(),
+        agents: vec![AgentLook { key: "claude".into(), installed: "2.1.2".into(), newest: newest.into() }],
+        ..Record::default()
+    };
+    // The window was told that 2.1.9 could not be reached: the look of a later start finds 2.1.9 again, and says nothing of it; 2.2.0 is a version it did not try.
+    scene.2.update(cx, |ws, _| ws.update.record.stick("claude", "2.1.9"));
+    scene.2.update(cx, |ws, _| ws.update.learn(looked("2.1.9")));
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.update.rows.len()), 0, "no row for the version that was tried and left the agent where it was");
+    assert!(scene.2.read_with(cx, |ws, _| ws.update.record.is_stuck("claude", "2.1.9")), "and the window still knows it");
+    scene.2.update(cx, |ws, _| ws.update.learn(looked("2.2.0")));
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.update.rows.len()), 1, "a newer version brings the row back");
 }

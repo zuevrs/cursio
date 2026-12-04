@@ -287,6 +287,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` names `update` ("Pull the latest changes from git and reinstall dependencies") and `update --check` ("Check whether an update is available without installing anything"), SEEN,
     // 2026-11-21: the help text only, nothing was run. The line that is typed is `hermes update`; the look asks the release already, so `--check` is not typed.
     update_line: Some("hermes update"),
+    update_major: None,
     // It can fork a session (SEEN: `sessionCapabilities` has `fork`), but none of its modes is known to only read, which is what a side question asks for: the modes are `default`,
     // `accept_edits` and `dont_ask`, and what their descriptions say is not in hand.
     side: super::side::NO_SIDE,

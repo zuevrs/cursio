@@ -281,6 +281,9 @@ pub(super) enum Action {
     /// No button: no line can stand for the agent (its card has none: not its own update command and no npm line either), so a newer version of it is told, and the row says in plain
     /// words to update it in its own screen. `key` is the card's.
     Told { key: &'static str },
+    /// A newer MAJOR line that the agent's own update line does not reach (`vendors::update_feed::Major`: OpenCode 1 and a 2 that is out): nothing is run. The button is `Open in Terminal`, which
+    /// types `line` into a new tab and leaves it, Return never pressed, and the row says what the agent says that `line` does (`words`). `key` is the card's.
+    TypeLine { key: &'static str, line: &'static str, words: &'static str },
 }
 
 impl Action {
@@ -288,6 +291,7 @@ impl Action {
     pub(super) fn label(&self) -> Option<&'static str> {
         match self {
             Action::OpenPage(_) | Action::InWindow | Action::RunLine { .. } => Some(tr!("Update")),
+            Action::TypeLine { .. } => Some(tr!("Open in Terminal")),
             Action::Told { .. } => None,
         }
     }
@@ -296,7 +300,7 @@ impl Action {
     fn key(&self) -> &'static str {
         match self {
             Action::OpenPage(_) | Action::InWindow => "app",
-            Action::RunLine { key, .. } | Action::Told { key } => key,
+            Action::RunLine { key, .. } | Action::Told { key } | Action::TypeLine { key, .. } => key,
         }
     }
 
@@ -304,7 +308,7 @@ impl Action {
     pub(super) fn agent(&self) -> Option<&'static str> {
         match self {
             Action::OpenPage(_) | Action::InWindow => None,
-            Action::RunLine { key, .. } | Action::Told { key } => Some(key),
+            Action::RunLine { key, .. } | Action::Told { key } | Action::TypeLine { key, .. } => Some(key),
         }
     }
 }
@@ -315,7 +319,7 @@ impl Action {
 pub(super) fn why_no_button(action: &Action) -> Option<&'static str> {
     match action {
         Action::Told { .. } => Some(tr!("Update in its own screen")),
-        Action::OpenPage(_) | Action::InWindow | Action::RunLine { .. } => None,
+        Action::OpenPage(_) | Action::InWindow | Action::RunLine { .. } | Action::TypeLine { .. } => None,
     }
 }
 
@@ -346,6 +350,7 @@ impl Newer {
             Action::OpenPage(_) => tr_f!("You have {installed}. Update opens the download page.", installed = installed),
             Action::InWindow => tr_f!("You have {installed}. Update brings the new build in beside this one; nothing restarts until you say so.", installed = installed),
             Action::RunLine { line, .. } => tr_f!("You have {installed}. Update runs `{line}`.", installed = installed, line = line),
+            Action::TypeLine { line, words, .. } => tr_f!("You have {installed}. `{line}` will {words}.", installed = installed, line = line, words = words),
             Action::Told { .. } => tr_f!("You have {installed}. Update it in its own screen.", installed = installed),
         }
     }
@@ -353,6 +358,14 @@ impl Newer {
     /// The row's second line in the list: the version that runs, an arrow, and the newest.
     fn versions(&self) -> String {
         format!("{} \u{2192} {}", self.installed, self.newest)
+    }
+
+    /// What the row of a jump to a newer major line says in the place of its versions in the list: the versions, and what the agent says that its own line does. None for any other row.
+    pub(super) fn jump_words(&self) -> Option<String> {
+        match &self.action {
+            Action::TypeLine { line, words, .. } => Some(tr_f!("{versions} \u{b7} `{line}` will {words}.", versions = self.versions(), line = line, words = words)),
+            _ => None,
+        }
     }
 
     /// The line of the chip's tooltip: its name and its two versions, `Claude Code 2.1.0 \u{2192} 2.2.0`. A tooltip line is cut at 40 characters, so a build that is named by its day is
@@ -394,9 +407,11 @@ fn agent_rows(record: &Record) -> Vec<Newer> {
         .into_iter()
         .map(|found| {
             let spec = found.vendor.spec();
-            let action = match spec.update_line {
-                Some(line) => Action::RunLine { key: spec.key, line },
-                None => Action::Told { key: spec.key },
+            // A newer major line that the agent's own update line does not reach is typed for the person and never run (`Action::TypeLine`).
+            let action = match (found.major(), spec.update_line) {
+                (Some(major), _) => Action::TypeLine { key: spec.key, line: major.line, words: major.words },
+                (None, Some(line)) => Action::RunLine { key: spec.key, line },
+                (None, None) => Action::Told { key: spec.key },
             };
             Newer { name: spec.display_name.to_string(), installed: found.installed, newest: found.newest, action }
         })
@@ -545,6 +560,10 @@ impl Notice {
         }
         if !self.record.agents_shown.is_empty() {
             record.agents_shown = std::mem::take(&mut self.record.agents_shown);
+        }
+        // What an update line that changed nothing left is this window's too: a record that was cloned before it was kept and comes back from an ask must not take it back.
+        if !self.record.agents_stuck.is_empty() {
+            record.agents_stuck = std::mem::take(&mut self.record.agents_stuck);
         }
         // The version that ran last is told to the file only forward, by this window: a record that was cloned before it was told and comes
         // back from an ask must not take it back, or the card would come again at the next start.
@@ -1000,6 +1019,11 @@ impl Workspace {
                 self.open_update_list(window, cx);
                 return;
             }
+            // The line of a jump to a newer major line is typed and left, as `Open in Terminal` does it: nothing runs here.
+            Action::TypeLine { .. } => {
+                self.update_terminal_press(at, window, cx);
+                return;
+            }
             // A row with no button has nothing to press.
             Action::Told { .. } => return,
         }
@@ -1011,7 +1035,7 @@ impl Workspace {
     /// `Open in Terminal` on the row at `at`, which says that its update needs the person: the line is typed into a new tab and the tab is followed, as `Update` did before
     /// it ran in place (`agent_update`), and the list is put away.
     pub(super) fn update_terminal_press(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Action::RunLine { key, .. }) = self.update_rows().get(at).map(|row| row.action.clone()) else { return };
+        let Some(Action::RunLine { key, .. } | Action::TypeLine { key, .. }) = self.update_rows().get(at).map(|row| row.action.clone()) else { return };
         self.agent_update_open_in_terminal(key, true, window, cx);
         self.update_card_done();
         self.close_update_list(window, cx);
@@ -1032,8 +1056,10 @@ impl Workspace {
         match self.update.runs.iter().find(|run| run.key == key).map(|run| &run.state) {
             Some(run::State::Running) => Tail::Going,
             Some(run::State::Done { .. }) => Tail::Done,
-            Some(run::State::Failed { .. } | run::State::NeedsTerminal(_)) => Tail::Terminal,
+            Some(run::State::Failed { .. } | run::State::Stayed { .. } | run::State::NeedsTerminal(_)) => Tail::Terminal,
             _ if self.agent_update_waits(key) => Tail::Waiting,
+            // A jump to a newer major line has the Terminal from the start: nothing is run for it.
+            _ if matches!(row.action, Action::TypeLine { .. }) && self.agent_update_button(key) => Tail::Terminal,
             _ => Tail::Button,
         }
     }
@@ -1082,6 +1108,10 @@ impl Workspace {
     pub(super) fn update_versions_line(&self, row: &Newer) -> String {
         if let Some(said) = row.action.agent().and_then(|key| self.agent_update_row_says(key)) {
             return said;
+        }
+        // A jump to a newer major line says what the agent says that its own line does, where nothing of an update says anything else.
+        if let Some(jump) = row.jump_words() {
+            return jump;
         }
         match (row.action.agent(), self.update_inside_word(row).or_else(|| self.update_download_word())) {
             (None, Some(word)) => format!("{} \u{b7} {word}", row.versions()),
@@ -1283,7 +1313,7 @@ impl Workspace {
                 // Mark, name, and under the name what it is behind: `2.1.295 → 2.1.322` as tabular figures in the faint ink, at every width, so that the name carries the weight of the row and is never
                 // cut to make room for the versions. The words of an update that is followed (`The version could not be read: it ended with an error`) are all that the person is to read, the reason
                 // after the colon too: they stand there instead, in the ink of words, and wrap. Cursio's own row says the one word of its download after its versions.
-                let said = row.action.agent().is_some_and(|key| self.agent_update_row_says(key).is_some());
+                let said = row.action.agent().is_some_and(|key| self.agent_update_row_says(key).is_some()) || row.jump_words().is_some();
                 let kit = card_kit::Row::new(lead, row.name.clone()).parts(format!("update-list-{key}")).note(self.update_versions_line(row));
                 // The versions stand on the name's line where both fit it and under it where they do not (`note_beside`); the sentences of an update that is followed wrap, so they stay under the name.
                 // What an update that ran here came to is in the ink of its word: `ok`, `warn` or `danger` (words take these, the dots' tokens are for dots).

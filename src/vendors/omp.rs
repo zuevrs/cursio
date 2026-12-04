@@ -144,6 +144,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::Npm("@oh-my-pi/pi-coding-agent"),
     // `omp --help` lists `update`: "Check for and install updates".
     update_line: Some("omp update"),
+    update_major: None,
     // Its mode `plan`. omp's own words say it "drafts a plan to a markdown file before any code changes": the mode is read-only for the project, and
     // where that file is was not read (the caveat). It is true of `omp acp` ONLY: the fixtures are the session start of omp's ACP, which names the mode.
     // `omp --mode rpc`, the way a Thread runs omp first, names none and has no command that enters it (the mode belongs to omp's own screen), so a

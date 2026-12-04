@@ -6194,6 +6194,9 @@ Thread copied as markdown	Тред скопирован как markdown
 You have {installed}. Update opens the download page.	У вас {installed}. «Обновить» откроет страницу загрузки.
 You have {installed}. Update brings the new build in beside this one; nothing restarts until you say so.	У вас {installed}. «Обновить» устанавливает новую сборку рядом с этой; ничего не перезапускается, пока вы не скажете.
 You have {installed}. Update runs `{line}`.	У вас {installed}. «Обновить» запускает `{line}`.
+You have {installed}. `{line}` will {words}.	У вас {installed}. `{line}` по словам самого агента: «{words}».
+{versions} · `{line}` will {words}.	{versions} · `{line}` по словам самого агента: «{words}».
+{out}. `{line}` will {words}.	{out}. `{line}` по словам самого агента: «{words}».
 # The update that runs where Update is pressed: the row says how it goes (src/agent_update_run.rs, src/workspace/agent_update.rs)
 Updating	Обновляем
 Updating {at} of {of}	Обновляем {at} из {of}

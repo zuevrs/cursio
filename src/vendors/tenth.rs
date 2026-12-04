@@ -117,6 +117,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     power: super::power::NO_POWER,
     update_feed: super::update_feed::Feed::None,
     update_line: None,
+    update_major: None,
     side: super::side::NO_SIDE,
     wake: super::wake::NOT_KNOWN,
     tools_door: super::ToolsDoor::Stdio,

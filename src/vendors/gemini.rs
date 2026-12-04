@@ -155,6 +155,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The line that gets it from the registry, which is also what its own update does where `enableAutoUpdate` is on (a real 0.68.0 did it at its first start in a home that had no settings file: it installed
     // 0.70.0 with npm, 2026-11-21). No command of its own that updates was seen in its help, so the button runs the card's npm way of getting it, which fetches the newest.
     update_line: Some(NPM_LINE),
+    update_major: None,
     // Its mode `plan`: "Read-only mode". Its `acpUtils.ts` lists the mode only where plan mode is on (the note of the fixture), and a Thread that
     // has no such mode in its list is given no side (`chat_ui/side`: the mode is looked for in what the agent said).
     side: Some(super::side::plan(

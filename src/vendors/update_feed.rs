@@ -8,6 +8,17 @@
 /// What stands for the computer in the address of a manifest that has one file for each kind of computer (`Feed::Manifest`).
 pub const PLATFORM_HOLE: &str = "{platform}";
 
+/// An agent's own way to a newer MAJOR line, for an agent whose ordinary update line stays inside the line it is on (OpenCode: `opencode upgrade` never leaves 1.x). Where a feed names a
+/// release of a later line than the one that runs, the row says what `words` says and offers `Open in Terminal`, which types `line` into a new tab and leaves it: the jump is the
+/// person's, and Cursio never runs it or presses Return for it, whatever the person allowed for the other update lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Major {
+    /// The line that makes the jump, typed and not run.
+    pub line: &'static str,
+    /// What the agent itself says that `line` does, in its own words, which are shown as they are and not translated.
+    pub words: &'static str,
+}
+
 /// Where one agent's newest version is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Feed {

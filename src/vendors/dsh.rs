@@ -140,6 +140,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` (read 2026-10-28) names no command that updates it, only `web` and `plugin`, so the button runs the card's npm way of getting it (`install` below), which fetches the newest
     // from the same package that the feed reads, as Gemini CLI's does.
     update_line: Some(NPM_LINE),
+    update_major: None,
     // Its mode `plan`: "Read-only planning mode" (its power is still `unknown`: only its mode is named here).
     side: Some(super::side::plan(
         "Read-only planning mode",

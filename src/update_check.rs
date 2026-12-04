@@ -243,6 +243,9 @@ pub struct Record {
     /// `KEY VERSION` of each agent whose card was shown, the newest version it was drawn for (one entry for each agent): the card comes once
     /// for each version of an agent, as `shown` says it for the app.
     pub agents_shown: Vec<String>,
+    /// `KEY VERSION` of each agent whose update line ran to its end and left it on the version it was on (one entry for each agent): that newest version is not offered again, and the
+    /// next one that is out is (`stick`, `is_stuck`; `agents::newer` leaves such a pair out).
+    pub agents_stuck: Vec<String>,
     /// The version of Cursio that ran last, as this file last heard it from the window: the first start of another version shows `What's new`
     /// once (`workspace/whats_new.rs`), and a start with none here (the first ever, or a file that could not be read) shows nothing and writes it.
     pub last_run_version: String,
@@ -274,6 +277,7 @@ impl Record {
         record.agents_failed.drain(..extra);
         record.agents.truncate(crate::vendors::VendorId::ALL.len());
         record.agents_shown.truncate(crate::vendors::VendorId::ALL.len());
+        record.agents_stuck.truncate(crate::vendors::VendorId::ALL.len());
         // The words of a failed download are drawn on the About page: one line, cut by whole letters, with no control character in it.
         record.download_words.retain(|letter| !letter.is_control());
         record.download_words = crate::graphemes::head(&record.download_words, 200).to_string();
@@ -285,6 +289,17 @@ impl Record {
         if let Ok(bytes) = serde_json::to_vec_pretty(self) {
             let _ = atomic_file::write_quick(path, &bytes, atomic_file::PRIVATE);
         }
+    }
+
+    /// Whether the update line of the agent with this key was run to its end and left it where it was while `newest` was the newest: the row is not offered again for that version.
+    pub fn is_stuck(&self, key: &str, newest: &str) -> bool {
+        self.agents_stuck.iter().any(|stuck| stuck.split_once(' ') == Some((key, newest)))
+    }
+
+    /// Keeps that the update line of the agent with this key left it where it was while `newest` was the newest. One entry for each agent: a newer version that comes later is offered.
+    pub fn stick(&mut self, key: &str, newest: &str) {
+        self.agents_stuck.retain(|stuck| stuck.split_once(' ').map(|(has, _)| has) != Some(key));
+        self.agents_stuck.push(format!("{key} {newest}"));
     }
 
     /// The version that is newer than `installed`, when the last answer named one.
@@ -396,6 +411,8 @@ mod tests;
 // The stand-ins of this module's tests (a `curl` that answers from files, programs that print a version) are also the ones that the windows' tests of the notices run the check with.
 #[cfg(test)]
 pub(crate) mod agents_tests;
+#[cfg(test)]
+mod agents_major_tests;
 #[cfg(test)]
 mod script_feed_tests;
 #[cfg(test)]

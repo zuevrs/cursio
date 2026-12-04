@@ -484,6 +484,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::Text("https://downloads.factory.ai/factory-cli/LATEST"),
     // Its own `--help` names `update` ("Check for and install Droid updates", SEEN, 2026-11-21: the help text only, nothing was run): the notices' `Update` types it into a new tab, and Return is the person's.
     update_line: Some("droid update"),
+    update_major: None,
     // No read-only mode of a session of Droid was recorded.
     side: super::side::NO_SIDE,
     // Not with certainty: its `initialize` says `loadSession` and `resume`, and its own screen was SEEN to open a Thread's session again with what was said in it (`droid --resume <id>`, see `session`),

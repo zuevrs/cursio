@@ -484,6 +484,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::Manifest("https://static.devin.ai/cli/current/manifest.json"),
     // Its own `--help` names `update` ("Check for updates and optionally install them", SEEN, 2026-11-21: the help text only, nothing was run): the notices' `Update` types it into a new tab, and Return is the person's.
     update_line: Some("devin update"),
+    update_major: None,
     // The ids of its modes are known now (`power.mode_power`), but none of them is a mode for a question asked on the side, and no turn of one was run, so no mode is named.
     side: super::side::NO_SIDE,
     // Not with certainty: its answer to `initialize` says `loadSession`, and no session of it has been gone back to and read.

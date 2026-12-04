@@ -243,6 +243,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The command `grok update` is in Grok's CLI reference (docs.x.ai/build, the page of the CLI reference), as the agent's updater. Nothing was run: a real
     // `grok update` on a copy that npm installed is owed, for an updater may say that an npm copy is updated by npm.
     update_line: Some("grok update"),
+    update_major: None,
     // None: the `session/new` of 1.0.89 lists no mode at all (SEEN: `modes` is absent), so no read-only mode of its Thread is known.
     side: super::side::NO_SIDE,
     // Not with certainty. The answer of `grok agent stdio` 1.0.89 to `initialize` is recorded now (SEEN on 2026-11-21, `acp/tests/grok_real_wire.rs`): `loadSession: true` and `close`, `list` and `resume`

@@ -196,3 +196,34 @@ fn a_search_for_update_finds_the_list_of_agents_where_the_rows_say_it(cx: &mut T
         assert!(hits.iter().any(|row| row.contains(catalogue_page::AGENT_LIST)), "{typed:?} finds the list of agents: {hits:?}");
     }
 }
+
+#[gpui_kit::test]
+fn a_newer_major_line_names_the_line_across_and_what_it_does_and_its_button_is_the_terminals_while_the_same_line_is_the_ordinary_update(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
+    let jump = newer(VendorId::OpenCode, "1.19.6", "2.4.4");
+    let same = newer(VendorId::OpenCode, "2.3.0", "2.4.4");
+    assert!(jump.major().is_some() && same.major().is_none());
+    // What is drawn says the same words as the plain line, and names the line that the card has across and what the agent says it does.
+    let words = "2.4.4 is out, you have 1.19.6. `opencode upgrade --major` will upgrade to OpenCode 2 and remove OpenCode 1.";
+    assert_eq!(AgentNewer::sentence(&jump), words);
+    assert_eq!(AgentNewer::drawn(&jump).replace('\u{a0}', " "), words);
+    assert_eq!(AgentNewer::sentence(&same), "2.4.4 is out, you have 2.3.0");
+    // Each window is let go of before the next one opens: the windows of the tests share one lock, which a window that is still held would never give.
+    {
+        let (_guard, handle, view) = the_page(cx, "agents-update-major", &["OpenCode"], vec![jump]);
+        let (tabs, _listening) = tabs_asked(cx, &view);
+        let boxes = drawn(cx, handle);
+        let seen = said(cx, &view);
+        assert!(seen.contains(&format!("  newer opencode: {words} [Open in Terminal]\n")), "the page names the line and its button is the Terminal's: {seen}");
+        assert!(boxes.has("agent-page-newer") && boxes.has("agent-page-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+        // The button asks the window by the card's key, as it does for the other lines; the window types the line across and never runs it (`agent_update_in_place_tests.rs`).
+        click(cx, handle, "agent-page-update");
+        assert_eq!(*tabs.borrow(), [("update opencode".to_string(), false)]);
+    }
+    {
+        let (_guard, handle, view) = the_page(cx, "agents-update-same-line", &["OpenCode"], vec![same]);
+        drawn(cx, handle);
+        let seen = said(cx, &view);
+        assert!(seen.contains("  newer opencode: 2.4.4 is out, you have 2.3.0 [Update]\n"), "a newer version of the same line is the ordinary update: {seen}");
+    }
+}

@@ -123,6 +123,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::GithubTag("openai/codex"),
     // Named by Codex's own `--help` (the task build34_update_notices_agents, looked at on 2026-10-25: help text only, nothing was run).
     update_line: Some("codex update"),
+    update_major: None,
     // Its preset `read-only` still ASKS before an edit or a command (it does not refuse them), so a side of Codex is held by the refusal of every ask.
     side: Some(super::side::SideWay {
         setting: "mode",

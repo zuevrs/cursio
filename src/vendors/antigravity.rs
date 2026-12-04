@@ -627,6 +627,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` names `update` ("Update CLI", SEEN, 2026-11-21: the help text only, nothing was run): the notices' `Update` types it into a new tab, and Return is the person's. The program also replaces
     // itself in the home it lives in (a private home went from 1.5.11 to 1.5.14 between two checks), which is why a person may find it newer than the row said.
     update_line: Some("agy update"),
+    update_major: None,
     // Nothing is known of its modes over ACP: no session start of Antigravity is among the fixtures of `chat_options.rs`.
     side: super::side::NO_SIDE,
     // Its `initialize` of 1.5.11 says that it can load and resume a session. In a window (1.5.14) a Thread of it came back from its own screen with the same turn, which is the way back from a

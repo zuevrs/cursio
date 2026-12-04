@@ -330,8 +330,11 @@ pub enum State {
     Running,
     /// The line ended well and the agent says it is on `now`.
     Done { now: String },
-    /// The line failed, or ended well and changed nothing; `why` is the reason, in the words of the line or of `io_words`.
+    /// The line failed; `why` is the reason, in the words of the line or of `io_words`.
     Failed { why: String },
+    /// The line ended well and the agent is still on `still`, the version it was on: the line cannot take it further, so the window keeps that and does not offer the same newest version
+    /// again (`Record::stick`). The row says it the way a failure is said, and offers the Terminal.
+    Stayed { still: String },
     /// The line needs the person: a Terminal is what the row offers.
     NeedsTerminal(Needs),
 }
@@ -344,12 +347,12 @@ impl State {
 
     /// Whether the run has come to an end, well or not.
     pub fn is_over(&self) -> bool {
-        matches!(self, State::Done { .. } | State::Failed { .. } | State::NeedsTerminal(_))
+        matches!(self, State::Done { .. } | State::Failed { .. } | State::Stayed { .. } | State::NeedsTerminal(_))
     }
 
-    /// Whether the row sends the person to a Terminal (`Open in Terminal`): the update failed, or it needs them.
+    /// Whether the row sends the person to a Terminal (`Open in Terminal`): the update failed or changed nothing, or it needs them.
     pub fn needs_the_person(&self) -> bool {
-        matches!(self, State::Failed { .. } | State::NeedsTerminal(_))
+        matches!(self, State::Failed { .. } | State::Stayed { .. } | State::NeedsTerminal(_))
     }
 
     /// Begins a run. False where one is going already: a second press does nothing.
@@ -377,6 +380,8 @@ impl State {
             State::Running => Some(tr!(follow::UPDATING).to_string()),
             State::Done { now } => Some(tr_f!("Updated to {}", now)),
             State::Failed { why } => Some(tr_f!("Update failed: {}", why)),
+            // The words of a failure that it always had, so that the row reads as it did and a language that has them has them.
+            State::Stayed { still } => Some(tr_f!("Update failed: {}", tr_f!("it is still on {}", still))),
             State::NeedsTerminal(needs) => Some(needs.words()),
         }
     }
@@ -401,7 +406,7 @@ pub fn came_to(ended: Ended, before: Option<&str>, read: impl FnOnce() -> Result
                 Ok(still) => match asks_of(&tail) {
                     // It asked, found no answer and ended as if the answer were no: the Terminal is where it can be answered.
                     Some(needs) => State::NeedsTerminal(needs),
-                    None => State::Failed { why: tr_f!("it is still on {}", still) },
+                    None => State::Stayed { still },
                 },
             }
         }

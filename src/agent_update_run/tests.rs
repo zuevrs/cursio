@@ -176,10 +176,16 @@ fn a_row_that_did_not_know_its_version_is_never_told_that_it_did_not_take() {
     assert_eq!(came, State::Done { now: "2.1.2".to_string() });
 }
 
+// Mended to the new fact (the OpenCode row that offered an update that could never take, again and again): a line that ended well and changed nothing is a state of its own, `Stayed`,
+// for the window keeps it and does not offer that newest version again; it was a `Failed` whose words were the same, and they still are (`every_state_but_idle_has_its_sentence`).
 #[test]
-fn a_line_that_ended_well_and_changed_nothing_failed_and_says_where_it_stands() {
+fn a_line_that_ended_well_and_changed_nothing_stayed_and_says_where_it_stands() {
     let came = came_to(exit_with(0, "all is up to date\n"), Some("2.1.2"), || Ok("2.1.2".to_string()));
-    assert_eq!(came, State::Failed { why: "it is still on 2.1.2".to_string() });
+    assert_eq!(came, State::Stayed { still: "2.1.2".to_string() });
+    assert_eq!(came.sentence().as_deref(), Some("Update failed: it is still on 2.1.2"), "the words of the failure that it always had");
+    assert!(came.is_over() && came.needs_the_person(), "the row has its Terminal, as after a failure");
+    let failed = came_to(exit_with(1, "boom\n"), Some("2.1.2"), || Ok("2.1.2".to_string()));
+    assert!(matches!(failed, State::Failed { .. }), "a line that failed is not one that stayed: {failed:?}");
 }
 
 #[test]
@@ -297,7 +303,7 @@ fn a_run_ends_in_one_state_and_a_word_that_comes_late_changes_nothing() {
 
 #[test]
 fn a_row_that_failed_or_needs_the_person_can_be_run_again() {
-    for over in [State::Failed { why: "x".into() }, State::NeedsTerminal(Needs::Password), State::Done { now: "3".into() }] {
+    for over in [State::Failed { why: "x".into() }, State::Stayed { still: "2".into() }, State::NeedsTerminal(Needs::Password), State::Done { now: "3".into() }] {
         let mut state = over;
         assert!(state.begin());
         assert!(state.is_running());
@@ -307,6 +313,7 @@ fn a_row_that_failed_or_needs_the_person_can_be_run_again() {
 #[test]
 fn only_a_failure_and_a_need_send_the_person_to_a_terminal() {
     assert!(State::Failed { why: "x".into() }.needs_the_person());
+    assert!(State::Stayed { still: "2".into() }.needs_the_person());
     assert!(State::NeedsTerminal(Needs::Question).needs_the_person());
     for state in [State::Idle, State::Running, State::Done { now: "3".into() }] {
         assert!(!state.needs_the_person(), "{state:?}");
@@ -319,6 +326,7 @@ fn every_state_but_idle_has_its_sentence() {
     assert_eq!(State::Running.sentence().as_deref(), Some("Updating\u{2026}"));
     assert_eq!(State::Done { now: "2.1.333".into() }.sentence().as_deref(), Some("Updated to 2.1.333"));
     assert_eq!(State::Failed { why: "it is still on 2.1.2".into() }.sentence().as_deref(), Some("Update failed: it is still on 2.1.2"));
+    assert_eq!(State::Stayed { still: "2.1.2".into() }.sentence(), State::Failed { why: "it is still on 2.1.2".into() }.sentence(), "the same words");
     for needs in [Needs::Password, Needs::Question, Needs::Permission, Needs::Time, Needs::Program] {
         let words = State::NeedsTerminal(needs).sentence().expect("a need has its words");
         assert!(words.starts_with("Update "), "{words}");

@@ -15,6 +15,9 @@ pub(in crate::settings_ui) const TAKE_OUT: &str = tr_const!("Take Cursio out of 
 pub(in crate::settings_ui) const TAKE_OUT_SAYS: &str = tr_const!("Take-out removes only what Cursio added to this agent\u{2019}s own settings folder.");
 pub(in crate::settings_ui) const COMPUTERS_SAY: &str = tr_const!("Agents on another computer are set up from Computers.");
 
+/// The button of a row whose update is typed into a Terminal tab (a jump to a newer major line, an update that needs the person), as the dump of the page says it.
+const OPEN_IN_TERMINAL: &str = tr_const!("Open in Terminal");
+
 /// Whether there is anything of Cursio's in the agent to take out again: the button for it and the sentence that says what it removes go
 /// together, and an agent that has nothing of Cursio's in it shows neither.
 pub(in crate::settings_ui) fn takes_out(setup: &Setup) -> bool {
@@ -166,7 +169,11 @@ impl SettingsView {
                 let button = if said.button && step == "no button" && working.is_none() && newer.is_some_and(|newer| newer.line.is_some()) { "Update" } else { "no button" };
                 out.push_str(&format!("  said {}: {} [{button}]\n", entry.id, said.words));
             } else if let Some(newer) = newer {
-                let button = if step == "no button" && working.is_none() && newer.line.is_some() { "Update" } else { "no button" };
+                let button = if step == "no button" && working.is_none() && newer.line.is_some() {
+                    if newer.major().is_some() { tr!(OPEN_IN_TERMINAL) } else { "Update" }
+                } else {
+                    "no button"
+                };
                 out.push_str(&format!("  newer {}: {} [{button}]\n", entry.id, newer.sentence()));
             }
             // A version that the card knows not to work: the card's words.

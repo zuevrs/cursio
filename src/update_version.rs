@@ -164,6 +164,18 @@ pub fn is_newer(installed: &str, newest: &str) -> bool {
     }
 }
 
+/// Is `newest` a release of a later MAJOR line than `installed` (`1.19.6` and `2.4.4`)? The first number of the core is the line. A build named by its day has no line (a new year is
+/// not a new major), and a text that is not a version, on either side, is never one.
+pub fn is_newer_major(installed: &str, newest: &str) -> bool {
+    if dated(installed.trim()).is_some() || dated(newest.trim()).is_some() {
+        return false;
+    }
+    match (read(installed), read(newest)) {
+        (Some(installed), Some(newest)) => matches!((installed.core.first(), newest.core.first()), (Some(old), Some(new)) if new > old),
+        _ => false,
+    }
+}
+
 /// Does `text` read as a version at all (`0.2.0`, `v1.2`, `0.1.0-alpha.4`)? What a manifest's `engines.cursio` is asked before it is compared.
 pub fn is_version(text: &str) -> bool {
     read(text).is_some()
@@ -228,6 +240,23 @@ mod tests {
         assert!(is_newer("1.2.3", "1.2.3.1"), "a fourth number counts");
         assert!(!is_newer("0.10.0", "0.9.0"));
         assert!(is_newer("999999999999999999.0.0", "999999999999999999.0.1"), "eighteen digits fit");
+    }
+
+    #[test]
+    fn a_major_line_is_the_first_number_and_only_a_higher_one_is_newer() {
+        assert!(is_newer_major("1.19.6", "2.4.4"), "OpenCode 1 and the newest of its 2 line");
+        assert!(is_newer_major("v1.19.6", "v2.0.0-rc.1"), "a v in front and a pre-release are not a difference of line");
+        assert!(is_newer_major("0.9.0", "1.0.0"));
+        assert!(!is_newer_major("2.3.0", "2.4.4"), "the same line");
+        assert!(!is_newer_major("1.2.3", "1.10.0"), "a number of the core other than the first is not a line");
+        assert!(!is_newer_major("2.4.4", "1.19.6"), "a lower line is not newer");
+        assert!(!is_newer_major("2.4.4", "2.4.4"));
+        assert!(!is_newer_major("2026.11.05-86047df", "2027.01.02-eacade1"), "a build named by its day has no line, and a new year is not one");
+        assert!(!is_newer_major("1.19.6", "2027.01.02-eacade1"), "nor does a build of a day stand against a line");
+        for junk in ["", "latest", "1..2", "v", "x.y.z"] {
+            assert!(!is_newer_major(junk, "9.0.0"), "{junk:?} as the installed one");
+            assert!(!is_newer_major("0.0.1", junk), "{junk:?} as the newest");
+        }
     }
 
     #[test]

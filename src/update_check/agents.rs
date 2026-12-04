@@ -10,7 +10,7 @@
 //! `workspace/update_notice.rs`, and every rule here has a literal test, the programs being stand-ins that a test stages itself.
 
 use super::{ask, asks_due, Answer, Record, DAY, USER_AGENT};
-use crate::vendors::{update_feed::Feed, VendorId};
+use crate::vendors::{update_feed::{self, Feed}, VendorId};
 use crate::{catalogue, update_version};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
@@ -273,15 +273,30 @@ pub struct Newer {
     pub newest: String,
 }
 
+impl Newer {
+    /// The card's own way across to the newer MAJOR line, where this row is such a jump (OpenCode 1 and a 2 that is out): the row says what the agent says that line does and types it, and
+    /// never runs it, for the agent's ordinary update line stays inside the line that runs. None for a newer version of the same line, and for an agent whose line goes across.
+    pub fn major(&self) -> Option<update_feed::Major> {
+        jump_of(self.vendor, &self.installed, &self.newest)
+    }
+}
+
+/// The card's own way across from `installed` to `newest` where `newest` is of a later major line and the card has one (`Newer::major`): the one place that says it, so that the notice's
+/// row and the Agents page's line cannot disagree.
+pub fn jump_of(vendor: VendorId, installed: &str, newest: &str) -> Option<update_feed::Major> {
+    vendor.spec().update_major.filter(|_| update_version::is_newer_major(installed, newest))
+}
+
 /// The agents of a record that have a newer version out, in the order of the Agents page: the ones whose card still names a place for its
-/// newest version (a record that an older build kept may name an agent that has none) and whose two versions say that one is newer. Every
+/// newest version (a record that an older build kept may name an agent that has none) and whose two versions say that one is newer, and not the ones whose update line ran to its end and left
+/// the agent where it was while that version was the newest (`Record::is_stuck`: a line that cannot take it is not offered again for that version). Every
 /// other agent has no entry and no error. The notice's rows and the Agents page's lines are both made from this.
 pub fn newer(record: &Record) -> Vec<Newer> {
     in_page_order()
         .filter_map(|vendor| {
             let spec = vendor.spec();
             let look = record.agents.iter().find(|look| look.key == spec.key)?;
-            (spec.update_feed.is_told() && update_version::is_newer(&look.installed, &look.newest))
+            (spec.update_feed.is_told() && update_version::is_newer(&look.installed, &look.newest) && !record.is_stuck(spec.key, &look.newest))
                 .then(|| Newer { vendor, installed: look.installed.clone(), newest: look.newest.clone() })
         })
         .collect()

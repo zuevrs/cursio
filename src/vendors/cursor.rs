@@ -120,6 +120,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by `cursor-agent --help` (the task build34_update_notices_agents, looked at on 2026-10-25). The row of a newer build has this line as
     // its button.
     update_line: Some("cursor-agent update"),
+    update_major: None,
     // Its mode `ask` ("Q&A mode - no edits or command execution"), the one of its two read-only modes that is made for a question; `plan` is for
     // designing before an implementation.
     side: Some(super::side::SideWay {

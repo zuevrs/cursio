@@ -149,6 +149,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::GithubTag("anomalyco/opencode"),
     // OpenCode's own words: "Run /update in the TUI or `opencode upgrade`" (its docs; the task build34_update_notices_agents, 2026-10-25).
     update_line: Some("opencode upgrade"),
+    // `opencode upgrade` never leaves the 1 line: the jump to 2 is `opencode upgrade --major` (the line of the 2 install script says so for an existing 1), which in OpenCode's own words is
+    // "upgrade to OpenCode 2 and remove OpenCode 1" (read on 2026-12-04). The row types it and never runs it.
+    update_major: Some(super::update_feed::Major { line: "opencode upgrade --major", words: "upgrade to OpenCode 2 and remove OpenCode 1" }),
     // Its mode `plan`: "Plan mode with edit tools disabled".
     side: Some(super::side::plan(
         "Plan mode with edit tools disabled",

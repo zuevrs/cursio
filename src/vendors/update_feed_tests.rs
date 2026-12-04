@@ -205,3 +205,22 @@ fn a_manifest_with_the_platform_in_its_address_is_asked_where_the_platform_has_a
     // This computer is asked about Antigravity exactly when it has a word.
     assert_eq!(agy.is_asked_here(), platform_here().is_some());
 }
+
+/// A card's own way across to a newer MAJOR line (`update_major`) belongs to the one agent that has it, OpenCode, whose `upgrade` stays inside the line that runs: it is a plain line of the
+/// agent's own program, the update line with a flag, that the window types for the person and never runs, and the agent's own words for what it does come with it.
+#[test]
+fn the_way_across_to_a_new_major_line_is_opencodes_alone_and_is_a_plain_line_of_its_own_program_that_is_not_the_update_line() {
+    let with: Vec<&str> = VendorId::ALL.iter().filter(|vendor| vendor.spec().update_major.is_some()).map(|vendor| vendor.spec().key).collect();
+    assert_eq!(with, ["opencode"], "a way across is a fact of one card, and a card that gets one gets its row here");
+    let spec = VendorId::OpenCode.spec();
+    let major = spec.update_major.expect("OpenCode's card has it");
+    let update = spec.update_line.expect("OpenCode's card has a line that updates it");
+    assert_eq!(major.line.split(' ').next(), Some(spec.tui_binary), "the line runs the agent's own program: {}", major.line);
+    assert!(major.line.starts_with(update) && major.line != update, "it is the update line with a flag, which is not the line that runs in place: {}", major.line);
+    assert!(
+        major.line.len() <= 40 && major.line.chars().all(|sign| sign.is_ascii_alphanumeric() || matches!(sign, ' ' | '-' | '_' | '.')),
+        "only words and dashes, nothing that a shell would act on: {:?}",
+        major.line
+    );
+    assert!(!major.words.is_empty() && major.words.len() <= 80 && !major.words.ends_with('.'), "the agent's words end the row's sentence: {:?}", major.words);
+}
