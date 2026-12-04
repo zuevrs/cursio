@@ -212,8 +212,7 @@ fn a_fill_that_cannot_be_told_from_the_pane_is_written_and_the_notice_says_what_
     press(cx, &o, "enter");
     assert_eq!(o.heard.borrow().len(), 1, "the colour is written as the page writes it, and not used where it would not read: {:?}", o.heard.borrow());
     let colour = ColourSetting::from_text(&hex).unwrap();
-    let mut terminal = crate::config::TerminalConfig::default();
-    terminal.selection_bg = Some(colour);
+    let terminal = crate::config::TerminalConfig { selection_bg: Some(colour), ..Default::default() };
     let verdict = cx.update(|cx| selection_look::verdict(&Keys::of(&terminal), &o.view.read(cx).theme.term));
     let left = verdict.fill_left_out.expect("a fill that is the colour of the pane is left out");
     let said = window_says(cx, &o).expect("the window says what it did");

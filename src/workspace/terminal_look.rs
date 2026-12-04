@@ -127,7 +127,7 @@ pub(super) fn spacing_words(width: CellWidth) -> String {
             let moved = (share - 100.0).round() as i32;
             if moved == 0 { "0".to_string() } else { format!("{moved:+}%") }
         }
-        CellWidth::Points(points) if points == 0.0 => "0".to_string(),
+        CellWidth::Points(0.0) => "0".to_string(),
         CellWidth::Points(points) => format!("{}{}pt", if points < 0.0 { "-" } else { "+" }, plain(points.abs())),
     }
 }
