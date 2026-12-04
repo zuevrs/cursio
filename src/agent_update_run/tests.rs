@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// A time that a line that must end by itself is given, so that a busy machine does not make it a failure of the test.
+/// A time that a line that must end by itself is given, so that a busy machine does not make it a failure of the test. Only the tests of a line that a Unix shell runs give one, so a build for Windows has no use for it.
+#[cfg(unix)]
 const AMPLE: Duration = Duration::from_secs(60);
 
 #[cfg(unix)]
@@ -10,6 +11,8 @@ fn sh(within: Duration) -> Way {
     Way::stand_in("/bin/sh", &["-c"], within)
 }
 
+// Read by the tests of a line that a Unix shell runs, which are for a Unix: a build for Windows has no use for it.
+#[cfg(unix)]
 fn exited(ended: &Ended) -> (Option<i32>, &str) {
     match ended {
         Ended::Exited { code, tail } => (*code, tail.as_str()),

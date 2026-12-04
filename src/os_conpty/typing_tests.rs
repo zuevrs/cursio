@@ -363,8 +363,10 @@ fn a_long_line_typed_into_cmd_and_into_powershell_is_said_back_whole() {
 fn more_reads_the_lines_that_a_pane_types_to_the_end_mark_and_says_them_again() {
     let base = Scratch::new("typing-more");
     let mut shell = Typed::start(&cmd_exe(), &["/d", "/c", "more"], base.create(), &environment());
-    shell.type_in("first line\rsecond line\r", 800);
     let rows = |shell: &Typed, line: &str| shell.screen.text().lines().filter(|row| row.trim() == line).count();
+    // Until both lines are on the screen twice, and not for a quiet moment: `more` on a busy PC says what was typed seconds after it was typed. Then the quiet moment, in which a third copy would show.
+    shell.type_until("first line\rsecond line\r", |shell| rows(shell, "first line") >= 2 && rows(shell, "second line") >= 2);
+    shell.quiet(800);
     assert_eq!((rows(&shell, "first line"), rows(&shell, "second line")), (2, 2), "typed, and said again by `more`:\n{}", shell.screen.text());
     shell.type_in("\u{1a}\r", 500);
     let status = ended_within(&mut shell.process, Duration::from_secs(10)).expect("the end mark ends `more`");

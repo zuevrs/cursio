@@ -85,20 +85,36 @@ mod physical {
     /// Bytes of physical memory: `GlobalMemoryStatusEx`, declared here by hand as `loadmeter` declares what it takes of the system.
     #[cfg(windows)]
     pub(super) fn bytes() -> Option<u64> {
-        /// A `MEMORYSTATUSEX` (64 bytes): the call fills all of it, and one field of it is read. The fields that nobody reads begin with an underscore, which is how a field says
-        /// that it is there for the layout (`dead_rules` lets no new `allow(dead_code)` in): `dwLength`, `dwMemoryLoad`, then `ullTotalPhys`, then the six `ull` that follow it.
+        /// A `MEMORYSTATUSEX`: the call fills all of it, and one field of it is read. The fields that nobody reads begin with an underscore, which is how a field says that it is there
+        /// for the layout (`dead_rules` lets no new `allow(dead_code)` in). It lists the nine fields one by one, as `loadmeter` and `windows_level` do, because the system call is
+        /// declared in all three places and the compiler warns of a declaration whose types differ in shape (`clashing_extern_declarations`), an array of the last six included.
         #[repr(C)]
         struct MemoryStatus {
             _length: u32,
             _load: u32,
             total_physical: u64,
-            _rest: [u64; 6],
+            _available_physical: u64,
+            _total_page_file: u64,
+            _available_page_file: u64,
+            _total_virtual: u64,
+            _available_virtual: u64,
+            _available_extended: u64,
         }
         #[link(name = "kernel32")]
         unsafe extern "system" {
             fn GlobalMemoryStatusEx(status: *mut MemoryStatus) -> i32;
         }
-        let mut status = MemoryStatus { _length: size_of::<MemoryStatus>() as u32, _load: 0, total_physical: 0, _rest: [0; 6] };
+        let mut status = MemoryStatus {
+            _length: size_of::<MemoryStatus>() as u32,
+            _load: 0,
+            total_physical: 0,
+            _available_physical: 0,
+            _total_page_file: 0,
+            _available_page_file: 0,
+            _total_virtual: 0,
+            _available_virtual: 0,
+            _available_extended: 0,
+        };
         // SAFETY: `status` is whole and has its length in it, as the call asks.
         let told = unsafe { GlobalMemoryStatusEx(&mut status) };
         (told != 0).then_some(status.total_physical)

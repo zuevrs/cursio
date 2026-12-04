@@ -6,13 +6,19 @@
 
 use super::passthrough_tests::{commands, shown};
 use super::win::spawn;
-use super::win_tests::{cmd_exe, environment, read_to_the_end};
+use super::win_tests::{cmd_exe, environment, read_to_the_end, MAKING_A_CONSOLE};
 use crate::os_shell::profile::split_title;
+use std::sync::PoisonError;
 
 /// Every title (`OSC 0` and `OSC 2`) that the console said while `program /c exit` ran, in the order it said them.
 fn titles_said_for(program: &str) -> (Vec<String>, Vec<u8>) {
     let arguments: Vec<String> = ["/c", "exit"].iter().map(|word| word.to_string()).collect();
-    let (mut process, handle) = spawn(program, &arguments, None, &environment(), 120, 30).expect("a console and a program on it");
+    // The console is made while no copy of this program is being started (`MAKING_A_CONSOLE`): a copy would hold the end of its pipes, and the screen would not end.
+    let made = {
+        let _making = MAKING_A_CONSOLE.lock().unwrap_or_else(PoisonError::into_inner);
+        spawn(program, &arguments, None, &environment(), 120, 30)
+    };
+    let (mut process, handle) = made.expect("a console and a program on it");
     let raw = read_to_the_end(&handle).expect("the screen of a program that has ended does end");
     process.wait().expect("the program ended");
     let titles = commands(&raw)

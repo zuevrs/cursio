@@ -10,9 +10,10 @@
 
 use super::screen::Screen;
 use super::win::spawn;
-use super::win_tests::{environment, read_to_the_end};
+use super::win_tests::{environment, read_to_the_end, MAKING_A_CONSOLE};
 use crate::marks;
 use crate::osc::{self, Heard};
+use std::sync::PoisonError;
 
 /// What the program writes: three marks between four words, each word to tell where the marks stand in what comes back.
 const PROBE: &str = "$e=[string][char]27;$b=[string][char]7;[Console]::Out.Write($e+']133;A'+$b+'MARK1'+$e+']9;9;C:\\x'+$b+'MARK2'+$e+']8;;https://example.com'+$b+'link text'+$e+']8;;'+$b+'MARK3')";
@@ -25,7 +26,12 @@ fn powershell_exe() -> String {
 /// Runs a script in Windows PowerShell on a console, with no profile, and gives the bytes the console gave until the screen ended.
 fn run_powershell(script: &str) -> Vec<u8> {
     let arguments: Vec<String> = ["-NoProfile", "-NonInteractive", "-Command", script].iter().map(|word| word.to_string()).collect();
-    let (mut process, handle) = spawn(&powershell_exe(), &arguments, None, &environment(), 120, 30).expect("a console and a program on it");
+    // The console is made while no copy of this program is being started (`MAKING_A_CONSOLE`): a copy would hold the end of its pipes, and the screen would not end.
+    let made = {
+        let _making = MAKING_A_CONSOLE.lock().unwrap_or_else(PoisonError::into_inner);
+        spawn(&powershell_exe(), &arguments, None, &environment(), 120, 30)
+    };
+    let (mut process, handle) = made.expect("a console and a program on it");
     let raw = read_to_the_end(&handle).expect("the screen of a program that has ended does end");
     assert_eq!(process.wait().unwrap().code(), Some(0), "{}", shown(&raw));
     raw

@@ -39,8 +39,9 @@ impl Moment {
         Moment { unix, zone: Zone::local() }
     }
 
-    /// An instant (seconds since 1970-01-01 00:00 UTC) in a zone that is given: for a test, which must not depend on the zone of the computer it runs on.
-    #[cfg(test)]
+    /// An instant (seconds since 1970-01-01 00:00 UTC) in a zone that is given: for a test, which must not depend on the zone of the computer it runs on. The tests of a keep are for a Unix (they set
+    /// the mode of a folder), so a build for Windows has no use for it.
+    #[cfg(all(test, unix))]
     pub fn at(unix: i64, zone: Zone) -> Moment {
         Moment { unix, zone }
     }

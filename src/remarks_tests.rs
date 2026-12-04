@@ -2,7 +2,10 @@
 //! written, and `cursio remarks` that reads it back. Every test makes a folder of its own under the temporary folder and keeps in it, so nothing here
 //! touches the home of the person who runs the tests. What the sheet looks like is not pinned anywhere: only what it does and what is written.
 
-use crate::remarks::{self, REMARK_FILE};
+use crate::remarks;
+// Read by the tests of a keep, which are for a Unix (they set the mode of a folder): a build for Windows has no use for it.
+#[cfg(unix)]
+use crate::remarks::REMARK_FILE;
 use std::path::{Path, PathBuf};
 
 /// A folder that is made for this test alone, empty.

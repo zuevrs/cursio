@@ -4,9 +4,10 @@
 //! a thread that stays for each pane is thousands in a day of panes opened and closed. The work is done in a process of its own (the test runs itself with `--exact` and a variable that says it is the work), so that the
 //! counts, which only say how many (`testkit::process_counts`), are the work's.
 
-use super::win_tests::{ended_within, start};
+use super::win_tests::{ended_within, start, MAKING_A_CONSOLE};
 use crate::testkit::process_counts::counts;
 use std::process::{Command, Stdio};
+use std::sync::PoisonError;
 use std::time::Duration;
 
 /// How many of each kind of pane the work opens and closes: a handle or a thread left for each of them is far more than the few that a process keeps for itself.
@@ -104,11 +105,19 @@ fn consoles_and_groups_that_are_let_go_of_leave_no_handle_and_no_thread() {
     }
     let module = module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest);
     let program = std::env::current_exe().expect("the test program's own path");
-    let output = Command::new(program)
-        .env(CHILD, "1")
-        .args(["--exact", &format!("{module}::consoles_and_groups_that_are_let_go_of_leave_no_handle_and_no_thread"), "--nocapture", "--test-threads=1"])
-        .output()
-        .expect("the test program runs itself");
+    // The copy is started while no other test is making a console (`MAKING_A_CONSOLE`): it would take the ends of that console's pipes and hold them for as long as it works.
+    let child = {
+        let _making = MAKING_A_CONSOLE.lock().unwrap_or_else(PoisonError::into_inner);
+        Command::new(program)
+            .env(CHILD, "1")
+            .args(["--exact", &format!("{module}::consoles_and_groups_that_are_let_go_of_leave_no_handle_and_no_thread"), "--nocapture", "--test-threads=1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the test program runs itself")
+    };
+    let output = child.wait_with_output().expect("the test program runs itself");
     let said = String::from_utf8_lossy(&output.stdout).to_string();
     assert!(output.status.success(), "the child failed:\n{said}\n{}", String::from_utf8_lossy(&output.stderr));
     let line = said.lines().find_map(|line| line.find("COUNTS ").map(|at| &line[at..])).unwrap_or_else(|| panic!("no counts in:\n{said}"));

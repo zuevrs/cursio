@@ -41,7 +41,9 @@ fn write_putting_the_time_back(path: &Path, text: &str, written: SystemTime) {
 }
 
 /// The fault as it was measured: the host looks at every plugin every two seconds, and the manifest of the scenes that the app carries is 344 KB, which was read, digested and parsed again at each look of a file
-/// that had not moved. Six looks at a file that was left alone read it once and parse it once.
+/// that had not moved. Six looks at a file that was left alone read it once and parse it once. That is what a system that names its files does (a Unix); on Windows the stamp stands for nothing, so every look reads the
+/// file and only the parse is kept, which `where_the_system_names_no_file_each_look_reads_and_only_another_digest_is_parsed` pins.
+#[cfg(unix)]
 #[test]
 fn a_manifest_that_was_left_alone_is_read_and_parsed_once_however_often_it_is_looked_at() {
     let dir = plugin("manifest-memo-still", &manifest("demo", "words"));

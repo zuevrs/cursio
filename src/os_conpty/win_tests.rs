@@ -10,13 +10,19 @@ use std::io::{Read, Write};
 use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Generous on purpose: a console host that starts under a laptop's anti-virus is slow, and a test that gives up early says nothing.
 pub(super) fn patience() -> Duration {
     slack_for(Duration::from_secs(30))
 }
+
+/// Held by a test while it makes a console whose screen it then reads to the end, and by `leak_tests` while it starts the copy of this program that does its work. A program that
+/// Rust starts takes with it every handle that can be inherited at the moment it is made, and for as long as the system makes a console the ends of that console's pipes are such
+/// handles: the copy that took them holds them for as long as it lives, a minute and more, and the screen of that console, which ends when the last holder lets go, ends only then
+/// (PowerShell on a console did not end its screen within the patience in the runs of this module that had the leak test in them, and did in the runs that had not).
+pub(super) static MAKING_A_CONSOLE: Mutex<()> = Mutex::new(());
 
 pub(super) fn cmd_exe() -> String {
     let root = std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir")).unwrap_or_else(|| "C:\\Windows".into());
@@ -39,6 +45,8 @@ pub(super) fn environment_with_a_plain_prompt() -> Vec<(OsString, OsString)> {
 
 pub(super) fn start_with(environment: &[(OsString, OsString)], arguments: &[&str], cwd: Option<&Path>, cols: u16, rows: u16) -> (Process, WinPtyHandle) {
     let arguments: Vec<String> = arguments.iter().map(|word| word.to_string()).collect();
+    // The console is made while no copy of this program is being started (`MAKING_A_CONSOLE`): a copy would hold the end of its pipes, and the screen would not end.
+    let _making = MAKING_A_CONSOLE.lock().unwrap_or_else(PoisonError::into_inner);
     spawn(&cmd_exe(), &arguments, cwd, environment, cols, rows).expect("a console and a program on it")
 }
 

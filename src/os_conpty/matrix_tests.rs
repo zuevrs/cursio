@@ -17,10 +17,10 @@
 
 use super::screen::Screen;
 use super::win::{spawn, Process, WinPtyHandle};
-use super::win_tests::{ended_within, environment, patience, plain};
+use super::win_tests::{ended_within, environment, patience, plain, MAKING_A_CONSOLE};
 use std::ffi::c_void;
 use std::io::Write;
-use std::sync::mpsc;
+use std::sync::{mpsc, PoisonError};
 use std::time::{Duration, Instant};
 
 const STAND_IN: &str = "CURSIO_STAND_IN_ASKS";
@@ -321,6 +321,8 @@ pub(super) fn stand_in(which: &str, columns: u16, rows: u16) -> (Process, WinPty
     let mut environment = environment();
     environment.push((STAND_IN.into(), which.into()));
     let arguments: Vec<String> = ["--exact", &format!("{module}::{STAND_IN_TEST}"), "--nocapture", "--test-threads", "1"].iter().map(|word| word.to_string()).collect();
+    // The console is made while no copy of this program is being started (`MAKING_A_CONSOLE`): a copy would hold the end of its pipes, and the screen would not end.
+    let _making = MAKING_A_CONSOLE.lock().unwrap_or_else(PoisonError::into_inner);
     spawn(&program, &arguments, None, &environment, columns, rows).expect("a console and the program that asks on it")
 }
 
