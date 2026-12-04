@@ -88,6 +88,18 @@ fn a_file_of_a_helper_gives_what_it_said_and_thought_once_and_nothing_it_was_sen
 }
 
 #[test]
+fn a_helper_that_handed_its_report_back_by_its_hand_back_call_has_the_report_as_what_it_said_last() {
+    let hand_back = |message: &str| json!({"type": "tool_use", "id": "toolu_hand", "name": "SubagentHandback", "input": {"message": message}});
+    let lines = [
+        assistant("msg_1", json!([thought("Count them."), call("toolu_r1")])),
+        assistant("msg_2", json!([hand_back("Four files: a.py, b.py, c.py and d.py.")])),
+        // A hand-back with no words in it says nothing, and no other call is read.
+        assistant("msg_3", json!([hand_back("  ")])),
+    ];
+    assert_eq!(words_of(&lines), [(true, "Count them.".to_string()), (false, "Four files: a.py, b.py, c.py and d.py.".to_string())], "the report is what the helper said, in its place");
+}
+
+#[test]
 fn a_forked_helper_has_what_it_said_after_its_directive_and_none_of_the_conversation_that_was_copied_in() {
     let lines = [
         assistant("msg_parent", json!([said("The parent said this before it forked."), call(CALL)])),

@@ -5,7 +5,8 @@
 //! beside the session's own file, with the call that began the helper named in `agent-<id>.meta.json` (the agent's card says where, and finds it:
 //! `VendorSessionStore::helper_record`). A line of that file is a record as the session's own are: what the helper was sent is a `user` line, what it said and
 //! thought are the `text` and `thinking` blocks of its `assistant` lines (Claude Code may write one message more than once, as the snapshots that grow while it
-//! streams), and what it did are the tool blocks, which the card has from the calls as they were told and which are not read again here.
+//! streams), and what it did are the tool blocks, which the card has from the calls as they were told and which are not read again here. The one call that is
+//! read is the helper's report: it goes back to the model by a call of the tool `SubagentHandback`, whose `message` is what the helper said last.
 //!
 //! Only the words are read, and they are given the shape of the entries of omp's own file, so that `omp_helper::Words::read` makes the rows of them and a card
 //! of Claude Code is cut into rows as a card of omp's is.
@@ -64,6 +65,8 @@ impl Record {
             let (thought, text) = match part.get("type").and_then(Value::as_str) {
                 Some("text") => (false, part.get("text")),
                 Some("thinking") => (true, part.get("thinking")),
+                // A helper that was asked for a report gives it back by a call of the tool `SubagentHandback`, and writes no text of its own after it: the message of the call is what it said last.
+                Some("tool_use") if part.get("name").and_then(Value::as_str) == Some("SubagentHandback") => (false, part.get("input").and_then(|input| input.get("message"))),
                 _ => continue,
             };
             if let Some(text) = text.and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {

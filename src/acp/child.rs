@@ -343,6 +343,39 @@ pub(super) fn is_claude_helper_step(update: &Value) -> bool {
     update.get("_meta").and_then(|meta| meta.get("claudeCode")).and_then(|claude| text(claude, "parentToolUseId")).is_some_and(|id| !id.is_empty())
 }
 
+/// The call by which a helper of Claude Code hands its answer back to the model that started it: the answer is its `message`.
+const HANDBACK: &str = "SubagentHandback";
+
+/// How the end of a foreground helper's card begins in Claude Code's adapter: a sentence for the model, which says that the helper's report came to it as a message.
+const DELIVERED: &str = "This agent's report was delivered to you";
+
+/// How the end of a background helper's card begins: the launch, in words for the model (it is told that the result is internal, to keep the helper's id to itself, and to wait for a notice).
+const LAUNCHED: &str = "Async agent launched successfully";
+
+/// What a helper of Claude Code reported, as the `message` of its `SubagentHandback` call, where `name` is the tool's name that the adapter stamps and `title` what the call is shown as. None for any
+/// other call, and for a message with nothing in it.
+pub(super) fn handback_report(name: Option<&str>, title: &str, input: Option<&Value>) -> Option<String> {
+    if name != Some(HANDBACK) && title != HANDBACK {
+        return None;
+    }
+    let message = input?.get("message")?.as_str()?.trim();
+    (!message.is_empty()).then(|| message.to_string())
+}
+
+/// Takes out of the end of a helper's card what Claude Code's adapter wrote there for the model that started the helper, which a person should not read: where a foreground helper handed its report back the
+/// card ends with "This agent's report was delivered to you as a message from ... Read it there; it is not repeated here.", and where a background helper was started with "Async agent launched successfully.
+/// (This tool result is internal metadata ..." and the helper's own id. The first becomes the report itself, which the helper's own `SubagentHandback` call carried (`report`), and where none came it becomes
+/// nothing; the second becomes nothing (the model says in its own words when the helper has ended). Any other end of a card is left as it is.
+pub(super) fn without_model_words(content: &mut Vec<Value>, report: Option<String>) {
+    let said = content.iter().filter_map(|block| block.get("content").and_then(|inner| text(inner, "text"))).collect::<Vec<_>>().join("\n");
+    let said = said.trim_start();
+    if said.starts_with(DELIVERED) {
+        *content = report.map(|report| vec![json!({"type": "content", "content": {"type": "text", "text": report}})]).unwrap_or_default();
+    } else if said.starts_with(LAUNCHED) {
+        content.clear();
+    }
+}
+
 /// The session of the helper that a call began, as the last update of the call says it (`rawOutput.metadata.sessionID`): the key that the helper's steps find the call by.
 pub(super) fn helper_began_by(update: &Value) -> Option<&str> {
     update.get("rawOutput").and_then(|output| output.get("metadata")).and_then(|metadata| text(metadata, "sessionID")).filter(|id| !id.is_empty())

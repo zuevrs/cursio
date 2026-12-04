@@ -352,6 +352,9 @@ pub struct Transcript {
     /// after it come on the session of the turn with that session in their `_meta` or their ids (`child::helper_session_of`), so this is how a step finds the row that it sits under. It
     /// outlives a turn, as a helper does (`began_turn` leaves it), and is bounded as the calls are.
     helper_calls: HashMap<String, String>,
+    /// What each helper of Claude Code reported, by the call that began the helper: the `message` of the helper's `SubagentHandback` call, kept until the helper's card ends, which is told with it where the adapter
+    /// wrote only a sentence for the model there (`child::without_model_words`). Bounded as the calls are, and let go with them (`began_turn`).
+    handbacks: HashMap<String, String>,
 }
 
 pub(super) const MOST_DETAIL: usize = 8;
@@ -1772,6 +1775,13 @@ impl Transcript {
         if let Some(parent) = child::parent_of(update) {
             tool.parent = Some(parent);
         }
+        // The report of a helper of Claude Code is the message of its `SubagentHandback` call, a step of the helper: kept for the helper's card.
+        if let Some(parent) = tool.parent.as_deref()
+            && let Some(report) = child::handback_report(tool.name.as_deref(), &tool.title, tool.input.as_ref())
+            && (self.handbacks.len() < MOST_TOOLS || self.handbacks.contains_key(parent))
+        {
+            self.handbacks.insert(parent.to_string(), report);
+        }
         let task_agents = dialect::task_agents_of(update, Some(id));
         if let Some(agent) = child::agent_of(tool.name.as_deref(), &tool.title, tool.input.as_ref()) {
             if !agent.is_empty() || tool.agent.is_none() {
@@ -1861,6 +1871,10 @@ impl Transcript {
         if parent_ended {
             tool.ended = true;
             let mut shown = dialect::shown_of(&tool.content, tool.output.as_ref(), tool.input.as_ref(), &tool.status);
+            // The end of a helper's card that Claude Code's adapter worded for the model is the helper's report, or nothing (`child::without_model_words`).
+            if is_root_subagent {
+                child::without_model_words(&mut shown.content, self.handbacks.remove(id));
+            }
             if shown.content.is_empty() && !tool.streamed_output.trim().is_empty() {
                 shown.content.push(json!({
                     "type": "content",
@@ -2062,6 +2076,7 @@ impl Transcript {
         self.document = plan_document::Held::default();
         self.tools.clear();
         self.reused.clear();
+        self.handbacks.clear();
         self.recount();
         self.last_subagent = None;
     }
