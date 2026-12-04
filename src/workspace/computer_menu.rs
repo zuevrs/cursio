@@ -139,7 +139,7 @@ impl Workspace {
                 }
                 let line_this = this.clone();
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(row.icon()), destructive: row == ComputerRow::Remove, ..Default::default() };
                         probe::named(controls::menu_line(row.words(status), look, true, theme), move || row.probe_name().to_string())
                     })

@@ -301,7 +301,7 @@ impl Workspace {
                 let name = format!("card-plugin-menu-{}-{}", tab.plugin, tab.panel);
                 let label = SharedString::from(tab.title.clone());
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let name = name.clone();
                         let look = controls::MenuLook { icon: on.then_some(assets::CHECK), keys: None, ..Default::default() };
                         probe::named(controls::menu_line(label.clone(), look, true, theme), move || name)

@@ -225,6 +225,9 @@ mod editor_last_tests;
 mod scrollback_folder_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod menus_dead_ends_tests;
+// The groups of the menu of a tab: one to four lines in each, the lines that close last and alone.
+#[cfg(test)]
+mod menu_groups_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_menu_low_window_tests;
 // The menus and the palette stand over the cards that a Thread docks over its field (`controls::MENU_PRIORITY`).

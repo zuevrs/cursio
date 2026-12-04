@@ -857,7 +857,7 @@ impl ChatView {
 fn allow_row(view: &WeakEntity<ChatView>, count: usize) -> PopupMenuItem {
     let view = view.clone();
     let words = SharedString::from(tr_f!("Allowing {}", count));
-    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words.clone()), || "chat-more-allowing".to_string())).on_click(move |_, _, cx| {
+    crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words.clone()), || "chat-more-allowing".to_string())).on_click(move |_, _, cx| {
         view.update(cx, |this, cx| this.reset_allowed(cx)).ok();
     })
 }

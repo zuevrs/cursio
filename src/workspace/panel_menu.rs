@@ -84,7 +84,7 @@ impl Workspace {
                     menu = menu.separator();
                 }
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(line.icon), keys: line.command.and_then(crate::keymap::live::hint).map(Into::into), ..Default::default() };
                         probe::named(controls::menu_line(line.label, look, true, theme), move || key.to_string())
                     })

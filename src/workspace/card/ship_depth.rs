@@ -300,7 +300,7 @@ impl Workspace {
                 let this = this.clone();
                 let danger = matches!(act, Line::Drop(_) | Line::DeleteTag(_));
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let words = if !enabled { theme.text_faint } else if danger { theme.danger } else { theme.text };
                         probe::named(
                             div().w_full().child(div().w_full().h(px(controls::MENU_ROW)).flex().items_center().text_size(px(12.5)).text_color(words).child(label)),

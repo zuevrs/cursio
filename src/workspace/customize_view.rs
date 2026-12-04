@@ -390,7 +390,7 @@ impl Workspace {
             let this = this.clone();
             let id = id.clone();
             menu.item(
-                PopupMenuItem::element(move |_, _| {
+                crate::controls::menu_item(move |_, _| {
                     let row = controls::menu_line(tr!("Hide this button"), controls::MenuLook { icon: Some(assets::EYE), ..Default::default() }, true, theme);
                     probe::named(row, || "customize-hide-this".to_string())
                 })
@@ -507,7 +507,7 @@ impl Workspace {
 fn line_item(line: Line, level: Level, at: gpui_kit::Point<gpui_kit::Pixels>, this: WeakEntity<Workspace>, theme: Theme) -> PopupMenuItem {
     let Line { key, label, what, tick, opens, note, keys, enabled, .. } = line;
     let caption = matches!(what, Do::Note);
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         let name = key.clone();
         if caption {
             // A caption or a foot is quiet words and not a row: they start where the words of the lines under them start.

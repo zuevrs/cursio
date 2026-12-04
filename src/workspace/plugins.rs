@@ -513,7 +513,7 @@ pub(super) fn open_with_items(openers: &[OpenerView], this: &gpui_kit::WeakEntit
         .map(|opener| {
             let (label, name) = (open_with_label(opener, openers), opener.probe());
             let (this, path, opener) = (this.clone(), path.to_path_buf(), opener.clone());
-            PopupMenuItem::element(move |_, _| {
+            crate::controls::menu_item(move |_, _| {
                 let name = name.clone();
                 probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme), move || name)
             })

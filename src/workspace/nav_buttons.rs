@@ -172,7 +172,7 @@ impl Workspace {
             for (position, (index, title, detail)) in rows.iter().cloned().enumerate() {
                 let this = this.clone();
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| probe::named(super::sidebar::closed_line(&title, &detail, theme), move || format!("nav-menu-{position}")))
+                    crate::controls::menu_item(move |_, _| probe::named(super::sidebar::closed_line(&title, &detail, theme), move || format!("nav-menu-{position}")))
                         .on_click(move |_, window, cx| {
                             this.update(cx, |this, cx| this.nav_menu_do(index, window, cx)).ok();
                         }),

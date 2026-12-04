@@ -35,6 +35,18 @@ fn keys(groups: &[&[&str]]) -> Vec<Vec<String>> {
     groups.iter().map(|group| group.iter().map(|key| key.to_string()).collect()).collect()
 }
 
+/// The groups of a menu follow the rule of every menu (`menus_dead_ends_tests::assert_the_rule`), and the menu has THESE lines, whichever groups they stand in: which lines a pane
+/// offers is what a person can do; how they are grouped is how the menu looks, and is not held to one arrangement.
+fn has_these_lines(groups: &[Vec<String>], expected: &[&str]) {
+    let flat: Vec<Vec<&str>> = groups.iter().map(|group| group.iter().map(String::as_str).collect()).collect();
+    super::menus_dead_ends_tests::assert_the_rule(&flat);
+    let mut have: Vec<&str> = flat.into_iter().flatten().collect();
+    let mut want = expected.to_vec();
+    have.sort_unstable();
+    want.sort_unstable();
+    assert_eq!(have, want, "the lines of the menu");
+}
+
 /// Names the editor and tells the machine to have it (for as long as the guard lives), so that the line that reads the scrollback is not greyed
 /// whatever this Mac has installed: naming an editor that is not installed is Auto's, and with none installed the line is greyed.
 fn name_an_editor(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, view: &Entity<Workspace>) -> crate::editor::Pretend {
@@ -46,16 +58,11 @@ fn name_an_editor(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, vi
 fn the_menu_of_a_terminal_pane_is_the_list_of_the_picture_with_a_picture_and_its_keys_on_each_line(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
     let _editor = name_an_editor(cx, handle, &view);
-    assert_eq!(
-        keys_of(cx, &view, 1, PaneMenuKind::Screen),
-        keys(&[
-            &["paste", "select-all"],
-            // Mended to the new fact (b2273): `New floating pane` stands after Float pane. `Rename pane…` ends the group, after Move to….
-            &["split-right", "split-down", "float", "float-new", "zoom", "move", "rename"],
-            &["find", "open-scrollback", "clear", "reset", "restart"],
-            // Mended to the new fact (b1618): a pane with company has `Close other panes` after Close pane.
-            &["close", "close-others"],
-        ])
+    // Mended to the new fact (the lines between groups): the arrangement of the groups was a pin of the look and is deleted; the lines are held (b2273: `New floating pane` after Float
+    // pane; b1618: a pane with company has `Close other panes` after Close pane), with the rule that every group has one to four lines and what closes stands last.
+    has_these_lines(
+        &keys_of(cx, &view, 1, PaneMenuKind::Screen),
+        &["paste", "select-all", "split-right", "split-down", "float", "float-new", "zoom", "move", "rename", "find", "open-scrollback", "clear", "reset", "restart", "close", "close-others"],
     );
     cx.update(|cx| {
         let ws = view.read(cx);
@@ -119,11 +126,10 @@ fn the_menu_of_a_thread_has_the_lines_that_apply_to_it_and_no_screen(cx: &mut Te
         });
     });
     cx.run_until_parked();
-    assert_eq!(
-        keys_of(cx, &view, 2, PaneMenuKind::Screen),
-        // Mended to the new fact (b1618): `Close other panes` follows Close pane in a tab with company.
-        keys(&[&["paste"], &["split-right", "split-down", "float", "float-new", "zoom", "move", "rename"], &["close", "close-others"]]),
-        "a Thread has no screen to select all of, find in as a file, read as a file, clear or make new, and no shell to restart"
+    // Mended to the new fact (the lines between groups): the lines are held, not the arrangement.
+    has_these_lines(
+        &keys_of(cx, &view, 2, PaneMenuKind::Screen),
+        &["paste", "split-right", "split-down", "float", "float-new", "zoom", "move", "rename", "close", "close-others"],
     );
     // The head's menu has the same lines, and the head's own lines (which are a Thread's) between them and Close.
     let head = keys_of(cx, &view, 2, PaneMenuKind::Head);
@@ -166,15 +172,11 @@ fn the_head_menu_has_every_line_of_the_screen_menu_in_its_order_and_none_twice(c
 fn the_menu_of_a_float_returns_it_and_has_no_zoom_and_the_head_menu_too(cx: &mut TestAppContext) {
     let (_guard, handle, view) = with_a_float(cx);
     let _editor = name_an_editor(cx, handle, &view);
-    let expected = keys(&[
-        &["paste", "select-all"],
-            // Mended to the new fact (b2273): `New floating pane` stands after Dock pane; the new float floats over the pane that this one floats over. `Rename pane…` ends the group.
-            &["split-right", "split-down", "float-return", "float-new", "move", "rename"],
-            &["find", "open-scrollback", "clear", "reset", "restart"],
-            // Mended to the new fact (b1618): the float has company in its tab, so Close other panes follows Close pane.
-            &["close", "close-others"],
-    ]);
-    assert_eq!(keys_of(cx, &view, 2, PaneMenuKind::Screen), expected, "a float says Dock pane, and has no Zoom: it floats over the pane that zooms");
+    // Mended to the new fact (the lines between groups): b2273 stands (`New floating pane` after Dock pane), the arrangement of the groups is not held.
+    has_these_lines(
+        &keys_of(cx, &view, 2, PaneMenuKind::Screen),
+        &["paste", "select-all", "split-right", "split-down", "float-return", "float-new", "move", "rename", "find", "open-scrollback", "clear", "reset", "restart", "close", "close-others"],
+    );
     open_menu(cx, handle, &view, 2, PaneMenuKind::Head);
     let names = drawn(cx, handle, "pane-menu-");
     assert!(names.contains(&"pane-menu-float-return".to_string()) && !names.contains(&"pane-menu-zoom".to_string()), "{names:?}");

@@ -155,11 +155,11 @@ pub(super) fn end_words(show: Show, pull: Option<&str>, place: Option<&str>, whe
 /// them. A press on a switch turns that piece the other way and closes the menu, as every line of the funnel does.
 pub(super) fn show_funnel(mut menu: PopupMenu, this: gpui_kit::WeakEntity<Workspace>, theme: Theme, show: Show) -> PopupMenu {
     menu = menu.separator();
-    menu = menu.item(PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("Show"), theme), || "sessions-funnel-show".to_string())).disabled(true));
+    menu = menu.item(crate::controls::menu_item(move |_, _| probe::named(funnel_caption(tr!("Show"), theme), || "sessions-funnel-show".to_string())).disabled(true));
     for piece in Piece::ALL {
         let this = this.clone();
         menu = menu.item(
-            PopupMenuItem::element(move |_, _| probe::named(filter_line(piece.word(), 0, show.has(piece), theme), move || format!("session-piece-{}", piece.key()))).on_click(
+            crate::controls::menu_item(move |_, _| probe::named(filter_line(piece.word(), 0, show.has(piece), theme), move || format!("session-piece-{}", piece.key()))).on_click(
                 move |_, window, cx| {
                     this.update(cx, |this, cx| {
                         this.files.card.menu = None;

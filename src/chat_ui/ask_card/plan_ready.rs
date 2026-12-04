@@ -209,7 +209,7 @@ fn menu(id: u64, at: usize, door: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &m
             }
             let door = door.clone();
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| {
+                crate::controls::menu_item(move |_, _| {
                     named(div().w_full().min_h(px(controls::MENU_ROW)).flex().items_center().text_size(px(12.5)).child(label), move || format!("chat-ask-{id}-implement-{name}"))
                 })
                 .on_click(move |_, window, cx| {

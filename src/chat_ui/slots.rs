@@ -1028,7 +1028,7 @@ fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<
 /// The `+` as a row of the list, for a bar that has no room for it.
 fn attach_row(view: &WeakEntity<ChatView>) -> PopupMenuItem {
     let view = view.clone();
-    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(tr!("Attach files")), || "chat-more-attach".to_string()))
+    crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(tr!("Attach files")), || "chat-more-attach".to_string()))
         .on_click(move |_, _, cx| {
             view.update(cx, |this, cx| this.pick_files(cx)).ok();
         })
@@ -1039,7 +1039,7 @@ fn plugin_row(view: &WeakEntity<ChatView>, action: &ComposerAction) -> PopupMenu
     let (view, plugin, command) = (view.clone(), action.plugin.clone(), action.action.clone());
     let words = SharedString::from(format!("{} \u{b7} {}", action.title, action.plugin_name));
     let name = format!("chat-more-{}", action.probe.trim_start_matches("composer-"));
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         let name = name.clone();
         named(div().w_full().text_size(px(MENU_WORDS)).child(words.clone()), move || name.clone())
     })
@@ -1051,7 +1051,7 @@ fn plugin_row(view: &WeakEntity<ChatView>, action: &ComposerAction) -> PopupMenu
 
 /// The voice as a row of the list.
 fn voice_row() -> PopupMenuItem {
-    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(tr!("Dictate")), || "chat-more-voice".to_string()))
+    crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(tr!("Dictate")), || "chat-more-voice".to_string()))
         .on_click(|_, _, _| crate::summon::send(crate::summon::Command::Dictate))
 }
 

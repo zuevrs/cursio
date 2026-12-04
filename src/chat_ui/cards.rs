@@ -1080,7 +1080,7 @@ pub(super) fn other_menu(
 /// in a pane under 300 points (`menu_room`). Named `chat-menu-{id}-note`.
 pub(super) fn head_note(id: &str, note: &str, room: Option<f32>, live: LiveTheme) -> PopupMenuItem {
     let (key, note) = (format!("chat-menu-{id}-note"), SharedString::from(note.to_string()));
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         let theme = live.get();
         // The least width of text that wraps is all of its words as one line, clamped by the widest the note may be: the list puts a `flex_1()` with `min-width: auto` round an
         // element row, so the note floored the list at its widest, 276 points, in a Thread of 226. Told the room's width it is never wider than the list (b995).
@@ -1113,7 +1113,7 @@ pub(super) fn switch_row(view: &WeakEntity<ChatView>, control: &chat_options::Ot
 /// `-note` and `-track`.
 pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::OtherControl, on: bool, next: &str, live: LiveTheme) -> PopupMenuItem {
     let (view, id, next) = (view.clone(), control.id.clone(), next.to_string());
-    PopupMenuItem::element(switch_element(control, on, live)).on_click(move |_, _, cx| {
+    crate::controls::menu_item(switch_element(control, on, live)).on_click(move |_, _, cx| {
         // A switch (Fast mode and the like) is said by its own row and by `/fast`; the Thread keeps no note of it from here.
         view.update(cx, |this, cx| this.set(id.clone(), next.clone(), None, cx)).ok();
     })
@@ -1217,7 +1217,7 @@ pub(super) fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_option
     let value = row.value.clone();
     let called = chat::setting_notes::Called { what: chat::setting_notes::WHAT_MODE, title: row.title.clone() };
     let elem = mode_rows::mode_row_element(&id, row, look, room, live);
-    PopupMenuItem::element(elem)
+    crate::controls::menu_item(elem)
         .checked(current)
         .on_click(move |_, _, cx| {
             view.update(cx, |this, cx| this.set(id.clone(), value.clone(), Some(called.clone()), cx)).ok();
@@ -1237,12 +1237,12 @@ pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, tit
     let note = (!note.is_empty() && note != title).then(|| value_note(note, room));
     if mode_rows::says_how_far(&id) {
         let element = mode_rows::value_row_element(&id, &value, title, note, look, room, live);
-        return PopupMenuItem::element(element).checked(current).on_click(move |_, _, cx| {
+        return crate::controls::menu_item(element).checked(current).on_click(move |_, _, cx| {
             view.update(cx, |this, cx| this.set(id.clone(), value.clone(), None, cx)).ok();
         });
     }
     let title = title.to_string();
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         let theme = live.get();
         let column = div()
             .w_full()
@@ -1399,7 +1399,7 @@ pub(super) fn choice_row_marked(
 /// A label among the rows of a menu (the name of a group of models, the label of the levels): small, in the faint colour, on the line of a
 /// row, and no row: it is not lit when it is pointed at, the arrows go over it and a click on it does nothing. Named `key`.
 pub(super) fn quiet_label(words: &str, key: String, live: LiveTheme) -> PopupMenuItem {
-    PopupMenuItem::element(quiet_label_element(words, key, live)).disabled(true)
+    crate::controls::menu_item(quiet_label_element(words, key, live)).disabled(true)
 }
 
 /// The element closure of a quiet label in a menu, drawn in `live` on every frame.
@@ -1420,7 +1420,7 @@ pub(super) fn quiet_label_element(words: &str, key: String, live: LiveTheme) -> 
 /// not wrapped but cut off at its edge.
 pub(super) fn note_item(note: &str, live: LiveTheme) -> PopupMenuItem {
     let note = note.to_string();
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         let theme = live.get();
         let words = div()
             .w_full()
@@ -2872,7 +2872,7 @@ pub(super) fn queue_menu(
         for (label, name) in rows {
             let (view, text, files) = (view.clone(), text.clone(), files.clone());
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| {
+                crate::controls::menu_item(move |_, _| {
                     named(div().w_full().min_h(px(crate::controls::MENU_ROW)).flex().items_center().text_size(px(12.5)).child(label), move || format!("{name}-{n}"))
                 })
                     .on_click(move |_, window, cx| {

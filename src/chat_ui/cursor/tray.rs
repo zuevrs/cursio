@@ -354,20 +354,20 @@ pub(in crate::chat_ui) fn usage_menu(
         let tone = usage.percent().map_or(RingTone::Calm, ring_tone);
         let lit: Lit = Rc::default();
         // One disabled item holds the whole tray: it is drawn at every frame that the menu is open, and its rows are the pointer's own.
-        menu = menu.item(PopupMenuItem::element(body(tray_of(&usage, turn.as_ref()), tone, live.clone(), lit, compact != Compact::No)).disabled(true));
+        menu = menu.item(crate::controls::menu_item(body(tray_of(&usage, turn.as_ref()), tone, live.clone(), lit, compact != Compact::No)).disabled(true));
         match compact {
             Compact::No => menu,
             Compact::Row { ready } => {
                 let view = view.clone();
                 menu.item(
-                    PopupMenuItem::element(compact_row(tr!("Compact context (/compact)"), ready, live.clone()))
+                    crate::controls::menu_item(compact_row(tr!("Compact context (/compact)"), ready, live.clone()))
                         .disabled(!ready)
                         .on_click(move |_, _, cx| {
                             view.update(cx, |this, cx| this.say_again("/compact".to_string(), Vec::new(), cx)).ok();
                         }),
                 )
             }
-            Compact::Busy => menu.item(PopupMenuItem::element(compact_row(tr!("Compacting…"), false, live.clone())).disabled(true)),
+            Compact::Busy => menu.item(crate::controls::menu_item(compact_row(tr!("Compacting…"), false, live.clone())).disabled(true)),
         }
     }
 }

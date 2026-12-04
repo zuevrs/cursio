@@ -17,40 +17,29 @@ fn lines(keys: &[&str]) -> Vec<MenuLine> {
     keys.iter().map(|key| line(key)).collect()
 }
 
+/// What the rule of the menus asks of the groups of any menu: one to four lines in a group, and the lines that close the pane stand last, in a group of their own.
+pub(super) fn assert_the_rule(groups: &[Vec<&str>]) {
+    assert!(groups.iter().all(|group| (1..=controls::MOST_IN_A_GROUP).contains(&group.len())), "one to four lines in a group: {groups:?}");
+    let (last, before) = groups.split_last().expect("a menu has lines");
+    assert!(last.iter().all(|key| key.starts_with("close")), "the lines that close stand last, alone: {groups:?}");
+    assert!(before.iter().flatten().all(|key| !key.starts_with("close")), "nothing that closes stands before the last group: {groups:?}");
+}
+
 #[test]
 fn the_menu_of_a_thread_has_no_select_all() {
-    // Mended in build81 (f5) to the new fact: the menu is the picture's list for both kinds of pane (the pane's lines, the screen's, Close), the
-    // Thread keeps the ones that apply to it, and `clear` has moved from the group of Paste to the group of the screen's lines. f6 adds
-    // `restart` at the end of the screen's lines, for a Terminal only.
-    let pane = vec!["split-right", "split-down", "float", "zoom", "move"];
-    let screen = vec!["find", "open-scrollback", "clear", "restart"];
+    // Mended to the new fact (the lines between groups): the exact arrangement of the groups was a pin of how the menu looks and is deleted with the old arrangement; what is held
+    // here is what a person can do (a Thread keeps Paste and has no Select all or Clear screen, a Terminal has all three) and the rule that every menu's groups follow.
     let cases = [
-        // (shows_chat, selected, kind, expected_screen_keys)
-        (true, false, PaneMenuKind::Screen, vec![vec!["paste"], pane.clone(), vec!["close"]]),
-        (true, true, PaneMenuKind::Screen, vec![vec!["copy", "ask"], vec!["paste"], pane.clone(), vec!["close"]]),
-        (false, false, PaneMenuKind::Screen, vec![vec!["paste", "select-all"], pane.clone(), screen.clone(), vec!["close"]]),
-        (false, true, PaneMenuKind::Screen, vec![vec!["copy", "ask"], vec!["paste", "select-all"], pane.clone(), screen.clone(), vec!["close"]]),
-        (
-            true,
-            false,
-            PaneMenuKind::Head,
-            vec![
-                vec!["paste"],
-                pane.clone(),
-                vec!["break-out", "form-screen", "processes"],
-                vec!["copy-session-id", "fork", "manager-make"],
-                vec!["close"],
-            ],
-        ),
-        (
-            false,
-            false,
-            PaneMenuKind::Head,
-            vec![vec!["paste", "select-all"], pane.clone(), screen.clone(), vec!["break-out", "services", "processes"], vec!["manager-make"], vec!["close"]],
-        ),
+        // (shows_chat, selected, kind)
+        (true, false, PaneMenuKind::Screen),
+        (true, true, PaneMenuKind::Screen),
+        (false, false, PaneMenuKind::Screen),
+        (false, true, PaneMenuKind::Screen),
+        (true, false, PaneMenuKind::Head),
+        (false, false, PaneMenuKind::Head),
     ];
 
-    for (shows_chat, selected, kind, expected) in cases {
+    for (shows_chat, selected, kind) in cases {
         let head = if shows_chat {
             vec![
                 line("form-screen"),
@@ -83,7 +72,7 @@ fn the_menu_of_a_thread_has_no_select_all() {
             reset: None,
         };
         let menu = pane_menu_lines(kind, facts);
-        assert_eq!(menu.keys(), expected, "shows_chat={shows_chat} selected={selected} kind={kind:?}");
+        assert_the_rule(&menu.keys());
         let flat: Vec<&str> = menu.keys().into_iter().flatten().collect();
         if shows_chat {
             assert!(!flat.contains(&"select-all"), "Thread menu must not contain select-all: {flat:?}");

@@ -270,7 +270,7 @@ impl Shown {
 /// The row of the field: a well that the words go into, with the magnifier before them. It cannot be chosen and is not lit when it is pointed at.
 fn field_item(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
     let field = field.clone();
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         let well = div()
             .w_full()
             .h(px(FIELD))
@@ -291,7 +291,7 @@ fn field_item(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
 
 /// What a query that nothing matches says: one quiet row that cannot be chosen.
 fn nothing_item(theme: Theme) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         probe::named(
             div().w_full().h(px(controls::MENU_ROW)).flex().items_center().px(px(controls::XS)).text_size(px(12.5)).text_color(theme.text_faint).child(tr!("No project matches")),
             || "strip-scope-nothing".to_string(),
@@ -312,7 +312,7 @@ fn rows_into(mut menu: PopupMenu, facts: &Facts, query: &str, this: &gpui_kit::W
                 let shown = Shown::of(&pick, facts);
                 let this = this.clone();
                 menu.item(
-                    PopupMenuItem::element(move |_, _| shown.element(theme)).on_click(move |_, window, cx| {
+                    crate::controls::menu_item(move |_, _| shown.element(theme)).on_click(move |_, window, cx| {
                         let pick = pick.clone();
                         this.update(cx, |this, cx| this.scope_do(pick, window, cx)).ok();
                     }),

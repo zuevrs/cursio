@@ -118,7 +118,15 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
     let mut own = vec![
         line(tr!("Settings"), "settings", MoreDo::Settings, assets::SETTINGS, true, None, crate::keymap::live::hint("open-settings")),
     ];
-    rest[0].rule = !lines.is_empty();
+    // The buttons that are not on the bar stand in groups of at most four, and a lone one stands with the lines that follow it where those have room: one line between two hairlines is a stripe.
+    let mut start = 0;
+    for size in controls::balanced(lines.len(), controls::MOST_IN_A_GROUP) {
+        if start > 0 {
+            lines[start].rule = true;
+        }
+        start += size;
+    }
+    rest[0].rule = !lines.is_empty() && !(lines.len() == 1 && rest.len() < controls::MOST_IN_A_GROUP);
     own[0].rule = true;
     lines.extend(rest);
     lines.extend(own);
@@ -206,7 +214,7 @@ impl Workspace {
                     menu = menu.separator();
                 }
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(line.icon), keys: line.keys.map(Into::into), ..Default::default() };
                         let row = controls::menu_line(line.label, look, enabled, theme)
                             .children(line.detail.clone().map(|detail| {
@@ -359,6 +367,24 @@ mod tests {
         // A name that is none of the bar's buttons is no line.
         let stray = more_lines(&MoreFacts { away: vec!["no-such-button"], ..facts() });
         assert_eq!(keys(&stray), keys(&more_lines(&facts())));
+    }
+
+    /// The buttons that are not on the bar are groups of one to four: a lone one stands with the automations' group (no hairline between them), and a long run of them is cut into groups of about the same size.
+    #[test]
+    fn a_lone_hidden_button_stands_with_the_lines_after_it_and_a_long_run_of_them_is_groups_of_four_or_fewer() {
+        let lone = more_lines(&MoreFacts { away: vec!["bar-board"], ..facts() });
+        let rules: Vec<&str> = lone.iter().filter(|line| line.rule).map(|line| line.key).collect();
+        assert_eq!(rules, ["settings"], "the button and the automations are one group, and the settings stand last");
+        let many = more_lines(&MoreFacts { away: vec!["sessions", "side-eye", "bar-activity", "new-tab", "projects-chip", "palette", "bar-board", "files"], computers: true, ..facts() });
+        let mut sizes = vec![0usize];
+        for line in &many {
+            if line.rule {
+                sizes.push(0);
+            }
+            *sizes.last_mut().expect("a group is open") += 1;
+        }
+        assert!(sizes.iter().all(|size| (1..=controls::MOST_IN_A_GROUP).contains(size)), "{sizes:?}");
+        assert_eq!(sizes.last(), Some(&1), "the settings stand last, alone: {sizes:?}");
     }
 
     /// b3344: the eye of the tabs along the top is a line of the menu when it is not drawn, under its own name and with the eye's own picture, that no other line of the menu has.

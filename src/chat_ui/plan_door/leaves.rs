@@ -291,16 +291,16 @@ pub(super) fn with_menu(
     move |menu, _, _| {
         let mut menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH));
         let head_key = key.clone();
-        menu = menu.item(PopupMenuItem::element(move |_, _| named(heading(tr!("Implement with"), theme), { let key = head_key.clone(); move || format!("chat-plan-with-{key}") })).disabled(true));
+        menu = menu.item(crate::controls::menu_item(move |_, _| named(heading(tr!("Implement with"), theme), { let key = head_key.clone(); move || format!("chat-plan-with-{key}") })).disabled(true));
         for (at, row) in list.rows.iter().enumerate() {
             let (id, shown, view) = (row.id.clone(), row.clone(), view.clone());
-            menu = menu.item(PopupMenuItem::element(move |_, _| agent_row(at, &shown, theme)).checked(row.in_use).on_click(move |_, _, cx| {
+            menu = menu.item(crate::controls::menu_item(move |_, _| agent_row(at, &shown, theme)).checked(row.in_use).on_click(move |_, _, cx| {
                 view.update(cx, |this, cx| this.implement_plan_with(ix, id.clone(), cx)).ok();
             }));
         }
         let foot_key = key.clone();
         menu.separator().item(
-            PopupMenuItem::element(move |_, _| {
+            crate::controls::menu_item(move |_, _| {
                 let key = foot_key.clone();
                 named(
                     div()

@@ -23,7 +23,7 @@ use crate::vendors::VendorId;
 use crate::widgets;
 use crate::workspace::glyph;
 use gpui_kit::base::FocusTrapElement as _;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -614,7 +614,7 @@ impl Sheet {
                 let name = format!("omp-set-{key}-{}", slug(choice, || "value".to_string()));
                 let title = SharedString::from(choice.clone());
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let name = name.clone();
                         named(div().w_full().min_h(px(controls::MENU_ROW)).flex().items_center().text_size(px(12.5)).child(title.clone()), move || name)
                     })

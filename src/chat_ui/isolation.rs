@@ -249,7 +249,7 @@ fn row_element(key: &'static str, title: &'static str, note: String, live: LiveT
 /// A way of the menu: a check where it is the chosen one, and a press asks the window for it.
 fn way_item(view: &WeakEntity<ChatView>, key: &'static str, title: &'static str, note: String, chosen: bool, choice: Choice, live: LiveTheme) -> PopupMenuItem {
     let view = view.clone();
-    PopupMenuItem::element(row_element(key, title, note, live)).checked(chosen).on_click(move |_, _, cx| {
+    crate::controls::menu_item(row_element(key, title, note, live)).checked(chosen).on_click(move |_, _, cx| {
         let choice = choice.clone();
         view.update(cx, |_, cx| cx.emit(ChatEvent::Isolation(choice))).ok();
     })
@@ -260,7 +260,7 @@ fn base_item(view: &WeakEntity<ChatView>, at: usize, base: &str, chosen: bool, l
     let view = view.clone();
     let key = format!("chat-isolation-base-{}", crate::probe::slug(base, || "branch".to_string()));
     let name = SharedString::from(base.to_string());
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         let theme = live.get();
         let row = div().w_full().min_w_0().min_h(px(MENU_ROW)).flex().items_center().text_size(px(MENU_WORDS)).text_color(theme.text).truncate().child(name.clone());
         named(row, {
@@ -279,7 +279,7 @@ fn branch_item(view: &WeakEntity<ChatView>, at: usize, on: &OnBranch, chosen: bo
     let view = view.clone();
     let key = format!("chat-isolation-branch-{}", crate::probe::slug(&on.name, || "branch".to_string()));
     let name = SharedString::from(if on.remote { tr_f!("{branch} (at origin)", branch = on.name.as_str()) } else { on.name.clone() });
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         let theme = live.get();
         let row = div().w_full().min_w_0().min_h(px(MENU_ROW)).flex().items_center().text_size(px(MENU_WORDS)).text_color(theme.text).truncate().child(name.clone());
         named(row, {

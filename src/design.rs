@@ -779,6 +779,25 @@ pub fn popover_edge(popover: Hsla, popover_foreground: Hsla) -> Hsla {
     ring_of(popover, popover_foreground, EDGE_POP, crate::access::increase_contrast())
 }
 
+/// How much of the text's colour the line between two groups of a menu is: 8 per cent, one point of it, laid over the menu's own fill. A divider of a card or a list is 6 (`LINE_STEP`),
+/// the most that a line between two parts of ONE surface may be; a menu has no other thing to tell its groups by (a group is not a card), and Cursor's own divider in its menu
+/// reads 8 per cent of its text on its menu's fill (its `--ui-menu-divider-color`, a ninth of the card's own edge on the same fill), which is the line the eye finds there.
+pub const MENU_RULE_STEP: f32 = 0.08;
+
+/// The colour of the line between two groups of a menu of the component library, from the two colours that the library keeps for the menu (as `popover_edge`): one solid colour,
+/// `MENU_RULE_STEP` of the text's, and `LINE_STEP_FIRM` where the system asks for Increase contrast.
+pub fn menu_rule(popover: Hsla, popover_foreground: Hsla) -> Hsla {
+    let share = if crate::access::increase_contrast() { LINE_STEP_FIRM } else { MENU_RULE_STEP };
+    mix(Hsla { a: 1.0, ..popover }, Hsla { a: 1.0, ..popover_foreground }, share)
+}
+
+/// The colour of the hairline of a row of the Thread that is a divider with words on it (a compaction): the line of a menu's groups (`menu_rule`), `MENU_RULE_STEP` of the text over what
+/// the row stands on, and `LINE_STEP_FIRM` where the system asks for Increase contrast. A divider of 6 per cent (`LINE_STEP`) is a line between two parts of one surface; this one
+/// is the only mark of the row, and at 6 it was not found.
+pub fn row_rule(theme: &Theme, on: Tone) -> Hsla {
+    lit(theme, on, if crate::access::increase_contrast() { LINE_STEP_FIRM } else { MENU_RULE_STEP })
+}
+
 /// How much of the text's colour the one line round a card is in a Dark look: 3.5 per cent, which on a card that reads 33 of 255 is a line of 40, seven levels over it. Rex Beta's
 /// card has its line at 28 on a card of 21, the same seven levels (his A692), and it was twelve here (`Theme::card_border` is 5.5 per cent of the text, a figure that the
 /// rails, the code blocks and the cards of a Thread keep): the card's own line was the strongest hairline of the window.

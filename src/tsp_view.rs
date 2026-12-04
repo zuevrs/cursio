@@ -21,7 +21,7 @@ use crate::view::TerminalView;
 use crate::{assets, controls, highlight, widgets};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::TextView;
@@ -2010,7 +2010,7 @@ impl TspView {
                 let name = format!("tsp-select-{target}-{}", choice.id);
                 let label = choice.label.clone();
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let name = name.clone();
                         let look = controls::MenuLook { icon: on.then_some(assets::CHECK), keys: None, ..Default::default() };
                         probe::named(controls::menu_line(label.clone(), look, true, theme), move || name)

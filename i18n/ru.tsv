@@ -6973,6 +6973,7 @@ Context compacted	Контекст сжат
 Context compaction failed	Не удалось сжать контекст
 {before} {arrow} {after} tokens	токенов: {before} {arrow} {after}
 from {before} tokens	было токенов: {before}
+to {after} tokens	стало токенов: {after}
 # src/chat_ui/notes/new_tab.rs
 Opening the session…	Открываем сессию…
 Opened in a new tab: {title}	Открыто в новой вкладке: {title}

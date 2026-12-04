@@ -743,7 +743,7 @@ impl ChatView {
 /// The card of a quiet word: why, in the words of the tooltip, then what a person can do, then the program's own words under a line that
 /// says `Details`. Plain text on the menu's ground, no buttons: it is a thing to read, and a press anywhere else shuts it.
 fn quiet_card(quiet: chat::Quiet, name: String, live: LiveTheme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    move |menu, _, _| menu.min_w(px(QUIET_CARD)).max_w(px(QUIET_CARD)).item(PopupMenuItem::element(quiet_row(quiet.clone(), name.clone(), live.clone())))
+    move |menu, _, _| menu.min_w(px(QUIET_CARD)).max_w(px(QUIET_CARD)).item(crate::controls::menu_item(quiet_row(quiet.clone(), name.clone(), live.clone())))
 }
 
 /// The one row of the card of a quiet word, as the menu draws it on every frame that the card is open. It takes its colours from the look as it

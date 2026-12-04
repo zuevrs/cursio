@@ -4,6 +4,22 @@
 
 use super::*;
 
+/// What the pointer is on (a diagram that was pressed) stands first in the menu of a message; the group of the lines that copy has the number that `msg_menu_group` gives `Copy`.
+const MSG_MENU_POINTER: u8 = 0;
+const MSG_MENU_COPY: u8 = 2;
+
+/// The group of the menu of a message that a line stands in (`None` is `Edit message`): what is done with the message now (edit it, say it now), what is copied of it, what carries it
+/// on (a fork, a review, the quote into the Thread), and last, apart, the line that takes the Thread back to it (`controls::grouped` draws the one line between two groups).
+fn msg_menu_group(action: Option<crate::chat_msgs::Action>) -> u8 {
+    use crate::chat_msgs::Action;
+    match action {
+        None | Some(Action::SendNow) => 1,
+        Some(Action::Copy) => MSG_MENU_COPY,
+        Some(Action::Fork | Action::Review | Action::AddToThread) => 3,
+        Some(Action::Revert) => 4,
+    }
+}
+
 impl ChatView {
     /// The focus handle of the stop called `name`, made on the first ask and the same on every later one, so that the keyboard stays on
     /// the stop while the rows are drawn again. The name is what a script and `controls::stop_here` call the stop.
@@ -70,10 +86,13 @@ impl ChatView {
         let (theme, view) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(196.0));
+            // The lines go in the group they belong to (`msg_menu_group`); `controls::grouped` draws the one line between two groups.
+            let mut lines: Vec<(u8, gpui_kit::component::menu::PopupMenuItem)> = Vec::new();
             if let Some(super::visual::Pressed { source, figure }) = diagram {
                 let on = view.clone();
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                lines.push((
+                    MSG_MENU_POINTER,
+                    crate::controls::menu_item(move |_, _| {
                         named(
                             crate::controls::menu_line(super::visual::copy_source_words(super::visual::Visual::Mermaid), crate::controls::MenuLook::default(), true, theme),
                             move || format!("msg-menu-diagram-source-{ix}"),
@@ -83,12 +102,13 @@ impl ChatView {
                         on.update(cx, |this, cx| this.close_msg_menu(window, cx)).ok();
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(source.clone()));
                     }),
-                );
+                ));
                 // A diagram that is drawn can be copied as the picture that it is, too (`diagram_image`).
                 if let Some(figure) = figure {
                     let on = view.clone();
-                    menu = menu.item(
-                        PopupMenuItem::element(move |_, _| {
+                    lines.push((
+                        MSG_MENU_POINTER,
+                        crate::controls::menu_item(move |_, _| {
                             named(
                                 crate::controls::menu_line(tr!("Copy diagram as image"), crate::controls::MenuLook::default(), true, theme),
                                 move || format!("msg-menu-diagram-image-{ix}"),
@@ -98,13 +118,14 @@ impl ChatView {
                             on.update(cx, |this, cx| this.close_msg_menu(window, cx)).ok();
                             super::diagram_image::copy_diagram(figure.clone(), on.clone(), cx);
                         }),
-                    );
+                    ));
                 }
             }
             if can_edit {
                 let on = view.clone();
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                lines.push((
+                    msg_menu_group(None),
+                    crate::controls::menu_item(move |_, _| {
                         named(
                             crate::controls::menu_line(tr!("Edit message"), crate::controls::MenuLook::default(), true, theme),
                             move || format!("msg-menu-edit-{ix}"),
@@ -118,13 +139,14 @@ impl ChatView {
                         })
                         .ok();
                     }),
-                );
+                ));
             }
             for action in actions {
                 let (name, label) = (action.name(), action.label());
                 let on = view.clone();
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                lines.push((
+                    msg_menu_group(Some(action)),
+                    crate::controls::menu_item(move |_, _| {
                         named(
                             crate::controls::menu_line(label, crate::controls::MenuLook::default(), true, theme),
                             move || format!("msg-menu-{name}-{ix}"),
@@ -137,7 +159,7 @@ impl ChatView {
                         .ok();
                         cards::do_action(&on, action, ix, at, window, cx);
                     }),
-                );
+                ));
             }
             // The id of the request that failed: the line that copies it with what goes with it, or, where the service gave none, a line that says so and cannot be pressed.
             if let Some(request) = request {
@@ -145,27 +167,29 @@ impl ChatView {
                 match request.copies().map(str::to_string) {
                     Some(text) => {
                         let on = view.clone();
-                        menu = menu.item(
-                            PopupMenuItem::element(move |_, _| {
+                        lines.push((
+                            MSG_MENU_COPY,
+                            crate::controls::menu_item(move |_, _| {
                                 named(crate::controls::menu_line(words, crate::controls::MenuLook::default(), true, theme), move || format!("msg-menu-copy-request-id-{ix}"))
                             })
                             .on_click(move |_, window, cx| {
                                 on.update(cx, |this, cx| this.close_msg_menu(window, cx)).ok();
                                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
                             }),
-                        );
+                        ));
                     }
                     None => {
-                        menu = menu.item(
-                            PopupMenuItem::element(move |_, _| {
+                        lines.push((
+                            MSG_MENU_COPY,
+                            crate::controls::menu_item(move |_, _| {
                                 named(crate::controls::menu_line(words, crate::controls::MenuLook::default(), false, theme), move || format!("msg-menu-no-request-id-{ix}"))
                             })
                             .disabled(true),
-                        );
+                        ));
                     }
                 }
             }
-            menu
+            crate::controls::grouped(menu, lines)
         });
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &gpui_kit::DismissEvent, window, cx| {
             this.close_msg_menu(window, cx);

@@ -210,12 +210,12 @@ fn split_lines() -> [MenuLine; 2] {
     ]
 }
 
-/// What is done to the screen of a Terminal besides the text: find in it, read it as a file, clear it, make it new. (`scrollback` is the line that
-/// `Workspace::pane_facts` made, greyed where this Mac has no editor.)
-fn screen_lines(scrollback: Option<MenuLine>, reset: Option<MenuLine>, restart: Option<MenuLine>) -> Vec<MenuLine> {
+/// What is done to the screen of a Terminal besides the text, in two groups: looking for something in it or reading it as a file, and making it clean or new (clear it, make the
+/// terminal new, start the shell again). (`scrollback` is the line that `Workspace::pane_facts` made, greyed where this Mac has no editor.)
+fn screen_lines(scrollback: Option<MenuLine>, reset: Option<MenuLine>, restart: Option<MenuLine>) -> [Vec<MenuLine>; 2] {
     let find = MenuLine::pane(tr!("Find"), "find", crate::keymap::live::shown("find"), PaneDo::Find).with_icon(assets::SEARCH);
     let clear = MenuLine::pane(tr!("Clear screen"), "clear", crate::keymap::live::shown("clear-screen"), PaneDo::Clear).with_icon(assets::ERASER);
-    std::iter::once(find).chain(scrollback).chain(std::iter::once(clear)).chain(reset).chain(restart).collect()
+    [std::iter::once(find).chain(scrollback).collect(), std::iter::once(clear).chain(reset).chain(restart).collect()]
 }
 
 /// "Restart shell": the pane's shell ended and a fresh login shell started in the same folder, place and name, with the old lines kept above a quiet
@@ -296,20 +296,36 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
     if kind == PaneMenuKind::Screen {
         groups.insert(0, link);
     }
-    groups.push(split_lines().into_iter().chain(float).chain(new_float).chain(zoom).chain(move_to()).chain(rename).collect());
+    // What is done to the pane: how it stands among the others (split it, make it float), what it is called and how it is shown (zoom, rename), and where it goes (the tabs it can move
+    // to and, in the head's menu, out into a tab or a window of its own). Each group has one to four lines (`at_most_four`).
+    groups.push(split_lines().into_iter().chain(float).chain(new_float).collect());
+    groups.push(zoom.into_iter().chain(rename).collect());
+    let mut goes: Vec<MenuLine> = move_to().into_iter().collect();
+    if kind == PaneMenuKind::Head {
+        goes.extend(break_out);
+        goes.extend(window);
+    }
+    groups.push(goes);
     if !shows_chat {
-        groups.push(screen_lines(scrollback, reset, restart));
+        groups.extend(screen_lines(scrollback, reset, restart));
     }
     if kind == PaneMenuKind::Head {
         let shown: Vec<String> = groups.iter().flatten().map(|line| line.key.clone()).collect();
-        let mut pane_group: Vec<MenuLine> = break_out.into_iter().chain(window).collect();
+        let mut pane_group: Vec<MenuLine> = Vec::new();
         // ONE line says what the mark of a pane can be made now. A pane that rings has `Mark as read` and nothing offers `Mark as unread` over it (it is unread). One that does not ring has
         // `Mark as unread`: the Thread's own line where the Thread has one (`thread_unread.rs`: it brings the `New` line back and rings the pane too, `line_do`), else the pane's.
         let rings = read.as_ref().is_some_and(|line| line.key == "mark-read");
         let thread_marks = !rings && head.iter().any(is_thread_mark);
+        // What the session is (its mark, its folders and settings, where it is carried on) stands apart from what is taken out of it (its id, its document, its export): the two exports are
+        // never cut apart, as a chop of the whole run into fours did.
         let mut session_group: Vec<MenuLine> = read.into_iter().filter(|line| !(thread_marks && line.key == "mark-unread")).collect();
+        let mut taken_group: Vec<MenuLine> = Vec::new();
         for line in head.into_iter().filter(|line| !shown.contains(&line.key) && !(rings && is_thread_mark(line))).map(pictured) {
-            if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown | HeaderMenuDo::MarkThreadUnread | HeaderMenuDo::AddFolder | HeaderMenuDo::OmpSettings)) {
+            let taken = matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown));
+            let session = matches!(line.what, LineDo::Head(HeaderMenuDo::MarkThreadUnread | HeaderMenuDo::AddFolder | HeaderMenuDo::OmpSettings));
+            if taken {
+                taken_group.push(line);
+            } else if session {
                 session_group.push(line);
             } else {
                 pane_group.push(line);
@@ -319,9 +335,22 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
         session_group.extend(managers.into_iter().map(pictured));
         groups.push(pane_group);
         groups.push(session_group);
+        groups.push(taken_group);
     }
     groups.push(close.into_iter().chain(close_others).collect());
-    PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect() }
+    PaneMenuLines { groups: at_most_four(groups.into_iter().filter(|group| !group.is_empty()).collect()) }
+}
+
+/// Every group of a menu has one to four lines: a group that has more is cut into groups of about the same size, in the order of its lines.
+fn at_most_four(groups: Vec<Vec<MenuLine>>) -> Vec<Vec<MenuLine>> {
+    let mut cut = Vec::new();
+    for group in groups {
+        let mut lines = group.into_iter();
+        for size in controls::balanced(lines.len(), controls::MOST_IN_A_GROUP) {
+            cut.push(lines.by_ref().take(size).collect());
+        }
+    }
+    cut
 }
 
 /// Whether a line of the head is the Thread's own `Mark as unread`.
@@ -406,7 +435,7 @@ pub(super) fn drawn_as(windows: bool, line: &MenuLine) -> bool {
 fn line_item(line: MenuLine, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, this: WeakEntity<Workspace>, theme: Theme, aligned: bool) -> PopupMenuItem {
     let MenuLine { label, key, shortcut, what, enabled, why_not, why_title, note, icon, destructive, checked } = line;
     let opens_list = matches!(what, LineDo::Tabs);
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         let keys = (!shortcut.is_empty()).then(|| shortcut.into());
         let icon = icon.or(aligned.then_some(assets::BLANK));
         let look = controls::MenuLook { icon, keys, note: (!note.is_empty()).then(|| note.into()), destructive };
@@ -769,7 +798,7 @@ impl Workspace {
             // (the menu pads every line already) and stand on the bottom of their box, next to the lines they name. The library never makes
             // an element lower than 26 points, which is as low as the caption gets (a row is 30 and the pitch 32).
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| {
+                crate::controls::menu_item(move |_, _| {
                     let words = div().flex_none().self_end().pb(px(CAPTION_BELOW)).text_size(px(11.0)).text_color(theme.text_faint).child(tr!("Move to"));
                     probe::named(words, || "pane-menu-move-title".to_string())
                 })
@@ -973,7 +1002,7 @@ impl Workspace {
                     }
                     let (this, path) = (this.clone(), path.clone());
                     menu = menu.item(
-                        PopupMenuItem::element(move |_, _| {
+                        crate::controls::menu_item(move |_, _| {
                             probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme), {
                                 let key = key.clone();
                                 move || files_menu_probe(&key)

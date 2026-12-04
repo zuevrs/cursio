@@ -1198,7 +1198,7 @@ fn commit_menu(theme: Theme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &
         for (label, key, words) in COMMIT_ASKS {
             let view = view.clone();
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).text_color(theme.text).child(tr!(label)), move || key.to_string())).on_click(
+                crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(12.5)).text_color(theme.text).child(tr!(label)), move || key.to_string())).on_click(
                     move |_, _, cx| {
                         view.update(cx, |this, cx| {
                             this.pills.ask();
@@ -1212,7 +1212,7 @@ fn commit_menu(theme: Theme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &
         menu = menu.item(PopupMenuItem::separator());
         let view = view.clone();
         menu.item(
-            PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).text_color(dim(theme)).child(tr!("Review changes first")), || "chat-above-commit-review".to_string()))
+            crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(12.5)).text_color(dim(theme)).child(tr!("Review changes first")), || "chat-above-commit-review".to_string()))
                 .on_click(move |_, _, cx| {
                     view.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
                 }),
@@ -1266,7 +1266,7 @@ fn tools_menu(
     move |mut menu, _, _| {
         menu = menu.min_w(px(220.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
         menu = menu.item(PopupMenuItem::label(tr!("MCP servers")));
-        menu.item(PopupMenuItem::element(tools_row(servers.clone(), live.clone())))
+        menu.item(crate::controls::menu_item(tools_row(servers.clone(), live.clone())))
     }
 }
 

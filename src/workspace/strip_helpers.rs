@@ -295,7 +295,7 @@ impl Workspace {
                 // A helper that is done or at rest goes dim, as it does in the list and in the card of the eye (`nest_rows::helper_ink`), so that the ones that work and ask are read first.
                 let quiet = !in_front && matches!(look, rail::Look::Done | rail::Look::Idle);
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         // The line of a helper in the recipe of a line of a menu (`controls::menu_line`): the room of a picture with the dot of how the helper stands in it, the name, and at the end one
                         // quiet word of what it does, the word that its tab and its row in the Sessions panel say (`state_word`).
                         let mark = match status {
@@ -323,7 +323,7 @@ impl Workspace {
             // words and a chevron that turned over, which read as an open fold of the list above it when it is the very switch (his A1176c).
             let shown = !nest.folded;
             menu.separator().item(
-                PopupMenuItem::element(move |_, _| {
+                crate::controls::menu_item(move |_, _| {
                     let tick = shown.then(|| probe::named(div().flex_none().child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text)), || "strip-helpers-tick".to_string()).into_any_element());
                     probe::named(list_line(tick, theme.text).child(div().flex_1().min_w_0().truncate().child(tr!("Show quiet helpers in the strip"))), || "strip-helpers-fold".to_string())
                 })

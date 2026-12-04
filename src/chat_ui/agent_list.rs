@@ -308,24 +308,24 @@ pub(crate) fn foot_words(level: HandoffMode) -> String {
 fn items(mut menu: PopupMenu, list: &AgentList, pick: &PickAgent, theme: Theme, width: f32) -> PopupMenu {
     let inner = inner_of(width);
     // `agent-list` is the head of the list: the scripts know it by it.
-    menu = menu.item(PopupMenuItem::element(move |_, _| named(heading(tr!("Agent"), theme), || "agent-list".to_string())).disabled(true));
+    menu = menu.item(crate::controls::menu_item(move |_, _| named(heading(tr!("Agent"), theme), || "agent-list".to_string())).disabled(true));
     // A Thread that has said nothing can be a shell instead: the row comes first, so that the first thing a key lights is what a person who wanted a
     // Terminal came for, and the agents follow as they always did.
     if list.terminal {
         let pick = pick.clone();
-        menu = menu.item(PopupMenuItem::element(move |_, _| terminal_row(theme, inner)).on_click(move |_, window, cx| pick(TERMINAL, window.modifiers().alt, window, cx)));
+        menu = menu.item(crate::controls::menu_item(move |_, _| terminal_row(theme, inner)).on_click(move |_, window, cx| pick(TERMINAL, window.modifiers().alt, window, cx)));
     }
     for (ix, row) in list.rows.iter().enumerate() {
         let (id, shown, pick) = (row.id.clone(), row.clone(), pick.clone());
         menu = menu.item(
-            PopupMenuItem::element(move |_, _| agent_row(ix, &shown, theme, inner))
+            crate::controls::menu_item(move |_, _| agent_row(ix, &shown, theme, inner))
                 .checked(row.in_use)
                 .on_click(move |_, window, cx| pick(&id, window.modifiers().alt, window, cx)),
         );
     }
     if list.rows.is_empty() {
         menu = menu.item(
-            PopupMenuItem::element(move |_, _| {
+            crate::controls::menu_item(move |_, _| {
                 named(div().w(px(inner)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(tr!(NONE_HERE)), || "agent-list-none".to_string())
             })
             .disabled(true),
@@ -333,12 +333,12 @@ fn items(mut menu: PopupMenu, list: &AgentList, pick: &PickAgent, theme: Theme, 
     }
     // The way to the agents that are not here: the last line of the choices, quiet, and the foot (a note about what a choice carries) stays under it.
     let add = pick.clone();
-    menu = menu.item(PopupMenuItem::element(move |_, _| add_row(theme, inner)).on_click(move |_, window, cx| add(ADD_AGENT, false, window, cx)));
+    menu = menu.item(crate::controls::menu_item(move |_, _| add_row(theme, inner)).on_click(move |_, window, cx| add(ADD_AGENT, false, window, cx)));
     if list.carries {
         menu = menu.separator();
         let words = foot_words(list.level);
         menu = menu.item(
-            PopupMenuItem::element(move |_, _| {
+            crate::controls::menu_item(move |_, _| {
                 named(
                     div().w(px(inner)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(SharedString::from(words.clone())),
                     || "agent-list-foot".to_string(),

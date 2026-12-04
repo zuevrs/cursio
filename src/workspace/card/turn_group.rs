@@ -639,7 +639,7 @@ impl Workspace {
                 let ago = ago_of(now, one.at);
                 let is_here = here == Some(n);
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| probe::named(turn_menu_line(&one, is_here, &ago, theme), move || format!("turn-menu-{n}"))).on_click(
+                    crate::controls::menu_item(move |_, _| probe::named(turn_menu_line(&one, is_here, &ago, theme), move || format!("turn-menu-{n}"))).on_click(
                         move |_, window, cx| {
                             this.update(cx, |this, cx| {
                                 this.files.card.menu = None;

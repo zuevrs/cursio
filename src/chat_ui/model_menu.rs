@@ -317,7 +317,7 @@ fn side_item(
 ) -> PopupMenuItem {
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let called = Called { what, title: title.to_string() };
-    PopupMenuItem::element(side_row(&view, &id, &value, title, tip, thinks, lead, id_note, range, live, place, stars, most))
+    crate::controls::menu_item(side_row(&view, &id, &value, title, tip, thinks, lead, id_note, range, live, place, stars, most))
         .checked(current)
         .on_click(move |_, _, cx| match next {
             // A level in the foot of another agent's tab: the word that its next Thread starts with, and nobody is asked.
@@ -1459,14 +1459,14 @@ impl Render for ModelMenu {
             head.update(cx, |head, _| head.set_width(panel));
             items.push(head.clone().into_any_element());
             if !shown.is_empty() || (foot && self.block.is_some()) || unknown {
-                items.push(named(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)), || "chat-model-head-rule".to_string()).into_any_element());
+                items.push(named(crate::controls::menu_rule_line(&theme).my(gpui_kit::px(2.0)), || "chat-model-head-rule".to_string()).into_any_element());
             }
         }
         // Whether a row stands between the head and what comes after the rows: an agent with no row of its own has the head's hairline and then its strip, with no second hairline between.
         let rows_stand = !shown.is_empty();
         for (ix, row) in shown.into_iter().enumerate() {
             if row.rule {
-                items.push(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)).into_any_element());
+                items.push(crate::controls::menu_rule_line(&theme).my(gpui_kit::px(2.0)).into_any_element());
             }
             let Shown { key, also, label, value, mark, chevron, door, .. } = row;
             let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| crate::controls::PopupCorner::new(side.menu.clone()).into_any_element());
@@ -1542,7 +1542,7 @@ impl Render for ModelMenu {
         // hairline as `chat-effort-rule`: it is where the block begins).
         if let Some(block) = self.block.as_ref().filter(|_| foot) {
             if !items.is_empty() && (rows_stand || self.head.is_none()) {
-                items.push(named(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)), || "chat-effort-rule".to_string()).into_any_element());
+                items.push(named(crate::controls::menu_rule_line(&theme).my(gpui_kit::px(2.0)), || "chat-effort-rule".to_string()).into_any_element());
             }
             // The pointer on the block shuts the list that is open beside a row, as it does on a row that has none.
             items.push(
@@ -1561,7 +1561,7 @@ impl Render for ModelMenu {
             // A level that the agent's own settings force is no slider: ONE quiet line stands in the block's place, the level's name and under it where it is set
             // (`quiet_line`; a script knows the hairline as `chat-effort-forced-rule` and the line as `chat-effort-forced`).
             if !items.is_empty() {
-                items.push(named(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)), || "chat-effort-forced-rule".to_string()).into_any_element());
+                items.push(named(crate::controls::menu_rule_line(&theme).my(gpui_kit::px(2.0)), || "chat-effort-forced-rule".to_string()).into_any_element());
             }
             let said = div()
                 .id("chat-effort-forced")

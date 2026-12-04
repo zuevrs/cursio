@@ -158,17 +158,17 @@ fn row(ix: usize, row: &Row, theme: Theme) -> AnyElement {
 /// Where no agent is ready, the list says so in one line.
 pub(super) fn fill(menu: PopupMenu, plan: Plan, pick: Pick, theme: Theme) -> PopupMenu {
     let Plan { heading: words, state, note: sentence, rows, none } = plan;
-    let mut menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH)).item(PopupMenuItem::element(move |_, _| heading(words, state, theme)).disabled(true));
+    let mut menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH)).item(crate::controls::menu_item(move |_, _| heading(words, state, theme)).disabled(true));
     if let Some(sentence) = sentence {
-        menu = menu.item(PopupMenuItem::element(move |_, _| note(sentence.clone(), "chat-review-note", theme)).disabled(true));
+        menu = menu.item(crate::controls::menu_item(move |_, _| note(sentence.clone(), "chat-review-note", theme)).disabled(true));
     }
     if none {
-        return menu.item(PopupMenuItem::element(move |_, _| note(tr!(NONE_READY).to_string(), "chat-review-none", theme)).disabled(true));
+        return menu.item(crate::controls::menu_item(move |_, _| note(tr!(NONE_READY).to_string(), "chat-review-none", theme)).disabled(true));
     }
     for (ix, each) in rows.into_iter().enumerate() {
         let shown = each.clone();
         let pick = pick.clone();
-        let item = PopupMenuItem::element(move |_, _| row(ix, &shown, theme));
+        let item = crate::controls::menu_item(move |_, _| row(ix, &shown, theme));
         menu = menu.item(if each.way != Way::Open {
             item.disabled(true)
         } else {

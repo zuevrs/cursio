@@ -660,6 +660,24 @@ pub(super) fn move_lines(by_list: bool, back: bool, forward: bool) -> [(&'static
     }
 }
 
+/// The group of the menu of a tab that a line stands in: the helper's own line first of all, then what is done with the tab's agent (its name, its mark and Manager, with the row of
+/// colours), how the tab is kept (pinned, muted, read, made into a project), where it stands (moved, merged, taken out into a window), what it has to do with a project, the sections of
+/// the list (`SECTIONS`), and last, apart, the lines that close (`controls::grouped` draws the one line between two groups).
+pub(super) fn tab_menu_group(what: TabDo) -> u8 {
+    match what {
+        TabDo::Beside => 0,
+        TabDo::Rename | TabDo::Mark | TabDo::Hook => 1,
+        TabDo::Pin | TabDo::Unpin | TabDo::Mute | TabDo::Unmute | TabDo::MarkUnread | TabDo::MarkRead | TabDo::TurnIntoProject => 2,
+        TabDo::MoveBack | TabDo::MoveForward | TabDo::MergeIntoFront | TabDo::MoveToWindow => 3,
+        TabDo::MoveToProject | TabDo::LetGo | TabDo::Fold => 4,
+        TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter | TabDo::CloseDone => TAB_MENU_CLOSE,
+    }
+}
+
+/// The group of the menu of a tab that holds the sections of the list (a caption, a line for each section and `New section`), and the group that closes, which stands after it.
+const TAB_MENU_SECTIONS: u8 = 5;
+const TAB_MENU_CLOSE: u8 = 6;
+
 /// The menu of a tab as it is shown: the lines of `items`, each with whether it can be pressed, and after the line that mutes the tab (or lets it speak again), where its being kept ends, the two
 /// that move it (`move_lines`).
 pub(super) fn tab_menu_lines(
@@ -3227,21 +3245,20 @@ impl Workspace {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
+            let mut lines: Vec<(u8, gpui_kit::component::menu::PopupMenuItem)> = Vec::new();
             if let Some(label) = beside.clone() {
                 let line_this = this.clone();
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                lines.push((
+                    tab_menu_group(TabDo::Beside),
+                    crate::controls::menu_item(move |_, _| {
                         probe::named(controls::menu_line(label.clone(), tab_menu_look(TabDo::Beside), true, theme), || "tab-menu-beside".to_string())
                     })
                     .on_click(move |_, window, cx| {
                         line_this.update(cx, |this, cx| this.tab_menu_do(TabDo::Beside, tab, window, cx)).ok();
                     }),
-                );
+                ));
             }
             for (label, key, what, enabled) in items {
-                if what == TabDo::Close {
-                    menu = menu.separator();
-                }
                 let line_this = this.clone();
                 // The list's two lines of moving have the pictures of up and down where the strip's have left and right.
                 let look = match (what, by_list) {
@@ -3249,24 +3266,25 @@ impl Workspace {
                     (TabDo::MoveForward, true) => controls::MenuLook { icon: Some(assets::CHEVRON_DOWN), ..tab_menu_look(what) },
                     _ => tab_menu_look(what),
                 };
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                lines.push((
+                    tab_menu_group(what),
+                    crate::controls::menu_item(move |_, _| {
                         probe::named(controls::menu_line(label, look.clone(), enabled, theme), move || format!("tab-menu-{key}"))
                     })
                     .on_click(move |_, window, cx| {
                         line_this.update(cx, |this, cx| this.tab_menu_do(what, tab, window, cx)).ok();
                     })
                     .disabled(!enabled),
-                );
+                ));
                 if what == colour_after {
                     let this = this.clone();
-                    menu = menu.item(PopupMenuItem::element(move |_, _| tab_color_row(tint, tab, this.clone(), theme)).disabled(true));
+                    lines.push((tab_menu_group(what), crate::controls::menu_item(move |_, _| tab_color_row(tint, tab, this.clone(), theme)).disabled(true)));
                 }
             }
             if let Some(sections) = &sections {
-                menu = super::list_sections::section_lines(menu, sections, tab, this.clone(), theme);
+                lines.extend(super::list_sections::section_lines(sections, tab, this.clone(), theme).into_iter().map(|line| (TAB_MENU_SECTIONS, line)));
             }
-            menu
+            controls::grouped(menu, lines)
         });
         self.show_tab_menu("tab-menu", Some(tab), at, popup, window, cx);
     }
@@ -3301,7 +3319,7 @@ impl Workspace {
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0)).max_h(px(340.0)).scrollable(true);
             if lines.is_empty() {
-                let none = PopupMenuItem::element(move |_, _| {
+                let none = crate::controls::menu_item(move |_, _| {
                     probe::named(controls::menu_line(tr!(NONE_CLOSED), controls::MenuLook::default(), false, theme), || "closed-menu-none".to_string())
                 });
                 menu = menu.item(none.disabled(true));
@@ -3309,7 +3327,7 @@ impl Workspace {
             for (index, (title, detail)) in lines.iter().cloned().enumerate() {
                 let this = this.clone();
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| probe::named(closed_line(&title, &detail, theme), move || format!("closed-menu-{index}")))
+                    crate::controls::menu_item(move |_, _| probe::named(closed_line(&title, &detail, theme), move || format!("closed-menu-{index}")))
                         .on_click(move |_, window, cx| {
                             this.update(cx, |this, cx| this.closed_menu_do(index, window, cx)).ok();
                         }),
@@ -3321,7 +3339,7 @@ impl Workspace {
             for (index, line) in profiles.iter().cloned().enumerate() {
                 let this = this.clone();
                 let (name, grey) = (line.name.clone(), line.grey);
-                let item = PopupMenuItem::element(move |_, _| probe::named(closed_line(&line.name, &line.detail, theme), move || format!("closed-menu-profile-{index}")))
+                let item = crate::controls::menu_item(move |_, _| probe::named(closed_line(&line.name, &line.detail, theme), move || format!("closed-menu-profile-{index}")))
                     .on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| this.closed_menu_profile(&name, window, cx)).ok();
                     });
@@ -3334,7 +3352,7 @@ impl Workspace {
                 let this = this.clone();
                 let name = shell.name.clone();
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| probe::named(closed_line(&name, &place, theme), move || format!("closed-menu-shell-{index}")))
+                    crate::controls::menu_item(move |_, _| probe::named(closed_line(&name, &place, theme), move || format!("closed-menu-shell-{index}")))
                         .on_click(move |_, window, cx| {
                             this.update(cx, |this, cx| this.closed_menu_shell(&shell, window, cx)).ok();
                         }),
@@ -3342,7 +3360,7 @@ impl Workspace {
             }
             let (this, view_this, join_this) = (this.clone(), this.clone(), this.clone());
             menu = menu.separator().item(
-                PopupMenuItem::element(move |_, _| {
+                crate::controls::menu_item(move |_, _| {
                     let look = controls::MenuLook { icon: Some(other_icon), keys: other_keys.map(Into::into), ..Default::default() };
                     probe::named(controls::menu_line(other, look, true, theme), move || other_name.to_string())
                 })
@@ -3353,7 +3371,7 @@ impl Workspace {
             // The sessions that run on this computer, to open the agent's own screen on one of them (`card/join.rs`, build273): a window of another computer has none to list.
             if joinable {
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(assets::PLUG), ..Default::default() };
                         probe::named(controls::menu_line(tr!("Join a session\u{2026}"), look, true, theme), || "closed-menu-join".to_string())
                     })
@@ -3364,7 +3382,7 @@ impl Workspace {
             }
             // The foot of every menu that opens from the strip or the list is Customize view, as the menu of a tab ends with it (`build129`, t1).
             menu.separator().item(
-                PopupMenuItem::element(move |_, _| {
+                crate::controls::menu_item(move |_, _| {
                     let look = controls::MenuLook { icon: Some(assets::EYE), ..Default::default() };
                     probe::named(controls::menu_line(tr!("Customize view\u{2026}"), look, true, theme), || "closed-menu-customize".to_string())
                 })
@@ -3402,7 +3420,7 @@ impl Workspace {
             // The Board first, with its picture and its keys: the funnel carries its count while something waits, and the way to it is a line here at all times.
             menu = menu.item({
                 let this = this.clone();
-                PopupMenuItem::element(move |_, _| {
+                crate::controls::menu_item(move |_, _| {
                     let look = controls::MenuLook { icon: Some(assets::KANBAN), keys: board_keys.map(Into::into), ..Default::default() };
                     probe::named(controls::menu_line(tr!(EYE_BOARD.1), look, true, theme), || EYE_BOARD.0.to_string())
                 })
@@ -3412,12 +3430,12 @@ impl Workspace {
             });
             menu = menu.separator();
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption(tr!("Keep in the list"), theme), || "eye-menu-keep-heading".to_string())).disabled(true),
+                crate::controls::menu_item(move |_, _| probe::named(super::popover_kit::caption(tr!("Keep in the list"), theme), || "eye-menu-keep-heading".to_string())).disabled(true),
             );
             for line in keep_lines(idle, each, past, archived) {
                 let this = this.clone();
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(if line.ticked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
                         probe::named(controls::menu_line(line.label, look, true, theme), move || line.key.to_string())
                     })
@@ -3428,12 +3446,12 @@ impl Workspace {
             }
             menu = menu.separator();
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption(tr!("Group by"), theme), || "eye-menu-heading".to_string())).disabled(true),
+                crate::controls::menu_item(move |_, _| probe::named(super::popover_kit::caption(tr!("Group by"), theme), || "eye-menu-heading".to_string())).disabled(true),
             );
             for line in eye_menu_lines(now) {
                 let this = this.clone();
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(if line.ticked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
                         probe::named(controls::menu_line(line.label, look, true, theme), move || line.key.to_string())
                     })
@@ -3444,12 +3462,12 @@ impl Workspace {
             }
             menu = menu.separator();
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption(tr!("Sort by"), theme), || "eye-menu-sort-heading".to_string())).disabled(true),
+                crate::controls::menu_item(move |_, _| probe::named(super::popover_kit::caption(tr!("Sort by"), theme), || "eye-menu-sort-heading".to_string())).disabled(true),
             );
             for line in sort_menu_lines(sort_now) {
                 let this = this.clone();
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(if line.ticked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
                         probe::named(controls::menu_line(line.label, look, true, theme), move || line.key.to_string())
                     })
@@ -3462,13 +3480,13 @@ impl Workspace {
             if !computers.is_empty() {
                 menu = menu.separator();
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption(tr!("Computers"), theme), || "eye-menu-computers-heading".to_string())).disabled(true),
+                    crate::controls::menu_item(move |_, _| probe::named(super::popover_kit::caption(tr!("Computers"), theme), || "eye-menu-computers-heading".to_string())).disabled(true),
                 );
                 for line in computers.iter().cloned() {
                     let this = this.clone();
                     let (key, label, ticked, press) = (line.key, SharedString::from(line.label), line.ticked, line.press);
                     menu = menu.item(
-                        PopupMenuItem::element(move |_, _| {
+                        crate::controls::menu_item(move |_, _| {
                             let look = controls::MenuLook { icon: Some(if ticked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
                             let key = key.clone();
                             probe::named(controls::menu_line(label.clone(), look, true, theme), move || key)

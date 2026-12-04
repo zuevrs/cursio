@@ -338,7 +338,7 @@ pub(super) fn menu(plan: &Plan, live: LiveTheme, view: &WeakEntity<ChatView>) ->
         for row in &plan.rows {
             let (view, option, value) = (view.clone(), plan.option.clone(), row.value.clone());
             let called = chat::setting_notes::Called { what: chat::setting_notes::WHAT_MODE, title: row.title.clone() };
-            menu = menu.item(PopupMenuItem::element(level_element(&plan.option, row, room, live.clone())).checked(row.current).on_click(move |_, _, cx| {
+            menu = menu.item(crate::controls::menu_item(level_element(&plan.option, row, room, live.clone())).checked(row.current).on_click(move |_, _, cx| {
                 view.update(cx, |this, cx| this.access_pick(option.clone(), value.clone(), Some(called.clone()), cx)).ok();
             }));
         }
@@ -354,7 +354,7 @@ pub(super) fn menu(plan: &Plan, live: LiveTheme, view: &WeakEntity<ChatView>) ->
                 menu = menu.item(PopupMenuItem::separator());
             }
             let (view, switch_now, current) = (view.clone(), switch.clone(), current.clone());
-            menu = menu.item(PopupMenuItem::element(plan_element(switch, room, live.clone())).on_click(move |_, _, cx| {
+            menu = menu.item(crate::controls::menu_item(plan_element(switch, room, live.clone())).on_click(move |_, _, cx| {
                 view.update(cx, |this, cx| this.access_plan(&switch_now, plan_before(&switch_now, &current), cx)).ok();
             }));
         }

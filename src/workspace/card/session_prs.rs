@@ -295,7 +295,7 @@ pub(super) fn pr_funnel(mut menu: PopupMenu, this: gpui_kit::WeakEntity<Workspac
     if apart {
         menu = menu.separator();
     }
-    menu = menu.item(PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("Pull request"), theme), || "sessions-funnel-pr".to_string())).disabled(true));
+    menu = menu.item(crate::controls::menu_item(move |_, _| probe::named(funnel_caption(tr!("Pull request"), theme), || "sessions-funnel-pr".to_string())).disabled(true));
     for pick in Pick::ALL {
         let (count, chosen) = (counts[pick.index()], on.contains(&pick));
         if count == 0 && !chosen {
@@ -303,7 +303,7 @@ pub(super) fn pr_funnel(mut menu: PopupMenu, this: gpui_kit::WeakEntity<Workspac
         }
         let this = this.clone();
         menu = menu.item(
-            PopupMenuItem::element(move |_, _| probe::named(filter_line(tr!(pick.word()), count, chosen, theme), move || format!("session-pr-{}", pick.key()))).on_click(
+            crate::controls::menu_item(move |_, _| probe::named(filter_line(tr!(pick.word()), count, chosen, theme), move || format!("session-pr-{}", pick.key()))).on_click(
                 move |_, window, cx| {
                     this.update(cx, |this, cx| {
                         this.files.card.menu = None;

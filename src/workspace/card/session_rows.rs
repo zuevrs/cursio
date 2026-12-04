@@ -673,6 +673,19 @@ pub(super) fn menu_lines(
     lines
 }
 
+/// The group of the menu of a session that a line stands in: where it is opened, what is done to it (its name, its note, its pin), where it goes (the person's own groups, the fork and
+/// the hand-off), what is copied of it, the document and the file, and last, apart, what puts it away (`controls::grouped` draws the one line between two groups).
+pub(super) fn session_menu_group(what: SessionDo) -> u8 {
+    match what {
+        SessionDo::Chat | SessionDo::Resume => 0,
+        SessionDo::Rename | SessionDo::Note | SessionDo::RemoveNote | SessionDo::Pin => 1,
+        SessionDo::Move(_) | SessionDo::MoveNew | SessionDo::MoveOut | SessionDo::Carry(_) => 2,
+        SessionDo::CopyId | SessionDo::CopyCommand | SessionDo::CopyBranch | SessionDo::CopyPull => 3,
+        SessionDo::CopyMarkdown | SessionDo::Reveal => 4,
+        SessionDo::Archive | SessionDo::ArchiveOlder | SessionDo::Delete => 5,
+    }
+}
+
 /// The agent of a session, when going back to it in the agent's own screen is there to be done: the agent has a screen where the pane
 /// would run (`screen` says so: `Product::has_screen`) and the id is one that can be typed (`Product::resume`). What the menu offers as
 /// `Open in Terminal` and `Copy resume command`, and what a click does, come from this one answer.
@@ -1349,7 +1362,7 @@ impl Workspace {
                     Funnel::Place { every, word, on } => {
                         let name = if every { "session-scope-all" } else { "session-scope-project" };
                         menu = menu.item(
-                            PopupMenuItem::element(move |_, _| probe::named(filter_line(word, 0, on, theme), move || name.to_string())).on_click(
+                            crate::controls::menu_item(move |_, _| probe::named(filter_line(word, 0, on, theme), move || name.to_string())).on_click(
                                 move |_, window, cx| {
                                     this.update(cx, |this, cx| {
                                         this.files.card.menu = None;
@@ -1364,7 +1377,7 @@ impl Workspace {
                     Funnel::Agents => {
                         menu = menu.separator();
                         menu = menu.item(
-                            PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("Agents"), theme), || "sessions-funnel-agents".to_string()))
+                            crate::controls::menu_item(move |_, _| probe::named(funnel_caption(tr!("Agents"), theme), || "sessions-funnel-agents".to_string()))
                                 .disabled(true),
                         );
                     }
@@ -1372,7 +1385,7 @@ impl Workspace {
                         let key = chip.key.clone();
                         let (word, count, on, slug) = (chip.word.clone(), chip.count, chip.on, chip.slug.clone());
                         menu = menu.item(
-                            PopupMenuItem::element(move |_, _| {
+                            crate::controls::menu_item(move |_, _| {
                                 let slug = slug.clone();
                                 probe::named(filter_line(&word, count, on, theme), move || format!("sessions-filter-{slug}"))
                             })
@@ -1390,13 +1403,13 @@ impl Workspace {
                     Funnel::States => {
                         menu = menu.separator();
                         menu = menu.item(
-                            PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("Status"), theme), || "sessions-funnel-states".to_string()))
+                            crate::controls::menu_item(move |_, _| probe::named(funnel_caption(tr!("Status"), theme), || "sessions-funnel-states".to_string()))
                                 .disabled(true),
                         );
                     }
                     Funnel::State { posture, count, on } => {
                         menu = menu.item(
-                            PopupMenuItem::element(move |_, _| probe::named(filter_line(posture.words(), count, on, theme), move || format!("sessions-state-{}", posture.slug())))
+                            crate::controls::menu_item(move |_, _| probe::named(filter_line(posture.words(), count, on, theme), move || format!("sessions-state-{}", posture.slug())))
                                 .on_click(move |_, window, cx| {
                                     this.update(cx, |this, cx| {
                                         this.files.card.menu = None;
@@ -1413,7 +1426,7 @@ impl Workspace {
                             menu = menu.separator();
                         }
                         menu = menu.item(
-                            PopupMenuItem::element(move |_, _| probe::named(filter_line(tr!("Show archived"), count, on, theme), || "session-show-archived".to_string()))
+                            crate::controls::menu_item(move |_, _| probe::named(filter_line(tr!("Show archived"), count, on, theme), || "session-show-archived".to_string()))
                                 .on_click(move |_, window, cx| {
                                     this.update(cx, |this, cx| {
                                         this.files.card.menu = None;
@@ -1446,7 +1459,7 @@ impl Workspace {
                 }
                 let this = this.clone();
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| probe::named(filter_line(word, count, false, theme), move || name.to_string())).on_click(move |_, window, cx| {
+                    crate::controls::menu_item(move |_, _| probe::named(filter_line(word, count, false, theme), move || name.to_string())).on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| {
                             this.files.card.menu = None;
                             this.focus_current(window, cx);
@@ -2317,28 +2330,24 @@ impl Workspace {
             let after_copy = lines.iter().position(|line| line.1 == "copy-command").or_else(|| lines.iter().position(|line| line.1 == "copy-id")).map_or(lines.len(), |at| at + 1);
             lines.splice(after_copy..after_copy, session_prs::copy_where_lines(has_branch, has_link));
         }
-        // What carries the session on (a fork, a hand-off to another agent) comes after the rest, apart.
-        let first_carry = lines.len();
+        // What carries the session on (a fork, a hand-off to another agent) stands with what moves it.
         if let Some(product) = product {
             lines.extend(self.row_carry_lines(product, &id, file.is_some()).into_iter().map(|(label, key, what)| (label, key, SessionDo::Carry(what))));
         }
         // What the agent says it can do with the session it keeps (`session_agent`): the last line, apart, and only where it lists a delete of its own. `Archive` says that it is Cursio's
         // record only, and so does `Rename…` where the agent lists no title.
         let reach = self.row_reach(product);
-        let delete_at = (reach.delete && self.session_can_be_asked(product)).then(|| {
+        if reach.delete && self.session_can_be_asked(product) {
             lines.push((session_agent::delete_words().to_string(), "delete".to_string(), SessionDo::Delete));
-            lines.len() - 1
-        });
+        }
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(216.0));
-            for (ix, (label, key, what)) in lines.into_iter().enumerate() {
+            let mut rows: Vec<(u8, gpui_kit::component::menu::PopupMenuItem)> = Vec::new();
+            for (label, key, what) in lines {
                 let (this, item, seen) = (this.clone(), item.clone(), seen.clone());
-                // A line that gives or takes something away, and a line that only copies, sit apart from the first ones.
-                if matches!(what, SessionDo::CopyId) || ix == first_carry || Some(ix) == delete_at {
-                    menu = menu.separator();
-                }
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                rows.push((
+                    session_menu_group(what),
+                    crate::controls::menu_item(move |_, _| {
                         let key = key.clone();
                         probe::named(controls::menu_line(label.clone(), session_agent::line_look(what, reach), true, theme), move || {
                             format!("session-menu-{key}")
@@ -2347,9 +2356,9 @@ impl Workspace {
                     .on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| this.session_do(what, &item, &seen, window, cx)).ok();
                     }),
-                );
+                ));
             }
-            menu
+            controls::grouped(menu, rows)
         });
         self.remember_menu_return_focus(window, cx);
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_session_menu(window, cx));
@@ -3039,6 +3048,11 @@ mod session_head_tests;
 #[cfg(test)]
 #[path = "session_dsh_tests.rs"]
 mod session_dsh_tests;
+
+// The groups of the menu of a session: the lines that put it away stand last and alone, and a group has one to four lines.
+#[cfg(test)]
+#[path = "session_menu_group_tests.rs"]
+mod session_menu_group_tests;
 
 // The card of a dsh worker's session says what an open here costs the superagent that may still run it (b3972).
 #[cfg(test)]

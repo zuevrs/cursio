@@ -121,7 +121,7 @@ impl Workspace {
             let (row_this, row_root) = (this.clone(), root.clone());
             menu.min_w(px(236.0))
                 .item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(assets::LOCK), ..Default::default() };
                         probe::named(controls::menu_line(row_words(locked), look, true, theme), || "project-menu-lock".to_string())
                     })
@@ -132,7 +132,7 @@ impl Workspace {
                 )
                 // The swatches take their own presses; the row itself, reached with the keys of the menu, gives the next colour.
                 .item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         probe::named(Self::project_colour_row(colour_root.clone(), colour, theme, colour_this.clone()), || "project-menu-colour".to_string())
                     })
                     .on_click(move |_, window, cx| {

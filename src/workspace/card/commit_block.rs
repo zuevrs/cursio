@@ -172,7 +172,7 @@ impl Workspace {
                 let commit_page::BaseLine { words: label, pick, enabled } = line;
                 let (this, root) = (this.clone(), root.clone());
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let ink = if enabled { theme.text } else { theme.text_faint };
                         probe::named(
                             div().w_full().child(div().w_full().h(px(controls::MENU_ROW)).flex().items_center().text_size(px(12.5)).text_color(ink).child(SharedString::from(label.clone()))),

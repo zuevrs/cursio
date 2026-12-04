@@ -256,7 +256,7 @@ impl Workspace {
                 }
                 let (this, id) = (this.clone(), id.clone());
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         probe::named(controls::menu_line(tr!(what.word()), controls::MenuLook::default(), true, theme), move || format!("session-group-do-{}", what.key()))
                     })
                     .on_click(move |_, window, cx| {
@@ -391,11 +391,11 @@ pub(super) fn group_funnel(mut menu: PopupMenu, this: gpui_kit::WeakEntity<Works
     if apart {
         menu = menu.separator();
     }
-    menu = menu.item(PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("Group by"), theme), || "sessions-funnel-group".to_string())).disabled(true));
+    menu = menu.item(crate::controls::menu_item(move |_, _| probe::named(funnel_caption(tr!("Group by"), theme), || "sessions-funnel-group".to_string())).disabled(true));
     for way in GroupBy::WAYS {
         let this = this.clone();
         menu = menu.item(
-            PopupMenuItem::element(move |_, _| probe::named(filter_line(tr!(way.label()), 0, by == way, theme), move || format!("session-group-by-{}", way.key()))).on_click(
+            crate::controls::menu_item(move |_, _| probe::named(filter_line(tr!(way.label()), 0, by == way, theme), move || format!("session-group-by-{}", way.key()))).on_click(
                 move |_, window, cx| {
                     this.update(cx, |this, cx| {
                         this.files.card.menu = None;
@@ -410,11 +410,11 @@ pub(super) fn group_funnel(mut menu: PopupMenu, this: gpui_kit::WeakEntity<Works
     if by == GroupBy::Off {
         return menu;
     }
-    menu = menu.item(PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("Order groups by"), theme), || "sessions-funnel-order".to_string())).disabled(true));
+    menu = menu.item(crate::controls::menu_item(move |_, _| probe::named(funnel_caption(tr!("Order groups by"), theme), || "sessions-funnel-order".to_string())).disabled(true));
     for (hand, word, name) in [(false, tr!("Updated"), "session-group-order-updated"), (true, tr!("By hand"), "session-group-order-hand")] {
         let this = this.clone();
         menu = menu.item(
-            PopupMenuItem::element(move |_, _| probe::named(filter_line(word, 0, by_hand == hand, theme), move || name.to_string())).on_click(move |_, window, cx| {
+            crate::controls::menu_item(move |_, _| probe::named(filter_line(word, 0, by_hand == hand, theme), move || name.to_string())).on_click(move |_, window, cx| {
                 this.update(cx, |this, cx| {
                     this.files.card.menu = None;
                     this.focus_current(window, cx);

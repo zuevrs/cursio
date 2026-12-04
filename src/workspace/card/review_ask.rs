@@ -198,7 +198,7 @@ impl Workspace {
                 let this = this.clone();
                 let (shown, name, text) = (line.clone(), line.name.clone(), line.text);
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let name = name.clone();
                         let row = ask_row(&shown, theme).id(SharedString::from(shown.name.clone()));
                         let row = row.tooltip(widgets::tip_with(tr!("Goes on the agent’s line").to_string(), clipped(&shown.text), theme));

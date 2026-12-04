@@ -79,7 +79,7 @@ pub(super) fn choice_words(seen: &Seen) -> String {
 /// One row of the list: the words, the name that a script presses it by, and the window that it takes (none for a row that is only there, dimmed).
 fn row(view: &WeakEntity<ChatView>, words: String, name: String, pick: Option<Seen>) -> PopupMenuItem {
     let (shown, view) = (SharedString::from(words), view.clone());
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         let name = name.clone();
         named(div().w_full().text_size(px(MENU_WORDS)).child(shown.clone()), move || name)
     })

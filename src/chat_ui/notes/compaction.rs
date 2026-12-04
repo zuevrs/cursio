@@ -8,14 +8,16 @@ use super::*;
 use crate::chat::ChatLog;
 use crate::chat_ui::context_switch::{ARROW, DOT, warm};
 
-/// What the engine says of a compaction that was done, with the sizes the agent gave (`compacted: 84k -> 22k`, `compacted: 84k`) and without any.
+/// What the row says of a compaction that was done; the notes that tell it, with the sizes the agent gave and without any, are read by `chat::compaction_words`.
 const DONE: &str = tr_const!("Context compacted");
-const SIZES: &str = "compacted: ";
 /// What it says of one that failed: its own words (omp's own notice, `omp_rpc::COMPACTION_FAILED`, which the engine knows again, says the same).
 const FAILED: &str = tr_const!("Context compaction failed");
 
 /// The most of an agent's reason that the row says: the engine cuts a line of its own already, and a long one is cut here at a whole letter.
 const MOST_WHY: usize = 160;
+
+/// The air that the divider of a compaction has above and below it, over the gap that every row has.
+const DIVIDER_AIR: f32 = 4.0;
 
 /// The least room that the hairline of a divider may be left with: a rule of less than this is not a rule, and the words give up their last part (the time first).
 const RULE_ROOM: f32 = 24.0;
@@ -39,23 +41,8 @@ pub(in crate::chat_ui) fn kind_of(text: &str, bad: bool) -> Option<Kind> {
         // Only the colon and the reason may follow: `Compaction failed over` is another sentence.
         return (rest.is_empty() || why.is_some()).then(|| Kind::Failed { why: why.map(str::to_string) });
     }
-    if text == DONE {
-        return Some(Kind::Done { before: None, after: None });
-    }
-    let sizes = text.strip_prefix(SIZES)?;
-    let (before, after) = match sizes.split_once(" -> ") {
-        Some((before, after)) => (before.trim(), Some(after.trim())),
-        None => (sizes.trim(), None),
-    };
-    (is_size(before) && after.is_none_or(is_size)).then(|| Kind::Done { before: Some(before.to_string()), after: after.map(str::to_string) })
-}
-
-/// Whether some words are a count of tokens as `omp_rpc::compact_tokens` writes one: `900`, `84k`, `8.2k`, `1M`.
-fn is_size(word: &str) -> bool {
-    let digits = word.strip_suffix(['k', 'M']).unwrap_or(word);
-    let (whole, part) = digits.split_once('.').unwrap_or((digits, "0"));
-    let all_digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    all_digits(whole) && all_digits(part)
+    // The words of every route that says a compaction (`chat::compaction_words`), which the log also reads to keep ONE note of the two reports of one compaction.
+    crate::chat::compaction_words::done_of(text).map(|sizes| Kind::Done { before: sizes.before, after: sizes.after })
 }
 
 /// Whether the Thread stamps this item with the moment it was seen to come (`sync_stamps_from`): what was sent and the end of a turn, as before, and the note of a
@@ -75,7 +62,8 @@ pub(in crate::chat_ui) fn done_ways(before: Option<&str>, after: Option<&str>, a
     match (before, after) {
         (Some(before), Some(after)) => parts.push(tr_f!("{before} {arrow} {after} tokens", before = before, arrow = ARROW, after = after)),
         (Some(before), None) => parts.push(tr_f!("from {before} tokens", before = before)),
-        _ => {}
+        (None, Some(after)) => parts.push(tr_f!("to {after} tokens", after = after)),
+        (None, None) => {}
     }
     parts.extend(at.map(str::to_string));
     (1..=parts.len()).rev().map(|count| parts[..count].join(DOT)).collect()
@@ -149,7 +137,7 @@ fn done_row(ix: usize, before: Option<&str>, after: Option<&str>, theme: Theme, 
         .text_color(ink)
         .line_height(relative(1.5))
         .child(prose_view_inked(("chat-note", part_id(ix, 0)), SharedString::from(markdown_of(&line)), theme, Some(ink), view));
-    let rule = div().flex_1().min_w_0().h(px(1.0)).bg(design::line(&theme, Tone::Ground));
+    let rule = div().flex_1().min_w_0().h(px(1.0)).bg(design::row_rule(&theme, Tone::Ground));
     let line = div()
         .w_full()
         .flex()
@@ -157,7 +145,8 @@ fn done_row(ix: usize, before: Option<&str>, after: Option<&str>, theme: Theme, 
         .gap(px(S2))
         .child(named(words, move || format!("chat-note-{ix}")))
         .child(named(rule, move || format!("chat-compaction-rule-{ix}")));
-    div().w_full().relative().flex().flex_col().child(width_mark(&seen, view)).child(line).into_any_element()
+    // A divider is a break in what is said: it has the air of one above and below, and does not hug the message that asked for it.
+    div().w_full().relative().flex().flex_col().py(px(DIVIDER_AIR)).child(width_mark(&seen, view)).child(line).into_any_element()
 }
 
 /// A compaction that could not be done: ONE warm line, with the agent's reason after the words, and `Try again` at its end where it stands. The button hangs out
@@ -208,6 +197,7 @@ mod tests {
         assert_eq!(kind_of("compacted: 8.2k -> 900", false), done("8.2k", "900"));
         assert_eq!(kind_of("compacted: 1.2M -> 120k", false), done("1.2M", "120k"));
         assert_eq!(kind_of("compacted: 84k", false), Some(Kind::Done { before: Some("84k".into()), after: None }));
+        assert_eq!(kind_of("compacted: 36.6k \u{2192} 7.7k tokens", false), done("36.6k", "7.7k"), "the words that the report with the sizes writes (`air.rs`)");
         assert_eq!(kind_of("Context compacted", false), Some(Kind::Done { before: None, after: None }));
         assert_eq!(kind_of("  Context compacted \n", false), Some(Kind::Done { before: None, after: None }));
         assert_eq!(kind_of("Context compaction failed", true), Some(Kind::Failed { why: None }));
@@ -244,6 +234,10 @@ mod tests {
         );
         assert_eq!(done_ways(Some("84k"), None, None), ["Context compacted \u{b7} from 84k tokens", "Context compacted"]);
         assert_eq!(done_ways(None, None, Some("Nov 8, 14:02")), ["Context compacted \u{b7} Nov 8, 14:02", "Context compacted"]);
+        assert_eq!(
+            done_ways(None, Some("7.7k"), Some("21:02")),
+            ["Context compacted \u{b7} to 7.7k tokens \u{b7} 21:02", "Context compacted \u{b7} to 7.7k tokens", "Context compacted"]
+        );
         assert_eq!(done_ways(None, None, None), ["Context compacted"]);
     }
 

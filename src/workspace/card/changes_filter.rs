@@ -532,11 +532,11 @@ impl Workspace {
         owners.truncate(MOST_OWNERS);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(176.0));
-            menu = menu.item(PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("Show"), theme), || "changes-filter-show".to_string())).disabled(true));
+            menu = menu.item(crate::controls::menu_item(move |_, _| probe::named(funnel_caption(tr!("Show"), theme), || "changes-filter-show".to_string())).disabled(true));
             for (ix, kind) in Hideable::ALL.into_iter().enumerate() {
                 let (this, on) = (this.clone(), shown[ix]);
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| probe::named(filter_line(kind.word(), 0, on, theme), move || format!("changes-filter-{}", kind.key()))).on_click(
+                    crate::controls::menu_item(move |_, _| probe::named(filter_line(kind.word(), 0, on, theme), move || format!("changes-filter-{}", kind.key()))).on_click(
                         move |_, window, cx| {
                             this.update(cx, |this, cx| {
                                 this.files.card.menu = None;
@@ -550,13 +550,13 @@ impl Workspace {
             }
             if !owners.is_empty() {
                 menu = menu.separator();
-                menu = menu.item(PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("Only files owned by"), theme), || "changes-filter-owner-caption".to_string())).disabled(true));
+                menu = menu.item(crate::controls::menu_item(move |_, _| probe::named(funnel_caption(tr!("Only files owned by"), theme), || "changes-filter-owner-caption".to_string())).disabled(true));
             }
             for (ix, (owner, count)) in owners.into_iter().enumerate() {
                 let (this, on) = (this.clone(), chosen.contains(&owner));
                 let named = owner.clone();
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| probe::named(filter_line(&owner, count, on, theme), move || format!("changes-filter-owner-{ix}"))).on_click(move |_, window, cx| {
+                    crate::controls::menu_item(move |_, _| probe::named(filter_line(&owner, count, on, theme), move || format!("changes-filter-owner-{ix}"))).on_click(move |_, window, cx| {
                         let named = named.clone();
                         this.update(cx, |this, cx| {
                             this.files.card.menu = None;

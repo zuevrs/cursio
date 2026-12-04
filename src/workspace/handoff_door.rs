@@ -114,15 +114,15 @@ pub(super) fn door_menu(
         // Fixed, so that a note that is long wraps and does not widen the door.
         menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH));
         // `handoff-door` is the head of the door: the scripts know the door by it.
-        menu = menu.item(PopupMenuItem::element(move |_, _| probe::named(heading(tr!("Hand off to"), theme), || "handoff-door".to_string())).disabled(true));
+        menu = menu.item(crate::controls::menu_item(move |_, _| probe::named(heading(tr!("Hand off to"), theme), || "handoff-door".to_string())).disabled(true));
         for (ix, target) in targets.into_iter().enumerate() {
             let (product, label, pick) = (target.product, target.label, pick.clone());
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| target_row(ix, &label, theme)).on_click(move |_, window, cx| pick(product, window, cx)),
+                crate::controls::menu_item(move |_, _| target_row(ix, &label, theme)).on_click(move |_, window, cx| pick(product, window, cx)),
             );
         }
         menu = menu.separator();
-        menu = menu.item(PopupMenuItem::element(move |_, _| heading(tr!("What goes along"), theme)).disabled(true));
+        menu = menu.item(crate::controls::menu_item(move |_, _| heading(tr!("What goes along"), theme)).disabled(true));
         // A conversation says how much of it goes along; a screen has no say in it.
         if let Some(chat) = chat.clone() {
             let choose = {
@@ -133,11 +133,11 @@ pub(super) fn door_menu(
                 }
             };
             menu = menu.item(
-                PopupMenuItem::element(move |_, cx| level_row(level_of(Some(&chat), default, cx), choose.clone(), theme)).disabled(true),
+                crate::controls::menu_item(move |_, cx| level_row(level_of(Some(&chat), default, cx), choose.clone(), theme)).disabled(true),
             );
         }
         let chat = chat.clone();
-        menu.item(PopupMenuItem::element(move |_, cx| note_row(door_note(level_of(chat.as_ref(), default, cx), local), theme)).disabled(true))
+        menu.item(crate::controls::menu_item(move |_, cx| note_row(door_note(level_of(chat.as_ref(), default, cx), local), theme)).disabled(true))
     })
 }
 

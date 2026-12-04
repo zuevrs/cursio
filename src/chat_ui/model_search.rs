@@ -243,7 +243,7 @@ fn press_down(times: usize, window: &mut Window, cx: &mut App) {
 /// The row of the field (`field_row`), with a hairline under it. It cannot be chosen and is not lit when it is pointed at; it is `chat-model-search` to a script.
 fn field_item(field: &Entity<Field>, live: LiveTheme, walk: Rc<Cell<Option<usize>>>) -> PopupMenuItem {
     let field = field.clone();
-    PopupMenuItem::element(move |window, cx| {
+    crate::controls::menu_item(move |window, cx| {
         // An action reaches only what has been drawn: the arrows are pressed when this draw is over, and the menu scrolls to the row that the last of them lights.
         if let Some(presses) = walk.take() {
             window.defer(cx, move |window, cx| press_down(presses, window, cx));

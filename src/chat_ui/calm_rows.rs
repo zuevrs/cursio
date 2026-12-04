@@ -101,7 +101,7 @@ impl ChatView {
 /// its place: the numbers that Codex says when it is asked for them again (the sign `chat-plan-left-refresh`, only where `limits::can_ask`) are on the card as soon as they come.
 pub(super) fn left_card(left: &LeftChip, live: LiveTheme, stem: &'static str) -> PopupMenuItem {
     let (who, said, updated, plan) = (left.who.clone(), left.said.clone(), left.updated.clone(), left.plan.clone());
-    PopupMenuItem::element(move |_, _| {
+    crate::controls::menu_item(move |_, _| {
         let theme = live.get();
         let name = crate::sessions::Product::named(&who).map_or(who.clone(), |product| product.name().to_string());
         let mark = crate::welcome_ui::agent_tile(theme, &name, crate::controls::card_kit::TILE, None).into_any_element();

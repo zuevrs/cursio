@@ -556,7 +556,7 @@ impl Render for AgentTabs {
                 }
             }))
             .child(tabs)
-            .child(named(design::divider(&theme, Tone::Floating), || "chat-model-tabs-rule".to_string()))
+            .child(named(crate::controls::menu_rule_line(&theme), || "chat-model-tabs-rule".to_string()))
             .children(well)
             .child(list)
     }
@@ -589,7 +589,7 @@ impl AgentTabs {
                     continue;
                 }
                 Entry::Rule => {
-                    lines.push(design::divider(theme, Tone::Floating).my(px(2.0)).into_any_element());
+                    lines.push(crate::controls::menu_rule_line(theme).my(px(2.0)).into_any_element());
                     continue;
                 }
                 Entry::Nothing => {
@@ -733,7 +733,7 @@ impl AgentTabs {
         let foot = (!field && matches!(plan.last(), Some(Entry::Continue(_)))).then(|| lines.pop()).flatten();
         let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0));
         let area = if field { area.h(height) } else { area.min_h(height).flex_grow(1.0) };
-        let foot = foot.map(|row| [div().flex_grow(1.0).into_any_element(), design::divider(theme, Tone::Floating).my(px(2.0)).into_any_element(), row]);
+        let foot = foot.map(|row| [div().flex_grow(1.0).into_any_element(), crate::controls::menu_rule_line(theme).my(px(2.0)).into_any_element(), row]);
         let area = area.overflow_y_scroll().track_scroll(&self.scroll).children(lines).children(foot.into_iter().flatten());
         let holder = div().relative().w_full().when(!field, |this| this.flex().flex_col().flex_grow(1.0));
         named(holder.child(area).vertical_scrollbar(&self.scroll), || "chat-model-inline-list".to_string()).into_any_element()

@@ -1413,7 +1413,7 @@ impl Workspace {
                     menu = menu.separator();
                 }
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let row = ship_line(&line, theme);
                         let row = match line.tip.clone() {
                             Some((title, Some(hint))) => row.id(name).tooltip(widgets::tip_with(title, hint, theme)).into_any_element(),

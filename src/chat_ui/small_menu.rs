@@ -47,7 +47,7 @@ impl ChatView {
                 for line in lines {
                     let (label, name, run, on) = (line.label, line.name, line.run, view.clone());
                     menu = menu.item(
-                        PopupMenuItem::element(move |_, _| {
+                        crate::controls::menu_item(move |_, _| {
                             named(crate::controls::menu_line(label, crate::controls::MenuLook::default(), true, theme), move || format!("{id}-{name}"))
                         })
                         .on_click(move |_, window, cx| {

@@ -3001,7 +3001,10 @@ impl ChatLog {
                             self.steer_back = Some((back.clone(), text.clone()));
                         }
                     }
-                    self.add(Item::Note { text, bad })
+                    // The second report of a compaction that a note told already is no row of its own (`compaction_words`).
+                    if bad || !self.joins_a_compaction(&text) {
+                        self.add(Item::Note { text, bad })
+                    }
                 }
             },
             Event::Mandate { text } => {
@@ -4332,6 +4335,9 @@ pub(crate) mod kept_notes;
 mod kept_notes_tests;
 #[cfg(test)]
 mod report_item_tests;
+
+/// The notes of a compaction that was done, read by their words, and the one note that the two reports of one compaction make.
+pub mod compaction_words;
 
 /// What omp says of the tools that its servers mounted, as the one quiet note that it is (`build225`, item 2).
 mod mounts;

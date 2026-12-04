@@ -407,7 +407,7 @@ impl Workspace {
                     menu = menu.separator();
                 }
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let note = (what == FamilyDo::Wake(wake_now)).then(|| SharedString::from("now"));
                         let look = controls::MenuLook { destructive: what == FamilyDo::End, note, ..controls::MenuLook::default() };
                         probe::named(controls::menu_line(label.clone(), look, true, theme), move || format!("family-menu-{key}"))

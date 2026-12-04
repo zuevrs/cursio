@@ -231,7 +231,7 @@ impl Workspace {
                     SectionDo::Delete => assets::TRASH,
                 };
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(icon), destructive: what == SectionDo::Delete, ..Default::default() };
                         probe::named(controls::menu_line(label, look, enabled, theme), move || format!("section-menu-{key}"))
                     })
@@ -263,18 +263,18 @@ impl Workspace {
     }
 }
 
-/// The lines of the menu of a tab that have to do with sections, under a hairline: a caption, one line for each section (the one the tab is in ticked: pressing it takes the tab out) and
-/// `New section`, which makes one with the tab in it. `sections` are the names with whether the tab is in each.
-pub(super) fn section_lines(mut menu: PopupMenu, sections: &[(String, bool)], tab: u64, this: gpui_kit::WeakEntity<Workspace>, theme: Theme) -> PopupMenu {
-    menu = menu.separator();
+/// The lines of the menu of a tab that have to do with sections: a caption, one line for each section (the one the tab is in ticked: pressing it takes the tab out) and
+/// `New section`, which makes one with the tab in it. `sections` are the names with whether the tab is in each. They are one group of the menu (`sidebar::TAB_MENU_SECTIONS`).
+pub(super) fn section_lines(sections: &[(String, bool)], tab: u64, this: gpui_kit::WeakEntity<Workspace>, theme: Theme) -> Vec<gpui_kit::component::menu::PopupMenuItem> {
+    let mut lines = Vec::new();
     if !sections.is_empty() {
-        menu = menu.item(PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption(tr!("Section"), theme), || "tab-menu-section-heading".to_string())).disabled(true));
+        lines.push(crate::controls::menu_item(move |_, _| probe::named(super::popover_kit::caption(tr!("Section"), theme), || "tab-menu-section-heading".to_string())).disabled(true));
     }
     for (index, (name, ticked)) in sections.iter().cloned().enumerate() {
         let line_this = this.clone();
         let chosen = name.clone();
-        menu = menu.item(
-            PopupMenuItem::element(move |_, _| {
+        lines.push(
+            crate::controls::menu_item(move |_, _| {
                 let look = controls::MenuLook { icon: Some(if ticked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
                 probe::named(controls::menu_line(SharedString::from(name.clone()), look, true, theme), move || format!("tab-menu-section-{index}"))
             })
@@ -284,8 +284,8 @@ pub(super) fn section_lines(mut menu: PopupMenu, sections: &[(String, bool)], ta
         );
     }
     let line_this = this;
-    menu.item(
-        PopupMenuItem::element(move |_, _| {
+    lines.push(
+        crate::controls::menu_item(move |_, _| {
             let look = controls::MenuLook { icon: Some(assets::PLUS), ..Default::default() };
             probe::named(controls::menu_line(tr!("New section\u{2026}"), look, true, theme), || "tab-menu-section-new".to_string())
         })
@@ -298,5 +298,6 @@ pub(super) fn section_lines(mut menu: PopupMenu, sections: &[(String, bool)], ta
                 })
                 .ok();
         }),
-    )
+    );
+    lines
 }

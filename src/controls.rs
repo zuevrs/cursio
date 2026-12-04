@@ -1657,7 +1657,7 @@ impl IntoElement for PopupCorner {
 }
 
 impl gpui_kit::Element for PopupCorner {
-    type RequestLayoutState = AnyElement;
+    type RequestLayoutState = (AnyElement, menu_rules::Rows);
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -1668,20 +1668,24 @@ impl gpui_kit::Element for PopupCorner {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&gpui_kit::GlobalElementId>, _: Option<&gpui_kit::InspectorElementId>, window: &mut Window, cx: &mut App) -> (gpui_kit::LayoutId, AnyElement) {
+    fn request_layout(&mut self, _: Option<&gpui_kit::GlobalElementId>, _: Option<&gpui_kit::InspectorElementId>, window: &mut Window, cx: &mut App) -> (gpui_kit::LayoutId, Self::RequestLayoutState) {
         let held = std::mem::replace(&mut gpui_kit::component::Theme::global_mut(cx).radius, popup_radius());
+        // The rows of the menu say where they stand as it is laid out, for the lines between its groups (`menu_rules`).
+        let (rows, before) = menu_rules::lay_out_begin();
         let mut menu = self.menu.clone().into_any_element();
         let layout = menu.request_layout(window, cx);
+        menu_rules::lay_out_end(before);
         gpui_kit::component::Theme::global_mut(cx).radius = held;
-        (layout, menu)
+        (layout, (menu, rows))
     }
 
-    fn prepaint(&mut self, _: Option<&gpui_kit::GlobalElementId>, _: Option<&gpui_kit::InspectorElementId>, _: Bounds<Pixels>, menu: &mut AnyElement, window: &mut Window, cx: &mut App) {
+    fn prepaint(&mut self, _: Option<&gpui_kit::GlobalElementId>, _: Option<&gpui_kit::InspectorElementId>, _: Bounds<Pixels>, (menu, _): &mut Self::RequestLayoutState, window: &mut Window, cx: &mut App) {
         menu.prepaint(window, cx);
     }
 
-    fn paint(&mut self, _: Option<&gpui_kit::GlobalElementId>, _: Option<&gpui_kit::InspectorElementId>, _: Bounds<Pixels>, menu: &mut AnyElement, _: &mut (), window: &mut Window, cx: &mut App) {
+    fn paint(&mut self, _: Option<&gpui_kit::GlobalElementId>, _: Option<&gpui_kit::InspectorElementId>, bounds: Bounds<Pixels>, (menu, rows): &mut Self::RequestLayoutState, _: &mut (), window: &mut Window, cx: &mut App) {
         menu.paint(window, cx);
+        menu_rules::paint_rules(rows, bounds, window, cx);
     }
 }
 
@@ -2274,6 +2278,9 @@ mod segment_glide;
 // The fill of what is pointed at, eased in and out over the pointer's coming and going (`Surface::eased_hover_tone`).
 mod hover_fade;
 pub use hover_fade::{LitNow, cover_plate, cover_veil, fade_hover, fade_hover_telling, fade_hover_with};
+// The line between two groups of a menu of the library, and the row that says where it stands so that the line can be drawn (`PopupCorner`).
+mod menu_rules;
+pub use menu_rules::{MOST_IN_A_GROUP, balanced, grouped, menu_item, menu_rule_line};
 // The fill of a pressed button or chip, painted a little smaller than the control by hand, as GPUI lays no box on a fraction of a point (b3417).
 mod press_face;
 #[cfg(test)]

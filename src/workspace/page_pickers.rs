@@ -206,7 +206,7 @@ fn folder_menu(menu: PopupMenu, lines: &[FolderLine], me: &WeakEntity<Workspace>
     let inner = width - AROUND;
     let mut menu = menu.min_w(px(width)).max_w(px(width)).scrollable(true);
     if lines.iter().all(|line| !matches!(line, FolderLine::Folder { .. })) && !lines.contains(&FolderLine::Choose) {
-        return menu.item(PopupMenuItem::element(move |_, _| nothing_row(tr!("No folder yet"), theme, inner)).disabled(true));
+        return menu.item(crate::controls::menu_item(move |_, _| nothing_row(tr!("No folder yet"), theme, inner)).disabled(true));
     }
     let mut ix = 0;
     for line in lines {
@@ -215,7 +215,7 @@ fn folder_menu(menu: PopupMenu, lines: &[FolderLine], me: &WeakEntity<Workspace>
                 let (at, me, dir, name, parent) = (ix, me.clone(), dir.clone(), name.clone(), parent.clone());
                 ix += 1;
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| folder_row(at, &name, &parent, theme, inner)).checked(*ticked).on_click(move |_, window, cx| {
+                    crate::controls::menu_item(move |_, _| folder_row(at, &name, &parent, theme, inner)).checked(*ticked).on_click(move |_, window, cx| {
                         me.update(cx, |this, cx| this.picked_folder(pane, dir.clone(), window, cx)).ok();
                     }),
                 );
@@ -223,7 +223,7 @@ fn folder_menu(menu: PopupMenu, lines: &[FolderLine], me: &WeakEntity<Workspace>
             FolderLine::Rule => menu = menu.separator(),
             FolderLine::Choose => {
                 let me = me.clone();
-                menu = menu.item(PopupMenuItem::element(move |_, _| choose_row(theme, inner)).on_click(move |_, window, cx| {
+                menu = menu.item(crate::controls::menu_item(move |_, _| choose_row(theme, inner)).on_click(move |_, window, cx| {
                     me.update(cx, |this, cx| this.choose_folder(pane, window, cx)).ok();
                 }));
             }
@@ -242,14 +242,14 @@ fn place_menu(menu: PopupMenu, lines: &[PlaceLine], me: &WeakEntity<Workspace>, 
             PlaceLine::Machine { name, words, ticked, mac } => {
                 let (at, me, name, words, mac) = (ix, me.clone(), name.clone(), words.clone(), *mac);
                 ix += 1;
-                menu = menu.item(PopupMenuItem::element(move |_, _| place_row(at, &words, mac, theme, inner)).checked(*ticked).on_click(move |_, window, cx| {
+                menu = menu.item(crate::controls::menu_item(move |_, _| place_row(at, &words, mac, theme, inner)).checked(*ticked).on_click(move |_, window, cx| {
                     me.update(cx, |this, cx| this.picked_place(pane, name.clone(), mac, window, cx)).ok();
                 }));
             }
             PlaceLine::Rule => menu = menu.separator(),
             PlaceLine::Add => {
                 let me = me.clone();
-                menu = menu.item(PopupMenuItem::element(move |_, _| add_row(theme, inner)).on_click(move |_, window, cx| {
+                menu = menu.item(crate::controls::menu_item(move |_, _| add_row(theme, inner)).on_click(move |_, window, cx| {
                     me.update(cx, |this, cx| this.picked_place_add(window, cx)).ok();
                 }));
             }

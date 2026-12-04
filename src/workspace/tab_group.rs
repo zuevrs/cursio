@@ -178,7 +178,7 @@ impl Workspace {
                 };
                 let label = SharedString::from(label);
                 menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
+                    crate::controls::menu_item(move |_, _| {
                         probe::named(controls::menu_line(label.clone(), look.clone(), enabled, theme), move || format!("tab-menu-{key}"))
                     })
                     .on_click(move |_, window, cx| {

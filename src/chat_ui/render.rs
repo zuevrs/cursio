@@ -162,7 +162,7 @@ fn plus_list(view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut
         let nothing_written = view.read_with(cx, |this, cx| this.composer.read(cx).value().trim().is_empty()).unwrap_or(false);
         let row = |words: &'static str, name: &'static str, run: fn(&mut ChatView, &mut Window, &mut Context<ChatView>)| {
             let view = view.clone();
-            PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words), move || name.to_string())).on_click(move |_, window, cx| {
+            crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words), move || name.to_string())).on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| run(this, window, cx)).ok();
             })
         };
