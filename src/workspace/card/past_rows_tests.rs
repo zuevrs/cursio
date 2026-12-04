@@ -380,8 +380,9 @@ fn a_session_that_a_pane_is_in_is_no_past_row_until_the_pane_has_ended(cx: &mut 
     assert_eq!(rows(cx, handle).len(), 3, "and the third row is drawn again");
 }
 
-/// What agents said they had the last time they were asked is read from the disk with the sessions that the files tell of, and asks nobody: the rows list it among the others
-/// before any door is used. (Mended to the new fact: the word of the shut group counted them.)
+/// What agents said they had the last time they were asked is read from the disk with the sessions that the files tell of, and an agent whose answer is a moment old is not asked: the rows
+/// list it among the others before any door is used. (Mended to the new fact: the word of the shut group counted them; and since his A1248f the list asks the agents that are DUE, which
+/// `past_ask_tests` pins, so this answer is made fresh and the line still says what it always said.)
 #[gpui_kit::test]
 fn the_rows_list_what_agents_said_before_any_door_was_used_and_ask_nobody(cx: &mut TestAppContext) {
     let told = asked::Said { agent: String::new(), id: "told-1".to_string(), cwd: ROOT.to_string(), title: Some("Said by the agent".to_string()), at: Some(asked::unix_now() - 120) };

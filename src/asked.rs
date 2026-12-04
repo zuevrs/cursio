@@ -5,7 +5,7 @@
 //! asking (see `acp::list`); this decides which agents are asked, keeps what they answered on disk (one small file for
 //! each agent and project, so that a window shows it at once the next time), says when an answer is old enough to ask
 //! again, and which of the sessions are to be shown. It starts nothing by itself: the window does, in the background,
-//! when the Earlier list is shown.
+//! when the Earlier list is shown, and when the list of tabs follows a project (`the_list_may_ask`).
 //!
 //! dsh says which sessions it has and gives no time for them, so the time is read off what dsh keeps (see
 //! `dsh_time`); and an agent that lists many sessions that have no title is shown the newest few of them (see `shown`).
@@ -324,6 +324,13 @@ pub fn asker_of(name: &str, chat: &str) -> Option<Asker> {
         argv,
         on_click: fetches(program),
     })
+}
+
+/// Whether the list of tabs may ask this agent by itself when a project comes up (his A1248f: the past sessions of dsh came in only after its Thread was started): the ones that the
+/// Sessions panel asks by itself, but not Cursor Agent. Its program is the unified one and bills the person's account, so nothing starts it behind a person's back: it is asked when the
+/// panel is opened or by a click, as it was.
+pub fn the_list_may_ask(asker: &Asker) -> bool {
+    !asker.on_click && Product::named(&asker.name) != Some(Product::Cursor)
 }
 
 // ---- what is kept -----------------------------------------------------------------------------------
@@ -2084,5 +2091,15 @@ mod tests {
         // It is answered: it works again, and the question goes with it.
         store.record(&wake(11, 12, AgentState::Working, None), 3);
         assert!(store.ask_of_child(12).is_none());
+    }
+
+    #[test]
+    fn the_list_of_tabs_asks_what_the_panel_asks_by_itself_and_leaves_cursor_agent_out() {
+        let asker = |name: &str, on_click: bool| Asker { name: name.into(), chat: String::new(), argv: vec![name.to_lowercase()], on_click };
+        assert!(the_list_may_ask(&asker("dsh", false)));
+        assert!(the_list_may_ask(&asker("OpenCode", false)));
+        assert!(!the_list_may_ask(&asker("Cursor Agent", false)), "its program bills the person's account: nothing starts it behind a person's back");
+        assert!(!the_list_may_ask(&asker("cursor-agent", false)), "and it is known by its program's name as well");
+        assert!(!the_list_may_ask(&asker("OpenCode", true)), "a program that a package runner would fetch is a click's");
     }
 }

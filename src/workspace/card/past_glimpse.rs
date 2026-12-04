@@ -155,7 +155,7 @@ impl Workspace {
         let glimpse = self.files.card.glimpses.get(root)?;
         let cached = self.glimpse_cache(root, glimpse, cx);
         let cut = glimpse.cut.then(|| session_rows::read_cap(false));
-        self.past_block_from(root, cached, cut, false, first_ix)
+        self.past_block_from(root, cached, cut, Vec::new(), false, first_ix)
     }
 }
 

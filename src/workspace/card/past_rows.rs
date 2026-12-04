@@ -58,6 +58,9 @@ pub(in crate::workspace) struct PastBlock {
     foot: Foot,
     /// How many sessions the read kept where it was stopped by that number with more behind it: a quiet line under the rows says it (`cut_words`). None where nothing was left out.
     cut: Option<usize>,
+    /// The agents that are asked for this project's sessions for the first time: a quiet line under the rows says it while they answer (`reading_words`). Empty for every other project and
+    /// for an agent that is asked again; such a block may have no row at all.
+    reading: Vec<String>,
     /// How tall the block is when it is whole.
     pub(in crate::workspace) height: f32,
     /// How much of it the list draws: whole, or while the heading of its project folds or unfolds the share that the move has now (`FoldMove::share`); a folded project has none.
@@ -124,10 +127,11 @@ impl Workspace {
         let Some(root) = self.earlier_root() else { return };
         self.card_read_marks(cx);
         self.card_read_earlier_within(&root, LIST_EARLIER_FOR, cx);
-        // What the agents said the last time is read from the disk, and no agent is asked: the rows count those sessions as the card does.
-        // (A computer's agents are known by asking the computer, which the list does not do.)
+        // What the agents said the last time is read from the disk, so that the rows count those sessions as the card does, and the agents that are due for the project in front are asked,
+        // quietly in the background (his A1248f: the past sessions of dsh came in only when its Thread was started): each at most once in ten minutes, and the rows come in when its answer
+        // does. (A computer's agents are known by asking the computer, which the list does not do.)
         if self.machine.is_none() {
-            self.card_hear(&root, LIST_EARLIER_FOR, false, cx);
+            self.card_hear(&root, LIST_EARLIER_FOR, super::Ask::List, cx);
         }
     }
 
@@ -186,14 +190,15 @@ impl Workspace {
     pub(in crate::workspace) fn past_block(&self, root: &Path, first_ix: usize, cx: &gpui_kit::App) -> Option<PastBlock> {
         let cached = self.cached_sessions(root, cx)?;
         let cut = self.read_cut(root);
-        self.past_block_from(root, cached, cut, true, first_ix)
+        let reading = self.reading_agents(root);
+        self.past_block_from(root, cached, cut, reading, true, first_ix)
     }
 
     /// The block of rows that `cached` makes for the project at `root`: what is listed, how tall each row is, the line at the foot and what it says when the read stopped at its bound
-    /// (`cut`). The same for the project in front and for the others, so that none has more than another.
-    pub(super) fn past_block_from(&self, root: &Path, cached: SessionsCache, cut: Option<usize>, front: bool, first_ix: usize) -> Option<PastBlock> {
+    /// (`cut`) or while the agents are asked for the first time (`reading`). The same for the project in front and for the others, so that none has more than another.
+    pub(super) fn past_block_from(&self, root: &Path, cached: SessionsCache, cut: Option<usize>, reading: Vec<String>, front: bool, first_ix: usize) -> Option<PastBlock> {
         let layout = self.earlier_layout(&cached);
-        if layout.rows.is_empty() {
+        if layout.rows.is_empty() && reading.is_empty() {
             return None;
         }
         let (row_h, quiet) = (super::calm::session_row_height(), self.session_quiet_room());
@@ -215,8 +220,13 @@ impl Workspace {
         } else {
             Foot::None
         };
-        let height = heights.iter().sum::<f32>() + if foot == Foot::None { 0.0 } else { super::FOLD_ROW_H } + if cut.is_some() { super::CUT_ROW_H } else { 0.0 };
-        Some(PastBlock { root: root.to_path_buf(), front, first_ix, cached, rows: layout.rows, heights, foot, cut, height, share: 1.0 })
+        // A block that has only the line that says the agents are asked has no foot: there is nothing for it to fold.
+        let foot = if layout.rows.is_empty() { Foot::None } else { foot };
+        let height = heights.iter().sum::<f32>()
+            + if foot == Foot::None { 0.0 } else { super::FOLD_ROW_H }
+            + if cut.is_some() { super::CUT_ROW_H } else { 0.0 }
+            + if reading.is_empty() { 0.0 } else { super::CUT_ROW_H };
+        Some(PastBlock { root: root.to_path_buf(), front, first_ix, cached, rows: layout.rows, heights, foot, cut, reading, height, share: 1.0 })
     }
 
     /// The line at the foot of a project's past rows was pressed (`More (N)` or `Show fewer`): the project lists all of its sessions, or the first three again. Only that project's
@@ -409,10 +419,16 @@ impl Workspace {
             }
         }
         // Under the rows and their foot: the list is the newest of what the files have, and says so where the read stopped at its bound.
+        let mut under = foot_top + if past.foot == Foot::None { 0.0 } else { super::FOLD_ROW_H };
         if let Some(bound) = past.cut {
-            let cut_top = foot_top + if past.foot == Foot::None { 0.0 } else { super::FOLD_ROW_H };
             let line = probe::named(super::cut_row(bound, self.theme), || "side-past-cut".to_string()).into_any_element();
-            list = list.child(fade.wrap(cut_top, super::CUT_ROW_H, line));
+            list = list.child(fade.wrap(under, super::CUT_ROW_H, line));
+            under += super::CUT_ROW_H;
+        }
+        // And the line that says which agents are asked for the first time, only while they are.
+        if !past.reading.is_empty() {
+            let line = probe::named(super::reading_row(&past.reading, self.theme), || "side-past-reading".to_string()).into_any_element();
+            list = list.child(fade.wrap(under, super::CUT_ROW_H, line));
         }
         let (inner, outer) = if past.front { ("card-sessions-list".to_string(), "side-past".to_string()) } else { (format!("card-sessions-list-{}", past.first_ix), format!("side-past-{}", past.first_ix)) };
         probe::named(div().w_full().flex_none().child(probe::named(list, move || inner.clone())), move || outer.clone()).into_any_element()

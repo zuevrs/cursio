@@ -3111,6 +3111,10 @@ mod past_rows_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "past_rows_cut_tests.rs"]
 mod past_rows_cut_tests;
+// The list of tabs asks the agents that keep no file of their sessions when a project comes up, and says so in a quiet line (his A1248f).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "past_ask_tests.rs"]
+mod past_ask_tests;
 // The arrow of a project's heading folds its past sessions with its tabs, and every project lists the same under its tabs (his A1234b).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "past_fold_tests.rs"]

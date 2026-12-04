@@ -149,7 +149,7 @@ fn two_failed_agents_are_one_line_and_are_not_asked_again_by_themselves(cx: &mut
     let said = card_says(cx, &view);
     assert!(said.contains("sessions failed: Couldn\u{2019}t load Alpha agent, Beta agent sessions\n"), "{said}");
     // The ten minutes are over, and a failed agent is not asked again for that: nothing starts by itself.
-    cx.update(|cx| view.update(cx, |ws, cx| ws.card_ask_due(&root, cx)));
+    cx.update(|cx| view.update(cx, |ws, cx| ws.card_ask_due(&root, Ask::Door, cx)));
     assert_eq!(view.read_with(cx, |ws, _| ws.files.card.asking.len()), 0, "an agent that did not tell is asked again by Retry or at an open, not by the clock");
     // Retry asks them both: each is being asked, or has said again (and then it is not what it said the first time).
     click(cx, handle, "sessions-retry", "sessions-retry-failed");

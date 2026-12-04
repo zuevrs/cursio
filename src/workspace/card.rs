@@ -604,6 +604,15 @@ struct Asking {
     _task: Task<()>,
 }
 
+/// Who asks the agents that are due once what they said last time was read (`card_hear`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Ask {
+    /// A door to the sessions (the panel) or the end of an answer: every agent that is asked by itself and is due.
+    Door,
+    /// The list of tabs, for the project in front (his A1248f): the same agents, and not Cursor Agent (`asked::the_list_may_ask`).
+    List,
+}
+
 /// A row of the Earlier list: a session that a file tells of, or one that its agent said it had.
 #[derive(Clone)]
 pub(super) enum Seen {
@@ -1165,7 +1174,22 @@ pub(super) const NOTE_EDGE: f32 = calm::ROW_INSET + calm::TILE + calm::ROW_GAP;
 
 /// `cut_words` as a line under the past rows of the list of tabs: no press and no mark, the faint ink of a note, in a box of a height that the list can count.
 fn cut_row(bound: usize, theme: Theme) -> gpui_kit::Div {
-    div().w_full().flex_none().h(px(CUT_ROW_H)).pl(px(NOTE_EDGE)).pr(px(11.0)).flex().items_center().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(cut_words(bound)))
+    quiet_row(cut_words(bound), theme)
+}
+
+/// What the list says under a project's rows while the agents that keep no file of their sessions are asked for them the first time (his A1248f). `names` is not empty.
+fn reading_words(names: &[String]) -> String {
+    tr_f!("Reading {names} sessions\u{2026}", names = names.join(", "))
+}
+
+/// `reading_words` as a line of the list: the same quiet line as `cut_row`, and as tall (`past_rows.rs` counts it by `CUT_ROW_H`).
+fn reading_row(names: &[String], theme: Theme) -> gpui_kit::Div {
+    quiet_row(reading_words(names), theme)
+}
+
+/// A quiet line under the past rows: the faint ink of a note, `CUT_ROW_H` tall, standing where the titles of the rows do.
+fn quiet_row(words: String, theme: Theme) -> gpui_kit::Div {
+    div().w_full().flex_none().h(px(CUT_ROW_H)).pl(px(NOTE_EDGE)).pr(px(11.0)).flex().items_center().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(words))
 }
 
 /// What the list of All folders says of the agents that are asked (build164 s8): each can say only what it was asked of, which is the folders
@@ -1579,16 +1603,16 @@ impl Workspace {
     /// shown at once, and then the agents that are due are asked: here, or over the connection to the computer that the
     /// project is on, whose agents they are.
     fn card_hear_agents(&mut self, root: &Path, cx: &mut Context<Self>) {
-        self.card_hear(root, HEARD_FOR, true, cx);
+        self.card_hear(root, HEARD_FOR, Ask::Door, cx);
     }
 
-    /// Reads what was kept of the agents' answers, believing what was read for `within`; and asks the agents that are due after it when
-    /// `ask` says so. The list of tabs reads them with no panel open and asks nobody (`earlier_follow`, build164 s9).
-    pub(super) fn card_hear(&mut self, root: &Path, within: Duration, ask: bool, cx: &mut Context<Self>) {
+    /// Reads what was kept of the agents' answers, believing what was read for `within`; and asks the agents that are due after it, for whom `ask` says. The list of tabs does it for the
+    /// project in front with no panel open (`earlier_follow`, his A1248f: the past sessions of an agent that keeps no file came in only after a door was used or its Thread was started).
+    pub(super) fn card_hear(&mut self, root: &Path, within: Duration, ask: Ask, cx: &mut Context<Self>) {
         if self.files.card.hearing.is_some() {
             return;
         }
-        if ask && self.machine.is_some() && !self.card_know_askers(cx) {
+        if self.machine.is_some() && !self.card_know_askers(cx) {
             return;
         }
         let askers = self.card_askers();
@@ -1603,9 +1627,7 @@ impl Workspace {
         if fresh {
             // What was read a moment ago is believed and not read again, but the agents that are due are still asked: a panel that was shut and
             // opened again within `within` has cleared the ones that did not tell (`ask_failed_again`), and only here are they asked again.
-            if ask {
-                self.card_ask_due(root, cx);
-            }
+            self.card_ask_due(root, ask, cx);
             return;
         }
         let root = root.to_path_buf();
@@ -1620,13 +1642,16 @@ impl Workspace {
                     .heard
                     .as_ref()
                     .is_some_and(|heard| heard.root == root && heard.of == of && heard.caches == caches);
+                // The list asks only after a read of the agents that are there now: the first read may have run before they were found, and has no word of what they said last time, so
+                // an agent with a fresh answer would be asked. The next frame reads again (`of` differs), and asks after that.
+                let read_all = ask == Ask::Door || this.card_askers().iter().map(|asker| asker.name.as_str()).eq(of.iter().map(String::as_str));
                 let id = NEXT_HEARD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 this.files.card.heard = Some(Heard { id, root: root.clone(), roots, of, caches, at: Instant::now() });
                 if !same {
                     cx.notify();
                 }
-                if ask {
-                    this.card_ask_due(&root, cx);
+                if read_all {
+                    this.card_ask_due(&root, ask, cx);
                 }
             });
         }));
@@ -1634,8 +1659,8 @@ impl Workspace {
 
     /// Asks the agents that are due, in the background: each at most once in ten minutes for a project (what was kept of
     /// the last answer says, for the runs before this one, and what was tried in this run, for it was no answer). The
-    /// ones that a package runner would fetch are not asked by themselves: a click does that.
-    fn card_ask_due(&mut self, root: &Path, cx: &mut Context<Self>) {
+    /// ones that a package runner would fetch are not asked by themselves: a click does that. The list of tabs (`Ask::List`) leaves Cursor Agent to the panel and the click as well.
+    fn card_ask_due(&mut self, root: &Path, who: Ask, cx: &mut Context<Self>) {
         #[cfg(feature = "offscreen")]
         if crate::widgets::deterministic_clock() {
             return;
@@ -1645,7 +1670,7 @@ impl Workspace {
         if self.files.card.heard.as_ref().is_none_or(|heard| heard.root != root) {
             return;
         }
-        for asker in self.card_askers().into_iter().filter(|asker| !asker.on_click) {
+        for asker in self.card_askers().into_iter().filter(|asker| !asker.on_click && (who == Ask::Door || asked::the_list_may_ask(asker))) {
             // A few at a time: each is a program, and a thread of the window that waits for it. The next one is asked
             // when one has answered.
             if self.files.card.asking.len() >= asked::AT_ONCE {
@@ -1720,12 +1745,20 @@ impl Workspace {
                 let shown = this.files.sessions.open
                     && this.sessions_root().as_deref() == Some(done_root.as_path());
                 if shown {
-                    this.card_ask_due(&done_root, cx);
+                    this.card_ask_due(&done_root, Ask::Door, cx);
                 }
             });
         });
         self.files.card.asking.push(Asking { name, root, _task: task });
         cx.notify();
+    }
+
+    /// The agents that are being asked about the project at `root` for the first time, when nothing of theirs was kept for it: the list says so in a quiet line while they answer
+    /// (`reading_row`). An agent that is asked again for what it said before is not told of: its rows are there already, and the new ones come in without a word.
+    pub(super) fn reading_agents(&self, root: &Path) -> Vec<String> {
+        let card = &self.files.card;
+        let kept = |name: &str| card.heard.as_ref().is_some_and(|heard| heard.root == root && heard.caches.iter().any(|cache| cache.agent == name));
+        card.asking.iter().filter(|asking| asking.root == root && !kept(&asking.name)).map(|asking| asking.name.clone()).collect()
     }
 
     /// The panel is opened: the agents that are asked by themselves and did not tell the last time are asked again, as `card_ask_due` does
