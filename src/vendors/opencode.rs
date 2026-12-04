@@ -171,8 +171,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // ever), so a Thread of it had no way to put a question to the person except in words. Cursio gives it its own, as it does dsh, Codex and Cursor Agent. That is the 1 line's fact: the
     // 2 line asks with the protocol's own question and says which line it is in `initialize`, so a Thread of it is given none of ours (`asks_by_itself`).
     lacks_question_tool: true,
-    // The `curl ... | bash` line needs nothing said; the npm line needs a Node.js, and a computer with no Node.js has no npm: it says so wherever it is shown, as the first line on a PC and as the second on a Mac.
+    // The 2 line's installer is first: it is what the vendor's own pages give a person who comes new (`opencode.ai/v2/install`, read on 2026-12-04). The old installer refuses 2 in its own words (it
+    // `only installs OpenCode 1`) and is the second line, with npm's `opencode-ai`, which has stayed on 1.19.6: those two are the 1 line's. A PC is shown the npm line only (`install_with` below), which is the
+    // 1 line's still: how a PC gets 2 was not read. The `curl ... | bash` lines need nothing said; the npm line needs a Node.js, and a computer with no Node.js has no npm: it says so wherever it is shown, as the
+    // first line on a PC and as the third on a Mac.
     install: &[
+        super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://opencode.ai/v2/install | bash", note: "" },
         super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://opencode.ai/install | bash", note: "" },
         super::first_hour::InstallWay { label: "npm", line: "npm install -g opencode-ai", note: tr_const!("OpenCode needs Node.js.") },
     ],

@@ -13,7 +13,11 @@ const LINES: [(VendorId, &[(&str, &str)]); 13] = [
     (VendorId::Codex, &[("npm", "npm install -g @openai/codex")]),
     (VendorId::Gemini, &[("npm", "npm install -g @google/gemini-cli"), ("brew", "brew install gemini-cli")]),
     (VendorId::Cursor, &[("curl", "curl https://cursor.com/install -fsS | bash")]),
-    (VendorId::OpenCode, &[("curl", "curl -fsSL https://opencode.ai/install | bash"), ("npm", "npm install -g opencode-ai")]),
+    // Mended to the new fact (OpenCode 2): the installer of the 2 line is the first line, as the vendor's pages give it, and the two that were the card's are the 1 line's, second and third.
+    (
+        VendorId::OpenCode,
+        &[("curl", "curl -fsSL https://opencode.ai/v2/install | bash"), ("curl", "curl -fsSL https://opencode.ai/install | bash"), ("npm", "npm install -g opencode-ai")],
+    ),
     (VendorId::Pi, &[("npm", "npm install -g @earendil-works/pi-coding-agent")]),
     (VendorId::Omp, &[("bun", "bun install -g @oh-my-pi/pi-coding-agent")]),
     // Mended to a deliberate change (2026-11-19): Grok's card names the npm package of the registry's entry (the program that its install gives is the `grok` that answered `initialize`).
