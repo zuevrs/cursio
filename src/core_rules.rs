@@ -126,6 +126,7 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/browser/native/windows/mouse.rs", Kind::Gpui,       1, NATIVE),
     ("src/browser/native/windows/place.rs", Kind::Gpui,       1, NATIVE),
     ("src/browser/native/windows/tabs.rs", Kind::Gpui,       1, NATIVE),
+    ("src/gitops.rs",                  Kind::Gate,       1, WINDOW_ASKS),
     ("src/limits.rs",                  Kind::Window,     1, CLOCK),
     ("src/limits.rs",                  Kind::Gate,       1, CLOCK),
     ("src/memory.rs",                  Kind::Gate,       2, MEMORY),
