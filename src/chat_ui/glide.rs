@@ -176,6 +176,7 @@ impl Element for Glide {
     ) {
         // The row was laid out at its own height, inside a box that is as tall as the move has got to: this is how tall it is.
         let natural = f32::from(window.layout_bounds(*inside).size.height);
+        #[cfg(feature = "offscreen")]
         super::flash_frames::note_natural(self.at.0, self.at.1, natural);
         let now = clock();
         let moving = self.with_height(window, |height| height.see(natural, now));
