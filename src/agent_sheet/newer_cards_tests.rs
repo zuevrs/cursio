@@ -171,7 +171,8 @@ fn grok_counts_its_marketplace_sources_and_names_none_and_has_no_key() {
         ),
     );
     let facts = home.facts(VendorId::Grok);
-    assert_eq!(facts.title, "Grok");
+    // Mended to the new fact (the tail of 2026-12-06): the card is named Grok Build since the unified program (`display_name`), and the chip keeps the word Grok.
+    assert_eq!(facts.title, "Grok Build");
     let file = facts.file.as_ref().expect("a settings file");
     assert_eq!(file.label, "~/.grok/config.toml");
     assert_eq!(file.format, FileFormat::Toml);
@@ -379,7 +380,9 @@ fn the_words_of_each_say_what_a_file_holds_and_say_nothing_of_a_running_agent_or
                 assert!(!lower.contains(word), "{vendor:?}: {text:?} has {word:?}");
             }
         }
-        assert_eq!(sheet.door, format!("{} settings", vendor.spec().display_name), "{vendor:?}");
+        // Mended to the new fact (the tail of 2026-12-06): the door of Grok keeps the chip's word, as the menu tests say (`agent_door_tests`), while its card is named Grok Build.
+        let named = if matches!(vendor, VendorId::Grok) { "Grok" } else { vendor.spec().display_name };
+        assert_eq!(sheet.door, format!("{named} settings"), "{vendor:?}");
     }
 }
 

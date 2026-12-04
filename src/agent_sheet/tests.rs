@@ -561,7 +561,9 @@ fn the_cards_with_a_sheet_are_whole_and_the_cards_with_none_are_the_ones_that_ha
             continue;
         };
         assert!(!matches!(vendor, VendorId::Omp), "{vendor:?} has one");
-        assert_eq!(sheet.door, format!("{} settings", spec.display_name), "{vendor:?}");
+        // Mended to the new fact (the tail of 2026-12-06): the door of Grok keeps the chip's word, as the menu tests say (`agent_door_tests`), while its card is named Grok Build.
+        let named = if matches!(vendor, VendorId::Grok) { "Grok" } else { spec.display_name };
+        assert_eq!(sheet.door, format!("{named} settings"), "{vendor:?}");
         match &sheet.file {
             Some(file) => assert!(!file.names.is_empty(), "{vendor:?}"),
             // Mended to the new fact (the settings sheet of Hermes Agent): a sheet with no file has no key and nothing to count, and still names its rule files: they are files of the project and of the agent's folder, read without it.

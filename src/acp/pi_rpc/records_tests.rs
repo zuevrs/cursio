@@ -120,7 +120,7 @@ fn a_tool_is_a_kind_of_row_by_its_name() {
 fn the_row_of_a_tool_is_made_of_what_the_adapters_row_is_made_of() {
     // The three tools of the recorded trace of the adapter (an edit with its diff, the todo list, the subagent roster) in the shapes that pi's own records give them, which carry the
     // same `details` of the result: what the Thread reads is found in the same place on both roads.
-    let adapter = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/vendors/traces/pi/pi_todo.jsonl")).expect("the trace is in the tree");
+    let adapter = std::fs::read_to_string(crate::testkit::tree::root().join("src/vendors/traces/pi/pi_todo.jsonl")).expect("the trace is in the tree");
     let kept: Vec<Value> = adapter
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
