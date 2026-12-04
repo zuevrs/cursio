@@ -1,4 +1,4 @@
-//! `[orchestration] helpers_close`: how long the tab of a helper that has finished stays before the window closes it. Never until the file says a time (what the window has always done),
+//! `[orchestration] helpers_close`: how long the tab of a worker that has finished stays before the window closes it. Never until the file says a time (what the window has always done),
 //! and the three times, five minutes, half an hour and an hour; a word that is not one is a mistake of the file, told with its line and read as never, and the keys beside it are kept; the
 //! template names the key at its default among the keys of its table; what the Settings' pick writes; and the reference says what the word is about. What the window does with it is
 //! `workspace/helper_close.rs`; the row is `settings_ui/window_tests/helpers_close_row.rs`.

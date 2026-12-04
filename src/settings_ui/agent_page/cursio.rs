@@ -253,13 +253,13 @@ impl SettingsView {
         model::helper_words(model::helper_level(&row.entry.start_line_with_starts(&self.config)))
     }
 
-    /// A helper it starts may: the most that a helper of a Thread of this agent can do.
+    /// A worker it starts may: the most that a helper of a Thread of this agent can do.
     fn cursio_helper_line(&self, row: &Listed<'_>) -> Option<AnyElement> {
         let theme = self.theme;
         let (short, long) = self.cursio_helper_facts(row)?;
-        let says = vec![(tr_f!("{what}, at most. A helper never starts with more power than the Thread that starts it.", what = with_a_capital(long)), theme.text_dim)];
+        let says = vec![(tr_f!("{what}, at most. A worker never starts with more power than the Thread that starts it.", what = with_a_capital(long)), theme.text_dim)];
         let value = named(div().flex_none().text_size(px(13.0)).text_color(theme.text_dim).child(short), || "agent-page-helper-value".to_string()).into_any_element();
-        Some(self.cursio_line("agent-page-helper", tr!("A helper it starts may"), says, Some(value)))
+        Some(self.cursio_line("agent-page-helper", tr!("A worker it starts may"), says, Some(value)))
     }
 
     /// Opens as: a Thread or the Terminal, for an agent that can be both. The row of the old card, drawn by its own function.

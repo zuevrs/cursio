@@ -5259,7 +5259,7 @@ impl SettingsView {
                     (
                         tr!("Agents may start agents"),
                         teach_page::caps_words_under(self.config.remote_control, orchestration.enabled, orchestration.max_depth, orchestration.max_children),
-                        "teach orchestration subagents spawn start agents allow cap limit off on",
+                        "teach orchestration subagents workers spawn start agents allow cap limit off on",
                         None,
                     ),
                     (

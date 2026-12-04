@@ -2119,7 +2119,7 @@ impl Command {
             Command::Quit => tr_const!("exit close window detach keep running"),
             Command::QuitAndEnd => tr_const!("exit kill sessions panes stop everything shutdown quitandendallsessions"),
             Command::ShowAllTabs => {
-                tr_const!("overview board kanban lanes columns cards open all tabs see every agent screens managers helpers tasks needs you working waiting review done find")
+                tr_const!("overview board kanban lanes columns cards open all tabs see every agent screens managers workers helpers tasks needs you working waiting review done find")
             }
             Command::VerticalTabs => tr_const!("sidebar side list left column tabs layout agents status vertical rex"),
             Command::HorizontalTabs => tr_const!("strip top bar row tabs layout horizontal sidebar back default"),
@@ -2184,7 +2184,7 @@ impl Command {
             Command::MakeManager => tr_const!("manager lead orchestrator boss mark agent family children panes started feed team coordinate badge"),
             Command::UnmakeManager => tr_const!("manager lead unmark remove ordinary agent family children panes started feed badge"),
             Command::BriefManager => tr_const!("manager lead brief tell teach skill presets team teams how to start agents family type words"),
-            Command::NewManager => tr_const!("new manager lead leader orchestrator orchestrate orchestration team teams helpers agents start thread brief family coordinate"),
+            Command::NewManager => tr_const!("new manager lead leader orchestrator orchestrate orchestration team teams workers helpers agents start thread brief family coordinate"),
             Command::ContinueAllStopped => tr_const!("continue all stopped threads thread limit limits reset rate usage quota resume go on again every each agents banner waiting"),
             Command::ContinueAllCut => tr_const!("continue all threads thread restart restarted update updated cut stopped resume go on again every each agents strip waiting"),
             Command::OpenPlugins => tr_const!("plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page"),
@@ -2239,7 +2239,7 @@ impl Command {
             Command::FoldAllProjects => tr_const!("collapse hide every all tabs projects group chip fold shrink fewer less clutter many other rest"),
             Command::MoveTabUp => tr_const!("move tab up higher earlier above reorder shift order list sidebar vertical"),
             Command::MoveTabDown => tr_const!("move tab down lower later below reorder shift order list sidebar vertical"),
-            Command::CopyPaneNumber => tr_const!("copy pane number id which cursio ps whoami read send keys target address agent helper clipboard identifier"),
+            Command::CopyPaneNumber => tr_const!("copy pane number id which cursio ps whoami read send keys target address agent worker helper clipboard identifier"),
             Command::OpenFileAtRevision => tr_const!("file revision commit version history git show view older previous earlier head base branch read only preview as it was at"),
             Command::GoBack => tr_const!("back previous place history return undo navigate tab file earlier last visited came from browser arrow"),
             Command::GoForward => tr_const!("forward next place history redo navigate tab file later again after went back browser arrow"),

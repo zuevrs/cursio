@@ -62,7 +62,7 @@ fn a_manager_with_no_helpers_draws_nothing_its_own_cost_stays_on_its_card() {
     let alone = family(&[1], &[(1, None)], &[(1, "lead", usd(0.52))]);
     assert_eq!(alone.words(), None, "a manager that began nothing has no family");
     assert_eq!(alone.tip(), None);
-    // A helper that is a shell and no agent does not make a family of agents: there is still one agent that could tell.
+    // A worker that is a shell and no agent does not make a family of agents: there is still one agent that could tell.
     let with_a_shell = family(&[1], &[(1, None), (2, Some(1))], &[(1, "lead", usd(0.52))]);
     assert_eq!(with_a_shell.words(), None);
     // A pane that is no agent at all is nothing to sum.

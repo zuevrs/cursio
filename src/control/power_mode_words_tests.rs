@@ -4,7 +4,7 @@
 
 use super::*;
 
-const SENTENCE: &str = "A helper's power follows its Manager's current mode where its agent's mode is known, and the words the Manager was started with where it is not";
+const SENTENCE: &str = "A worker's power follows its Manager's current mode where its agent's mode is known, and the words the Manager was started with where it is not";
 
 /// The help as one line of single spaces.
 fn help() -> String {

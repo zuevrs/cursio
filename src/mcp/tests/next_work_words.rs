@@ -26,7 +26,7 @@ fn places() -> Vec<(&'static str, String)> {
 
 /// What a start that made pane 12 says after its own words, and what a call that started several helpers says after its rows.
 const NOTE_FOR_ONE: &str = "More work for it: agent_prompt {pane: 12, prompt}; a new agent_start only for separate work that has to run beside it.";
-const NOTE_FOR_SEVERAL: &str = "More work for a helper: agent_prompt {pane: N, prompt}, N from its row; a new agent_start only for separate work that has to run beside it.";
+const NOTE_FOR_SEVERAL: &str = "More work for a worker: agent_prompt {pane: N, prompt}, N from its row; a new agent_start only for separate work that has to run beside it.";
 
 fn start(fake: &Arc<Fake>, given: Value) -> Value {
     call_tool(&server(&Options::default(), fake), "agent_start", given)
@@ -52,12 +52,12 @@ fn every_place_says_that_a_helper_keeps_its_context_and_that_its_next_work_goes_
 #[test]
 fn the_instructions_send_what_the_person_says_of_a_helper_to_its_pane_that_pane_list_finds_and_not_to_a_new_start() {
     let said = plain(&server_of(&Fake::saying("")).instructions());
-    let sentence = "A helper that you started keeps its context: its next work, and what the person says of it (\"let it ...\", \"ask it ...\"), goes to ITS pane \
+    let sentence = "A worker that you started keeps its context: its next work, and what the person says of it (\"let it ...\", \"ask it ...\"), goes to ITS pane \
                     with agent_prompt {pane, prompt, wait?, timeout?} (pane_list finds it), not to a new agent_start, which is for separate work that has to run beside it.";
     assert!(said.contains(sentence), "{said}");
     // It stands in the paragraph that tells how to hand work over, after the start and before the several helpers.
     let at = |words: &str| said.find(words).unwrap_or_else(|| panic!("the instructions do not say {words:?}: {said}"));
-    let (start, rule, several) = (at("To hand work to an agent:"), at(sentence), at("With several helpers prompt each WITHOUT wait"));
+    let (start, rule, several) = (at("To hand work to an agent:"), at(sentence), at("With several workers prompt each WITHOUT wait"));
     assert!(start < rule && rule < several, "{start} {rule} {several}");
     assert!(said.is_ascii());
 }
@@ -119,12 +119,12 @@ fn a_start_that_made_no_pane_or_failed_says_nothing_of_more_work_and_no_other_to
 fn a_call_that_started_several_helpers_says_once_after_its_rows_where_more_work_goes() {
     let fake = Fake::giving(|call| if call.argv.iter().any(|word| word == "second") { outcome(0, "12\n", "") } else { outcome(0, "11\n", "") });
     let answer = start(&fake, json!({ "helpers": [{ "command": "claude", "name": "first" }, { "command": "claude", "name": "second" }] }));
-    assert_eq!(text_of(&answer), format!("Started 2 helpers:\n1. first: pane 11\n2. second: pane 12\n{NOTE_FOR_SEVERAL}"));
+    assert_eq!(text_of(&answer), format!("Started 2 workers:\n1. first: pane 11\n2. second: pane 12\n{NOTE_FOR_SEVERAL}"));
 
     let answer = start(&fake, json!({ "helpers": [{ "command": "claude", "name": "first" }], "machine": "devbox" }));
     assert_eq!(
         text_of(&answer),
-        "Started 1 helper:\n1. first: pane 11\nMore work for a helper: agent_prompt {pane: N, machine: devbox, prompt}, N from its row; a new agent_start only for separate work that has to run beside it."
+        "Started 1 worker:\n1. first: pane 11\nMore work for a worker: agent_prompt {pane: N, machine: devbox, prompt}, N from its row; a new agent_start only for separate work that has to run beside it."
     );
 
     // Not one started: an error with the reason of each, and no helper to give work to.
@@ -137,8 +137,8 @@ fn a_call_that_started_several_helpers_says_once_after_its_rows_where_more_work_
 #[test]
 fn cursio_skill_has_a_sixth_rule_for_the_helper_that_is_there_and_the_fifth_calls_the_prompt_of_a_start_its_first_turn() {
     let skill = plain(SKILL_MARKDOWN);
-    assert!(skill.contains("6. **A helper that is there gets the next task.**"), "{skill}");
-    assert!(skill.contains("(with prompt it is the helper's first turn)"), "{skill}");
+    assert!(skill.contains("6. **A worker that is there gets the next task.**"), "{skill}");
+    assert!(skill.contains("(with prompt it is the worker's first turn)"), "{skill}");
     // The rules are numbered one after the other: the seventh is the Manager's notes (`manager_notes`), and it is the last.
     assert!(skill.contains("7. **A Manager reads its notes first, and keeps them.**"), "{skill}");
     assert!(!skill.contains("8. **"), "{skill}");

@@ -256,7 +256,7 @@ fn a_start_is_refused_in_the_same_words_whether_its_own_switch_or_the_master_is_
     let master_off = Config::parse("remote_control = false\n").unwrap();
     let cap_off = Config::parse("[orchestration]\nenabled = false\n").unwrap();
     let words = orchestration_off_refusal();
-    assert!(words.starts_with("refused: subagent orchestration is disabled, so no agent may start agents here"), "{words}");
+    assert!(words.starts_with("refused: worker orchestration is disabled, so no agent may start agents here"), "{words}");
     for config in [&master_off, &cap_off] {
         assert_eq!(check_orchestration_caps(&config.orchestration, &[], Some(7)), Err(words.clone()));
     }

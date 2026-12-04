@@ -52,11 +52,11 @@ pub fn refusal_hint(note: &str) -> Option<String> {
         "agents may not start agents" => tr!("Starting agents from an agent is turned off.").to_string(),
         "one level only" => tr!("An agent that another agent started may not start agents of its own.").to_string(),
         "too deep" => tr!("This agent is too far down a chain of agents to start another.").to_string(),
-        "too many agents" => tr!("This agent has as many helpers at work or still open as it may.").to_string(),
-        "1 agent already" => tr!("This agent has 1 helper at work or still open, as many as it may.").to_string(),
+        "too many agents" => tr!("This agent has as many workers at work or still open as it may.").to_string(),
+        "1 agent already" => tr!("This agent has 1 worker at work or still open, as many as it may.").to_string(),
         cap => match (cap.strip_suffix(" levels only"), cap.strip_suffix(" agents already")) {
             (Some(levels), _) => tr_f!("Agents may start agents {levels} levels down, no further.", levels = levels),
-            (_, Some(count)) => tr_f!("This agent has {count} helpers at work or still open, as many as it may.", count = count),
+            (_, Some(count)) => tr_f!("This agent has {count} workers at work or still open, as many as it may.", count = count),
             _ => return None,
         },
     })

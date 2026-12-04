@@ -1,4 +1,4 @@
-//! The tab of a helper that has finished, closed by the window when `[orchestration] helpers_close` says so (`helper_close.rs`): with the setting at `never` nothing is closed however long
+//! The tab of a worker that has finished, closed by the window when `[orchestration] helpers_close` says so (`helper_close.rs`): with the setting at `never` nothing is closed however long
 //! a finished helper stands; with a time, the tab closes when the helper has been finished, read, quiet and out of front for that long and not before, and a helper that is not
 //! calm (unread, at work, in front, kept with the pin, beside another pane, or no helper at all) keeps its tab, its time beginning again when it is calm. A window of GPUI's test
 //! platform with stand-in panes whose agents are set as the server tells them; the clock is stepped by hand and the look that the timer makes is called as the timer does.

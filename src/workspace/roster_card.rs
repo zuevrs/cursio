@@ -69,7 +69,7 @@ impl Workspace {
         Some(HelperCount { helpers: started.len(), asking })
     }
 
-    /// The Managers in the tab at `ix`, each with the helpers of it that are done now: what the tab's line `Close done helpers` closes. A Manager with none done is not listed.
+    /// The Managers in the tab at `ix`, each with the helpers of it that are done now: what the tab's line `Close done workers` closes. A Manager with none done is not listed.
     pub(super) fn done_helpers_of_tab(&self, ix: usize, cx: &gpui_kit::App) -> Vec<(PaneId, Vec<u32>)> {
         let Some(tab) = self.tabs.get(ix) else {
             return Vec::new();
@@ -114,7 +114,7 @@ impl Workspace {
                 .active(move |style| style.bg(quiet.pressed))
                 .text_size(px(11.0))
                 .text_color(theme.text_dim)
-                .when(!open, |chip| chip.tooltip(widgets::tip(tr!("Helpers"), Some(tr!("The agents it started. A press opens the list")), None, theme)))
+                .when(!open, |chip| chip.tooltip(widgets::tip(tr!("Workers"), Some(tr!("The agents it started. A press opens the list")), None, theme)))
                 .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     // The press of this click was beside the card and put it away: the chip does not put it back.

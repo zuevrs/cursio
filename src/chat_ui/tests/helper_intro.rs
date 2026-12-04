@@ -73,7 +73,7 @@ fn a_turn_that_was_asked_by_the_person_in_a_helpers_thread_is_not_delivered_to_a
 
 #[test]
 fn the_words_of_the_opening_and_of_the_end_of_an_answer_are_these() {
-    assert_eq!(helper_of_words(), "Helper of", "the name follows as a chip of its own");
+    assert_eq!(helper_of_words(), "Worker of", "the name follows as a chip of its own");
     assert_eq!(brief_words("Claude Code"), "Brief from Claude Code");
     assert_eq!(delivered_words("Claude Code", Some("14:02")), "Delivered to Claude Code \u{b7} 14:02");
     assert_eq!(delivered_words("Claude Code", None), "Delivered to Claude Code");

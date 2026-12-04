@@ -1,6 +1,6 @@
 //! What `cursio agent start --prompt` does with the first message of a Thread (`start_prompt`): it goes WITH the start, in a file that the line which
 //! starts the Thread names, and the call is done as soon as the pane is there, so that a Manager whose tool calls run one after the other does not pay a
-//! whole start for each helper. Here are the decision, the line, the file and the guard on the server's build; that the Thread says the message as its
+//! whole start for each worker. Here are the decision, the line, the file and the guard on the server's build; that the Thread says the message as its
 //! first turn is `acp::tests::prompt_file`.
 
 use super::*;

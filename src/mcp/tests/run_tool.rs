@@ -70,7 +70,7 @@ fn the_code_a_command_ends_with_is_an_answer_and_a_refusal_or_a_fault_of_the_ver
     assert_eq!(answer["result"]["isError"], true);
     assert!(text_of(&answer).contains("run wants a command"), "{}", text_of(&answer));
     // 5 is the refusal that every verb shares.
-    let refused = Fake::giving(|_| outcome(5, "", "cursio: refused: a helper does not get more power than its Manager"));
+    let refused = Fake::giving(|_| outcome(5, "", "cursio: refused: a worker does not get more power than its Manager"));
     let answer = call_tool(&server(&Options::default(), &refused), "run", json!({ "command": "claude", "args": ["--dangerously-skip-permissions"] }));
     assert_eq!(answer["result"]["isError"], true);
     assert!(text_of(&answer).contains("refused:"), "{}", text_of(&answer));

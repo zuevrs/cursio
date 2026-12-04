@@ -34,7 +34,7 @@ fn a_helper_that_asks_for_more_than_its_manager_has_is_refused_before_anything_i
     let said = new_task_in(&config_with("sh -c 'claude --dangerously-skip-permissions'"), &arguments(&nowhere)).unwrap_err();
     assert_eq!(
         said,
-        "refused: a helper does not get more power than its Manager: it asked for full access and pane 4000000000 has less; ask the user to start it"
+        "refused: a worker does not get more power than its Manager: it asked for full access and pane 4000000000 has less; ask the user to start it"
     );
     assert_eq!(fs::read_dir(&nowhere).unwrap().count(), before, "a refused start leaves no folder");
 
@@ -48,7 +48,7 @@ fn a_helper_that_asks_for_more_than_its_manager_has_is_refused_before_anything_i
 
 #[test]
 fn a_refusal_exits_with_the_code_of_a_refusal_and_any_other_fault_with_2() {
-    let power = "refused: a helper does not get more power than its Manager: it asked for full access and lead has less; ask the user to start it";
+    let power = "refused: a worker does not get more power than its Manager: it asked for full access and lead has less; ask the user to start it";
     assert_eq!(code_of_error(power), crate::control::EXIT_REFUSED);
     assert_eq!(crate::control::EXIT_REFUSED, 5);
     // The orchestration caps' own refusal is told the same way now (it exited 2 here while `agent start` and `spawn` exited 5).
@@ -124,7 +124,7 @@ fn the_help_of_the_command_says_what_it_exits_with() {
     let new = USAGE.split("       cursio worktree list").next().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
     for said in [
         "more power than its Manager has is refused whole before the worktree is made: exit 5, a line that begins `refused:`",
-        "the Manager's person can start the wider helper by hand",
+        "the Manager's person can start the wider worker by hand",
         "Every refusal exits 5, the orchestration caps' too (an older Cursio exited 2 for that), and a wrong command exits 2",
     ] {
         assert!(new.contains(said), "{said}: {new}");

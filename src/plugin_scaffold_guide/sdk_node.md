@@ -14,7 +14,7 @@ is `await`ed:
   - `ctx.panesList()`, `ctx.panesFocused()`, `ctx.panesRead(pane, lines)`, `ctx.panesSend(pane, text, enter = true)`, `ctx.panesKeys(pane, keys)`,
     `ctx.panesSpawn({ name, cwd, command })`, `ctx.panesClose(pane, subtree = false)`
   - `ctx.agentsStart({ command, prompt, name, cwd })`, `ctx.agentsPrompt(pane, text)`, `ctx.agentsWait({ panes, states, any, timeout_ms })`,
-    `ctx.agentsAnswer(pane, option, label)`, `ctx.agentsRoster()`, `ctx.agentsExplain(pane)`, `ctx.agentsDeny(pane)` (the one answer a plugin may give at a helper's permission ask: the agent's own No)
+    `ctx.agentsAnswer(pane, option, label)`, `ctx.agentsRoster()`, `ctx.agentsExplain(pane)`, `ctx.agentsDeny(pane)` (the one answer a plugin may give at a worker's permission ask: the agent's own No)
   - `ctx.kvGet(key)`, `ctx.kvGetStr(key)`, `ctx.kvGetI64(key)`, `ctx.kvSet(key, val)`, `ctx.kvDelete(key)` (stored in `<data_dir>/plugins/<id>/kv.json`, 256 KiB cap)
   - `ctx.info(msg)`, `ctx.warn(msg)`, `ctx.error(msg)` (written to `<data_dir>/plugins/<id>/log.txt`)
   - `ctx.toast(Tone.INFO, title, sub)`, `ctx.railSet(new RailChip("id", "label", { tone: Tone.ACCENT, command: "command" }))`, `ctx.railClear(id)`, `ctx.panelSet(id, title, new Doc(root))`,

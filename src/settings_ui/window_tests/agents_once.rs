@@ -18,8 +18,8 @@ const EVERY_AGENT: [&str; 9] = [
     "Let agents control Cursio",
     "Agents may start agents",
     "Let agents bring a tab to the front",
-    "Helpers open",
-    "Close finished helpers",
+    "Workers open",
+    "Close finished workers",
     "Custom instructions",
 ];
 
@@ -132,7 +132,7 @@ fn a_search_finds_a_row_that_is_for_every_agent_on_the_page_for_every_agent_from
     pick(cx, handle, "codex");
     assert!(!cx.update(|cx| view.read(cx).agent_page_for_all()));
     // The doors that name a row of the page (the search, the palette's commands that change one setting) take the person to the page that has it.
-    for title in ["Helpers open", "Custom instructions", "Default agent"] {
+    for title in ["Workers open", "Custom instructions", "Default agent"] {
         pick(cx, handle, "codex");
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.agent_page_for_row(title, window, cx))).unwrap();
         assert!(cx.update(|cx| view.read(cx).agent_page_for_all()), "{title} is for every agent: its page stands");

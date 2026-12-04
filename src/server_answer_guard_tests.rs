@@ -74,7 +74,7 @@ const ALLOW_LAST: &str = "\
 const QUIET: &str = "$ cargo test\n   Compiling cursio v0.1.0\n    Finished\n$ ";
 
 /// The words of the guard's refusal and the places it sends the agent's user to.
-const REFUSAL: &str = "what a helper asks to be allowed is the user's to allow: tell the user";
+const REFUSAL: &str = "what a worker asks to be allowed is the user's to allow: tell the user";
 
 /// The refusal that an agent got before this guard, for a pane that waits: still the words for a question that is not answered by the
 /// door that answers (`answer it first` points at `cursio answer`).
@@ -97,7 +97,7 @@ fn show(server: &Server, screen: &str) {
 
 /// The keys that `cursio answer HELPER OPTION` presses, made from the helper's screen as the command line reads it.
 fn answer_keys(server: &Server, option: &str) -> Vec<String> {
-    let screen = server.read(HELPER, 0, true).expect("the helper's screen");
+    let screen = server.read(HELPER, 0, true).expect("the worker's screen");
     match control::answering(&screen, Some(option), None) {
         Ok(control::Answering::Press { keys, .. }) => keys,
         other => panic!("option {option} is not pressed as an answer: {other:?}\n{screen}"),
@@ -341,7 +341,7 @@ fn over_the_wire_an_agents_allow_never_reaches_the_helper_and_its_refusal_does()
         }
         other => panic!("an agent's Allow was not refused: {other:?}"),
     }
-    assert!(heard.recv_timeout(Duration::from_millis(300)).is_err(), "not a key reached the helper");
+    assert!(heard.recv_timeout(Duration::from_millis(300)).is_err(), "not a key reached the worker");
     // The agent's No goes through: down, down, enter.
     let deny = Request::Keys { pane: HELPER, keys: answer_keys(&server, "3"), from: Some(AGENT), when_idle: false, force: true };
     assert_eq!(over_the_wire(&server, &deny), Reply::Ok);
@@ -353,7 +353,7 @@ fn over_the_wire_an_agents_allow_never_reaches_the_helper_and_its_refusal_does()
     // And a person at a command line with no pane (what `cursio answer` sent for everybody before) allows as before.
     let person = Request::Keys { pane: HELPER, keys: answer_keys(&server, "1"), from: None, when_idle: false, force: true };
     assert_eq!(over_the_wire(&server, &person), Reply::Ok);
-    assert!(heard.recv_timeout(WITHIN).is_ok(), "the person's Allow reached the helper");
+    assert!(heard.recv_timeout(WITHIN).is_ok(), "the person's Allow reached the worker");
 }
 
 /// `cursio answer HELPER OPTION` as the caller `from` runs it against this server (`control::answer_on`): over a connection that the server
@@ -480,7 +480,7 @@ fn an_agents_refusal_of_a_helpers_ask_may_be_followed_by_one_line_of_why() {
     refuses(&server);
     // The helper took the refusal and its list is gone; its status is still the one that waits (it says so a moment later than its screen).
     show(&server, QUIET);
-    assert_eq!(says(&server, Some(AGENT), WHY), InputDecision::Send, "one line of why, for the helper to read");
+    assert_eq!(says(&server, Some(AGENT), WHY), InputDecision::Send, "one line of why, for the worker to read");
     assert!(is_the_guards_refusal(&says(&server, Some(AGENT), WHY)), "and once");
 }
 

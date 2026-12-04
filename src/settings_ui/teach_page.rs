@@ -47,7 +47,7 @@ pub(super) const REMOTE_CONTROL_WORDS: &str =
 /// What the two switches that the master shuts say under their title while it is off; the control at the right of the row says `Off`.
 pub(super) const SHUT_BY_MASTER: &str = tr_const!("Off while remote control is off");
 /// What a search finds the two switches that the master shuts by.
-const START_AGENTS_WORDS: &str = "teach orchestration subagents spawn start agents allow cap limit off on";
+const START_AGENTS_WORDS: &str = "teach orchestration subagents workers spawn start agents allow cap limit off on";
 const BRING_FRONT_WORDS: &str = "teach tab tabs focus front go note move allow agents bring may_focus";
 /// How far the steppers go: the levels down, and the agents each.
 const LEVELS: (u32, u32) = (1, 3);
@@ -74,28 +74,28 @@ fn work_limit_shown(working: Option<u32>) -> String {
 }
 
 /// Title of the choice of where a helper opens (`helpers_open`), and what a search finds it by.
-pub(super) const HELPERS_OPEN: &str = tr_const!("Helpers open");
-pub(super) const HELPERS_OPEN_WORDS: &str = "teach orchestration helpers open tab tabs beside manager panes split place where helpers_open";
+pub(super) const HELPERS_OPEN: &str = tr_const!("Workers open");
+pub(super) const HELPERS_OPEN_WORDS: &str = "teach orchestration workers helpers open tab tabs beside manager panes split place where helpers_open";
 
 /// What the row of `Helpers open` says under its title for each choice: the first sentence of the one that is chosen, in the words of the page.
 pub(super) fn helpers_open_words(open: HelpersOpen) -> &'static str {
     match open {
-        HelpersOpen::Tab => tr!("Each helper is a tab of its own, listed under its Manager's row"),
-        HelpersOpen::Beside => tr!("The first helper opens beside its Manager, the second under it, and the rest in tabs"),
+        HelpersOpen::Tab => tr!("Each worker is a tab of its own, listed under its Manager's row"),
+        HelpersOpen::Beside => tr!("The first worker opens beside its Manager, the second under it, and the rest in tabs"),
     }
 }
 
 /// Title of the choice of how long the tab of a finished helper stays (`helpers_close`), and what a search finds it by.
-pub(super) const HELPERS_CLOSE: &str = tr_const!("Close finished helpers");
-pub(super) const HELPERS_CLOSE_WORDS: &str = "teach orchestration helpers close closes closed finished done tab tabs after minutes hour never pinned";
+pub(super) const HELPERS_CLOSE: &str = tr_const!("Close finished workers");
+pub(super) const HELPERS_CLOSE_WORDS: &str = "teach orchestration workers helpers close closes closed finished done tab tabs after minutes hour never pinned";
 
-/// What the row of `Close finished helpers` says under its title for each choice.
+/// What the row of `Close finished workers` says under its title for each choice.
 pub(super) fn helpers_close_words(close: HelpersClose) -> &'static str {
     match close {
-        HelpersClose::Never => tr!("A finished helper's tab stays until you close it"),
-        HelpersClose::After5 => tr!("A finished helper's tab closes 5 minutes after you read it; a pinned tab stays"),
-        HelpersClose::After30 => tr!("A finished helper's tab closes 30 minutes after you read it; a pinned tab stays"),
-        HelpersClose::After60 => tr!("A finished helper's tab closes an hour after you read it; a pinned tab stays"),
+        HelpersClose::Never => tr!("A finished worker's tab stays until you close it"),
+        HelpersClose::After5 => tr!("A finished worker's tab closes 5 minutes after you read it; a pinned tab stays"),
+        HelpersClose::After30 => tr!("A finished worker's tab closes 30 minutes after you read it; a pinned tab stays"),
+        HelpersClose::After60 => tr!("A finished worker's tab closes an hour after you read it; a pinned tab stays"),
     }
 }
 
@@ -235,7 +235,7 @@ pub(super) fn tell_line_words(line: Line) -> TellLineWords {
             title: tr!("Tell it how to act"),
             about: tr!("When it may start other agents, and the commands for it"),
             probe: "tell-act",
-            search: "tell agents note line act how start message helper worktree commands tell_act",
+            search: "tell agents note line act how start message worker helper worktree commands tell_act",
         },
         Line::Plugins => TellLineWords {
             title: tr!("Tell it about plugins"),

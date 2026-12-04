@@ -1,5 +1,5 @@
 //! The line of a Manager whose helpers are at work (his A949a, gap 4): where it would say `Planning next moves` because nothing has come since a result, or `Working`, it names the helper
-//! (`Helper: reviewer`, `Helpers: reviewer, fixer`) by the name that the helper's pane and tab carry; a helper that is idle, or that asks the person something, is no helper at work, and
+//! (`Worker: reviewer`, `Workers: reviewer, fixer`) by the name that the helper's pane and tab carry; a helper that is idle, or that asks the person something, is no helper at work, and
 //! the line says what it said. The data is in `tests/live_line_says.rs`; what this holds is the window's part: the roster that the workspace tells the Thread at every drawing, asked for
 //! the panes that are at work. No agent runs: the window is told the bar by hand.
 
@@ -44,23 +44,23 @@ fn a_manager_whose_helper_works_names_it_in_the_line_and_one_whose_helpers_do_no
     cx.update_window(handle, |_, window, cx| {
         at_rest(window, cx);
         let alone = says_after(window, cx);
-        assert_eq!(alone, ["planning-next-moves"], "no helper has been started: {alone:?}");
-        // One helper at work: the line names it as its row calls it.
+        assert_eq!(alone, ["planning-next-moves"], "no worker has been started: {alone:?}");
+        // One worker at work: the line names it as its row calls it.
         tell_bar(&view, cx, Bar::new(vec![kin(4, "reviewer", Look::Working)], None));
         let one = says_after(window, cx);
-        assert!(one.contains(&"helper--reviewer".to_string()), "{one:?}");
-        assert!(!one.contains(&"planning-next-moves".to_string()), "the helper is named in place of the plan: {one:?}");
+        assert!(one.contains(&"worker--reviewer".to_string()), "{one:?}");
+        assert!(!one.contains(&"planning-next-moves".to_string()), "the worker is named in place of the plan: {one:?}");
         // Two at work are listed; one that is idle is left out.
         tell_bar(&view, cx, Bar::new(vec![kin(4, "reviewer", Look::Working), kin(5, "scout", Look::Idle), kin(6, "fixer", Look::Working)], None));
         let two = says_after(window, cx);
-        assert!(two.contains(&"helpers--reviewer--fixer".to_string()), "{two:?}");
-        // A helper that asks the person something is not at work, and one that is done or idle is not either: the line is as it was.
+        assert!(two.contains(&"workers--reviewer--fixer".to_string()), "{two:?}");
+        // A worker that asks the person something is not at work, and one that is done or idle is not either: the line is as it was.
         tell_bar(&view, cx, Bar::new(vec![kin(4, "reviewer", Look::Waiting), kin(5, "scout", Look::Idle)], None));
         let asking = says_after(window, cx);
         assert_eq!(asking, ["planning-next-moves"], "{asking:?}");
         tell_bar(&view, cx, Bar::new(Vec::new(), None));
         let gone = says_after(window, cx);
-        assert_eq!(gone, ["planning-next-moves"], "no helper left: {gone:?}");
+        assert_eq!(gone, ["planning-next-moves"], "no worker left: {gone:?}");
     })
     .unwrap();
 }

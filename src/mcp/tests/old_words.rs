@@ -34,13 +34,13 @@ fn the_tools_that_name_what_an_agent_started_say_helpers_and_the_cap_on_agents_e
     let tools = all_tools(&Options::default());
     let listed = |name: &str| tools.iter().find(|tool| tool.name == name).unwrap_or_else(|| panic!("{name} is a tool")).listed();
     let whoami = listed("pane_whoami")["description"].as_str().unwrap().to_string();
-    assert!(whoami.contains("parent pane, helpers, subagent depth, and what is left of the cap on agents each."), "{whoami}");
+    assert!(whoami.contains("parent pane, workers, worker depth, and what is left of the cap on agents each."), "{whoami}");
     let close = listed("pane_close");
-    assert!(close["description"].as_str().unwrap().contains("With `subtree`, also ends any helpers started from it."), "{close}");
-    assert_eq!(close["inputSchema"]["properties"]["subtree"]["description"].as_str(), Some("Also end any helpers started from this pane."));
+    assert!(close["description"].as_str().unwrap().contains("With `subtree`, also ends any workers started from it."), "{close}");
+    assert_eq!(close["inputSchema"]["properties"]["subtree"]["description"].as_str(), Some("Also end any workers started from this pane."));
     let tab = listed("tab_close");
-    assert!(tab["description"].as_str().unwrap().contains("With `subtree`, also ends any helpers started from them."), "{tab}");
-    assert_eq!(tab["inputSchema"]["properties"]["subtree"]["description"].as_str(), Some("Also end any helpers started from the tab's panes."));
+    assert!(tab["description"].as_str().unwrap().contains("With `subtree`, also ends any workers started from them."), "{tab}");
+    assert_eq!(tab["inputSchema"]["properties"]["subtree"]["description"].as_str(), Some("Also end any workers started from the tab's panes."));
     // The argument is still called `subtree`: only the words around it changed.
     assert!(close["inputSchema"]["properties"].get("subtree").is_some());
 }

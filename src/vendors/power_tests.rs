@@ -341,7 +341,7 @@ fn a_helper_is_refused_what_its_manager_does_not_have() {
     let full: &[&str] = &["claude", "--dangerously-skip-permissions"];
     let full_line = FULL_CLAUDE;
     let edits_line = "codex --full-auto";
-    let refusal = |what: &str| format!("refused: a helper does not get more power than its Manager: it asked {what} and {MANAGER} has less; ask the user to start it");
+    let refusal = |what: &str| format!("refused: a worker does not get more power than its Manager: it asked {what} and {MANAGER} has less; ask the user to start it");
 
     // A Safe Manager is refused a Full helper, and an Edits one.
     assert_eq!(refused(full_line, Some(safe)), Err(refusal("for full access")));
@@ -384,7 +384,7 @@ fn unknown_on_either_side_is_not_refused_and_a_manager_that_cannot_be_read_is_sa
         assert_eq!(refused(line, Some(safe)), Ok(()), "{line}");
     }
     for (line, what) in [("cursor-agent --force", "for full access"), ("omp --auto-approve", "for full access"), ("opencode --auto", "for full access"), ("omp --plan-yolo", "to change files without asking"), ("grok --yolo", "for full access"), ("grok --permission-mode acceptEdits", "to change files without asking")] {
-        let said = format!("refused: a helper does not get more power than its Manager: it asked {what} and {MANAGER} has less; ask the user to start it");
+        let said = format!("refused: a worker does not get more power than its Manager: it asked {what} and {MANAGER} has less; ask the user to start it");
         assert_eq!(refused(line, Some(safe)), Err(said), "{line}");
     }
     // The Manager's side: an agent whose card says nothing is not known to have less, so it is not refused anything.
@@ -417,7 +417,7 @@ fn the_words_of_a_refusal_name_the_manager_and_start_with_the_word_that_the_comm
     assert!(said.starts_with("refused: "), "{said}");
     assert_eq!(
         said,
-        "refused: a helper does not get more power than its Manager: it asked for full access and the Manager (pane 7) has less; ask the user to start it"
+        "refused: a worker does not get more power than its Manager: it asked for full access and the Manager (pane 7) has less; ask the user to start it"
     );
     // Plain words: no flag, no key of a file, no code.
     for word in ["--", "dangerously", "approve", "floor", "Level"] {

@@ -1,4 +1,4 @@
-//! `wire::WakeMode` on the server: when a helper wakes the pane that started it (`cursio agent start --notify`, `Request::WakeMode`). A helper that is told to
+//! `wire::WakeMode` on the server: when a helper wakes the pane that started it (`cursio agent start --notify`, `Request::WakeMode`). A worker that is told to
 //! wake only when it is stuck, or never, still makes its report (the Thread's row, the roster and the Board are the person's), and the report is marked as one the
 //! Manager's agent is not given. The panes are the server's test panes: no program, no terminal.
 

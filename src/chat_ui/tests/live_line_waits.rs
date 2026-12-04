@@ -78,7 +78,7 @@ fn the_helpers_at_work_are_the_ones_of_this_turn_that_a_call_began_and_that_have
         helper("Task"),
     ];
     let (found, only) = helpers_at_work(&items);
-    assert_eq!(found, names(&["Read the parser", "Write the tests", ""]), "a step of a helper is not one, an ended one is not at work, and a call with no words has none");
+    assert_eq!(found, names(&["Read the parser", "Write the tests", ""]), "a step of a worker is not one, an ended one is not at work, and a call with no words has none");
     assert!(only, "no call of the agent's own goes on beside them");
 }
 

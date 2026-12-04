@@ -728,7 +728,7 @@ pub(super) fn with_move_to_project_line(mut lines: Vec<(&'static str, &'static s
 pub(super) fn with_done_line(mut lines: Vec<(&'static str, &'static str, TabDo, bool)>, done: usize) -> Vec<(&'static str, &'static str, TabDo, bool)> {
     if done > 0 {
         let at = lines.iter().position(|(_, _, what, _)| *what == TabDo::CloseAfter).map_or(lines.len(), |at| at + 1);
-        lines.insert(at, (tr!("Close done helpers"), "close-done", TabDo::CloseDone, true));
+        lines.insert(at, (tr!("Close done workers"), "close-done", TabDo::CloseDone, true));
     }
     lines
 }

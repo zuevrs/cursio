@@ -176,7 +176,7 @@ fn a_helper_that_asks_for_more_than_the_mode_its_manager_is_in_has_is_refused_wi
     let said = verdict_in(Level::Full, "lead", Some(&manager[..]), Some("plan")).unwrap_err();
     assert_eq!(
         said,
-        "refused: a helper does not get more power than its Manager: it asked for full access and lead is in plan mode, which has less; ask the user to start it"
+        "refused: a worker does not get more power than its Manager: it asked for full access and lead is in plan mode, which has less; ask the user to start it"
     );
     assert!(said.is_ascii() && !said.contains("os error"), "{said}");
 }

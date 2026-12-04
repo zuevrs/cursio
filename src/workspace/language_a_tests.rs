@@ -129,29 +129,29 @@ fn a_counted_noun_of_the_tab_strip_is_what_the_code_wrote_in_english_and_takes_i
 #[test]
 fn the_helpers_of_a_manager_are_counted_as_the_code_wrote_them_in_english_and_take_their_form_by_the_number_in_russian() {
     assert_eq!(i18n::lang(), Lang::En);
-    assert_eq!(helpers_words(1), "1 helper");
-    assert_eq!(helpers_words(3), "3 helpers");
-    assert_eq!(helpers_words(0), "0 helpers");
+    assert_eq!(helpers_words(1), "1 worker");
+    assert_eq!(helpers_words(3), "3 workers");
+    assert_eq!(helpers_words(0), "0 workers");
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     // One form for 1, 21 and 101, a second for 2 to 4 and 22 to 24, and a third for the rest, with 0 and the teens among it.
     let said = [
-        (0, "0 помощников"),
-        (1, "1 помощник"),
-        (2, "2 помощника"),
-        (4, "4 помощника"),
-        (5, "5 помощников"),
-        (11, "11 помощников"),
-        (12, "12 помощников"),
-        (14, "14 помощников"),
-        (21, "21 помощник"),
-        (22, "22 помощника"),
-        (25, "25 помощников"),
-        (101, "101 помощник"),
-        (111, "111 помощников"),
+        (0, "0 воркеров"),
+        (1, "1 воркер"),
+        (2, "2 воркера"),
+        (4, "4 воркера"),
+        (5, "5 воркеров"),
+        (11, "11 воркеров"),
+        (12, "12 воркеров"),
+        (14, "14 воркеров"),
+        (21, "21 воркер"),
+        (22, "22 воркера"),
+        (25, "25 воркеров"),
+        (101, "101 воркер"),
+        (111, "111 воркеров"),
     ];
     for (count, words) in said {
-        assert_eq!(helpers_words(count), words, "{count} helpers");
+        assert_eq!(helpers_words(count), words, "{count} workers");
     }
 }
 

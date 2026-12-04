@@ -1344,13 +1344,13 @@ pub fn kids_height(agent: &Agent) -> f64 {
     ACTIVITY + KID_ROW * (shown + usize::from(all > shown)) as f64
 }
 
-/// What the one row over what stands under an agent says: how many helpers there are (a subagent that it told of and a pane that it began are both one), and how
-/// they stand, in the words the card has. What asks or failed is told after the count, as every line over panes tells it (`family::with_standing`: `3 helpers · 1 needs
-/// you`); else all of them done is `3 helpers done`, all at work `3 helpers working`, and some at work `3 helpers · 2 working`. A pane that has said nothing is
-/// counted and no word of how it stands is made up for it.
+/// What the one row over what stands under an agent says: how many workers there are (a subagent that it told of and a pane that it began are both one), and how
+/// they stand, in the words the card has. What asks or failed is told after the count, as every line over panes tells it (`family::with_standing`: `3 workers · 1 needs
+/// you`); else all of them done is `3 workers done`, all at work `3 workers working`, and some at work `3 workers · 2 working`. A pane that has said nothing is
+/// counted and no word of how it stands is made up for it. The word is `worker_word`'s.
 pub fn kids_words(kin: &[Kin]) -> String {
     let looks: Vec<Look> = kin.iter().map(Kin::look).collect();
-    let count = tr_n!(looks.len(), "{n} helper", "{n} helpers");
+    let count = crate::worker_word::counted(looks.len() as u64);
     let at = |wanted: Look| looks.iter().filter(|look| **look == wanted).count();
     let (working, done) = (at(Look::Working), at(Look::Done));
     if looks.is_empty() {
@@ -3462,12 +3462,12 @@ mod tests {
         // MENDED to the new fact (his A991g): the line said `2 panes`, `2 panes · 1 needs you`; the row counts what stands under the slot as helpers, a pane being one, and
         // says what works or is done where it said nothing. What asks or failed is told after the count as it was.
         let kin = |looks: &[Look]| -> Vec<Kin> { looks.iter().enumerate().map(|(at, look)| Kin::Pane(Box::new(agent(10 + at as u32, *look)))).collect() };
-        assert_eq!(kids_words(&kin(&[Look::Working])), "1 helper working");
-        assert_eq!(kids_words(&kin(&[Look::Working, Look::Idle])), "2 helpers \u{b7} 1 working");
-        assert_eq!(kids_words(&kin(&[Look::Working, Look::Waiting])), "2 helpers \u{b7} 1 needs you");
-        assert_eq!(kids_words(&kin(&[Look::Waiting, Look::Waiting, Look::Done])), "3 helpers \u{b7} 2 need you");
-        assert_eq!(kids_words(&kin(&[Look::Error, Look::Done])), "2 helpers \u{b7} 1 failed");
-        assert_eq!(kids_words(&kin(&[Look::Error, Look::Waiting])), "2 helpers \u{b7} 1 needs you, 1 failed");
+        assert_eq!(kids_words(&kin(&[Look::Working])), "1 worker working");
+        assert_eq!(kids_words(&kin(&[Look::Working, Look::Idle])), "2 workers \u{b7} 1 working");
+        assert_eq!(kids_words(&kin(&[Look::Working, Look::Waiting])), "2 workers \u{b7} 1 needs you");
+        assert_eq!(kids_words(&kin(&[Look::Waiting, Look::Waiting, Look::Done])), "3 workers \u{b7} 2 need you");
+        assert_eq!(kids_words(&kin(&[Look::Error, Look::Done])), "2 workers \u{b7} 1 failed");
+        assert_eq!(kids_words(&kin(&[Look::Error, Look::Waiting])), "2 workers \u{b7} 1 needs you, 1 failed");
     }
 
     #[test]

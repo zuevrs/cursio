@@ -1,4 +1,4 @@
-//! What a Thread Manager is told of a helper that has shown nothing and whose Thread has not come up (`server_quiet`): how far its start got, so that a
+//! What a Thread Manager is told of a worker that has shown nothing and whose Thread has not come up (`server_quiet`): how far its start got, so that a
 //! start that is slow can be told from one that never began. The panes are the server's test panes (no program, no terminal), the quarter of an hour is
 //! passed by taking `printed` back in time, and the notes of the start are written into the folder of the process (`switch_timeline::notes`), so each test
 //! has panes of its own.

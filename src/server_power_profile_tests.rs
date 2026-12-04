@@ -66,7 +66,7 @@ fn a_profile_whose_mode_gives_more_than_its_manager_has_is_refused_whole_with_th
     assert_eq!(refused(&server, &by_profile("plan")), None, "a profile that only reads goes");
     assert_eq!(refused(&server, &by_profile("default")), None);
     let said = refused(&server, &by_profile("acceptEdits")).expect("a profile that edits is above a Manager that reads");
-    assert!(said.starts_with("refused: a helper does not get more power than its Manager: it asked "), "{said}");
+    assert!(said.starts_with("refused: a worker does not get more power than its Manager: it asked "), "{said}");
     assert!(said.ends_with("ask the user to start it"), "{said}");
     assert!(refused(&server, &by_profile("bypassPermissions")).is_some());
     // Whole: a tab of two panes, one of them by a profile that is above, is refused with no pane of it.

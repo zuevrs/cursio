@@ -2,7 +2,7 @@
 //! says so). A Manager that starts N helpers with a prompt each is then as slow as the SUM of what its calls wait for, so what a call waits for decides how
 //! long it is before the last helper is at work. A client of that kind stands here in front of the real tools and the real tail of `agent start` and
 //! `agent prompt` (`control::finish_prompted_start`, `prompt_agent_from`, `wait_rich_from`), with stand-in Threads that are ready only after `UP`, and what
-//! the calls take is held: a start with a prompt does not wait for the Thread to come up, which the old way (typed once it is up) did for each helper in turn.
+//! the calls take is held: a start with a prompt does not wait for the Thread to come up, which the old way (typed once it is up) did for each worker in turn.
 //! The command itself (`control::agent_start`) opens a pane and cannot run in a test; the decision it takes, and all that comes after the pane is there, runs.
 
 use super::*;

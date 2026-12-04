@@ -115,7 +115,7 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
         "Take out",
         "Hooks and skill",
         "Its tools from Cursio",
-        "A helper it starts may",
+        "A worker it starts may",
         "Default agent",
         "Make default",
         "Not the default",

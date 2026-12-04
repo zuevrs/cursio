@@ -575,7 +575,7 @@ fn the_words_of_the_command_line_say_the_number_the_state_and_how_far_it_is() {
     let list = list_text(std::slice::from_ref(&told));
     assert!(list.starts_with("1 ") && list.contains("running") && list.contains("Release 0.2") && list.ends_with("(Build 2/3)"), "{list}");
     let status = status_text(&told, T0 + 125);
-    for wanted in ["workflow 1: Release 0.2", "running for 2m", "phase:    Build 2/3", "Plan (done), Build (running), Review (waiting)", "helpers:  2 (1 at work, 1 done, 0 failed or gone)", "planner [Plan]:", "plan written", "builder [Build]: working"] {
+    for wanted in ["workflow 1: Release 0.2", "running for 2m", "phase:    Build 2/3", "Plan (done), Build (running), Review (waiting)", "workers:  2 (1 at work, 1 done, 0 failed or gone)", "planner [Plan]:", "plan written", "builder [Build]: working"] {
         assert!(status.contains(wanted), "{wanted:?} is not in\n{status}");
     }
     let mut over = told.clone();

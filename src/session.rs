@@ -4552,7 +4552,7 @@ sleep 30
         // ways and says that the limit is the person's, where it once said to raise the number.
         server.say(&Reply::Refused {
             parent: 130,
-            message: "refused: pane 130 already started 6 agents that are still at work (starting, working or waiting for you); helpers that are finished do not count, so wait for one to finish, do the work yourself, or tell the person. The limit (`orchestration.max_children`) is the person's: Cursio's own settings and config.toml are not yours to change".into(),
+            message: "refused: pane 130 already started 6 agents that are still at work (starting, working or waiting for you); workers that are finished do not count, so wait for one to finish, do the work yourself, or tell the person. The limit (`orchestration.max_children`) is the person's: Cursio's own settings and config.toml are not yours to change".into(),
         });
         until_is(true, 130);
         assert!(crate::asked::refusal_of(131).is_none(), "only the pane that asked has it");
@@ -4560,7 +4560,7 @@ sleep 30
         server.say(&Reply::Parent { pane: 132, parent: Some(130) });
         until_is(false, 130);
         // Refused once more, and then the pane is closed.
-        server.say(&Reply::Refused { parent: 131, message: "refused: subagent orchestration is disabled".into() });
+        server.say(&Reply::Refused { parent: 131, message: "refused: worker orchestration is disabled".into() });
         until_is(true, 131);
         server.say(&Reply::Gone { pane: 131 });
         until_is(false, 131);

@@ -81,7 +81,7 @@ pub fn helper_level(line: &str) -> Level {
     power::level_by(line)
 }
 
-/// The words of what a helper may do at most, after `A helper it starts may`: a short word for the row, and the same in a sentence's words. None where the card of the agent says nothing
+/// The words of what a helper may do at most, after `A worker it starts may`: a short word for the row, and the same in a sentence's words. None where the card of the agent says nothing
 /// of its power.
 pub fn helper_words(level: Level) -> Option<(&'static str, &'static str)> {
     match level {

@@ -22,7 +22,8 @@ fn about_the_cap() -> String {
 #[test]
 fn the_template_says_that_the_cap_counts_the_helpers_at_work_and_holds_the_ones_kept_open_to_a_second_ceiling() {
     let said = about_the_cap();
-    assert!(said.contains("helpers") && said.contains("at work"), "the cap counts the helpers at work: {said}");
+    // Mended to the new fact (the word for an agent that a Manager starts is `workers`).
+    assert!(said.contains("workers") && said.contains("at work"), "the cap counts the workers at work: {said}");
     assert!(said.contains("four times") && said.contains("64"), "the second ceiling is said, with its most: {said}");
     assert!(said.contains("done") || said.contains("finished"), "and that a helper that is done is not counted: {said}");
 }

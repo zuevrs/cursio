@@ -51,7 +51,7 @@ fn a_helper_of_droid_never_starts_with_more_power_than_its_manager_and_is_refuse
     assert!(verdict(full, "the Manager", Some(high.as_slice())).is_ok());
     assert!(verdict(asked_by("droid exec"), "the Manager", Some(plain.as_slice())).is_ok(), "a start that asks for nothing is never refused");
     let said = verdict(full, "the Manager", Some(low.as_slice())).unwrap_err();
-    assert!(said.starts_with("refused: a helper does not get more power than its Manager"), "{said}");
+    assert!(said.starts_with("refused: a worker does not get more power than its Manager"), "{said}");
 }
 
 #[test]

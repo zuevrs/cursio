@@ -328,7 +328,7 @@ fn an_agent_that_is_the_manager_in_two_panes_has_both_told_when_a_helper_ends_an
     // The line that Bring back sends from one of the two takes the row from both.
     server.lineage_took_way(Some(1), Some("claude --resume aaaa-1111\r"));
     assert!(server.closed_told(1).is_empty() && server.closed_told(3).is_empty());
-    // A helper that is heard of again in the session of one that was over: the same.
+    // A worker that is heard of again in the session of one that was over: the same.
     server.lineage_ended(4, true, None);
     assert_eq!((names(&server.closed_told(1)), names(&server.closed_told(3))), (vec!["tester"], vec!["tester"]));
     helper(&server, 8, 1, "tester", "codex resume bbbb-2222\r");

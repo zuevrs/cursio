@@ -33,7 +33,7 @@ const EDITS_LINE: &str = "codex --full-auto";
 type Seat = (Arc<Server>, Arc<Client>, mpsc::Receiver<Frame>);
 
 fn refusal(asked: &str) -> String {
-    format!("refused: a helper does not get more power than its Manager: it asked {asked} and pane-{MANAGER} has less; ask the user to start it")
+    format!("refused: a worker does not get more power than its Manager: it asked {asked} and pane-{MANAGER} has less; ask the user to start it")
 }
 
 /// A server with the Manager's pane (started with `words`, or with words that cannot be read), a person's shell and a window that hears the server.
@@ -118,7 +118,7 @@ fn panes_now(server: &Server) -> usize {
 /// The cap's words, when the cap is what stopped `request` at the door; none when something else answered (the name, the number of panes).
 fn capped(seat: &Seat, request: Request) -> Option<String> {
     let (answered, _) = door(seat, request);
-    error_of(&answered).filter(|message| message.starts_with("refused: a helper does not get more power"))
+    error_of(&answered).filter(|message| message.starts_with("refused: a worker does not get more power"))
 }
 
 #[cfg(unix)]
@@ -281,7 +281,7 @@ fn a_manager_that_cannot_be_read_is_safe_and_a_pane_that_is_gone_is_an_agent() {
     assert!(server.check_power(&launch("claude", Some(MANAGER))).is_err());
     // The claim of a pane that is not there is taken for an agent whose words are unknown, as `gate_input` takes it.
     let refused = server.check_power(&launch(FULL_LINE, Some(99))).unwrap_err();
-    assert_eq!(refused, "refused: a helper does not get more power than its Manager: it asked for full access and pane 99 has less; ask the user to start it");
+    assert_eq!(refused, "refused: a worker does not get more power than its Manager: it asked for full access and pane 99 has less; ask the user to start it");
     assert_eq!(server.check_power(&launch("codex", Some(99))), Ok(()));
 }
 
@@ -319,7 +319,7 @@ fn a_tab_is_refused_whole_before_any_pane_is_made() {
 fn the_refusal_goes_to_the_agent_and_to_the_windows_with_the_words_of_the_owner() {
     let seat = seat(Some(SAFE));
     let (answered, told) = door(&seat, launch(FULL_LINE, Some(MANAGER)));
-    let said = "refused: a helper does not get more power than its Manager: it asked for full access and pane-3010 has less; ask the user to start it";
+    let said = "refused: a worker does not get more power than its Manager: it asked for full access and pane-3010 has less; ask the user to start it";
     assert_eq!(answered, vec![Reply::Error { pane: None, message: said.into() }]);
     assert_eq!(told, vec![Reply::Refused { parent: MANAGER, message: said.into() }], "the row of the Manager says why its helper did not start");
     // The command line ends with the code of a refusal on the word that this starts with (`control::EXIT_REFUSED`).

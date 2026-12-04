@@ -104,9 +104,9 @@ Taking {path} away failed: {why}	Не удалось убрать {path}: {why}
 It also stops {n} program:	Также остановит {n} программу:	Также остановит {n} программы:	Также остановит {n} программ:
 and {rest} more.	и ещё {rest}.
 # What a Thread says of a call that the agent names by a tool of its own, and that it did not say before but by that name: the verb and what it was done to (src/chat_tools.rs, call_by_its_name)
-Starting a helper	Запускается помощник
-Started a helper	Запущен помощник
-Start a helper	Запустить помощника
+Starting a worker	Запускается воркер
+Started a worker	Запущен воркер
+Start a worker	Запустить воркера
 
 # The heads of the parts of the `/` menu that the agent's screen has and a Thread has not, and the note of such a row (src/chat_offer.rs, b2593)
 In terminal	В терминале
@@ -1230,8 +1230,8 @@ Taking out…	Убираем…
 Take out	Убрать
 Hooks and skill	Хуки и навык
 Its tools from Cursio	Его инструменты от Cursio
-{what}, at most. A helper never starts with more power than the Thread that starts it.	Не больше: {what}. Помощник никогда не получает больше возможностей, чем Тред, который его запускает.
-A helper it starts may	Помощник, которого он запускает, может
+{what}, at most. A worker never starts with more power than the Thread that starts it.	Не больше: {what}. Воркер никогда не получает больше возможностей, чем Тред, который его запускает.
+A worker it starts may	Воркер, которого он запускает, может
 Default agent	Агент по умолчанию
 The agent a new Thread starts with. Without one, the first that is ready starts.	Агент, с которого начинается новый Тред. Если он не выбран, начинается первый готовый.
 For every agent	Для всех агентов
@@ -1338,11 +1338,11 @@ This plugin is Luau code. It runs inside the Cursio window, with no program of i
 Its manifest or its code changed since you turned it on. Turn it on again to approve the change.	Его манифест или код изменились с тех пор, как вы его включили. Включите его снова, чтобы одобрить изменение.
 Threads working at once	Одновременно работающие Треды
 On this computer; a message past it waits in its Queue until a Thread stops	На этом компьютере; сообщение сверх лимита ждёт в своей очереди, пока какой-нибудь Тред не остановится
-Close finished helpers	Закрывать завершившихся помощников
-A finished helper's tab stays until you close it	Вкладка завершившегося помощника остаётся, пока вы её не закроете
-A finished helper's tab closes 5 minutes after you read it; a pinned tab stays	Вкладка завершившегося помощника закрывается через 5 минут после того, как вы её прочитали; закреплённая вкладка остаётся
-A finished helper's tab closes 30 minutes after you read it; a pinned tab stays	Вкладка завершившегося помощника закрывается через 30 минут после того, как вы её прочитали; закреплённая вкладка остаётся
-A finished helper's tab closes an hour after you read it; a pinned tab stays	Вкладка завершившегося помощника закрывается через час после того, как вы её прочитали; закреплённая вкладка остаётся
+Close finished workers	Закрывать завершившихся воркеров
+A finished worker's tab stays until you close it	Вкладка завершившегося воркера остаётся, пока вы её не закроете
+A finished worker's tab closes 5 minutes after you read it; a pinned tab stays	Вкладка завершившегося воркера закрывается через 5 минут после того, как вы её прочитали; закреплённая вкладка остаётся
+A finished worker's tab closes 30 minutes after you read it; a pinned tab stays	Вкладка завершившегося воркера закрывается через 30 минут после того, как вы её прочитали; закреплённая вкладка остаётся
+A finished worker's tab closes an hour after you read it; a pinned tab stays	Вкладка завершившегося воркера закрывается через час после того, как вы её прочитали; закреплённая вкладка остаётся
 After 5 minutes	Через 5 минут
 After 30 minutes	Через 30 минут
 After an hour	Через час
@@ -1773,7 +1773,7 @@ The settings file could not be opened: {}	Не удалось открыть ф�
 The line that installs it is copied; paste it in a Terminal, then choose {name} again: {line}	Команда установки скопирована: вставьте её в терминал, затем снова выберите {name}: {line}
 {name} is not installed, and Cursio does not know a line that installs it	{name} не установлен, а Cursio не знает команды для его установки
 Install it the way its own page says, then choose it again; Settings, Agents lists the agents that Cursio can find	Установите его так, как сказано на его странице, и выберите снова; найденные Cursio агенты перечислены в Настройках, раздел «Агенты»
-This Thread is a Manager and stays with its agent: its helpers report to it. Open a new Thread to work with another agent	Этот Тред — Менеджер, он остаётся со своим агентом: его помощники отчитываются перед ним. Чтобы работать с другим агентом, откройте новый Тред
+This Thread is a Manager and stays with its agent: its workers report to it. Open a new Thread to work with another agent	Этот Тред — Менеджер, он остаётся со своим агентом: его воркеры отчитываются перед ним. Чтобы работать с другим агентом, откройте новый Тред
 Stop the agent first, then choose another	Сначала остановите агента, затем выберите другого
 The default	По умолчанию
 This agent	Этот агент
@@ -2788,7 +2788,7 @@ Confirm	Подтвердить
 Stop all	Остановить всех
 Stop	Остановить
 # src/chat_ui/helper_intro.rs
-Helper of	Помощник агента
+Worker of	Воркер агента
 Brief from {name}	Задание от {name}
 Delivered to {name}	Передано {name}
 Show the whole brief	Показать задание целиком
@@ -2813,10 +2813,10 @@ End this and the agent it started	Завершить этого агента и 
 Starting agents from an agent is turned off.	Запуск агентов из агента выключен.
 An agent that another agent started may not start agents of its own.	Агент, запущенный другим агентом, не может запускать собственных агентов.
 This agent is too far down a chain of agents to start another.	Этот агент слишком глубоко в цепочке агентов, чтобы запускать ещё одного.
-This agent has as many helpers at work or still open as it may.	У этого агента столько помощников в работе или ещё открытых, сколько ему можно.
-This agent has 1 helper at work or still open, as many as it may.	У этого агента 1 помощник в работе или ещё открыт — это максимум.
+This agent has as many workers at work or still open as it may.	У этого агента столько воркеров в работе или ещё открытых, сколько ему можно.
+This agent has 1 worker at work or still open, as many as it may.	У этого агента 1 воркер в работе или ещё открыт — это максимум.
 Agents may start agents {levels} levels down, no further.	Глубина цепочки агентов — не больше {levels}: дальше агенты запускать нельзя.
-This agent has {count} helpers at work or still open, as many as it may.	У этого агента помощников в работе или ещё открытых: {count} — это максимум.
+This agent has {count} workers at work or still open, as many as it may.	У этого агента воркеров в работе или ещё открытых: {count} — это максимум.
 # src/manager.rs
 {state} in {span}	{state} за {span}
 {n} needs you	{n} ждёт вас	{n} ждут вас	{n} ждут вас
@@ -2855,7 +2855,6 @@ Priority	Приоритет
 Order	Порядок
 Keep the order of the panes	Сохранять порядок панелей
 Put what needs you first	Сначала то, что ждёт вас
-{n} helper	{n} помощник	{n} помощника	{n} помощников
 on {machine}	на {machine}
 Not sent to {}{on}: {why}	Не отправлено в {}{on}: {why}
 Not sent to {}{on}: {why}. Will try again.	Не отправлено в {}{on}: {why}. Будет ещё одна попытка.
@@ -3649,11 +3648,11 @@ copy diagnostics diagnose what happened typing keys keyboard focus events log is
 # src/workspace/roster_card.rs and src/family.rs: the roster chip in the head of a Terminal Manager, and the doors Beside and To tab
 Beside	Рядом
 Show beside its Manager	Показать рядом с Менеджером
-Close done helpers	Закрыть завершённых помощников
-Helpers	Помощники
+Close done workers	Закрыть завершённых воркеров
+Workers	Воркеры
 The agents it started. A press opens the list	Агенты, которых он запустил. Нажатие открывает список
 # src/workspace/strip_helpers.rs: the chip of a Manager's helpers in the strip of tabs, and the list that it opens
-Show quiet helpers in the strip	Показать спокойных помощников на полосе
+Show quiet workers in the strip	Показать спокойных воркеров на полосе
 # What the card of a dsh worker's session says before a press (src/workspace/card/session_rows.rs, b3972)
 A superagent that runs this worker waits while it is open here	Суперагент, который запустил этого воркера, ждёт, пока он открыт здесь
 # The row of `/exit` and `/quit` in the `/` menu (src/chat_ui/slash_doors.rs, b2399)
@@ -3917,7 +3916,7 @@ Interrupted	Прервано
 Stopped	Остановлено
 Workflow	Процесс
 {phase} {n} of {of}	{phase}, {n} из {of}
-{n} helper started	Запущен {n} помощник	Запущено {n} помощника	Запущено {n} помощников
+{count} started	Запущено: {count}
 Go on with the workflow run {id}, {title}: run `cursio workflow resume {id}` to take it up again, then continue from the phase that was at work.	Продолжи рабочий процесс {id}, {title}: выполни `cursio workflow resume {id}`, чтобы взять его снова, и продолжай с той фазы, на которой он остановился.
 Mute {n} tab	Заглушить {n} вкладку	Заглушить {n} вкладки	Заглушить {n} вкладок
 Unmute {n} tab	Снять заглушение с {n} вкладки	Снять заглушение с {n} вкладок	Снять заглушение с {n} вкладок
@@ -4643,9 +4642,9 @@ Tells the agent where it is and what it can do. The skill stays when this is off
 Turn this on to choose which lines the note says.	Включите это, чтобы выбрать, какие строки входят в заметку.
 Agents name their tabs	Агенты называют свои вкладки
 Let agents control Cursio	Разрешить агентам управлять Cursio
-Helpers open	Помощники открываются
-Each helper is a tab of its own, listed under its Manager's row	Каждый помощник — отдельная вкладка, указанная под строкой его Менеджера
-The first helper opens beside its Manager, the second under it, and the rest in tabs	Первый помощник открывается рядом со своим Менеджером, второй — под ним, остальные — во вкладках
+Workers open	Воркеры открываются
+Each worker is a tab of its own, listed under its Manager's row	Каждый воркер — отдельная вкладка, указанная под строкой его Менеджера
+The first worker opens beside its Manager, the second under it, and the rest in tabs	Первый воркер открывается рядом со своим Менеджером, второй — под ним, остальные — во вкладках
 Agents may not start other agents	Агентам нельзя запускать других агентов
 On: the settings below stand as you set them.	Включено: настройки ниже действуют так, как вы их задали.
 Off: no agent can start agents, bring a tab to the front, or be given Cursio's tools in a Thread, whatever the settings below say.	Выключено: ни один агент не может запускать агентов, выводить вкладку вперёд или получать инструменты Cursio в Треде — что бы ни говорили настройки ниже.
@@ -6906,9 +6905,8 @@ Retry {} of {}	Повтор {} из {}
 Retrying	Повторяем
 in {span}	через {span}
 Thinking	Размышляет
-Helper	Помощник
-Helper:	Помощник:
-Helpers:	Помощники:
+Worker	Воркер
+Subagent:	Субагент:
 # src/chat_ui/math_draw.rs
 TeX	TeX
 The formula as it is typeset	Формула в том виде, как она набрана
@@ -8358,7 +8356,7 @@ computer machine remote ssh server host connect mac mini linux another other new
 mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode	дать агентам использовать панели браузер экран компьютер мышь клавиатура снимок картинка смотреть только чтение установить
 exit close window detach keep running	выход закрыть окно отсоединить оставить работать
 exit kill sessions panes stop everything shutdown quitandendallsessions	выход завершить сессии панели остановить всё выключение
-overview board kanban lanes columns cards open all tabs see every agent screens managers helpers tasks needs you working waiting review done find	обзор доска канбан колонки карточки открыть все вкладки каждый агент экраны менеджеры помощники задачи ждёт вас работает ожидание ревью готово найти
+overview board kanban lanes columns cards open all tabs see every agent screens managers workers helpers tasks needs you working waiting review done find	обзор доска канбан колонки карточки открыть все вкладки каждый агент экраны менеджеры воркеры помощники задачи ждёт вас работает ожидание ревью готово найти
 sidebar side list left column tabs layout agents status vertical rex	боковая панель список слева столбец вкладки раскладка агенты статус вертикальные
 strip top bar row tabs layout horizontal sidebar back default	полоса верхняя панель строка вкладки раскладка горизонтальные вернуть по умолчанию
 chat thread conversation earlier past previous yesterday resume continue go back agent claude codex find open jump history search	чат тред разговор диалог раньше прошлые вчера возобновить продолжить вернуться агент найти открыть перейти история поиск
@@ -8412,7 +8410,7 @@ quick entry bar ask agent reply answer send message new thread chat floating ove
 manager lead orchestrator boss mark agent family children panes started feed team coordinate badge	менеджер руководитель оркестратор начальник отметить агент семейство дочерние панели запущенные команда координировать значок
 manager lead unmark remove ordinary agent family children panes started feed badge	менеджер руководитель снять отметку убрать обычный агент семейство дочерние панели запущенные значок
 manager lead brief tell teach skill presets team teams how to start agents family type words	менеджер руководитель проинструктировать рассказать научить навык пресеты команда как запускать агентов семейство тип слова
-new manager lead leader orchestrator orchestrate orchestration team teams helpers agents start thread brief family coordinate	новый менеджер руководитель лидер оркестратор оркестрировать команда помощники агенты запустить тред поручение семейство координировать
+new manager lead leader orchestrator orchestrate orchestration team teams workers helpers agents start thread brief family coordinate	новый менеджер руководитель лидер оркестратор оркестрировать команда воркеры помощники агенты запустить тред поручение семейство координировать
 continue all stopped threads thread limit limits reset rate usage quota resume go on again every each agents banner waiting	продолжить все остановленные треды тред лимит лимиты сброс квота использование возобновить снова каждый агенты баннер ожидание
 continue all threads thread restart restarted update updated cut stopped resume go on again every each agents strip waiting	продолжить все треды тред перезапуск перезапущен обновление прерваны остановлены возобновить снова каждый агенты полоса ожидание
 plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page	плагины плагин расширения дополнения команды чипы вкладки включить выключить перезагрузить логи написать страница настроек
@@ -8465,7 +8463,7 @@ show more lines context around diff change hunk piece unfold expand open surroun
 collapse hide every all tabs projects group chip fold shrink fewer less clutter many other rest	свернуть скрыть каждый все вкладки проекты группа чип уменьшить меньше беспорядок много остальные
 move tab up higher earlier above reorder shift order list sidebar vertical	переместить вкладку вверх выше раньше над переставить сдвинуть порядок список боковая панель вертикальные
 move tab down lower later below reorder shift order list sidebar vertical	переместить вкладку вниз ниже позже под переставить сдвинуть порядок список боковая панель вертикальные
-copy pane number id which cursio ps whoami read send keys target address agent helper clipboard identifier	скопировать номер панели идентификатор какая отправить клавиши адрес агент помощник буфер обмена
+copy pane number id which cursio ps whoami read send keys target address agent worker helper clipboard identifier	скопировать номер панели идентификатор какая отправить клавиши адрес агент воркер помощник буфер обмена
 file revision commit version history git show view older previous earlier head base branch read only preview as it was at	файл ревизия коммит версия история показать посмотреть старше предыдущая ранее ветка база только чтение предпросмотр как было
 back previous place history return undo navigate tab file earlier last visited came from browser arrow	назад предыдущее место история вернуться отменить перейти вкладка файл раньше последнее посещённое браузер стрелка
 forward next place history redo navigate tab file later again after went back browser arrow	вперёд следующее место история повторить перейти вкладка файл позже снова после возврата браузер стрелка

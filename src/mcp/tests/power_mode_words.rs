@@ -5,7 +5,7 @@
 
 use super::*;
 
-const SENTENCE: &str = "A helper's power follows its Manager's current mode where its agent's mode is known, and the words the Manager was started with where it is not.";
+const SENTENCE: &str = "A worker's power follows its Manager's current mode where its agent's mode is known, and the words the Manager was started with where it is not.";
 
 #[test]
 fn the_instructions_say_once_that_a_helpers_power_follows_its_managers_current_mode() {

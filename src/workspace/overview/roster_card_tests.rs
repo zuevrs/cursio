@@ -283,7 +283,7 @@ fn the_menu_of_a_managers_tab_closes_the_helpers_that_are_done_and_only_while_on
     let manager = 61420;
     let opened = window_with(cx, manager, &[Done, Waiting, Done], PaneHeadShows::Always, false);
     assert!(menu_of(cx, &opened, 0).contains_key("tab-menu-close-done"), "two helpers are done: the Manager's tab has the line");
-    assert!(!menu_of(cx, &opened, 1).contains_key("tab-menu-close-done"), "the tab of a helper is not a Manager's");
+    assert!(!menu_of(cx, &opened, 1).contains_key("tab-menu-close-done"), "the tab of a worker is not a Manager's");
     assert!(!menu_of(cx, &opened, 2).contains_key("tab-menu-close-done"), "a helper that is done is not a Manager either");
     assert!(menu_of(cx, &opened, 0).contains_key("tab-menu-close-done"));
     click(cx, opened.1, "tab-menu-", "tab-menu-close-done");
@@ -312,7 +312,7 @@ fn a_head_with_no_room_for_the_chip_has_a_line_in_the_menu_of_the_pane_that_open
         let rows = lines(cx);
         assert_ne!(drawn, !rows.is_empty(), "width {width}: the chip is in the head or its list is a line of the menu, never both and never neither");
         if let Some(words) = rows.first() {
-            assert!(words.starts_with("3 helpers"), "the line says how many: {words:?}");
+            assert!(words.starts_with("3 workers"), "the line says how many: {words:?}");
         }
         seen = (seen.0 || drawn, seen.1 || !rows.is_empty());
     }

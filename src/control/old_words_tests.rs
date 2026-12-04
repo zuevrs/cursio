@@ -17,11 +17,11 @@ fn the_usage_the_skill_and_the_notes_say_helpers_and_the_cap_on_agents_each() {
         assert!(!lower.contains("child pane"), "the {what} still says child panes");
         assert!(!lower.contains("orchestration cap"), "the {what} still says orchestration caps");
     }
-    assert!(flat(USAGE).contains("end a pane (with --subtree: and its helpers)"), "{}", flat(USAGE));
+    assert!(flat(USAGE).contains("end a pane (with --subtree: and its workers)"), "{}", flat(USAGE));
     let skill = flat(SKILL_MARKDOWN);
     for fact in [
         "Respect a refusal by the cap on agents each (exit code `5`, `refused:`)** and report it to the user instead of retrying around it.",
-        "its name, task, parent pane, helpers, subagent depth, and what is left of the cap on agents each.",
+        "its name, task, parent pane, workers, worker depth, and what is left of the cap on agents each.",
         "`5` = `refused` (the cap on agents each, idempotence conflict,",
     ] {
         assert!(skill.contains(fact), "the skill does not say {fact:?}");

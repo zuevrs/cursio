@@ -239,10 +239,10 @@ fn a_tool_of_the_project_is_the_command_that_it_stands_for() {
     }
     let tools = all_tools(&all());
     let worktree_new = tools.iter().find(|t| t.name == "worktree_new").unwrap();
-    // build44_helpers_apart mended the three pins below to the NEW fact: `agent_start` gives a helper that may write a Worktree of its own, so
+    // build44_helpers_apart mended the three pins below to the NEW fact: `agent_start` gives a worker that may write a Worktree of its own, so
     // the words say that (and `same_folder` takes it back) and no longer tell the Manager to make one with worktree_new.
     assert!(
-        worktree_new.about.contains("`agent_start` already gives a helper that may write a Worktree of its own")
+        worktree_new.about.contains("`agent_start` already gives a worker that may write a Worktree of its own")
             && worktree_new.about.contains("this makes a Task that you name"),
         "{}",
         worktree_new.about

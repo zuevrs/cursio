@@ -13,7 +13,7 @@ Subclass `Plugin`, override what you need, and pass an instance to `run(...)` la
   - `ctx.panes_list()`, `ctx.panes_focused()`, `ctx.panes_read(pane, lines)`, `ctx.panes_send(pane, text, enter=True)`, `ctx.panes_keys(pane, keys)`,
     `ctx.panes_spawn(name=..., cwd=..., command=...)`, `ctx.panes_close(pane, subtree=False)`
   - `ctx.agents_start(command=..., prompt=..., name=..., cwd=...)`, `ctx.agents_prompt(pane, text)`, `ctx.agents_wait(panes=[...], states=[...], any=False, timeout_ms=...)`,
-    `ctx.agents_answer(pane, option, label)`, `ctx.agents_roster()`, `ctx.agents_explain(pane)`, `ctx.agents_deny(pane)` (the one answer a plugin may give at a helper's permission ask: the agent's own No)
+    `ctx.agents_answer(pane, option, label)`, `ctx.agents_roster()`, `ctx.agents_explain(pane)`, `ctx.agents_deny(pane)` (the one answer a plugin may give at a worker's permission ask: the agent's own No)
   - `ctx.kv_get(key)`, `ctx.kv_get_str(key)`, `ctx.kv_get_i64(key)`, `ctx.kv_set(key, val)`, `ctx.kv_delete(key)` (stored in `<data_dir>/plugins/<id>/kv.json`, 256 KiB cap)
   - `ctx.info(msg)`, `ctx.warn(msg)`, `ctx.error(msg)` (written to `<data_dir>/plugins/<id>/log.txt`)
   - `ctx.toast(Tone.INFO, title, sub)`, `ctx.rail_set(RailChip("id", "label", Tone.ACCENT, "command"))`, `ctx.rail_clear(id)`, `ctx.panel_set(id, title, Doc(root))`, `ctx.open(path_or_url)`

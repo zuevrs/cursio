@@ -694,7 +694,7 @@ class Ctx:
         return self.call_raw("panes.spawn", _given(**dict(opts or {}, **fields)))["pane"]
 
     def panes_close(self, pane, subtree=False):
-        """Closes a pane that this plugin owns, and its helpers when `subtree` (`panes.close`)."""
+        """Closes a pane that this plugin owns, and its workers when `subtree` (`panes.close`)."""
         self.call_raw("panes.close", {"pane": pane, "subtree": bool(subtree)})
 
     def agents_start(self, opts=None, **fields):
@@ -720,7 +720,7 @@ class Ctx:
         return self.call_raw("agents.answer", dict(_given(option=option, label=label), pane=pane))
 
     def agents_deny(self, pane):
-        """Says No to what a helper's agent pane asks to be allowed. The refusal is the agent's own, and no answer that lets the helper go on can be sent this way (`agents.answer` with `deny`)."""
+        """Says No to what a worker's agent pane asks to be allowed. The refusal is the agent's own, and no answer that lets the worker go on can be sent this way (`agents.answer` with `deny`)."""
         return self.call_raw("agents.answer", {"pane": pane, "deny": True})
 
     def agents_roster(self):

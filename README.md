@@ -83,12 +83,12 @@ On a PC? There is a first build for 64-bit Windows 11, and the runs that are wri
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/family-dark.png">
-  <img alt="The Board with a Manager. Claude Code, which leads the release, has three helpers under it: Codex needs you, Antigravity is done and pi is at work. OpenCode works in a tab of its own." src="docs/readme/family-light.png" width="820">
+  <img alt="The Board with a Manager. Claude Code, which leads the release, has three workers under it: Codex needs you, Antigravity is done and pi is at work. OpenCode works in a tab of its own." src="docs/readme/family-light.png" width="820">
 </picture>
 
 - *Show the board* in the palette (⇧⌘\\) puts every tab that has an agent on one screen, in lanes by how it stands: Needs you, Working, Review and Done.
-- Mark an agent as a Manager and it starts helpers, who do not have to be of its own kind.
-- The Board keeps the whole family on one card and tells you when a helper asks something, and you answer on the card.
+- Mark an agent as a Manager and it starts workers, who do not have to be of its own kind.
+- The Board keeps the whole family on one card and tells you when a worker asks something, and you answer on the card.
 
 ### From a task to a pull request
 

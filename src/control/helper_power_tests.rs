@@ -30,7 +30,7 @@ fn verdict(asked_line: &str, manager: &PaneInfo, words: Option<&[&str]>, parent:
 }
 
 fn refusal(asked: &str, name: &str) -> String {
-    format!("refused: a helper does not get more power than its Manager: it asked {asked} and {name} has less; ask the user to start it")
+    format!("refused: a worker does not get more power than its Manager: it asked {asked} and {name} has less; ask the user to start it")
 }
 
 const FULL_LINE: &str = "claude --dangerously-skip-permissions";
@@ -136,7 +136,7 @@ fn a_start_with_no_parent_or_asking_for_nothing_is_never_looked_at() {
     // The plain `claude` reads the Manager, which here cannot be seen and counts Safe, and the command that has the line tells the way out in the refusal.
     let said = check_helper_power(Some(4_000_000_000), &["claude", "codex", "omp", "ls"]).unwrap_err();
     assert!(
-        said.starts_with("refused: a helper does not get more power than its Manager: it asked to change files without asking and pane 4000000000 has less; "),
+        said.starts_with("refused: a worker does not get more power than its Manager: it asked to change files without asking and pane 4000000000 has less; "),
         "{said}"
     );
     assert!(said.contains("--permission-mode plan") && said.ends_with(", or ask the user to start it"), "{said}");
@@ -184,7 +184,7 @@ fn the_help_of_each_command_that_starts_an_agent_says_what_a_helper_with_too_muc
             "refused whole",
             "exit 5",
             "a line that begins `refused:` and says what it asked for",
-            "the Manager's person can start the wider helper by hand",
+            "the Manager's person can start the wider worker by hand",
         ] {
             assert!(said.contains(fact), "{command} does not say {fact:?}: {said}");
         }
@@ -197,7 +197,7 @@ fn the_help_of_each_command_that_starts_an_agent_says_what_a_helper_with_too_muc
     assert!(tab.contains("agents_may_focus") && tab.contains("--focus"), "{tab}");
     // The commands that start nothing do not say it.
     for command in ["cursio whoami", "cursio read", "cursio send", "cursio close", "cursio agent prompt", "cursio agent list"] {
-        assert!(!entry(USAGE, command).contains("more power"), "{command} starts no helper");
+        assert!(!entry(USAGE, command).contains("more power"), "{command} starts no worker");
     }
     assert!(USAGE.is_ascii() && NOTES.is_ascii());
 }
@@ -207,19 +207,19 @@ fn the_notes_and_the_skill_say_that_five_is_a_refusal_for_power_too_and_what_to_
     let notes = NOTES.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         // Mended for fix95 p3 (b318): the notes said "the orchestration caps", an old word; the setting is called Agents each.
-        notes.contains("5 refused (by the cap on agents each, by an idempotence mismatch, or because a helper asked for more power than its Manager has)"),
+        notes.contains("5 refused (by the cap on agents each, by an idempotence mismatch, or because a worker asked for more power than its Manager has)"),
         "{notes}"
     );
     let skill = SKILL_MARKDOWN.split_whitespace().collect::<Vec<_>>().join(" ");
     for fact in [
         // The rule an agent follows: report it, and do not start it again with other flags.
-        "A helper that asks for more power than its Manager (you) has is refused the same way: whole, nothing made, a `refused:` line that says what it asked for.",
-        "Do not start it again with other flags: tell the user, who can start the wider helper by hand.",
+        "A worker that asks for more power than its Manager (you) has is refused the same way: whole, nothing made, a `refused:` line that says what it asked for.",
+        "Do not start it again with other flags: tell the user, who can start the wider worker by hand.",
         // The exit code list of `wait`.
-        "or a helper that asks for more power than its Manager has, refused by the server",
+        "or a worker that asks for more power than its Manager has, refused by the server",
         // `worktree new`: where the old refusal exited 2.
         // Mended for fix95 p3 (b318): "the orchestration caps" and "the caps' refusal" became the cap on agents each.
-        "A refused start (the cap on agents each, or a helper that asks for more power than its Manager has) exits `5` and makes no worktree (the cap's refusal exited `2` here before); a wrong command exits `2`.",
+        "A refused start (the cap on agents each, or a worker that asks for more power than its Manager has) exits `5` and makes no worktree (the cap's refusal exited `2` here before); a wrong command exits `2`.",
     ] {
         assert!(skill.contains(fact), "the skill does not say {fact:?}");
     }
@@ -242,15 +242,15 @@ fn a_helper_the_server_refuses_ends_the_command_with_5_and_a_wrong_command_with_
     let args = Args::read(&named, &["--wait", "--terminal"], &["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model"]).unwrap();
     let before = panes_of(&mut line).unwrap().len();
     let refused = launch(&mut line, agent_start_launch(&args, FULL_LINE, Some(3020), None)).unwrap_err();
-    assert!(refused.starts_with("refused: a helper does not get more power than its Manager: it asked for full access and "), "{refused}");
+    assert!(refused.starts_with("refused: a worker does not get more power than its Manager: it asked for full access and "), "{refused}");
     assert!(refused.ends_with(" has less; ask the user to start it"), "{refused}");
     assert_eq!(exit_of(Err(refused)), EXIT_REFUSED);
     assert_eq!(EXIT_REFUSED, 5);
     assert_eq!(panes_of(&mut line).unwrap().len(), before, "a refused start makes no pane");
     // The caps' refusal and an idempotence refusal are told the same way, and any other fault is not.
-    assert_eq!(exit_of(Err("refused: subagent orchestration is disabled; set `orchestration.enabled = true` in config.toml or Settings".into())), 5);
+    assert_eq!(exit_of(Err("refused: worker orchestration is disabled; set `orchestration.enabled = true` in config.toml or Settings".into())), 5);
     assert_eq!(exit_of(Err("a --layout is not one".into())), 2);
-    assert_eq!(exit_of(Err("the helper was refused: by nobody".into())), 2);
+    assert_eq!(exit_of(Err("the worker was refused: by nobody".into())), 2);
     assert_eq!(exit_of(Ok(0)), 0);
     assert_eq!(exit_of(Ok(124)), 124);
 

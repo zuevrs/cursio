@@ -70,29 +70,29 @@ fn refusals() -> Vec<Row> {
         row("at_work_refusal", "already started {at_work} agents that are still at work", at_work_refusal(7, 6), "wait for one to finish", true),
         row("kept_open_refusal (finished ones)", "already started {open} agents and keeps all of them open", kept_open_refusal(7, 24, 6, 6), "close the finished ones", true),
         row("kept_open_refusal (all at work)", "already started {open} agents and keeps all of them open", kept_open_refusal(7, 6, 6, 6), "wait for one to finish", true),
-        row("orchestration_off_refusal", "refused: subagent orchestration is disabled", orchestration_off_refusal(), "do the work yourself", true),
-        row("too_deep_refusal", "is at subagent depth {parent_depth}", too_deep_refusal(7, 1, 1), "do the work yourself", true),
+        row("orchestration_off_refusal", "refused: worker orchestration is disabled", orchestration_off_refusal(), "do the work yourself", true),
+        row("too_deep_refusal", "is at worker depth {parent_depth}", too_deep_refusal(7, 1, 1), "do the work yourself", true),
         row("too_many_tab_panes_refusal", "refused: a tab may open at most {most} panes", too_many_tab_panes_refusal(8, 9), "open fewer at once", true),
         row("check_idem_table", "refused: idempotence key `{key}`", idem, "use a new key", false),
         row("check_adoption (a pane under itself)", "refused: a pane cannot go under itself", adoption_said(&family, 1, 1), "drop it on another pane", false),
-        row("check_adoption (a pane under its own helper)", "is under pane {pane} already", adoption_said(&family, 1, 2), "drop it on another pane", false),
-        row("too_deep_to_adopt_refusal", "refused: that would put a pane at subagent depth {deepest}", too_deep_to_adopt_refusal(3, 2), "drop it on a pane that is higher up", true),
+        row("check_adoption (a pane under its own worker)", "is under pane {pane} already", adoption_said(&family, 1, 2), "drop it on another pane", false),
+        row("too_deep_to_adopt_refusal", "refused: that would put a pane at worker depth {deepest}", too_deep_to_adopt_refusal(3, 2), "drop it on a pane that is higher up", true),
         row("held_inbox_full", "inputs held until it is idle, which is all it keeps", held_inbox_full(7), "wait for it to be idle", false),
         row("decide_input (the agent waits for the person)", "refused: the agent is waiting for you", input_said(TargetInputState::WaitingForPerson, false), "answer it first", false),
         row("decide_input (the person types)", "refused: the user is typing in that pane", input_said(TargetInputState::Idle, true), "pass --when idle", false),
-        row("permission_refusal", "what a helper asks to be allowed is the user's to allow", permission_refusal(7), "tell the user", false),
+        row("permission_refusal", "what a worker asks to be allowed is the user's to allow", permission_refusal(7), "tell the user", false),
         // The three refusals of a plugin's No at a helper's ask (`agents.answer` with `deny`), each a builder of its own: the table grew by them, no row was loosened.
         row("plugin_deny::unknown_no", "refused: Cursio does not know how this agent says No to its ask", plugin_deny::unknown_no(7), "tell the user", false),
         row("plugin_deny::no_offer_says_no", "refused: no offer on the screen of pane {target} says No", plugin_deny::no_offer_says_no(7), "tell the user", false),
         row("plugin_deny::nothing_asked", "refused: pane {target} asks nothing now", plugin_deny::nothing_asked(7), "wait until it asks", false),
         row("TARGET_BUSY", "refused: target pane is busy", TARGET_BUSY.to_string(), "try again when it is idle", false),
-        row("power::verdict_in", "refused: a helper does not get more power than its Manager", too_much_power, "ask the user to start it", false),
+        row("power::verdict_in", "refused: a worker does not get more power than its Manager", too_much_power, "ask the user to start it", false),
         // A key of the shell's line editor in a start line (a Tab here): the line that runs is not the line that was read, whatever it asks for.
         row("power::editing_key_refusal", "refused: a start line may not hold a {name} key", crate::vendors::power::editing_key_refusal('\t'), "ask the user to start it", false),
         // The right to write into a pane (b2811): a piece that waited 30 s for another call to be written is told to send itself again.
         row("typed_line::still_being_written", "is still being written into pane {pane} by another call", typed_line::still_being_written(7), "send this one again", false),
         row("plugin_refusal", "refused: a plugin that names no agent as its Manager", power_cap::plugin_refusal("demo", crate::vendors::power::Level::Edits), "ask the user to start it", false),
-        row("helper_worktree::refusal", "refused: no Worktree could be made for this helper", crate::helper_worktree::refusal("git said no"), "Tell the user", false),
+        row("helper_worktree::refusal", "refused: no Worktree could be made for this worker", crate::helper_worktree::refusal("git said no"), "Tell the user", false),
         Row {
             builder: "own_pane_refusal (the server, and the tools as `tool: words`)",
             source: "is the pane you are running in",
@@ -209,9 +209,9 @@ fn every_refusal_begins_refused_and_names_a_way_that_is_the_agents_and_tells_nob
 fn the_check_for_a_word_that_changes_a_limit_finds_the_old_words_and_leaves_the_new_ones() {
     // The three sentences that this item took out, word for word.
     for old in [
-        "refused: pane 3 already started 6 agents that are still at work (starting, working or waiting for you); helpers that are finished do not count, so wait for one to finish, or raise `orchestration.max_children` in config.toml or Settings",
-        "refused: subagent orchestration is disabled; set `orchestration.enabled = true` in config.toml or Settings",
-        "refused: pane 5 is at subagent depth 1 (max_depth = 1); raise `orchestration.max_depth` in config.toml or Settings",
+        "refused: pane 3 already started 6 agents that are still at work (starting, working or waiting for you); workers that are finished do not count, so wait for one to finish, or raise `orchestration.max_children` in config.toml or Settings",
+        "refused: worker orchestration is disabled; set `orchestration.enabled = true` in config.toml or Settings",
+        "refused: pane 5 is at worker depth 1 (max_depth = 1); raise `orchestration.max_depth` in config.toml or Settings",
         "close the finished ones, or Increase the number, or edit Settings",
         "edit the config file",
     ] {
@@ -232,10 +232,10 @@ fn the_check_for_a_word_that_changes_a_limit_finds_the_old_words_and_leaves_the_
 fn the_note_that_the_window_shows_is_still_made_from_the_new_words() {
     use crate::refusal_words::{refusal_hint, refusal_note};
     for (said, note, hint) in [
-        (at_work_refusal(3, 6), "refused: 6 agents already; Settings, Agents", "This agent has 6 helpers at work or still open, as many as it may."),
-        (at_work_refusal(3, 1), "refused: 1 agent already; Settings, Agents", "This agent has 1 helper at work or still open, as many as it may."),
-        (kept_open_refusal(3, 24, 5, 6), "refused: 24 agents already; Settings, Agents", "This agent has 24 helpers at work or still open, as many as it may."),
-        (kept_open_refusal(3, 64, 64, 16), "refused: 64 agents already; Settings, Agents", "This agent has 64 helpers at work or still open, as many as it may."),
+        (at_work_refusal(3, 6), "refused: 6 agents already; Settings, Agents", "This agent has 6 workers at work or still open, as many as it may."),
+        (at_work_refusal(3, 1), "refused: 1 agent already; Settings, Agents", "This agent has 1 worker at work or still open, as many as it may."),
+        (kept_open_refusal(3, 24, 5, 6), "refused: 24 agents already; Settings, Agents", "This agent has 24 workers at work or still open, as many as it may."),
+        (kept_open_refusal(3, 64, 64, 16), "refused: 64 agents already; Settings, Agents", "This agent has 64 workers at work or still open, as many as it may."),
         (too_deep_refusal(5, 1, 1), "refused: one level only; Settings, Agents", "An agent that another agent started may not start agents of its own."),
         (too_deep_refusal(5, 2, 2), "refused: 2 levels only; Settings, Agents", "Agents may start agents 2 levels down, no further."),
         (too_deep_to_adopt_refusal(3, 2), "refused: 2 levels only; Settings, Agents", "Agents may start agents 2 levels down, no further."),

@@ -121,10 +121,10 @@ impl Why {
     /// may write, started by a Manager, that could not be given a Worktree. None for the others, which are what was asked (`--same-folder`, a
     /// person's own start) or change nothing (a helper that only reads).
     pub fn words(&self) -> Option<String> {
-        const SHARES: &str = "this helper shares the Folder, as no Worktree can be made";
+        const SHARES: &str = "this worker shares the Folder, as no Worktree can be made";
         match self {
             Why::Person | Why::ReadsOnly | Why::Asked => None,
-            Why::OtherComputer => Some("this helper shares the Folder: a Worktree is not made for a helper on another Computer".to_string()),
+            Why::OtherComputer => Some("this worker shares the Folder: a Worktree is not made for a worker on another Computer".to_string()),
             Why::NoRepository(why) => Some(format!("{SHARES}: {}", one_line(why))),
             Why::NoCommit => Some(format!("{SHARES}: no commit is checked out in it yet")),
         }
@@ -159,7 +159,7 @@ pub enum Verdict {
 /// instead of going around it, as it does for the caps and for the power of a Manager. `why` is git's or the disk's reason, in words.
 pub fn refusal(why: &str) -> String {
     format!(
-        "refused: no Worktree could be made for this helper, so it was not started: {}; nothing was made. Tell the user: a helper that is to work in the Folder itself says --same-folder",
+        "refused: no Worktree could be made for this worker, so it was not started: {}; nothing was made. Tell the user: a worker that is to work in the Folder itself says --same-folder",
         one_line(why)
     )
 }
@@ -370,7 +370,7 @@ fn start_in(top: &Path, folder: &Path, new: &Path) -> (PathBuf, Option<String>) 
             if there.is_dir() {
                 (there, None)
             } else {
-                (new.to_path_buf(), Some(format!("{} is not in the Worktree (git does not have it), so the helper starts at its top", inside.display())))
+                (new.to_path_buf(), Some(format!("{} is not in the Worktree (git does not have it), so the worker starts at its top", inside.display())))
             }
         }
         _ => (new.to_path_buf(), None),

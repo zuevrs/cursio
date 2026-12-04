@@ -1247,7 +1247,7 @@ pub fn verdict_in(asked: Level, name: &str, manager_argv: Option<&[String]>, mod
             Some(row) => format!("{name} is in {} mode, which has less", row.name),
             None => format!("{name} has less"),
         };
-        return Err(format!("refused: a helper does not get more power than its Manager: it asked {} and {has}; {ASK}", asked.asked_words()));
+        return Err(format!("refused: a worker does not get more power than its Manager: it asked {} and {has}; {ASK}", asked.asked_words()));
     }
     Ok(())
 }

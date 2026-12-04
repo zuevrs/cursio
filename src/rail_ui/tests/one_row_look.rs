@@ -54,7 +54,7 @@ fn the_rows_that_open_something_are_one_row_one_height_with_the_chevron_at_the_r
 fn the_words_of_a_row_that_opens_something_are_regular_at_twelve_and_not_bold() {
     let theme = Theme::new(crate::theme::Appearance::Dark);
     for ink in [theme.text_dim, theme.warn] {
-        let style = told(opening_words("3 helpers done", ink));
+        let style = told(opening_words("3 workers done", ink));
         // A weight that is not set is the regular one; the line of the panes was semibold, and no other row of the card that opens something is.
         assert!(style.text.font_weight.is_none_or(|weight| weight.0 <= FontWeight::NORMAL.0), "{:?}", style.text.font_weight);
         assert!(style.text.font_size == Some(px(12.0).into()), "{:?}", style.text.font_size);

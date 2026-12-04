@@ -52,7 +52,7 @@ fn agent_stop_plans_argv_with_answering_codes_and_refuses_own_pane() {
     let prompt = tools.iter().find(|t| t.name == "agent_prompt").expect("agent_prompt");
     assert!(
         prompt.about.contains("waits until its turn ends")
-            && prompt.about.contains("stopping the helper drops it")
+            && prompt.about.contains("stopping the worker drops it")
             && prompt.about.contains("interrupt: true"),
         "{}",
         prompt.about

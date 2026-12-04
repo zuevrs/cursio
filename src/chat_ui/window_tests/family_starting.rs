@@ -1,5 +1,5 @@
 //! The row of a helper whose Thread has not come up, in the family card over the field (`Event::Starting`, `Bar::event_of`): the state word `Starting` in place of the `Idle` or `Started`
-//! that told a person nothing of a slow start, and under the name what the start waits for where the Thread says it. A helper that is not starting is as it was. No agent runs: the window
+//! that told a person nothing of a slow start, and under the name what the start waits for where the Thread says it. A worker that is not starting is as it was. No agent runs: the window
 //! is told the bar by hand, as the workspace tells it at every drawing (what the workspace tells is `workspace/family_starting_tests.rs`'s).
 
 use super::*;

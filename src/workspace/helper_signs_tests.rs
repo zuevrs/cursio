@@ -56,10 +56,10 @@ fn began_by(cx: &mut TestAppContext, view: &Entity<Workspace>, parent: PaneId, k
 
 #[test]
 fn a_manager_says_how_many_helpers_it_has_in_words_for_one_and_for_many() {
-    assert_eq!(helpers_words(1), "1 helper");
-    assert_eq!(helpers_words(2), "2 helpers");
-    assert_eq!(helpers_words(3), "3 helpers");
-    assert_eq!(helpers_words(12), "12 helpers");
+    assert_eq!(helpers_words(1), "1 worker");
+    assert_eq!(helpers_words(2), "2 workers");
+    assert_eq!(helpers_words(3), "3 workers");
+    assert_eq!(helpers_words(12), "12 workers");
 }
 
 #[gpui_kit::test]

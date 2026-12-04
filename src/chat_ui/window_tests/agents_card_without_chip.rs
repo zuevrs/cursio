@@ -18,7 +18,7 @@ const AGENTS: &str = "chat-foot-chip-agents";
 const PLAN: &str = "chat-foot-chip-plan";
 const QUEUE: &str = "chat-foot-chip-queue";
 
-/// A helper that is over and well: the head of a tray that holds only it says `1 agent started`.
+/// A worker that is over and well: the head of a tray that holds only it says `1 agent started`.
 fn done(pane: u32, name: &str) -> Kin {
     Kin { pane, name: name.into(), look: Look::Done, said: Some("Settings page written".into()), offers: None, how: None, mark: None, held: None }
 }

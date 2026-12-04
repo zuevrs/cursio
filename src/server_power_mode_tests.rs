@@ -100,7 +100,7 @@ fn stands(server: &Server) -> (usize, Option<u32>, Option<String>) {
 fn refused(server: &Server, line: &str) -> bool {
     match server.check_power(&launch(line, Some(MANAGER))) {
         Err(said) => {
-            assert!(said.starts_with("refused: a helper does not get more power than its Manager: it asked "), "{said}");
+            assert!(said.starts_with("refused: a worker does not get more power than its Manager: it asked "), "{said}");
             true
         }
         Ok(()) => false,
@@ -401,7 +401,7 @@ fn line_says(panes: &[PaneInfo], lines: &[&str], words: &[&str]) -> Result<(), S
 }
 
 fn refusal_in(mode: &str) -> String {
-    format!("refused: a helper does not get more power than its Manager: it asked for full access and {MANAGER_NAME} is in {mode} mode, which has less; ask the user to start it")
+    format!("refused: a worker does not get more power than its Manager: it asked for full access and {MANAGER_NAME} is in {mode} mode, which has less; ask the user to start it")
 }
 
 #[cfg(unix)]
@@ -463,7 +463,7 @@ fn a_server_from_before_tells_no_mode_and_the_words_decide_as_they_did() {
     assert_eq!(said(FULL), Ok(()));
     assert_eq!(
         said(SAFE),
-        Err("refused: a helper does not get more power than its Manager: it asked for full access and lead has less; ask the user to start it".to_string())
+        Err("refused: a worker does not get more power than its Manager: it asked for full access and lead has less; ask the user to start it".to_string())
     );
 }
 

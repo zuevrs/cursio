@@ -93,7 +93,7 @@ pub(in crate::settings_ui) const FRAME_CURSIO: (&str, &str) = (CURSIO_IN, "cursi
 // The frames that stand behind the fold of the page, More: the file of the agent and its models, what Cursio gives it and says of it, and the frames that were always the rest of the page.
 pub(in crate::settings_ui) const FRAME_FILES: (&str, &str) = (tr_const!("Settings file and models"), "settings file open model id models list typed");
 pub(in crate::settings_ui) const FRAME_TOOLS: (&str, &str) =
-    (tr_const!("Tools, menu and accounts"), "status tools helper power level menu place order small jobs model account accounts add sign-in");
+    (tr_const!("Tools, menu and accounts"), "status tools worker helper power level menu place order small jobs model account accounts add sign-in");
 pub(in crate::settings_ui) const FRAME_HAS: (&str, &str) = (tr_const!("What it has"), "has skills servers rules commands hooks subagents plugins add");
 pub(in crate::settings_ui) const FRAME_SESSIONS: (&str, &str) = (tr_const!("Sessions"), "sessions earlier history project resume");
 pub(in crate::settings_ui) use allowed::FRAME_ALLOWED;

@@ -1,4 +1,4 @@
-//! A helper that is started on Windows: the words that Windows keeps for a device name no helper, and a start line that is typed there (a program with the
+//! A worker that is started on Windows: the words that Windows keeps for a device name no helper, and a start line that is typed there (a program with the
 //! drive of its path and the ending that makes it a program, quoted where the path has a blank) names the agent and asks for the power that the same line
 //! does on a Unix.
 

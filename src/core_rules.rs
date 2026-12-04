@@ -60,8 +60,8 @@ const CORE: &[&str] = &[
     "ssh_agent", "ssh_ask", "start_folder", "start_prompt", "stdio", "stop_watch", "suggest", "switch_timeline",
     "tab_names", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles", "thread_usage", "transfer", "tsp",
     "tsp_cards", "ttyio", "turn_check", "typeahead", "update_check", "update_version", "vendors", "waiting", "wake",
-    "watch", "welcome", "win_exit_words", "win_git", "win_help", "win_install", "window_log", "wire", "workflow_run",
-    "worktree", "zone",
+    "watch", "welcome", "win_exit_words", "win_git", "win_help", "win_install", "window_log", "wire", "worker_word",
+    "workflow_run", "worktree", "zone",
 ];
 
 /// The modules that are the window. `agent_page`, `uninstall` and the twenty that stand with them (`highlight`, ...) have no gate in `main.rs` and are drawn or

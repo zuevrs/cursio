@@ -1,4 +1,4 @@
-//! A plugin's No at a helper's permission ask (`agents.answer` with `deny`, `Server::plugin_deny`). What a helper asks to be allowed is the user's to
+//! A plugin's No at a helper's permission ask (`agents.answer` with `deny`, `Server::plugin_deny`). What a worker asks to be allowed is the user's to
 //! allow, and a plugin can be written by an agent in one turn, so its text at a permission ask is refused whatever it says
 //! (`server_plugin_doors_tests.rs`); the one answer it may give is the agent's own No. What says No is the agent's to say: the card gives the first
 //! word of its refusing offer (`vendors::refusal`), the server reads the helper's screen, takes the one offer that begins with it and presses the keys

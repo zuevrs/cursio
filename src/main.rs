@@ -235,6 +235,7 @@ mod welcome;
 mod window_log;
 mod crash_file;
 mod wire;
+mod worker_word;
 mod worktree;
 mod zone;
 mod catalogue;
@@ -644,7 +645,7 @@ usage: cursio                 open the window
                               is open; with --wait wait for the program to end and end with its code (124 when --timeout runs
                               out); with --close the tab ends by itself when the program ends well, and a program that fails
                               leaves it open, with what it printed, until Return. The arguments of the program go after --.
-                              A command that starts a helper with more power than its Manager has is refused whole, exit 5,
+                              A command that starts a worker with more power than its Manager has is refused whole, exit 5,
                               as cursio spawn refuses it
        cursio --safe          open the window or run the server with all plugins off
        cursio --list          list the panes the session server is running

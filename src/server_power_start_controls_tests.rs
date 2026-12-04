@@ -120,7 +120,7 @@ fn a_start_line_with_no_key_in_it_is_judged_as_it_was_and_a_persons_own_start_is
     }
     // What a start asks for is refused for that, in the words of the cap, and not as a key.
     let said = server.check_power(&Request::Launch(start(FULL_LINE, Some(MANAGER)))).expect_err("full access over a Manager that asks first");
-    assert!(said.starts_with("refused: a helper does not get more power than its Manager: it asked for full access"), "{said}");
+    assert!(said.starts_with("refused: a worker does not get more power than its Manager: it asked for full access"), "{said}");
     // A person's own start: no pane runs the command, or a plain shell does. Nobody is refused for what they type into their own shell.
     for parent in [None, Some(SHELL)] {
         for &(line, _) in KEYED {
@@ -157,7 +157,7 @@ fn what_a_helper_types_on_another_computer_meets_the_cap_of_its_manager() {
     let start = check_helper_power(Some(UNSEEN), &[FULL_LINE]);
     assert_eq!(
         start,
-        Err("refused: a helper does not get more power than its Manager: it asked for full access and pane 4000000000 has less; ask the user to start it".to_string())
+        Err("refused: a worker does not get more power than its Manager: it asked for full access and pane 4000000000 has less; ask the user to start it".to_string())
     );
     // `cursio send`: the text, with its Return and without, and with an agent behind a comment and a new line.
     for (text, enter) in [(FULL_LINE, true), (FULL_LINE, false), ("echo hi # a note\nclaude --dangerously-skip-permissions", true)] {

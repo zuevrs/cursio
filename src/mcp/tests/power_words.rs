@@ -1,7 +1,7 @@
 //! What an agent is told, in the list of tools, of the cap on a helper's power (b193; the owner's `orch_power` A of 2026-10-24: a helper never
 //! starts with more power than its Manager, and the server refuses one that asks for more, `Server::check_power`): each tool that can start an
 //! agent says that such a start is refused whole, with which exit and which words, that nothing is made, and that the Manager's person can
-//! start the wider helper by hand. The text is read here as an agent reads it, from the tool as it is listed.
+//! start the wider worker by hand. The text is read here as an agent reads it, from the tool as it is listed.
 
 use super::*;
 
@@ -53,7 +53,7 @@ fn the_words_that_come_back_begin_as_the_tools_say_and_the_refusal_is_a_failure_
     // The tools say the words begin `refused:`; the server's refusal is the one that begins so, and the command ends with 5 on it.
     let manager = ["claude".to_string()];
     let said = crate::vendors::power::verdict(crate::vendors::power::Level::Full, "lead", Some(&manager[..])).unwrap_err();
-    assert!(said.starts_with("refused: a helper does not get more power than its Manager"), "{said}");
+    assert!(said.starts_with("refused: a worker does not get more power than its Manager"), "{said}");
     assert!(said.ends_with("ask the user to start it"), "{said}");
     // Exit 5 is no answer of these tools (an answer is `fine`), so an agent that gets it gets an error with these words.
     let started = [

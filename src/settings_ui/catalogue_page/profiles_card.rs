@@ -18,7 +18,7 @@ pub(in crate::settings_ui) const PROFILES: &str = tr_const!("Profiles");
 /// One line, as the other cards say theirs (build170 p2), in the 394 points that the card leaves beside its button: what a profile is and where it
 /// is listed. The form says its parts, and the search finds the card by `PROFILES_WORDS` (helper, manager, effort, mode ...).
 pub(in crate::settings_ui) const PROFILES_ABOUT: &str = tr_const!("A named way to start an agent; the + menu lists them");
-pub(in crate::settings_ui) const PROFILES_WORDS: &str = "profiles profile named preset presets way start agent model effort mode when to use helper manager plus menu new thread add remove review plan edit \
+pub(in crate::settings_ui) const PROFILES_WORDS: &str = "profiles profile named preset presets way start agent model effort mode when to use worker helper manager plus menu new thread add remove review plan edit \
      default starts with last used permission";
 
 /// The row that ends the card while there is a profile to choose: which of them a new Thread starts with. Its sentence says what is chosen between, and the first word is

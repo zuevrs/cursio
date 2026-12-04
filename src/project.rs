@@ -47,9 +47,9 @@ usage: cursio project [--pane PANE] [--json] [--machine NAME] VERB ...
   thread ID [--tail N]        the last rows of an earlier Thread of the project (what the person asked, what the agent
                               said, the files it changed), by the session id that a message which names it gives: the
                               last 12 rows, or N, 40 at most; not the Thread of the pane itself, and none of another project
-  notes [add TEXT...]         the notes that the Manager of the project keeps: what its helpers did (Cursio adds a line when
+  notes [add TEXT...]         the notes that the Manager of the project keeps: what its workers did (Cursio adds a line when
                               one starts, finishes, fails or asks) and what the Manager wrote itself, kept across a restart;
-                              `add` puts one line of yours at the end (a helper may not: only a Manager or a person adds)
+                              `add` puts one line of yours at the end (a worker may not: only a Manager or a person adds)
 
 --pane is a pane of the window (a number or a name from `cursio ps`): the project it is in; without it, this folder's.
 A path is from the project's root, and stays inside it: `..` and links that lead out are refused. A file that is not

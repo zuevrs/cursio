@@ -1,5 +1,5 @@
 //! The agent's own helpers in the tray (b2648, way A step 2 of the one list): under the programs that a command left, ONE quiet line, `The agent's own · N`, shut at
-//! rest. A press on it opens a row for each helper, with how long it has been there and no Stop anywhere, and a second press shuts it. It is only a line of the tray: a
+//! rest. A press on it opens a row for each worker, with how long it has been there and no Stop anywhere, and a second press shuts it. It is only a line of the tray: a
 //! Thread whose agent left nothing has no tray and no room for the line, however many helpers it keeps. No agent and no program runs here: the window is told by hand what the
 //! engine would tell it (`Event::Running`, `Event::OwnRunning`).
 
@@ -96,7 +96,7 @@ fn a_press_on_the_line_opens_a_row_for_each_helper_with_how_long_and_no_stop_and
                 let boxes = drawn_at(window, cx, width);
                 let get = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn at {width}: {:?}", names_with(&boxes, "chat-tray")));
                 let (tray, line) = (get("chat-tray"), get("chat-tray-own-line"));
-                assert_eq!(names_with(&boxes, "chat-tray-own-row-").len(), 3, "at {width}: a row for each helper: {:?}", names_with(&boxes, "chat-tray-own"));
+                assert_eq!(names_with(&boxes, "chat-tray-own-row-").len(), 3, "at {width}: a row for each worker: {:?}", names_with(&boxes, "chat-tray-own"));
                 let mut above = line;
                 for n in 0..3 {
                     let (row, label, time) = (get(&format!("chat-tray-own-row-{n}")), get(&format!("chat-tray-own-label-{n}")), get(&format!("chat-tray-own-time-{n}")));

@@ -149,8 +149,8 @@ pub fn server_call_joint() -> &'static str {
 }
 
 /// A call that the agent names by a tool of its own, and whose title is no more than that name (omp's write to the device `xd://agent_start`: the title is `agent_start`, and what the
-/// call is for is beside it), is said as what it does, in words of our own: `Starting a helper` while it goes, `Started a helper` when it did (and when it did not: the row marks that in
-/// its own way, as it does for `Ran`), `Start a helper` when it was stopped before it did. The name is read without its case, its underscores and its spaces. Only a call that a stand-in
+/// call is for is beside it), is said as what it does, in words of our own: `Starting a worker` while it goes, `Started a worker` when it did (and when it did not: the row marks that in
+/// its own way, as it does for `Ran`), `Start a worker` when it was stopped before it did. The name is read without its case, its underscores and its spaces. Only a call that a stand-in
 /// or a recorded trace sends under such a name is here; a call of any other name keeps the words it had (`Calling agent_stop`), and so does one of another kind.
 fn call_by_its_name(tool: &Tool, state: ToolState) -> Option<Said> {
     if tool.kind != "other" {
@@ -158,9 +158,9 @@ fn call_by_its_name(tool: &Tool, state: ToolState) -> Option<Said> {
     }
     let name: String = tool.title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
     let words = match (name.as_str(), state) {
-        ("agentstart", ToolState::Running) => tr!("Starting a helper"),
-        ("agentstart", ToolState::Stopped) => tr!("Start a helper"),
-        ("agentstart", ToolState::Done | ToolState::Failed) => tr!("Started a helper"),
+        ("agentstart", ToolState::Running) => tr!("Starting a worker"),
+        ("agentstart", ToolState::Stopped) => tr!("Start a worker"),
+        ("agentstart", ToolState::Done | ToolState::Failed) => tr!("Started a worker"),
         _ => return None,
     };
     let (verb, object) = words.split_once(' ').unwrap_or((words, ""));

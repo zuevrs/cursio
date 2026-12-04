@@ -196,7 +196,7 @@ pub(super) fn as_asked(entry: &catalogue::Entry, seen: catalogue::State, signed_
 }
 
 /// What a Thread that is a Manager says when it is asked to go on with another agent: its helpers were started from it and report to it.
-pub(super) const MANAGER_LINE: &str = tr_const!("This Thread is a Manager and stays with its agent: its helpers report to it. Open a new Thread to work with another agent");
+pub(super) const MANAGER_LINE: &str = tr_const!("This Thread is a Manager and stays with its agent: its workers report to it. Open a new Thread to work with another agent");
 
 /// What the line that says an agent is at work asks for: a turn that goes on is not cut by a choice, and the Thread's Stop is the one way to end it.
 pub(super) const STOP_FIRST: &str = tr_const!("Stop the agent first, then choose another");

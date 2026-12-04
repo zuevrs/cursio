@@ -1,4 +1,4 @@
-//! A helper that is done for now (b4277): its Thread's engine ended the turn while background tasks of the helper still run, and said how many with the Done
+//! A worker that is done for now (b4277): its Thread's engine ended the turn while background tasks of the helper still run, and said how many with the Done
 //! (`Request::Status::background`). The server puts the count in the report that its Manager is given, a wake for a Thread and a typed `[cursio]` line for a terminal,
 //! and says it in words (`done for now, 2 background tasks still run and will wake it`). A Done with none is the Done it always was, word for word, and a count that
 //! comes with any other state is not kept. The panes are the server's test panes: no program, no terminal, no agent.

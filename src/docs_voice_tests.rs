@@ -1,7 +1,7 @@
 //! The voice of the pages that a person reads first (the owner's words of 2026-11-13: the docs "are not selling, not for the user").
 //!
-//! Two things are held, because both went wrong once and no test saw it. The words of the workshop (a worker, the role that runs the merges, the golden check, `round r52`, a pack,
-//! `build104`, `fix90`, `design12`, `A767`) mean nothing to somebody who has just downloaded the app, and a sentence of more than 45 words in the README or in the guide is not
+//! Two things are held, because both went wrong once and no test saw it. The words of the workshop (the role that runs the merges, the golden check, `round r52`, a pack,
+//! `build104`, `fix90`, `design12`, `A767`; not `worker`, which is the window's own word for an agent that a Manager starts since his A1265 of 2026-12-05) mean nothing to somebody who has just downloaded the app, and a sentence of more than 45 words in the README or in the guide is not
 //! read to its end (the old README had 18 of them, the old guide 17). Both are read from the PROSE of a page, so a command in a block of code may say `build` and a table may
 //! be dense. A word that has to stay, or a sentence that has to stay long, gets a row in a table below with its reason, and a row that nothing needs any more is a fault: the tables only shrink.
 //!
@@ -284,9 +284,7 @@ fn workshop_words(text: &str) -> Vec<Hit> {
         let mut before = "";
         for piece in pieces(line) {
             let lower = piece.to_ascii_lowercase();
-            let kind = if lower == "worker" || lower == "workers" {
-                Some("worker")
-            } else if lower == role || lower == format!("{role}s") {
+            let kind = if lower == role || lower == format!("{role}s") {
                 Some(role)
             } else if lower == "golden" {
                 Some("golden")
@@ -501,7 +499,7 @@ fn fenced_code_is_no_prose() {
     assert!(long_sentences(&text, MOST_WORDS).is_empty());
     let alone = format!("~~~\n{}\n~~~\n", of_words(60));
     assert!(long_sentences(&alone, MOST_WORDS).is_empty());
-    let words = format!("```\nthe worker of the {} ran build104\n```\nA plain line.\n", concat!("orchestr", "ator"));
+    let words = format!("```\nthe {} ran build104\n```\nA plain line.\n", concat!("orchestr", "ator"));
     assert!(workshop_words(&words).is_empty(), "{:?}", workshop_words(&words));
 }
 
@@ -534,11 +532,12 @@ fn a_full_stop_ends_a_sentence_only_before_white_space_and_a_capital_a_quote_a_b
 #[test]
 fn the_words_of_the_workshop_are_found_whole_and_in_any_case() {
     let role = concat!("orchestr", "ator");
-    let line = format!("A Worker ran the {role} and the Golden check in round r52 with build104, fix90 and design12 (A767) in a pack of Packs and {role}s.");
+    let line = format!("The {role} ran the Golden check in round r52 with build104, fix90 and design12 (A767) in a pack of Packs and {role}s.");
     let kinds: Vec<&str> = workshop_words(&line).iter().map(|hit| hit.kind).collect();
-    assert_eq!(kinds, ["worker", role, "golden", "round r", "build+digits", "fix+digits", "design+digits", "A+3 digits", "pack", "pack", role], "{:?}", workshop_words(&line));
-    assert_eq!(workshop_words("The workers ended.").first().map(|hit| hit.text.as_str()), Some("workers"));
-    assert_eq!(workshop_words("a\nb\nA worker\n")[0].line, 3, "the line is the one of the file");
+    assert_eq!(kinds, [role, "golden", "round r", "build+digits", "fix+digits", "design+digits", "A+3 digits", "pack", "pack", role], "{:?}", workshop_words(&line));
+    // Mended to the new fact (his A1265, 2026-12-05): `worker` is the window's own word for an agent that a Manager starts, so a page may say it.
+    assert!(workshop_words("A Worker asks, and the workers end.").is_empty(), "{:?}", workshop_words("A Worker asks, and the workers end."));
+    assert_eq!(workshop_words("a\nb\nA pack\n")[0].line, 3, "the line is the one of the file");
 }
 
 #[test]
@@ -554,9 +553,9 @@ fn a_word_that_only_begins_or_ends_like_a_workshop_word_is_not_one() {
 
 #[test]
 fn a_pardon_that_nothing_needs_is_told_and_one_that_is_needed_is_not() {
-    let table = [("README.md", "golden", "a dog"), ("docs/GUIDE.md", "pack", "a rucksack"), ("README.md", "worker", "a bee")];
+    let table = [("README.md", "golden", "a dog"), ("docs/GUIDE.md", "pack", "a rucksack"), ("README.md", "fix90", "a bee")];
     let gone = unneeded(&table, "README.md", |word| word == "golden");
-    assert_eq!(gone, ["worker"]);
+    assert_eq!(gone, ["fix90"]);
     assert!(unneeded(&table, "docs/GUIDE.md", |_| true).is_empty());
     assert!(unneeded(&[], "README.md", |_| false).is_empty());
 }

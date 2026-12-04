@@ -47,7 +47,7 @@ fn seat(words: &[&str]) -> (Arc<Server>, Kept) {
 /// What the cap says of a start that names no mode, with the way out that the card of Claude Code gives.
 fn refusal(asked: &str) -> String {
     let way = crate::vendors::VendorId::Claude.spec().power.bare.expect("Claude Code says what a plain start begins in").way_out;
-    format!("refused: a helper does not get more power than its Manager: it asked {asked} and pane-{MANAGER} has less; {way}, or ask the user to start it")
+    format!("refused: a worker does not get more power than its Manager: it asked {asked} and pane-{MANAGER} has less; {way}, or ask the user to start it")
 }
 
 #[test]
@@ -67,11 +67,11 @@ fn a_manager_that_asks_is_refused_a_plain_claude_whole_and_told_how_to_start_it(
     // A start that asks for full access is refused in the words that it always was, with no way out added: it did not ask by being silent.
     assert_eq!(
         server.check_power(&launch("claude --dangerously-skip-permissions", Some(MANAGER))),
-        Err(format!("refused: a helper does not get more power than its Manager: it asked for full access and pane-{MANAGER} has less; ask the user to start it"))
+        Err(format!("refused: a worker does not get more power than its Manager: it asked for full access and pane-{MANAGER} has less; ask the user to start it"))
     );
     assert_eq!(
         server.check_power(&launch("claude --permission-mode acceptEdits", Some(MANAGER))),
-        Err(format!("refused: a helper does not get more power than its Manager: it asked to change files without asking and pane-{MANAGER} has less; ask the user to start it")),
+        Err(format!("refused: a worker does not get more power than its Manager: it asked to change files without asking and pane-{MANAGER} has less; ask the user to start it")),
         "a mode that was named is read as it names itself"
     );
 }

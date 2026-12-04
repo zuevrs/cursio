@@ -235,8 +235,8 @@ agents	-	Agents name their tabs
 agents	-	Let agents control Cursio
 agents	-	Agents may start agents
 agents	-	Let agents bring a tab to the front
-agents	-	Helpers open
-agents	-	Close finished helpers
+agents	-	Workers open
+agents	-	Close finished workers
 agents	-	Custom instructions
 agents	-	Profiles
 agents	-	Find an agent

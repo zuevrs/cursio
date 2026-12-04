@@ -165,9 +165,9 @@ pub(super) fn manager_second(line: String, look: Look, message: Option<&str>) ->
     }
 }
 
-/// How the row of a Manager says how many helpers it has: in words, as the card of the agents does (`1 helper`, `3 helpers`), where a branch and a number stood.
+/// How the row of a Manager says how many workers it has: in words, as the card of the agents does (`1 worker`, `3 workers`), where a branch and a number stood.
 pub(super) fn helpers_words(count: usize) -> String {
-    tr_n!(count, "{n} helper", "{n} helpers")
+    crate::worker_word::counted(count as u64)
 }
 
 /// What the line of a script says of a row that has helpers or is one: how many a Manager has (`3 helpers`) and how many ask, and that it is folded and how many

@@ -657,7 +657,7 @@ export class Ctx {
     return (await this.callRaw("panes.spawn", given(opts))).pane;
   }
 
-  /** Closes a pane that this plugin owns, and its helpers when `subtree` (`panes.close`). */
+  /** Closes a pane that this plugin owns, and its workers when `subtree` (`panes.close`). */
   async panesClose(pane, subtree = false) {
     await this.callRaw("panes.close", { pane, subtree: Boolean(subtree) });
   }
@@ -685,7 +685,7 @@ export class Ctx {
     return this.callRaw("agents.answer", { pane, ...given({ option, label }) });
   }
 
-  /** Says No to what a helper's agent pane asks to be allowed. The refusal is the agent's own, and no answer that lets the helper go on can be sent this way (`agents.answer` with `deny`). */
+  /** Says No to what a worker's agent pane asks to be allowed. The refusal is the agent's own, and no answer that lets the worker go on can be sent this way (`agents.answer` with `deny`). */
   agentsDeny(pane) {
     return this.callRaw("agents.answer", { pane, deny: true });
   }

@@ -770,7 +770,7 @@ fn the_persons_limit(key: &str) -> String {
 /// `family::refusal_note` for the rail's note, so the words keep that shape.
 fn at_work_refusal(parent: u32, at_work: u32) -> String {
     format!(
-        "refused: pane {parent} already started {at_work} agents that are still at work (starting, working or waiting for you); helpers that are finished do not count, so wait for one to finish, do the work yourself, or tell the person. {}",
+        "refused: pane {parent} already started {at_work} agents that are still at work (starting, working or waiting for you); workers that are finished do not count, so wait for one to finish, do the work yourself, or tell the person. {}",
         the_persons_limit("orchestration.max_children")
     )
 }
@@ -794,7 +794,7 @@ fn kept_open_refusal(parent: u32, open: u32, at_work: u32, max_children: u32) ->
 /// several panes and by a plugin that starts a pane. `family::refusal_note` reads `orchestration is disabled` and `orchestration.enabled`.
 pub(crate) fn orchestration_off_refusal() -> String {
     format!(
-        "refused: subagent orchestration is disabled, so no agent may start agents here: do the work yourself, or tell the person. {}",
+        "refused: worker orchestration is disabled, so no agent may start agents here: do the work yourself, or tell the person. {}",
         the_persons_limit("orchestration.enabled")
     )
 }
@@ -803,7 +803,7 @@ pub(crate) fn orchestration_off_refusal() -> String {
 /// `family::refusal_note` reads the number after `max_depth =`.
 fn too_deep_refusal(parent: u32, parent_depth: u32, max_depth: u32) -> String {
     format!(
-        "refused: pane {parent} is at subagent depth {parent_depth} (max_depth = {max_depth}); a pane this deep starts no more helpers: do the work yourself, or tell the person. {}",
+        "refused: pane {parent} is at worker depth {parent_depth} (max_depth = {max_depth}); a pane this deep starts no more workers: do the work yourself, or tell the person. {}",
         the_persons_limit("orchestration.max_depth")
     )
 }
@@ -820,7 +820,7 @@ fn too_many_tab_panes_refusal(most: u32, asked: usize) -> String {
 /// reads it, and the person sees the note of `family::refusal_note` and not these words.
 fn too_deep_to_adopt_refusal(deepest: u32, max_depth: u32) -> String {
     format!(
-        "refused: that would put a pane at subagent depth {deepest} (max_depth = {max_depth}); drop it on a pane that is higher up. {}",
+        "refused: that would put a pane at worker depth {deepest} (max_depth = {max_depth}); drop it on a pane that is higher up. {}",
         the_persons_limit("orchestration.max_depth")
     )
 }
@@ -1490,7 +1490,7 @@ pub(crate) struct AskSeen {
 /// does it, the Board and the helper's own pane; an agent that gets them says so to the user (`tell the user`) and goes no further.
 pub(crate) fn permission_refusal(target: u32) -> String {
     format!(
-        "refused: what a helper asks to be allowed is the user's to allow: tell the user, who allows it on the Board or in pane {target}"
+        "refused: what a worker asks to be allowed is the user's to allow: tell the user, who allows it on the Board or in pane {target}"
     )
 }
 
@@ -9221,7 +9221,7 @@ sleep 6
         tell(&path, helper(6, Some(AgentState::Working), "a1", Some("Read main.rs"), false)).unwrap();
         let stepped = heard(&window, |status| status.subagents.iter().any(|sub| sub.activity.is_some()));
         assert_eq!(stepped.serial, started.serial);
-        assert_eq!(stepped.activity, None, "a step of a helper is not a step of the agent");
+        assert_eq!(stepped.activity, None, "a step of a worker is not a step of the agent");
         assert_eq!(stepped.subagents[0].activity.as_deref(), Some("Read main.rs"));
         assert_eq!(stepped.subagents[1].activity, None);
 
@@ -9233,7 +9233,7 @@ sleep 6
         tell(&path, helper(6, None, "ghost", None, true)).unwrap();
         assert!(
             window.hear(Duration::from_millis(700), |_, status| status.is_some()).is_none(),
-            "nothing came of a helper that was never known"
+            "nothing came of a worker that was never known"
         );
 
         // The agent says it is done while a2 still works: that is not the end of the turn (b226, mended to the new fact: this said that the
@@ -9244,7 +9244,7 @@ sleep 6
             window
                 .hear(Duration::from_millis(700), |_, status| status.as_ref().is_some_and(|status| status.state == AgentState::Done))
                 .is_none(),
-            "a Stop is kept while a helper works"
+            "a Stop is kept while a worker works"
         );
         tell(&path, helper(6, None, "a2", Some("Found it too"), true)).unwrap();
         let done = heard(&window, |status| status.state == AgentState::Done);
@@ -11356,7 +11356,7 @@ sleep 6
 
         // The depth: 5 is an agent with an agent under it, so under 1 the one under it would be two agents down.
         let said = ok(&orch(1, 6), 5, 1).unwrap_err();
-        assert!(said.starts_with("refused:") && said.contains("subagent depth 2 (max_depth = 1)") && said.contains("`orchestration.max_depth`"), "{said}");
+        assert!(said.starts_with("refused:") && said.contains("worker depth 2 (max_depth = 1)") && said.contains("`orchestration.max_depth`"), "{said}");
         assert_eq!(ok(&orch(2, 6), 5, 1), Ok(()));
         // A pane that is under a pane that is under a lead is two down for what it would begin; 6 itself is one down from 5, and it goes up to 1.
         assert_eq!(ok(&orch(1, 6), 6, 1), Ok(()));

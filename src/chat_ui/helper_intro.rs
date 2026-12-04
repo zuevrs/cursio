@@ -39,7 +39,7 @@ pub(super) fn delivered_to(items: &[Item], footer: usize) -> Option<String> {
 /// The words in front of the agent's name in the line that opens the Thread: `Helper of`, and then the name as its own chip (`name_chip`), which is a door to the
 /// agent's pane where the pane is still in the window.
 pub(super) fn helper_of_words() -> &'static str {
-    tr!("Helper of")
+    tr!("Worker of")
 }
 
 /// The title of the brief's card: `Brief from Claude Code`.

@@ -65,7 +65,7 @@ fn a_helper_that_is_started_with_the_word_is_refused_where_its_manager_asks_and_
     // Managers that ask: Claude Code in plan mode, Hermes Agent that was started plain (read at the floor now that its card names a word), and one whose words could not be read.
     for manager in [Some("claude --permission-mode plan"), Some("hermes"), Some("hermes acp"), None] {
         let said = refused(manager).expect_err(&format!("{manager:?}: a helper does not get more power than its Manager"));
-        assert!(said.starts_with("refused: a helper does not get more power than its Manager"), "{said}");
+        assert!(said.starts_with("refused: a worker does not get more power than its Manager"), "{said}");
         assert!(said.contains("full access"), "it says what was asked: {said}");
     }
     // Managers that may do as much: Claude Code with every ask off, and Hermes Agent started with the word itself.

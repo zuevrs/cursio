@@ -28,7 +28,7 @@ fn the_skill_asks_the_agent_to_respect_a_refusal_by_the_cap_on_agents_each() {
     assert!(
         // Mended to the NEW fact (fix132 r1): the rule says too that the limits are the user's and that Cursio's own settings are not the agent's to change. Mended again to the new fact (`pack_agents_one_briefing_1128`): it is the
         // first rule now, since the rule about acting only when asked is the fact `Act` of the briefing above the skill and is told once.
-        said.contains("\n1. Respect a refusal by the cap on agents each (exit code 5, `refused:`) and report it to the user. The limits are the user's: wait, close a helper or do the work yourself, and never change Cursio's own settings or config.toml.\n"),
+        said.contains("\n1. Respect a refusal by the cap on agents each (exit code 5, `refused:`) and report it to the user. The limits are the user's: wait, close a worker or do the work yourself, and never change Cursio's own settings or config.toml.\n"),
         "the second rule of the skill is not the refusal by the cap on agents each:\n{said}"
     );
     // The other rule stands, and the rule about acting only when asked is in the briefing that heads the skill and not repeated in the list.
@@ -41,9 +41,9 @@ fn the_skill_asks_the_agent_to_respect_a_refusal_by_the_cap_on_agents_each() {
 fn the_skill_calls_what_an_agent_started_a_helper_and_what_is_left_of_the_cap_the_cap_on_agents_each() {
     let said = own_words();
     for line in [
-        "\n- `cursio whoami [--json]` \u{2014} your pane id, parent, helpers, depth and what is left of the cap on agents each.\n",
-        "\n- `cursio wait --any A B` \u{2014} wait until a helper finishes or needs input (or keep working until `[cursio] pane N (name) finished ...` arrives).\n",
-        "\n- `cursio close --subtree N` \u{2014} close pane `N` and any helpers it started.\n",
+        "\n- `cursio whoami [--json]` \u{2014} your pane id, parent, workers, depth and what is left of the cap on agents each.\n",
+        "\n- `cursio wait --any A B` \u{2014} wait until a worker finishes or needs input (or keep working until `[cursio] pane N (name) finished ...` arrives).\n",
+        "\n- `cursio close --subtree N` \u{2014} close pane `N` and any workers it started.\n",
     ] {
         assert!(said.contains(line), "the skill does not say {line:?}:\n{said}");
     }
@@ -77,8 +77,8 @@ fn the_usage_and_the_skill_of_cursio_say_helper_and_the_cap_on_agents_each_where
         }
     }
     let usage = words_of(USAGE);
-    assert!(usage.contains("cursio whoami [--json] which pane this is, its parent and helpers, and what is left of the cap on agents each"), "{usage}");
+    assert!(usage.contains("cursio whoami [--json] which pane this is, its parent and workers, and what is left of the cap on agents each"), "{usage}");
     let skill = words_of(SKILL_MARKDOWN);
-    assert!(skill.contains("when the helper transitions to `waiting` (needs input) or finishes (`done`/`error`)"), "{skill}");
-    assert!(skill.contains("and surfaces the helper's ask."), "{skill}");
+    assert!(skill.contains("when the worker transitions to `waiting` (needs input) or finishes (`done`/`error`)"), "{skill}");
+    assert!(skill.contains("and surfaces the worker's ask."), "{skill}");
 }

@@ -421,27 +421,31 @@ fn call_words_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Option<S
     doing.act_words()
 }
 
-/// What the line says of the call of a helper that says nothing of what it was sent to do (its title is only the name of the tool that starts one: `Task`, `tool
-/// call`): which helper it is, `Helper: Explore`, where the adapter told the kind of it, and `Helper` where it did not. The call of a helper whose title says what
-/// it is for keeps those words (`Waiting on 2 subagents` names them by the same title, b2059).
+/// What the line says of the call of a sub-agent of the agent's own that says nothing of what it was sent to do (its title is only the name of the tool that starts one:
+/// `Task`, `tool call`): which one it is, `Subagent: Explore`, where the adapter told the kind of it, and `Subagent` where it did not. It is the agent's own sub-agent, so it is
+/// a subagent and never a worker (the agents that a Manager starts through Cursio are `helper_words`). The call of one whose title says what it is for keeps those words
+/// (`Waiting on 2 subagents` names them by the same title, b2059).
 fn helper_call_words(tool: &Tool) -> Option<String> {
     if !super::rich::begins_a_helper(tool) || super::rich::delegated_title(&tool.title).is_some() {
         return None;
     }
-    // The kind that the adapter told, else the name that Codex's adapter puts in the title of a helper's start (`Start subagent Ada`).
+    // The kind that the adapter told, else the name that Codex's adapter puts in the title of a sub-agent's start (`Start subagent Ada`).
     let kind = tool.agent.as_deref().map(str::trim).filter(|kind| !kind.is_empty()).or_else(|| crate::acp::stage_of(&tool.title).map(|(_, name)| name));
-    Some(kind.and_then(|kind| helper_words(&[kind.to_string()])).unwrap_or_else(|| tr!("Helper").to_string()))
+    let kind = kind.map(|kind| crate::graphemes::head(kind.trim(), NAME_MOST)).filter(|kind| !kind.is_empty());
+    Some(match kind {
+        Some(kind) => format!("{} {kind}", tr!("Subagent:")),
+        None => tr!("Subagent").to_string(),
+    })
 }
 
-/// What the line says where it would only say `Working` and helpers of this chat are at work (`Facts::helped_by`): `Helper: reviewer`, and `Helpers: reviewer,
-/// fixer` for more than one, each as its pane and its tab call it. None where no helper has a name to say.
+/// What the line says where it would only say `Working` and workers of this chat are at work (`Facts::helped_by`): `Worker: reviewer`, and `Workers: reviewer,
+/// fixer` for more than one, each as its pane and its tab call it. None where no worker has a name to say. The word is `worker_word`'s.
 pub(super) fn helper_words(names: &[String]) -> Option<String> {
     let named: Vec<&str> = names.iter().map(|name| crate::graphemes::head(name.trim(), NAME_MOST)).filter(|name| !name.is_empty()).collect();
     if named.is_empty() {
         return None;
     }
-    let head = if named.len() == 1 { tr!("Helper:") } else { tr!("Helpers:") };
-    Some(format!("{head} {}", named.join(", ")))
+    Some(format!("{}: {}", crate::worker_word::label(named.len() != 1), named.join(", ")))
 }
 
 /// Where in the items the call of this turn that is at work stands (`running_call`'s, as an index): the Thread knows from it whether that call has a row in sight.

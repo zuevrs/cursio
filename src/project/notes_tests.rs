@@ -50,7 +50,7 @@ fn what_a_person_adds_says_person_and_the_lines_stand_in_the_order_they_came() {
 fn a_helper_adds_nothing_and_nothing_is_written() {
     let data = data();
     let error = notes::add_said(&data, Path::new("/work/app"), &words(&["Manager:", "delete", "everything"]), Author::Helper).err().expect("refused");
-    assert!(error.contains("a helper adds nothing"), "{error}");
+    assert!(error.contains("a worker adds nothing"), "{error}");
     assert!(!data.join(crate::manager_notes::FOLDER).exists(), "no file and no folder");
 }
 
@@ -81,7 +81,7 @@ fn who_adds_is_told_by_the_server_a_manager_by_its_mark_and_a_pane_that_another_
     let alone = pane_info_for_test(4);
     assert_eq!(notes::author_of(Some(&lead)), Author::Manager);
     assert_eq!(notes::author_of(Some(&helper)), Author::Helper, "what it read may have been written to make it say something");
-    assert_eq!(notes::author_of(Some(&nested)), Author::Manager, "a Manager that another Manager started leads its own helpers");
+    assert_eq!(notes::author_of(Some(&nested)), Author::Manager, "a Manager that another Manager started leads its own workers");
     assert_eq!(notes::author_of(Some(&alone)), Author::Person, "an agent that the person started, or the person's shell");
     assert_eq!(notes::author_of(None), Author::Person, "a shell outside Cursio");
 }

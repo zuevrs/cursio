@@ -75,13 +75,13 @@ fn a_start_that_cannot_keep_the_word_is_told_so_before_it_starts_anything() {
 fn the_usage_the_skill_and_the_completions_say_the_flag_and_its_three_words() {
     let usage = usage_of_start();
     assert!(usage.contains("[--notify end|stuck|off]"), "{usage}");
-    assert!(usage.contains("--notify says when the helper wakes its Manager") && usage.contains("stuck only when it asks or fails"), "{usage}");
+    assert!(usage.contains("--notify says when the worker wakes its Manager") && usage.contains("stuck only when it asks or fails"), "{usage}");
     assert!(usage.contains("the person's window shows every end of it either way"), "the flag is no silence for the person: {usage}");
     let skill: String = skill_markdown().split_whitespace().collect::<Vec<_>>().join(" ");
     let at = skill.find("`cursio agent start [--name").expect("the verb is in the skill");
     let line = &skill[at..skill.len().min(at + 3200)];
     assert!(line.contains("[--notify <end|stuck|off>]"), "{line}");
-    assert!(line.contains("`stuck` only when the helper asks or fails, `off` never"), "{line}");
+    assert!(line.contains("`stuck` only when the worker asks or fails, `off` never"), "{line}");
     assert!(line.contains("it needs a parent pane"), "{line}");
     // Fish says a long option as `-l notify`, the others as the flag itself.
     for (shell, said) in [(crate::completions::Shell::Zsh, "--notify"), (crate::completions::Shell::Bash, "--notify"), (crate::completions::Shell::Fish, "-l notify")] {

@@ -190,7 +190,7 @@ fn a_helper_whose_worktree_cannot_be_made_is_refused_with_the_reason_and_nothing
     // Placed, it is a refusal that begins `refused:` (exit 5), with the reason in it and no start in the shared Folder.
     let placer = Placer::new(&config, Caller::Manager, false, false, &top.to_string_lossy(), |_| Ok(()));
     let said = placer.place("codex --full-auto", &Called::default()).unwrap_err();
-    assert!(said.starts_with("refused: no Worktree could be made for this helper, so it was not started: "), "{said}");
+    assert!(said.starts_with("refused: no Worktree could be made for this worker, so it was not started: "), "{said}");
     assert!(said.contains("cannot be made: "), "{said}");
     assert!(branches(&top).is_empty());
     let _ = fs::remove_dir_all(&dir);
@@ -237,9 +237,9 @@ fn a_manager_s_helper_is_placed_in_a_worktree_only_after_the_caps_and_the_power_
 
     // A refusal of the look is a refusal of the start: nothing is made, not a folder and not a branch.
     let before = branches(&top);
-    let refusing = Placer::new(&config, Caller::Manager, false, false, &top.to_string_lossy(), |_| Err("refused: a helper does not get more power than its Manager".into()));
+    let refusing = Placer::new(&config, Caller::Manager, false, false, &top.to_string_lossy(), |_| Err("refused: a worker does not get more power than its Manager".into()));
     let said = refusing.place("claude --dangerously-skip-permissions", &Called { name: Some("wide"), ..Called::default() }).unwrap_err();
-    assert!(said.starts_with("refused: a helper does not get more power"), "{said}");
+    assert!(said.starts_with("refused: a worker does not get more power"), "{said}");
     assert_eq!(branches(&top), before);
     assert!(!dir.join("app-worktrees").join("wide").exists());
 
@@ -262,7 +262,7 @@ fn a_command_that_starts_several_helpers_judges_every_one_before_it_makes_any() 
     let (dir, top) = repository("judge");
     let config = plain();
     let placer = Placer::new(&config, Caller::Manager, false, false, &top.to_string_lossy(), |line| {
-        if line.contains("wide") { Err("refused: a helper does not get more power than its Manager".to_string()) } else { Ok(()) }
+        if line.contains("wide") { Err("refused: a worker does not get more power than its Manager".to_string()) } else { Ok(()) }
     });
     let before = branches(&top);
     let first = placer.judge("codex --full-auto").unwrap();

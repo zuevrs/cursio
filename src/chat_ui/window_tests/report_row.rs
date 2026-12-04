@@ -163,7 +163,7 @@ fn a_report_of_more_than_a_line_has_a_chevron_that_unfolds_all_of_it_and_folds_i
                 assert!(words.0 + words.2 <= chevron.0 + 0.5, "{width}: its words end where its chevron begins: {words:?} {chevron:?}");
                 assert!(chevron.0 + chevron.2 <= width + 0.5, "{width}: and the chevron is inside the pane: {chevron:?}");
             }
-            // Open: all of what the helper said is drawn, in as many lines as it takes, and the rows under it move down by as much.
+            // Open: all of what the worker said is drawn, in as many lines as it takes, and the rows under it move down by as much.
             let (under_rest, three_rest) = (rest["msg-row-4"], rest["chat-report-3"]);
             click_on(window, cx, "chat-report-more-2");
             let open = frames_of(window, cx);

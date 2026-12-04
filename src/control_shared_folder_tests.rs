@@ -7,7 +7,7 @@ use crate::wire::{PaneStatus, pane_info_for_test};
 const THERE: &str = "/tmp/project";
 
 /// The words for pane 4 (builder), which is what most tests expect to be told.
-const NOTE: &str = "note: pane 4 (builder) works in this Folder already; helpers that write at the same time need a Worktree each (worktree_new with agent and prompt)";
+const NOTE: &str = "note: pane 4 (builder) works in this Folder already; workers that write at the same time need a Worktree each (worktree_new with agent and prompt)";
 
 /// A helper of pane 1 (the caller) that runs `process` in `folder`.
 fn helper(id: u32, name: Option<&str>, process: &str, folder: &str) -> PaneInfo {
@@ -132,7 +132,7 @@ fn with_two_helpers_there_the_oldest_is_named_and_one_without_a_name_is_told_by_
     let plain = [helper(4, None, "claude", THERE), helper(5, None, "claude", THERE)];
     assert_eq!(
         note(&plain, 5).as_deref(),
-        Some("note: pane 4 works in this Folder already; helpers that write at the same time need a Worktree each (worktree_new with agent and prompt)")
+        Some("note: pane 4 works in this Folder already; workers that write at the same time need a Worktree each (worktree_new with agent and prompt)")
     );
 }
 

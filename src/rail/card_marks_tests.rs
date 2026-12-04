@@ -164,7 +164,7 @@ fn no_text_of_any_script_makes_the_card_panic_or_say_a_blank_block() {
             }
             // The row over the helpers says a count and a word of the state, whatever the helper's own words were.
             let row = kids_words(&kin_of(&card.agent));
-            assert_eq!(row, "1 helper done", "{reply:?}");
+            assert_eq!(row, "1 worker done", "{reply:?}");
         }
     });
 }

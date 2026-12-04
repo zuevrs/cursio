@@ -332,7 +332,7 @@ impl Workspace {
             menu.separator().item(
                 crate::controls::menu_item(move |_, _| {
                     let tick = shown.then(|| probe::named(div().flex_none().child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text)), || "strip-helpers-tick".to_string()).into_any_element());
-                    probe::named(list_line(tick, theme.text).child(div().flex_1().min_w_0().truncate().child(tr!("Show quiet helpers in the strip"))), || "strip-helpers-fold".to_string())
+                    probe::named(list_line(tick, theme.text).child(div().flex_1().min_w_0().truncate().child(tr!("Show quiet workers in the strip"))), || "strip-helpers-fold".to_string())
                 })
                 .on_click(move |_, window, cx| {
                     line_this.update(cx, |this, cx| this.helpers_do(HelpersDo::Fold, head, window, cx)).ok();

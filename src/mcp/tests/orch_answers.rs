@@ -67,7 +67,7 @@ fn pane_keys_and_agent_prompt_descriptions_explain_esc_stop_and_queued_prompt_dr
     );
     let agent_prompt = tools.iter().find(|t| t.name == "agent_prompt").unwrap();
     assert!(
-        agent_prompt.about.contains("waits until its turn ends") && agent_prompt.about.contains("stopping the helper drops it"),
+        agent_prompt.about.contains("waits until its turn ends") && agent_prompt.about.contains("stopping the worker drops it"),
         "agent_prompt description must explain queued prompt drop on stop: {}",
         agent_prompt.about
     );

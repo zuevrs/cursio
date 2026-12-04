@@ -1,5 +1,5 @@
 //! What an agent's MCP server tells the session server about who it runs for, and what an agent is told when the server refuses it a
-//! helper's permission (the owner's `orch_power` A of 2026-10-24: an agent may answer a helper's questions and may not allow what a
+//! helper's permission (the owner's `orch_power` A of 2026-10-24: an agent may answer a worker's questions and may not allow what a
 //! helper asks to be allowed). The server's side of it is `server_answer_guard_tests.rs`; the whole way, from the tool to a helper's
 //! screen, is `answer_guard_gui.sh`.
 
@@ -54,8 +54,8 @@ fn the_tools_say_that_an_agent_answers_a_helpers_questions_and_that_what_it_asks
     let tools = all_tools(&Options::default());
     let about = |name: &str| tools.iter().find(|tool| tool.name == name).unwrap_or_else(|| panic!("{name}")).about;
     let answer = about("agent_answer");
-    assert!(answer.contains("answer a helper's questions") && answer.contains("the user's to allow"), "{answer}");
-    assert!(answer.contains("the Board") && answer.contains("the helper's pane"), "where the user allows it: {answer}");
+    assert!(answer.contains("answer a worker's questions") && answer.contains("the user's to allow"), "{answer}");
+    assert!(answer.contains("the Board") && answer.contains("the worker's pane"), "where the user allows it: {answer}");
     assert!(!answer.contains("unless the user said otherwise"), "no word of the user's lets an agent allow it: {answer}");
     for name in ["pane_send", "pane_keys", "agent_prompt"] {
         let about = about(name);

@@ -280,7 +280,7 @@ impl Refusal {
             Refusal::NotWorking { id, state: State::Interrupted } => {
                 format!("refused: workflow {id} was interrupted (Cursio was restarted or its agent went): take it up again first with cursio workflow resume {id}")
             }
-            Refusal::NotWorking { id, state: State::Stopped } => format!("refused: workflow {id} was stopped: do not start more helpers for it (cursio workflow resume {id} takes it up again, if the person wants that)"),
+            Refusal::NotWorking { id, state: State::Stopped } => format!("refused: workflow {id} was stopped: do not start more workers for it (cursio workflow resume {id} takes it up again, if the person wants that)"),
             Refusal::NotWorking { id, state } => format!("refused: workflow {id} is {} already", state.word()),
             Refusal::NotResumable { id, state } => format!("refused: workflow {id} is {}, which is not a run to take up again", state.word()),
             Refusal::NoNext(id) => format!("workflow {id} has no phase waiting after the one at work: name one (cursio workflow phase NAME) or end the run (cursio workflow done)"),
@@ -834,7 +834,7 @@ pub fn list_text(runs: &[WorkflowRun]) -> String {
     lines.join("\n")
 }
 
-/// One run in full, as `cursio workflow status` prints it: where it stands, its phases, and each helper of it with how it stands. `now` is the server's clock when it was told.
+/// One run in full, as `cursio workflow status` prints it: where it stands, its phases, and each worker of it with how it stands. `now` is the server's clock when it was told.
 pub fn status_text(run: &WorkflowRun, now: u64) -> String {
     let span = |from: u64, to: u64| crate::elapsed::took_secs(to.saturating_sub(from));
     let mut out = format!("workflow {}: {}\n", run.id, run.title);
@@ -856,11 +856,11 @@ pub fn status_text(run: &WorkflowRun, now: u64) -> String {
         run.calls.iter().filter(|call| call.how == Some(lineage::End::Done)).count(),
         run.calls.iter().filter(|call| matches!(call.how, Some(lineage::End::Failed | lineage::End::Lost | lineage::End::Closed))).count(),
     );
-    out.push_str(&format!("helpers:  {} ({working} at work, {done} done, {failed} failed or gone)\n", run.calls.len()));
+    out.push_str(&format!("workers:  {} ({working} at work, {done} done, {failed} failed or gone)\n", run.calls.len()));
     for call in run.calls.iter().take(12) {
         let phase = call.phase.and_then(|phase| run.phases.get(phase as usize)).map(|phase| format!(" [{}]", phase.title)).unwrap_or_default();
         let said = call.said.as_deref().map(|said| format!(": {said}")).unwrap_or_default();
-        out.push_str(&format!("  {}{phase}: {}{said}\n", if call.name.is_empty() { "helper" } else { &call.name }, call_word(call)));
+        out.push_str(&format!("  {}{phase}: {}{said}\n", if call.name.is_empty() { "worker" } else { &call.name }, call_word(call)));
     }
     if run.calls.len() > 12 {
         out.push_str(&format!("  and {} more\n", run.calls.len() - 12));

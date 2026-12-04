@@ -62,7 +62,7 @@ fn a_row_says_the_name_the_agent_how_it_ended_and_how_long_ago() {
     assert_eq!(said("builder", None, End::Done, 300), pair("builder", "Done 5m ago"), "no agent to name: only how it ended");
     // A helper that had no name is told by its agent, once; with neither it is a Helper.
     assert_eq!(said("", Some("Codex"), End::Done, 300), pair("Codex", "Done 5m ago"));
-    assert_eq!(said("  ", None, End::Done, 300), pair("Helper", "Done 5m ago"));
+    assert_eq!(said("  ", None, End::Done, 300), pair("Worker", "Done 5m ago"));
     // A name that was typed with spaces round it is the name.
     assert_eq!(said(" builder ", Some("Codex"), End::Done, 300).0, "builder");
 }

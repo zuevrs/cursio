@@ -25,7 +25,7 @@ use std::rc::Rc;
 const AGENTS: &str = "chat-foot-chip-agents";
 const SHORT: [&str; 3] = ["Allow once", "Always allow", "Reject"];
 
-/// A helper that is over and well.
+/// A worker that is over and well.
 fn done(pane: u32, name: &str) -> Kin {
     Kin { pane, name: name.into(), look: Look::Done, said: Some("Settings page written".into()), offers: None, how: None, mark: None, held: None }
 }
@@ -59,7 +59,7 @@ fn open_and_stop_are_two_pictures_of_24_points_at_the_end_of_the_row_and_no_word
         }
         assert!(near(stop.0, open.0 + open.2), "Stop stands against Open: {open:?} then {stop:?}");
         assert!(near(stop.0 + stop.2, list.0 + list.2 - design::card::PAD), "the last picture ends at the padding of the card: {stop:?} in {list:?}");
-        // A helper that is over has Open alone, at the same place where the last picture of a row ends.
+        // A worker that is over has Open alone, at the same place where the last picture of a row ends.
         let (open_5, row_5) = (boxes["chat-family-open-5"], boxes["chat-family-row-5"]);
         assert!(near(open_5.2, 24.0) && near(open_5.3, 24.0) && !boxes.contains_key("chat-family-stop-5"), "a helper that is over has no Stop: {:?}", names_with(&boxes, "chat-family-"));
         assert!(near(open_5.0 + open_5.2, list.0 + list.2 - design::card::PAD), "and its Open ends at the same place: {open_5:?} in {list:?}");

@@ -34,7 +34,7 @@ fn a_helper_is_put_under_the_pane_its_start_names_though_that_pane_never_started
     assert_eq!(seat_helper(&server, LAUNCHED_FROM + 1, 99), Some(99));
     // The only numbers it refuses are the helper's own and one of a pane under it.
     assert_eq!(server.valid_parent_pane(LAUNCHED_FROM, Some(LAUNCHED_FROM)), None);
-    assert_eq!(server.valid_parent_pane(STRANGER, Some(LAUNCHED_FROM)), None, "the helper stands under 7, so 7 cannot go under it");
+    assert_eq!(server.valid_parent_pane(STRANGER, Some(LAUNCHED_FROM)), None, "the worker stands under 7, so 7 cannot go under it");
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn the_wake_report_of_a_helper_is_typed_into_the_agent_whose_number_the_start_na
     server.say_test_pane(LAUNCHED_FROM, AgentState::Done, Some("claude"), Some("the build is green"));
     server.flush_parent_inbox(STRANGER, Instant::now() + Duration::from_secs(3));
 
-    let typed = stranger.try_recv().expect("the report is typed into the pane that was named, which is not the helper's Manager");
+    let typed = stranger.try_recv().expect("the report is typed into the pane that was named, which is not the worker's Manager");
     let typed = String::from_utf8_lossy(&typed).into_owned();
     assert!(
         typed.starts_with(&format!("[cursio] pane {LAUNCHED_FROM} (")) && typed.contains("the build is green"),
@@ -57,7 +57,7 @@ fn the_wake_report_of_a_helper_is_typed_into_the_agent_whose_number_the_start_na
     );
     let pane = server.pane(STRANGER).expect("the pane");
     let helpers = lock(&pane.inner).status.as_ref().map(|status| status.subagents.len());
-    assert_eq!(helpers, Some(1), "and the helper is counted among the helpers of that pane");
+    assert_eq!(helpers, Some(1), "and the worker is counted among the workers of that pane");
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn a_helper_that_asks_a_question_turns_the_pane_it_was_put_under_to_waiting() {
 
     let pane = server.pane(STRANGER).expect("the pane");
     let inner = lock(&pane.inner);
-    let status = inner.status.as_ref().expect("the status of the pane the helper was put under");
+    let status = inner.status.as_ref().expect("the status of the pane the worker was put under");
     assert_eq!(status.state, AgentState::Waiting, "an agent that asked nothing is shown as waiting for its person");
     assert!(status.message.as_deref().is_some_and(|said| said.contains("Run the tests?")), "{:?}", status.message);
 }
@@ -106,7 +106,7 @@ fn the_caps_of_a_start_count_the_children_and_the_depth_of_the_pane_it_names() {
     server.add_test_pane(9, Some(8), "claude", None);
     refused_by_caps(&server, 9);
     let refused = server.launch(start(9)).unwrap_err();
-    assert!(refused.starts_with("refused:") && refused.contains("pane 9 is at subagent depth"), "{refused}");
+    assert!(refused.starts_with("refused:") && refused.contains("pane 9 is at worker depth"), "{refused}");
 
     // Without a parent there is nothing to count: that start is the one that goes on to open a terminal.
     assert_eq!(server.check_caps(None), Ok(()));

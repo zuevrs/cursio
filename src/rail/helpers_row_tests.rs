@@ -100,21 +100,21 @@ fn the_one_row_says_how_many_helpers_there_are_and_how_they_stand_in_the_words_t
     let _tidy = Tidy;
     let words = |subagents: Vec<Subagent>, kids: &[Look]| kids_words(&kin_of(&family(Look::Done, subagents, kids)));
     // The scene of the design: one subagent and two panes, all done.
-    assert_eq!(words(vec![helper("general", true)], &[Look::Done, Look::Done]), "3 helpers done");
+    assert_eq!(words(vec![helper("general", true)], &[Look::Done, Look::Done]), "3 workers done");
     // The word for one and the word for many; a pane is a helper to a person, as a subagent is.
-    assert_eq!(words(vec![helper("general", true)], &[]), "1 helper done");
-    assert_eq!(words(Vec::new(), &[Look::Done, Look::Done]), "2 helpers done");
+    assert_eq!(words(vec![helper("general", true)], &[]), "1 worker done");
+    assert_eq!(words(Vec::new(), &[Look::Done, Look::Done]), "2 workers done");
     // At work: all of them, and some of them.
-    assert_eq!(words(vec![helper("general", false)], &[]), "1 helper working");
-    assert_eq!(words(vec![helper("a", false), helper("b", false)], &[Look::Working]), "3 helpers working");
-    assert_eq!(words(vec![helper("a", false), helper("b", true)], &[Look::Done]), "3 helpers \u{b7} 1 working");
+    assert_eq!(words(vec![helper("general", false)], &[]), "1 worker working");
+    assert_eq!(words(vec![helper("a", false), helper("b", false)], &[Look::Working]), "3 workers working");
+    assert_eq!(words(vec![helper("a", false), helper("b", true)], &[Look::Done]), "3 workers \u{b7} 1 working");
     // What asks or failed is told in the words that every list of panes has for it (`family::with_standing`), and the row says no more of what works.
-    assert_eq!(words(vec![helper("a", false)], &[Look::Waiting]), "2 helpers \u{b7} 1 needs you");
-    assert_eq!(words(Vec::new(), &[Look::Error, Look::Done]), "2 helpers \u{b7} 1 failed");
-    assert_eq!(words(Vec::new(), &[Look::Waiting, Look::Error, Look::Working]), "3 helpers \u{b7} 1 needs you, 1 failed");
+    assert_eq!(words(vec![helper("a", false)], &[Look::Waiting]), "2 workers \u{b7} 1 needs you");
+    assert_eq!(words(Vec::new(), &[Look::Error, Look::Done]), "2 workers \u{b7} 1 failed");
+    assert_eq!(words(Vec::new(), &[Look::Waiting, Look::Error, Look::Working]), "3 workers \u{b7} 1 needs you, 1 failed");
     // A pane that runs and has said nothing is no helper that is done: it is counted, and no word of how it stands is made up for it.
-    assert_eq!(words(Vec::new(), &[Look::Idle, Look::Idle]), "2 helpers");
-    assert_eq!(words(Vec::new(), &[Look::Idle, Look::Done]), "2 helpers");
+    assert_eq!(words(Vec::new(), &[Look::Idle, Look::Idle]), "2 workers");
+    assert_eq!(words(Vec::new(), &[Look::Idle, Look::Done]), "2 workers");
 }
 
 #[test]

@@ -22,7 +22,7 @@ fn helper_of(parent: Option<PaneId>, id: PaneId, process: &str, name: &str) -> P
 }
 
 /// Opens a window of `size` points with `tabs`, the first pane of `tabs[manager_tab]` running `process` as a Manager. The window follows the
-/// rule these tests are about, `helpers_open = "beside"`: a helper joins its Manager's tab (the default is a tab of its own for each helper,
+/// rule these tests are about, `helpers_open = "beside"`: a helper joins its Manager's tab (the default is a tab of its own for each worker,
 /// which `kids_beside`'s own tests pin).
 fn open_manager(cx: &mut TestAppContext, size: (f32, f32), tabs: &[&[PaneId]], manager_tab: usize, process: &str) -> Opened {
     let tabs: Vec<Vec<PaneId>> = tabs.iter().map(|ids| ids.to_vec()).collect();

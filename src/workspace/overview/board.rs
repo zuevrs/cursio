@@ -48,7 +48,7 @@ pub(in crate::workspace) enum Act {
     Stop,
     /// Ask to merge the pull request of the task on GitHub: the sheet that comes first is the one place it is done (`merge.rs`).
     Merge,
-    /// Start a helper that is over again, in the session it was in (`trays_closed.rs`): the button of a row under a Manager's card. No card
+    /// Start a worker that is over again, in the session it was in (`trays_closed.rs`): the button of a row under a Manager's card. No card
     /// of the Board offers it.
     BringBack,
 }

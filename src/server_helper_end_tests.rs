@@ -381,7 +381,7 @@ fn a_helper_that_was_lost_at_work_is_told_once_when_its_manager_is_back_to_hear_
             ],
             "thread {thread}"
         );
-        // Once for each helper: the next look, and the one after it, has nothing.
+        // Once for each worker: the next look, and the one after it, has nothing.
         server.tell_lost(&manager, Instant::now());
         assert!(heard(&keyboard, thread).is_empty(), "thread {thread}: told once");
         // And a server that starts again after this one does not tell it again either.

@@ -1,5 +1,5 @@
 //! A plain shell that an agent typed into is that agent's hands until a person types in it (`night_manager_helpers_hostile`). Two rules of the owner hold for
-//! an agent and are kept at the door of the server: it never allows what a helper asks to be allowed (`Server::gate_input`), and a helper it starts has no more
+//! an agent and are kept at the door of the server: it never allows what a worker asks to be allowed (`Server::gate_input`), and a helper it starts has no more
 //! power than it has (`Server::check_power`). Both took a plain shell for a PERSON's ("a person typed it there"), so an agent that typed
 //! `cursio answer 5 1` or `cursio agent start -- claude --dangerously-skip-permissions` into a shell of its own, one `pane_send` away, was a person: the helper's
 //! ask was allowed by the agent and the helper started with all the power. The shell that an agent typed into last, and no person since, is the agent's.
@@ -55,7 +55,7 @@ fn manager_types(server: &Server, line: &str) -> InputDecision {
 
 fn is_the_guards_refusal(decision: &InputDecision) -> bool {
     matches!(decision, InputDecision::Refuse(message)
-        if message.starts_with("refused: ") && message.contains("what a helper asks to be allowed is the user's to allow") && message.contains(&format!("pane {HELPER}")))
+        if message.starts_with("refused: ") && message.contains("what a worker asks to be allowed is the user's to allow") && message.contains(&format!("pane {HELPER}")))
 }
 
 /// A helper that the shell starts, as `cursio agent start` run in it asks the server (`CURSIO_PANE` of the shell is the claim).
@@ -71,7 +71,7 @@ fn what_a_person_presses_through_a_shell_is_still_allowed_and_what_the_manager_p
     // The Manager types a line into that shell (a `pane_send`): from now on the shell is the Manager's hands.
     assert_eq!(manager_types(&server, "cursio answer 2120 1"), InputDecision::Send);
     let decision = allows(&server, Some(SHELL));
-    assert!(is_the_guards_refusal(&decision), "the agent allowed a helper's ask through a shell it typed into: {decision:?}");
+    assert!(is_the_guards_refusal(&decision), "the agent allowed a worker's ask through a shell it typed into: {decision:?}");
     // The Manager's own press is refused as it was, and a person at the window is still let through.
     assert!(is_the_guards_refusal(&allows(&server, Some(MANAGER))));
     assert_eq!(allows(&server, None), InputDecision::Send, "a person at a command line with no pane");
@@ -95,8 +95,8 @@ fn a_helper_that_a_manager_has_a_shell_start_has_no_more_power_than_the_manager(
     assert_eq!(start_from_the_shell(&server, full), Ok(()), "a person at the shell");
     // The Manager (plan mode) types the start into it: the shell is its hands, so the helper is judged by the Manager.
     assert_eq!(manager_types(&server, &format!("cursio agent start --terminal -- {full}")), InputDecision::Send);
-    let refused = start_from_the_shell(&server, full).expect_err("the Manager's helper asked for more than the Manager has");
-    assert!(refused.starts_with("refused: a helper does not get more power than its Manager: it asked for full access"), "{refused}");
+    let refused = start_from_the_shell(&server, full).expect_err("the Manager's worker asked for more than the Manager has");
+    assert!(refused.starts_with("refused: a worker does not get more power than its Manager: it asked for full access"), "{refused}");
     assert!(refused.contains(&format!("pane {MANAGER}")) || refused.contains("has less"), "{refused}");
     // What the Manager has it may give: a plain start of a helper that asks nothing is let through.
     assert_eq!(start_from_the_shell(&server, "codex"), Ok(()), "a start that asks for nothing is never refused");

@@ -172,9 +172,9 @@ fn a_helper_that_names_no_mode_is_refused_under_a_manager_that_asks_with_the_way
     let asked = asked_by("claude");
     let refusal = verdict_in(asked, "Ada", Some(&safe), None).expect_err("a plain Claude Code is above a Manager that asks");
     // The words of `verdict_in` are what they were; the way out is put in by the one who asks the card (`with_way_out`).
-    assert_eq!(refusal, "refused: a helper does not get more power than its Manager: it asked to change files without asking and Ada has less; ask the user to start it");
+    assert_eq!(refusal, "refused: a worker does not get more power than its Manager: it asked to change files without asking and Ada has less; ask the user to start it");
     let told = with_way_out(refusal.clone(), ["claude"], asked);
-    assert!(told.starts_with("refused: a helper does not get more power than its Manager: it asked to change files without asking and Ada has less; "), "{told}");
+    assert!(told.starts_with("refused: a worker does not get more power than its Manager: it asked to change files without asking and Ada has less; "), "{told}");
     assert!(told.contains("--permission-mode plan") && told.contains("manual"), "the way out names the words that start it so: {told}");
     assert!(told.ends_with(", or ask the user to start it"), "and the person is still the last way out: {told}");
     // The Manager that may change files lets it start.

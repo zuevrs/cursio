@@ -1,5 +1,5 @@
 //! The two doors a plugin had that an agent does not. A plugin can be written by an agent in one turn, so what a plugin asks of the server is
-//! an agent's request, and the two rules that hold an agent hold it: what a helper asks to be allowed is the user's to allow
+//! an agent's request, and the two rules that hold an agent hold it: what a worker asks to be allowed is the user's to allow
 //! (`Server::gate_input`, `guard_answer`), and a helper never starts with more power than its Manager (`check_power`).
 //!
 //! - `agents.answer` types the answer at a helper that waits; at a permission ask it is refused in the words and with the code of an agent's
@@ -185,7 +185,7 @@ fn the_other_doors_of_a_plugin_were_closed_at_a_waiting_pane_already_and_stay_so
 // ---- agents.start and panes.spawn -------------------------------------------------------------------------------------------------------------
 
 fn refusal(asked: &str) -> String {
-    format!("refused: a helper does not get more power than its Manager: it asked {asked} and pane-{MANAGER} has less; ask the user to start it")
+    format!("refused: a worker does not get more power than its Manager: it asked {asked} and pane-{MANAGER} has less; ask the user to start it")
 }
 
 /// What a plugin that names no agent as its Manager is told when it asks for `asked`.
@@ -295,7 +295,7 @@ fn a_pane_that_is_not_there_is_an_agents_and_counts_as_a_manager_that_asks_first
     let (server, _heard) = seat();
     let said = start(&server, EDITS_LINE, None, Some(999)).expect_err("refused");
     assert_eq!(said.0, ERR_REFUSED);
-    assert!(said.1.starts_with("refused: a helper does not get more power than its Manager: it asked to change files without asking"), "{}", said.1);
+    assert!(said.1.starts_with("refused: a worker does not get more power than its Manager: it asked to change files without asking"), "{}", said.1);
 }
 
 #[test]

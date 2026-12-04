@@ -20,7 +20,7 @@ use crate::rail::Look;
 const AGENTS: &str = "chat-foot-chip-agents";
 const SHORT: [&str; 3] = ["Allow once", "Always allow", "Reject"];
 
-/// A helper that is over and well.
+/// A worker that is over and well.
 fn done(pane: u32, name: &str) -> Kin {
     Kin { pane, name: name.into(), look: Look::Done, said: Some("Settings page written".into()), offers: None, how: None, mark: None, held: None }
 }

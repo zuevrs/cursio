@@ -11,12 +11,12 @@ fn words(line: &str) -> Vec<String> {
 
 /// A refusal that the start words decided.
 fn old(asked: &str, name: &str) -> String {
-    format!("refused: a helper does not get more power than its Manager: it asked {asked} and {name} has less; ask the user to start it")
+    format!("refused: a worker does not get more power than its Manager: it asked {asked} and {name} has less; ask the user to start it")
 }
 
 /// A refusal that the mode of the Manager decided.
 fn by_mode(asked: &str, name: &str, mode: &str) -> String {
-    format!("refused: a helper does not get more power than its Manager: it asked {asked} and {name} is in {mode} mode, which has less; ask the user to start it")
+    format!("refused: a worker does not get more power than its Manager: it asked {asked} and {name} is in {mode} mode, which has less; ask the user to start it")
 }
 
 #[test]

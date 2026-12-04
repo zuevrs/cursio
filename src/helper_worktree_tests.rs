@@ -117,7 +117,7 @@ fn what_is_said_of_a_shared_folder_is_a_few_plain_words_and_only_where_it_is_new
         (Why::NoCommit, "no commit is checked out"),
     ] {
         let words = why.words().unwrap_or_else(|| panic!("{why:?} says nothing"));
-        assert!(words.starts_with("this helper shares the Folder"), "{words}");
+        assert!(words.starts_with("this worker shares the Folder"), "{words}");
         assert!(!words.contains("repositories") && !words.to_lowercase().contains("machine"), "{words}: not the old words");
         assert!(words.contains(word), "{words} does not say {word}");
         assert!(words.contains("Worktree"), "{words}: in the window's word");

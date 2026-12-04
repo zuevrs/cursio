@@ -49,7 +49,7 @@ fn a_helper_row_has_open(cx: &mut gpui_kit::TestAppContext) {
         window.bounds_changed(cx);
         crate::probe::forget_named("rail-");
         let seen = drawn(window, cx, &["rail-kids-toggle", "rail-kid-1", "rail-kid-open-1", "rail-kid-2", "rail-kid-open-2"]);
-        // Each helper is a row of the height the card counts, with its own Open at the right end of it, inside it and on its middle.
+        // Each worker is a row of the height the card counts, with its own Open at the right end of it, inside it and on its middle.
         for n in [1, 2] {
             let (row, open) = (seen.of(&format!("rail-kid-{n}")), seen.of(&format!("rail-kid-open-{n}")));
             assert!(is(row[3], rail::KID_ROW), "row {n} is as tall as the card counts it: {row:?}");

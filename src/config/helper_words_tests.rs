@@ -18,11 +18,11 @@ fn a_config_file_that_is_made_afresh_says_helpers_and_not_children_or_orchestrat
     for old in ["child", "orchestration cap", "orchestration limit"] {
         assert!(!lower.contains(old), "the file that a person gets says `{old}`");
     }
-    // What it says instead is read back from the file, not from the constant: helpers, at work, and the second ceiling.
+    // What it says instead is read back from the file, not from the constant: workers, at work, and the second ceiling. Mended to the new fact (the word for an agent that a Manager starts is `workers`).
     let at = written.find("# [orchestration]").expect("the file has the table");
     let over: Vec<&str> = written[..at].lines().rev().take_while(|line| line.starts_with('#')).collect();
     let over = over.into_iter().rev().collect::<Vec<_>>().join("\n");
-    assert!(over.contains("helpers") && over.contains("at work") && over.contains("four times") && over.contains("64"), "{over}");
+    assert!(over.contains("workers") && over.contains("at work") && over.contains("four times") && over.contains("64"), "{over}");
 }
 
 #[test]

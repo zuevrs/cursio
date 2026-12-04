@@ -8229,7 +8229,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Profiles: a name for one way of starting an agent (Settings, Agents). Each has a name, an agent (one of the agents Cursio
 # knows: claude, codex, omp, pi, cursor, opencode, gemini, grok, dsh), and what it starts with: a model, an effort and a mode, as
 # that agent words them, and one line that says when to use it. The `+` menu of the tab strip lists them, and a Manager reads them
-# through `cursio agent list` and starts a helper by one (`cursio agent start --profile Review`). A helper never starts with more
+# through `cursio agent list` and starts a worker by one (`cursio agent start --profile Review`). A worker never starts with more
 # power than its Manager, and that includes the power of the profile's mode. Leave a key out for the agent's own.
 # A name at the top of this file in default_profile is the profile that New Thread starts (Settings, Agents, "New Thread
 # starts with"): its agent, with its model, effort and mode. Left out, a new Thread is the agent that was used last.
@@ -8242,15 +8242,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # mode = "plan"
 # when_to_use = "A second look at a change before it is merged"
 
-# Helpers: how far an agent in a pane may go when it starts other panes or agents
+# Workers: how far an agent in a pane may go when it starts other panes or agents
 # (`cursio agent start`, `cursio spawn`). A `max_depth` of 1 lets a Manager start
-# helpers, and refuses helpers of helpers; a `max_children` of 6 limits how many
-# helpers one Manager may have at work at once (an agent that is starting, working
+# workers, and refuses workers of workers; a `max_children` of 6 limits how many
+# workers one Manager may have at work at once (an agent that is starting, working
 # or waiting for you counts; one that is done or has failed does not). The panes it
 # keeps open, finished ones too, are held to four times that many, and to 64 at most.
-# `helpers_open` says where a helper opens: "tab" is a tab of its own, listed under its
+# `helpers_open` says where a worker opens: "tab" is a tab of its own, listed under its
 # Manager's row; "beside" puts the first two beside the Manager in its tab. `helpers_close` closes
-# the tab of a helper that has finished, once you have looked at it and it has stood that long:
+# the tab of a worker that has finished, once you have looked at it and it has stood that long:
 # "never" leaves it, "5m", "30m" or "1h" closes it. A pinned tab stays.
 # [orchestration]
 # enabled = true

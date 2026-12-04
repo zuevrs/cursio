@@ -1,5 +1,5 @@
 //! The clause of the built-in skill about Claude's sandbox: a Manager reads, where it reads how a helper is started, that a sandbox that the person turned on in
-//! Claude Code makes `git worktree add` and a helper's commit fail read-only, and the two ways round it. The same words come as the line of a refusal
+//! Claude Code makes `git worktree add` and a worker's commit fail read-only, and the two ways round it. The same words come as the line of a refusal
 //! (`worktree/sandbox_note_tests.rs`); the skill is no longer than it was, for the clause is one more sentence of an existing line.
 
 use super::*;
@@ -14,7 +14,7 @@ fn the_skill_says_what_a_claude_sandbox_does_to_a_worktree_and_to_a_commit_and_t
     for name_tabs in [false, true] {
         let skill = flat(&builtin_cursio_skill_md_with(name_tabs));
         for words in [
-            "If the person turned on Claude's sandbox, `git worktree add` and a helper's commit fail read-only:",
+            "If the person turned on Claude's sandbox, `git worktree add` and a worker's commit fail read-only:",
             "use the `worktree_new` tool, or put `cursio` in `sandbox.excludedCommands`.",
         ] {
             assert!(skill.contains(words), "the skill (names on: {name_tabs}) does not say {words:?}: {skill}");

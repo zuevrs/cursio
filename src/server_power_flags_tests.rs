@@ -29,7 +29,7 @@ fn start(line: &str, parent: Option<u32>) -> Request {
 }
 
 fn refusal(asked: &str) -> String {
-    format!("refused: a helper does not get more power than its Manager: it asked {asked} and pane-{MANAGER} has less; ask the user to start it")
+    format!("refused: a worker does not get more power than its Manager: it asked {asked} and pane-{MANAGER} has less; ask the user to start it")
 }
 
 const FULL: &str = "for full access";

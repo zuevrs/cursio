@@ -120,7 +120,7 @@ fn two_families_are_two_runs_and_a_tab_between_them_is_in_neither() {
 }
 
 /// `with_helper_chips` as it was written before the helpers that stand were worked out once for each nest and the places were looked up in sets: each tab asked every nest what stands after
-/// its chip, and each of those asked the whole row for each helper. The way that is the book's, to hold the quick one to.
+/// its chip, and each of those asked the whole row for each worker. The way that is the book's, to hold the quick one to.
 fn by_the_book(items: Vec<Item>, nests: &[HelperChip]) -> Vec<Item> {
     let shown = |ix: usize| items.iter().any(|item| matches!(item, Item::Tab(at) if *at == ix));
     let live: Vec<&HelperChip> = nests.iter().filter(|nest| shown(nest.head)).collect();
@@ -199,7 +199,7 @@ fn a_row_of_families(tabs: usize) -> (Vec<Item>, Vec<HelperChip>) {
 
 #[test]
 fn the_chips_of_a_row_of_hundreds_of_tabs_are_made_far_quicker_than_the_book_makes_them() {
-    // The book asks every nest what stands after its chip for each tab, and each answer scans the row for each helper, so the time it takes grows with the cube of the row: 600 tabs and 150 nests
+    // The book asks every nest what stands after its chip for each tab, and each answer scans the row for each worker, so the time it takes grows with the cube of the row: 600 tabs and 150 nests
     // took it a tenth of a second in a test build (105 ms, measured). The way that works it out once for each nest and looks the places up in sets goes through the row once. Both are timed on
     // the same row at the same time, so that a loaded machine slows both and the test says how many times quicker and not how many milliseconds.
     let (items, nests) = a_row_of_families(900);

@@ -1,4 +1,4 @@
-//! A call that the agent names by a tool of its own, and that the row said by that name (`Calling agent_start`), is said as what it does, in words of our own (`Starting a helper`). Only the calls that a
+//! A call that the agent names by a tool of its own, and that the row said by that name (`Calling agent_start`), is said as what it does, in words of our own (`Starting a worker`). Only the calls that a
 //! stand-in or a recorded trace sends under such a name have their words here: omp's write to the device `xd://agent_start` (`acp/tests/device_rows.rs` and `omp_host_tools.rs`) is a call of the kind
 //! `other` whose title is the name of the tool and whose arguments are what omp said it was for. A call of another name keeps the words that it had.
 
@@ -28,7 +28,7 @@ const TRACED: &[(&str, &str, &str, Words)] = &[(
     "agent_start",
     "other",
     "Starting first omp agent",
-    [("Starting", "a helper"), ("Started", "a helper"), ("Started", "a helper"), ("Start", "a helper")],
+    [("Starting", "a worker"), ("Started", "a worker"), ("Started", "a worker"), ("Start", "a worker")],
 )];
 
 const STATES: [ToolState; 4] = [ToolState::Running, ToolState::Done, ToolState::Failed, ToolState::Stopped];
@@ -57,7 +57,7 @@ fn a_call_that_a_trace_sends_by_the_raw_name_of_a_tool_is_said_as_what_it_does_w
 fn a_call_of_another_name_keeps_its_words() {
     // The words that these calls had before, for the names of tools that no trace sends a title for: left as they are.
     for (title, kind, args) in [
-        ("agent_stop", "other", Some("Stopping the helper")),
+        ("agent_stop", "other", Some("Stopping the worker")),
         ("agent_list", "other", None),
         ("todo_read", "other", Some("Reading the to-dos")),
         ("list_mcp_resources", "other", None),

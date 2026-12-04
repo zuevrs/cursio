@@ -54,7 +54,7 @@ fn family(kinds: &[Helper]) -> (Arc<Server>, Vec<mpsc::Receiver<Vec<u8>>>) {
             Helper::Says(state) => server.say_test_pane(helper, *state, Some("claude"), None),
             Helper::LeftTheShell | Helper::Ended => server.say_test_pane(helper, AgentState::Working, Some("claude"), None),
         }
-        let pane = server.pane(helper).expect("the helper that was just seated");
+        let pane = server.pane(helper).expect("the worker that was just seated");
         let mut inner = lock(&pane.inner);
         match kind {
             // What `watch_panes` does when the shell is back in the foreground: the status goes, the time of the last word stays, and the look
@@ -84,14 +84,14 @@ fn judged(server: &Server, orch: &config::OrchestrationConfig) -> Result<(), Str
 #[test]
 fn six_helpers_that_have_finished_do_not_stop_the_seventh_start() {
     let (server, _keyboards) = family(&all(6, DONE));
-    assert_eq!(judged(&server, &orch(6)), Ok(()), "six helpers that are done take no place");
+    assert_eq!(judged(&server, &orch(6)), Ok(()), "six workers that are done take no place");
 }
 
 #[test]
 fn six_helpers_at_work_stop_the_seventh_start_whether_they_are_starting_working_or_waiting() {
     for kind in [Helper::Starting, WORKING, WAITING] {
         let (server, _keyboards) = family(&all(6, kind));
-        let refused = judged(&server, &orch(6)).expect_err(&format!("six helpers that are {kind:?} fill the cap"));
+        let refused = judged(&server, &orch(6)).expect_err(&format!("six workers that are {kind:?} fill the cap"));
         assert!(
             refused.starts_with("refused:")
                 && refused.contains("pane 4200 already started 6 agents that are still at work")
@@ -333,7 +333,7 @@ fn whoami_tells_the_room_that_a_start_would_find_and_the_two_ceilings() {
     assert_eq!(judged(&server, &orch(6)), Ok(()), "what it says is what a start finds");
     let text = crate::control::whoami_text(&told);
     assert!(
-        text.contains("max_children=6 (4 remaining; helpers at work count, finished ones do not, and at most 24 may stay open)"),
+        text.contains("max_children=6 (4 remaining; workers at work count, finished ones do not, and at most 24 may stay open)"),
         "{text}"
     );
 
@@ -364,7 +364,7 @@ fn the_command_line_does_not_count_an_agent_that_left_its_shell_nor_a_shell() {
         info.status = None;
     }
     let relations = crate::control::relations_of(&panes, &config);
-    assert_eq!(working_children_of(&relations, MANAGER), Vec::<u32>::new(), "six shells are no helpers at work");
+    assert_eq!(working_children_of(&relations, MANAGER), Vec::<u32>::new(), "six shells are no workers at work");
     assert_eq!(live_children_of(&relations, MANAGER).len(), 6, "though they are still open, for the second ceiling");
     assert_eq!(check_orchestration_caps(&config.orchestration, &relations, Some(MANAGER)), Ok(()));
     // The ones that say they are done take no place either, whatever their program.

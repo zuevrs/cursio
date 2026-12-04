@@ -21,7 +21,7 @@ fn agent_start_calls_the_agent_it_starts_a_helper() {
     // Mended to the new fact (b5039): the text stopped saying where the helper's answer is read (`pane_read` says it), so the sentence ends after `needs input`; the words
     // that name the helper, its subagent bar and its wake are what this holds, as before.
     assert!(
-        start.about.contains("Unlike `pane_spawn`, the helper shows in this pane's subagent bar, wakes this pane when it ends or needs input."),
+        start.about.contains("Unlike `pane_spawn`, the worker shows in this pane's subagent bar, wakes this pane when it ends or needs input."),
         "{}",
         start.about
     );

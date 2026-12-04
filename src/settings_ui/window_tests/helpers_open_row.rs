@@ -1,4 +1,4 @@
-//! The row `Helpers open` on the Agents page, in the card of the page for every agent and above More (`helpers_open`): two choices, In tabs and Beside the Manager, that write
+//! The row `Workers open` on the Agents page, in the card of the page for every agent and above More (`helpers_open`): two choices, In tabs and Beside the Manager, that write
 //! the word of the file and nothing else; the sentence under the title says what the chosen one does; it is there whatever the file says, so no fold opens for it; a search finds the
 //! row by the words a person has.
 
@@ -12,13 +12,13 @@ fn the_row_has_two_choices_and_a_press_on_the_second_writes_beside_and_on_the_fi
     let (picked, _listening) = listen(cx, &view);
     assert!(said(cx, &view).contains("helpers open: tab\n"), "a helper opens in a tab until the file says otherwise: {}", said(cx, &view));
     let boxes = into_view(cx, handle, &view, "helpers-open-beside-the-manager");
-    for name in ["helpers-open-in-tabs", "helpers-open-beside-the-manager", "settings-row-helpers-open"] {
+    for name in ["helpers-open-in-tabs", "helpers-open-beside-the-manager", "settings-row-workers-open"] {
         assert!(boxes.has(name), "{name} is on the Agents page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("helpers")).collect::<Vec<_>>());
     }
     // Mended to the new fact: the row holds for every agent, so it is in the card above More and the caps of agents that start agents (which stay behind More) are under it.
     super::agents_calm::open_more(cx, handle, &view);
     let boxes = into_view(cx, handle, &view, "helpers-open-beside-the-manager");
-    let (caps, row) = (boxes.at("agent-each-up"), boxes.at("settings-row-helpers-open"));
+    let (caps, row) = (boxes.at("agent-each-up"), boxes.at("settings-row-workers-open"));
     assert!(row.y < caps.y, "the row is in the card, above the caps that are behind More: {caps:?} {row:?}");
     click(cx, handle, "helpers-open-beside-the-manager");
     assert_eq!(*picked.borrow(), [Pick::HelpersOpen(HelpersOpen::Beside)], "a press on a choice writes the word of that choice, and nothing else");
@@ -62,7 +62,7 @@ fn a_search_for_where_helpers_open_finds_the_row_on_the_agents_page(cx: &mut Tes
         drawn(cx, handle);
         let hits = cx.update(|cx| view.read(cx).results_shown.clone());
         assert!(
-            hits.iter().any(|(page, found, _)| *page == Page::Agents && *found == "Helpers open"),
+            hits.iter().any(|(page, found, _)| *page == Page::Agents && *found == "Workers open"),
             "searching for {query:?} finds the row on Agents: {hits:?}"
         );
     }

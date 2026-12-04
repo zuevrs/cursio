@@ -1,5 +1,5 @@
 //! The tile has ONE dot and the card says an agent's helpers ONCE (his A991g, design A). The tile of an agent that had helpers showed a big dot and up to three small
-//! dots, one for each pane it began; its card said it three times (a line `Started 1 subagent`, a block `Agents · 1 done` with a row for each helper, and a line
+//! dots, one for each pane it began; its card said it three times (a line `Started 1 subagent`, a block `Agents · 1 done` with a row for each worker, and a line
 //! `2 panes`). The helpers it told of (subagents) and the panes it began stand in the card as ONE folded row (`3 helpers done`) that opens ONE list of rows of one
 //! look, each with its state word and the arrow that opens it. The scene is what the agent's hooks say of OpenCode that asked a helper about the weather.
 
@@ -17,7 +17,7 @@ fn scene(kids: &[Look]) -> (Vec<Agent>, Card) {
     rail::clear_slot_controls();
     let mut agents = vec![agent(1, Look::Done)];
     agents[0].name = "OpenCode".to_string();
-    agents[0].task = Some("ask a helper what the weather is".to_string());
+    agents[0].task = Some("ask a worker what the weather is".to_string());
     agents[0].subagents = vec![helper("general", true)];
     for (at, look) in kids.iter().enumerate() {
         let pane = 2 + at as u32;
@@ -27,7 +27,7 @@ fn scene(kids: &[Look]) -> (Vec<Agent>, Card) {
         rail::set_parent(&(None, pane), Some((None, 1)));
     }
     rail::set_family(&agents);
-    rail::set_last_reply(&(None, 1), Some("The helper says it is nine degrees and cloudy".to_string()));
+    rail::set_last_reply(&(None, 1), Some("The worker says it is nine degrees and cloudy".to_string()));
     rail::set_doing(&(None, 1), Some((Doing { tally: Tally::of_kinds(&["subagent"]), ..Doing::default() }, 0)));
     let card = plain_card(agents[0].clone());
     (agents, card)
@@ -121,7 +121,7 @@ fn the_card_says_its_helpers_once_in_one_folded_row_and_a_press_lists_all_of_the
     // What the card says: what it was asked, what it answered and the one row. No line `Started 1 subagent` (the turn started one) and no block `Agents · 1 done`.
     assert_eq!(rail::blocks_of(&card, false).iter().map(rail::Block::name).collect::<Vec<_>>(), ["task", "said", "kids"]);
     let kin = rail::kin_of(&card.agent);
-    assert_eq!(rail::kids_words(&kin), "3 helpers done");
+    assert_eq!(rail::kids_words(&kin), "3 workers done");
 
     let seen = draw(cx, handle, &card, &["rail-kids-toggle", "rail-kids-toggle-words", "rail-kids-toggle-chevron"]);
     assert!(is(seen.of("rail-kids-toggle")[3], rail::ACTIVITY), "{:?}", seen.of("rail-kids-toggle"));
@@ -186,7 +186,7 @@ fn the_list_shows_the_first_five_and_a_row_that_says_how_many_are_left(cx: &mut 
     // The subagent and six panes, of which one asks and one is at work: seven, and the list has room for five.
     let (agents, card) = scene(&[Look::Done, Look::Done, Look::Waiting, Look::Done, Look::Working, Look::Done]);
     let (handle, _events) = open_card(cx, &agents, &card);
-    assert_eq!(rail::kids_words(&rail::kin_of(&card.agent)), "7 helpers \u{b7} 1 needs you");
+    assert_eq!(rail::kids_words(&rail::kin_of(&card.agent)), "7 workers \u{b7} 1 needs you");
     // Open it by the press a person makes.
     draw(cx, handle, &card, &["rail-kids-toggle"]);
     cx.update_window(handle, |_, window, cx| click(window, cx, "rail-kids-toggle")).unwrap();

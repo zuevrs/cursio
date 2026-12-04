@@ -486,7 +486,7 @@ impl Feed {
 /// and that it starts an agent only when it is asked to. One line, so that any program takes it as one piece, and it does not end with
 /// Enter: the person reads it first.
 pub fn brief_words() -> String {
-    "You lead the agents you start from this pane. Read how with `cursio --skill` and your notes with `cursio project notes`. A helper you start that may write files gets a Worktree of its own (a Task on the Board; `--same-folder` keeps it in this Folder); one that only reads shares it. To wait for a pull request's checks, call `checks` with `wait`. Start an agent only when I ask you to.".to_string()
+    "You lead the agents you start from this pane. Read how with `cursio --skill` and your notes with `cursio project notes`. A worker you start that may write files gets a Worktree of its own (a Task on the Board; `--same-folder` keeps it in this Folder); one that only reads shares it. To wait for a pull request's checks, call `checks` with `wait`. Start an agent only when I ask you to.".to_string()
 }
 
 #[cfg(test)]
@@ -768,7 +768,7 @@ mod tests {
             assert_ne!(row, note, "the window's language is not the note's: {state:?} {said:?}");
             assert!(row.starts_with(' ') && !row.contains("needs you") && !row.contains("is done") && !row.contains("failed"), "{row}");
             if let Some(words) = said {
-                assert!(row.contains(words), "what the helper said is said as it was: {row}");
+                assert!(row.contains(words), "what the worker said is said as it was: {row}");
             }
             assert!(note.contains("needs you") || note.contains("is done") || note.contains("failed"), "the note is English in every language: {note}");
         }

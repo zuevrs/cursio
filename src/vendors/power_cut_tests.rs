@@ -231,7 +231,7 @@ fn a_cut_start_is_refused_in_the_words_of_a_full_ask_and_no_way_out_is_told() {
     assert_eq!(asked, Level::Full);
     // The words are those of a start that asks for full access, as they were: no sentence is made for a line that was cut.
     let said = verdict_in(asked, "Ada", Some(&manager), None).expect_err("a start that was cut and names an agent asks for more than a Manager that asks");
-    assert_eq!(said, "refused: a helper does not get more power than its Manager: it asked for full access and Ada has less; ask the user to start it");
+    assert_eq!(said, "refused: a worker does not get more power than its Manager: it asked for full access and Ada has less; ask the user to start it");
     assert_eq!(Err(said.clone()), verdict_in(Level::Full, "Ada", Some(&manager), None));
     assert_eq!(with_way_out(said.clone(), [cut.as_str()], asked), said);
     // A plain start of Claude Code in what is read (which asks for what auto mode lets it do) and a cut after it: it is the cut that asks for full access, and no way out is told for it.

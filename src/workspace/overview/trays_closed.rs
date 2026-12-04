@@ -82,9 +82,9 @@ fn row_of(manager: PaneId, closed: &Closed, note: Option<String>, waiting: bool)
     let (title, words) = match (name.is_empty(), agent) {
         (false, Some(agent)) => (name.to_string(), format!("{agent} \u{b7} {ended}")),
         (false, None) => (name.to_string(), ended),
-        // A helper that had no name is told by its agent, which then says no more than once.
+        // A worker that had no name is told by its agent, which then says no more than once.
         (true, Some(agent)) => (agent.to_string(), ended),
-        (true, None) => (tr!("Helper").to_string(), ended),
+        (true, None) => (tr!("Worker").to_string(), ended),
     };
     let way = match (&closed.way, closed.no_way) {
         (Some(_), _) => Ok(()),

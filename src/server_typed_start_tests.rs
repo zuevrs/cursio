@@ -61,7 +61,7 @@ fn seat(words: &[&str]) -> Seat {
 }
 
 fn refusal(asked: &str) -> String {
-    format!("refused: a helper does not get more power than its Manager: it asked {asked} and pane-{MANAGER} has less; ask the user to start it")
+    format!("refused: a worker does not get more power than its Manager: it asked {asked} and pane-{MANAGER} has less; ask the user to start it")
 }
 
 /// What a plugin that names no agent as its Manager is told when it asks for `asked`.
@@ -114,7 +114,7 @@ fn a_line_that_an_agent_types_into_a_plain_shell_is_a_start_and_meets_the_cap_of
     // An agent that cannot be found is an agent that asks first, as `check_power` takes it for a start.
     let seat = seat(SAFE);
     let replies = say(&seat, SHELL, EDITS_LINE, true, Some(999));
-    assert!(error_of(&replies).is_some_and(|said| said.starts_with("refused: a helper does not get more power than its Manager: it asked to change files")), "{replies:?}");
+    assert!(error_of(&replies).is_some_and(|said| said.starts_with("refused: a worker does not get more power than its Manager: it asked to change files")), "{replies:?}");
     assert!(seat.shell.recv_timeout(NONE).is_err());
 }
 

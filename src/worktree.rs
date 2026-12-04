@@ -2272,11 +2272,11 @@ pub const USAGE: &str = "\
                               the repository's: its command is shown first, and
                               is not run without this; --no-setup is what it does
                               anyway); with --agent, the agent started in it as a
-                              Thread helper (or --terminal for its own screen); a
-                              helper that asks for more power than its Manager has
+                              Thread worker (or --terminal for its own screen); a
+                              worker that asks for more power than its Manager has
                               is refused whole before the worktree is made: exit 5,
                               a line that begins `refused:` and says what it asked
-                              for; the Manager's person can start the wider helper
+                              for; the Manager's person can start the wider worker
                               by hand. Every refusal exits 5, the orchestration
                               caps' too (an older Cursio exited 2 for that), and a
                               wrong command exits 2

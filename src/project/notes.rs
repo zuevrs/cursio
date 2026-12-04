@@ -26,7 +26,7 @@ impl Author {
         match self {
             Author::Manager => "Manager",
             Author::Person => "Person",
-            Author::Helper => "Helper",
+            Author::Helper => "Worker",
         }
     }
 }
@@ -58,7 +58,7 @@ pub(super) fn read_said(data: &Path, project: &Path) -> Result<Said, String> {
         None => Ok(Said {
             json: json!({"ok": true, "root": project.to_string_lossy(), "file": null, "notes": null}),
             text: format!(
-                "no notes for {} yet: a line comes here when a helper of its Manager starts, finishes, fails or asks, and `cursio project notes add TEXT...` adds one of your own\n",
+                "no notes for {} yet: a line comes here when a worker of its Manager starts, finishes, fails or asks, and `cursio project notes add TEXT...` adds one of your own\n",
                 crate::projects::name_of(project)
             ),
         }),
@@ -68,7 +68,7 @@ pub(super) fn read_said(data: &Path, project: &Path) -> Result<Said, String> {
 /// Adds the words of `author` to the notes of `project`. A helper's are refused, and so are no words.
 pub(super) fn add_said(data: &Path, project: &Path, words: &[String], author: Author) -> Result<Said, String> {
     if author == Author::Helper {
-        return Err("a helper adds nothing to the notes: its Manager hears of it, and what is worth keeping is the Manager's to say".to_string());
+        return Err("a worker adds nothing to the notes: its Manager hears of it, and what is worth keeping is the Manager's to say".to_string());
     }
     let Some(line) = manager_notes::own_line(author.word(), &words.join(" ")) else {
         return Err("add what? `cursio project notes add TEXT...` (put `--` before a text that starts with a dash)".to_string());

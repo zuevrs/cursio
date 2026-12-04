@@ -282,7 +282,7 @@ fn a_helper_never_starts_with_more_power_than_its_manager_on_the_unified_words_t
         let argv: Vec<String> = manager.iter().map(|word| word.to_string()).collect();
         verdict(asked_by(asked), MANAGER, Some(&argv))
     };
-    let refusal = |what: &str| format!("refused: a helper does not get more power than its Manager: it asked {what} and {MANAGER} has less; ask the user to start it");
+    let refusal = |what: &str| format!("refused: a worker does not get more power than its Manager: it asked {what} and {MANAGER} has less; ask the user to start it");
     let safe: &[&str] = &["cursor-agent", "--permission-mode", "plan"];
     let plain: &[&str] = &["cursor-agent"];
     let edits: &[&str] = &["cursor-agent", "--permission-mode", "acceptEdits"];

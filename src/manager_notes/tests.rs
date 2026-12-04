@@ -55,7 +55,7 @@ fn each_thing_that_happens_to_a_helper_has_its_words_and_its_time() {
     );
     assert_eq!(line("fixer", FeedKind::Failed, None, Some("cargo test failed")), "- 2027-01-15 11:00 fixer failed: cargo test failed");
     assert_eq!(line("fixer", FeedKind::Ended, None, None), "- 2027-01-15 11:00 fixer ended");
-    assert_eq!(line("", FeedKind::Started, None, None), "- 2027-01-15 11:00 a helper started", "a helper with no name is still told");
+    assert_eq!(line("", FeedKind::Started, None, None), "- 2027-01-15 11:00 a worker started", "a worker with no name is still told");
 }
 
 #[test]
