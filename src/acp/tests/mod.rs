@@ -1153,3 +1153,5 @@ mod claude_delivery;
 mod mandate_note;
 // The helpers of OpenCode 2: the call that starts one says its agent and what it was sent to do, its steps sit under that call, and its own words are left out.
 mod opencode_helpers;
+// OpenCode 2 begins turns by itself (a helper that ended in the background reports to it): the Thread takes them for work, and a message said meanwhile waits or is sent again.
+mod opencode_own_turns;

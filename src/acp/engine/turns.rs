@@ -1263,6 +1263,8 @@ impl Engine {
         // A failed turn that waits is sent again when its time comes, and is told how long is left (`retry`).
         self.again_tick(out);
         self.compaction_tick(out);
+        // A turn that the agent began by itself is over when it has been quiet (`own_turn.rs`).
+        self.own_turn_tick(out);
         // A message that waits for room looks for a place again (`room.rs`).
         self.room_tick(out);
         // Nothing is written while the terminal is somebody else's: not even what a window does not show.

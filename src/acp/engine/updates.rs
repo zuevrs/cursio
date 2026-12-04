@@ -234,6 +234,10 @@ impl Engine {
         }
         let filled = self.transcript.filled_in(update);
         let update = filled.as_ref().unwrap_or(update);
+        // A word or a call of an agent that begins turns by itself, with none open, begins one; what it says of one that is open keeps it open (`own_turn.rs`).
+        if child_session.is_none() {
+            self.own_turn_work(update, out);
+        }
         match text(update, "sessionUpdate") {
             Some("config_option_update") => {
                 self.learn_settings(update, out);
@@ -252,6 +256,7 @@ impl Engine {
                 return;
             }
             Some("usage_update" | "task_done") => {
+                self.own_turn_usage();
                 self.learn_usage(update, out);
                 return;
             }

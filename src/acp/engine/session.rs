@@ -243,8 +243,10 @@ impl Engine {
         self.retries = 0;
         self.not_read_said = false;
         self.forked = None;
-        // What the process that is left said of taking a message into the turn is not said by the one that comes.
+        // What the process that is left said of taking a message into the turn is not said by the one that comes, nor what it said of beginning turns by itself.
         self.steering = false;
+        self.starts_own_turns = false;
+        self.own = None;
         // The process that is left had a door of its own, and the one that comes asks for its own.
         self.doorway.shut();
         self.doorway.forget();
@@ -364,6 +366,8 @@ impl Engine {
         self.fork_method = fork_method_of(can);
         self.can_fork = self.fork_method.is_some();
         self.steering = steering_said(&result);
+        // Whether this agent begins turns by itself: its card tells it from what it answered (OpenCode 2 does, 1 never did).
+        self.starts_own_turns = self.vendor().is_some_and(|card| card.acp_quirks.starts_own_turns(&result));
         // How it takes tool servers, which with its card says how Cursio's tools are given (`door`).
         let card = self.vendor();
         self.doorway.learn(can, card);

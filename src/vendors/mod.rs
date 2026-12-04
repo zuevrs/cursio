@@ -1060,6 +1060,13 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// Whether this agent begins turns by itself: it says and does things with no prompt of the Thread's open (OpenCode 2, when a helper that ended in the background reports to it), and nothing
+    /// says that such a turn began or ended. `initialize` is what the agent answered to `initialize`, so that a card can tell one of its lines from another. `false` is the default: every other
+    /// agent speaks inside the turn that the Thread asked for.
+    fn starts_own_turns(&self, _initialize: &serde_json::Value) -> bool {
+        false
+    }
+
     /// Whether a message taken into the turn that is at work moves the command that the turn waits for to the background and lets it go on, as Claude Code's adapter does
     /// (`steer_into_turn_request`: the result of the command begins `Command was moved to the background`, seen with the real adapter): the Thread then offers `Move to background`
     /// on the row of that command (b1699). `false` is the default: the steer of another agent is a message, and what it does to a command that runs is not said.

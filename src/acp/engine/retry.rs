@@ -28,14 +28,30 @@ pub(super) const BUSY_TRIES: u32 = 3;
 /// of the agent's own has just begun or is ending), and there is nothing for the person to decide in the time.
 pub(super) const BUSY_WAIT: Duration = Duration::from_millis(300);
 
+/// How many times a message that OpenCode 2 refused because a prompt of its session is still at work is sent again, one try for each second: what is at work is a turn that the agent began
+/// by itself (`own_turn.rs`), which ends when the agent has said all it has to say of what a helper reported, and that may be many seconds. Counted apart from `BUSY_TRIES`.
+pub(super) const ACTIVE_PROMPT_TRIES: u32 = 90;
+
+/// The pause between two of those tries.
+pub(super) const ACTIVE_PROMPT_WAIT: Duration = Duration::from_secs(1);
+
 /// The code that omp's adapter gives a prompt that comes while a turn of its own runs (`RequestError.sessionBusy`: its data say `session_busy`).
 const SESSION_BUSY: i64 = -32003;
 
 /// Whether the agent refused the message because it is at work on a turn of its own: by the reason that omp's adapter puts in the data of the failure,
-/// or by the code with the word `busy` in what it says. What it refused it did not take, so the same message may be sent again, and nothing is done twice.
+/// or by the code with the word `busy` in what it says, or by what OpenCode 2 says of a prompt that is active (`is_active_prompt`). What it refused it did not take, so the same
+/// message may be sent again, and nothing is done twice.
 pub(super) fn is_busy_refusal(failure: &Failure) -> bool {
     let reason = failure.data.as_ref().and_then(|data| data.get("reason")).and_then(Value::as_str);
-    reason == Some("session_busy") || (failure.code == SESSION_BUSY && has(&words_of(failure), "busy"))
+    reason == Some("session_busy") || (failure.code == SESSION_BUSY && has(&words_of(failure), "busy")) || is_active_prompt(failure)
+}
+
+/// Whether the agent refused the message because a prompt of its session is still at work: OpenCode 2 answers `Internal error: Session already has an active ACP prompt: ses_...` (code
+/// -32603, the data say `{"service": "session"}`, 2.4.4) to a message that comes while a turn that it began by itself is on, or one that is not over yet. Codex's `already has an
+/// active writer` is another thing (a second client), and is no refusal of this kind.
+pub(super) fn is_active_prompt(failure: &Failure) -> bool {
+    let said = words_of(failure);
+    failure.code == INTERNAL_ERROR && has(&said, "already has an active") && has(&said, "prompt")
 }
 
 /// What is known of a turn that failed, when it failed.
@@ -657,7 +673,8 @@ impl Engine {
             Err(failure) if self.waits_out_busy(&failure) => {
                 self.again.busy_tried += 1;
                 let attempt = self.again.busy_tried;
-                self.again.waiting = Some(Wait { until: Some(self.now + BUSY_WAIT), failure, told: 0, attempt, busy: true });
+                let pause = if is_active_prompt(&failure) { ACTIVE_PROMPT_WAIT } else { BUSY_WAIT };
+                self.again.waiting = Some(Wait { until: Some(self.now + pause), failure, told: 0, attempt, busy: true });
                 return None;
             }
             other => other,
@@ -705,13 +722,15 @@ impl Engine {
 
     /// Whether this refusal for being busy is waited out and the message sent again: the engine has the message to send, it is a Thread, the person
     /// has not asked to stop, the agent has said or done nothing since this send (a message that it began on is never sent twice), and the pauses of the
-    /// busy agent are not used up.
+    /// busy agent are not used up. A refusal that says a prompt is active (`is_active_prompt`) is waited out whatever the agent said meanwhile, for what it said is the turn of its own that made it refuse.
     fn waits_out_busy(&self, failure: &Failure) -> bool {
+        // The turn that OpenCode 2 began by itself says its words while the message is refused, and those are no answer to the message: they do not hold the wait back, and the tries are many.
+        let active = is_active_prompt(failure);
         self.chat.on
             && self.again.saying.is_some()
             && self.cancelling.is_none()
-            && !self.again.did
-            && self.again.busy_tried < BUSY_TRIES
+            && (active || !self.again.did)
+            && self.again.busy_tried < if active { ACTIVE_PROMPT_TRIES } else { BUSY_TRIES }
             && is_busy_refusal(failure)
     }
 
@@ -1146,5 +1165,19 @@ mod tests {
         assert_eq!(verdict("Agent is busy: a turn is still running"), Verdict::Never(Why::Unknown));
         assert!(BUSY_WAIT < WAITS[0], "the pause is shorter than the shortest wait of the table");
         assert_eq!(BUSY_TRIES, 3);
+    }
+
+    #[test]
+    fn a_refusal_that_says_a_prompt_is_active_is_a_busy_agent_that_is_waited_for_longer_and_one_that_says_a_writer_is_not() {
+        // OpenCode 2 with a turn of its own at work (2.4.4).
+        let theirs = refusal(INTERNAL_ERROR, "Internal error: Session already has an active ACP prompt: ses_dbecc99c4ffesSJ8VPQ1uagp0E", Some(json!({"service": "session"})));
+        assert!(is_active_prompt(&theirs));
+        assert!(is_busy_refusal(&theirs), "if the tries run out, the person is told that the agent is busy");
+        // Codex's refusal of a second client has the word `active` too and is no turn of the agent's own: the table decides it, as it did.
+        let writer = refusal(INTERNAL_ERROR, "Invalid request: This Codex session is in use by another Codex client. (thread x already has an active writer)", None);
+        assert!(!is_active_prompt(&writer) && !is_busy_refusal(&writer));
+        // The same words under another code are not the agent's own.
+        assert!(!is_active_prompt(&refusal(-32003, "Session already has an active ACP prompt", None)));
+        assert!(ACTIVE_PROMPT_WAIT > BUSY_WAIT && u64::from(ACTIVE_PROMPT_TRIES) * ACTIVE_PROMPT_WAIT.as_secs() >= 60, "a turn of its own that takes a minute is waited for");
     }
 }

@@ -343,6 +343,11 @@ const SHEET: SettingsSheet = SettingsSheet {
 /// worked for 3s` under it). It is the refusal of a model that is not to be had.
 const MODEL_ID_REFUSAL: &str = "OpenCode models use provider/model ids. Wait for the catalog to load, then pick a model.";
 
+/// The line of OpenCode that its answer to `initialize` says it is (`agentInfo.version`): the 1 line where it says nothing a person could read as a version.
+fn line_said(initialize: &Value) -> Line {
+    Line::of(initialize.get("agentInfo").and_then(|info| text(info, "version")))
+}
+
 impl VendorAcpQuirks for OpenCodeQuirks {
     /// Measured with the real agent on 2026-11-10 (version 1.19.0): `opencode acp` answers `initialize` 2.5 s after it is started.
     fn warm_initialize(&self) -> Option<std::time::Duration> {
@@ -358,13 +363,19 @@ impl VendorAcpQuirks for OpenCodeQuirks {
     /// OpenCode 2 takes a message into the turn that runs (PR #54394; `service.ts` and `turn.ts` of its `packages/cli/src/acp`, read at 2.2.7): `_session/steering`
     /// with the session and the prompt answers `injected`, or `promptRequired` with the reason `noRunningTurn` when no turn is at work, and it needs no opt-in to say
     /// that, so the request has no `_meta` (Claude Code's adapter wants one). It says so at the top of its `initialize` answer (`_meta.steering.supported`) and the
-    /// engine asks only an agent that did, so OpenCode 1.19.0, which says nothing, keeps stopping the turn and sending the message. Read in the source and never
-    /// run against a real OpenCode 2.
+    /// engine asks only an agent that did, so OpenCode 1.19.0, which says nothing, keeps stopping the turn and sending the message. Seen with a real 2.4.4 on 2026-12-04: it answered
+    /// `{"outcome": "injected"}` while a turn was at work, and `promptRequired` (`noRunningTurn`) when none was.
     fn steer_into_turn_request(&self, session_id: &str, prompt: &Value) -> Option<(&'static str, Value)> {
         if session_id.trim().is_empty() || prompt.as_array().is_none_or(|blocks| blocks.is_empty()) {
             return None;
         }
         Some(("_session/steering", serde_json::json!({"sessionId": session_id, "prompt": prompt})))
+    }
+
+    /// OpenCode 2 answers the report of a helper that ended in the background with a turn of its own: its words and calls come with no prompt open, and nothing says that the turn began or ended
+    /// (seen with 2.4.4: a command that was declined while a helper ran in the background, and the helper's report). Its 1 line never did.
+    fn starts_own_turns(&self, initialize: &Value) -> bool {
+        line_said(initialize).is_two()
     }
 
     fn extract_task_subagent(&self, update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {

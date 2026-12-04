@@ -2085,6 +2085,11 @@ impl Transcript {
         filled.map(Value::Object)
     }
 
+    /// Whether a call of this turn has begun and has not ended: a turn of the agent's own, of which no frame says the end, is not over while one is open (`engine::own_turn`).
+    pub(super) fn calls_open(&self) -> bool {
+        self.tools.values().any(|tool| !tool.ended)
+    }
+
     /// Whether a shell command is running now: a call of the kind that runs one, told as begun (`in_progress`) and not ended. One that
     /// waits to be allowed (`pending`) has not run, and a Stop that gives its question up ends it for good.
     pub(super) fn command_runs(&self) -> bool {

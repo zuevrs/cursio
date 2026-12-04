@@ -82,7 +82,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact (fix471): `warm_on_screen` says that the adapter is held from the moment the agent's own screen is up; OpenCode and Cursor Agent say it.
     // Mended to the new fact (the measurement of 2026-11-25): Cursor Agent's card now gives `warm_initialize` too (1.31 s), the time that makes holding its adapter worth it.
     (VendorId::Cursor, &["handle_custom_rpc", "failure_in_answer", "kindless_title_words", "warm_on_screen", "warm_initialize"]),
-    (VendorId::OpenCode, &["steer_into_turn_request", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
+    // Mended to the new fact: `starts_own_turns` says that the 2 line begins turns of its own that no prompt of ours opened (a helper's report, a queued message) and the Thread follows them.
+    (VendorId::OpenCode, &["steer_into_turn_request", "starts_own_turns", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
     // Gemini CLI's card says the two words that it writes in the replay of a saved session and nobody typed (b4736, moved here from the transcript): its own context and the placeholder of the answer of a tool.
     (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer"]),
     (VendorId::Grok, &[]),

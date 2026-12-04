@@ -43,6 +43,8 @@ mod air_later;
 mod subagent_update;
 // How many Threads work at once: a turn that finds every place held waits for room, in the Thread's own queue (`places.rs`).
 mod room;
+// A turn that the agent begins by itself, which nothing says began and nothing says ended (`own_turn.rs`).
+mod own_turn;
 mod secret_ask;
 mod helper_record;
 // What the agent asked of itself to be woken for (`ScheduleWakeup`, `CronCreate`): a Thread that has one to come is not let go of.
@@ -937,6 +939,10 @@ pub struct Engine {
     /// Whether the agent said in `initialize` that it takes a message into the turn that runs (`_meta.steering.supported`, at the top of its
     /// answer): read at every `initialize`, so a connection that is begun again asks again. What its card does with it is `steer_into_turn_request`.
     steering: bool,
+    /// Whether this agent begins turns by itself, as its card says of what it answered to `initialize` (`VendorAcpQuirks::starts_own_turns`), and the turn of that kind that is at work
+    /// now (`own_turn.rs`). Read at every `initialize`, as `steering` is.
+    starts_own_turns: bool,
+    own: Option<own_turn::Own>,
     /// Which JSON-RPC method the agent uses to fork (`"session/fork"` or `"unstable_forkSession"`).
     fork_method: Option<&'static str>,
     /// The session that `session/fork` or `unstable_forkSession` made, from the time it was told until the chat is up in it (see `fork_made`).
@@ -1169,6 +1175,8 @@ impl Engine {
             keeping: keep::Keeping::default(),
             can_fork: false,
             steering: false,
+            starts_own_turns: false,
+            own: None,
             fork_method: None,
             forked: None,
             forked_answer: None,
@@ -1398,6 +1406,10 @@ impl Engine {
         // A turn that is left, by whatever way (it ended, failed, was stopped, the agent was begun again), gives its place back (`room.rs`).
         if matches!(self.phase, Phase::Turn(_)) && !matches!(phase, Phase::Turn(_)) {
             self.lets_go_of_place();
+        }
+        // A turn that the agent began by itself is over with the turn (`own_turn.rs`).
+        if !matches!(phase, Phase::Turn(_)) {
+            self.own = None;
         }
         self.phase = phase;
         self.since = self.now;
