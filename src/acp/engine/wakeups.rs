@@ -72,6 +72,47 @@ impl Tool {
     }
 }
 
+/// What a call that ended well changed in what the agent holds, for the person to be told: a loop that repeats is a thing that goes on after the message that made it has scrolled away,
+/// and nothing else of the Thread says that it is there or that it goes with the session.
+#[derive(Debug, PartialEq, Eq)]
+enum News {
+    /// A job that repeats was made: when it fires, in the tool's own words where it said them, and whether it lives only as long as the session.
+    LoopRuns { every: Option<String>, session_only: bool },
+    /// A job that repeats and that was seen made is ended.
+    LoopStopped,
+}
+
+impl News {
+    /// The note of it, one plain line.
+    fn words(&self) -> String {
+        match self {
+            News::LoopRuns { every, session_only } => {
+                let when = every.as_deref().map(|every| format!(" {every}")).unwrap_or_default();
+                let end = if *session_only { ", and it stops when this session ends" } else { "" };
+                format!("a loop runs{when}{end}")
+            }
+            News::LoopStopped => "the loop was stopped".to_string(),
+        }
+    }
+}
+
+/// When a job fires, as the tool said it in the parentheses of its result (`Scheduled recurring job 65166f3d (Every 5 minutes). Next run: ...`): one short line, with the first letter in
+/// lower case, and none where the result has no such words.
+fn every_of(said: &str) -> Option<String> {
+    let (before, rest) = said.split_once('(')?;
+    if !before.to_ascii_lowercase().contains("job") {
+        return None;
+    }
+    let inside = crate::wire::tidy_message(rest.split_once(')')?.0)?;
+    if inside.chars().count() > 60 {
+        return None;
+    }
+    let mut letters = inside.chars();
+    let first = letters.next()?;
+    let lowered = if letters.next().is_some_and(char::is_lowercase) { first.to_lowercase().chain(inside.chars().skip(1)).collect() } else { inside };
+    Some(lowered)
+}
+
 /// A call of one of them that has begun and not ended.
 struct Call {
     tool: Tool,
@@ -116,8 +157,8 @@ impl Wakeups {
         *self = Wakeups::default();
     }
 
-    /// A call that ended well did what it was given to do.
-    fn done(&mut self, call: Call, said: String, now: Duration) {
+    /// A call that ended well did what it was given to do; what a person is to be told of it, if anything, is returned.
+    fn done(&mut self, call: Call, said: String, now: Duration) -> Option<News> {
         let input = call.input.unwrap_or(Value::Null);
         match call.tool {
             Tool::Wakeup => {
@@ -129,12 +170,16 @@ impl Wakeups {
                 let until = now + delay + GRACE;
                 // A second wakeup does not take the first back: both are to come, and the later of the two is the one that is waited for.
                 self.wake_until = Some(self.wake_until.map_or(until, |was| was.max(until)));
+                None
             }
             Tool::Create => {
-                if self.jobs.len() < MOST_JOBS {
-                    let repeats = input.get("recurring").and_then(Value::as_bool).unwrap_or(true);
-                    self.jobs.push(Job { made: now, repeats, said });
+                if self.jobs.len() >= MOST_JOBS {
+                    return None;
                 }
+                let repeats = input.get("recurring").and_then(Value::as_bool).unwrap_or(true);
+                let news = repeats.then(|| News::LoopRuns { every: every_of(&said), session_only: said.to_ascii_lowercase().contains("session-only") });
+                self.jobs.push(Job { made: now, repeats, said });
+                news
             }
             Tool::Delete => {
                 let id = input.get("id").and_then(Value::as_str).map(str::trim).filter(|id| !id.is_empty());
@@ -143,9 +188,8 @@ impl Wakeups {
                 let ended = id
                     .and_then(|id| self.jobs.iter().position(|job| job.said.contains(id)))
                     .or_else(|| self.jobs.iter().position(|job| job.said.is_empty()));
-                if let Some(at) = ended {
-                    self.jobs.remove(at);
-                }
+                let at = ended?;
+                self.jobs.remove(at).repeats.then_some(News::LoopStopped)
             }
         }
     }
@@ -154,7 +198,7 @@ impl Wakeups {
 impl Engine {
     /// An update of a call: whether it is of one of the tools of the schedule, and what it adds to the word of the call so far. A call that ended well made (or ended) what it was given; one that
     /// failed made nothing. What is told again of a session that is gone back to is not now, and a Thread that no window shows has no sleep to be kept from.
-    pub(super) fn learn_wakeups(&mut self, update: &Value) {
+    pub(super) fn learn_wakeups(&mut self, update: &Value, out: &mut Vec<Out>) {
         if !self.chat.on || self.is_replaying() {
             return;
         }
@@ -174,8 +218,10 @@ impl Engine {
         }
         match text(update, "status") {
             Some("completed") => {
-                if let Some(call) = self.wakeups.calls.remove(id) {
-                    self.wakeups.done(call, said_of(update), self.now);
+                if let Some(call) = self.wakeups.calls.remove(id)
+                    && let Some(news) = self.wakeups.done(call, said_of(update), self.now)
+                {
+                    self.window(out, chat::Event::Note { text: news.words(), bad: false });
                 }
             }
             Some("failed") => {
@@ -293,6 +339,35 @@ mod tests {
             wakeups.done(call(Tool::Delete, json!({"id": format!("{ix:08x}")})), String::new(), secs(1));
         }
         assert!(!wakeups.pending(secs(2)), "every job that was kept was ended by its own id");
+    }
+
+    #[test]
+    fn the_words_of_a_schedule_are_a_short_line_of_the_tools_own_in_its_parentheses_or_none() {
+        for (said, every) in [
+            ("Scheduled recurring job 65166f3d (Every 5 minutes). Next run", Some("every 5 minutes")),
+            ("Scheduled recurring job 1 (UTC midnight daily). x", Some("UTC midnight daily")),
+            ("Scheduled recurring job 1 (every\nhour). x", Some("every hour")),
+            ("Scheduled recurring job 1 ()", None),
+            ("Scheduled recurring job 1 (no end", None),
+            ("Next run (Every 5 minutes)", None),
+            ("", None),
+        ] {
+            assert_eq!(every_of(said).as_deref(), every, "{said}");
+        }
+        let long = format!("Scheduled recurring job 1 ({})", "x".repeat(61));
+        assert_eq!(every_of(&long), None, "a line that long is not a schedule");
+    }
+
+    #[test]
+    fn a_loop_is_news_when_it_repeats_and_ends_news_only_when_it_was_seen_made() {
+        let mut wakeups = Wakeups::default();
+        let runs = News::LoopRuns { every: Some("every 5 minutes".into()), session_only: true };
+        assert_eq!(wakeups.done(call(Tool::Create, json!({"recurring": true})), "Scheduled recurring job 7f3a9c21 (Every 5 minutes). Session-only".into(), secs(1)), Some(runs));
+        assert_eq!(wakeups.done(call(Tool::Create, json!({"recurring": false})), "job 2b2b2b2b".into(), secs(2)), None, "a job that fires once is no loop");
+        assert_eq!(wakeups.done(call(Tool::Delete, json!({"id": "9d9d9d9d"})), String::new(), secs(3)), None, "an id that was never seen made ends none");
+        assert_eq!(wakeups.done(call(Tool::Delete, json!({"id": "2b2b2b2b"})), String::new(), secs(3)), None, "the end of a job that fired once is no loop's end");
+        assert_eq!(wakeups.done(call(Tool::Delete, json!({"id": "7f3a9c21"})), String::new(), secs(4)), Some(News::LoopStopped));
+        assert!(!wakeups.pending(secs(5)));
     }
 
     #[test]
