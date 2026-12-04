@@ -8,7 +8,8 @@
 //! When the system says it is short, what comes back by itself the next time it is wanted is let go of at once, as far as the level goes (`Pressure::answer`): the history of the terminals
 //! that are out of view (the server has it, and it is asked for when their tab is shown), the system's web view of a Browser that is not in front (its pages open again at their addresses
 //! when the Browser is shown, `native_pane/sleep.rs`), and the agent of a Thread that has been quiet a while (`asleep_watch.rs`: the Thread wakes at the person's next key). Nothing that
-//! is in front is touched.
+//! is in front is touched. The web view of a Browser also goes on the window's own clock, with the system's word or without: after ten minutes with no pane of the Browser in front
+//! (`native_pane/rest.rs`).
 
 use super::*;
 use crate::memory::{self, GiveBackSoon, pressure::Pressure};

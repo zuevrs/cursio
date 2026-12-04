@@ -1269,7 +1269,10 @@ impl Workspace {
     pub(super) fn tune_history(&mut self, cx: &mut Context<Self>) {
         self.tune_history_after(light_after(), cx);
         // The same look finds the panes that have gone since the last one, and owes the allocator's free pages back to the system for them (`memory_notice.rs`).
-        self.memory_tick(Instant::now());
+        let now = Instant::now();
+        self.memory_tick(now);
+        // And lets go of the person's pages in a Browser that has been out of sight for ten minutes (`native_pane/rest.rs`).
+        self.native_rest_look(now, cx);
     }
 
     /// `tune_history` with the wait set: a tab that has been out of view for `after` is lightened. `Duration::ZERO` lightens every tab that is not in front now, as a system that is short of

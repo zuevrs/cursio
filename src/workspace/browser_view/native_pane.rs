@@ -32,6 +32,10 @@ mod pick_elsewhere;
 mod sleep;
 #[cfg(all(test, feature = "offscreen"))]
 mod sleep_tests;
+// The same let-go after ten minutes of the Browser out of sight, whatever the system says.
+mod rest;
+#[cfg(all(test, feature = "offscreen"))]
+mod rest_tests;
 #[cfg(all(feature = "offscreen", target_os = "macos"))]
 mod stand_in;
 #[cfg(all(test, windows, feature = "native-browser"))]
@@ -290,15 +294,23 @@ fn fresh_nonce() -> String {
 impl Workspace {
     // ---- whether the pages are native ---------------------------------------------------------------------------------------------
 
-    /// The window has the person's native pages. The shell asks it too: while it is true the window's own layer is drawn deferred, and a sheet of the shell has to be drawn over that layer.
+    /// The window has the person's native pages, made and not let go of (`sleep.rs`, `rest.rs`): an address can be sent to them. `native_layered` is what the window's layout asks.
     pub(crate) fn native_active(&self) -> bool {
         self.browser.native.is_some()
     }
 
+    /// The window is laid out for the person's native pages: it has them, or let them go while nobody looked and makes them again when the Browser is drawn. The shell asks it too: while it is true
+    /// the window's own layer is drawn deferred, and a sheet of the shell has to be drawn over that layer. Letting the pages go does not change it, for that would change the shape of the window's
+    /// whole tree and take with it what the elements keep of themselves, such as where a list was scrolled to, at a moment nobody chose. A window that could not make them, or that wants none, is
+    /// laid out without.
+    pub(crate) fn native_layered(&self) -> bool {
+        self.browser.native.is_some() || (self.giving.pages_asleep.is_some() && !self.browser.native_failed)
+    }
+
     /// The system's view of a page is over the window at this moment: a pane of the Browser is in front (`browser_shown`), it shows the person's own pages and not the agent's pictures, and
     /// nothing of the window's own stands in the page's place (a card, a blank page, a page that failed), which is what `native_reconcile` calls drawn. `native_active` says less: the pages are
-    /// made when a Browser is first drawn and kept, so it stays true for a window in which a Browser tab was opened, whichever tab is in front, until the system says it is short of memory and the
-    /// Browser has been out of view a while (`sleep.rs` lets the view go, and the next draw of the Browser makes it again), and no system view is over such a window while a Thread is (the last
+    /// made when a Browser is first drawn and kept, so it stays true for a window in which a Browser tab was opened, whichever tab is in front, until the Browser has been out of view for ten minutes
+    /// (`rest.rs`) or, with the system short of memory, a while (`sleep.rs` lets the view go, and the next draw of the Browser makes it again), and no system view is over such a window while a Thread is (the last
     /// frame's `native_sentinel` takes it out). The drawer of the list asks this one, because a layer's cut reaches everything of the window except a system view.
     pub(in crate::workspace) fn native_page_drawn(&self) -> bool {
         let Some(native) = self.browser.native.as_ref() else { return false };
@@ -364,6 +376,9 @@ impl Workspace {
             if self.browser.native.is_some() {
                 self.native_stop(cx);
             }
+            // Pages that were let go of are not asked for again by a window that wants none.
+            self.giving.pages_asleep = None;
+            self.giving.pages_unseen_since = None;
             // A window that makes no pages of its own has no draw to bring the choice of an agent's page to.
             self.browser.agent_first = false;
             return;

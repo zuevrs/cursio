@@ -9,7 +9,7 @@ use std::cell::RefCell;
 
 /// What a web view was told, in the order it was told.
 #[derive(Default)]
-struct Told {
+pub(super) struct Told {
     opened: RefCell<Vec<(TabId, String)>>,
     selected: RefCell<Vec<TabId>>,
     closed: RefCell<Vec<TabId>>,
@@ -48,16 +48,16 @@ impl Host for Pages {
     fn clear_data(&self) {}
 }
 
-const FIRST: &str = "https://example.com/";
-const SECOND: &str = "https://a.example/";
-const THIRD: &str = "https://b.example/";
+pub(super) const FIRST: &str = "https://example.com/";
+pub(super) const SECOND: &str = "https://a.example/";
+pub(super) const THIRD: &str = "https://b.example/";
 
-fn secs(count: u64) -> Duration {
+pub(super) fn secs(count: u64) -> Duration {
     Duration::from_secs(count)
 }
 
 /// A window whose Browser has three pages open, the second in front, with the Browser's tab in front of the window.
-fn with_three_pages(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn with_three_pages(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, ws, _told) = with_pages_seen(cx, &[]);
     handle
         .update(cx, |_, window, cx| {
@@ -72,7 +72,7 @@ fn with_three_pages(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyW
 }
 
 /// The Browser's tab is in front of the window (`true`), or the first tab, which is a shell's, is.
-fn browser_in_front(cx: &mut TestAppContext, ws: &Entity<Workspace>, front: bool) {
+pub(super) fn browser_in_front(cx: &mut TestAppContext, ws: &Entity<Workspace>, front: bool) {
     cx.update(|cx| ws.update(cx, |ws, _| ws.active = usize::from(front)));
 }
 
@@ -86,17 +86,17 @@ fn sleeps(cx: &mut TestAppContext, ws: &Entity<Workspace>, hidden_for: Duration,
     cx.update(|cx| ws.update(cx, |ws, cx| ws.native_sleep_for_memory(hidden_for, now, cx)))
 }
 
-fn held(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> bool {
+pub(super) fn held(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> bool {
     cx.update(|cx| ws.read(cx).native_active())
 }
 
 /// The pages that were kept when the web view was let go of.
-fn asleep(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<SleepingPages> {
+pub(super) fn asleep(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<SleepingPages> {
     cx.update(|cx| ws.read(cx).giving.pages_asleep.clone())
 }
 
 /// The addresses of the tabs of the web view, and the address of the one in front.
-fn tabs(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (Vec<String>, Option<String>) {
+pub(super) fn tabs(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (Vec<String>, Option<String>) {
     cx.update(|cx| {
         let ws = ws.read(cx);
         let native = ws.browser.native.as_ref().expect("the web view is made");
@@ -105,7 +105,7 @@ fn tabs(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (Vec<String>, Option
 }
 
 /// A web view is made again, as the first frame that draws the Browser makes it (`native_follow_pages`), but with a stand-in that writes down what it is told.
-fn made_again(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, told: &Rc<Told>) {
+pub(super) fn made_again(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, told: &Rc<Told>) {
     handle
         .update(cx, |_, window, cx| {
             ws.update(cx, |ws, cx| {

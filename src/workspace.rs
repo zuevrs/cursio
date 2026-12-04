@@ -4070,7 +4070,7 @@ impl Render for Workspace {
         };
         // While the person's own pages in the Browser are the system's view, everything laid over the panes below is one layer drawn with `deferred`: the window's composition puts
         // the view between the panes and that layer, so a menu, a sheet or the palette is over the page and not under it. With the pictures nothing is changed.
-        let (mut root, panes) = if self.native_active() { (div().absolute().top_0().left_0().size_full(), Some(root)) } else { (root, None) };
+        let (mut root, panes) = if self.native_layered() { (div().absolute().top_0().left_0().size_full(), Some(root)) } else { (root, None) };
         // The sidebar is over the layer, so that it can be reached while the panes still slide over where it is.
         if edges.list() > 0.0 || leaving.is_some() {
             root = root.child(self.render_sidebar(leaving.unwrap_or(edges.list()), window, cx));

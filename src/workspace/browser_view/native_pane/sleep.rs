@@ -1,4 +1,5 @@
-//! The system's web view, let go of when the system is short of memory and no pane of the Browser is in front (`memory_notice.rs` says when).
+//! The system's web view, let go of when the system is short of memory and no pane of the Browser is in front (`memory_notice.rs` says when), and when no pane of it has been in front for ten
+//! minutes (`rest.rs` asks the same call, with its own wait).
 //!
 //! The web view is what the window holds for the person's pages: its helper processes weigh tens of megabytes each even for a page that weighs nothing, and the window held them from the
 //! first draw of a page to the end of its life, however long the Browser had been out of view. When the system says it is short they go (`native_stop`, as when the file asks for the

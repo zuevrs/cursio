@@ -4977,7 +4977,7 @@ impl Render for Shell {
         }
         // Where the window in front has the person's own pages its whole layer is drawn after the tree, so a sheet has to be drawn there too, over it (`over_the_window`).
         let layer_deferred = match &self.list[self.active].slot {
-            Slot::Ready { workspace, .. } => workspace.read(cx).native_active(),
+            Slot::Ready { workspace, .. } => workspace.read(cx).native_layered(),
             _ => false,
         };
         let theme = self.local().read(cx).theme;
