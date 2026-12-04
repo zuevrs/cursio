@@ -137,7 +137,6 @@ fn the_tip_of_the_ring_stands_whole_in_a_window_700_wide_and_every_line_of_its_w
         ["The next message may re-read about 84k tokens.", "Last turn: 40k read from the cache, 1.5k written to it, 12 not cached.", "This is an estimate."],
         "what the engine told of the turn reached the tip"
     );
-    let details = cx.update(|cx| terminal.read(cx).chat().and_then(|log| log.usage.as_ref().map(|usage| usage.details()))).expect("the agent said how full the context is");
     // The pointer rests on the ring as a hand rests, and the card comes up.
     let ring = at(&boxes(cx, handle), "chat-context-ring");
     move_to(cx, handle, ring.0 + ring.2 / 2.0, ring.1 + ring.3 / 2.0);
@@ -158,11 +157,12 @@ fn the_tip_of_the_ring_stands_whole_in_a_window_700_wide_and_every_line_of_its_w
     // The words under the rows are a few lines, fewer than the six that a card shows before it cuts a line off, and the box that holds them is as high as the lines that they take: a box
     // that is lower than its lines is how the last of them is cut, and one that is higher leaves a gap under them.
     let (first, last) = (rows[0], rows[2]);
-    let (pad_x, pad_y, gap) = (first.0 - card.0, first.1 - card.1, rows[1].1 - (first.1 + first.3));
+    let (pad_x, pad_y, gap) = (first.0 - card.0, first.1 - card.1, rows[2].1 - (rows[1].1 + rows[1].3));
     let held = card.1 + card.3 - pad_y - (last.1 + last.3 + gap);
     // The column is read to a point either way, so that a line that is on the edge of the column does not make the pin depend on the font's last hair.
     let inner = card.2 - 2.0 * pad_x;
-    let paragraph = tip.paragraph(&details);
+    // What the card says under its rows is what the ring gives it: the sentences but the numbers of the turn, which are rows of the tray.
+    let paragraph = crate::chat_ui::cursor::tray::tip_print(&tip, Some(&crate::chat_ui::cache_hint::Request { read: Some(40_000), written: Some(1_534), input: Some(12) }));
     let (fewest, most) = (lines_of(cx, handle, &paragraph, 11.0, inner + 2.0), lines_of(cx, handle, &paragraph, 11.0, inner - 2.0));
     eprintln!("tip at 700 by 760: {note}; the words are {fewest} to {most} lines in {held} points");
     // Measured at 700 by 760 with the font of the offscreen window: the words are five lines of 14 points, a card of 142 points that stands whole at the foot of the window, left of the ring, and

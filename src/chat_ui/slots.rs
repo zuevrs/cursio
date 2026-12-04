@@ -1166,9 +1166,16 @@ impl ChatView {
         }
         let view = cx.entity().downgrade();
         let live = self.card_theme.clone();
-        let ring = cursor::usage_ring(setup.usage.as_ref(), setup.breakdown, live.clone(), &view, can_compact, setup.cache.as_ref(), cx)?;
+        // What the tray offers about compacting is for the agent of this Thread: it has the command or does not, and it is at work on it or not. What Claude said of its last turn's cache is
+        // in the tray as rows, under the words of its tip.
+        let compact = match self.terminal.read(cx).chat() {
+            Some(log) => cursor::compact_of(crate::chat_offer::Talk::of(log, true).compacts(), can_compact, cursor::is_compacting(log)),
+            None => cursor::Compact::No,
+        };
+        let turn = setup.cache.as_ref().map(|_| self.cache_observation(cx).last_request);
+        let ring = cursor::usage_ring(setup.usage.as_ref(), turn, compact, live.clone(), &view, setup.cache.as_ref(), cx)?;
         let usage = setup.usage.clone()?;
-        Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, setup.breakdown, live, can_compact, view)))
+        Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, turn, compact, live, view)))
     }
 }
 

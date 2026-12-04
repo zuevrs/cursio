@@ -55,7 +55,10 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/btw_panel/card.rs", "icon 1", "the round Send and Stop button at the end of the side question panel's field (one button that is the one or the other), icon only, as the Thread's"),
     ("src/chat_ui/cards.rs", "switch 1, icon 6", "a switch's track and round icon-only buttons (the Stop of a message's corner is the fifth, and the sixth is the ring that the keyboard's stop draws round the field's round control, b4719: mended to the new fact, the ring is a capsule because its button is one); Send now is a rectangle of the ladder since build16_form_calm"),
     ("src/chat_ui/computer_card.rs", "icon 1", "the round close button at the corner of the card of the windows the agent looks at, icon only, as the other round close buttons of a card"),
-    ("src/chat_ui/cursor.rs", "icon 1, bar 1, dot 4", "a round revert arrow, the usage bar and the dots of a to-do; the usage button, the pills over the field and the chips of the footer are rectangles of the ladder since build16_form_calm"),
+    // MENDED to the new fact (the ring, its tip and its tray moved to `cursor/tray.rs`, and the menu's own bar and the dots of its three made-up parts went): a round revert arrow and the dot of a to-do are what this file draws.
+    ("src/chat_ui/cursor.rs", "icon 1, dot 1", "a round revert arrow and the dot of a to-do; the pills over the field and the chips of the footer are rectangles of the ladder since build16_form_calm"),
+    // A new row (the tray of the context ring): the bar of what the agent said, its one piece with two round ends or the first and the last of several, and the dot that starts each row of the tray.
+    ("src/chat_ui/cursor/tray.rs", "bar 3, dot 1", "the bar of the context tray, a strip 5 points thick with round ends, and the 8 point dot that starts a row of it"),
     ("src/chat_ui/history_rail.rs", "dot 1", "a tick of the rail, 2 points thick"),
     ("src/chat_ui/media_row.rs", "icon 2", "the round remove button of a thumbnail and its hit box, icon only"),
     ("src/chat_ui/omp_sheets/view.rs", "bar 1", "the three loading bars of a glance that is not there yet, 8 points tall, as the bars of the Thread's loading skeleton"),

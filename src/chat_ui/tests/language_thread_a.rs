@@ -1,4 +1,4 @@
-//! The Thread in the language of the window (the first slice of the Thread, 47 files put behind `tr!`, `tr_f!`, `tr_n!` and `tr_const!`): one test for each
+//! The Thread in the language of the window (the first slice of the Thread, 48 files put behind `tr!`, `tr_f!`, `tr_n!` and `tr_const!`): one test for each
 //! kind of text that had to be put there by hand (a counted noun, a sentence with a hole, the text of a `tr_const!`), each read with English and then with Russian
 //! forced from the real `i18n/ru.tsv`, and one lint that no probe name, config key, word of a command line or name of a tool of these files is behind the language.
 
@@ -92,7 +92,7 @@ fn the_notes_of_the_terminal_and_the_browser_are_asked_for_where_a_new_tab_is_ch
 }
 
 /// The files of the Thread that were put behind the language by this slice.
-const FILES: [&str; 47] = [
+const FILES: [&str; 48] = [
     "src/chat_checkpoint.rs",
     "src/chat_msgs.rs",
     "src/chat_offer.rs",
@@ -119,6 +119,7 @@ const FILES: [&str; 47] = [
     "src/chat_ui/context.rs",
     "src/chat_ui/continue_where.rs",
     "src/chat_ui/cursor.rs",
+    "src/chat_ui/cursor/tray.rs",
     "src/chat_ui/effort_card/card.rs",
     "src/chat_ui/element_chip.rs",
     "src/chat_ui/find.rs",
@@ -180,7 +181,8 @@ fn no_probe_name_key_or_word_of_a_command_line_in_the_thread_is_put_behind_the_l
         ("src/chat_ui/agent_list.rs", "agent-list-none"),
         ("src/chat_ui/branch_notice.rs", "chat-where-notice"),
         ("src/chat_ui/continue_where.rs", "chat-continue"),
-        ("src/chat_ui/cursor.rs", "chat-usage-window"),
+        // Mended to the new fact: the context ring, its tip and its tray moved out of `cursor.rs` into `cursor/tray.rs`, and the row named `chat-usage-window` went with the menu's old words.
+        ("src/chat_ui/cursor/tray.rs", "chat-usage-title"),
         ("src/chat_ui/history_rail.rs", "history-rail"),
         ("src/chat_ui/limits_strip.rs", "chat-limits-pill"),
         ("src/chat_ui/live_line.rs", "chat-live-verb"),

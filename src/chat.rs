@@ -1219,28 +1219,10 @@ impl Usage {
         self.percent().map(|percent| format!("{percent}% of {}", compact(self.size)))
     }
 
-    /// What the tip of the ring of the context says: `Context 12% used (24k of 200k)`. Nothing where the agent has not said how big its window is.
-    pub fn tip_words(&self) -> Option<String> {
-        self.percent().map(|percent| format!("Context {percent}% used ({} of {})", compact(self.used), compact(self.size)))
-    }
-
     /// What a chip says: the context, and the cost after it, or whichever of them there is. Nothing when there is neither.
     pub fn words(&self) -> Option<String> {
         let parts: Vec<String> = [self.context_words(), self.cost.as_ref().and_then(Cost::words)].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
-    }
-
-    /// The numbers behind the chip, for its tip.
-    pub fn details(&self) -> String {
-        let mut said = if self.size > 0 {
-            format!("{} of {} tokens in the context", crate::diff::thousands(self.used as usize), crate::diff::thousands(self.size as usize))
-        } else {
-            format!("{} tokens in the context", crate::diff::thousands(self.used as usize))
-        };
-        if let Some(cost) = self.cost.as_ref().and_then(Cost::words) {
-            said.push_str(&format!(", {cost} so far"));
-        }
-        said
     }
 }
 
@@ -4578,7 +4560,6 @@ mod tests {
         // Where the agent does not say how much the context holds, what it cost is all there is to say; where it says
         // neither, there is nothing.
         assert_eq!(usage(5, 0, Some((12.5, "EUR"))).words().as_deref(), Some("\u{20ac}12.50"));
-        assert_eq!(usage(5, 0, Some((12.5, "EUR"))).details(), "5 tokens in the context, \u{20ac}12.50 so far");
         assert_eq!((usage(5, 0, None).words(), usage(5, 0, None).percent()), (None, None));
         // A cost of nothing is none; one that is less than the least that is said is said to be less; a currency that has
         // no sign is named.
@@ -4590,11 +4571,6 @@ mod tests {
             [0, 999, 1000, 8192, 99_999, 100_000, 131_072, 200_000, 999_499, 999_500, 1_048_576, 1_500_000, 2_000_000].map(compact),
             ["0", "999", "1k", "8.2k", "100k", "100k", "131k", "200k", "999k", "1M", "1M", "1.5M", "2M"]
         );
-        // b340: the pin of the commas was on `grouped`, a copy of `diff::thousands` that this file had; it is on the place a person reads, the tip of the ring.
-        assert_eq!(usage(7, 0, None).details(), "7 tokens in the context");
-        assert_eq!(usage(999, 1000, None).details(), "999 of 1,000 tokens in the context");
-        assert_eq!(usage(1_234_567, 2_000_000, None).details(), "1,234,567 of 2,000,000 tokens in the context");
-        assert_eq!(usage(42_000, 200_000, Some((0.31, "USD"))).details(), "42,000 of 200,000 tokens in the context, $0.31 so far");
     }
 
     #[test]

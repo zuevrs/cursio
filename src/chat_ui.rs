@@ -1744,11 +1744,9 @@ pub(super) struct RenderSummary {
     pub running_subagents: usize,
     pub localhost_url: Option<(String, String)>,
     pub derived_suggestions: (Vec<String>, Option<FailedRun>),
-    pub context_breakdown: (u64, u64, u64),
     pub queued_rows: Vec<(usize, String, Vec<String>)>,
     pub open_ask: Option<(usize, chat::Ask)>,
     prefix_cut: usize,
-    prefix_chars: (u64, u64),
     prefix_localhost_url: Option<(String, String)>,
 }
 
@@ -1759,7 +1757,6 @@ impl RenderSummary {
         let running_subagents = if log.working.is_some() { tree.running(&log.items) } else { 0 };
         let localhost_url = cursor::session_localhost_url(&log.items);
         let derived_suggestions = derive_suggestions(log);
-        let context_breakdown = cursor::context_breakdown(&log.items);
         let mut queued_rows = Vec::new();
         for item in &log.items {
             if let Item::User { text, queued: true, files } = item {
@@ -1778,11 +1775,9 @@ impl RenderSummary {
             running_subagents,
             localhost_url,
             derived_suggestions,
-            context_breakdown,
             queued_rows,
             open_ask,
             prefix_cut: 0,
-            prefix_chars: (0, 0),
             prefix_localhost_url: None,
         }
     }
@@ -1796,19 +1791,17 @@ impl RenderSummary {
         if !simple_tail || !prev.queued_rows.is_empty() || prev.open_ask.is_some() || prev.running_subagents > 0 {
             return Self::compute(log, tree);
         }
-        let (prefix_chars, prefix_localhost_url, last_footer, last_plan) = if prev.prefix_cut == turn_cut {
-            (prev.prefix_chars, prev.prefix_localhost_url.clone(), prev.last_footer, prev.last_plan)
+        let (prefix_localhost_url, last_footer, last_plan) = if prev.prefix_cut == turn_cut {
+            (prev.prefix_localhost_url.clone(), prev.last_footer, prev.last_plan)
         } else {
             let prefix = &log.items[..turn_cut];
             (
-                cursor::context_chars(prefix),
                 cursor::session_localhost_url(prefix),
                 prefix.iter().rposition(|item| matches!(item, Item::Footer { .. })),
                 chat::plan_at_work_in(prefix, log.history),
             )
         };
         let localhost_url = cursor::session_localhost_url(tail).or_else(|| prefix_localhost_url.clone());
-        let context_breakdown = cursor::context_breakdown_with_prefix(tail, prefix_chars);
         Self {
             told: log.told,
             len: log.items.len(),
@@ -1817,11 +1810,9 @@ impl RenderSummary {
             running_subagents: 0,
             localhost_url,
             derived_suggestions: prev.derived_suggestions.clone(),
-            context_breakdown,
             queued_rows: Vec::new(),
             open_ask: None,
             prefix_cut: turn_cut,
-            prefix_chars,
             prefix_localhost_url,
         }
     }

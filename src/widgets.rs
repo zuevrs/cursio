@@ -892,6 +892,8 @@ pub struct Tip {
     /// The rows after the first, when the control has more than one thing to do (`tip_rows_of`): the words, and the keys that do it as
     /// caps at the right edge of the card. A tooltip with none is the one line it always was.
     more: Vec<TipRow>,
+    /// Dim lines, one each, between the first row and the rows after it: the small print of a headline (`tip_stack_of`).
+    dim: Vec<SharedString>,
     theme: Theme,
     /// What it says is a title that was cut short to fit: it says all of it, and it shows sooner.
     cut: bool,
@@ -933,6 +935,7 @@ impl Tip {
             hint,
             key,
             more: Vec::new(),
+            dim: Vec::new(),
             theme,
             cut,
             whole: cut,
@@ -973,7 +976,7 @@ impl Render for Tip {
             return div().into_any_element();
         }
         let theme = self.theme;
-        let said = if self.more.is_empty() {
+        let said = if self.more.is_empty() && self.dim.is_empty() {
             tip_said(&self.label, self.hint.as_deref(), self.cut, self.shown.as_deref())
         } else {
             // Each row is one of the things the control does, so none of them is what the element shows again.
@@ -1004,9 +1007,17 @@ impl Render for Tip {
             wraps |= tip_wraps(row_wide, 0.0, key_room(key), most);
             wide = wide.max(row_wide + key_room(key));
         }
-        let wide = if wraps { most } else { (wide.max(hint_wide) + TIP_AROUND).min(most) };
+        // The dim lines are set as the line under the rows is, one line each.
+        let dim: Vec<SharedString> = self.dim.iter().map(|words| SharedString::from(tip_words(words, TIP_CHARS))).filter(|words| !words.is_empty()).collect();
+        let mut dim_wide = 0.0_f32;
+        for words in &dim {
+            let line_wide = tip_measure(window, words, TIP_HINT_SIZE, FontWeight::NORMAL);
+            wraps |= tip_wraps(0.0, line_wide, 0.0, most);
+            dim_wide = dim_wide.max(line_wide);
+        }
+        let wide = if wraps { most } else { (wide.max(hint_wide).max(dim_wide) + TIP_AROUND).min(most) };
         let rows: Vec<TipRow> = std::iter::once((label, self.key.clone())).chain(more).collect();
-        let card = tip_box_rows(theme, &rows, hint, wraps, most);
+        let card = tip_box_stack(theme, &rows, &dim, hint, wraps, most);
         // The picture of a tooltip that has one stands under its words and its line (`tip_picture`).
         let card = match &self.picture {
             Some(picture) => card.child(picture()),
@@ -1067,41 +1078,56 @@ pub fn tip_box(theme: Theme, label: SharedString, hint: Option<SharedString>, ke
 /// right edge of the card, and a line under them all when there is one. A control with one thing to do has one row, which is the
 /// box it always had. A row that is too long is cut at the last of its lines, as the label of a card has always been.
 pub fn tip_box_rows(theme: Theme, rows: &[TipRow], hint: Option<SharedString>, wraps: bool, most: f32) -> Div {
-    crate::probe::named(div(), || "tooltip".to_string())
+    tip_box_stack(theme, rows, &[], hint, wraps, most)
+}
+
+/// The box of `tip_box_rows` with dim lines (`dim`) between its first row and the others: a headline, its small print, and then what else the control says. Each dim line is
+/// `tooltip-dim-{n}`; the rows keep their `tooltip-row-{n}`, counted without the dim lines, so a script that reads the rows after the first reads the same ones with or without them.
+pub fn tip_box_stack(theme: Theme, rows: &[TipRow], dim: &[SharedString], hint: Option<SharedString>, wraps: bool, most: f32) -> Div {
+    let row_at = |row: usize, words: &SharedString, key: &Option<SharedString>| {
+        crate::probe::named(
+            div()
+                .flex()
+                .items_start()
+                // The least between the words and the caps, so that the longest row is never a word against its keys; the caps of
+                // a shorter row are pushed out to the same right edge.
+                .justify_between()
+                .gap(px(10.0))
+                .child(
+                    tip_line(wraps)
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(words.clone()),
+                )
+                // The key cap is a little taller than the line it stands beside, and does not make it a line taller.
+                .children(key.as_ref().map(|key| {
+                    crate::probe::named(
+                        div().flex_none().h(px(17.0)).flex().items_center().child(crate::controls::keys(key, &theme)),
+                        move || format!("tooltip-keys-{row}"),
+                    )
+                })),
+            move || format!("tooltip-row-{row}"),
+        )
+    };
+    let small = |words: SharedString| tip_line(wraps).text_size(px(TIP_HINT_SIZE)).line_height(px(TIP_HINT_LINE)).text_color(tip_hint(theme)).child(words);
+    let mut card = crate::probe::named(div(), || "tooltip".to_string())
         .flex()
         .flex_col()
         .gap(px(TIP_ROW_GAP))
         .max_w(px(most))
         .when(wraps, |this| this.w(px(most)))
-        .elevated(&theme, TIP_STEP)
-        .children(rows.iter().enumerate().map(|(row, (words, key))| {
-            crate::probe::named(
-                div()
-                    .flex()
-                    .items_start()
-                    // The least between the words and the caps, so that the longest row is never a word against its keys; the caps of
-                    // a shorter row are pushed out to the same right edge.
-                    .justify_between()
-                    .gap(px(10.0))
-                    .child(
-                        tip_line(wraps)
-                            .text_size(px(12.0))
-                            .line_height(px(17.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(words.clone()),
-                    )
-                    // The key cap is a little taller than the line it stands beside, and does not make it a line taller.
-                    .children(key.as_ref().map(|key| {
-                        crate::probe::named(
-                            div().flex_none().h(px(17.0)).flex().items_center().child(crate::controls::keys(key, &theme)),
-                            move || format!("tooltip-keys-{row}"),
-                        )
-                    })),
-                move || format!("tooltip-row-{row}"),
-            )
-        }))
-        .children(hint.map(|hint| tip_line(wraps).text_size(px(TIP_HINT_SIZE)).line_height(px(TIP_HINT_LINE)).text_color(tip_hint(theme)).child(hint)))
+        .elevated(&theme, TIP_STEP);
+    for (row, (words, key)) in rows.iter().enumerate() {
+        card = card.child(row_at(row, words, key));
+        if row == 0 {
+            for (at, words) in dim.iter().enumerate() {
+                card = card.child(crate::probe::named(small(words.clone()), move || format!("tooltip-dim-{at}")));
+            }
+        }
+    }
+    card.children(hint.map(small))
 }
 
 /// One line of what a tooltip says, as the layout is to take it. Where it wraps it is cut at the last of `TIP_LINES` and may
@@ -1188,6 +1214,30 @@ pub fn tip_rows_of(
         cx.new(|_| {
             let mut tip = Tip::new(label, hint, key, theme, false);
             tip.more = more;
+            tip
+        })
+        .into()
+    }
+}
+
+/// The tooltip of a headline with small print: `rows` are as `tip_rows_of` has them (the first is the headline), `dim` are lines in the ink of the line under the rows, one each, right
+/// under the headline, and `hint` is the line under everything. The ring of the context says `22% context used` over `64.5k / 300k tokens` this way.
+pub fn tip_stack_of(
+    rows: Vec<TipRow>,
+    dim: Vec<String>,
+    hint: Option<SharedString>,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let dim: Vec<SharedString> = dim.into_iter().map(SharedString::from).collect();
+    move |_, cx| {
+        let mut rows = rows.iter().cloned();
+        let (label, key) = rows.next().unwrap_or_else(|| (SharedString::from(""), None));
+        let more: Vec<TipRow> = rows.collect();
+        let (hint, dim) = (hint.clone(), dim.clone());
+        cx.new(|_| {
+            let mut tip = Tip::new(label, hint, key, theme, false);
+            tip.more = more;
+            tip.dim = dim;
             tip
         })
         .into()
@@ -3124,6 +3174,7 @@ mod tests {
                 hint: hint.map(|hint| hint.to_string().into()),
                 key: key.map(|key| key.to_string().into()),
                 more: Vec::new(),
+                dim: Vec::new(),
                 theme,
                 cut: true,
                 whole: true,
@@ -3207,6 +3258,7 @@ mod tests {
                 hint: hint.map(|hint| hint.to_string().into()),
                 key: None,
                 more: Vec::new(),
+                dim: Vec::new(),
                 theme: Theme::new(crate::theme::Appearance::Dark),
                 cut: false,
                 whole: false,
@@ -3278,6 +3330,7 @@ mod tests {
                     hint: None,
                     key: None,
                     more: Vec::new(),
+                    dim: Vec::new(),
                     theme: Theme::new(crate::theme::Appearance::Dark),
                     cut: false,
                     whole: false,

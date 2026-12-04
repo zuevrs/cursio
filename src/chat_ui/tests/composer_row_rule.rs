@@ -235,16 +235,6 @@ fn the_ring_is_grey_to_75_warn_from_75_and_danger_from_90() {
     }
 }
 
-#[test]
-fn the_tip_of_the_ring_says_how_much_of_how_much() {
-    let usage = Usage { used: 24_000, size: 200_000, cost: None };
-    assert_eq!(usage.tip_words().as_deref(), Some("Context 12% used (24k of 200k)"));
-    let full = Usage { used: 190_000, size: 200_000, cost: Some(Cost { amount: 0.31, currency: "USD".into() }) };
-    assert_eq!(full.tip_words().as_deref(), Some("Context 95% used (190k of 200k)"));
-    // Where the agent says what it cost and not how big its window is, there is no context to say.
-    assert_eq!(Usage { used: 5, size: 0, cost: Some(Cost { amount: 0.31, currency: "USD".into() }) }.tip_words(), None);
-}
-
 fn used(percent: u64) -> Usage {
     Usage { used: percent * 1_000, size: 100_000, cost: None }
 }

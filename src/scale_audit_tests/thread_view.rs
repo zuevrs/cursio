@@ -224,7 +224,6 @@ fn where_the_cpu_of_the_swap_goes(cx: &mut TestAppContext) {
             let cache = SaidCache::default();
             let (url_took, _) = cpu(|| cursor::session_localhost_url(&log.items));
             let (suggest_took, _) = cpu(|| derive_suggestions(log));
-            let (breakdown_took, _) = cpu(|| cursor::context_breakdown(&log.items));
             let (rows_took, rows) = cpu(|| build_rows_range(log, &slots, &sigs, from, from..log.items.len(), summary.last_footer, &cache));
             let (recall_took, _) = cpu(|| {
                 let mut recall = Recall::default();
@@ -244,7 +243,7 @@ fn where_the_cpu_of_the_swap_goes(cx: &mut TestAppContext) {
             let ms = |took: std::time::Duration| format!("{:.1}", took.as_secs_f64() * 1000.0);
             format!(
                 "PHASE swap | {exchanges} exchanges, {} updates, {items} items, {} rows | log {} | sync {} | first frame {} | 4 frames after {} | \
-                 passes of sync, each alone: first_from {} voice_starts {} tree {} slots {} signatures {} summary {} (of it: url {} suggestions {} breakdown {}) \
+                 passes of sync, each alone: first_from {} voice_starts {} tree {} slots {} signatures {} summary {} (of it: url {} suggestions {}) \
                  build_rows {} recall {} stamps {} | \
                  pass of the first frame, alone: rail_lists {} | ms",
                 exchanges * 4,
@@ -261,7 +260,6 @@ fn where_the_cpu_of_the_swap_goes(cx: &mut TestAppContext) {
                 ms(summary_took),
                 ms(url_took),
                 ms(suggest_took),
-                ms(breakdown_took),
                 ms(rows_took),
                 ms(recall_took),
                 ms(stamps_took),

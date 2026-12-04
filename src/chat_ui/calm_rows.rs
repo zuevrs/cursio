@@ -17,7 +17,6 @@ pub(super) struct Setup {
     pub(super) settings: Vec<chat::Setting>,
     pub(super) footer: chat_options::Footer,
     pub(super) usage: Option<chat::Usage>,
-    pub(super) breakdown: (u64, u64, u64),
     pub(super) left: Option<LeftChip>,
     pub(super) door: Option<&'static str>,
     pub(super) plugins: Vec<ComposerAction>,
@@ -41,27 +40,17 @@ impl ChatView {
         self.local && self.machine.is_none()
     }
 
+    /// `setup` for a question of what the bar would hold and not of what its rows say (`foot_opens_a_menu`): the same facts, under the name its three callers
+    /// (`key_steps`, `limits_strip`, `view_hunks`) ask by. It once left out a pass over every item for the ring's invented split; nothing is left to leave out.
+    pub(super) fn setup_for_count(&self, cx: &App) -> Setup {
+        self.setup(cx)
+    }
+
     /// What the rule of the bar is given for this Thread now. An agent that is not ready, or is over, has no settings to show: its footer
     /// is empty (and what is left of the bar is as it always was), but it may already have said how full its context is. The one that is being
     /// brought back from sleep is not that: its bar is the bar of the sleeping Thread until the agent says something else, so that the chip of the model
     /// does not go and come back, and the words of the field are as wide while it wakes as they are once it is up (b4991).
     pub(super) fn setup(&self, cx: &App) -> Setup {
-        self.setup_with(cx, |log| {
-            if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
-                self.render_summary.context_breakdown
-            } else {
-                cursor::context_breakdown(&log.items)
-            }
-        })
-    }
-
-    /// `setup` for a question of what the bar would hold and not of what its rows say (`foot_opens_a_menu`): the breakdown of the context costs a pass over
-    /// every item when what was told since the last frame is not summed yet, and a question that is asked at each frame of the window must not make it.
-    pub(super) fn setup_for_count(&self, cx: &App) -> Setup {
-        self.setup_with(cx, |_| (50, 30, 20))
-    }
-
-    fn setup_with(&self, cx: &App, breakdown_of: impl FnOnce(&chat::ChatLog) -> (u64, u64, u64)) -> Setup {
         let term = self.terminal.read(cx);
         let log = term.chat();
         let ready = log.is_some_and(|log| (log.ready || log.waking) && !log.over);
@@ -90,7 +79,6 @@ impl ChatView {
             super::model_hidden::leave_out(model, self.hidden_for(&who));
         }
         let usage = log.and_then(|log| log.usage.clone());
-        let breakdown = log.map(breakdown_of).unwrap_or((50, 30, 20));
         // How much of the plan is left, where the agent has told (what the rail and the card read last: nothing is read for this) and is
         // on this computer, whose limits those are.
         let left = if ready && self.local && self.machine.is_none() {
@@ -103,7 +91,7 @@ impl ChatView {
             None
         };
         let door = if ready && self.is_omp_thread(cx) { self.settings_door(cx) } else { None };
-        Setup { who, settings, footer, usage, breakdown, left, door, plugins: self.plugin_actions.clone(), foot_behind: self.row.foot_behind.borrow().clone(), cache: self.cache_tip(cx) }
+        Setup { who, settings, footer, usage, left, door, plugins: self.plugin_actions.clone(), foot_behind: self.row.foot_behind.borrow().clone(), cache: self.cache_tip(cx) }
     }
 }
 

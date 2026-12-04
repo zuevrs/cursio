@@ -5,7 +5,9 @@
 use super::super::cards::{choice_row_element, quiet_label_element};
 // Mended for design39: the mode row is the kit's row now (`mode_rows`), and it takes the agent's `mode_look`; a card that names no kind is the row of a dot.
 use super::super::mode_rows::mode_row_element;
-use super::super::cursor::{tools_row, usage_breakdown_row, usage_compact_row, usage_value_row};
+use super::super::calm::RingTone;
+use super::super::cursor::tray::{body as usage_tray, compact_row as usage_compact_row, tray_of};
+use super::super::cursor::tools_row;
 use super::super::view_strips::quiet_row;
 use super::*;
 use crate::chat::{Choose, Event, How, Quiet, QuietKey, Setting};
@@ -111,14 +113,12 @@ fn the_model_menu_mode_menu_and_context_ring_rows_follow_the_look_when_it_change
             None,
             live.clone(),
         );
-        let breakdown_row = usage_breakdown_row((50, 30, 20), 12.0, live.clone());
-        let used_row = usage_value_row("Used", "24,000 tokens".into(), "chat-usage-used", live.clone());
-        let compact_row = usage_compact_row(live);
+        let used_row = usage_tray(tray_of(&chat::Usage { used: 24_000, size: 200_000, cost: None }, None), RingTone::Calm, live.clone(), Default::default(), true);
+        let compact_row = usage_compact_row("Compact context (/compact)", true, live);
 
         assert_eq!(model_row(window, cx).style().text.color, Some(dark.text), "model choice row in Dark");
         assert_eq!(group_row(window, cx).style().text.color, Some(dark.text_faint), "model group label in Dark");
         assert_eq!(mode_row(window, cx).style().text.color, Some(dark.text), "mode row in Dark");
-        assert_eq!(breakdown_row(window, cx).style().text.color, Some(dark.text), "context ring breakdown in Dark");
         assert_eq!(used_row(window, cx).style().text.color, Some(dark.text), "context ring value row in Dark");
         assert_eq!(compact_row(window, cx).style().text.color, Some(dark.text), "context ring compact row in Dark");
 
@@ -126,7 +126,6 @@ fn the_model_menu_mode_menu_and_context_ring_rows_follow_the_look_when_it_change
         assert_eq!(model_row(window, cx).style().text.color, Some(light.text), "model choice row after switching to Light");
         assert_eq!(group_row(window, cx).style().text.color, Some(light.text_faint), "model group label after switching to Light");
         assert_eq!(mode_row(window, cx).style().text.color, Some(light.text), "mode row after switching to Light");
-        assert_eq!(breakdown_row(window, cx).style().text.color, Some(light.text), "context ring breakdown after switching to Light");
         assert_eq!(used_row(window, cx).style().text.color, Some(light.text), "context ring value row after switching to Light");
         assert_eq!(compact_row(window, cx).style().text.color, Some(light.text), "context ring compact row after switching to Light");
 

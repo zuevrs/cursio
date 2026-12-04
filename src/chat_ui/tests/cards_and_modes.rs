@@ -693,7 +693,6 @@ Final paragraph";
             assert_eq!(from_cut.running_subagents, whole.running_subagents, "step {at}");
             assert_eq!(from_cut.localhost_url, whole.localhost_url, "step {at}");
             assert_eq!(from_cut.derived_suggestions, whole.derived_suggestions, "step {at}");
-            assert_eq!(from_cut.context_breakdown, whole.context_breakdown, "step {at}");
             assert_eq!(from_cut.queued_rows, whole.queued_rows, "step {at}");
             assert_eq!(from_cut.open_ask.as_ref().map(|(ix, _)| *ix), whole.open_ask.as_ref().map(|(ix, _)| *ix), "step {at}");
             if at > 0 {
@@ -710,7 +709,6 @@ Final paragraph";
         let after_call = RenderSummary::compute_from(&log, &tree, 4, &previous);
         let whole = RenderSummary::compute(&log, &tree);
         assert_eq!(after_call.derived_suggestions, whole.derived_suggestions);
-        assert_eq!(after_call.context_breakdown, whole.context_breakdown);
         assert_eq!(after_call.prefix_cut, 0, "a whole pass keeps no prefix");
     }
 

@@ -109,7 +109,7 @@ pub(super) fn ago_words(idle: Duration) -> String {
 }
 
 /// The three numbers of a turn in a sentence, as many of them as the agent said: `Last turn: 40k read from the cache, 1.5k written to it, 12 not cached.`
-fn request_words(request: &Request) -> Option<String> {
+pub(super) fn request_words(request: &Request) -> Option<String> {
     let parts: Vec<String> = [
         request.read.map(|count| tr_f!("{} read from the cache", chat::compact(count))),
         request.written.map(|count| tr_f!("{} written to it", chat::compact(count))),

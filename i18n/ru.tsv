@@ -6765,13 +6765,8 @@ Remote	Удалённый
 {groups} (read only)	{groups} (только чтение)
 Used	Использовано
 {} tokens	токенов: {}
-Full	Заполнено
 Cost so far	Стоимость на сейчас
-Messages {msg_pct}%	Сообщения {msg_pct}%
-Tools {tool_pct}%	Инструменты {tool_pct}%
-System {sys_pct}%	Система {sys_pct}%
 Compact context (/compact)	Сжать контекст (/compact)
-Context window	Окно контекста
 The note in the Changes panel has the command that puts the files back	В заметке на панели «Изменения» есть команда, возвращающая файлы на место
 Open in built-in Browser	Открыть во встроенном Браузере
 {host_port} Open	{host_port}: открыть
@@ -9211,3 +9206,14 @@ Fireworks are already going.	Фейерверк уже идёт.
 Try /fireworks, /fireworks auto off or /fireworks auto on.	Попробуйте /fireworks, /fireworks auto off или /fireworks auto on.
 Fireworks no longer go off by themselves. /fireworks still starts a show.	Фейерверк больше не запускается сам. Команда /fireworks по-прежнему его запускает.
 Fireworks go off by themselves when the agent says "merged" or a pull request is merged.	Фейерверк запускается сам, когда агент говорит «merged» или пулл-реквест влит.
+Context usage	Использование контекста
+{percent}% Full	{percent}% заполнено
+{percent}% context used	Контекст использован на {percent}%
+{used} / {size} tokens	{used} / {size} токенов
+{cost} so far	{cost} на данный момент
+Left in the window	Осталось в окне
+Read from the cache	Прочитано из кеша
+Written to the cache	Записано в кеш
+Not cached	Не из кеша
+Last turn	Последний ход
+Compacting…	Сжатие…
