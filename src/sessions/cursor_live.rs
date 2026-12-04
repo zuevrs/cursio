@@ -2,7 +2,8 @@
 //! a Thread has said anything yet, so that the agent's own screen has something to go on from, and the job of bringing a session over from
 //! the store of one form to the store of the other, once the program of the form that is left has ended and before the other form opens.
 //! Cursor Agent and OpenCode keep no session files that Cursio reads, so `written_of` took them as written without looking; for Cursor Agent
-//! the Thread's store is looked at here, and OpenCode is still taken as written (its own screen does see a Thread's session).
+//! the Thread's store is looked at here, and OpenCode is still taken as written (its own screen does see a Thread's session). The unified program
+//! that `cursor-agent` can be keeps one store for both forms, so none of this is asked of it (`one_store`).
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -19,6 +20,14 @@ const POLL: Duration = Duration::from_millis(25);
 /// What is waited where the number of the program is not known (the window never asked after it): longer than a hang-up takes.
 const BLIND: Duration = Duration::from_millis(400);
 
+/// Whether the program on this computer is the unified one (`vendors::cursor::kind`). It keeps a session in ONE place for its Thread and for its screen
+/// (`~/.grok/agent-host/sessions/<id>/`, seen on 2.0.9), so there is nothing to bring from one form to the other, and what Cursor's own program left in
+/// `acp-sessions/` and `chats/` is no store of this program's sessions: looked in, it holds nothing for a session that has a whole conversation, and the
+/// screen was begun anew over it. A program that is not known yet is read as Cursor's own, as everywhere (`ProgramKind::Unknown`).
+fn one_store() -> bool {
+    crate::vendors::cursor::kind::here().is_unified()
+}
+
 /// Whether the Thread's session `id` of `product` has anything said in it, so that the agent's own screen can go on from it. True for every
 /// agent but Cursor Agent, and for Cursor Agent wherever its files cannot be looked at (no home folder, or no folder of Thread sessions in it:
 /// `cursor_store::layout_there`), so that what was done before is still done there; false only where the Thread's store was looked at and has
@@ -29,7 +38,7 @@ pub fn thread_written(product: Product, id: &str) -> bool {
         return true;
     }
     match bases_here() {
-        Some(bases) if cursor_store::layout_there(Way::ToScreen, &bases) => cursor_store::thread_holds(&bases.thread, id) != Has::No,
+        Some(bases) if !one_store() && cursor_store::layout_there(Way::ToScreen, &bases) => cursor_store::thread_holds(&bases.thread, id) != Has::No,
         _ => true,
     }
 }
@@ -50,7 +59,7 @@ impl Job {
     /// The job, where there are files to look in: a window of this computer with a home folder, in which Cursor Agent has filed what `way`
     /// brings over (`cursor_store::layout_there`). Elsewhere there is no job, and the pane is not held for one.
     pub fn new(way: Way, folder: Option<PathBuf>, id: String, old_pid: Option<u32>) -> Option<Job> {
-        let bases = bases_here().filter(|bases| cursor_store::layout_there(way, bases))?;
+        let bases = bases_here().filter(|bases| !one_store() && cursor_store::layout_there(way, bases))?;
         Some(Job { way, folder, id, bases, old_pid })
     }
 
@@ -63,7 +72,7 @@ impl Job {
 
 /// Whether there is something to bring a session of `way` from: no home folder, and no folder that Cursor Agent has filed it in, no bridge.
 pub fn can_bridge(way: Way) -> bool {
-    bases_here().is_some_and(|bases| cursor_store::layout_there(way, &bases))
+    !one_store() && bases_here().is_some_and(|bases| cursor_store::layout_there(way, &bases))
 }
 
 /// Waits until the program `pid` is gone, for `within` at most. Where the number is not known, a short while that is longer than the hang-up

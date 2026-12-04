@@ -204,7 +204,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The flag that starts its screen in the Thread's mode is Cursor's own program's (`kind::LEGACY`, `--mode <plan|ask>`); the unified program that `cursor-agent` can be now has another
     // (`kind::UNIFIED`), and a Terminal pane's line asks for the one that is on the computer (`VendorSpec::mode_words_here`). Its screen keeps what a person sets in a chat's folder: the mode and the
     // model of the last message in the chat's store, and the model picked in its menu, with the model's parameters, in its config the moment the pick is made (`session_picks_cursor`; the key the
-    // store's row holds is never read). Whether the unified program keeps the same folder is `?`.
+    // store's row holds is never read). The unified program keeps neither folder: its Thread and its screen share `~/.grok/agent-host/sessions/<id>/`, and the model and the level it thinks at are two small
+    // files there (`session_picks_unified`; `sessions::cursor_live::one_store` leaves the bridge between the two stores alone for it).
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::CursorStore), mode: Some(kind::LEGACY.mode) },
     // Its persistent sessions (`cursor-agent persist`) are tmux sessions on a server of their own: its `persist list` is `tmux list-sessions` on that
     // server, which Cursio asks the same way and which starts nothing when the server is not there (`persistent_sessions`, once a minute at most).

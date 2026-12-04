@@ -89,6 +89,9 @@ mod case_tests;
 mod typed_root_tests;
 // Cursor Agent's Thread store as the bridge sees it (`cursor_store`): whether a Thread has said anything, and the job of bringing a session over.
 pub mod cursor_live;
+// What the bridge does where the program on the computer is the unified one: nothing, for that program keeps one store.
+#[cfg(test)]
+mod cursor_live_unified_tests;
 // What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).
 pub mod tail;
 // The same for OpenCode, which keeps no file: its last exchanges are read from its database through `sqlite3` (the card's reader, `VendorAskedStore::tail`).

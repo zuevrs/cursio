@@ -176,6 +176,8 @@ pub(crate) mod session_picks_read;
 pub mod session_picks_screen;
 mod session_picks_cursor;
 mod session_picks_dsh;
+// What the unified `cursor-agent` leaves for a session in its own folder (the model and the level it thinks at, two small files).
+mod session_picks_unified;
 #[cfg(test)]
 mod session_picks_tests;
 // What the tests of `session_picks` and of the window's switch lay down in a made-up home (OpenCode's database, its stored picks).
@@ -202,6 +204,9 @@ pub mod join;
 // What Cursor Agent's folder says that a person did on its screen (the chat's store, its `meta.json`, the config the menu writes) and how the options named by their ids are laid over.
 #[cfg(test)]
 mod session_picks_cursor_tests;
+// What the two small files of the unified `cursor-agent`'s session folder say that a person picked, on the shapes that its 2.0.9 wrote.
+#[cfg(test)]
+mod session_picks_unified_tests;
 // What dsh's session log says that its newest request ran with.
 #[cfg(test)]
 mod session_picks_dsh_tests;

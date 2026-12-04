@@ -57,6 +57,10 @@ impl Config {
 
 /// What the screen of Cursor Agent left in its folder after `since` (Unix seconds).
 pub(super) fn read(look: &Look, since: u64) -> Found {
+    // The unified program (what `cursor-agent` is once Grok Build's updater has run) keeps no chat store of Cursor's own: its picks are small files of its own folder (`session_picks_unified`).
+    if super::cursor::kind::here().is_unified() {
+        return super::session_picks_unified::read(look, since);
+    }
     let Some(base) = crate::sessions::cursor_live::screen_base() else { return Found::default() };
     let chat = crate::cursor_store::chat_folder(&base, look.cwd, look.session).and_then(|dir| chat_in(&dir, since));
     // `cli-config.json` is one file for every screen of the agent on the machine: with another screen up it is not known to be this one's (`Look::alone`).
