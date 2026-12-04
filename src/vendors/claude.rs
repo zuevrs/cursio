@@ -157,7 +157,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in: "claude auth login",
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen {
-        signed_in: super::first_hour::SignedIn { files: &[".claude/.credentials.json"], vars: &["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"], command: Some(&["auth", "status"]) },
+        signed_in: super::first_hour::SignedIn { files: &[".claude/.credentials.json"], vars: &["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"], command: Some(&["auth", "status"]), reads: super::first_hour::Reads::ExitCode },
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),

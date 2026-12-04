@@ -156,7 +156,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         gives: "Shows when it works and when it is done. When it asks you, Cursio reads that off its screen; as a Thread it asks exactly",
         tells_when_it_asks: false,
         needs_its_program: true,
-        signed_in: super::first_hour::SignedIn { vars: &["CURSOR_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
+        // Its login lives in the system keychain, which is never asked, so no file says it: its own `status` (its reference: "View authentication status", alias `whoami`) does. It ends 0
+        // whether the person is signed in or not, so its words are read (`sign_in_status::cursor`).
+        signed_in: super::first_hour::SignedIn { vars: &["CURSOR_API_KEY"], command: Some(&["status"]), reads: super::first_hour::Reads::Cursor, ..super::first_hour::SignedIn::NOTHING },
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),

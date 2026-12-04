@@ -28,6 +28,7 @@ mod agent_page_list_scroll;
 mod agent_page_never;
 mod agent_page_starts;
 mod agent_page_states;
+mod agent_page_signed_in;
 mod agents;
 mod automations;
 mod automations_calm;

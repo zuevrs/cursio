@@ -12,6 +12,7 @@
 //! then only the programs on its own `PATH` count (`agents::search_dirs`): it is only ever the stand-ins that are run.
 
 use crate::agents;
+use crate::vendors::first_hour::Reads;
 use crate::welcome::{self, Agent, Standing};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -102,6 +103,35 @@ pub fn signed_in_from(check: &Check, var_set: &dyn Fn(&str) -> bool, file_there:
     }
 }
 
+/// `signed_in_from`, for a card that names how the WORDS of its status command are read (`Check::reads`): such a command ends 0 whether the person is signed in or
+/// not, so the exit code says nothing and the words decide. `command` is how it ended and what it said, whole; a command that did not end with 0, or ran out of time,
+/// says nothing. A file or a variable that says yes comes first, as it does there. A card that says nothing of the words is read by the exit code, as it always was.
+pub fn signed_in_said(check: &Check, var_set: &dyn Fn(&str) -> bool, file_there: &dyn Fn(&str) -> bool, command: Option<(&Ran, &str)>) -> Option<bool> {
+    if check.reads == Reads::ExitCode {
+        return signed_in_from(check, var_set, file_there, command.map(|(ran, _)| ran));
+    }
+    if check.vars.iter().any(|name| var_set(name)) || check.files.iter().any(|file| file_there(file)) {
+        return Some(true);
+    }
+    match command {
+        Some((Ran::Ended { code: Some(0), .. }, said)) => check.reads.says(said),
+        _ => None,
+    }
+}
+
+/// Whether an agent's program says that it is signed in: a file or a variable of its card that says yes ends the question (the program is not run), else its own
+/// status command is run, within `SIGN_IN_WITHIN`, and read as the card says. None where nothing says, where the card has no command and no file or variable, and where the
+/// program says nothing it is known to mean. What it printed is read and let go: it may name an account, and nothing keeps it.
+pub fn ask_signed_in(check: &Check, program: &Path, home: Option<&Path>) -> Option<bool> {
+    let file_there = |file: &str| sign_in_file_there(home, file);
+    // A file or a variable that already says "signed in" is enough: the agent's own command is not asked.
+    if signed_in_from(check, &env_is_set, &file_there, None) == Some(true) {
+        return Some(true);
+    }
+    let asked = check.command.map(|args| run_said(program, args, limit(SIGN_IN_WITHIN)));
+    signed_in_said(check, &env_is_set, &file_there, asked.as_ref().map(|(ran, said)| (ran, said.as_str())))
+}
+
 // ---- asking a program, with a time limit ---------------------------------------------------------------------------
 
 /// How much of what a program says is kept: a version is a line.
@@ -110,12 +140,17 @@ const ASKED_AT_MOST: usize = 16 * 1024;
 /// Runs `program args` with no input and no terminal, in a group of its own, and gives up on it after `within`: the group is
 /// ended, and what is left behind by it with it. What it said first is kept.
 pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
+    run_said(program, args, within).0
+}
+
+/// `run_within`, and with it what the program said on its output, whole as far as `ASKED_AT_MOST` (nothing for a program that did not end in time).
+pub fn run_said(program: &Path, args: &[&str], within: Duration) -> (Ran, String) {
     let mut command = crate::os_exec::command(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).env("TERM", "dumb").env("NO_COLOR", "1");
     // A program with no terminal of its own cannot disturb ours, and its group can be ended whole.
     crate::os_process::lead_session(&mut command);
     let Ok(mut child) = command.spawn() else {
-        return Ran::Failed;
+        return (Ran::Failed, String::new());
     };
     let pid = child.id() as crate::os_process::Pid;
     let reader = crate::gitops::drain(child.stdout.take(), ASKED_AT_MOST);
@@ -142,13 +177,13 @@ pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
         None
     };
     match status {
-        None => Ran::TimedOut,
+        None => (Ran::TimedOut, String::new()),
         Some(status) => {
             // A program that has gone and left a process of a session of its own on the output (a daemon): the group does not
             // reach that one, so what it said is taken after a short wait and the reader is let go.
             let said = reader.take(Instant::now() + crate::gitops::GRACE);
             let said = String::from_utf8_lossy(&said.bytes).into_owned();
-            Ran::Ended {
+            let ran = Ran::Ended {
                 code: status.code(),
                 first_line: said
                     .lines()
@@ -159,7 +194,8 @@ pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
                     .chars()
                     .take(80)
                     .collect(),
-            }
+            };
+            (ran, said)
         }
     }
 }
@@ -191,12 +227,7 @@ pub fn probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
         Ran::Ended { code, first_line } => (code == Some(0) && !first_line.is_empty()).then_some(first_line),
         Ran::TimedOut | Ran::Failed => return Probe::Silent,
     };
-    let check = check_of(agent);
-    // A file or a variable that already says "signed in" is enough: the agent's own command is not asked.
-    let file_there = |file: &str| sign_in_file_there(home, file);
-    let said_by_itself = signed_in_from(&check, &env_is_set, &file_there, None) == Some(true);
-    let asked = check.command.filter(|_| !said_by_itself).map(|args| run_within(program, args, limit(SIGN_IN_WITHIN)));
-    let signed_in = signed_in_from(&check, &env_is_set, &file_there, asked.as_ref());
+    let signed_in = ask_signed_in(&check_of(agent), program, home);
     Probe::Answered { version, signed_in }
 }
 
@@ -503,6 +534,9 @@ mod tests {
     #[cfg(windows)]
     mod on_windows;
 
+    // The words of a status command that ends 0 either way, and the stand-ins that are asked it.
+    mod sign_in_words;
+
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-firstrun-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -538,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_file_or_a_variable_says_signed_in_and_only_the_agents_own_command_says_not() {
-        let check = Check { files: &["a/auth.json"], vars: &["AGENT_KEY"], command: Some(&["status"]) };
+        let check = Check { files: &["a/auth.json"], vars: &["AGENT_KEY"], command: Some(&["status"]), ..Check::NOTHING };
         let (none_set, none_there) = (|_: &str| false, |_: &str| false);
         let ended = |code: Option<i32>| Ran::Ended { code, first_line: String::new() };
         assert_eq!(signed_in_from(&check, &|name| name == "AGENT_KEY", &none_there, None), Some(true));
@@ -552,7 +586,7 @@ mod tests {
         for said in [ended(Some(2)), ended(Some(127)), ended(None), Ran::TimedOut, Ran::Failed] {
             assert_eq!(signed_in_from(&check, &none_set, &none_there, Some(&said)), None, "{said:?}");
         }
-        let nothing = Check { files: &[], vars: &[], command: None };
+        let nothing = Check::NOTHING;
         assert_eq!(signed_in_from(&nothing, &|_| true, &|_| true, Some(&ended(Some(0)))), Some(true));
     }
 

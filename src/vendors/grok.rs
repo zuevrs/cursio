@@ -354,7 +354,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (`grok_trust_screen_tests.rs`, `known_gap_...`). What the standard sentence promises is true once the folder is trusted, and the sentence below says so in a clause (`grok_gives_tests.rs`).
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks, once its folder is trusted",
-        signed_in: super::first_hour::SignedIn { vars: &["XAI_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
+        // Grok has no status command (its reference lists `login` and `logout` only). Its authentication guide names the file where a login is kept, `~/.grok/auth.json`, which is only looked for,
+        // never opened, and `XAI_API_KEY` is its other way in.
+        signed_in: super::first_hour::SignedIn { files: &[".grok/auth.json"], vars: &["XAI_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
         ..super::first_hour::FirstScreen::STANDARD
     },
     // `-m, --model <MODEL>` is an option of the TOP-LEVEL command: `grok agent stdio -m X` is an error (`unexpected argument '-m' found`, SEEN), so the flag goes on the line of a screen and never on a Thread's.

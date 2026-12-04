@@ -11,6 +11,7 @@ pub mod droid;
 pub mod dsh;
 pub mod effort_look;
 pub mod first_hour;
+pub(crate) mod sign_in_status;
 pub mod session_facts;
 // What an agent says in `initialize` that it can do with the sessions it keeps (`delete`, `title`, `additionalDirectories`): what the Sessions row and the Thread's menu may offer.
 pub mod session_reach;

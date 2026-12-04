@@ -48,6 +48,32 @@ pub(in crate::settings_ui) mod allowed;
 #[path = "agent_page/everyone.rs"]
 pub(in crate::settings_ui) mod everyone;
 
+/// What the first sentence of the door `Sign in` says (`agent_page_sign_in_first`): that the agent is signed in, that it is not, or that Cursio cannot see it. The word of the probe and of the dump.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SignInSaid {
+    Signed,
+    NotSigned,
+    Unseen,
+}
+
+impl SignInSaid {
+    fn probe(self) -> &'static str {
+        match self {
+            SignInSaid::Signed => "agent-page-says-signed",
+            SignInSaid::NotSigned => "agent-page-says-not-signed",
+            SignInSaid::Unseen => "agent-page-says-unseen",
+        }
+    }
+
+    fn dump(self) -> &'static str {
+        match self {
+            SignInSaid::Signed => "signed",
+            SignInSaid::NotSigned => "not-signed",
+            SignInSaid::Unseen => "unseen",
+        }
+    }
+}
+
 /// How wide the list of agents is, in points.
 pub(in crate::settings_ui) const LIST_WIDTH: f32 = 176.0;
 /// How tall the head of the agent is at the least: it is as tall as its lines need where they are more than one line of the word, one line of the place and the mark.
@@ -824,8 +850,9 @@ impl SettingsView {
         let line = |name: &'static str, words: String| {
             named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(words)), move || name.to_string()).into_any_element()
         };
-        let lines: Vec<AnyElement> = Self::agent_page_sign_in_unseen(row.agent, stand)
-            .map(|words| line("agent-page-says-unseen", words))
+        let lines: Vec<AnyElement> = self
+            .agent_page_sign_in_first(row, stand)
+            .map(|(kind, words)| line(kind.probe(), words))
             .into_iter()
             .chain([line("agent-page-says-sign-in", Self::agent_page_sign_in_text(row.agent))])
             .collect();
@@ -849,10 +876,24 @@ impl SettingsView {
         Some(Item::Block { label: tr!(FRAME_SIGN_IN.0), words: FRAME_SIGN_IN.1, body: body.into_any_element() })
     }
 
-    /// That Cursio cannot see whether the agent is signed in: said for every agent whose card has no command of its own that answers it (Claude Code and Codex have one, and what it answered is the word of their head),
-    /// and not once the agent has said that it needs the sign-in, for then Cursio is told.
-    fn agent_page_sign_in_unseen(agent: welcome::Agent, stand: Stand) -> Option<String> {
-        (stand != Stand::SignIn && agent.spec().first_screen.signed_in.command.is_none()).then(|| tr_f!("Cursio cannot see whether {name} is signed in.", name = agent.title()))
+    /// What the door `Sign in` says first of whether the agent is signed in, and nothing where the head already says it. What the agent's own status command said stands first, `Signed in` or
+    /// `Not signed in` (Cursor Agent and Devin have one that their cards say how to read: `firstrun::ask_signed_in`); then, for an agent whose card has no command, a sign-in that its files or
+    /// variables show (`Signed in`, with what showed it), and where nothing says, that Cursio cannot see it. An agent whose command has not answered yet, and Claude Code and Codex (whose
+    /// command is the word of their head), say nothing here, and none says that Cursio cannot see it once the agent has said that it needs the sign-in, for then Cursio is told.
+    fn agent_page_sign_in_first(&self, row: &Listed<'_>, stand: Stand) -> Option<(SignInSaid, String)> {
+        let (agent, name) = (row.agent, row.agent.title());
+        let check = agent.spec().first_screen.signed_in;
+        // What the look at the computer found (`agents_health`: a file of the card that is there, or a variable of it that is set; never what is in them).
+        let seen_by_files = (!check.files.is_empty() || !check.vars.is_empty()) && self.catalogue.health.get(&agent.id()).is_some_and(|found| found.signed_in == Some(true));
+        let unseen = || (SignInSaid::Unseen, tr_f!("Cursio cannot see whether {name} is signed in.", name = name));
+        match self.catalogue_status_of(&row.entry.id) {
+            Some(Some(true)) => Some((SignInSaid::Signed, tr!("Signed in.").to_string())),
+            _ if stand == Stand::SignIn => None,
+            Some(Some(false)) => Some((SignInSaid::NotSigned, tr!("Not signed in.").to_string())),
+            _ if check.command.is_none() && seen_by_files => Some((SignInSaid::Signed, tr_f!("Signed in. A sign-in of {name} was found on this Mac.", name = name))),
+            Some(None) => Some(unseen()),
+            None => check.command.is_none().then(unseen),
+        }
     }
 
     /// What the old row said under the agent's name of its version, kept first on the page: the version that the card knows not to work, a newer version that the check found (`2.1.9 is
@@ -1078,8 +1119,8 @@ impl SettingsView {
         out.push_str(&format!("    picked: {} | {} | {}\n", row.agent.spec().key, head_word(stand, working, self.agent_page_data(row.agent).map(|data| &data.status)), step));
         out.push_str(&self.agent_page_program_describe(row));
         if stand != Stand::NotInstalled && !row.agent.spec().sign_in.is_empty() {
-            if let Some(unseen) = Self::agent_page_sign_in_unseen(row.agent, stand) {
-                out.push_str(&format!("    unseen: {unseen}\n"));
+            if let Some((kind, said)) = self.agent_page_sign_in_first(row, stand) {
+                out.push_str(&format!("    {}: {said}\n", kind.dump()));
             }
             out.push_str(&format!("    says: {}\n", Self::agent_page_sign_in_text(row.agent)));
         }

@@ -1737,6 +1737,14 @@ fn signed_in_for_roster(
         } else {
             format!("{stdout_text}\n{stderr_text}")
         };
+        // A card that names how the words of its command are read (it ends 0 whether the person is signed in or not) is read so, and by nothing else.
+        if check.reads != crate::vendors::first_hour::Reads::ExitCode {
+            return match ok.then(|| check.reads.says(&combined)).flatten() {
+                Some(true) => "yes",
+                Some(false) => "no",
+                None => "unknown",
+            };
+        }
         let lower = combined.to_ascii_lowercase();
         if combined.contains("\"loggedIn\": false")
             || combined.contains("\"loggedIn\":false")
@@ -2039,6 +2047,10 @@ mod roster_own_names_tests;
 #[cfg(test)]
 #[path = "catalogue_status_tests.rs"]
 mod status_tests;
+
+#[cfg(test)]
+#[path = "catalogue_roster_status_tests.rs"]
+mod roster_status_tests;
 
 #[cfg(test)]
 mod hostile_tests;

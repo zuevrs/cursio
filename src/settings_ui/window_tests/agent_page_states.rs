@@ -5,8 +5,10 @@
 
 use super::agent_list::entries_named;
 use super::agent_page::{pick, pick_open, the_page};
+use super::agents_health::{fine, told};
 use super::agents_update::tabs_asked;
 use super::*;
+use crate::agents_health::Found;
 use crate::catalogue::State;
 use crate::welcome::Agent;
 
@@ -79,6 +81,9 @@ fn an_agent_that_is_not_signed_in_says_where_sign_in_goes_and_the_rest_of_its_pa
 fn every_agent_that_is_here_has_the_door_sign_in_where_the_head_has_none_and_says_that_cursio_cannot_see_it_where_its_card_has_no_command_for_it(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-door-sign-in", &[]);
     let (tabs, _listening) = tabs_asked(cx, &view);
+    // MENDED to the new fact (the door says `Signed in.` of a card with a file or a variable to look for when the look found one, `agent_page_signed_in.rs`): the helper tells every agent that a sign-in was
+    // found, and this test is of the agents that nothing says anything of, so the page is told that the look found no sign-in. The pin itself is as it was.
+    told(cx, &view, Agent::all().iter().map(|agent| (agent.id(), Found { signed_in: None, ..fine("/stand-in") })).collect());
     for agent in Agent::all() {
         let (spec, key) = (agent.spec(), agent.spec().key);
         let boxes = pick(cx, handle, key);

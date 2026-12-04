@@ -156,7 +156,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks. Cursio tells it to trust the setup",
-        signed_in: super::first_hour::SignedIn { files: &[".codex/auth.json"], vars: &["OPENAI_API_KEY"], command: Some(&["login", "status"]) },
+        signed_in: super::first_hour::SignedIn { files: &[".codex/auth.json"], vars: &["OPENAI_API_KEY"], command: Some(&["login", "status"]), reads: super::first_hour::Reads::ExitCode },
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),

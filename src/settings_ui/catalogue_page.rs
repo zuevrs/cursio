@@ -74,6 +74,13 @@ pub(super) struct CataloguePage {
     #[cfg(all(test, feature = "offscreen"))]
     stood_in: bool,
     _shell: Option<Task<()>>,
+    /// What the agent's own status command said of the sign-in the last time it was asked, by id: Some(true) it is signed in, Some(false) it is not, None it said nothing that its
+    /// card reads. An agent that was not asked (its card has no such command, or it is not here) has no entry. Asked when the page is shown, when the window comes back to the front
+    /// and when a command ends in a pane; never twice at once (`catalogue_ask_status`).
+    statuses: HashMap<String, Option<bool>>,
+    status_at: Option<std::time::Instant>,
+    status_busy: bool,
+    _status: Option<Task<()>>,
     /// What Check learned, by id; and the ids that are being asked now.
     checked: HashMap<String, catalogue::Checked>,
     checking: HashSet<String>,
@@ -153,6 +160,10 @@ impl CataloguePage {
             #[cfg(all(test, feature = "offscreen"))]
             stood_in: false,
             _shell: None,
+            statuses: HashMap::new(),
+            status_at: None,
+            status_busy: false,
+            _status: None,
             checked: HashMap::new(),
             checking: HashSet::new(),
             queued: VecDeque::new(),
@@ -243,6 +254,7 @@ impl SettingsView {
         self.catalogue.copied = None;
         self.catalogue.command = false;
         self.catalogue_ask_shell(cx);
+        self.catalogue_ask_status(false, cx);
         self.catalogue_ask_bad(cx);
         self.catalogue_ask_health(cx);
         self.heard_ask(cx);
@@ -298,6 +310,10 @@ impl SettingsView {
         page.stood_in = true;
         page._shell = None;
         page.shell_busy = false;
+        page._status = None;
+        page.status_busy = false;
+        page.status_at = None;
+        page.statuses.clear();
         page.seen = agents.iter().map(|(entry, state)| (entry.id.clone(), state.clone())).collect();
         page.checked.clear();
         page.checking.clear();
@@ -359,6 +375,7 @@ impl SettingsView {
         }
         self.catalogue.looked_at = Some(std::time::Instant::now());
         self.catalogue_ask_shell(cx);
+        self.catalogue_ask_status(true, cx);
         self.catalogue_ask_health(cx);
         cx.notify();
     }
@@ -371,13 +388,98 @@ impl SettingsView {
         }
     }
 
-    /// How an agent stands: what Check learned of it while its program is still here, else what the look at the files said.
+    /// How an agent stands: what Check learned of it while its program is still here, else what the look at the files said. Over that stands what the agent's own status command said of
+    /// the sign-in (`statuses`): an agent that says it is signed in is ready where it was only found or Check took it for one that wants a sign-in (it lists its ways whether or not the
+    /// person is signed in), and one that says it is not wants the sign-in where it was found or ready.
     pub(super) fn catalogue_state(&self, id: &str) -> State {
-        match (self.catalogue.seen.get(id), self.catalogue.checked.get(id)) {
+        let state = match (self.catalogue.seen.get(id), self.catalogue.checked.get(id)) {
             (Some(State::NotFound) | None, _) => State::NotFound,
             (_, Some(checked)) => checked.state.clone(),
             (Some(seen), None) => seen.clone(),
+        };
+        match (&state, self.catalogue.statuses.get(id).copied().flatten()) {
+            (State::Found | State::NeedsSignIn, Some(true)) => State::Ready,
+            (State::Found | State::Ready, Some(false)) => State::NeedsSignIn,
+            _ => state,
         }
+    }
+
+    /// What the agent's own status command said of the sign-in, when it was asked: Some(Some(true)) signed in, Some(Some(false)) not, Some(None) it said nothing that the card reads, None
+    /// not asked (the card has no such command, or the answer is not back yet).
+    pub(super) fn catalogue_status_of(&self, id: &str) -> Option<Option<bool>> {
+        self.catalogue.statuses.get(id).copied()
+    }
+
+    /// Asks each agent that is here, and whose card names how the words of its status command are read, whether it is signed in: the program is run with that one command, within
+    /// a few seconds and out of the way of the window (`firstrun::ask_signed_in`: a file or a variable of the card that says yes is enough and nothing is run then; nothing of what the
+    /// program printed is kept but the answer). Never twice at once, and not within `SHELL_AGAIN` of the last answer unless `now` (a command that just ended, the window back in front:
+    /// the person may have signed in). A test starts nothing: it says what the commands would have said (`catalogue_told_status`).
+    pub(super) fn catalogue_ask_status(&mut self, now: bool, cx: &mut Context<Self>) {
+        if cfg!(test) {
+            return;
+        }
+        self.catalogue_spawn_status(now, cx);
+    }
+
+    fn catalogue_spawn_status(&mut self, now: bool, cx: &mut Context<Self>) {
+        if self.catalogue.status_busy || !(now || shell_due(self.catalogue.status_at, std::time::Instant::now())) {
+            return;
+        }
+        let dirs = agents::search_dirs();
+        let asks: Vec<(String, crate::firstrun::Check, std::path::PathBuf)> = self
+            .catalogue
+            .merged
+            .entries
+            .iter()
+            .filter(|entry| !entry.own && self.catalogue.seen.get(&entry.id).is_some_and(|seen| *seen != State::NotFound))
+            .filter_map(|entry| {
+                let spec = crate::vendors::by_name(&entry.name)?.spec();
+                let check = spec.first_screen.signed_in;
+                let program = agents::find(spec.tui_binary, &dirs)?;
+                (check.command.is_some() && check.reads != crate::vendors::first_hour::Reads::ExitCode).then(|| (entry.id.clone(), check, program))
+            })
+            .collect();
+        if asks.is_empty() {
+            return;
+        }
+        self.catalogue.status_busy = true;
+        let home = crate::procinfo::home();
+        self.catalogue._status = Some(cx.spawn(async move |this, cx| {
+            let said = cx
+                .background_executor()
+                .spawn(async move { asks.into_iter().map(|(id, check, program)| (id, crate::firstrun::ask_signed_in(&check, &program, home.as_deref()))).collect::<Vec<_>>() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.catalogue.status_busy = false;
+                this.catalogue.status_at = Some(std::time::Instant::now());
+                this.catalogue_status_told(said, cx);
+            });
+        }));
+    }
+
+    /// What the commands said arrives: what changed is drawn again.
+    fn catalogue_status_told(&mut self, said: Vec<(String, Option<bool>)>, cx: &mut Context<Self>) {
+        let mut changed = false;
+        for (id, says) in said {
+            changed |= self.catalogue.statuses.insert(id, says) != Some(says);
+        }
+        if changed {
+            self.agent_page_ask(cx);
+            cx.notify();
+        }
+    }
+
+    /// A test's page, told what the status commands said of these agents (by id), and with the commands run at once on the programs that its folder of stand-ins holds
+    /// (`catalogue_ask_status_now`).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn catalogue_told_status(&mut self, said: Vec<(String, Option<bool>)>, cx: &mut Context<Self>) {
+        self.catalogue_status_told(said, cx);
+    }
+
+    /// A test's page asks the status commands now, on this window's executor (the folders of stand-in programs are the test's own).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn catalogue_ask_status_now(&mut self, cx: &mut Context<Self>) {
+        self.catalogue_spawn_status(true, cx);
     }
 
     /// Whether the agent is the one a new Thread starts with: the project's own choice where `This project` is chosen.
@@ -410,7 +512,8 @@ impl SettingsView {
     fn catalogue_spawn_check(&mut self, entry: Entry, cx: &mut Context<Self>) {
         let id = entry.id.clone();
         let (dirs, by_shell) = (agents::search_dirs(), self.catalogue.by_shell.clone());
-        let signed_here = catalogue::signed_in_evidence(&entry, crate::procinfo::home().as_deref());
+        // A sign of it on this Mac (a file, a variable), or the agent's own command having said so: Check then takes an agent that lists its ways to sign in for one that is signed in.
+        let signed_here = catalogue::signed_in_evidence(&entry, crate::procinfo::home().as_deref()) || self.catalogue.statuses.get(&id).copied().flatten() == Some(true);
         let own = id.clone();
         let task = cx.spawn(async move |this, cx| {
             let checked = cx

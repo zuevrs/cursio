@@ -1202,6 +1202,9 @@ Version	Версия
 Sign in opens {name}’s own screen in a tab, where it signs you in.	«Войти» открывает во вкладке собственный экран {name}, где вы входите.
 Sign in opens {name}’s own screen in a tab, where it signs you in ({command}).	«Войти» открывает во вкладке собственный экран {name}, где вы входите ({command}).
 Cursio cannot see whether {name} is signed in.	Cursio не видит, выполнен ли вход в {name}.
+Signed in.	Вход выполнен.
+Not signed in.	Вход не выполнен.
+Signed in. A sign-in of {name} was found on this Mac.	Вход выполнен. На этом Mac найден вход в {name}.
 Cursio sets itself up for {name} once it is here.	Cursio настроится для {name}, как только он появится.
 Copied	Скопировано
 Copy	Копировать

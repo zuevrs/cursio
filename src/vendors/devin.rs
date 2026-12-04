@@ -565,7 +565,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     //   `Use Shift+Tab to cycle permission modes, and /plan and /ask to switch profiles`.
     first_screen: super::first_hour::FirstScreen {
         needs_its_program: true,
-        signed_in: super::first_hour::SignedIn { files: &[".local/share/devin/credentials.toml"], vars: &["WINDSURF_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
+        // `devin auth status` is in its command reference ("Check authentication status"); it ends 0 either way, so its words are read (`sign_in_status::devin`). The file is where `devin auth login`
+        // keeps the login (its enterprise page names `credentials.toml` under `~/.local/share/devin`), and is only looked for, never opened.
+        signed_in: super::first_hour::SignedIn { files: &[".local/share/devin/credentials.toml"], vars: &["WINDSURF_API_KEY"], command: Some(&["auth", "status"]), reads: super::first_hour::Reads::Devin },
         ..super::first_hour::FirstScreen::STANDARD
     },
     // SEEN in `devin --help`, 2026-11-21: `--model MODEL` (the variable `DEVIN_MODEL` says the same; given with `-c` or `-r` it switches the model of the conversation that is resumed), and

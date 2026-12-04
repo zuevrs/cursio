@@ -52,10 +52,12 @@ fn the_sign_in_of_devin_is_the_command_of_its_page_and_the_key_of_its_acp_server
     assert_eq!(sign_in_line(the_agent()), "devin auth login", "what is typed into a terminal pane to sign in: Cursio never reads what it stores");
     // Mended to the new fact (the real look of the card): `devin acp` reads `WINDSURF_API_KEY` when it is set (its page says so), and the real program printed `Logged in (via Devin)` to
     // `devin auth status` with the file `~/.local/share/devin/credentials.toml` in its home (SEEN, 2026-11-21), so that file says it is signed in too. The rest of its folder says nothing,
-    // and the exit code of `devin auth status` was not kept, so it is not asked.
+    // and the exit code of `devin auth status` was not kept, so it was not asked. MENDED to the new fact: its command reference lists `devin auth status` ("Check authentication status") and it
+    // ends 0 whether the person is signed in or not (its enterprise page prints `Status: not logged in ()`), so the card asks it and reads its words (`sign_in_status::devin`), never its exit code.
     const CREDENTIALS: &str = ".local/share/devin/credentials.toml";
     let check = devin().first_screen.signed_in;
-    assert_eq!((check.files, check.vars, check.command), (&[CREDENTIALS][..], &["WINDSURF_API_KEY"][..], None));
+    assert_eq!((check.files, check.vars, check.command), (&[CREDENTIALS][..], &["WINDSURF_API_KEY"][..], Some(&["auth", "status"][..])));
+    assert_eq!(check.reads, crate::vendors::first_hour::Reads::Devin);
     assert_eq!(signed_in_from(&check, &|name| name == "WINDSURF_API_KEY", &|_| false, None), Some(true));
     assert_eq!(signed_in_from(&check, &|_| false, &|file| file == CREDENTIALS, None), Some(true), "the file that the program keeps once it is signed in");
     let settings = format!("{}/config.json", devin().default_home_rel);

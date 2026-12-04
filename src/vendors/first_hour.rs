@@ -47,13 +47,38 @@ pub struct SignedIn {
     pub files: &'static [&'static str],
     /// Variables of the environment whose being set says so (their values are not read).
     pub vars: &'static [&'static str],
-    /// The agent's own command for it: exit 0 says signed in, exit 1 says not; anything else says nothing.
+    /// The agent's own command for it, and `reads` says how its answer is read: by default exit 0 says signed in, exit 1 says not, and anything else says nothing.
     pub command: Option<&'static [&'static str]>,
+    /// How the answer of `command` is read.
+    pub reads: Reads,
 }
 
 impl SignedIn {
     /// Nothing says it: not a file, not a variable, not a command.
-    pub const NOTHING: SignedIn = SignedIn { files: &[], vars: &[], command: None };
+    pub const NOTHING: SignedIn = SignedIn { files: &[], vars: &[], command: None, reads: Reads::ExitCode };
+}
+
+/// How the answer of an agent's status command is read. A card names the reader of its own agent here; the readers sit in `sign_in_status`, each with the
+/// source of the words it knows and a typed sample of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reads {
+    /// By the exit code: 0 is signed in, 1 is not, anything else says nothing.
+    ExitCode,
+    /// By the words of the answer, for a command that ends 0 whether the person is signed in or not (`sign_in_status::cursor`).
+    Cursor,
+    /// By the words of the answer (`sign_in_status::devin`).
+    Devin,
+}
+
+impl Reads {
+    /// What the words of a command that ended with exit code 0 say: Some(true) signed in, Some(false) not, None where they say neither. Never asked of `ExitCode`.
+    pub fn says(self, text: &str) -> Option<bool> {
+        match self {
+            Reads::ExitCode => None,
+            Reads::Cursor => super::sign_in_status::cursor(text),
+            Reads::Devin => super::sign_in_status::devin(text),
+        }
+    }
 }
 
 /// What the first screen says of an agent beside the rest of its card (`welcome.rs`, `firstrun.rs`): a card that says nothing here is
