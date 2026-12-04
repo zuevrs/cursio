@@ -51,13 +51,19 @@ fn newer(count: usize) -> Vec<update_notice::Newer> {
 #[gpui_kit::test]
 fn the_three_ways_a_list_can_be_out_of_the_layout_give_one_top_at_either_edge(cx: &mut TestAppContext) {
     // Mended to the new fact (his A1163a, rule 8): this test read the list at the LEFT edge only, because a list that hid at the right edge kept its bar; that list is one row too now, so each edge is read.
+    let mut by_side = Vec::new();
     for side in [TabsSide::Left, TabsSide::Right] {
         let mut tops = Vec::new();
         for how in [Out::Hand, Out::Auto, Out::Hidden] {
             three_ways_one_top(cx, side, how, &mut tops);
         }
         assert!(tops.windows(2).all(|pair| pair[0] == pair[1]), "{side:?}: a hand, `auto` and `hidden` draw the same top, to the point (cards, head, door): {tops:?}");
+        by_side.push((side, tops[0].0, tops[0].1, tops[0].2));
     }
+    // b4973: a list at the right that was put away kept the old bar of 44 points over its cards (the panes began at 43 and not at 8, and every picture of it was the one of before). The two edges are
+    // ONE window in one row, so what stands at the top is the same at either: the cards, the first pane and its head, compared with one another and not with a number.
+    let (left, right) = (by_side[0], by_side[1]);
+    assert_eq!((right.1, right.2, right.3), (left.1, left.2, left.3), "a list put away at the right leaves the same top as one at the left (cards, first pane, its head): {by_side:?}");
 }
 
 /// One of the three ways at one edge: the window is one row, and what stands at its top is put in `tops`.

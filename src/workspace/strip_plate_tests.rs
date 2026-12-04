@@ -174,7 +174,9 @@ fn a_pick_sends_the_plate_to_the_new_chip_over_a_tenth_of_a_second_and_not_at_on
 
 #[gpui_kit::test]
 fn a_second_pick_before_the_first_has_ended_goes_on_from_where_the_plate_is(cx: &mut TestAppContext) {
-    let (_held, handle, workspace) = open(cx, 4, 1000.0);
+    // MENDED to the new fact (rule 8): four tabs stopped fitting in a window of 1000 points when the bar grew, so the fourth pick scrolled the strip and the plate went with its chip; the premise is
+    // a window that fits them.
+    let (_held, handle, workspace) = open(cx, 4, 1400.0);
     assert!(motion(cx, true), "motion is wanted in this test");
     draw(cx, handle);
     pick(cx, handle, &workspace, 1);

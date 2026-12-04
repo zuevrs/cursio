@@ -15,6 +15,10 @@ use std::time::Duration;
 const SHADOW: f32 = 9.0;
 /// How far the rounding of a layout to whole points may move an edge.
 const ROUNDING: f32 = 0.51;
+/// How far a place that a probe wrote, in whole points, may be from the one worked out.
+const PROBED: f32 = 1.5;
+/// A window that four tabs fit in with the room for their shadow.
+const WIDE: f32 = 1400.0;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, crate::widgets::TestStepClockGuard);
 
@@ -167,20 +171,79 @@ fn a_strip_that_scrolls_has_no_room_at_its_edges(cx: &mut TestAppContext) {
     assert!(at.list.is_some(), "the list of all tabs is drawn");
 }
 
+/// Where the plate (the pill of the tab in front) stands and what its shadow is cut to, as the last frame drew them: `[x, y, width, height]` each, written by a probe in whole points.
+fn plate_of(cx: &mut TestAppContext, handle: AnyWindowHandle) -> ([f32; 4], [f32; 4]) {
+    let seen = spots(cx, handle, "tab-plate");
+    let get = |name: &str| *seen.get(name).unwrap_or_else(|| panic!("{name} is not drawn; what is: {:?}", seen.keys().collect::<Vec<_>>()));
+    (get("tab-plate"), get("tab-plate-clip"))
+}
+
+/// b3088 (3), the Light look: the pill of the first tab had its shadow cut off straight at the strip's left end. A strip that scrolls has no room at its edges (the test above), so the shadow is
+/// let out of the box at the end where no tab is out of sight: with the strip at its first place and the first tab in front, and with it at its last and the last in front. The end that has tabs
+/// beyond it keeps the box for its cut, and so does a strip scrolled between the two. How far a shadow falls is read from the look (`design::picked_look`), not written here.
+#[gpui_kit::test]
+fn the_shadow_of_the_pill_is_not_cut_at_an_end_of_a_strip_that_scrolls_where_no_tab_is_out_of_sight(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, false, &names(40), 1000.0);
+    let reach = cx.update(|cx| {
+        let shadow = crate::design::picked_look(&view.read(cx).theme).shadow;
+        f32::from(shadow.blur_radius + shadow.spread_radius) + f32::from(shadow.offset.x).abs()
+    });
+    assert!(reach > 0.0, "the look's shadow falls somewhere");
+    // The first tab is in front and the strip is at its first place: nothing hides at the left, and tabs stand beyond the right.
+    let (clip, (plate, cut)) = (clip_of(cx, &view), plate_of(cx, handle));
+    assert!(clip.scrolls > 2.0, "the premise: forty tabs scroll: {}", clip.scrolls);
+    assert!(
+        cut[0] <= plate[0] - reach + PROBED,
+        "the plate stands at {} and its shadow falls {reach} points left of it: it is cut at {}, the box's own edge is {}",
+        plate[0],
+        cut[0],
+        clip.left
+    );
+    assert!(cut[0] + cut[2] <= clip.right + PROBED, "tabs are out of sight at the right, and the cut there is the box's ({} and {})", cut[0] + cut[2], clip.right);
+    // Scrolled between the two: the box is the cut at both ends.
+    cx.update(|cx| view.update(cx, |ws, cx| {
+        ws.tab_scroll.set_offset(gpui_kit::point(ws.tab_scroll.max_offset().x / -2.0, gpui_kit::px(0.0)));
+        cx.notify();
+    }));
+    settle(cx, handle);
+    let (clip, (_, cut)) = (clip_of(cx, &view), plate_of(cx, handle));
+    assert!((cut[0] - clip.left).abs() <= PROBED && (cut[0] + cut[2] - clip.right).abs() <= PROBED, "between the ends the cut is the box: {cut:?}, box {} to {}", clip.left, clip.right);
+    // The last tab is brought in front and into view: the strip is at its last place, and tabs are out of sight at the left.
+    cx.update(|cx| view.update(cx, |ws, cx| {
+        ws.active = 39;
+        ws.scroll_to_tab(39);
+        cx.notify();
+    }));
+    settle(cx, handle);
+    let (clip, (plate, cut)) = (clip_of(cx, &view), plate_of(cx, handle));
+    let at = cx.update(|cx| f32::from(view.read(cx).tab_scroll.offset().x));
+    assert!((clip.scrolls + at).abs() <= PROBED, "the premise: the strip is at its last place: {at} of {}", clip.scrolls);
+    assert!(
+        cut[0] + cut[2] >= plate[0] + plate[2] + reach - PROBED,
+        "the plate ends at {} and its shadow falls {reach} points right of it: it is cut at {}, the box's own edge is {}",
+        plate[0] + plate[2],
+        cut[0] + cut[2],
+        clip.right
+    );
+    assert!(cut[0] >= clip.left - PROBED, "tabs are out of sight at the left, and the cut there is the box's ({} and {})", cut[0], clip.left);
+}
+
 /// The room follows the tabs: made narrower until the strip scrolls it goes and the list of all tabs comes, and made wide again the room is back, the list is gone and the plus
 /// stands where it stood. A strip that lets go of what it judged by never settles, so the frames after the last one are the same.
 #[gpui_kit::test]
 fn the_room_comes_and_goes_with_the_fit_of_the_tabs_and_the_strip_settles(cx: &mut TestAppContext) {
-    let (_guard, handle, view, _clock) = open(cx, false, &names(4), 1000.0);
+    // MENDED to the new fact (rule 8): four tabs of 144 points stopped fitting in a window of 1000 when the bar grew (the first of them stands at 310 and the right end has its capsules), so the
+    // premise of "wide" is a window that does fit them.
+    let (_guard, handle, view, _clock) = open(cx, false, &names(4), WIDE);
     let wide = (boxes(cx, handle, 4), clip_of(cx, &view));
-    assert!(wide.0.list.is_none() && wide.1.left <= wide.0.first[0] - SHADOW + 0.01, "four tabs fit in 1000 points with room: {:?} {}", wide.0.first, wide.1.left);
+    assert!(wide.0.list.is_none() && wide.1.left <= wide.0.first[0] - SHADOW + 0.01, "four tabs fit in {WIDE} points with room: {:?} {}", wide.0.first, wide.1.left);
 
     resize(cx, handle, 700.0);
     let narrow = (boxes(cx, handle, 4), clip_of(cx, &view));
     assert!(narrow.0.list.is_some() && narrow.1.scrolls > 2.0, "four tabs scroll in 700 points: {:?} {}", narrow.0.list, narrow.1.scrolls);
     assert!((narrow.1.left - narrow.0.strip[0]).abs() <= ROUNDING, "no room while it scrolls: box from {}, strip {:?}", narrow.1.left, narrow.0.strip);
 
-    resize(cx, handle, 1000.0);
+    resize(cx, handle, WIDE);
     let back = (boxes(cx, handle, 4), clip_of(cx, &view));
     assert!(back.0.list.is_none(), "the list of all tabs is gone when the tabs fit again: {:?}", back.0.list);
     assert!((back.0.plus[0] - wide.0.plus[0]).abs() <= ROUNDING, "the plus is where it was: {:?} and {:?}", back.0.plus, wide.0.plus);

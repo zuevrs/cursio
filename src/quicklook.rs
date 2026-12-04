@@ -5,7 +5,9 @@
 //! would open the file: in the pane's folder or its project, never one that leaves both), which web addresses were left out, and the one start of the panel. The panel is
 //! the system's own (`/usr/bin/qlmanage -p`, a window of its own that steps through what it is given with the arrows), so what it can draw is its business and no reader of a
 //! file that anybody may have written is added here. A web address is not fetched for a look: a program's output that names an address is not a person who asked for the
-//! bytes behind it, so those are counted and said, and the click stays what opens them.
+//! bytes behind it, so those are counted and said, and the click stays what opens them. Where the switch `CURSIO_QUICKLOOK_PANEL=1` is set the same panel is started in the
+//! window's own process (`in_window`, `QLPreviewPanel`, which comes in front of the window and goes back to it) and the child program is the way it falls back to; the switch
+//! is off until a person has looked at that panel in a window.
 //!
 //! The pane's own part (which lines are on its screen, and whether its program is the way to another computer) is `view::quick_look`; the window's part (the command, the key,
 //! the line that says why nothing was shown) is `workspace::quick_look`.
@@ -81,6 +83,17 @@ fn present(files: &[PathBuf]) -> bool {
     true
 }
 
+/// The name of the switch that starts the system's panel in the window's own process (`in_window`) in place of the child program. It is off until a person has looked at that panel in
+/// a window of Cursio's: it is a native panel that no test here can draw.
+#[cfg(all(target_os = "macos", feature = "gui", not(test)))]
+const PANEL_SWITCH: &str = "CURSIO_QUICKLOOK_PANEL";
+
+/// Whether the switch asks for the panel in the window: it is `1`, and nothing else is.
+#[cfg(all(target_os = "macos", feature = "gui"))]
+fn wants_the_panel(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|value| value == "1")
+}
+
 /// The panel of the press that is still up: the child that `start` made, kept so that the next press puts it away.
 #[cfg(all(target_os = "macos", not(test)))]
 static PANEL: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
@@ -88,6 +101,15 @@ static PANEL: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::
 #[cfg(all(target_os = "macos", not(test)))]
 fn start(files: &[PathBuf]) -> bool {
     use std::process::{Command, Stdio};
+    // The system's panel in this window's own process, where the switch asks for it and it can be started here; else the child program shows the files, as it always did.
+    #[cfg(feature = "gui")]
+    {
+        if wants_the_panel(std::env::var_os(PANEL_SWITCH).as_deref())
+            && let Some(up) = in_window::show(files)
+        {
+            return up;
+        }
+    }
     let Ok(mut panel) = PANEL.lock() else { return false };
     if let Some(mut up) = panel.take() {
         let running = matches!(up.try_wait(), Ok(None));
@@ -125,3 +147,9 @@ pub fn shown_in_test() -> Vec<Vec<PathBuf>> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(target_os = "macos", feature = "gui", not(test)))]
+mod in_window;
+
+#[cfg(all(test, target_os = "macos", feature = "gui"))]
+mod panel_switch_tests;

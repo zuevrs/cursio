@@ -6,7 +6,7 @@ use super::*;
 use crate::design;
 use crate::sidebar::plate::Spot;
 use crate::tabs::band::Reach;
-use gpui_kit::{BorderStyle, Bounds, ContentMask, Corners, Pixels, fill, outline, size};
+use gpui_kit::{BorderStyle, BoxShadow, Bounds, ContentMask, Corners, Pixels, fill, outline, size};
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -122,6 +122,28 @@ fn run_outline(run: Bounds<Pixels>, view: Bounds<Pixels>, room: Pixels) -> Bound
     Bounds::new(point(left, top), size(right - left, height))
 }
 
+/// What the shadow of the plate is cut to: the strip's `view`, and `room` more at an end where no tab is out of sight beyond it. While the tabs fit, the view reaches that room already
+/// (`bar::SHADOW_ROOM`); a strip that scrolls has none at its edges, because a tab that is scrolled out of sight would stand in it, so the pill of the tab at its first or its last place had its
+/// shadow cut off straight at the box's edge, where nothing hides it (b3088, on the Light look). `slid` is how far the strip is scrolled (nothing or less) and `most` how far it can be; half a
+/// point is the strip's own rounding.
+fn plate_clip(view: Bounds<Pixels>, slid: Pixels, most: Pixels, room: Pixels) -> Bounds<Pixels> {
+    let (none, half) = (gpui_kit::px(0.0), gpui_kit::px(0.5));
+    let before = if slid > -half { room } else { none };
+    let after = if -slid > most - half { room } else { none };
+    Bounds::new(point(view.origin.x - before, view.origin.y), size(view.size.width + before + after, view.size.height))
+}
+
+/// The shadow of the plate, made to fit the room that the strip leaves above and below it (`above` and `below` are the points between the plate and the strip's edge). `picked_look` casts it with
+/// a blur of seven points and GPUI lays three blurs of it round the shape, while the strip is 46 points high and the plate 30 of them: eight points of bar under the plate, and then the card of the
+/// panes begins. What the strip draws is cut at its foot, so the shadow ended in a straight line along the plate's foot where it was still a fifth of its strength (13 levels of 255 on the Light
+/// look, the same cut that b3088 saw at the strip's end). So the blur is taken down until two of it fit in the room on the nearer side, which leaves a few per cent of the shadow where the strip
+/// ends; a bar with room to spare keeps the shadow it had, and one with none a blur of one point.
+fn fitted_shadow(shadow: BoxShadow, above: Pixels, below: Pixels) -> BoxShadow {
+    let down = f32::from(shadow.offset.y);
+    let room = (f32::from(below) - down).min(f32::from(above) + down);
+    BoxShadow { blur_radius: gpui_kit::px(f32::from(shadow.blur_radius).min(room / 2.0).max(1.0)), ..shadow }
+}
+
 /// Whether the chip of a tab wears the plate that glides to the tab in front (b3313) and so fills no pill of its own: the tab in front, in the row that scrolls, with no others chosen beside it.
 /// A pinned chip is in a row that the plate does not cross, and a tab chosen with others keeps a pill each; the picture of a tab that was closed takes the same answer from here.
 pub(super) fn wears_the_plate(front: bool, pinned: bool, chosen: bool) -> bool {
@@ -231,13 +253,16 @@ impl StripMoves {
         let corners = Corners::all(corner);
         let held = in_capsule || self.runs.borrow().iter().flatten().any(|run| run.contains(&chip.center()));
         let ink = design::edge(theme, design::Tone::Floating);
-        // Inside what the strip clips to, as the pill of a chip was: the strip's edge cuts it where it cuts the chips.
-        window.with_content_mask(Some(ContentMask { bounds: view }), |window| {
+        // Inside what the strip clips to, as the pill of a chip was: the strip's edge cuts it where it cuts the chips, and where no chip is cut the shadow has the room it falls in.
+        let clip = plate_clip(view, slid, scroll.max_offset().x, gpui_kit::px(crate::scale::lens(super::bar::SHADOW_ROOM)));
+        crate::probe::note("tab-plate-clip", clip);
+        window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
             // A plate that stands on the bar itself is lifted off it by the shadow of `picked_look`, the one the pill of a picked tab has everywhere else (the sidebar's rows, a chip that is chosen with others),
             // and it is the same at the top and at the foot because this is the one place that paints it. A plate held by a capsule or a family casts none: the holder has the rim and the shadow, and a
             // second shadow inside it was a dark line beside the rim (his A1144f, A1151b).
             if !held {
-                window.paint_drop_shadows(bounds, corners, &[design::picked_look(theme).shadow]);
+                let (above, below) = (bounds.origin.y - view.origin.y, view.origin.y + view.size.height - (bounds.origin.y + bounds.size.height));
+                window.paint_drop_shadows(bounds, corners, &[fitted_shadow(design::picked_look(theme).shadow, above, below)]);
             }
             window.paint_quad(gpui_kit::PaintQuad { corner_radii: corners, ..fill(bounds, design::picked_fill(theme, in_capsule)) });
             if !held {
@@ -278,6 +303,47 @@ mod tests {
         let both = run_outline(both_run, view, room);
         assert!(both.origin.x <= view.origin.x - both.size.height && both.origin.x + both.size.width >= view.origin.x + view.size.width + both.size.height);
         assert_eq!((both.origin.y, both.size.height), (left.origin.y, left.size.height), "the line keeps its height");
+    }
+
+    #[test]
+    fn the_shadow_of_the_plate_is_let_out_of_the_view_only_at_an_end_where_no_tab_is_out_of_sight() {
+        let (view, room) = (at(100.0, 400.0), px(10.0));
+        let ends = |clip: Bounds<Pixels>| (clip.origin.x, clip.origin.x + clip.size.width);
+        // A strip that scrolls, at its first place: nothing hides at the left and tabs stand beyond the right, which the clip keeps.
+        assert_eq!(ends(plate_clip(view, px(0.0), px(300.0), room)), (view.origin.x - room, view.origin.x + view.size.width));
+        // Between the two, and a half point from either (the strip's own rounding): the view, no more.
+        assert_eq!(plate_clip(view, px(-120.0), px(300.0), room), view);
+        assert_eq!(plate_clip(view, px(-1.0), px(300.0), room), view);
+        assert_eq!(plate_clip(view, px(-299.0), px(300.0), room), view);
+        // At its last place.
+        assert_eq!(ends(plate_clip(view, px(-300.0), px(300.0), room)), (view.origin.x, view.origin.x + view.size.width + room));
+        // Tabs that fit have nothing out of sight at either end.
+        assert_eq!(ends(plate_clip(view, px(0.0), px(0.0), room)), (view.origin.x - room, view.origin.x + view.size.width + room));
+        // Up and down the clip is the view's.
+        let first = plate_clip(view, px(0.0), px(300.0), room);
+        assert_eq!((first.origin.y, first.size.height), (view.origin.y, view.size.height));
+    }
+
+    #[test]
+    fn the_shadow_of_the_plate_is_taken_in_until_two_of_its_blurs_fit_the_nearer_room_and_is_never_made_bigger() {
+        let seven = BoxShadow { color: gpui_kit::hsla(0.0, 0.0, 0.0, 0.2), offset: point(px(0.0), px(2.0)), blur_radius: px(7.0), spread_radius: px(0.0), inset: false };
+        let fitted = |above: f32, below: f32| fitted_shadow(seven.clone(), px(above), px(below));
+        // Where the room is short the blur is what fits: two of it, and the offset, lie within the nearer side.
+        for (above, below) in [(8.0_f32, 8.0_f32), (6.0, 10.0), (14.0, 5.0), (12.0, 12.0)] {
+            let shadow = fitted(above, below);
+            let nearer = (below - 2.0).min(above + 2.0);
+            assert!(f32::from(shadow.blur_radius) * 2.0 <= nearer + 1e-3, "above {above}, below {below}: a blur of {:?}", shadow.blur_radius);
+            assert!(shadow.blur_radius <= seven.blur_radius);
+        }
+        // A bar with room to spare keeps the shadow it was given, whole.
+        assert_eq!(fitted(40.0, 40.0), seven);
+        // More room never gives a smaller blur, and none gives the least that a blur is.
+        let blurs: Vec<f32> = [0.0_f32, 3.0, 6.0, 9.0, 12.0, 20.0, 40.0].iter().map(|room| f32::from(fitted(*room, *room).blur_radius)).collect();
+        assert!(blurs.windows(2).all(|pair| pair[0] <= pair[1]), "{blurs:?}");
+        assert_eq!(blurs[0], 1.0);
+        // What the shadow is besides its blur is its own.
+        let shadow = fitted(8.0, 8.0);
+        assert_eq!((shadow.color, shadow.offset, shadow.spread_radius, shadow.inset), (seven.color, seven.offset, seven.spread_radius, seven.inset));
     }
 }
 

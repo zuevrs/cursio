@@ -33,7 +33,8 @@ pub(super) fn close_after_in(chip: f32) -> f32 {
 /// How far the strip's box reaches past its first and its last tab while the tabs fit (design points). The strip clips what it holds to its box, and the
 /// picked tab's pill casts a shadow that falls 2 points and blurs 7 (`design::picked_look`): with the box hugging the tabs that shadow was cut off hard at
 /// the first and the last chip. The room is the sum of the two and a point more, and no more than the gap beside the strip (`BETWEEN_THINGS`, 8) by much.
-const SHADOW_ROOM: f32 = 10.0;
+/// A strip that scrolls has none (`shadow_room`), and the plate's shadow is let through at the end where no tab is out of sight by the plate's own clip (`strip_moves::plate_clip`).
+pub(super) const SHADOW_ROOM: f32 = 10.0;
 
 /// How far in from the left of a chip the thin edge in the colour of its project stands: the chip is a pill (`design::capsule_corner`), and the edge, which keeps 9 points from the top
 /// and from the bottom of the row, has its ends outside of the curve at the chip's left by up to 2 points (30 high; less on the lower chips).

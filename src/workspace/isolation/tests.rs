@@ -269,6 +269,34 @@ fn cancel_before_git_began_makes_nothing_and_the_thread_is_back_in_its_field_wit
 }
 
 #[gpui_kit::test]
+fn the_line_under_the_field_while_a_worktree_is_made_or_stopped_is_said_in_the_language_of_the_window(cx: &mut TestAppContext) {
+    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let dir = world("words");
+    let app = repo(&dir.join("app"));
+    let tasks = dir.join("tasks");
+    let scene = scene(cx, 80, &app, &tasks);
+    ask(cx, &scene, 80, IsolationChoice::Look);
+    ask(cx, &scene, 80, IsolationChoice::Worktree);
+    let (_, handle, workspace) = &scene;
+    handle
+        .update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.isolation_choose(80, IsolationChoice::Make { words: "fix the build".into(), files: Vec::new() }, window, cx);
+                let making = ws.isolation_for(80).and_then(|said| said.making).expect("the worktree is being made");
+                assert_eq!(making.words, crate::i18n::text(ISOLATION_MAKING));
+                assert_ne!(making.words, ISOLATION_MAKING, "the table has the words of the window for it");
+                ws.isolation_choose(80, IsolationChoice::Cancel, window, cx);
+                let stopping = ws.isolation_for(80).and_then(|said| said.making).expect("still waiting for the job");
+                assert_eq!(stopping.words, crate::i18n::text(STOPPING_GIT));
+                assert_ne!(stopping.words, STOPPING_GIT, "the table has the words of the window for it");
+            })
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
 fn a_pane_closed_while_its_worktree_is_made_leaves_no_worktree_that_nobody_was_told_of(cx: &mut TestAppContext) {
     let dir = world("closed");
     let app = repo(&dir.join("app"));

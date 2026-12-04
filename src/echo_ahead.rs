@@ -17,7 +17,10 @@
 //!   an input method are not letters of a key and never come through here;
 //! - never while the program reads a password (the server's word `waits_for_password`: its echo is off), and what was shown goes at once;
 //! - never past the room the row has: a cell right of the cursor that is not blank (a suggestion of the shell, text that is to be pushed
-//!   along) or the last column stops it, and no more than `MOST_AHEAD` letters stand ahead of the host;
+//!   along) or the last column stops it, and no more than `MOST_AHEAD` letters stand ahead of the host. A letter typed at the end of the row
+//!   is not drawn but it is not lost track of either: the host prints it in its turn, below the row where it wraps, so while a person
+//!   keeps typing across the end of a row nothing is blocked, and once the host has printed the first of those letters at the start of the
+//!   next row (or, where it has not yet, the first one it prints) the rest are drawn there (`wrapped`);
 //! - and it never lasts: the letters shown are compared, as the host's cursor moves, with what the host printed. A letter that the host
 //!   printed as another, or that it has not printed in twice the round trip (and no less than half a second), takes everything shown with
 //!   it, makes the program's proof void, and nothing is shown for `DISTRUST`. The real screen is drawn on the next frame with nothing laid
@@ -165,6 +168,14 @@ pub struct Ahead {
     blocked_until: Option<Instant>,
     /// Nothing is shown until then (a letter was not as the host printed it).
     distrust_until: Option<Instant>,
+    /// How many of the last letters of `pending` were typed past the end of the row: they are kept and not drawn, for the host prints them where it
+    /// wraps, on the next row.
+    held: usize,
+    /// Where `pending` begins was counted after a wrap and not read off the screen yet: a letter that the host prints as another there is no proof
+    /// against the program, only against the count.
+    counted: bool,
+    /// `pending` was carried over a wrap: letters that are on their way are known only through it, so if it is lost nothing is guessed for a round trip.
+    after_wrap: bool,
 }
 
 /// Whether a character is one plain letter of the width of one cell that a program echoes as it is: not a control, not a letter that is
@@ -190,6 +201,18 @@ fn has_room(screen: &Screen, need: usize) -> bool {
     let from = screen.cursor.column;
     let end = from + need;
     end + 1 < screen.columns && screen.row.get(from..=end).is_some_and(|cells| cells.iter().all(|cell| *cell == ' ' || *cell == '\0'))
+}
+
+/// Whether the end of the row is all that stops `need` letters from standing where the cursor is: the rest of the row is blank, and the letters
+/// reach its last column, where a shell wraps. A suggestion of the shell right of the cursor stops them for another reason. A terminal's own wrap
+/// leaves the cursor on the last cell over the letter it has just printed there until the next letter comes: that letter is the end of the row, not
+/// something in the way.
+fn row_end_stops(screen: &Screen, need: usize) -> bool {
+    let from = screen.cursor.column;
+    let blank = |cell: &char| *cell == ' ' || *cell == '\0';
+    let full = from + 1 == screen.columns && screen.row.get(from).is_some_and(|cell| !blank(cell));
+    let rest = if full { from + 1 } else { from };
+    from + need + 1 >= screen.columns && screen.row.get(rest..).is_some_and(|cells| cells.iter().all(blank))
 }
 
 impl Ahead {
@@ -225,9 +248,15 @@ impl Ahead {
         }
         let who = Who::of(facts);
         let proven = facts.at_prompt || self.proven.as_ref() == Some(&who);
-        if !self.pending.is_empty() && (self.who.as_ref() != Some(&who) || self.visible != proven) {
+        if !self.pending.is_empty() && (self.who.as_ref() != Some(&who) || (self.visible != proven && !self.counted)) {
             // What was typed was typed into another program or another state: it is not carried on.
+            let after_wrap = self.after_wrap;
             self.forget();
+            if after_wrap {
+                // Letters that were on their way past the end of the row are not known any more: nothing is guessed until they are back.
+                self.block(now, wait);
+                return Verdict::Not(Why::Behind);
+            }
         }
         if self.pending.len() >= MOST_AHEAD {
             self.block(now, wait);
@@ -239,12 +268,24 @@ impl Ahead {
             self.wait = wait;
             self.visible = false;
         }
+        if self.counted {
+            // The place was counted after a wrap and the host has not printed a letter there yet: what is typed is kept, and drawn once it has.
+            self.pending.push(Letter { ch, at: now });
+            return Verdict::Watching;
+        }
         if !proven {
             self.pending.push(Letter { ch, at: now });
             return Verdict::Watching;
         }
         if !has_room(screen, self.pending.len() + 1) {
-            // What is shown stays until the host prints it, and nothing more is added to it.
+            // What is shown stays until the host prints it, and nothing more is drawn. A letter that goes past the end of the row is still kept: the host
+            // prints it in its turn, on the next row where it wraps, so where the following letters go stays known and typing that goes on across the end
+            // of the row is not held up (a key that renewed the block at each letter held it up for as long as the typing went on).
+            if self.visible && !self.pending.is_empty() && row_end_stops(screen, self.pending.len() + 1) {
+                self.pending.push(Letter { ch, at: now });
+                self.held += 1;
+                return Verdict::Not(Why::NoRoom);
+            }
             self.block(now, wait);
             return Verdict::Not(Why::NoRoom);
         }
@@ -274,20 +315,34 @@ impl Ahead {
             return;
         }
         if screen.cursor.line != self.from.line || screen.cursor.history != self.from.history || screen.cursor.column < self.from.column {
-            // The host did something else (a new prompt, output, a clear): it is not a wrong guess, only no guess any more.
-            self.forget();
-            return;
+            // The host did something else (a new prompt, output, a clear): it is not a wrong guess, only no guess any more. Where letters were typed
+            // past the end of the row it may only have wrapped, and then the guess goes on below.
+            if !self.wrapped(screen, now) {
+                self.forget();
+                return;
+            }
         }
         let advanced = screen.cursor.column - self.from.column;
         let came = advanced.min(self.pending.len());
         for (at, letter) in self.pending.iter().take(came).enumerate() {
             if screen.row.get(self.from.column + at) != Some(&letter.ch) {
-                self.miss(now);
+                if self.counted {
+                    // The place was counted and not read: it is the count that was wrong, and nothing is held against the program.
+                    let wait = self.wait;
+                    self.forget();
+                    self.block(now, wait);
+                } else {
+                    self.miss(now);
+                }
                 return;
             }
         }
+        if came > 0 {
+            self.counted = false;
+        }
         let was_kept_in_mind = !self.visible;
         self.pending.drain(..came);
+        self.held = self.held.min(self.pending.len());
         self.from.column += came;
         if came > 0 && was_kept_in_mind {
             // The program printed a letter that was typed in it: it echoes, and what was typed since is shown now.
@@ -306,6 +361,9 @@ impl Ahead {
         if self.pending.is_empty() {
             self.visible = false;
             self.who = None;
+            self.held = 0;
+            self.counted = false;
+            self.after_wrap = false;
             return;
         }
         if self.pending.first().is_some_and(|first| now.saturating_duration_since(first.at) > self.wait) {
@@ -313,9 +371,54 @@ impl Ahead {
                 self.miss(now);
             } else {
                 // A program that does not print what is typed in it: nothing was drawn, nothing is held against it.
+                let (wait, counted) = (self.wait, self.counted);
                 self.forget();
+                if counted {
+                    // Its letters were on their way past the end of the row, and where they went is not known now.
+                    self.block(now, wait);
+                }
             }
         }
+    }
+
+    /// The host's cursor is on the next row while letters typed past the end of the row are on their way: it wrapped, and prints what it has not
+    /// printed yet from the start of the new row. The letters that went to the old row and those that the host has printed on the new one are taken
+    /// off and the rest stand from where its cursor is, in the order they were typed. The letters on the new row are read against those that were
+    /// typed; where there are none yet the place is only counted, nothing is drawn, and the first letter the host prints settles it (`counted`).
+    /// False where it was not that: the letters on their way are not known any more, so nothing is guessed for a round trip.
+    fn wrapped(&mut self, screen: &Screen, now: Instant) -> bool {
+        if !self.visible || self.held == 0 {
+            return false;
+        }
+        let (cursor, from) = (screen.cursor, self.from);
+        let next_row = (cursor.line == from.line + 1 && cursor.history == from.history) || (cursor.line == from.line && cursor.history == from.history + 1);
+        // The letters that the old row had room for, and those of the new row that the host has printed already.
+        let old_row = screen.columns.saturating_sub(from.column);
+        let printed = cursor.column;
+        let left = self.pending.len().checked_sub(old_row + printed);
+        let right_place = next_row
+            && left.is_some_and(|left| {
+                let as_typed = self.pending.iter().skip(old_row).take(printed).enumerate().all(|(at, letter)| screen.row.get(at) == Some(&letter.ch));
+                as_typed && (left == 0 || has_room(screen, left))
+            });
+        if !right_place {
+            let wait = self.wait;
+            self.block(now, wait);
+            return false;
+        }
+        self.pending.drain(..old_row + printed);
+        self.from = cursor;
+        self.held = 0;
+        self.after_wrap = true;
+        if printed > 0 {
+            // The host printed the first of the letters typed past the end of the row where the count said it would: it echoes there.
+            self.proven = self.who.clone();
+        } else {
+            self.visible = false;
+            self.proven = None;
+            self.counted = true;
+        }
+        true
     }
 
     /// A key was sent that this pane did not follow (the setting is off, the link is not known to be slow, the program reads a password):
@@ -332,6 +435,9 @@ impl Ahead {
         self.pending.clear();
         self.visible = false;
         self.who = None;
+        self.held = 0;
+        self.counted = false;
+        self.after_wrap = false;
     }
 
     /// A letter was not as the host printed it: everything shown goes, the program's proof with it, and nothing is shown for a while.
@@ -353,13 +459,14 @@ impl Ahead {
 
     /// What is on the screen ahead of the host and where it begins, for the pane to draw dim and underlined. None when nothing is.
     pub fn letters(&self) -> Option<(Spot, String)> {
-        (self.visible && !self.pending.is_empty()).then(|| (self.from, self.pending.iter().map(|letter| letter.ch).collect()))
+        let drawn = self.pending.len().saturating_sub(self.held);
+        (self.visible && drawn > 0).then(|| (self.from, self.pending.iter().take(drawn).map(|letter| letter.ch).collect()))
     }
 
     /// Whether a letter stands ahead of the host on the screen: the pane asks for frames while one does, so that it is taken back when
     /// its time is over even if the host says nothing.
     pub fn is_ahead(&self) -> bool {
-        self.visible && !self.pending.is_empty()
+        self.visible && self.pending.len() > self.held
     }
 
     /// Whether anything is kept of what was typed (shown or not), which the screen has to be read for.
@@ -367,9 +474,10 @@ impl Ahead {
         !self.pending.is_empty()
     }
 
-    /// How many letters are kept in mind and not shown, for a script's `describe`.
+    /// How many letters are kept in mind and not shown, for a script's `describe`: all of them where nothing is drawn, and the ones typed past
+    /// the end of the row where the rest are.
     pub fn watched(&self) -> usize {
-        if self.visible { 0 } else { self.pending.len() }
+        if self.visible { self.held } else { self.pending.len() }
     }
 
     /// Whether the program in `facts` has echoed a letter that was typed in it since the line began.
@@ -430,17 +538,18 @@ impl Snapshot {
 }
 
 /// Whether the cursor stands where a command is typed at a shell prompt that said where it is (`OSC 133`): on the row the last prompt
-/// ended on, at or after the column the command begins at, and no command was sent from that prompt. A shell that says nothing is never
-/// at its prompt as far as this goes.
+/// ended on, at or after the column the command begins at, or on a row below it that the same command went on in (it was longer than the
+/// row), and no command was sent from that prompt. A shell that says nothing is never at its prompt as far as this goes.
 pub fn at_prompt<T: EventListener>(term: &Term<T>) -> bool {
     if term.mode().contains(TermMode::ALT_SCREEN) {
         return false;
     }
     let grid = term.grid();
     let cursor = grid.cursor.point;
-    crate::marks::scan(grid, cursor.line, cursor.line)
+    let first = crate::lines::line_start(term, cursor.line);
+    crate::marks::scan(grid, first, first)
         .first()
-        .is_some_and(|mark| !mark.is_executed() && cursor.column.0 >= usize::from(mark.column))
+        .is_some_and(|mark| !mark.is_executed() && (first != cursor.line || cursor.column.0 >= usize::from(mark.column)))
 }
 
 /// The stamp of the last command that the shell said it ran (`OSC 133;C`), which says which command is in front. None when the shell
@@ -919,3 +1028,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod wrap_tests;
