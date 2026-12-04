@@ -695,6 +695,10 @@ impl Workspace {
         // The words half typed in the box of the agent's own screen are read from it before the pane is let go of, and go into the field of the Thread
         // that takes its place (`vendors::draft_frame`): nothing is typed into the agent, and a screen that is not known whole gives none.
         let screen_words = if switch.from == Form::Terminal { self.words_in_agents_box(id, switch.product, cx) } else { None };
+        // And the refusal of the account that an agent's own screen may have printed (Gemini CLI's, after a sign-in the browser called good) is read from it too, so that the Thread that comes back says why it asks to sign in again.
+        if switch.from == Form::Terminal {
+            self.read_refusal_on_screen(id, switch.product, cx);
+        }
         // Whether a line was sent on the screen that goes to a Thread, read before the pane is let go of (`screen_is_untouched`). Words that stand in the box of the
         // screen and were not sent are no conversation: the agent writes its file with the first message, so where no session is found nothing was sent that could be
         // lost, and where the card reads the box the words go with the Thread (`switch_states_tests`, cell 2). A screen that sent a line and has words in its box as
@@ -1097,6 +1101,18 @@ impl Workspace {
         let terminal = self.panes.get(&id)?.terminal.read(cx);
         let (screen, cursor) = terminal.screen_and_cursor_at_rest()?;
         crate::vendors::draft_frame::read_at(frame, &screen, usize::from(terminal.dimensions().0), Some(cursor))
+    }
+
+    /// Reads the agent's own screen in pane `id` for the refusal of the account that its card knows (`sign_in_refused`), before the pane is let go of: the agent is kept as one that asked to sign in
+    /// and did not get it, and its card (the Thread's and the page of the agent in Settings) says why. Nothing is typed into the agent.
+    fn read_refusal_on_screen(&self, id: PaneId, product: sessions::Product, cx: &gpui_kit::App) {
+        let Some(pane) = self.panes.get(&id) else {
+            return;
+        };
+        let card = product.spec();
+        if crate::sign_in_refused::look(card.id, &pane.terminal.read(cx).screen_text()) {
+            self.refused_at_screen(card.display_name);
+        }
     }
 
     /// `replace_pane` for a pane that is switched to the other form of its agent (and back from it): what is in the field of its Thread goes on
@@ -1848,6 +1864,11 @@ mod switch_says_why_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_refused_screen_tests.rs"]
 mod switch_refused_screen_tests;
+
+// The way back from Gemini CLI's own screen once Google refused the account marks the agent as signed out before any card (his A1273).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sign_in_refused_switch_tests.rs"]
+mod sign_in_refused_switch_tests;
 
 // Every agent that has a screen goes to it from its Thread and back, in the same session (his A1132b).
 #[cfg(all(test, feature = "offscreen"))]

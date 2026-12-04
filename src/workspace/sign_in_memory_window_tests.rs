@@ -95,3 +95,37 @@ fn a_way_chosen_on_the_card_is_no_proof_and_the_agent_saying_something_after_it_
     tell(cx, scene.handle, &scene.ws, vec![Event::Said { text: "Hello".into(), fresh: true }]);
     assert_eq!(takes(cx, &scene).as_deref(), Some("gemini-cli"), "the agent said something in a Thread: it is signed in, and the agent used last is taken again");
 }
+
+/// The Thread of the first tab begins again, as it does when the person is back from the agent's own screen: no card yet, and the agent not up.
+fn begins_again(cx: &mut TestAppContext, scene: &Scene) {
+    let hello = Event::Hello { who: GEMINI.into(), cwd: "/projects/alpha".into(), ready: false, session: None };
+    tell(cx, scene.handle, &scene.ws, vec![Event::Reset, hello]);
+}
+
+#[gpui_kit::test]
+fn a_thread_that_is_not_up_after_the_agents_screen_refused_the_account_is_asking_with_no_card_to_show_it(cx: &mut TestAppContext) {
+    let scene = gemini_thread(cx, "sign-in-memory-refused");
+    assert_eq!(takes(cx, &scene).as_deref(), Some("gemini-cli"), "nothing asked and nothing refused: the agent used last");
+    // The person is back from Gemini's own screen, which printed Google's refusal; the Thread began again and has no card yet.
+    crate::sign_in_refused::remember(crate::vendors::VendorId::Gemini);
+    begins_again(cx, &scene);
+    assert_eq!(takes(cx, &scene).as_deref(), Some("claude-code"), "Gemini is not up and its screen said that Google refuses the account: a plain new Thread takes the next agent");
+    assert_eq!(lit_on_the_page(cx, &scene), "Claude Code", "and the page lights that one");
+    // The agent comes up and says something in the Thread: it is signed in, and what the screen said is no longer so.
+    let hello = Event::Hello { who: GEMINI.into(), cwd: "/projects/alpha".into(), ready: true, session: Some("s2".into()) };
+    tell(cx, scene.handle, &scene.ws, vec![hello, Event::Said { text: "Hello".into(), fresh: true }]);
+    assert!(!crate::sign_in_refused::is_refused(crate::vendors::VendorId::Gemini), "a Thread of the agent came up ready");
+    assert_eq!(takes(cx, &scene).as_deref(), Some("gemini-cli"), "the agent used last is taken again");
+}
+
+#[gpui_kit::test]
+fn a_tab_closed_after_the_agents_screen_refused_the_account_still_gives_the_agent_up(cx: &mut TestAppContext) {
+    let scene = gemini_thread(cx, "sign-in-memory-refused-closed");
+    begins_again(cx, &scene);
+    // The refusal is read after the last thing the Thread was told, so that only the look before the pane goes can know it.
+    crate::sign_in_refused::remember(crate::vendors::VendorId::Gemini);
+    cx.update_window(scene.handle, |_, window, cx| scene.ws.update(cx, |ws, cx| ws.close_tab_at(0, window, cx))).expect("the window is open");
+    settle(cx, scene.handle);
+    assert_eq!(cx.update(|cx| scene.ws.read(cx).panes.len()), 1, "the Thread's pane is gone");
+    assert_eq!(takes(cx, &scene).as_deref(), Some("claude-code"), "the window remembers that Gemini was refused");
+}

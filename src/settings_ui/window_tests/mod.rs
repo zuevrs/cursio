@@ -466,6 +466,7 @@ mod agents_health_fix_said;
 mod agents_health_fix_each;
 mod agents_health_fix_adapter;
 mod agents_health_comes_back;
+mod agents_refused_line;
 mod agents_press_keeps;
 #[cfg(unix)]
 // The card of an agent whose version is known not to work: `Needs an update` and an Update that types the card's line (`fix292_pi_card_honest`, A677).

@@ -210,9 +210,25 @@ impl SettingsView {
         Some(self.cursio_line("agent-page-hooks", tr!("Hooks and skill"), says, Some(control)))
     }
 
+    /// What the page says of an agent whose own screen refused the account (`sign_in_refused`): what the agent said, as the agent's (in the warm ink, it is what stops the sign-in), and what is left to
+    /// do (the quiet one). None where it refused nothing, where a check has found it ready since, and for an agent of the person's own.
+    pub(in crate::settings_ui) fn refused_says(&self, entry: &catalogue::Entry, state: &State) -> Option<Vec<(String, Hsla)>> {
+        let card = crate::vendors::by_name(&entry.name)?.spec();
+        if entry.own || *state == State::Ready || !crate::sign_in_refused::is_refused(card.id) {
+            return None;
+        }
+        let theme = self.theme;
+        let says: Vec<(String, Hsla)> = crate::firstrun::refused_words(card).into_iter().enumerate().map(|(at, words)| (words, if at == 0 { theme.warn } else { theme.text_dim })).collect();
+        (!says.is_empty()).then_some(says)
+    }
+
     /// What is wrong with how the agent stands that the head and the hooks line do not say, in one line with the one button of its fix (`The adapter is 2.3.0, this Cursio uses 2.6.0` and
     /// `Move now`): the worst fact that the look at the computer found, as the line under the agent's old row had it. None where nothing is wrong.
     fn cursio_health_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // The agent's own screen refused the account and nobody has signed in with it since (`sign_in_refused`): Google's sentence as Google's, and what is left to do, in place of a line that the head would only repeat.
+        if let Some(says) = self.refused_says(row.entry, &row.state) {
+            return Some(self.cursio_line("agent-page-health", tr!("Sign-in"), says, None));
+        }
         let stand = self.row_stand(row.entry, &row.state, &row.line);
         let (said, fix) = self.page_health(row.entry, &row.state, &row.line, stand, cx)?;
         let ink = if said.missing { self.theme.warn } else { self.theme.text_dim };

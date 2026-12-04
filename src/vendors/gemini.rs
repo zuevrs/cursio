@@ -53,6 +53,20 @@ const SKILLS_OWN_COMMAND: &str = "it manages its skills with its own gemini skil
 /// The line that gets Gemini CLI from the npm registry: the card's `npm` way of getting it, and the line of the button that takes a version that is known not to work to a newer one (b2827).
 const NPM_LINE: &str = "npm install -g @google/gemini-cli";
 
+/// What Gemini CLI's own screen printed in red under its `Get started` menu when Google refused a personal account (SEEN 2026-12-06 on a 0.68 of his, in his picture; the line begins `Failed to sign in. Message: `),
+/// while the browser said that the sign-in went well. It is Google's sentence, kept whole with its address so that a card can tell it as Google's and never as Cursio's.
+pub const INDIVIDUALS_REFUSED_SAYS: &str = "This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity suite of products: https://antigravity.google";
+
+/// The part of it that a screen is known by: the middle of the sentence, which the program's own line wraps around.
+const INDIVIDUALS_REFUSED_ON_SCREEN: &str = "no longer supported for Gemini Code Assist for individuals";
+
+/// Whether `screen` (the rows of Gemini CLI's own screen as text, `Terminal::screen_text`) carries the line that the program prints when Google refuses a personal account. A line that is longer than the pane is wide
+/// goes on in the row below, where a row ends in a line break, so the words are met without the white space between them: a narrow pane splits them as a wide one does not (as `antigravity::refused_on_screen` does).
+pub fn individuals_refused(screen: &str) -> bool {
+    let squeezed = |text: &str| text.chars().filter(|letter| !letter.is_whitespace()).collect::<String>();
+    squeezed(screen).contains(&squeezed(INDIVIDUALS_REFUSED_ON_SCREEN))
+}
+
 /// What Gemini CLI's own screen takes where Settings reaches it too (`own_screen`): `/mcp`, `/extensions`, `/memory`, `/hooks` and `/policies`, which lists what was allowed; it has no word for signing out.
 const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     sign_out: super::own_screen::SignOut::Unknown,

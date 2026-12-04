@@ -990,6 +990,10 @@ impl Terminal {
         }
         let begins = self.chat.is_none();
         let was_signing_in = self.signing_in();
+        // The person is back from the agent's own screen, where it was signed in: what that screen printed is read once, before the Thread is shown over it (`sign_in_refused`).
+        if was_signing_in && matches!(event, chat::Event::Login { on: false }) {
+            self.look_for_refusal();
+        }
         let changes_identity = matches!(&event, chat::Event::Hello { .. } | chat::Event::Reset);
         let old_session = changes_identity
             .then(|| self.chat.as_ref().and_then(|chat| chat.session.clone()))
@@ -1073,6 +1077,13 @@ impl Terminal {
         let new_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
         let new_over = self.chat.as_ref().is_some_and(|chat| chat.over);
         let new_asleep = self.chat.as_ref().is_some_and(|chat| chat.asleep);
+        // A Thread of the agent came up signed in: what its screen refused earlier is no longer so.
+        if new_ready
+            && !old_ready
+            && let Some(card) = self.agent_card()
+        {
+            crate::sign_in_refused::forget(card.id);
+        }
         // A Thread that a restart went back to a session for, and that ended before it was up, is a Thread that did not open: it stays, with the words the agent gave and the
         // ways out of its card (`chat_states::did_not_open`). It is no longer thrown away for a bare shell and a line that says the session is gone, which the agent did not
         // say: a program that is not on the network, or an adapter that is being installed, ends a start as well.
@@ -1161,6 +1172,20 @@ impl Terminal {
     /// The conversation, when a program in the pane tells it.
     pub fn chat(&self) -> Option<&ChatLog> {
         self.chat.as_ref()
+    }
+
+    /// The card of the agent that the conversation in this pane is with, as the card of its sign-in finds it: by the name it said, or by the program its line runs. None where no card knows it.
+    pub fn agent_card(&self) -> Option<&'static crate::vendors::VendorSpec> {
+        let log = self.chat.as_ref()?;
+        let program: Vec<String> = self.chat_command().and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+        crate::vendors::acp_vendor(&program, &log.who, false)
+    }
+
+    /// Reads the screen that a sign-in at this pane went through for the refusal of the account that the agent may have printed on it (`sign_in_refused`).
+    fn look_for_refusal(&self) {
+        if let Some(card) = self.agent_card() {
+            crate::sign_in_refused::look(card.id, &self.screen_text());
+        }
     }
 
     /// How the program behind the conversation ended, when it has: what `thread_ended` found, or else what the program said itself

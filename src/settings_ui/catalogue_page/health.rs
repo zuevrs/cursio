@@ -257,6 +257,11 @@ impl SettingsView {
             let stand = self.row_stand(entry, &state, &line);
             // What the last failed try said stands under the row, whatever the row's own line says.
             let failed = self.health_failed(entry).map(|words| format!("    health {} failed: {words}\n", entry.id)).unwrap_or_default();
+            // What the page says of an agent whose own screen refused the account (`sign_in_refused`), in the frame of Cursio's part: the lines, in the order the page has them.
+            if let Some(says) = self.refused_says(entry, &state) {
+                let words: Vec<&str> = says.iter().map(|(words, _)| words.as_str()).collect();
+                out.push_str(&format!("  refused {}: {}\n", entry.id, words.join(" | ")));
+            }
             let Some(health) = self.row_health(entry, &state, stand) else {
                 out.push_str(&format!("  health {}: not read\n{failed}", entry.id));
                 continue;

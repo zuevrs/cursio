@@ -403,6 +403,18 @@ pub fn thread_sign_in_words(spec: &crate::vendors::VendorSpec) -> Option<String>
     })
 }
 
+/// What a card of a sign-in, and the page of the agent in Settings, say once the agent's own screen refused the account (`sign_in_refused`): Google's sentence as Google's, with its address, and what is left
+/// to do, in the words that both places share. Empty for a card that has no refusal to tell. Google's sentence is the agent's own screen's and stays as it printed it.
+pub fn refused_words(spec: &crate::vendors::VendorSpec) -> Vec<String> {
+    match spec.id {
+        crate::vendors::VendorId::Gemini => vec![
+            tr_f!("Google says: \u{201c}{said}\u{201d}", said = crate::vendors::gemini::INDIVIDUALS_REFUSED_SAYS),
+            tr!("A Gemini API key or Vertex AI still works, and so does Antigravity, the agent Google names: Settings, Agents has it, with its install line where it is not installed.").to_string(),
+        ],
+        _ => Vec::new(),
+    }
+}
+
 /// The line that a card has of its own for `sign_in_note`: what its card or a saved page says its sign-in does where a person goes through it in a pane, and, where nobody has seen how it
 /// goes, that. None for a card that has no line yet, which `sign_in_note` then gives the general words that are true of any command that ends and say nothing of this one. Every card
 /// of `VendorId::ALL` has one (`a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note`). The match has no catch-all arm, so a card that is added does not compile until it is told here, and

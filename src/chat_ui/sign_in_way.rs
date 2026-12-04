@@ -10,10 +10,16 @@ impl ChatView {
     /// The line for the agent of this Thread that says what happens at the terminal (`firstrun::thread_sign_in_words`), from its card: the one that its start line or its name finds. None where the
     /// Thread has no agent that is known by a card, and where the card sends no way to the terminal.
     pub(super) fn sign_in_card_line(&self, cx: &App) -> Option<String> {
-        let terminal = self.terminal.read(cx);
-        let log = terminal.chat()?;
-        let program: Vec<String> = terminal.chat_command().and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
-        crate::firstrun::thread_sign_in_words(crate::vendors::acp_vendor(&program, &log.who, false)?)
+        crate::firstrun::thread_sign_in_words(self.terminal.read(cx).agent_card()?)
+    }
+
+    /// What the agent's own screen said when it refused the account, once a person is back from it (`sign_in_refused`): Google's sentence as Google's and what is left to do, as two quiet lines of
+    /// the card under its own, in the words of the page of the agent in Settings (`firstrun::refused_words`). Nothing where the agent refused nothing, or has come up signed in since.
+    pub(super) fn sign_in_refused_notes(&self, spec: &mut ask_card::Spec, cx: &App) {
+        let Some(card) = self.terminal.read(cx).agent_card().filter(|card| crate::sign_in_refused::is_refused(card.id)) else {
+            return;
+        };
+        spec.notes.extend(crate::firstrun::refused_words(card));
     }
 
     /// Puts that line on the card of a sign-in where a way goes to the terminal, and where it does only: under the one button `Sign in` when its one way is that, and as the second line of each row

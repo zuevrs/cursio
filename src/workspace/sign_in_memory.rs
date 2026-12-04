@@ -3,7 +3,8 @@
 //!
 //! The memory is the window's and not a pane's. An agent goes into it when a Thread of it shows the card that says it is not signed in, and it stays through a way that was chosen on
 //! the card (a way chosen is no proof of a sign-in: Gemini's own screen can say that Google refuses the account after the browser said the sign-in succeeded), through a pane that is
-//! turned into the agent's own screen and through a tab that is closed. It comes out when the agent says or does something in a Thread after that (`Said`, `Tool`, `Plan`), or when a
+//! turned into the agent's own screen and through a tab that is closed. An agent whose own screen was seen to refuse the account (`sign_in_refused`) goes into it too, from the moment the
+//! person is back from that screen, whether or not a card is shown yet. It comes out when the agent says or does something in a Thread after that (`Said`, `Tool`, `Plan`), or when a
 //! check that was made after the card finds the agent ready (`catalogue::found_ready_since`). `Workspace::signed_out_here` hands the names to `agent_switch::as_asked`, which every
 //! choice of a new Thread's agent asks (a new tab, the page's agent, the split of a Thread whose own agent asks), so those cannot part. The person's own pick of the agent, an agent that
 //! the settings name and an agent that is all there is are not touched by it: they still start the agent and show its card.
@@ -43,6 +44,15 @@ pub(super) fn sight_of(log: &chat::ChatLog) -> Option<Sight> {
         }
     }
     Some(Sight { who: who.to_string(), signs, asking: card_is_last || log.login })
+}
+
+/// What a pane's Thread says of its agent's sign-in, with what the agent's own screen said: where the screen refused the account (`sign_in_refused`) and the Thread is not up, the agent is asking
+/// still, even before the card is shown again or after a Reset took it. A Thread that is up (`ready`) is not asking whatever a screen of another pane said.
+pub(super) fn sight_in(terminal: &crate::terminal::Terminal) -> Option<Sight> {
+    let log = terminal.chat()?;
+    let sight = sight_of(log)?;
+    let refused = !log.ready && terminal.agent_card().is_some_and(|card| crate::sign_in_refused::is_refused(card.id));
+    Some(Sight { asking: sight.asking || refused, ..sight })
 }
 
 /// Whether two names that Threads tell are the same agent: in any case, by the slug of the name, or as the same program (`Claude` and `Claude Code`).
@@ -139,20 +149,26 @@ impl Workspace {
     /// Looks at the Thread of one pane for the memory of the agents that asked to sign in: where the pane says something of it (the card, the sign-in at the agent's own screen, the agent
     /// speaking) and just before the pane is let go of or turned into the agent's own screen, whose Thread is gone with it.
     pub(super) fn look_for_sign_in(&self, pane: PaneId, cx: &gpui_kit::App) {
-        let sight = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat().and_then(sight_of));
+        let sight = self.panes.get(&pane).and_then(|held| sight_in(held.terminal.read(cx)));
         self.sign_ins.borrow_mut().look(pane, sight, Instant::now());
     }
 
     /// The agents whose Thread in this window asked to sign in, and have said nothing since, by the names their Threads tell (`sign_in_memory.rs`). A new Thread passes them over while
     /// another agent can be started (`agent_for_new_thread`, `as_asked`). Every open pane is looked at first, so what a Thread shows now is in the answer.
     pub(super) fn signed_out_here(&self, entries: &[catalogue::Entry], cx: &gpui_kit::App) -> Vec<String> {
-        let sights = self.panes.iter().map(|(id, held)| (*id, held.terminal.read(cx).chat().and_then(sight_of))).collect();
+        let sights = self.panes.iter().map(|(id, held)| (*id, sight_in(held.terminal.read(cx)))).collect();
         {
             let mut memory = self.sign_ins.borrow_mut();
             memory.look_all(sights, Instant::now());
             memory.keep_panes(|id| self.panes.contains_key(&id));
         }
         self.signed_out_names(entries)
+    }
+
+    /// The agent's own screen in a pane that is let go of printed the refusal of the account (`sign_in_refused`): the agent asked to sign in and did not get it, and the Thread that comes back
+    /// has no card yet to say so.
+    pub(super) fn refused_at_screen(&self, who: &str) {
+        self.sign_ins.borrow_mut().ask(who, Instant::now());
     }
 
     /// The same without looking at the panes, for what is drawn at every frame (the page's lit agent): the panes tell the memory when they change.

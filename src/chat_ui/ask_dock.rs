@@ -623,6 +623,8 @@ impl ChatView {
             spec.way_on = self.sign_in_way_on(cx);
             // And, under a way that the card of its agent sends to the terminal of the pane, the line that says what happens there (`sign_in_way`).
             self.sign_in_opens(&ask, &mut spec, cx);
+            // And, where the agent's own screen refused the account and the person is back from it, what it said and what is left to do (`sign_in_refused`).
+            self.sign_in_refused_notes(&mut spec, cx);
         }
         self.ask.permit = spec.permits() && !self.ask.draft.shut;
         let theme = self.theme;

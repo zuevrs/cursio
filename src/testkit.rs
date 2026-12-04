@@ -8,6 +8,7 @@ pub mod antigravity_screen;
 pub mod alloc;
 pub mod confuse;
 pub mod crowd;
+pub mod gemini_screen;
 pub mod git;
 pub mod hostile;
 #[cfg(feature = "gui")]

@@ -178,6 +178,7 @@ mod sessions;
 mod session_index;
 mod sha256;
 mod shellint;
+mod sign_in_refused;
 mod snapshot;
 mod ssh_agent;
 // What ssh asks while a Computer is reached, answered in the window: the hub, and the program that ssh runs in place of a terminal (b4036).
