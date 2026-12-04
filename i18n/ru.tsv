@@ -2605,7 +2605,6 @@ Running or idle	Работают или простаивают
 Start new	Запустить нового
 # src/region_ui.rs
 Not now	Не сейчас
-Open Settings	Открыть Настройки
 Open Settings, Agents	Открыть Настройки, Агенты
 Drag round what you want to show	Обведите то, что хотите показать
 then say what is wrong · Esc cancels	затем скажите, что не так · Esc — отмена
