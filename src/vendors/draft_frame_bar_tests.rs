@@ -34,11 +34,17 @@ fn the_box(margin: usize, glyphs: usize, words: &[&str]) -> Vec<String> {
     rows
 }
 
-/// A screen: what is above, the box, and the rows under it. The text of a screen is what `Terminal::screen_text` gives: rows, trailing spaces cut.
+/// The rows of the window that these screens are of. The text of a screen has a line for each row of the pane, the blank ones at its foot too, and the box grows to a third of that (`draft_frame::bar_rows_cap`).
+const WINDOW: usize = 40;
+
+/// A screen: what is above, the box, and the rows under it, and blank rows under that to the foot of a window of `WINDOW` rows (a screen that is taller has no more). The text of a screen is what
+/// `Terminal::screen_text` gives: rows, trailing spaces cut.
 fn screen(above: &[&str], box_rows: &[String], under: &[&str]) -> String {
     let mut rows: Vec<String> = above.iter().map(|row| row.to_string()).collect();
     rows.extend(box_rows.iter().cloned());
     rows.extend(under.iter().map(|row| row.to_string()));
+    // Mended to the new fact (b4828): these screens were as tall as their rows, which was all the reader asked; it now asks how tall the window is.
+    rows.resize(rows.len().max(WINDOW), String::new());
     rows.join("\n") + "\n"
 }
 
@@ -196,13 +202,14 @@ fn what_stands_under_the_edge_is_the_agent_s_own_rows_a_few_of_them_and_no_bar()
 }
 
 #[test]
-fn a_box_of_more_rows_than_the_agent_shows_whole_is_not_read_and_a_text_longer_than_a_person_writes_is_occupied() {
-    // OpenCode's field stops growing near six rows and scrolls inside itself (no capture of a text that long was kept): five rows are read, six are not.
+fn a_box_of_as_many_rows_as_the_agent_shows_before_it_scrolls_is_not_read_and_a_text_longer_than_a_person_writes_is_occupied() {
+    // Mended to the new fact (b4828, measured on OpenCode 1.19.6; the whole table is `draft_frame_bar_cap_tests`): this said that the field stops growing near six rows, and read five and refused six
+    // in a window of any height. It grows to a third of the window's rows, so in the 40 rows of these screens twelve rows of words are read and thirteen may be a field that scrolled.
     let rows: Vec<String> = (0..45).map(|n| format!("row {n}")).collect();
     let words: Vec<&str> = rows.iter().map(String::as_str).collect();
     assert_eq!(look(&FRAME, &simple(2, 105, &words), 110), Held::Unknown);
-    assert_eq!(look(&FRAME, &simple(2, 105, &words[..6]), 110), Held::Unknown, "six rows may be a field that scrolled");
-    assert_eq!(found(&simple(2, 105, &words[..5])).as_deref(), Some("row 0\nrow 1\nrow 2\nrow 3\nrow 4"));
+    assert_eq!(look(&FRAME, &simple(2, 105, &words[..13]), 110), Held::Unknown, "thirteen rows are a third of the window: the field may have scrolled");
+    assert_eq!(found(&simple(2, 105, &words[..12])).as_deref(), Some(words[..12].join("\n").as_str()));
     let long = "w".repeat(8_100);
     assert_eq!(look(&FRAME, &simple(2, 9_000, &[long.as_str()]), 110), Held::Occupied, "more than a person writes holds something that cannot be read");
 }

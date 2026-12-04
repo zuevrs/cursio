@@ -378,6 +378,9 @@ mod gemini_replay_tests;
 // A box of bars with no mark is read by its shape (OpenCode, `Edge::Bar`): its hostile cases and its real screens (b4734).
 #[cfg(test)]
 mod draft_frame_bar_tests;
+// How tall that box grows before the field scrolls inside itself: a third of the window's rows (b4828).
+#[cfg(test)]
+mod draft_frame_bar_cap_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[allow(unused_imports)]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

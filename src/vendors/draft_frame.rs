@@ -113,9 +113,12 @@ const WRAP_SLACK: usize = 3;
 const BAR_SIDE: char = '\u{2503}';
 const BAR_FOOT: char = '\u{2579}';
 const BAR_EDGE: char = '\u{2580}';
-/// The most rows of words that a box of bars is taken for. OpenCode's field stops growing near six rows and scrolls inside itself, and a screen of a text that scrolled does not show the
-/// words whole (no capture of a text that long was kept): a box of more rows than this is refused, and a person who typed so much is not given the end of it for the whole.
-const MOST_BAR_ROWS: usize = 5;
+/// How many rows of words OpenCode's box holds before its field scrolls inside itself: a third of the height of the window, rounded down (measured on 1.19.6 at 110 columns: 8 rows at 24 rows of
+/// window, 11 at 34 and 16 at 50). A box of fewer rows than that is whole. One that stands AT it may have lost the first rows of what was typed, and the screen cannot say which: it is refused, so
+/// that a person who typed so much is not given the end of it for the whole.
+fn bar_rows_cap(height: usize) -> usize {
+    height / 3
+}
 
 /// The box that was found: its rows as the screen has them (the bars at the sides taken off) and how wide the agent wraps its words.
 struct Found<'a> {
@@ -264,6 +267,8 @@ pub fn prompt_row(screen: &str, columns: usize) -> Option<String> {
 /// The box of `frame` on the screen whose rows are `rows`, when it is there whole and the foot of the screen has none of the words that say it is at
 /// something else: the one place that `read_at` and `prompt_row` find a box in.
 fn framed<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Found<'a>> {
+    // The text of a screen has a line for each row of the pane, the blank ones at its foot too: that is the height of the window, which says how tall a box of bars may grow (`bar_box`).
+    let height = rows.len();
     let used = rows.iter().rposition(|row| !row.is_empty())? + 1;
     let rows = &rows[..used];
     let foot = rows[rows.len().saturating_sub(FOOT_LOOK)..].join("\n").to_lowercase();
@@ -273,7 +278,7 @@ fn framed<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Fo
     match frame.edge {
         Edge::Rules => ruled(frame, rows),
         Edge::Plain => plain(frame, rows, columns),
-        Edge::Bar => bar_box(frame, rows),
+        Edge::Bar => bar_box(frame, rows, height),
     }
 }
 
@@ -356,8 +361,9 @@ fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Fou
 /// of them, and none of them has a bar), and the rows over it that stand on the same bars are the row of the mode, a blank bar row, the words and a blank bar row. A message that was
 /// SENT stands on the same bars with a blank row above and below its words, so the first two blank rows after a row of words end the box: nothing is taken where they would be the
 /// words of a person. Nothing is taken either where the row of the mode is not the last bar row (a dialog drawn with bars has none), where a row is wider than the edge (something
-/// stands beside the box), or where the words are more than `MOST_BAR_ROWS` rows.
-fn bar_box<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
+/// stands beside the box), or where the words are as many rows as the field holds before it scrolls (`bar_rows_cap` of the `height` of the window).
+fn bar_box<'a>(frame: &DraftFrame, rows: &[&'a str], height: usize) -> Option<Found<'a>> {
+    let cap = bar_rows_cap(height);
     let (edge_at, margin, glyphs) = rows
         .iter()
         .enumerate()
@@ -373,7 +379,7 @@ fn bar_box<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
     let mut top = edge_at;
     while let Some(at) = top.checked_sub(1) {
         let Some(text) = bar_text(rows[at], margin) else { break };
-        if rows[at].width() > reach || above.len() > MOST_BAR_ROWS + 3 {
+        if rows[at].width() > reach || above.len() > cap + 3 {
             return None;
         }
         above.push(text);
@@ -381,7 +387,7 @@ fn bar_box<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
     }
     above.reverse();
     let [blank_above, words @ .., blank_below, mode] = above.as_slice() else { return None };
-    if !blank_above.is_empty() || !blank_below.is_empty() || !is_mode_row(mode) || words.is_empty() || words.len() > MOST_BAR_ROWS {
+    if !blank_above.is_empty() || !blank_below.is_empty() || !is_mode_row(mode) || words.is_empty() || words.len() >= cap {
         return None;
     }
     let (mut spoken, mut run) = (false, 0);
