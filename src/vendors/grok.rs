@@ -234,6 +234,10 @@ fn question_reply(request: &Value, outcome: Outcome<'_>) -> Value {
 /// duration_ms=5239</subagent_meta>` on a line of its own); the `rawOutput` of that update is `{type: "SubagentCompleted", output, subagent_id, subagent_type}`, with the helper's words and none of these numbers.
 const META_OPEN: &str = "<subagent_meta>";
 const META_CLOSE: &str = "</subagent_meta>";
+/// The block that the program writes after that line since it is Cursor's program too (SEEN on 2026-12-06, the `grok` of this Mac): `<subagent_result>` and how to go on with the helper
+/// (`subagent_id: ...` and `resume_from=...`), on lines of its own, as the last thing of the text. It is no word of the helper's either.
+const RESULT_OPEN: &str = "<subagent_result>";
+const RESULT_CLOSE: &str = "</subagent_result>";
 
 /// The words of a block of a call's content: the text of `{type: "text", text}`, or of `{type: "content", content: {type: "text", text}}`.
 fn block_words(block: &Value) -> Option<&str> {
@@ -260,9 +264,9 @@ struct HelperNumbers {
 
 /// A text without its LAST line where that line is the bookkeeping of a helper, and the numbers it says: the line, trimmed, begins with `<subagent_meta>` and ends with `</subagent_meta>` and has neither tag in
 /// between. The blank lines that parted it from the words go with it. A text whose last line only mentions the tag, begins or ends otherwise, or has the line before another line of words, is kept to the byte,
-/// and so is a line that stands anywhere but at the end.
+/// and so is a line that stands anywhere but at the end. The program's own `<subagent_result>` block may stand under the line (`without_result_block`): it is left out first, so the line is the last one again.
 fn meta_line_of(words: &str) -> Option<(&str, HelperNumbers)> {
-    let body = words.trim_end();
+    let body = without_result_block(words.trim_end());
     let start = body.rfind('\n').map_or(0, |at| at + 1);
     let inner = body[start..].trim().strip_prefix(META_OPEN)?.strip_suffix(META_CLOSE)?;
     if inner.contains(META_OPEN) || inner.contains(META_CLOSE) {
@@ -270,6 +274,19 @@ fn meta_line_of(words: &str) -> Option<(&str, HelperNumbers)> {
     }
     let number = |key: &str| inner.split(',').find_map(|part| part.trim().strip_prefix(key)?.strip_prefix('=')?.trim().parse::<u64>().ok());
     Some((body[..start].trim_end(), HelperNumbers { tool_calls: number("tool_calls"), duration_ms: number("duration_ms") }))
+}
+
+/// The text without a `<subagent_result>` block that is its end: the text, trimmed, closes with `</subagent_result>`, and the last opening of the tag stands at the start of a line with no second closing in
+/// the block. A text that only mentions the tag, opens it in the middle of a line or closes it twice is given back whole, and then the rule of `meta_line_of` finds the line or finds nothing.
+fn without_result_block(body: &str) -> &str {
+    let Some(before_close) = body.strip_suffix(RESULT_CLOSE) else { return body };
+    let Some(start) = before_close.rfind(RESULT_OPEN) else { return body };
+    let (before, inner) = (&before_close[..start], &before_close[start + RESULT_OPEN.len()..]);
+    let on_a_line_of_its_own = before.is_empty() || before.ends_with('\n');
+    if !on_a_line_of_its_own || inner.contains(RESULT_CLOSE) {
+        return body;
+    }
+    before.trim_end()
 }
 
 /// What a helper's call ends with: the call named `spawn_subagent` by the program's own `_meta["x.ai/tool"]`, or an output that says `SubagentCompleted`.

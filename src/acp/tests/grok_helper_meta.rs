@@ -55,6 +55,49 @@ fn the_trailing_line_is_taken_out_of_the_output_and_the_words_stay_whole() {
     assert_eq!(endings(&told, CALL), [(true, "It has two parts.\n- the first\n- the second".to_string())], "{told:?}");
 }
 
+/// The block that the `grok` of 2026-12-06 writes under the line (a real helper turn: the text ends `...</subagent_meta>` and a blank line, then `<subagent_result>`, the helper's id and how to go on with it,
+/// `</subagent_result>`; its `rawOutput` holds the helper's words alone and the numbers as fields).
+fn result_block() -> String {
+    format!("<subagent_result>\nsubagent_id: {HELPER}\nTo continue this subagent's conversation, use resume_from=\"{HELPER}\".\n</subagent_result>")
+}
+
+#[test]
+fn the_result_block_under_the_line_goes_with_it_and_the_helper_s_words_stay_whole() {
+    let told = told_with(VendorId::Grok, &format!("42\n\n{LINE}\n\n{}", result_block()), grok_output("42"));
+    assert_eq!(endings(&told, CALL), [(true, "42".to_string())], "the words of the helper and nothing of the program's two blocks: {told:?}");
+    let shown = format!("{told:?}");
+    assert!(!shown.contains("subagent_meta") && !shown.contains("subagent_result") && !shown.contains("resume_from"), "nowhere in what the window was told: {shown}");
+    // Words of several lines stay line for line, and a final newline after the block changes nothing.
+    let words = "It has two parts.\n\n- the first\n- the second";
+    let told = told_with(VendorId::Grok, &format!("{words}\n\n{LINE}\n\n{}\n", result_block()), grok_output(words));
+    assert_eq!(endings(&told, CALL), [(true, "It has two parts.\n- the first\n- the second".to_string())], "{told:?}");
+    // The roster's numbers come from the line even when the block stands under it.
+    let told = told_with(VendorId::Grok, &format!("42\n\n{LINE}\n\n{}", result_block()), grok_output("42"));
+    let helpers = roster(&told);
+    let glance = helpers[0].glance.as_ref().expect("the numbers");
+    assert_eq!((glance.tool_count, glance.millis), (1, 5239), "{helpers:?}");
+}
+
+#[test]
+fn a_result_block_that_only_stands_near_the_line_leaves_the_text_whole() {
+    for words in [
+        // The block with no line before it: nothing says the block is the program's.
+        format!("42\n\n{}", result_block()),
+        // The line is in the middle and the words go on after the block.
+        format!("42\n\n{LINE}\n\n{}\n\nand then it said more", result_block()),
+        // The block is opened twice, or opened in the middle of a line of words.
+        format!("42\n\n{LINE}\n\n<subagent_result>\n{}", result_block()),
+        "42 <subagent_result>\nsubagent_id: x\n</subagent_result>".to_string(),
+        // The block is closed and never opened.
+        format!("42\n\n{LINE}\n\nsubagent_id: x\n</subagent_result>"),
+    ] {
+        let told = told_with(VendorId::Grok, &words, grok_output(&words));
+        // A row of the Thread leaves out a line with nothing in it, so that is the only change that the text may show.
+        let kept = words.lines().filter(|line| !line.trim().is_empty()).collect::<Vec<_>>().join("\n");
+        assert_eq!(endings(&told, CALL), [(true, kept)], "{words:?}: {told:?}");
+    }
+}
+
 #[test]
 fn a_helper_that_said_nothing_has_the_line_out_and_nothing_in_its_place() {
     let told = told_with(VendorId::Grok, LINE, grok_output(""));
