@@ -400,6 +400,9 @@ mod grok_read_tests;
 // The boxes of Droid, Grok, Gemini CLI, Devin, Antigravity, Hermes Agent and pi: what each must never read, and every cut of their real screens.
 #[cfg(test)]
 mod draft_frame_newer_tests;
+// Gemini CLI's box in a pane that has true colour: a band of half blocks over it and one under it where the other captures have blank rows, read from three real screens.
+#[cfg(test)]
+mod draft_frame_band_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[allow(unused_imports)]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

@@ -10,6 +10,9 @@
 //! kept nine rows of the question that Antigravity asks about a new folder (`Do you trust the contents of this project?`, drawn there and left with `\u{1b}[?1049l`) over its screen, and
 //! `replay_tests` found the text and the cursor row of every Antigravity file differ from the replay of its stream; the replay is the right one, since it is the screen a window holds.
 //! One more file of Antigravity is kept as it was captured: the screen of its question about a command (`KEPT_FOR_A_TEST`), which has no stream and no state of the table.
+//! A capture that a frame is read from is taken in the environment that Cursio gives a pane (`TERM=xterm-256color` and `COLORTERM=truecolor`, `pty.rs`), because an agent draws another screen where its terminal
+//! has true colour: the captures of Gemini CLI in this table were taken with no `COLORTERM` (its banner says `True color (24-bit) support not detected`), and the three that were taken with it
+//! (`KEPT_FOR_A_TEST`, `draft_frame_band_tests`) have a band of half blocks where these have a blank row.
 //! One capture is three kinds of file:
 //! - `AGENT-VERSION_COLSxROWS_STATE.txt`: the visible screen, one row per line, trailing spaces cut (a `.txt` is read by the readers of the screen);
 //! - `AGENT-VERSION_COLSxROWS.raw`: every byte the agent wrote in the whole session, the states one after the other (`replay_tests` feeds them to the
@@ -319,8 +322,15 @@ pub(crate) const STREAMS: &[Stream] = &[
 ];
 
 /// Captures that no row of `SCREENS` names, because each is one screen with no stream and no state of the table, kept for a test that reads that screen alone
-/// (`draft_frame_newer_tests`): what Antigravity really drew when it asked leave to run a command. The capture tool's own emulator drew it, and it was never replayed.
-pub(crate) const KEPT_FOR_A_TEST: &[&str] = &["antigravity-1.5.14_110x34_permission1.txt"];
+/// (`draft_frame_newer_tests`): what Antigravity really drew when it asked leave to run a command. The capture tool's own emulator drew it, and it was never replayed. The other three are the box of
+/// Gemini CLI 0.68.0 as it is drawn in the environment that Cursio gives a pane (`COLORTERM=truecolor`; the captures of the table were taken with none): empty, with a short text and with forty words
+/// wrapped over two rows, 110 columns wide, taken from a real run on 2026-12-05 (`draft_frame_band_tests`). The shell's prompt on their first row is written `user@host`.
+pub(crate) const KEPT_FOR_A_TEST: &[&str] = &[
+    "antigravity-1.5.14_110x34_permission1.txt",
+    "gemini-0.68.0_110x24_truecolor_empty.txt",
+    "gemini-0.68.0_110x24_truecolor_typed.txt",
+    "gemini-0.68.0_110x24_truecolor_wrapped.txt",
+];
 
 /// The screens of one agent, by the key of its card.
 pub(crate) fn screens_of(key: &'static str) -> impl Iterator<Item = &'static Screen> {

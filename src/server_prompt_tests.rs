@@ -203,3 +203,22 @@ fn the_box_of_codex_is_a_prompt_with_the_notice_row_under_it_that_codex_0_172_dr
     // A pane that still prints is not at its prompt, with the notice row or without it.
     assert_eq!(said(&screen, 110, BUSY), None);
 }
+
+#[test]
+fn the_box_of_gemini_cli_in_true_colour_is_a_prompt_at_rest_empty_typed_and_wrapped() {
+    // What `draft_six.py gemini` read on 2026-12-05 (Gemini CLI 0.68.0 in a pane that has `COLORTERM=truecolor`, 110 columns): a band of half blocks over the box and one under it, where the captures
+    // of the table have a blank row. `explain` said there was no prompt on any of the three, for the box was not found (`vendors::draft_frame_band_tests`).
+    let empty = include_str!("vendors/real_screens/gemini-0.68.0_110x24_truecolor_empty.txt");
+    let typed = include_str!("vendors/real_screens/gemini-0.68.0_110x24_truecolor_typed.txt");
+    let wrapped = include_str!("vendors/real_screens/gemini-0.68.0_110x24_truecolor_wrapped.txt");
+    // An empty box shows the agent's own example sentence, three spaces after the mark as the agent draws it.
+    assert_eq!(said(empty, 110, AT_REST).as_deref(), Some("prompt: >   Type your message or @path/to/file"));
+    assert_eq!(said(typed, 110, AT_REST).as_deref(), Some("prompt: > draft check 4821"));
+    // Forty words over two rows: the prompt is the first row of the box, as it is for every agent.
+    let first = said(wrapped, 110, AT_REST).unwrap_or_default();
+    assert!(first.starts_with("prompt: > draft check 4821 w01 w02") && first.ends_with(" w20 w21"), "{first:?}");
+    // A pane that still prints is not at its prompt.
+    for screen in [empty, typed, wrapped] {
+        assert_eq!(said(screen, 110, BUSY), None);
+    }
+}

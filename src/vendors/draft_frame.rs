@@ -28,7 +28,7 @@
 //!
 //! Seven more agents were read on their real screens of 2026-12-04, at 110 and at 70 columns (`real_screens_tests`), and each shape that the four before did not have is an `Edge` of its own. Droid and Grok draw a rounded
 //! box with corners (`Edge::Box`: the words wrap eight columns short of the box, and a row that is full carries the space that the line broke on). Gemini CLI draws no frame and no rule next to its words: a mark and a space,
-//! and a foot of two rows under them (`Edge::Footed`). Devin and Antigravity draw the box between two rules as wide as the screen, which the rules of a turn in the transcript are not (`Edge::Spanning`). Hermes Agent
+//! and a foot of two rows under them (`Edge::Footed`; in a pane that has `COLORTERM=truecolor`, which Cursio gives every pane, a band of half blocks over the words and one under them stand where those captures have a blank row, `draft_frame_band_tests`). Devin and Antigravity draw the box between two rules as wide as the screen, which the rules of a turn in the transcript are not (`Edge::Spanning`). Hermes Agent
 //! does the same with no indent under the first row, and the terminal wraps a long line wherever it reaches the last column (`Edge::Flush`). pi draws no mark at all, so its box is told by the row of figures under it and
 //! by the cursor standing in it (`Edge::Rules` with no mark). A card is `ghost` where the box shows an example sentence that is not the same at each start (Hermes Agent) or where nothing but the cursor says which
 //! rows are the box (pi). Every cut of each of these screens and every row left out of it gives nothing or words that were typed (`draft_frame_newer_tests`).
@@ -52,7 +52,8 @@ pub enum Edge {
     /// the space after it taken off at each side, and the agent's own rows (a mode line above the box, its keys under it) stand outside (`cornered`).
     Box,
     /// No rule under the box: as `Plain`, except that ONE more row of the agent's own stands under the row that one of `foot` names, and says whatever it likes (Gemini CLI's
-    /// `workspace (/directory)  sandbox  /model` over the folder, the sandbox and the model, which are different on every machine). The foot is that row of words and the one under it.
+    /// `workspace (/directory)  sandbox  /model` over the folder, the sandbox and the model, which are different on every machine). The foot is that row of words and the one under it. Where the terminal has
+    /// true colour the blank rows round the box are bands of half blocks, `\u{2584}` over the first row and `\u{2580}` under the last, and the lower band takes the place of the blank row before the foot.
     Footed,
     /// `Rules` for an agent that does not indent the rows under the first and leaves a long line to the terminal, which wraps it at the last column in the middle of a word if need be
     /// (Hermes): a row as wide as the box is one line with the row under it, with nothing between, and a row that stops short ends a line that the person ended with Return.
@@ -352,7 +353,8 @@ fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str], spanning: Option<usize>) -> O
 /// that are indented and not blank, up to the NEAREST row above the blank one that begins with a mark: that row is the first of the box, and nothing
 /// stands after the box but its own rows. So a row of the transcript cannot be taken for it: a message that was sent (`›` higher up) or a `»` in the
 /// middle of a reply has the live box, or other rows, between it and the foot (the live box is always drawn last), and a screen with no foot, with no
-/// blank row before the foot, or with a row under the foot that is none of the agent's own gives nothing.
+/// blank row before the foot, or with a row under the foot that is none of the agent's own gives nothing. Gemini CLI (`Edge::Footed`) draws a band of `\u{2580}` there instead of the blank row when its
+/// terminal has true colour, with a band of `\u{2584}` right over the first row of the box: the pair is the box's edge, and a lower band alone is not.
 ///
 /// `tail` is the number of rows at the very end that say whatever the agent likes and are not looked at (`Edge::Footed`: one, the row of values under Gemini CLI's row of
 /// names); the foot is counted from the row over them, and an agent that draws a margin of a column at each side wraps its rows two columns short of the screen.
@@ -369,9 +371,10 @@ fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize, tail: usize) 
     if hints == 0 || hints + 2 > rows.len() {
         return None;
     }
-    // The blank row between the box and the agent's own rows.
+    // The row between the box and the agent's own rows: a blank one, or, for `Edge::Footed`, the lower band of half blocks that Gemini CLI draws there when its terminal has true colour.
     let gap = rows.len() - hints - 1;
-    if !rows[gap].is_empty() {
+    let banded = frame.edge == Edge::Footed && is_band(rows[gap], LOWER_BAND);
+    if !rows[gap].is_empty() && !banded {
         return None;
     }
     let mut at = gap;
@@ -389,7 +392,21 @@ fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize, tail: usize) 
             return None;
         }
     }
+    // A lower band is half of a pair: the box has the upper band right over its first row, and a band with none over the words is something else of the agent's.
+    if banded && !(at > 0 && is_band(rows[at - 1], UPPER_BAND)) {
+        return None;
+    }
     Some(Found { rows: rows[at..gap].to_vec(), first_row: at, barred: false, left: 0, width })
+}
+
+/// The half blocks of the bands that Gemini CLI 0.68.0 draws over and under its box when `COLORTERM` says `truecolor`, which Cursio gives every pane (`src/pty.rs`): the box is a field of its own
+/// colour, and these rows are its top and bottom edges. Without true colour it draws blank rows there (`real_screens/gemini-0.68.0_110x34_*`).
+const UPPER_BAND: char = '\u{2584}';
+const LOWER_BAND: char = '\u{2580}';
+
+/// Whether `row` is a band: at least `MIN_RULE` of `glyph` and nothing else (the rows of a screen are cut at their last character).
+fn is_band(row: &str, glyph: char) -> bool {
+    row.chars().all(|ch| ch == glyph) && row.chars().count() >= MIN_RULE
 }
 
 /// A box of bars (`Edge::Bar`), found from the edge that shuts it: that edge is one of the last rows that are not blank (the agent's own hint rows stand under it, at most `foot_rows`
