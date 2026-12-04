@@ -10,6 +10,7 @@
 use super::*;
 use crate::accounts;
 use crate::agent_page::cursio as model;
+use crate::agent_page::hearing::Hearing;
 use crate::config::{ChatTools, StartWord};
 use crate::config_edit::Pick;
 
@@ -112,6 +113,19 @@ impl SettingsView {
         .into_any_element()
     }
 
+    /// The file of the project that Cursio hears the agent through, said in a few words, where its hooks stand there and not in the person's own settings (`agent_page::hearing`): the person's
+    /// own settings are the usual and are not said. None too where the row is not set up, for what the row says then is not that the agent is heard.
+    fn hears_through(&self, row: &Listed<'_>) -> Option<&'static str> {
+        if matches!(row.line.setup, agents_page::Setup::Off | agents_page::Setup::Left(_) | agents_page::Setup::Nothing) {
+            return None;
+        }
+        match self.agent_page_data(row.agent)?.hearing {
+            Hearing::Project => Some(tr!("In the settings of this project")),
+            Hearing::Local => Some(tr!("In the local settings of this project")),
+            Hearing::User | Hearing::Not => None,
+        }
+    }
+
     /// How far Cursio is set up in the agent and what the buttons offer, from the same facts as the old card's row: none where the agent has nothing of Cursio's that could be put in.
     fn cursio_hooks_facts(&self, row: &Listed<'_>) -> Option<HooksLine> {
         let theme = self.theme;
@@ -128,6 +142,10 @@ impl SettingsView {
             (true, false) => says.push((tr!("No skill to teach").to_string(), theme.text_dim)),
             (false, true) => says.push((tr!("It tells Cursio its status by itself").to_string(), theme.text_dim)),
             _ => {}
+        }
+        // Where the hooks are not in the person's own settings and Cursio hears the agent through a file of the project, the line says which: the word beside it is then the same as the head's.
+        if let Some(words) = self.hears_through(row) {
+            says.insert(0, (words.to_string(), theme.text_dim));
         }
         says.extend(self.setup_said(agent).iter().map(|text| (text.clone(), theme.danger)));
         let busy = self.setup_busy(agent);
@@ -366,6 +384,9 @@ impl SettingsView {
         if let Some(hooks) = self.cursio_hooks_facts(row) {
             let buttons: Vec<&str> = [(hooks.set_up, tr!("Set up")), (hooks.take_out, tr!("Take out"))].into_iter().filter(|(offered, _)| *offered).map(|(_, label)| label).collect();
             out.push_str(&format!("    cursio hooks: {} | {}\n", hooks.word, if buttons.is_empty() { "none".to_string() } else { buttons.join(", ") }));
+            if let Some(words) = self.hears_through(row) {
+                out.push_str(&format!("    cursio hears: {words}\n"));
+            }
         }
         let tools = model::tools(VendorId::from(row.agent), &self.config, &self.cursio_view());
         out.push_str(&format!("    cursio tools: {} | {}\n", tools.entries[tools.lit].shown, tools.says.join(" | ")));

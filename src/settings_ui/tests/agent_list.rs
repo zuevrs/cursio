@@ -85,7 +85,7 @@ fn a_row_is_an_agent_of_the_first_run_by_its_name_and_by_nothing_else() {
 
 #[test]
 fn how_far_an_agent_is_set_up_is_read_from_the_state_of_its_hooks_and_of_its_skill() {
-    let look = |hooks: Option<Hooks>, skill: Option<Has>| setup_of(&Look { hooks, skill });
+    let look = |hooks: Option<Hooks>, skill: Option<Has>| setup_of(&Look { hooks, skill, ..Look::default() });
     let different = || Has::Different("~/.claude/skills/cursio is a folder of its own".to_string());
     // Both in place, neither, one of the two.
     assert_eq!(look(Some(Hooks::Done), Some(Has::Installed)), Setup::On);
@@ -170,14 +170,14 @@ fn rows_for_a_table_of_agent_states_have_the_status_the_choice_the_word_and_the_
     // the word the row shows (one of five) and the ONE button it has at rest.
     // What each agent's files say, as the table gives it: the rows are decided from facts, and read no file.
     let on = |agent: welcome::Agent| match agent {
-        welcome::Agent::Omp => Look { hooks: None, skill: Some(Has::Installed) },
-        welcome::Agent::Gemini => Look { hooks: Some(Hooks::Done), skill: None },
-        _ => Look { hooks: Some(Hooks::Done), skill: Some(Has::Installed) },
+        welcome::Agent::Omp => Look { hooks: None, skill: Some(Has::Installed), ..Look::default() },
+        welcome::Agent::Gemini => Look { hooks: Some(Hooks::Done), skill: None, ..Look::default() },
+        _ => Look { hooks: Some(Hooks::Done), skill: Some(Has::Installed), ..Look::default() },
     };
     let off = |agent: welcome::Agent| match agent {
-        welcome::Agent::Omp => Look { hooks: None, skill: Some(Has::Not) },
-        welcome::Agent::Gemini => Look { hooks: Some(Hooks::Open), skill: None },
-        _ => Look { hooks: Some(Hooks::Open), skill: Some(Has::Not) },
+        welcome::Agent::Omp => Look { hooks: None, skill: Some(Has::Not), ..Look::default() },
+        welcome::Agent::Gemini => Look { hooks: Some(Hooks::Open), skill: None, ..Look::default() },
+        _ => Look { hooks: Some(Hooks::Open), skill: Some(Has::Not), ..Look::default() },
     };
     let mine = Entry { own: true, ..entry("My agent") };
     // (the entry, its state, whether the config has it open as a thread, whether it opens both ways, the files' look,
@@ -221,7 +221,7 @@ fn rows_for_a_table_of_agent_states_have_the_status_the_choice_the_word_and_the_
 fn a_row_that_is_part_way_set_up_needs_one_step_so_that_set_up_finishes_it() {
     // the calm Agents page (build6_settings_agents): the switch that stood at off so that turning it on finished the job is the word `Needs
     // one step` and its button, Set up, which finishes it the same way.
-    let part = |_: welcome::Agent| Look { hooks: Some(Hooks::Done), skill: Some(Has::Not) };
+    let part = |_: welcome::Agent| Look { hooks: Some(Hooks::Done), skill: Some(Has::Not), ..Look::default() };
     let claude = entry("Claude Code");
     let line = line_of(&claude, &State::Ready, false, true, true, &part);
     assert_eq!(line.setup, Setup::Part(vec!["skill"]));
@@ -229,7 +229,7 @@ fn a_row_that_is_part_way_set_up_needs_one_step_so_that_set_up_finishes_it() {
     assert_eq!(rows::word_of(stand, None), "Needs one step");
     assert_eq!(rows::step_of(&claude, &line, stand), Some(Step::SetUp(welcome::Agent::Claude)));
     // What Cursio cannot read, or what is somebody else's, is left alone: the row is ready, has no button, and its panel says why.
-    let left = |_: welcome::Agent| Look { hooks: Some(Hooks::Trouble("not JSON".to_string())), skill: Some(Has::Not) };
+    let left = |_: welcome::Agent| Look { hooks: Some(Hooks::Trouble("not JSON".to_string())), skill: Some(Has::Not), ..Look::default() };
     let line = line_of(&claude, &State::Ready, false, true, true, &left);
     assert_eq!(line.setup, Setup::Left("not JSON".to_string()));
     let stand = rows::stand_of(&State::Ready, &line);

@@ -9216,3 +9216,5 @@ Reconnect to use it: what is open now still runs the one before, and nothing the
 {who} starts only the tools on its own list, so this Thread has none of Cursio's.	{who} запускает только инструменты из своего списка, поэтому в этом Треде нет инструментов Cursio.
 Add Cursio to that list in Settings, Tools.	Добавьте Cursio в этот список в разделе «Настройки, Инструменты».
 It starts only the tools on its own list and uses none that a Thread gives it, so Cursio's tools reach it through that list: Give runs its own mcp add.	Он запускает только инструменты из своего списка и не использует те, что даёт Тред, поэтому инструменты Cursio попадают к нему через этот список: «Выдать» запускает его собственную команду mcp add.
+In the settings of this project	В настройках этого проекта
+In the local settings of this project	В локальных настройках этого проекта

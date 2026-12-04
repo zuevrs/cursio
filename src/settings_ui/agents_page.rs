@@ -15,6 +15,7 @@ use super::teach_page::{SKILL, teach_apply};
 use super::*;
 use crate::catalogue::{Entry, State};
 use crate::library::{Agent as Who, Folders, Library, State as Has};
+use crate::agent_page::hearing::{self, Hearing};
 use crate::vendors::VendorId;
 use crate::welcome::Standing as Hooks;
 use crate::welcome::stand::Stand;
@@ -56,12 +57,15 @@ pub(super) fn can_of(agent: welcome::Agent) -> Can {
 }
 
 /// How an agent stands with each of the two, as its files say it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Look {
     /// None where the agent can have no hooks.
     pub hooks: Option<Hooks>,
     /// None where the agent has no skills folder.
     pub skill: Option<Has>,
+    /// Where the person's own settings have no hook of Cursio's and a file of the project has, through which file Cursio hears the agent (`agent_page::hearing`): the hooks are in place for
+    /// every line that says how the agent stands, though `hooks` (what `Set up` writes and `Take out` takes back) says none. None where the person's own settings are the ones that say it.
+    pub beside: Option<Hearing>,
 }
 
 /// How far an agent is set up.
@@ -90,6 +94,8 @@ pub(super) fn setup_of(look: &Look) -> Setup {
     match &look.hooks {
         None => {}
         Some(Hooks::Done | Hooks::Itself) => present = true,
+        // The project's own file has the hooks, and the agent runs them: Cursio hears it, and there is no step left for the person's own settings.
+        Some(Hooks::Open) if look.beside.is_some_and(Hearing::is_beside) => present = true,
         Some(Hooks::Absent | Hooks::Open) => missing.push(tr!("status")),
         Some(Hooks::Some(..)) => {
             present = true;
@@ -226,12 +232,19 @@ pub(crate) struct Places {
     trial: bool,
     /// In a throwaway home, the folders of the cards that have hooks and no place in `Folders`, by card. Empty on this person's computer.
     others: Vec<(crate::vendors::VendorId, PathBuf)>,
+    /// The project of the tab in front, whose settings files an agent reads beside the person's own: where Cursio's hooks stand in one of them it hears the agent (`agent_page::hearing`). It is only read.
+    project: Option<PathBuf>,
 }
 
 impl Places {
     /// This person's computer: where each agent keeps its things, as the environment says.
     pub(crate) fn current() -> Places {
-        Places { library: Library::current(), folders: Folders::current(), throwaway: false, trial: keeps_data_apart(), others: Vec::new() }
+        Places { library: Library::current(), folders: Folders::current(), throwaway: false, trial: keeps_data_apart(), others: Vec::new(), project: None }
+    }
+
+    /// The same, for the project of the tab in front: the files of that project are asked too for how an agent is heard.
+    pub(crate) fn beside(self, project: Option<PathBuf>) -> Places {
+        Places { project, ..self }
     }
 
     /// A home of a test's own, with a library of its own in it.
@@ -248,6 +261,7 @@ impl Places {
                 .filter(|agent| agent.spec().hooks.is_some() && Who::try_from(crate::vendors::VendorId::from(*agent)).is_err())
                 .map(|agent| (agent.id(), agent.spec().default_home_in(home)))
                 .collect(),
+            project: None,
         }
     }
 
@@ -316,7 +330,10 @@ impl Places {
         let skill = skill_agent(agent)
             .filter(|who| self.folders.skills_dir(*who).is_some())
             .map(|who| library_skills::state_for(&self.library, &self.folders, who, SKILL));
-        Look { hooks: can.hooks.then(|| self.hooks(agent)), skill }
+        let hooks = can.hooks.then(|| self.hooks(agent));
+        // How Cursio hears the agent is said once, where the person's own settings leave it open (`agent_page::hearing`): the project's files are asked then, and for no other agent.
+        let beside = hooks.as_ref().map(|user| hearing::through(agent.spec(), user, self.project.as_deref())).filter(|hearing| hearing.is_beside());
+        Look { hooks, skill, beside }
     }
 
     /// Puts the hooks in, or takes them out: what was said, and what went wrong. A throwaway home gets the extension of pi and OpenCode written
@@ -639,7 +656,7 @@ pub(super) struct SetUp {
 
 impl SettingsView {
     pub(super) fn setup_places(&self) -> Places {
-        self.setup.places.clone().unwrap_or_else(Places::current)
+        self.setup.places.clone().unwrap_or_else(|| Places::current().beside(self.front.as_ref().map(|front| front.root.clone())))
     }
 
     /// A test's clock for what a press came to: the page keeps it for ten minutes, and a test does not wait for them.

@@ -47,7 +47,8 @@ pub(super) fn put_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &En
 
 /// `put_in` for a caller that holds the view already (a door of the window, called inside an update).
 pub(super) fn put_in_view(view: &mut SettingsView, agents: Vec<(Entry, State)>, home: &std::path::Path, cx: &mut Context<SettingsView>) {
-    view.setup.places = Some(Places::under(home));
+    // The project is the one the page is read for below: the files of both are the test's own, so the list and the page say one thing of how an agent is heard (`agent_page::hearing`).
+    view.setup.places = Some(Places::under(home).beside(Some(home.join("project"))));
     view.catalogue_stand_in(agents);
     view.agent_page_in(crate::agent_page::Source::under(home, &home.join("project")), cx);
     view.catalogue_told_health(crate::welcome::Agent::all().iter().map(|agent| (agent.id(), super::agents_health::fine("/stand-in"))).collect(), cx);
