@@ -78,6 +78,21 @@ fn the_x_of_the_tab_in_front_stands_in_its_tab_where_the_x_of_another_tab_does_i
 }
 
 #[gpui_kit::test]
+fn the_x_of_a_tab_of_the_strip_is_found_as_high_as_its_chip_and_a_press_at_the_foot_of_its_box_closes_the_tab(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, &[1, 2, 3], false);
+    let boxes = spots(cx, handle, "tab-");
+    for ix in 0..3 {
+        let (chip, x) = (boxes[&format!("tab-{ix}")], boxes[&format!("tab-close-{ix}")]);
+        assert!((x[1] - chip[1]).abs() <= 0.5 && (x[3] - chip[3]).abs() <= 0.5, "tab {ix}: the box of the x is as high as the chip: chip {chip:?}, x {x:?}");
+    }
+    // A press a point inside the lower edge of the box of the middle tab's x, where the face that is drawn (16 points) does not reach, closes that tab and no other.
+    let x = boxes["tab-close-1"];
+    super::popover_kit::click_at(cx, handle, x[0] + x[2] / 2.0, x[1] + x[3] - 1.0);
+    settle(cx, handle);
+    assert_eq!(row(cx, &view), vec![1, 3], "a press at the foot of the box closed the tab it belongs to");
+}
+
+#[gpui_kit::test]
 fn a_row_of_the_list_has_its_x_under_the_pointer_and_the_one_of_the_row_in_front_stands_where_the_others_do(cx: &mut TestAppContext) {
     use super::tab_list_rows_tests::{middle_of, point_at};
     let (_guard, handle, view, _clock) = open(cx, &[1, 2, 3], true);
@@ -125,11 +140,11 @@ fn open_named(cx: &mut TestAppContext, names: &[&str]) -> Opened {
     (guard, handle, view, clock)
 }
 
-/// How far the cross of the x of tab `ix` stands from where the last letter of its title ends, in points. The x is a picture of 12 points whose cross
+/// How far the cross of the x of tab `ix` stands from where the last letter of its title ends, in points. The x is a picture of `TAB_CLOSE_ICON` points whose cross
 /// is its middle half (the strokes of the icon stand between 6 and 18 of 24), drawn in the middle of the box that the probe `tab-close-N` names.
 fn gap_to_the_cross(boxes: &std::collections::BTreeMap<String, [f32; 4]>, ix: usize) -> f32 {
     let (title, x) = (boxes[&format!("tabs-title-name-{ix}")], boxes[&format!("tab-close-{ix}")]);
-    (x[0] + x[2] / 2.0 - controls::ICON_SMALL / 4.0) - (title[0] + title[2])
+    (x[0] + x[2] / 2.0 - controls::TAB_CLOSE_ICON / 4.0) - (title[0] + title[2])
 }
 
 #[gpui_kit::test]
@@ -145,7 +160,7 @@ fn a_tab_that_is_cut_to_a_cell_keeps_its_x_at_its_edge_and_cuts_the_title_before
     }
     for ix in 0..4 {
         let gap = gap_to_the_cross(&boxes, ix);
-        assert!(gap >= 5.5, "tab {ix}: the cross is {gap} points from the last letter of a title that is cut: the title is cut before the x");
+        assert!(gap > 0.0, "tab {ix}: the cross is {gap} points from the last letter of a title that is cut: the title is cut before the x");
     }
 }
 

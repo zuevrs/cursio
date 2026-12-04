@@ -1714,9 +1714,11 @@ impl Workspace {
         // 32 points that the old slot was, so the name gives way by that much while the pointer is on the row.
         // It stands at the end of the title's line, in a box with no height of its own (the button is centred on the line and never makes it taller), so the second line under it keeps
         // its right edge, where the time of every row ends, while the pointer is on the row.
+        // A row of one line has the close as high as the row; one with a second line has it on the first, and a box as tall as that row would stand over the row above.
+        let one_line = !state_line && !(with_facts && parts.detail == Detail::Facts) && model_line.is_none() && !parts.moving;
         let close = (under_pointer && !renaming).then(|| {
             div().relative().flex_none().w(px(32.0)).h(px(0.0)).child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
-                controls::small_button(("side-close", id), assets::CLOSE, theme).on(surface).lifted().on_click(cx.listener(
+                controls::tab_close(("side-close", id), theme, if one_line { parts.row } else { 0.0 }).on(surface).lifted().on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.close_by_x(ix, window, cx);

@@ -263,7 +263,7 @@ pub fn lit_on(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    lit_with(el, key, still, corner, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), 0.0, 0.0, window, cx)
+    lit_with(el, key, still, corner, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), (0.0, 0.0), 0.0, window, cx)
 }
 
 /// How much of its size a button or a chip keeps while it is pressed (b3417): 98 per cent, as Cursor draws a pressed control (a scale of .98 over 50 milliseconds). GPUI scales a drawn picture and
@@ -289,12 +289,12 @@ pub fn lit_pressed_on(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    lit_with(el, key, still, corner, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), 0.0, press_inset(height), window, cx)
+    lit_with(el, key, still, corner, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), (0.0, 0.0), press_inset(height), window, cx)
 }
 
 /// The same with the two fills given: what is pointed at, and what is pressed. A button that is drawn smaller than it is found has a `pad`
-/// that is the points of its box that are not drawn: the box takes the pointer and the fills are painted on a face that is inset by it. `squash` is how many points in, on each side, the face is drawn while
-/// the button is pressed (`press_inset`); none for what is not a button or a chip.
+/// that is the points of its box that are not drawn, across and down (a button that is found taller than it is wide has more of them down): the box takes the pointer and the fills are painted on a face
+/// that is inset by it. `squash` is how many points in, on each side, the face is drawn while the button is pressed (`press_inset`); none for what is not a button or a chip.
 #[allow(clippy::too_many_arguments)]
 fn lit_with(
     el: Stateful<Div>,
@@ -302,7 +302,7 @@ fn lit_with(
     still: bool,
     corner: Corner,
     fills: (Hsla, Hsla),
-    pad: f32,
+    pad: (f32, f32),
     squash: f32,
     window: &mut Window,
     cx: &mut App,
@@ -317,7 +317,7 @@ fn lit_with(
     let (hovered, pressed) = fills;
     // A press draws the face a little smaller where motion is wanted (b3417); where it is not, the press is the fill alone.
     let squash = if widgets::moves() { squash } else { 0.0 };
-    if pad > 0.0 || squash > 0.0 {
+    if pad.0 > 0.0 || pad.1 > 0.0 || squash > 0.0 {
         return lit_face(el, key, corner, fills, pad, squash, window, cx);
     }
     if !widgets::moves() {
@@ -362,7 +362,7 @@ fn fading_wash(wash: Div, hovered: Hsla, clear: f32, window: &mut Window) -> Div
 /// not drawn as well. Call it before adding the picture: the face lies under what is added after it. Where motion is wanted and `squash` is not nothing, the press is painted
 /// by hand, that many points further in on every side (`press_face`).
 #[allow(clippy::too_many_arguments)]
-fn lit_face(el: Stateful<Div>, key: ElementId, corner: Corner, fills: (Hsla, Hsla), pad: f32, squash: f32, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+fn lit_face(el: Stateful<Div>, key: ElementId, corner: Corner, fills: (Hsla, Hsla), pad: (f32, f32), squash: f32, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let (hovered, pressed) = fills;
     let group = SharedString::from(format!("{key}-box"));
     let pressing = face(pad, corner).id(ElementId::NamedChild(Arc::new(key.clone()), "face".into())).group_active(group.clone(), move |style| style.bg(pressed));
@@ -463,10 +463,10 @@ pub fn hit_tall(id: impl Into<ElementId>, drawn_height: f32) -> Stateful<Div> {
     div().id(id).flex_none().flex().items_center().h(px(drawn_height + down)).my(px(-down / 2.0))
 }
 
-/// The face of a button that is drawn smaller than it is found: its box less `pad` points all round, where the fills of the states are
+/// The face of a button that is drawn smaller than it is found: its box less `pad` points across and down, where the fills of the states are
 /// painted and the picture stands.
-fn face(pad: f32, corner: Corner) -> Div {
-    div().absolute().top(px(pad)).left(px(pad)).right(px(pad)).bottom(px(pad)).rounded_by(corner)
+fn face(pad: (f32, f32), corner: Corner) -> Div {
+    div().absolute().top(px(pad.1)).left(px(pad.0)).right(px(pad.0)).bottom(px(pad.1)).rounded_by(corner)
 }
 
 // ---- the icon button ---------------------------------------------------------------------------------------------------
@@ -484,8 +484,8 @@ pub struct IconButton {
     disabled: bool,
     size: f32,
     corner: Corner,
-    /// How many points of its box all round are not drawn (`small_button` is drawn 16 and found in 24): the fills are of a face inset by this.
-    pad: f32,
+    /// How many points of its box are not drawn, across and down (`small_button` is drawn 16 and found in 24): the fills are of a face inset by this. Down is more where `reach` made the box taller.
+    pad: (f32, f32),
     on: Tone,
     lifted: bool,
     /// Where it was drawn, for its tooltip (`widgets::Anchor`): the card stands beside the button and not at the pointer.
@@ -525,7 +525,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         disabled: false,
         size: ICON,
         corner: Form::Chip.corner(),
-        pad: 0.0,
+        pad: (0.0, 0.0),
         on: Tone::Raised,
         lifted: false,
         anchor: widgets::Anchor::default(),
@@ -544,9 +544,20 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
 pub fn small_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -> IconButton {
     let mut button = icon_button(id, icon, theme).icon_size(ICON_SMALL);
     button.corner = Form::Chip.corner();
-    button.pad = (HIT - ICON_BUTTON_SMALL) / 2.0;
-    button.el = button.el.m(px(-button.pad)).shaped(Form::Chip);
+    let pad = (HIT - ICON_BUTTON_SMALL) / 2.0;
+    button.pad = (pad, pad);
+    button.el = button.el.m(px(-pad)).shaped(Form::Chip);
     button
+}
+
+/// The size of the picture on the close of a tab, in the strip of the bar and in the list at the side alike: the icon's own 16 points, a cross of 8 (the middle half of the picture) with strokes of
+/// a little over a point, where the small button's 12 made a cross of 6 whose strokes were under a point, a mark that a plain display draws faint and that was called very small.
+pub const TAB_CLOSE_ICON: f32 = ICON;
+
+/// The close of a tab, one for the strip and the list: a small button (drawn 16 points, found in `HIT`) with its picture at `TAB_CLOSE_ICON`, and the box of it as tall as the chip or the row that holds
+/// it (`reach`; none for a row that has a second line, where the close stands on the first). The picture is the same and the size is the same in every state of a tab, at the front or pointed at.
+pub fn tab_close(id: impl Into<ElementId>, theme: Theme, reach: f32) -> IconButton {
+    small_button(id, crate::assets::CLOSE, theme).icon_size(TAB_CLOSE_ICON).reach(reach)
 }
 
 /// A button of the window's frame (the top bar, the head of the list at the side): the icon button at the bar's one height, with the corners of a control,
@@ -615,6 +626,18 @@ impl IconButton {
     pub fn disc_face(mut self) -> Self {
         self.el = self.el.shaped(Form::Press);
         self.corner = Form::Press.corner();
+        self
+    }
+
+    /// It is found `height` points high, drawn as it was: a small button's face stays 16 points, in the middle of a box that is as tall as the chip or the row that holds it, so that a hand that comes to
+    /// the cross a little over or under it still finds it. The margins take the extra points back, so the neighbours stay where they were. A height under the box's own changes nothing. Say it after
+    /// `small_button`, whose face it keeps.
+    pub fn reach(mut self, height: f32) -> Self {
+        let extra = (height - ICON_BUTTON).max(0.0) / 2.0;
+        if extra > 0.0 {
+            self.el = self.el.h(px(ICON_BUTTON + 2.0 * extra)).my(px(-(self.pad.0 + extra)));
+            self.pad.1 += extra;
+        }
         self
     }
 
@@ -797,7 +820,7 @@ impl RenderOnce for IconButton {
         if self.held {
             HELD_FACES.with(|set| set.borrow_mut().insert(self.id.to_string()));
         }
-        let el = lit_with(el, self.id, self.selected || self.disabled || self.held, self.corner, fills, self.pad, press_inset(ICON_BUTTON - 2.0 * self.pad), window, cx);
+        let el = lit_with(el, self.id, self.selected || self.disabled || self.held, self.corner, fills, self.pad, press_inset(ICON_BUTTON - 2.0 * self.pad.0), window, cx);
         let el = el.when_some(gate, pressed_gate);
         let mark = self.tipped.then(|| self.anchor.mark());
         // look-allow: the picture of an icon button is the size the caller gave `IconButton::size`, which is one of the three
@@ -825,7 +848,7 @@ impl RenderOnce for IconButton {
             None => picture.into_any_element(),
         };
         // What is picked is lit on the face where the box is bigger than what is drawn.
-        let el = if self.pad > 0.0 {
+        let el = if self.pad.0 > 0.0 || self.pad.1 > 0.0 {
             el.when(self.selected, |el| el.child(face(self.pad, self.corner).selected_tone(&theme, self.on)))
         } else {
             el.when(self.selected, |el| el.selected_tone(&theme, self.on))

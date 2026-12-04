@@ -814,7 +814,7 @@ impl Workspace {
                 let close = (!renaming && !tab.pinned).then(|| {
                     // The picked pill is lit one step above the capsule or the bar and the one under the pointer is lit already: the close's own states are the wash and the press laid over whichever is under
                     // it, so a step further than either. A solid step of a tone (`lifted`) came to the plate's own colour on a dark look, and pointing at the x lit nothing.
-                    let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).disc_face();
+                    let close = controls::tab_close(("tab-close", tab.id), theme, chip_h).disc_face();
                     // The tab in front has its close drawn at rest (`close_at_rest`); the others, and the one that stands alone in its capsule, have it when the pointer is on them.
                     let close = if close_at_rest(active, held_alone) { close } else { close.shown_with(group.clone()) };
                     probe::named(

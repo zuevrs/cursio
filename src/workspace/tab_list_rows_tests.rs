@@ -109,6 +109,28 @@ fn no_row_of_the_list_has_an_x_at_rest_not_even_the_tab_in_front_and_one_is_buil
 }
 
 #[gpui_kit::test]
+fn the_x_of_a_row_of_one_line_is_found_as_high_as_the_row_and_the_x_of_a_row_with_a_second_line_stays_on_the_first(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, &[(TERMINAL, "zsh"), (AGENT_WITH_TITLE, "Fix the build")], false);
+    set(cx, &view, AGENT_WITH_TITLE, agent(AgentState::Working, Some("Fix the build")));
+    let (x, y) = middle_of(cx, handle, "side-tab-0");
+    point_at(cx, handle, x, y);
+    let boxes = spots(cx, handle, "side-");
+    let (row, close) = (boxes["side-tab-0"], boxes["side-close-0"]);
+    assert!((close[1] - row[1]).abs() <= 0.5 && (close[3] - row[3]).abs() <= 0.5, "a row of one line has an x as high as it is: row {row:?}, x {close:?}");
+    // A click a point inside the lower edge of the box, where the face that is drawn does not reach, closes the row.
+    click_at(cx, handle, close[0] + close[2] / 2.0, close[1] + close[3] - 1.0);
+    cx.update(|cx| assert_eq!(view.read(cx).tabs.len(), 1, "a press at the foot of the box closed the row"));
+    // The row that is left is the agent's, and the eye's list gives it a second line: its x stands on the first line, in the box of its own, and does not reach over the row above
+    // or under the line below it.
+    cx.update(|cx| view.update(cx, |ws, cx| ws.toggle_activity(cx)));
+    let (x, y) = middle_of(cx, handle, "side-tab-0");
+    point_at(cx, handle, x, y);
+    let boxes = spots(cx, handle, "side-");
+    assert!(boxes.contains_key("side-second-0"), "the premise: the row has a second line; seen {:?}", boxes.keys().collect::<Vec<_>>());
+    assert_eq!(boxes["side-close-0"][3], controls::ICON_BUTTON, "a row with a second line keeps the box that the x always had: {:?}", boxes["side-close-0"]);
+}
+
+#[gpui_kit::test]
 fn the_x_under_the_pointer_closes_its_row_and_the_name_has_the_whole_width_at_rest(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = open(cx, &[(AGENT_WITH_TITLE, "a long name that wants all the room the row has to give it"), (AGENT_BARE, "tab b")], false);
     let before = spots(cx, handle, "side-title-")["side-title-name-0"];

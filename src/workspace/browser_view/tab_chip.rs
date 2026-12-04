@@ -41,7 +41,7 @@ pub(super) fn tab_chip(
 ) -> gpui_kit::AnyElement {
     let group = SharedString::from(format!("{}-group-{n}", names.chip));
     // The chip is lit when the pointer is on it and the one in front is picked up, so the close is one step further than either (`lifted`).
-    let close = controls::small_button((names.close, n), assets::CLOSE, theme).on(if front { Tone::Floating } else { Tone::Raised }).lifted();
+    let close = controls::tab_close((names.close, n), theme, TAB_CHIP).on(if front { Tone::Floating } else { Tone::Raised }).lifted();
     let close = if super::super::bar::close_at_rest(front, false) { close } else { close.shown_with(group.clone()) };
     let chip = div()
         .id((names.chip, n))
