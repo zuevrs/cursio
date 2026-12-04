@@ -1277,6 +1277,7 @@ impl Engine {
             out.push(Out::Chat(chat::Event::Beat));
         }
         self.fetching_tick(out);
+        self.preparing_tick(out);
         match self.phase {
             Phase::Init(_) if self.now.saturating_sub(self.since) > self.start_within() => {
                 // What it printed first says why better than a question does: that it died on a stack trace, say. A launcher that printed
@@ -1431,6 +1432,23 @@ impl Engine {
         }
         // The card's own name for the agent, as the Thread's line of an install says it, where there is a card.
         let who = card.map_or_else(|| self.who.clone(), |(adapter, _)| adapter.display.to_string());
+        self.window(out, chat::Event::Preparing { who, secs });
+    }
+
+    /// An agent that said on its error output that it is getting itself ready (`says_it_is_preparing`: Hermes Agent syncing the dependencies of a data root that has none, which
+    /// is 20 to 82 s with nothing else said) is told to the Thread as an adapter that Cursio puts on the computer is, `Starting NAME` becoming `Getting NAME ready (first time only)` with
+    /// the seconds, once for each second from the first such line and until the agent answers (`ChatLog::apply`, `Takes`). It is no row (`Event::Preparing` is kept for no one).
+    fn preparing_tick(&mut self, out: &mut Vec<Out>) {
+        let Some((from, told)) = self.preparing else { return };
+        if !self.chat.on || !self.initializing() {
+            return;
+        }
+        let secs = u32::try_from(self.now.saturating_sub(from).as_secs()).unwrap_or(u32::MAX);
+        if told == Some(secs) {
+            return;
+        }
+        self.preparing = Some((from, Some(secs)));
+        let who = self.vendor().map_or_else(|| self.who.clone(), |card| card.display_name.to_string());
         self.window(out, chat::Event::Preparing { who, secs });
     }
 

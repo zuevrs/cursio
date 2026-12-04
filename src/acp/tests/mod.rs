@@ -1088,6 +1088,8 @@ mod hermes_wire;
 mod hermes_never_set_up;
 // The Thread that the switch from a Hermes screen opens asks for the WHOLE id of the session that the screen's hook told, never the eight characters of its banner.
 mod hermes_screen_session;
+// A Hermes Agent that says on its error output that it is syncing its dependencies before it answers is counted to the Thread, a second at a time, as the first install of an adapter is.
+mod hermes_preparing;
 // How long a Thread waits for `initialize`: 30 s, and what a card that says its start is long is given (b3472: the launcher of Hermes Agent syncs a new data root first).
 mod first_start_wait;
 // A file that is no program is told in the words of Cursio and not by a window of the system, for a program that began as `main` does (b2823).

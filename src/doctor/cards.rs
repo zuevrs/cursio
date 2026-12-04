@@ -105,7 +105,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `start_means_setup` reads the refusal that a Hermes with no provider makes of a new session (`Internal error`, `storage_unavailable`, beside its one way, the terminal setup) as a want of sign-in.
     // Mended to the new fact (b5380): the server that a client sent is called `editor_NAME_HASH` by Hermes Agent, and the card says the call of its tool with the name that was sent (`reword_call`).
     // Mended to the new fact: `inline_launcher_words` names Hermes Agent's launcher, a Python program that is given on the command line of its process (0.23.6), so that the pane that runs its screen is called `hermes`.
-    (VendorId::Hermes, &["read_result_without_numbers", "start_means_setup", "reword_call", "inline_launcher_words"]),
+    // Mended to the new fact: `slow_start_reason` says why a start of it is long whenever it is (its own background gateway, most of it), and `says_it_is_preparing` reads the lines that its launcher prints while it syncs dependencies (a new data root, the first run after an update) so that the Thread counts those seconds.
+    (VendorId::Hermes, &["read_result_without_numbers", "start_means_setup", "reword_call", "inline_launcher_words", "slow_start_reason", "says_it_is_preparing"]),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
     (VendorId::Antigravity, &["reword_call"]),
     // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).

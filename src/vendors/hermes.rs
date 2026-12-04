@@ -168,6 +168,21 @@ impl VendorAcpQuirks for HermesQuirks {
     fn inline_launcher_words(&self) -> &'static [&'static str] {
         &["hermes_cli"]
     }
+
+    /// SEEN on 0.23.6 (2026-12-05, its own `gateway.log` beside the Thread's timeline): a start of a Thread took 47.5 s, 6.7 s of them to answer `initialize` and then about 34 s for the gateway that every screen and Thread of one
+    /// home shares to start, because none ran (it leaves after ten minutes with no client): its imports, its plugins, then the MCP servers of the person's own Hermes (8.5 s, one of them fetched by `npx`), then its tools. Nothing was downloaded.
+    fn slow_start_reason(&self) -> Option<&'static str> {
+        Some("Hermes first starts a background gateway of its own, unless one is already running. That can take up to a minute.")
+    }
+
+    /// The launcher syncs the dependencies of a data root that has none (a new one, and the first run after `hermes update`) before it answers `initialize`, and says so on its error output: `hermes: preparing dependencies for this
+    /// data root...` or `... for this update...`, and `hermes: completing source-update dependencies...` or `hermes: finishing an interrupted source update...` for an update that was left half done (SEEN on 0.23.2: 20 to 26 s on a quiet
+    /// Mac and 59 to 82 s at a load of 20; the lines are read in `hermes_cli/venv_sync.py` of 0.23.6).
+    fn says_it_is_preparing(&self, line: &str) -> bool {
+        const OPENINGS: [&str; 3] = ["hermes: preparing dependencies", "hermes: completing source-update dependencies", "hermes: finishing an interrupted source update"];
+        let line = line.trim_start();
+        OPENINGS.iter().any(|opening| line.starts_with(opening))
+    }
 }
 
 /// The name that a client gave a server, from the name that Hermes Agent calls it by: `editor_`, the name, an underscore and eight lower-case hexadecimal digits (SEEN: `editor_cursio_86ff2559`). `None` for any

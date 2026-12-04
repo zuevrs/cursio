@@ -1399,6 +1399,19 @@ pub trait VendorAcpQuirks: Send + Sync {
         &[]
     }
 
+    /// Why this agent's start is long, in words that are true of EVERY start of it and not only the first: the line under the count of a Thread that waits for the agent says them, where it would say what a first
+    /// start of any agent with a long start takes (`first_start_words`, said once for each run, by the first Thread). Hermes Agent starts a background gateway of its own when none is running, and that is
+    /// most of a start after the first (SEEN on 0.23.6: about 34 of the 47 seconds of one). A card that says nothing keeps the words of a first start.
+    fn slow_start_reason(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Whether a line that the agent printed on its error output while it started says that it is getting itself ready, which is a wait of its own and no silence: the Thread says so with the seconds, as it
+    /// does for an adapter that Cursio puts on the computer (`adapters::preparing_line`), until the agent answers `initialize`. No agent that says nothing of the kind has to name one.
+    fn says_it_is_preparing(&self, _line: &str) -> bool {
+        false
+    }
+
     /// Whether the description that this agent gives a model says that the model's row is only another spelling of a row the list has already (dsh's router
     /// words it `Same route as ...; spelling kept for existing configs.`). Such a row stays in the list, since an old config may still name it, and the window
     /// draws what tells it from its twins in the quietest ink (`chat_ui::model_menu::repeats`): nothing is hidden. False for every other agent.

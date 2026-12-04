@@ -1009,6 +1009,9 @@ pub struct Engine {
     /// The whole second of the wait for `initialize` that the Thread was last told of, for an agent that a launcher fetches and that has no card
     /// (`fetching_tick`), with the clock that second was counted from: a start that is begun again counts from its own.
     fetching_told: Option<(Duration, u32)>,
+    /// When the agent first said, on its error output in this start, that it is getting itself ready (`VendorAcpQuirks::says_it_is_preparing`: Hermes Agent
+    /// syncing the dependencies of a new data root), with the whole second of that wait that the Thread was last told of (`preparing_tick`). `initialize` clears it.
+    preparing: Option<(Duration, Option<u32>)>,
     /// Whether the adapter of a card is started through `npx` as it was given, which fetches it when it is not on the computer yet
     /// (`direct::Prepared::by_npx`): its first start is then a wait of its own that `fetching_tick` says, where one that Cursio put on the
     /// computer itself has said its seconds before the agent began (`direct::prepare`).
@@ -1210,6 +1213,7 @@ impl Engine {
             still_starting_said: false,
             fetching_said: false,
             fetching_told: None,
+            preparing: None,
             by_npx: false,
             swap: None,
             leaf: None,
@@ -1298,6 +1302,10 @@ impl Engine {
                     // saves them, and an agent that fails on its key often prints it. What is looked at is a little more than what is
                     // kept, so that a key that stands at the bound is whole to the redaction before the line is cut.
                     let plain = inert(&line);
+                    // An agent that says it is getting itself ready before it answers is not silent: the Thread counts those seconds from its first such line (`preparing_tick`).
+                    if self.preparing.is_none() && self.initializing() && self.vendor().is_some_and(|card| card.acp_quirks.says_it_is_preparing(&plain)) {
+                        self.preparing = Some((now, None));
+                    }
                     // omp that opened another file than the one it was asked for says which, before it answers (`omp_redirect`): read from the line as it
                     // came, for the redaction below may take an id for a key.
                     if self.opts.omp_rpc

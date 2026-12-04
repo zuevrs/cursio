@@ -223,6 +223,15 @@ fn says_long_first_start(key: &'static str, view: gpui_kit::EntityId, cx: &mut A
     *cx.default_global::<SaidLong>().0.entry(key).or_insert(view) == view
 }
 
+/// What a start that has gone on past `COUNT_FROM` says under its count, for an agent whose card names a long start (`long_start_card`): the card's own reason where it has one (`slow_start_reason`), which is
+/// true of every start of that agent and so is said by every Thread of it; else the words of a FIRST start, which only the first Thread of the run says (`first_to_say`, asked only then).
+fn long_start_line(card: &crate::vendors::VendorSpec, first_to_say: impl FnOnce() -> bool) -> Option<String> {
+    match card.acp_quirks.slow_start_reason() {
+        Some(reason) => Some(reason.to_string()),
+        None => first_to_say().then(|| first_start_words(card.typical_start_secs)),
+    }
+}
+
 /// `The first start takes about a minute.` for a start of `typical` seconds, and the same in the window's own way of saying a time (`2m`) for a longer one.
 pub(super) fn first_start_words(typical: u64) -> String {
     let minutes = typical.saturating_add(30) / 60;
@@ -515,11 +524,10 @@ impl RenderOnce for Starting {
         }
         // A start that the card calls long (`long_start_card`) says so under the count from the moment the count begins, so that the seconds do not read as a hang; it is told of the
         // agent and not of the time that went by, so a picture that takes no count has none of it.
-        // The words are those of a FIRST start, so only the first Thread of the agent that waits this long says them (`says_long_first_start`); the next has the count alone.
+        // A card that knows why its agent's start is long says it in every Thread; the words of a FIRST start are said only by the first Thread of the agent that waits this long (`long_start_line`); the next has the count alone.
         let long = long_start_card(&self.who, self.command.as_deref())
             .filter(|_| waited >= COUNT_FROM)
-            .filter(|card| says_long_first_start(card.key, window.current_view(), cx))
-            .map(|card| first_start_words(card.typical_start_secs));
+            .and_then(|card| long_start_line(card, || says_long_first_start(card.key, window.current_view(), cx)));
         if waited < after {
             return match (slow, long) {
                 (true, _) => stacked(line, under(tr!(SLOW_SHELL).to_string())),
