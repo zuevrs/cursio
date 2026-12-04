@@ -215,3 +215,32 @@ fn a_head_with_no_room_for_the_chip_has_the_line_that_wakes_the_thread_in_its_me
     hear(cx, handle, &workspace, 91, &[Event::Asleep { on: false }]);
     assert!(wake_lines(cx, &workspace, 91).is_empty(), "no line once the agent is being brought back");
 }
+
+/// The lines of the head menu of this pane that let the Thread sleep: label, shortcut and whether it can be pressed.
+fn sleep_lines(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Vec<(String, &'static str, bool)> {
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(pane, PaneMenuKind::Head, cx))
+            .groups
+            .into_iter()
+            .flatten()
+            .filter(|line| line.key == "sleep-thread")
+            .map(|line| (line.label, line.shortcut, line.enabled))
+            .collect()
+    })
+}
+
+#[gpui_kit::test]
+fn the_menu_of_a_thread_whose_agent_is_up_has_the_line_that_lets_it_sleep_and_no_other_pane_or_state_has_it(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = asleep_window(cx, 1500.0, &[91, 92]);
+    assert!(sleep_lines(cx, &workspace, 91).is_empty(), "a plain shell has no agent to let go of");
+    hear(cx, handle, &workspace, 91, &a_thread(91));
+    assert_eq!(sleep_lines(cx, &workspace, 91), [("Sleep".to_string(), "", true)], "a Thread whose agent is up has the line, with no picture and no key of its own");
+    assert!(sleep_lines(cx, &workspace, 92).is_empty(), "the other pane is no Thread");
+    hear(cx, handle, &workspace, 91, &[Event::Asleep { on: true }]);
+    assert!(sleep_lines(cx, &workspace, 91).is_empty(), "a Thread that sleeps has nothing to let go of: its chip wakes it");
+    hear(cx, handle, &workspace, 91, &[Event::Asleep { on: false }]);
+    assert_eq!(sleep_lines(cx, &workspace, 91).len(), 1, "awake again");
+    hear(cx, handle, &workspace, 91, &[Event::Over]);
+    assert!(sleep_lines(cx, &workspace, 91).is_empty(), "a Thread whose agent ended has none to let go of");
+}

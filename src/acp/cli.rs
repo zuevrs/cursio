@@ -776,11 +776,12 @@ impl Agent {
 const LEFTOVERS_EVERY: Duration = Duration::from_millis(1500);
 
 /// Reads what runs under the agent and gives it to the engine, now and then, for as long as the engine is there. Nothing is sent while the agent
-/// has nothing under it, after the one look that said that it has not (the engine takes what was listed away then).
+/// has nothing under it, after the one look that said that it has not (the engine takes what was listed away then). While the Thread sleeps (its agent was let go of) the thread wakes once
+/// in a beat of a Thread that sleeps (`engine::ticks::leftovers_wait`), and not once in `LEFTOVERS_EVERY`, for there is nothing to look at.
 fn look_for_leftovers(tx: &mpsc::Sender<Ev>) {
     let mut empty = true;
     loop {
-        std::thread::sleep(LEFTOVERS_EVERY);
+        std::thread::sleep(engine::ticks::leftovers_wait(LEFTOVERS_EVERY, AGENT.load(Ordering::Relaxed) > 0));
         let agent = AGENT.load(Ordering::Relaxed);
         if agent <= 0 {
             continue;

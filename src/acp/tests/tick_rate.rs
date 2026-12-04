@@ -1,9 +1,11 @@
 //! How often the program ticks the engine (`engine::ticks`): quickly while the engine counts something, once for each beat while the Thread waits for
-//! its person, and told only when that changes. Every other test that ticks an engine at rest also holds it to telling nothing but the beat.
+//! its person, once in five seconds while it sleeps, and told only when that changes. Every other test that ticks an engine at rest also holds it to
+//! telling nothing but the beat.
 
+use super::asleep::{claude, comes_back, waiting_thread as thread_that_can_sleep};
 use super::*;
 use crate::acp::engine::CHANGE_WITHIN;
-use crate::acp::engine::ticks::{Pacer, Rate, keep_ticking};
+use crate::acp::engine::ticks::{Pacer, Rate, keep_ticking, leftovers_wait};
 #[cfg(unix)]
 use crate::acp::engine::ticks::keep_looking;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -57,6 +59,77 @@ fn a_tick_of_a_thread_at_rest_tells_nothing_but_the_beat_and_each_beat_comes() {
         assert_eq!(talk.heard(), [chat::Event::Beat]);
     }
     assert_eq!(talk.engine.tick_rate(), Rate::Resting);
+}
+
+/// A Thread whose agent was let go of: what is left of it is the program.
+fn sleeping_thread() -> Talk {
+    let mut talk = thread_that_can_sleep(claude(), comes_back());
+    talk.says(chat::Input::Sleep);
+    assert_eq!(talk.sleeps, 1, "the agent was let go of");
+    talk.heard();
+    talk
+}
+
+#[test]
+fn a_thread_that_sleeps_is_ticked_and_beats_once_in_five_seconds_and_is_quick_again_as_it_wakes() {
+    for interactive in [true, false] {
+        assert_eq!(Rate::Asleep.every(interactive), Duration::from_secs(5), "interactive {interactive}");
+    }
+    let mut talk = sleeping_thread();
+    assert_eq!(talk.engine.tick_rate(), Rate::Asleep, "nothing is counted, and nobody waits for the program");
+    // A tick each second, as the program of a Thread that is awake gets it: the beats that come are one in five seconds, wherever the count begins.
+    let mut beats = Vec::new();
+    for second in 1..=15_u64 {
+        talk.later(Duration::from_secs(1));
+        talk.ev(Ev::Tick);
+        if talk.heard().contains(&chat::Event::Beat) {
+            beats.push(second);
+        }
+    }
+    assert_eq!(beats.len(), 3, "one beat in five seconds, and not one in each: {beats:?}");
+    assert!(beats.windows(2).all(|pair| pair[1] - pair[0] == 5), "{beats:?}");
+    // What it costs: a window that comes later hears the first beat of a Thread that sleeps up to five seconds after it comes, and a bridge that died
+    // under it is noticed up to five seconds later than one under a Thread that is awake (a second). Nobody waits for a Thread that sleeps.
+    say(&mut talk, "back");
+    assert_eq!(talk.engine.tick_rate(), Rate::Quick, "the agent is begun again, and its answers are waited for");
+}
+
+#[test]
+fn the_pacer_says_the_slow_rate_as_the_thread_falls_asleep_and_the_quick_one_as_it_wakes() {
+    let (tell, told) = mpsc::channel();
+    let mut pacer = Pacer::new(vec![tell]);
+    let mut talk = thread_that_can_sleep(claude(), comes_back());
+    pacer.follow(&talk.engine);
+    assert_eq!(told.try_recv(), Ok(Rate::Resting));
+    talk.says(chat::Input::Sleep);
+    pacer.follow(&talk.engine);
+    pacer.follow(&talk.engine);
+    assert_eq!(told.try_recv(), Ok(Rate::Asleep));
+    assert!(told.try_recv().is_err(), "once for the change");
+    say(&mut talk, "back");
+    pacer.follow(&talk.engine);
+    assert_eq!(told.try_recv(), Ok(Rate::Quick));
+}
+
+#[test]
+fn the_thread_that_looks_for_what_the_agent_left_waits_a_sleeping_beat_while_the_agent_is_gone() {
+    let often = Duration::from_millis(1500);
+    assert_eq!(leftovers_wait(often, true), often, "the agent is there: as often as it was");
+    assert_eq!(leftovers_wait(often, false), Rate::Asleep.every(true), "the agent was let go of: a beat of a Thread that sleeps");
+    assert!(leftovers_wait(often, false) > often);
+}
+
+#[test]
+#[cfg(unix)]
+fn the_commands_are_looked_at_once_as_the_thread_falls_asleep_and_not_by_the_clock_while_it_sleeps() {
+    let (look, looks) = look_that_counts();
+    let (rates, told) = mpsc::channel();
+    let thread = std::thread::spawn(move || keep_looking(&told, Duration::from_secs(365 * 24 * 3600), look));
+    rates.send(Rate::Asleep).unwrap();
+    looks.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10))).expect("one look as the Thread falls asleep: what is left under the agent is what it keeps");
+    drop(rates);
+    thread.join().unwrap();
+    assert!(looks.try_recv().is_err(), "none while it sleeps");
 }
 
 #[test]

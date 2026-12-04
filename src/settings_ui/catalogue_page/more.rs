@@ -131,9 +131,10 @@ pub(in crate::settings_ui) const RETRY_TURNS_ABOUT: &str =
     tr_const!("A turn that the service failed before the agent did anything is sent again, up to 3 times, after 8, 16 and 32 seconds. Off: you press Try again.");
 pub(in crate::settings_ui) const RETRY_TURNS_WORDS: &str =
     "retry retries again resend try failed failure fails server service overloaded connection network dropped timed out wait turn thread chat automatic";
-pub(in crate::settings_ui) const LET_SLEEP: &str = tr_const!("Let idle Threads sleep");
-pub(in crate::settings_ui) const LET_SLEEP_ABOUT: &str = tr_const!("A Thread that has been quiet lets its agent go to save memory. Your next message wakes it.");
-pub(in crate::settings_ui) const LET_SLEEP_WORDS: &str = "sleep asleep idle quiet memory ram wake agent thread let go save off minutes";
+pub(in crate::settings_ui) const LET_SLEEP: &str = tr_const!("Let idle tabs sleep");
+pub(in crate::settings_ui) const LET_SLEEP_ABOUT: &str =
+    tr_const!("An idle Thread or agent lets go of its program to save memory; your next message brings it back. It also happens sooner when many are idle.");
+pub(in crate::settings_ui) const LET_SLEEP_WORDS: &str = "sleep asleep idle quiet memory ram wake agent thread tab tabs many crowd helper finished let go save off minutes";
 pub(in crate::settings_ui) const RESUME_AGENTS: &str = tr_const!("Carry on agents after a restart");
 pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = tr_const!("Starts each agent back in its session when Cursio reopens");
 pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore restart session carry on continue reboot crash last";

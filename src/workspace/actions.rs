@@ -501,6 +501,12 @@ impl Workspace {
                     self.copy_pane_number(id, cx);
                 }
             }
+            Command::SleepThread => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.sleep_thread(id, window, cx);
+                }
+            }
+            Command::SleepIdleTabs => self.sleep_idle_tabs(window, cx),
             // What is done to the manager mark of the pane in front (see `managers`); the palette lists the one that fits.
             Command::MakeManager | Command::UnmakeManager | Command::BriefManager => {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {

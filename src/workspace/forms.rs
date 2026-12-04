@@ -1183,6 +1183,7 @@ impl Workspace {
         // The old one goes first: a session is not to be in two agents at once, and its children stay running under the
         // pane that takes its place.
         super::panes::forget_pane_hud(&self.hud_key(id));
+        self.idle_pane_gone(id);
         if let Some(old_pane) = self.panes.remove(&id)
             && let Some(chat) = &old_pane.chat
         {

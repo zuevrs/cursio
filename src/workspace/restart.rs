@@ -125,6 +125,7 @@ impl Workspace {
             self.panes.keys().copied().filter(|&child| child != old && self.session.parent_pane(child) == Some(old)).collect();
         // The old one goes first, as when a pane is replaced: its children stay running under the pane that takes its place.
         super::panes::forget_pane_hud(&self.hud_key(old));
+        self.idle_pane_gone(old);
         self.panes.remove(&old);
         let new = self.attach_pane(info, window, cx);
         if let Some(created) = self.panes.get_mut(&new) {

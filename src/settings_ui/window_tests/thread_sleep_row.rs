@@ -1,4 +1,4 @@
-//! The choice `Let idle Threads sleep` on the Agents page, behind More, beside the other choices of a Thread: one row with the words that say what
+//! The choice `Let idle tabs sleep` on the Agents page, behind More, beside the other choices of a Thread: one row with the words that say what
 //! it does, three words in a pill (`Off`, `After 10 minutes`, `After 30 minutes`), a press that picks its word (`Pick::ThreadSleep`), and the
 //! fold that opens when the file is not as it starts. That the search finds it is the lock-step test of `searchable_of`; that a Thread takes it
 //! up is in `workspace/asleep_watch_tests.rs`. Nothing is started and nothing is written.
@@ -36,7 +36,7 @@ fn the_more_of_the_agents_page_has_one_row_for_letting_idle_threads_sleep_after_
             };
             let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
-            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Let idle Threads sleep").map(|(at, _)| at).collect();
+            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Let idle tabs sleep").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner said: {titles:?}");
             // MENDED to the new fact (r115: `Retry when the server fails` of build53 came in between the new page's row and this one, so the
             // pin of build55 that said "right after the new page" was false on the merge): the three choices of a Thread's own stand together,
@@ -51,8 +51,8 @@ fn the_more_of_the_agents_page_has_one_row_for_letting_idle_threads_sleep_after_
             let hint = row.detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(
                 hint.as_ref().map(|(words, _)| words.as_str()),
-                Some("A Thread that has been quiet lets its agent go to save memory. Your next message wakes it."),
-                "its words say what it does and what wakes it"
+                Some("An idle Thread or agent lets go of its program to save memory; your next message brings it back. It also happens sooner when many are idle."),
+                "its words say what it does, what brings it back, and that a crowd of idle ones hastens it"
             );
             assert_eq!(hint.map(|(_, colour)| colour), Some(view.theme.text_dim), "in the colour of every hint");
         })
@@ -66,7 +66,7 @@ fn the_pill_has_the_three_words_and_a_press_on_one_that_is_not_chosen_picks_its_
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
     let boxes = page_down_to(cx, handle, &view, "settings-thread-sleep-off");
-    assert!(boxes.has("settings-row-let-idle-threads-sleep"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-let-idle-tabs-sleep"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     for word in ["settings-thread-sleep-off", "settings-thread-sleep-after-10-minutes", "settings-thread-sleep-after-30-minutes"] {
         assert!(boxes.has(word), "{word} is drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }

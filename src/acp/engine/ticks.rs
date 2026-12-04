@@ -13,18 +13,28 @@ pub(in crate::acp) enum Rate {
     Quick,
     /// The engine waits for the person and counts nothing but the beat.
     Resting,
+    /// The Thread sleeps: its agent was let go of, and the program that is left counts nothing and waits for nobody. It ticks as often as it beats, which is seldom.
+    Asleep,
 }
 
 impl Rate {
     /// The time between two ticks: a Thread with a keyboard draws a spinner that turns about eight times a second, one with none counts its waits at
-    /// two a second, and one at rest ticks as often as the beat is told.
+    /// two a second, one at rest ticks as often as the beat is told, and one that sleeps as often as it beats while it sleeps (`BEAT_ASLEEP`).
     pub(in crate::acp) fn every(self, interactive: bool) -> Duration {
         match self {
             Rate::Quick if interactive => Duration::from_millis(120),
             Rate::Quick => Duration::from_millis(500),
             Rate::Resting => BEAT,
+            Rate::Asleep => BEAT_ASLEEP,
         }
     }
+}
+
+/// How long the thread that looks at what the agent left running waits before its next look: `awake` while the agent is there, and the beat of a Thread that sleeps while it is not. A Thread
+/// whose agent was let go of has nothing under it to look at, and what the thread waits for is the agent's return, which a look a little late does not hurt: the first look after it is
+/// at the rate it always was.
+pub(in crate::acp) fn leftovers_wait(awake: Duration, agent_is_up: bool) -> Duration {
+    if agent_is_up { awake } else { BEAT_ASLEEP }
 }
 
 /// How much earlier than `BEAT` a beat may be told: the tick that comes a beat after the last one is a hair early by the clocks of two threads, and
@@ -32,9 +42,20 @@ impl Rate {
 pub(super) const BEAT_LEEWAY: Duration = Duration::from_millis(50);
 
 impl Engine {
-    /// How often the program is to tick now: quickly while any clock of the engine runs, once for each beat while none does.
+    /// How often the program is to tick now: quickly while any clock of the engine runs, once for each beat while none does, and once for each of the slower beats of a Thread that sleeps.
     pub(in crate::acp) fn tick_rate(&self) -> Rate {
-        if self.counts_time() { Rate::Quick } else { Rate::Resting }
+        if self.counts_time() {
+            Rate::Quick
+        } else if self.phase == Phase::Asleep {
+            Rate::Asleep
+        } else {
+            Rate::Resting
+        }
+    }
+
+    /// How long the program waits between two beats, which tell a window that it is there: a second, and while the Thread sleeps `BEAT_ASLEEP`.
+    pub(super) fn beat_every(&self) -> Duration {
+        if self.phase == Phase::Asleep { BEAT_ASLEEP } else { BEAT }
     }
 
     /// Whether the engine counts the time: every wait that `tick` and the looks that it makes end by the clock. A new wait that a tick ends is named
@@ -92,11 +113,11 @@ pub(in crate::acp) fn keep_looking(rates: &Receiver<Rate>, every: Duration, look
     loop {
         let heard = match rate {
             Rate::Quick => rates.recv_timeout(every),
-            Rate::Resting => rates.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Rate::Resting | Rate::Asleep => rates.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match heard {
             Ok(told) => {
-                if told == Rate::Resting && rate == Rate::Quick {
+                if told != Rate::Quick && rate == Rate::Quick {
                     look();
                 }
                 rate = told;

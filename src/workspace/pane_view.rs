@@ -203,6 +203,8 @@ pub(super) enum HeaderMenuDo {
     FindInThread,
     /// Brings the agent of a Thread that sleeps back, as the chip does: the line for the chip that the head had no room for.
     Wake,
+    /// Lets the agent of a Thread that is awake go now, at the person's word, as the palette's `Sleep` does (`sleep_thread`): the line of a Thread whose agent is up; where something holds, one line says what.
+    Sleep,
     /// Puts the pane's number on the clipboard, as `cursio ps` prints it (`workspace/pane_number.rs`): a line every pane's menu has.
     CopyPaneNumber,
     /// Opens the list of the notices (`workspace/notices_list.rs`, build240): a line every pane's menu has, with the count of the problems that nobody has looked at.
@@ -910,7 +912,8 @@ pub(super) const NAME_LETTERS_LEAST: usize = 3;
 const RUNNING_WORD: f32 = 84.0;
 /// The chip of a Thread whose agent was let go of (`Asleep`: a pill of 20, 8 of room each side of the word).
 const ASLEEP_WORD: f32 = 62.0;
-/// What the chip says when it is rested on: what happened, and what wakes it (the pane's menu has the same line, `Wake this Thread`).
+/// What the chip says when it is rested on: what happened, and what wakes it (the pane's menu has the same line, `Wake this Thread`). Where the window knows what put the Thread to sleep, the
+/// second line says it with what wakes it (`asleep::Cause::words`), and this one is what it says where the window does not (a Thread that went to sleep before this window began).
 const ASLEEP_TIP: &str = tr_const!("Its agent was let go to save memory.");
 const ASLEEP_TIP_MORE: &str = tr_const!("Your next message wakes it.");
 /// What a chip that a plugin put next to the title takes besides its letters: the padding of the pill (7 each side), a picture or an icon (14) and the gap after it (4).
@@ -1086,6 +1089,10 @@ impl Workspace {
         if self.is_asleep(id, cx) && fit.asleep == ChipFit::Hidden {
             rows.push((tr!("Wake this Thread").to_string(), "wake-thread".to_string(), HeaderMenuDo::Wake, true));
         }
+        // A Thread whose agent is up: the line that lets it go to sleep now, at the person's word. One that sleeps has the line that wakes it.
+        if self.can_be_put_to_sleep(id, cx) {
+            rows.push((tr!("Sleep").to_string(), "sleep-thread".to_string(), HeaderMenuDo::Sleep, true));
+        }
         // The chip that says whose helper the pane is, which the head had no room for: the line that goes to the Manager.
         if fit.parent == ChipFit::Hidden
             && let Some(Doors::Parent { manager, name }) = doors
@@ -1251,6 +1258,7 @@ impl Workspace {
                 self.run_command(Command::Find, window, cx);
             }
             HeaderMenuDo::Wake => self.wake_thread(id, cx),
+            HeaderMenuDo::Sleep => self.sleep_thread(id, window, cx),
             HeaderMenuDo::CopyPaneNumber => self.copy_pane_number(id, cx),
             HeaderMenuDo::Notices => self.toggle_notices(window, cx),
             HeaderMenuDo::CopyThreadMarkdown => self.copy_thread_markdown(id, cx),
@@ -1393,7 +1401,7 @@ impl Workspace {
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
-                    .when(!menu_open, |chip| chip.tooltip(widgets::tip(tr!(ASLEEP_TIP), Some(tr!(ASLEEP_TIP_MORE)), None, theme)))
+                    .when(!menu_open, |chip| chip.tooltip(widgets::tip(tr!(ASLEEP_TIP), Some(self.slept_for(id).map_or_else(|| tr!(ASLEEP_TIP_MORE), super::asleep::Cause::words)), None, theme)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         this.wake_thread(id, cx);

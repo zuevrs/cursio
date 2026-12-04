@@ -22,7 +22,7 @@ const MOVED: [(&str, &str); 27] = [
     ("What a Thread shows, by the older key of the calls left out", "hide_calls = \"worked\""),
     ("What a Thread shows", "thread_calls = \"answers\""),
     ("New message at the top", "new_page = false"),
-    ("Let idle Threads sleep", "thread_sleep = \"off\""),
+    ("Let idle tabs sleep", "thread_sleep = \"off\""),
     ("Carry on agents after a restart", "resume_agents = false"),
     // The key is off until it is said, so `true` is the word that moves it (the row stood on the About page until b4532).
     ("Press Return for me when I update an agent", "agent_update_return = true"),

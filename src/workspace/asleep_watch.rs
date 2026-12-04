@@ -12,7 +12,7 @@
 //! they pass while the person writes the message, not after it is sent. `wakes_at_a_key` is the rule; it asks the agent once for each sleep.
 
 use super::*;
-use super::asleep::{self, Facts, Stage, Verdict};
+use super::asleep::{self, Cause, Facts, Stage, Verdict};
 use crate::chat::{self, ChatLog, Item, ToolState};
 use std::time::Duration;
 
@@ -47,6 +47,8 @@ struct Watch {
     /// When the agent was last brought back, and when the engine was last asked to let it go.
     woke_at: Option<Duration>,
     asked_at: Option<Duration>,
+    /// What the engine was last asked to let the agent go for: the chip of the Thread says it. It is forgotten at the wake.
+    cause: Option<Cause>,
     /// Whether the agent was let go of then, to see a wake when it is not any more.
     was_asleep: bool,
     /// The field changed at the last look, and holds words now: a key (a cleared field is no key).
@@ -65,6 +67,7 @@ impl Watch {
             draft_touched: None,
             woke_at: None,
             asked_at: None,
+            cause: None,
             was_asleep: asleep,
             keyed: false,
             woke_for_key: false,
@@ -87,6 +90,7 @@ impl Watch {
         if self.was_asleep && !asleep {
             self.woke_at = Some(now);
             self.asked_at = None;
+            self.cause = None;
             self.quiet_since = now;
         }
         // Awake again: the next sleep has its own first key.
@@ -141,6 +145,30 @@ pub(super) struct FromLog {
     pub engine_can: bool,
 }
 
+impl FromLog {
+    /// Something of the Thread is at work or waits: a turn, a question, a message in its queue, a tool or a helper of its own that runs.
+    pub(super) fn at_work(&self) -> bool {
+        self.working || self.asking || self.queued > 0 || self.runs_something
+    }
+}
+
+/// Whether a helper is something that its Manager waits for, from what is known of it without a look at its processes: it works, it asks, or nothing says how it stands (it may be starting). A
+/// helper that said it finished or failed, and whose own Thread has nothing at work, is not: its report is told to its Manager, and a report wakes a Manager that sleeps.
+pub(super) fn helper_at_work(state: Option<crate::wire::AgentState>, own: Option<&FromLog>) -> bool {
+    use crate::wire::AgentState;
+    if matches!(state, Some(AgentState::Working | AgentState::Waiting)) {
+        return true;
+    }
+    match own {
+        Some(own) => match own.stage {
+            Stage::Up => own.at_work(),
+            Stage::Starting | Stage::SigningIn => true,
+            Stage::Over => false,
+        },
+        None => state.is_none(),
+    }
+}
+
 /// The facts of the rule that the Thread's own log has. A tool that is still running after its turn ended is what the agent says it keeps
 /// running (the log ends the tools of a turn that was cut); a subagent that runs is a helper at work.
 pub(super) fn from_log(log: &ChatLog) -> FromLog {
@@ -174,6 +202,13 @@ pub(super) fn quiet_wait(person: Option<Duration>, quiet: Duration) -> Option<Du
     person.map(|wait| wait.min(quiet))
 }
 
+/// What one look found of a Thread: what the rule says of it, and what would put it to sleep (`asleep::cause`).
+struct Found {
+    id: PaneId,
+    verdict: Verdict,
+    cause: Cause,
+}
+
 impl Workspace {
     /// How long a Thread must be quiet before it is let go of: none when the person said Off.
     fn idle_after(&self) -> Option<Duration> {
@@ -196,10 +231,9 @@ impl Workspace {
 
     fn let_threads_sleep_after(&mut self, after: Option<Duration>, window: &Window, cx: &mut Context<Self>) {
         let now = widgets::clock_elapsed();
-        for id in self.threads_to_let_go_after(after, window, cx) {
-            let asked = self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).send_chat(&chat::Input::Sleep));
-            if let Some(watch) = self.idle.watched.get_mut(&id).filter(|_| asked) {
-                watch.asked_at = Some(now);
+        for found in self.look_at_threads(after, None, window, cx) {
+            if found.verdict == Verdict::Sleep {
+                self.ask_to_sleep(found.id, found.cause, now, cx);
             }
         }
         // The look found these while it looked at the sleeping Threads: the person began to write, and the agent loads while they do.
@@ -208,8 +242,18 @@ impl Workspace {
         }
     }
 
+    /// Asks the engine of the Thread in `id` to let its agent go, and keeps when and what for (the chip says it). Whether it was asked: a pane with no engine to ask is not.
+    fn ask_to_sleep(&mut self, id: PaneId, cause: Cause, now: Duration, cx: &mut Context<Self>) -> bool {
+        let asked = self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).send_chat(&chat::Input::Sleep));
+        if let Some(watch) = self.idle.watched.get_mut(&id).filter(|_| asked) {
+            watch.asked_at = Some(now);
+            watch.cause = Some(cause);
+        }
+        asked
+    }
+
     /// The Threads whose agents may be let go of now, and the look that finds them: it keeps how long each has been quiet (`Watch`), and it is
-    /// cheap, for what runs in a pane's process list is looked at only for a Thread that every other fact lets go.
+    /// cheap, for what runs in a pane's process list is looked at only for a Thread that every other fact lets go. The tests ask it by hand, as the timer does.
     #[cfg(test)]
     pub(super) fn threads_to_let_go(&mut self, window: &Window, cx: &mut Context<Self>) -> Vec<PaneId> {
         let after = self.idle_after();
@@ -217,13 +261,24 @@ impl Workspace {
     }
 
     /// The same look with the wait set by the caller (`None` lets none go): the person's own wait, or a shorter one when the system is short of memory.
+    #[cfg(test)]
     pub(super) fn threads_to_let_go_after(&mut self, after: Option<Duration>, window: &Window, cx: &mut Context<Self>) -> Vec<PaneId> {
+        let found = self.look_at_threads(after, None, window, cx);
+        found.into_iter().filter(|found| found.verdict == Verdict::Sleep).map(|found| found.id).collect()
+    }
+
+    /// The look at every Thread pane: it keeps how long each has been quiet (`Watch`), gathers the facts of each and has the rule (`asleep::decide`) say what it says. `asked` is none for the timer's
+    /// look, which finds the Threads to let go of by the clock and by the count (`Found` for each that goes, and for no other); with the panes of the person's own word (`sleep_thread`,
+    /// `sleep_idle_tabs`) it finds an answer for each of them, and the reason where one stays. The look at a pane's processes, which costs, is made for a Thread that every other fact lets
+    /// go, and for the Threads that are idle when there are more of them than the window keeps awake.
+    fn look_at_threads(&mut self, after: Option<Duration>, asked: Option<&[PaneId]>, window: &Window, cx: &mut Context<Self>) -> Vec<Found> {
         let now = widgets::clock_elapsed();
-        let mut go = Vec::new();
+        let setting = self.idle_after();
         let keyboard = self.tabs.get(self.active).map(|tab| tab.focused);
         let here = notify::window_active(window) && self.in_front;
         self.idle.watched.retain(|id, _| self.panes.contains_key(id));
         let ids: Vec<PaneId> = self.panes.keys().copied().collect();
+        let mut looked: Vec<(PaneId, Facts)> = Vec::new();
         for id in ids {
             let Some(pane) = self.panes.get(&id) else {
                 continue;
@@ -251,7 +306,10 @@ impl Workspace {
                 watch.woke_for_key = true;
                 self.idle.to_wake.push(id);
             }
-            let mut facts = Facts {
+            // A helper that finished and whose tab was seen (`activity::Stand::Done`: its report is told, and what a report does is the Manager's to take up).
+            let state = terminal.status.as_ref().map(|status| status.state);
+            let finished_helper = self.session.parent_pane(id).is_some() && crate::activity::Stand::of(state, pane.attention) == crate::activity::Stand::Done;
+            let facts = Facts {
                 after,
                 now,
                 quiet_since: watch.quiet_since,
@@ -269,29 +327,65 @@ impl Workspace {
                 said_something: own.said_something,
                 asleep: own.asleep,
                 in_front: at_the_keyboard,
+                person_asked: asked.is_some_and(|asked| asked.contains(&id)),
+                crowded: false,
+                finished_helper,
             };
-            if asleep::decide(&facts) != Verdict::Sleep {
-                continue;
-            }
-            // Every other fact lets it go: now what runs for it outside the Thread's own rows, which costs a look at the processes.
-            facts.runs_something = self.runs_for(id, cx);
-            if asleep::decide(&facts) != Verdict::Sleep {
-                continue;
-            }
-            go.push(id);
+            looked.push((id, facts));
         }
-        go
+        // More agents awake, idle and out of front than the window keeps: the ones quiet the longest go. Only the timer's look counts them, and where the person said Off, not at all.
+        let crowd = if asked.is_none() && after.is_some() { self.crowd_of(&looked, cx) } else { Vec::new() };
+        let mut found = Vec::new();
+        for (id, mut facts) in looked {
+            if asked.is_some_and(|asked| !asked.contains(&id)) {
+                continue;
+            }
+            facts.crowded = crowd.contains(&id);
+            let mut verdict = asleep::decide(&facts);
+            if verdict == Verdict::Sleep {
+                // Every other fact lets it go: now what runs for it outside the Thread's own rows, which costs a look at the processes.
+                facts.runs_something = self.runs_for(id, cx);
+                verdict = asleep::decide(&facts);
+            }
+            if asked.is_some() || verdict == Verdict::Sleep {
+                found.push(Found { id, verdict, cause: asleep::cause(&facts, setting) });
+            }
+        }
+        found
+    }
+
+    /// The Threads that are more than the window keeps awake (`memory::pressure::awake_limit`): of those that stand awake, idle and out of front, the ones quiet the longest. What runs in a pane's
+    /// processes is looked at here, for an agent that runs a program is no idle one, and only when there are more than the window keeps, so that a window with few Threads does not pay for it.
+    fn crowd_of(&self, looked: &[(PaneId, Facts)], cx: &gpui_kit::App) -> Vec<PaneId> {
+        let limit = crate::memory::pressure::awake_limit();
+        let idle: Vec<&(PaneId, Facts)> = looked.iter().filter(|(_, facts)| asleep::counts_as_idle(facts)).collect();
+        if idle.len() <= limit {
+            return Vec::new();
+        }
+        let idle: Vec<(PaneId, Duration, bool)> =
+            idle.into_iter().filter(|(id, _)| !self.runs_for(*id, cx)).map(|(id, facts)| (*id, facts.quiet_since, asleep::could_go(facts))).collect();
+        asleep::crowd(&idle, limit)
     }
 
     /// Whether anything runs for the agent of a pane that its end would cut short: a program that it started in the pane (a server, a
-    /// build), or a pane that it started and that has not ended (a helper, a terminal).
+    /// build), or a pane that it started and that is still something to wait for (`helper_is_busy`): a helper at work, one that asks, or one that runs a command.
     pub(super) fn runs_for(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
         let programs = self.pane_rows(id, false, cx).iter().any(|row| row.runs());
-        let kids = self
-            .panes
-            .iter()
-            .any(|(kid, pane)| *kid != id && self.session.parent_pane(*kid) == Some(id) && pane.terminal.read(cx).exited.is_none());
+        let kids = self.panes.iter().any(|(kid, pane)| *kid != id && self.session.parent_pane(*kid) == Some(id) && self.helper_is_busy(*kid, pane, cx));
         programs || kids
+    }
+
+    /// Whether the helper in `pane` is something its Manager waits for. A helper that has finished or failed (its report is told, and a report wakes a Manager that sleeps) is not, unless a
+    /// command that it started still runs in its pane; one that has ended is not either. What is not known of a helper is a reason to wait, as it always was.
+    fn helper_is_busy(&self, kid: PaneId, pane: &Pane, cx: &gpui_kit::App) -> bool {
+        let terminal = pane.terminal.read(cx);
+        if terminal.exited.is_some() {
+            return false;
+        }
+        let state = terminal.status.as_ref().map(|status| status.state);
+        let own = terminal.chat().map(from_log);
+        // What is known of the helper first; the look at its processes, which costs, only for a helper that has finished.
+        helper_at_work(state, own.as_ref()) || self.pane_rows(kid, false, cx).iter().any(|row| row.runs() && !row.is_agent())
     }
 
     /// The press on the chip of a Thread that sleeps, or the line of the pane's menu: the agent is brought back now, with no message. A
@@ -306,6 +400,69 @@ impl Workspace {
     /// Whether the pane shows a Thread whose agent was let go of: the head says so in a chip.
     pub(super) fn is_asleep(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
         self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).chat().is_some_and(|log| log.asleep && !log.over))
+    }
+
+    /// Whether the pane shows a Thread whose agent is up, so that the person's own `Sleep` has something to let go of (the line of the pane's menu and the two of the palette are there for it).
+    /// Whether it may go now is `sleep_thread`'s to say, with the reason: a line that is there to be pressed says why it does nothing.
+    pub(super) fn can_be_put_to_sleep(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).chat().is_some_and(|log| !log.asleep && !log.over))
+    }
+
+    /// What put the Thread in `id` to sleep, where the window asked for it: the chip's tip says it. None for a Thread that fell asleep before this window knew it.
+    pub(super) fn slept_for(&self, id: PaneId) -> Option<Cause> {
+        self.idle.watched.get(&id).and_then(|watch| watch.cause)
+    }
+
+    /// A pane that is closed has nothing kept here. Its watch goes with it, and not at the next look of the timer: that look is rarer while every Thread is quiet, and a table that
+    /// kept a closed pane's number until then is what the walk of the window's model finds (`panes_kept`).
+    pub(super) fn idle_pane_gone(&mut self, id: PaneId) {
+        self.idle.watched.remove(&id);
+        self.idle.to_wake.retain(|woken| *woken != id);
+    }
+
+    /// The person's own `Sleep` for the Thread in `id`: the agent is asked to go now, with no wait and though the pane is in front. Every fact of the Thread that the rule holds to still holds: where
+    /// one does, the line that says which (`Why::not_now`) is said on the pane and told to the window, and the agent stays. Where it goes, nothing is said: the chip says the rest.
+    pub(super) fn sleep_thread(&mut self, id: PaneId, window: &Window, cx: &mut Context<Self>) {
+        let after = self.idle_after();
+        let now = widgets::clock_elapsed();
+        let found = self.look_at_threads(after, Some(&[id]), window, cx).into_iter().find(|found| found.id == id);
+        match found {
+            Some(Found { verdict: Verdict::Stay(why), .. }) => self.say_of_sleep(id, why.not_now().to_string(), cx),
+            Some(Found { cause, .. }) => {
+                self.ask_to_sleep(id, cause, now, cx);
+            }
+            None => {}
+        }
+    }
+
+    /// The palette's `Sleep idle tabs`: every Thread whose agent is up, but the one that has the keyboard, is asked as `sleep_thread` asks one (the one with the keyboard is `Sleep`'s: the person is in
+    /// it). Those that may not go stay, each for its own reason, and the window says how many went.
+    pub(super) fn sleep_idle_tabs(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let keyboard = self.tabs.get(self.active).map(|tab| tab.focused);
+        let these: Vec<PaneId> = self.panes.keys().copied().filter(|id| Some(*id) != keyboard && self.can_be_put_to_sleep(*id, cx)).collect();
+        let after = self.idle_after();
+        let now = widgets::clock_elapsed();
+        let mut asked = 0usize;
+        for found in self.look_at_threads(after, Some(&these), window, cx) {
+            if found.verdict == Verdict::Sleep && self.ask_to_sleep(found.id, found.cause, now, cx) {
+                asked += 1;
+            }
+        }
+        let words = if asked == 0 {
+            tr!("No idle tab could sleep now").to_string()
+        } else {
+            tr_n!(asked, "{n} idle tab put to sleep", "{n} idle tabs put to sleep")
+        };
+        match keyboard.filter(|front| self.panes.contains_key(front)) {
+            Some(front) => self.say_of_sleep(front, words, cx),
+            None => cx.emit(WorkspaceEvent::Tell(words)),
+        }
+    }
+
+    /// One line of what the person's `Sleep` did not do or did: on the pane that the person is at, and told to the window as the other one-line answers of the window are.
+    fn say_of_sleep(&mut self, id: PaneId, words: String, cx: &mut Context<Self>) {
+        self.say(id, words.clone(), false, cx);
+        cx.emit(WorkspaceEvent::Tell(words));
     }
 }
 
@@ -446,11 +603,44 @@ mod tests {
         // The same text is no touch.
         watch.see(t(900), 6, "hel", false);
         assert_eq!(watch.draft_touched, Some(t(700)));
-        // It fell asleep (the engine told it), and woke: the wake is when the grace begins, and a request that was made is forgotten.
+        // It fell asleep (the engine told it), and woke: the wake is when the grace begins, and a request that was made is forgotten, with what it was made for.
         watch.asked_at = Some(t(950));
+        watch.cause = Some(Cause::Crowd);
         watch.see(t(1000), 7, "hel", true);
-        assert_eq!((watch.was_asleep, watch.woke_at), (true, None));
+        assert_eq!((watch.was_asleep, watch.woke_at, watch.cause), (true, None, Some(Cause::Crowd)), "what put it to sleep is kept while it sleeps: the chip says it");
         watch.see(t(2000), 9, "hel", false);
-        assert_eq!((watch.woke_at, watch.asked_at, watch.quiet_since), (Some(t(2000)), None, t(2000)));
+        assert_eq!((watch.woke_at, watch.asked_at, watch.quiet_since, watch.cause), (Some(t(2000)), None, t(2000), None));
+    }
+
+    #[test]
+    fn a_helper_is_waited_for_while_it_works_asks_runs_a_command_or_nothing_is_known_of_it_and_not_when_it_has_finished() {
+        use crate::wire::AgentState::{Done, Error, Waiting, Working};
+        let mut events = vec![hello(true), Event::Wakeable { can: true }];
+        events.extend(a_turn());
+        let idle = from_log(&log_of(events.clone()));
+        assert!(!idle.at_work(), "a turn behind it and nothing else");
+        // What the server says of the agent in a terminal: that is all that is known of it.
+        assert!(helper_at_work(Some(Working), None) && helper_at_work(Some(Waiting), None), "it works, or it asks");
+        assert!(!helper_at_work(Some(Done), None) && !helper_at_work(Some(Error), None), "it finished, or it failed");
+        assert!(helper_at_work(None, None), "nothing says how it stands: it may be starting, and its Manager waits as it did");
+        // A helper that is a Thread: its own log says what is at work, and the server's word that it works counts as well.
+        assert!(!helper_at_work(Some(Done), Some(&idle)) && !helper_at_work(None, Some(&idle)), "a Thread with nothing at work");
+        assert!(helper_at_work(Some(Working), Some(&idle)) && helper_at_work(Some(Waiting), Some(&idle)));
+        let mut working = events.clone();
+        working.push(Event::Started);
+        assert!(helper_at_work(Some(Done), Some(&from_log(&log_of(working)))), "its own turn is at work");
+        let mut queued = events.clone();
+        queued.push(Event::User { text: "next".into(), queued: true, files: Vec::new() });
+        assert!(helper_at_work(None, Some(&from_log(&log_of(queued)))), "a message waits for it");
+        let mut runs = events;
+        runs.insert(
+            5,
+            Event::ToolBegan { id: "t1".into(), title: "Run the server".into(), kind: "execute".into(), parent: None, agent: None, args: None },
+        );
+        assert!(helper_at_work(Some(Done), Some(&from_log(&log_of(runs)))), "a command that it started runs");
+        // Not up yet: it is starting, or signing in; and one that is over has nothing to wait for.
+        assert!(helper_at_work(None, Some(&from_log(&log_of(vec![hello(false)])))));
+        assert!(helper_at_work(None, Some(&from_log(&log_of(vec![hello(true), Event::Login { on: true }])))));
+        assert!(!helper_at_work(Some(Error), Some(&from_log(&log_of(vec![hello(true), Event::Over])))));
     }
 }

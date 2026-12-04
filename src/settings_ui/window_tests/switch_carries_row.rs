@@ -1,5 +1,5 @@
 //! The choice `When I switch agent, carry` of the Agents page (`build126_menus_and_cards_plain`, t4): three words in a pill, `Everything`, `Summary` and
-//! `Plan`, in the fold `More` after `Let idle Threads sleep` (the last of a Thread's own choices), a press that picks one (`Pick::SwitchCarries`, which
+//! `Plan`, in the fold `More` after `Let idle tabs sleep` (the last of a Thread's own choices), a press that picks one (`Pick::SwitchCarries`, which
 //! writes `switch_carries`), and words under the title that say what each does and that the door of a hand-off chooses for one Thread. The list of agents
 //! in a Thread has no switch of this level any more (it says what a choice carries in one line at its foot), so this row and the door are where the level
 //! is chosen. That the search finds it is the lock-step test of `searchable_of`. Nothing is started and nothing is written.
@@ -17,7 +17,7 @@ fn the_choice_is_a_row_of_more_after_the_sleep_and_says_what_goes_along_and_wher
                 panic!("the page has More");
             };
             let titles: Vec<&str> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
-            let sleep = titles.iter().position(|title| *title == "Let idle Threads sleep").expect("the row of the sleep");
+            let sleep = titles.iter().position(|title| *title == "Let idle tabs sleep").expect("the row of the sleep");
             let carries: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "When I switch agent, carry").map(|(at, _)| at).collect();
             assert_eq!(carries, vec![sleep + 1], "one row, right after the sleep, which keeps the place the other pins give it: {titles:?}");
             let Some(Item::Row(row)) = more.items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "When I switch agent, carry")) else { unreachable!() };

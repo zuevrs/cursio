@@ -534,6 +534,7 @@ impl Workspace {
             }
         }
         let pane = self.panes.remove(&id)?;
+        self.idle_pane_gone(id);
         let root = pane.project.as_ref().map(|found| found.worktree().to_path_buf());
         let mut carried = Carried::from_pane(id, pane, tab_name, kept_with, pinned);
         // The card of the pane in the window that takes it is made of what this window knows of it: it opens as this window's did.

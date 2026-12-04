@@ -17,9 +17,93 @@ use std::time::Duration;
 #[cfg(any(all(feature = "gui", any(target_os = "macos", windows)), test))]
 const PAGES_HIDDEN_AT_WARN: Duration = Duration::from_secs(2 * 60);
 
+/// The shortest time that a Thread must have been quiet before its agent is let go of, wherever the wait comes from: the system's last word of trouble (`AGENTS_QUIET_AT_CRITICAL`), more idle
+/// agents than the window keeps awake, a helper that finished (`workspace::asleep`). One number, so that the shortest wait is the same in all of them.
+#[cfg(any(feature = "gui", test))]
+pub const SHORTEST_QUIET: Duration = Duration::from_secs(2 * 60);
+
 /// How long a Thread must have been quiet before the system's last word of trouble puts its agent to sleep.
 #[cfg(any(all(feature = "gui", any(target_os = "macos", windows)), test))]
-const AGENTS_QUIET_AT_CRITICAL: Duration = Duration::from_secs(2 * 60);
+const AGENTS_QUIET_AT_CRITICAL: Duration = SHORTEST_QUIET;
+
+/// How many agents may stand awake, idle and out of front before the ones quiet the longest are let go of (`workspace::asleep::crowd`): 6 on a computer with 16 GiB of memory, more with more
+/// memory and fewer with less, never under 4 or over 24. It has no row in Settings. Where the system gives no word of its trouble (Linux: the level is always `Normal`) it is
+/// what lets idle agents go sooner than their wait; on a Mac and on Windows it works beside the level.
+#[cfg(any(feature = "gui", test))]
+pub fn awake_limit() -> usize {
+    limit_for(total_memory())
+}
+
+/// The limit for a computer with this much memory, in bytes (none where it cannot be had: the limit of 16 GiB).
+#[cfg(any(feature = "gui", test))]
+fn limit_for(total: Option<u64>) -> usize {
+    const GIB: u64 = 1 << 30;
+    const AT_16_GIB: u64 = 6;
+    let Some(bytes) = total.filter(|bytes| *bytes > 0) else { return AT_16_GIB as usize };
+    (bytes.saturating_mul(AT_16_GIB) / (16 * GIB)).clamp(4, 24) as usize
+}
+
+/// The memory of this computer, in bytes, asked once. A test has none to say, so what a test sees of the limit is the same on every computer.
+#[cfg(all(feature = "gui", not(test)))]
+fn total_memory() -> Option<u64> {
+    static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *TOTAL.get_or_init(physical::bytes)
+}
+
+#[cfg(test)]
+fn total_memory() -> Option<u64> {
+    None
+}
+
+/// The `MemTotal` line of Linux's `/proc/meminfo`, in bytes.
+#[cfg(any(all(feature = "gui", unix, not(target_os = "macos")), test))]
+fn mem_total(meminfo: &str) -> Option<u64> {
+    let line = meminfo.lines().find(|line| line.starts_with("MemTotal:"))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    kib.checked_mul(1024)
+}
+
+/// What the system says of the memory the computer has.
+#[cfg(all(feature = "gui", not(test)))]
+mod physical {
+    /// Bytes of physical memory: `hw.memsize` on a Mac. None where the call fails.
+    #[cfg(target_os = "macos")]
+    pub(super) fn bytes() -> Option<u64> {
+        let mut value: u64 = 0;
+        let mut size = size_of::<u64>();
+        // SAFETY: the name is a C string, and the call writes at most `size` bytes into `value`, which is that big; nothing is given to the system to keep.
+        let said = unsafe { libc::sysctlbyname(c"hw.memsize".as_ptr(), (&raw mut value).cast(), &mut size, std::ptr::null_mut(), 0) };
+        (said == 0).then_some(value)
+    }
+
+    /// Bytes of physical memory: `MemTotal` of `/proc/meminfo`.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    pub(super) fn bytes() -> Option<u64> {
+        super::mem_total(&std::fs::read_to_string("/proc/meminfo").ok()?)
+    }
+
+    /// Bytes of physical memory: `GlobalMemoryStatusEx`, declared here by hand as `loadmeter` declares what it takes of the system.
+    #[cfg(windows)]
+    pub(super) fn bytes() -> Option<u64> {
+        /// A `MEMORYSTATUSEX` (64 bytes): the call fills all of it, and one field of it is read. The fields that nobody reads begin with an underscore, which is how a field says
+        /// that it is there for the layout (`dead_rules` lets no new `allow(dead_code)` in): `dwLength`, `dwMemoryLoad`, then `ullTotalPhys`, then the six `ull` that follow it.
+        #[repr(C)]
+        struct MemoryStatus {
+            _length: u32,
+            _load: u32,
+            total_physical: u64,
+            _rest: [u64; 6],
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GlobalMemoryStatusEx(status: *mut MemoryStatus) -> i32;
+        }
+        let mut status = MemoryStatus { _length: size_of::<MemoryStatus>() as u32, _load: 0, total_physical: 0, _rest: [0; 6] };
+        // SAFETY: `status` is whole and has its length in it, as the call asks.
+        let told = unsafe { GlobalMemoryStatusEx(&mut status) };
+        (told != 0).then_some(status.total_physical)
+    }
+}
 
 /// How short of memory the system says it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]

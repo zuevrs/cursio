@@ -1278,7 +1278,7 @@ impl Engine {
         // A message that waits for room looks for a place again (`room.rs`).
         self.room_tick(out);
         // Nothing is written while the terminal is somebody else's: not even what a window does not show.
-        if self.chat.on && self.phase != Phase::Login && self.now.saturating_sub(self.chat.beat) + super::ticks::BEAT_LEEWAY >= BEAT {
+        if self.chat.on && self.phase != Phase::Login && self.now.saturating_sub(self.chat.beat) + super::ticks::BEAT_LEEWAY >= self.beat_every() {
             self.chat.beat = self.now;
             // Not kept: it is not of the conversation.
             out.push(Out::Chat(chat::Event::Beat));

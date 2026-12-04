@@ -6785,15 +6785,19 @@ struct PortsLook {
 }
 
 /// Every so often, looks at what is running in each pane and tells the
-/// windows when it changes.
+/// windows when it changes. The look at the program in front is made at every tick while a pane is not quiet, and at one tick in thirty while every pane is
+/// (`server_pace`): a program that starts in a quiet pane is seen up to twenty-one seconds later.
 fn watch_panes(watching: std::sync::Weak<Server>) {
     let mut pause = 200;
     // What was last found of the foreground of each pane, so that a program is not asked its name again and again.
     let mut looked: HashMap<u32, procinfo::Looked> = HashMap::new();
     let mut ports_looks: HashMap<u32, PortsLook> = HashMap::new();
+    // The program in front of each pane and its folder, as the last look found them: every pane is looked at on each tick while any is not quiet, and while all are one tick in thirty
+    // looks and the others take what was kept (`server_pace`).
+    let mut fronts: pace::Fronts<(String, Option<String>)> = pace::Fronts::new();
     loop {
         std::thread::sleep(Duration::from_millis(pause));
-        pause = 700;
+        pause = pace::TICK_MS;
         // The server is held only while it is looked at: one that nobody else holds (an embedded one, whose window is gone) is let go of,
         // and its plugin host ends with it (`Drop for Server`), and so does this loop.
         let Some(server) = watching.upgrade() else {
@@ -6803,11 +6807,22 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
         let quiet_after = quiet::quiet_after();
         looked.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
         ports_looks.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
-        for pane in &panes {
-            let (over, watched, says_its_own) = {
+        // What each pane shows at the start of the tick, read under the one lock that the pane gets before its turn: whether it has ended, whether a window looks at it, whether its shell says
+        // its own folder, and whether it is quiet (`pace::Sign`).
+        let mut every_pane_is_quiet = true;
+        let shown: Vec<(bool, bool, bool)> = panes
+            .iter()
+            .map(|pane| {
                 let inner = lock(&pane.inner);
-                (inner.exited.is_some(), !inner.subscribers.is_empty(), inner.taps.cwd.is_some())
-            };
+                let over = inner.exited.is_some();
+                let at_work = inner.status.as_ref().is_some_and(|status| matches!(status.state, AgentState::Working | AgentState::Waiting));
+                let sign = pace::Sign { silence: inner.silence(), is_thread: pane.chat.is_some(), at_work };
+                every_pane_is_quiet &= over || sign.is_quiet();
+                (over, !inner.subscribers.is_empty(), inner.taps.cwd.is_some())
+            })
+            .collect();
+        fronts.tick(every_pane_is_quiet, |id| panes.iter().any(|pane| pane.id == id));
+        for (pane, (over, watched, says_its_own)) in panes.iter().zip(shown) {
             if over {
                 continue;
             }
@@ -6821,20 +6836,24 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
                 server.tell_lost(pane, Instant::now());
             }
             let fd = terminal_fd(pane);
-            let Some((process, cwd)) = procinfo::foreground(fd, looked.entry(pane.id).or_default()) else {
+            // The look at the program in front and at the folder is made on a tick that looks, and on one that does not (every pane is quiet) what the last look found is taken: the rest of
+            // the visit is made as it always was (`pace::Fronts`).
+            let Some((process, cwd)) = fronts.of(pane.id, || {
+                let (process, cwd) = procinfo::foreground(fd, looked.entry(pane.id).or_default())?;
+                // While an agent is in front of the shell that a person began, the folder of the pane is the shell's: an agent can move its own process (omp
+                // from the home folder went to `/tmp`, b714) and say nothing of where its Thread is. A pane made with an agent's own command has no such shell
+                // and keeps the folder of the program in front (`pane_folder::to_tell`, b712).
+                // On Windows the look at the program in front tells no folder, and the folder of a shell is read from the system only where the shell says none of its own
+                // (`pane_folder::of_a_silent_shell`): a `cd` of a `cmd` or of a Git Bash that sends no marks moves the pane, as it does on a Unix.
+                let shells_folder = || {
+                    if cfg!(windows) { pane_folder::of_a_silent_shell(says_its_own, || procinfo::cwd_of(pane.pid as i32)) } else { procinfo::cwd_of(pane.pid as i32) }
+                };
+                let cwd = pane_folder::to_tell(&process, cwd, shells_folder, pane.started_as_agent);
+                let cwd = if cfg!(windows) && cwd.is_none() { shells_folder() } else { cwd };
+                Some((process, cwd.map(|dir| dir.to_string_lossy().into_owned())))
+            }) else {
                 continue;
             };
-            // While an agent is in front of the shell that a person began, the folder of the pane is the shell's: an agent can move its own process (omp
-            // from the home folder went to `/tmp`, b714) and say nothing of where its Thread is. A pane made with an agent's own command has no such shell
-            // and keeps the folder of the program in front (`pane_folder::to_tell`, b712).
-            // On Windows the look at the program in front tells no folder, and the folder of a shell is read from the system only where the shell says none of its own
-            // (`pane_folder::of_a_silent_shell`): a `cd` of a `cmd` or of a Git Bash that sends no marks moves the pane, as it does on a Unix.
-            let shells_folder = || {
-                if cfg!(windows) { pane_folder::of_a_silent_shell(says_its_own, || procinfo::cwd_of(pane.pid as i32)) } else { procinfo::cwd_of(pane.pid as i32) }
-            };
-            let cwd = pane_folder::to_tell(&process, cwd, shells_folder, pane.started_as_agent);
-            let cwd = if cfg!(windows) && cwd.is_none() { shells_folder() } else { cwd };
-            let cwd = cwd.map(|dir| dir.to_string_lossy().into_owned());
             // The ports its programs listen on: looked for while a window looks at the pane, every `facts::PORTS_EVERY` and
             // sooner when its program changed. It reads the processes under the shell, so it is done without the pane's lock.
             let now = Instant::now();
@@ -7400,6 +7419,10 @@ mod quiet;
 #[path = "server_overlap.rs"]
 mod overlap;
 
+/// How often the watch of the panes looks at the program in front of each pane: at every tick while a pane is not quiet, and one tick in thirty while every pane is.
+#[path = "server_pace.rs"]
+mod pace;
+
 /// The stage a Thread is in and since when, for `agent explain` (fix209): the last that the programs of the pane noted and the last it was heard to say.
 #[path = "server_stage.rs"]
 mod stage;
@@ -7460,6 +7483,12 @@ mod remote_parent_tests;
 #[cfg(test)]
 #[path = "server_quiet_tests.rs"]
 mod quiet_tests;
+
+/// The watch of the panes that looks at the programs in front of them at every tick while a pane is not quiet and one in thirty while every pane is, and the program that a
+/// quiet pane starts, which it sees up to twenty-one seconds later.
+#[cfg(test)]
+#[path = "server_pace_tests.rs"]
+mod pace_tests;
 
 /// What an agent may press at a helper's ask (the owner's `orch_power` A of 2026-10-24): it answers the helper's questions, may refuse its
 /// asks and may read them, but what a helper asks to be allowed is the user's to allow (`gate_input`, `guard_answer`).

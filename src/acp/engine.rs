@@ -262,6 +262,11 @@ pub(super) struct Telling {
 /// may ask it for all that was said.
 const BEAT: Duration = Duration::from_secs(1);
 
+/// How often the same is told, and the program is ticked, while the Thread sleeps: its agent was let go of to save what it holds, and the program that is left counts nothing and waits for
+/// nobody, so it need not wake each second to say that it is there. What comes with the beat comes up to this much later for a Thread that sleeps: the first word that a window which comes
+/// later hears (and so the rows that it asks for), and the notice of a bridge that died under it.
+const BEAT_ASLEEP: Duration = Duration::from_secs(5);
+
 /// The most that is kept to be told again: a long conversation replay can have
 /// tens of thousands of events before the window subscribes.
 pub(super) const MOST_KEPT: usize = 5 << 20;

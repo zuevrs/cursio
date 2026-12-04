@@ -454,6 +454,13 @@ pub enum Command {
     /// `cursio read`, `cursio send` and the like take as PANE. The pane's menu has the same line (`workspace/pane_number.rs`). Listed where a pane
     /// has the keyboard.
     CopyPaneNumber,
+    /// The Thread with the keyboard, put to sleep at the person's word: its agent is let go of now, with no wait and though the tab is in front, unless something of the Thread itself holds
+    /// (a turn, a question, a message in its queue, a command that runs, a draft that is being written, an agent that may not come back), and one line says which
+    /// (`workspace/asleep_watch.rs`). The pane's menu has the same line. Listed where the pane with the keyboard is a Thread whose agent is awake.
+    SleepThread,
+    /// Every Thread that is idle but the one with the keyboard, put to sleep at the person's word, each as `Sleep` does it; one line says how many went.
+    /// Listed where a Thread is awake that the keyboard is not in.
+    SleepIdleTabs,
     /// The file that is open in the viewer, as it was at `HEAD`, at the branch the project grows from, or at one of the last commits that touched it:
     /// a list to pick from, then the file read only (`workspace/card/preview/at_revision.rs`). Listed while a file of this Mac is open in the viewer.
     OpenFileAtRevision,
@@ -1054,6 +1061,8 @@ impl Command {
         Command::MoveTabUp,
         Command::MoveTabDown,
         Command::CopyPaneNumber,
+        Command::SleepThread,
+        Command::SleepIdleTabs,
         Command::OpenFileAtRevision,
         Command::GoBack,
         Command::GoForward,
@@ -1362,6 +1371,8 @@ impl Command {
             Command::MoveTabUp => tr_const!("Move tab up"),
             Command::MoveTabDown => tr_const!("Move tab down"),
             Command::CopyPaneNumber => tr_const!("Copy pane number"),
+            Command::SleepThread => tr_const!("Sleep"),
+            Command::SleepIdleTabs => tr_const!("Sleep idle tabs"),
             Command::OpenFileAtRevision => tr_const!("Open file at revision\u{2026}"),
             Command::GoBack => tr_const!("Back"),
             Command::GoForward => tr_const!("Forward"),
@@ -1828,6 +1839,8 @@ impl Command {
             | Command::ClearViewed
             | Command::ContinueFromSummary
             | Command::CopyPaneNumber
+            | Command::SleepThread
+            | Command::SleepIdleTabs
             | Command::ChangeOptionKeyBehavior
             | Command::ChangeCursorBlinkInterval
             | Command::ToggleActivityIdle
@@ -2240,6 +2253,8 @@ impl Command {
             Command::MoveTabUp => tr_const!("move tab up higher earlier above reorder shift order list sidebar vertical"),
             Command::MoveTabDown => tr_const!("move tab down lower later below reorder shift order list sidebar vertical"),
             Command::CopyPaneNumber => tr_const!("copy pane number id which cursio ps whoami read send keys target address agent worker helper clipboard identifier"),
+            Command::SleepThread => tr_const!("sleep asleep rest thread agent idle quiet let go free save memory ram program now this tab"),
+            Command::SleepIdleTabs => tr_const!("sleep asleep rest idle quiet threads agents tabs all every others let go free save memory ram program now"),
             Command::OpenFileAtRevision => tr_const!("file revision commit version history git show view older previous earlier head base branch read only preview as it was at"),
             Command::GoBack => tr_const!("back previous place history return undo navigate tab file earlier last visited came from browser arrow"),
             Command::GoForward => tr_const!("forward next place history redo navigate tab file later again after went back browser arrow"),

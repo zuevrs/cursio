@@ -85,3 +85,34 @@ fn the_source_of_the_system_is_made_once_for_all_that_hear() {
     let made = listen(|_| false);
     assert_eq!(listen(|_| false), made);
 }
+
+#[test]
+fn the_shortest_wait_is_the_one_the_last_word_of_trouble_asks() {
+    assert_eq!(SHORTEST_QUIET, Duration::from_secs(120));
+    assert_eq!(Pressure::Critical.answer().agents_quiet_for, Some(SHORTEST_QUIET), "one number, not two");
+}
+
+#[test]
+fn the_number_of_agents_kept_awake_is_six_at_sixteen_gigabytes_and_grows_with_the_memory_between_four_and_twenty_four() {
+    const GIB: u64 = 1 << 30;
+    assert_eq!(limit_for(Some(16 * GIB)), 6, "where it starts");
+    assert_eq!(limit_for(None), 6, "a computer that does not say has the start");
+    assert_eq!(limit_for(Some(0)), 6, "and so has one that says nothing useful");
+    assert_eq!(limit_for(Some(8 * GIB)), 4, "never fewer than four");
+    assert_eq!(limit_for(Some(18 * GIB)), 6);
+    assert_eq!(limit_for(Some(32 * GIB)), 12);
+    assert_eq!(limit_for(Some(64 * GIB)), 24);
+    assert_eq!(limit_for(Some(512 * GIB)), 24, "never more than twenty-four");
+    assert_eq!(limit_for(Some(u64::MAX)), 24, "a number too big for the sum is the most");
+    // A test is told no memory, so the number it sees is the start on every computer.
+    assert_eq!(awake_limit(), 6);
+}
+
+#[test]
+fn the_memory_of_a_linux_computer_is_its_total_line_in_bytes() {
+    assert_eq!(mem_total("MemTotal:       16000000 kB\nMemFree:  1 kB\n"), Some(16_000_000 * 1024));
+    assert_eq!(mem_total("MemFree: 12 kB\nMemTotal: 7 kB\n"), Some(7 * 1024), "the line is found wherever it stands");
+    assert_eq!(mem_total("MemFree: 12 kB\n"), None);
+    assert_eq!(mem_total("MemTotal: lots kB\n"), None);
+    assert_eq!(mem_total("MemTotal:\n"), None);
+}

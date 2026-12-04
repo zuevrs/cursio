@@ -115,7 +115,7 @@ impl Workspace {
                 alone: panes.len() == 1,
                 kept: tab.pinned,
                 stand: Stand::of(state, pane.attention),
-                busy: own.is_some_and(|own| own.working || own.asking || own.queued > 0 || own.runs_something),
+                busy: own.is_some_and(|own| own.at_work()),
                 draft: pane.chat.as_ref().is_some_and(|chat| !chat.read(cx).draft(cx).trim().is_empty()),
                 in_front: front == Some(tab.id),
             };

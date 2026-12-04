@@ -4155,8 +4155,8 @@ The index is a file only you can read; it never leaves this Mac. Off deletes it.
 The index is a file only you can read; it never leaves this computer. Off deletes it.	Индекс — файл, который можете читать только вы; он никогда не покидает этот компьютер. Если выключено, он удаляется.
 Retry when the server fails	Повторять при сбое сервера
 A turn that the service failed before the agent did anything is sent again, up to 3 times, after 8, 16 and 32 seconds. Off: you press Try again.	Ход, на котором сервис дал сбой до того, как агент что-либо сделал, отправляется снова — до 3 раз, через 8, 16 и 32 секунды. Выключено: вы нажимаете «Повторить».
-Let idle Threads sleep	Давать простаивающим Тредам засыпать
-A Thread that has been quiet lets its agent go to save memory. Your next message wakes it.	Тред, в котором давно тихо, отпускает своего агента, чтобы сэкономить память. Ваше следующее сообщение его разбудит.
+Let idle tabs sleep	Давать простаивающим вкладкам засыпать
+An idle Thread or agent lets go of its program to save memory; your next message brings it back. It also happens sooner when many are idle.	Простаивающий Тред или агент отпускает свою программу, чтобы сэкономить память; ваше следующее сообщение вернёт её. Это случается и раньше, когда простаивающих много.
 Starts each agent back in its session when Cursio reopens	Запускает каждого агента заново в его сессии, когда Cursio открывается снова
 Programs to follow	Программы для отслеживания
 Agents in the palette	Агенты в палитре
@@ -5635,6 +5635,31 @@ Its agent was let go to save memory.	Его агент был отпущен, ч
 Your next message wakes it.	Ваше следующее сообщение разбудит его.
 Services…	Службы…
 Wake this Thread	Разбудить этот Тред
+# The person's own Sleep of a Thread, the line of the pane's menu and the two lines of the palette, and the tip of the chip of a Thread that sleeps (src/workspace/asleep.rs, asleep_watch.rs, pane_view.rs)
+Sleep	Усыпить
+Sleep idle tabs	Усыпить простаивающие вкладки
+sleep asleep rest thread agent idle quiet let go free save memory ram program now this tab	усыпить спит сон отдых тред агент простой тихо отпустить освободить сэкономить память оперативная программа сейчас эта вкладка
+sleep asleep rest idle quiet threads agents tabs all every others let go free save memory ram program now	усыпить спит сон отдых простой тихо треды агенты вкладки все каждая остальные отпустить освободить сэкономить память оперативная программа сейчас
+{n} idle tab put to sleep	Усыплена {n} простаивающая вкладка	Усыплено {n} простаивающие вкладки	Усыплено {n} простаивающих вкладок
+No idle tab could sleep now	Сейчас ни одна простаивающая вкладка не может уснуть
+It is asleep already	Он уже спит
+Not now: it is starting	Не сейчас: он запускается
+Not now: it is signing in	Не сейчас: он входит в аккаунт
+Its agent has ended: there is nothing to put to sleep	Его агент завершил работу: усыплять нечего
+Not now: it is working	Не сейчас: он работает
+Not now: it waits for your answer	Не сейчас: он ждёт вашего ответа
+Not now: a message waits in its queue	Не сейчас: в его очереди ждёт сообщение
+Not now: something it started is still running	Не сейчас: то, что он запустил, ещё работает
+It cannot sleep: it has no session to come back to	Он не может уснуть: у него нет сессии, к которой можно вернуться
+Not now: nothing has been said in it yet	Не сейчас: в нём ещё ничего не сказано
+It cannot sleep: its agent may not come back with what was said	Он не может уснуть: его агент может вернуться без того, что было сказано
+It cannot sleep: its agent did not say that it comes back	Он не может уснуть: его агент не сообщил, что умеет возвращаться
+Not now: you are writing in it	Не сейчас: вы пишете в нём
+It had been quiet for as long as Settings says. Your next message wakes it.	В нём было тихо столько, сколько указано в Настройках. Ваше следующее сообщение разбудит его.
+Many were idle, and it had been quiet the longest. Your next message wakes it.	Простаивающих было много, а в нём было тихо дольше всех. Ваше следующее сообщение разбудит его.
+It is a helper that finished and was read. Your next message wakes it.	Это помощник, который закончил работу и чей итог прочитан. Ваше следующее сообщение разбудит его.
+You put it to sleep. Your next message wakes it.	Вы его усыпили. Ваше следующее сообщение разбудит его.
+The computer was short of memory. Your next message wakes it.	Компьютеру не хватало памяти. Ваше следующее сообщение разбудит его.
 Go to {name}	Перейти к {name}
 Set up {}	Настроить {}
 Restart it to see its state	Перезапустите его, чтобы увидеть состояние

@@ -6,11 +6,11 @@ use super::*;
 use crate::testkit::small::log_of;
 
 /// A Claude Code Thread: its card says that it comes back from its session.
-fn claude() -> Options {
+pub(super) fn claude() -> Options {
     Options { command: vec!["/opt/fake/claude".into(), "--acp".into()], ..chatty() }
 }
 
-fn comes_back() -> Value {
+pub(super) fn comes_back() -> Value {
     json!({"loadSession": true})
 }
 
@@ -35,7 +35,7 @@ fn who_it_is(id: u64, capabilities: Value) -> Value {
 }
 
 /// A Thread with one turn behind it that waits for the next: nothing at work, nothing queued.
-fn waiting_thread(options: Options, capabilities: Value) -> Talk {
+pub(super) fn waiting_thread(options: Options, capabilities: Value) -> Talk {
     let mut talk = Talk::new(options);
     up_with(&mut talk, capabilities);
     assert_eq!(talk.sent[1]["method"], "session/new");
@@ -252,4 +252,44 @@ fn the_log_of_a_thread_keeps_its_quiet_notes_through_a_sleep_and_a_wake_and_desc
     log.apply(chat::Event::Asleep { on: true });
     log.apply(chat::Event::Reset);
     assert!(!log.asleep && log.can_wake);
+}
+
+/// What the server tells a Thread of one of its helpers (`SubagentWake`): the end of it, its ask, its failure, or that it has shown nothing for a quarter of an hour (`server_quiet`).
+fn helper_tells(state: crate::wire::AgentState, message: &str, report: &str) -> chat::Input {
+    chat::Input::SubagentWake(crate::wire::SubagentWake {
+        background: 0,
+        parent_pane: 1,
+        child_pane: 5,
+        child_name: Some("helper-5".into()),
+        state,
+        message: Some(message.into()),
+        ask: None,
+        report: Some(report.into()),
+        waited: false,
+    })
+}
+
+#[test]
+fn what_a_helper_reports_asks_or_fails_with_and_its_silence_of_a_quarter_of_an_hour_each_bring_back_a_thread_that_sleeps() {
+    use crate::wire::AgentState;
+    // The helper that has finished is not what holds a Manager awake (`asleep_watch::runs_for`), so the Manager goes to sleep with its helpers about: whatever they say next is its
+    // reason to be up, and the program is begun again for the session it had, with what was said.
+    let tells = [
+        ("its report", helper_tells(AgentState::Done, "all done", "[cursio] pane 5 (helper-5) finished in 3s. Its last answer: \"all done\"")),
+        ("its ask", helper_tells(AgentState::Waiting, "Run the tests?", "[cursio] pane 5 (helper-5) needs you: Run the tests?")),
+        ("its failure", helper_tells(AgentState::Error, "exit 1", "[cursio] pane 5 (helper-5) failed: exit 1")),
+        ("its silence of 15 minutes", helper_tells(AgentState::Working, "helper-5 has shown nothing for 15 minutes", "[cursio] pane 5 (helper-5) has shown nothing for 15 minutes")),
+    ];
+    for (what, tell) in tells {
+        let mut talk = waiting_thread(claude(), comes_back());
+        talk.says(chat::Input::Sleep);
+        assert_eq!(talk.sleeps, 1, "{what}: the Thread sleeps first");
+        talk.heard();
+        talk.says(tell);
+        assert_eq!(talk.wakes, ["s1"], "{what}: the program is begun again, for the session it had");
+        let load = loads_session(&mut talk);
+        talk.hears(json!({"jsonrpc": "2.0", "id": load["id"], "result": {}}));
+        let prompts = prompts_sent(&talk);
+        assert!(prompts.last().is_some_and(|prompt| prompt.contains("pane 5")), "{what}: the agent is told of it once it is up: {prompts:?}");
+    }
 }

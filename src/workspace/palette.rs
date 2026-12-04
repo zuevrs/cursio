@@ -916,6 +916,10 @@ impl Workspace {
                     Command::MoveToWindow => front.is_some_and(|tab| self.can_move_to_window(tab.focused, cx) || self.can_move_back_to_window(tab.focused, cx)),
                     // Any pane has a number: the one `cursio ps` prints for it. A window with no tab has no pane.
                     Command::CopyPaneNumber => front.is_some_and(|tab| self.panes.contains_key(&tab.focused)),
+                    // The Thread with the keyboard, where its agent is up: one that sleeps has nothing to let go of, and a pane that is no Thread has no agent to.
+                    Command::SleepThread => front.is_some_and(|tab| self.can_be_put_to_sleep(tab.focused, cx)),
+                    // Any Thread whose agent is up but the one with the keyboard: `Sleep` is the line for that one.
+                    Command::SleepIdleTabs => front.is_some_and(|tab| self.panes.keys().any(|id| *id != tab.focused && self.can_be_put_to_sleep(*id, cx))),
                     // The list is drawn over the panes of a window that has a tab: the window with none draws no overlay (`empty_window::NOT_HEARD`).
                     Command::Notices => front.is_some(),
                     // A Terminal's screen is what it reads: a Thread and the Browser have none, and a Windows palette has no such panel (`Command::only_on_a_mac`).
