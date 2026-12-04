@@ -81,7 +81,7 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     ),
     // Mended to the new fact (fix471): `warm_on_screen` says that the adapter is held from the moment the agent's own screen is up; OpenCode and Cursor Agent say it.
     // Mended to the new fact (the measurement of 2026-11-25): Cursor Agent's card now gives `warm_initialize` too (1.31 s), the time that makes holding its adapter worth it.
-    (VendorId::Cursor, &["handle_custom_rpc", "failure_in_answer", "kindless_title_words", "warm_on_screen", "warm_initialize"]),
+    (VendorId::Cursor, &["handle_custom_rpc", "failure_in_answer", "kindless_title_words", "warm_on_screen", "warm_initialize", "extract_task_subagent"]),
     // Mended to the new fact: `starts_own_turns` says that the 2 line begins turns of its own that no prompt of ours opened (a helper's report, a queued message) and the Thread follows them.
     // Mended to the new fact: `asks_by_itself` says that the 2 line puts its questions with `elicitation/create`, which the Thread shows as its card, so it is given no question tool of ours.
     // Mended to the new fact: `read_result_without_numbers` is OpenCode 2's header and numbered lines of a read (`1: alpha`), of which the row of the call keeps the lines of the file.

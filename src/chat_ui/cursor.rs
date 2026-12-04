@@ -44,11 +44,16 @@ pub(super) fn dirs_shown(paths: &[&str]) -> Vec<String> {
 
 /// How many child agents (the background tasks of the turn) the turn that the footer at `footer` ends started and saw through to their
 /// end: the calls that start a child and are done. The turn is the one that `chat::run_of` says (b5053): what lies since the footer before it, a message that the person steered into it
-/// being a part of it and no beginning of another; in what was told again from a session (the first `history` items, which have no footers) a message begins a turn.
+/// being a part of it and no beginning of another; in what was told again from a session (the first `history` items, which have no footers) a message begins a turn. A child that is listed under
+/// a call that starts a child itself (the helper that an agent's roster names, a helper's own helper) is the one that call began, as the head `Started 1 agent` counts it, and is not counted twice.
 pub(super) fn finished_children(items: &[Item], history: usize, footer: usize) -> usize {
     let end = footer.min(items.len());
     let start = chat::run_of(items, history, end).map_or(0, |run| run.start);
-    items[start..end].iter().filter(|item| matches!(item, Item::Tool(tool) if chat_tools::starts_child(tool) && tool.state == chat::ToolState::Done)).count()
+    let turn = &items[start..end];
+    let under_a_call = |tool: &chat::Tool| {
+        tool.parent.as_deref().is_some_and(|parent| turn.iter().any(|item| matches!(item, Item::Tool(call) if call.id == parent && call.id != tool.id && chat_tools::starts_child(call))))
+    };
+    turn.iter().filter(|item| matches!(item, Item::Tool(tool) if chat_tools::starts_child(tool) && tool.state == chat::ToolState::Done && !under_a_call(tool))).count()
 }
 
 /// What the line under the answer says of them, in the two parts that a line of work has (b4870): the verb and what it was done to, `Monitored` and `background task, 1 complete`, which is how

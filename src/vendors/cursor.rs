@@ -239,11 +239,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
 };
 
-/// What kind each of Cursor Agent's modes is (`mode_look`): `plan` plans, `ask` only reads (its own Plan and Ask modes are read only, `POWER` below), and `agent` is the mode
-/// of its approval setting, which no frame says anything about, so it is `Other`.
+/// What kind each of Cursor Agent's modes is (`mode_look`): `plan` plans, `ask` only reads (its own Plan and Ask modes are read only, `POWER` below), and the Agent mode is the mode
+/// of its approval setting, which no frame says anything about, so it is `Other`. Cursor's own program names that mode `agent` and the unified program (2.0.9) names it `default`,
+/// with the name Agent (read from its `session/new`, 2026-12-04): a mode that the card did not name leaves the chip with the look it had, so going back from Plan to Agent kept the
+/// Plan look.
 const MODE_LOOK: super::mode_look::ModeLook = {
     use super::mode_look::ModeKind::*;
-    super::mode_look::ModeLook { modes: &[("agent", Other), ("plan", Plan), ("ask", ReadOnly)], others: &[] }
+    super::mode_look::ModeLook { modes: &[("agent", Other), ("default", Other), ("plan", Plan), ("ask", ReadOnly)], others: &[] }
 };
 
 /// Cursor Agent's reader of what runs now: its persistent sessions, asked of tmux (`sessions::cursor_persistent`). It runs off the window's thread, about once a minute, so it is also where the
@@ -914,12 +916,52 @@ impl VendorAcpQuirks for CursorQuirks {
         failure_said_as_answer(answer)
     }
 
+    /// The helper that the unified program (2.0.9) ends: its `spawn_subagent` call's last update says who the helper was and what it cost (`unified_helper`), so that the roster has the row
+    /// and the call's card says its numbers.
+    fn extract_task_subagent(&self, update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {
+        unified_helper(update, raw?)
+    }
+
     /// The last update of a sub-task's call carries its title again with `unspecified:` in front (the real Cursor Agent, `fix185`: `Task: Count files
     /// in current folder` ended as `unspecified: Count files in current folder`). `other` and `unknown` were not seen: they are the same sort of word
     /// (the protocol's own `other` kind, and a tool with no name) and are taken the same way, as the task that asked for this fact says.
     fn kindless_title_words(&self) -> &'static [&'static str] {
         &["unspecified", "other", "unknown"]
     }
+}
+
+/// A word of `from` that is there and not empty, trimmed.
+fn trimmed_word<'a>(from: Option<&'a Value>, key: &str) -> Option<&'a str> {
+    from.and_then(|from| json_text(from, key)).map(str::trim).filter(|words| !words.is_empty())
+}
+
+/// The helper of the unified `cursor-agent` (2.0.9, recorded on 2026-12-04 from a real helper turn, `tests/cursor_unified_helper.rs`). Its call is `spawn_subagent`: the input has the
+/// `description` and the `prompt`, and the update that completes it says in `rawOutput` `{"type": "SubagentCompleted", subagent_id, subagent_type, output, tool_calls, turns, duration_ms}`.
+/// The same numbers come once more as the program's own notification `subagent_finished` with `will_wake`, beside the `subagent_spawned` that opened the helper: those two are
+/// notifications of its own (`_x.ai/session_notification`) that the Thread does not read, because this update already ends the card and says all that they say of a helper that the
+/// call waited for. A helper that runs in the background (`run_in_background`) was not recorded, and what its call says is not known.
+pub(crate) fn unified_helper(update: &Value, raw: &Value) -> Option<Vec<plan::Subagent>> {
+    if json_text(raw, "type") != Some("SubagentCompleted") {
+        return None;
+    }
+    let id = trimmed_word(Some(raw), "subagent_id")?;
+    let input = update.get("rawInput");
+    let agent = trimmed_word(Some(raw), "subagent_type").unwrap_or("subagent");
+    let description = trimmed_word(input, "description").or_else(|| trimmed_word(Some(update), "title")).unwrap_or(agent);
+    let task = trimmed_word(input, "prompt").unwrap_or(description);
+    let number = |key: &str| raw.get(key).and_then(Value::as_u64).unwrap_or(0);
+    Some(vec![plan::Subagent {
+        id: id.to_string(),
+        index: 0,
+        agent: agent.to_string(),
+        source: "cursor".to_string(),
+        description: description.to_string(),
+        status: plan::AgentStatus::Completed,
+        task: task.to_string(),
+        parent_call: trimmed_word(Some(update), "toolCallId").map(str::to_string),
+        glance: Some(plan::Glance { tool_count: number("tool_calls"), millis: number("duration_ms"), ..plan::Glance::default() }),
+        ..plan::Subagent::default()
+    }])
 }
 
 /// The sentences that Cursor Agent's prompt sends as an agent message when it fails, and what each is (`failure_said_as_answer`). They are

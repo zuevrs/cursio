@@ -11,6 +11,7 @@ mod ask_cells;
 mod auth;
 mod cursor_pairs;
 mod cursor_unified_sign_in;
+mod cursor_unified_helper;
 mod dead_ends;
 mod hostile;
 mod device_rows;

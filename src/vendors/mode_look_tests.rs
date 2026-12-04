@@ -104,3 +104,14 @@ fn every_agent_with_a_plan_mode_draws_it_as_a_plan() {
         }
     }
 }
+
+#[test]
+fn both_programs_that_cursor_agent_can_be_name_their_agent_mode() {
+    // The unified program (2.0.9) calls its Agent mode `default` and Cursor's own program calls it `agent`: a mode that the card does not name leaves the chip with the look it had, so going back
+    // from Plan to Agent kept the Plan look.
+    let look = VendorId::Cursor.spec().mode_look;
+    assert_eq!(look.mode_kind("agent"), Some(ModeKind::Other));
+    assert_eq!(look.mode_kind("default"), Some(ModeKind::Other));
+    assert_eq!(look.mode_kind("plan"), Some(ModeKind::Plan));
+    assert_eq!(look.mode_kind("ask"), Some(ModeKind::ReadOnly));
+}

@@ -17,8 +17,8 @@ const PARENT_KEYS: [&str; 6] = [
     "parent_id",
 ];
 
-/// The names under which agents call the tool that starts a child, as `_meta` or `name` say it (case does not matter).
-const CHILD_TOOLS: [&str; 7] = ["task", "agent", "subagent", "sub_agent", "spawn_agent", "spawnagent", "delegate"];
+/// The names under which agents call the tool that starts a child, as `_meta` or `name` say it (case does not matter). `spawn_subagent` is the unified `cursor-agent`'s (2.0.9).
+const CHILD_TOOLS: [&str; 8] = ["task", "agent", "subagent", "sub_agent", "spawn_agent", "spawnagent", "delegate", "spawn_subagent"];
 
 /// What kind of call that starts a child it is, as the window is told: a kind of its own, since none of those of the protocol says it.
 pub(super) const KIND: &str = "subagent";
@@ -44,7 +44,17 @@ pub(super) fn parent_of(update: &Value) -> Option<String> {
 
 /// The name that the agent calls the tool by: `_meta` (`claudeCode`, `cursor`, `codex`, `opencode`, `pi`), or the `name` of the call.
 pub(super) fn name_of(update: &Value) -> Option<String> {
-    dialect::tool_name_of(update)
+    dialect::tool_name_of(update).or_else(|| structured_child_name(update))
+}
+
+/// The unified `cursor-agent` (2.0.9) marks each of its calls in `_meta["x.ai/tool"]` with a `name` and a `kind`, and gives the call that starts a helper the kind `task` (its name is
+/// `spawn_subagent`). The name is read for that kind alone, and on every frame of the call: only its first frame is titled with the name, and the later ones carry the helper's description.
+fn structured_child_name(update: &Value) -> Option<String> {
+    let tool = update.get("_meta")?.get("x.ai/tool")?;
+    if text(tool, "kind") != Some("task") {
+        return None;
+    }
+    text(tool, "name").map(str::trim).filter(|name| !name.is_empty()).map(str::to_string)
 }
 
 /// Whether a name is that of a tool that starts a child agent.

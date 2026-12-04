@@ -333,7 +333,7 @@ pub(super) fn canonical_tool_name(raw: &str) -> &'static str {
         | "codesearch" => "Grep",
         "glob" | "find" | "find_by_name" | "file_search" | "list_dir" | "list_directory" | "ls" => "Glob",
         "fetch" | "webfetch" | "web_fetch" | "websearch" | "web_search" => "WebFetch",
-        "task" | "subagent" | "sub_agent" | "agent" | "spawn_agent" | "spawnagent" | "delegate" => "Task",
+        "task" | "subagent" | "sub_agent" | "agent" | "spawn_agent" | "spawnagent" | "delegate" | "spawn_subagent" => "Task",
         "todowrite" | "todo_write" | "todoread" | "todo_read" | "update_todos" | "update_plan" | "todo" | "taskcreate" | "taskupdate"
         | "task_create" | "task_update" => "TodoWrite",
         "think" | "thinking" | "compact" => "Think",
