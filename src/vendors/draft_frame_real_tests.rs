@@ -445,6 +445,55 @@ fn the_frame_of_omp_is_what_the_screens_show() {
     assert!(matches!(frame.edge, super::draft_frame::Edge::Rules));
 }
 
+// ---- omp 19.0.0: the title of the session in the top rule (b5353) -----------------------------------------------------------------------------
+
+/// The lowest rows of the screen that omp 19.0.0 drew under an answer (the state `typed_after_answer` of the capture of 2026-12-04, kept here in the rows that
+/// the reader looks at: the cursor stood at column 18 of row 18): once a session has a title, omp draws it in the TOP rule of the box near its right end, and
+/// the captures of 18.16.0 (`real_screens/omp-18.16.0_*`) never had one. The lower rule and the status row are as they were.
+fn omp_19_screen(top: &str) -> String {
+    let bottom = "\u{2500}".repeat(110);
+    format!("{}\n PONG\n\n{top}\n\u{276f} half typed against\n{bottom}\n GLM-5.3-Flash \u{b7} live/work-c103-omp-110 \u{b7} 0.9%/1M\n", "\n".repeat(14))
+}
+
+fn omp_19_reads(top: &str) -> Option<String> {
+    read_at(&omp_card::DRAFT_FRAME, &omp_19_screen(top), 110, Some(Cursor { column: 18, row: 18 }))
+}
+
+#[test]
+fn the_box_of_omp_is_read_when_its_top_rule_carries_the_title_of_the_session() {
+    let titled = format!("{} PONG \u{2500}", "\u{2500}".repeat(103));
+    assert_eq!(titled.chars().count(), 110, "the row of the capture is as wide as the screen");
+    assert_eq!(omp_19_reads(&titled).as_deref(), Some("half typed again"), "the words of the box, and not the word that omp completed");
+    // A plain rule (omp 18.16.0, and a session that has no title yet) is read as it always was.
+    assert_eq!(omp_19_reads(&"\u{2500}".repeat(110)).as_deref(), Some("half typed again"));
+}
+
+#[test]
+fn a_title_of_wide_characters_in_the_top_rule_is_counted_in_cells_so_that_the_two_rules_are_as_wide_as_each_other() {
+    // Three wide characters take six cells: 101 glyphs, a space, the title, a space and one glyph are 110 cells in 107 characters.
+    let titled = format!("{} \u{65e5}\u{672c}\u{8a9e} \u{2500}", "\u{2500}".repeat(101));
+    assert_eq!(titled.chars().count(), 107);
+    assert_eq!(omp_19_reads(&titled).as_deref(), Some("half typed again"));
+}
+
+#[test]
+fn a_row_with_words_in_it_is_the_top_of_the_box_only_as_a_rule_with_a_title_that_is_as_wide_as_the_lower_rule() {
+    let rule = |count: usize| "\u{2500}".repeat(count);
+    let others = [
+        // A line of the reply, no rule at all.
+        "Reply with the single word PONG and nothing else.".to_string(),
+        // No glyph closes it, no title, no space before the title, too short a run in front, and one cell too wide for the lower rule.
+        format!("{} PONG", rule(104)),
+        format!("{} \u{2500}", rule(108)),
+        format!("{}PONG \u{2500}", rule(103)),
+        format!("{} PONG \u{2500}", rule(5)),
+        format!("{} PONG \u{2500}", rule(104)),
+    ];
+    for top in others {
+        assert_eq!(omp_19_reads(&top), None, "{top:?} is not the top rule of this box");
+    }
+}
+
 // ---- OpenCode 1.19.0: a box of bars (b4734) ----------------------------------------------------------------------------------------------
 
 #[test]

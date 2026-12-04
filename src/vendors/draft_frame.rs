@@ -451,7 +451,8 @@ fn is_indented(frame: &DraftFrame, row: &str) -> bool {
     row.chars().take(frame.indent).filter(|&ch| ch == ' ').count() == frame.indent
 }
 
-/// The width of a rule, when the row is one: nothing but rule glyphs and the corners of a box, and at least `MIN_RULE` of the glyphs.
+/// The width of a rule, when the row is one: nothing but rule glyphs and the corners of a box, and at least `MIN_RULE` of the glyphs. The top rule of
+/// omp's box may carry the title of the session (`titled_rule_width`).
 fn rule_width(row: &str) -> Option<usize> {
     let mut glyphs = 0;
     let mut width = 0;
@@ -459,11 +460,27 @@ fn rule_width(row: &str) -> Option<usize> {
         match ch {
             '\u{2500}' | '\u{2501}' | '\u{2550}' => glyphs += 1,
             '\u{256d}' | '\u{256e}' | '\u{2570}' | '\u{256f}' | '\u{250c}' | '\u{2510}' | '\u{2514}' | '\u{2518}' => {}
-            _ => return None,
+            _ => return titled_rule_width(row),
         }
         width += 1;
     }
     (glyphs >= MIN_RULE).then_some(width)
+}
+
+/// A rule that has words in it: omp 19.0.0 draws the title of a session near the right end of the top rule of its box once the session has one (the
+/// captures of omp 18.16.0 had none). It is a run of at least `MIN_RULE` rule glyphs, a space, the title, a space and one rule glyph or more, and nothing
+/// else. The width is counted in the cells the row takes on the screen, as the lower rule's is, because a title may have wide characters.
+fn titled_rule_width(row: &str) -> Option<usize> {
+    let is_glyph = |ch: char| matches!(ch, '\u{2500}' | '\u{2501}' | '\u{2550}');
+    let lead = row.chars().take_while(|&ch| is_glyph(ch)).count();
+    if lead < MIN_RULE {
+        return None;
+    }
+    let body = row.trim_start_matches(is_glyph).strip_prefix(' ')?;
+    let closed = body.trim_end_matches(is_glyph);
+    let tail = body.chars().count() - closed.chars().count();
+    let title = closed.strip_suffix(' ')?;
+    (tail > 0 && !title.trim().is_empty()).then(|| lead + 1 + title.width() + 1 + tail)
 }
 
 /// Cuts the box where the agent's cursor stands, so that words the agent added after the person's (a dim completion, a suggestion of the next message)
