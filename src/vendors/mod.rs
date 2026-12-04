@@ -1125,7 +1125,8 @@ pub trait VendorAcpQuirks: Send + Sync {
 
     /// Whether a message taken into the turn that is at work moves the command that the turn waits for to the background and lets it go on, as Claude Code's adapter does
     /// (`steer_into_turn_request`: the result of the command begins `Command was moved to the background`, seen with the real adapter): the Thread then offers `Move to background`
-    /// on the row of that command (b1699). `false` is the default: the steer of another agent is a message, and what it does to a command that runs is not said.
+    /// on the row of that command (b1699). `false` is the default: the steer of another agent is a message, and what it does to a command that runs is not said; it is read at the agent's next
+    /// step, after the command, so while a shell command runs the engine stops the turn and sends the message instead of steering it (`Engine::steer_in_agent`, OpenCode 2).
     fn steer_moves_command_to_background(&self) -> bool {
         false
     }

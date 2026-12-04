@@ -160,3 +160,63 @@ fn the_card_of_opencode_makes_the_request_of_the_session_and_the_prompt_and_a_bl
     assert!(card.steer_into_turn_request("s1", &json!([])).is_none(), "nothing to say");
     assert!(card.steer_into_turn_request("s1", &json!("words")).is_none(), "a prompt that is no list");
 }
+
+/// The shell command of a turn, as 2.4.4 tells it (its recording `v2_2.4.4_steering`: the call is `pending` with the title `shell`, then `in_progress` with the command as its title).
+fn command_runs(talk: &mut Talk, command: &str) {
+    talk.update(json!({"sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "shell", "title": "shell", "kind": "execute", "status": "pending"}));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "call_1", "title": command, "kind": "execute", "status": "in_progress", "rawInput": {"command": command}}));
+    talk.heard();
+}
+
+/// A real OpenCode 2 reads a message that is taken into the turn at its next step: its own recording of 2.4.4 answers `injected` at 5 s and acts on the message after a `sleep 12`,
+/// and a real 2.4.5 with a command of 91 seconds did not say the word it was asked for in a minute (the gate's cell `sendnow`). While a shell command runs, Send now stops the turn and
+/// sends the message at once, as it does for an agent that cannot be steered, whatever the agent said of steering.
+#[test]
+fn send_now_while_a_shell_command_runs_stops_the_turn_of_an_opencode_that_takes_a_message_in_and_sends_it_after() {
+    let mut talk = at_work("2.4.5", true);
+    command_runs(&mut talk, "sleep 91");
+    talk.says(chat::Input::Say { text: "Say BETA right now.".into(), files: vec![] });
+    talk.heard();
+    talk.says(chat::Input::SendNow { at: 0, text: "Say BETA right now.".into() });
+    assert_eq!(cancels(&talk), 1, "the turn is asked to stop: {:?}", talk.sent_methods());
+    assert!(steers(&talk).is_empty(), "no steer sits behind a command that runs: {:?}", talk.sent_methods());
+    assert_eq!(talk.engine.waiting(), ["Say BETA right now."], "the message waits for the stop");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+    assert_eq!(prompts_sent(&talk), ["first", "Say BETA right now."], "and goes as a turn of its own the moment the turn is over");
+}
+
+/// Command and Return in the field (`Say`, and at once `Send now` of the message that was just said) steers nothing either while a command runs.
+#[test]
+fn a_message_said_while_a_command_runs_and_sent_now_in_the_same_press_stops_the_turn_too() {
+    let mut talk = at_work("2.4.5", true);
+    command_runs(&mut talk, "sleep 91");
+    talk.says(chat::Input::Say { text: "Say BETA right now.".into(), files: vec![] });
+    talk.says(chat::Input::SendNow { at: 0, text: "Say BETA right now.".into() });
+    assert_eq!(cancels(&talk), 1, "{:?}", talk.sent_methods());
+    assert!(steers(&talk).is_empty(), "{:?}", talk.sent_methods());
+}
+
+/// Once the command is over (the call ended) the message is read at the next step, which is now: the steer is as it was.
+#[test]
+fn a_command_that_has_ended_no_longer_holds_a_steer_back() {
+    let mut talk = at_work("2.4.5", true);
+    command_runs(&mut talk, "sleep 91");
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "call_1", "status": "completed"}));
+    talk.heard();
+    talk.says(chat::Input::Say { text: "Say BETA right now.".into(), files: vec![] });
+    talk.says(chat::Input::SendNow { at: 0, text: "Say BETA right now.".into() });
+    assert_eq!(cancels(&talk), 0, "{:?}", talk.sent_methods());
+    assert_eq!(steers(&talk).len(), 1, "{:?}", talk.sent_methods());
+}
+
+/// A command that waits to be allowed (`pending`) has not run, so there is nothing for a steer to sit behind.
+#[test]
+fn a_command_that_waits_to_be_allowed_does_not_hold_a_steer_back() {
+    let mut talk = at_work("2.4.5", true);
+    talk.update(json!({"sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "shell", "title": "shell", "kind": "execute", "status": "pending"}));
+    talk.heard();
+    talk.says(chat::Input::Say { text: "Say BETA right now.".into(), files: vec![] });
+    talk.says(chat::Input::SendNow { at: 0, text: "Say BETA right now.".into() });
+    assert_eq!(cancels(&talk), 0, "{:?}", talk.sent_methods());
+    assert_eq!(steers(&talk).len(), 1, "{:?}", talk.sent_methods());
+}

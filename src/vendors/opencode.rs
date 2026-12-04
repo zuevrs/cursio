@@ -375,7 +375,9 @@ impl VendorAcpQuirks for OpenCodeQuirks {
     /// with the session and the prompt answers `injected`, or `promptRequired` with the reason `noRunningTurn` when no turn is at work, and it needs no opt-in to say
     /// that, so the request has no `_meta` (Claude Code's adapter wants one). It says so at the top of its `initialize` answer (`_meta.steering.supported`) and the
     /// engine asks only an agent that did, so OpenCode 1.19.0, which says nothing, keeps stopping the turn and sending the message. Seen with a real 2.4.4 on 2026-12-04: it answered
-    /// `{"outcome": "injected"}` while a turn was at work, and `promptRequired` (`noRunningTurn`) when none was.
+    /// `{"outcome": "injected"}` while a turn was at work, and `promptRequired` (`noRunningTurn`) when none was. The message is read at the next step of the turn, so while a shell command
+    /// runs it waits for the command (the same recording: acted on after a `sleep 12`; a real 2.4.5 with a command of 91 s said nothing of it for a minute) and the engine stops the
+    /// turn instead (`Engine::steer_in_agent`: this card does not move the command to the background).
     fn steer_into_turn_request(&self, session_id: &str, prompt: &Value) -> Option<(&'static str, Value)> {
         if session_id.trim().is_empty() || prompt.as_array().is_none_or(|blocks| blocks.is_empty()) {
             return None;

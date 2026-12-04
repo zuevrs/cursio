@@ -242,3 +242,37 @@ fn a_message_that_opencode_2_refuses_for_a_turn_of_its_own_is_sent_again_until_i
     assert_eq!(dones(&told), [(chat::How::Fine, "done".to_string())], "{told:?}");
     assert!(notes(&told).iter().all(|(_, bad)| !bad), "{told:?}");
 }
+
+/// What the model says after its turn has ended: OpenCode 2 starts a helper in the background and the model says so (`Launched one helper to count the files; I'll report the number
+/// when it finishes`, a real 2.4.5 on 2026-12-05), and the number comes later, in one run inside the same turn and in another after the turn's end. After the end it is the words of a
+/// turn of the agent's own, and the Thread shows them as it shows the first ones, with the turn at work and then over.
+#[test]
+fn the_number_that_a_helper_reports_after_the_turn_of_the_prompt_has_ended_is_said_in_the_thread() {
+    let mut talk = Talk::new(Options { command: vec!["opencode".into(), "acp".into()], prompt: Some("Count the files with a helper.".into()), ..chatty() });
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": hello("2.4.5")}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    assert_eq!(prompts_sent(&talk), ["Count the files with a helper."]);
+    talk.update(words("Launched one helper to count the files; I'll report the number when it finishes."));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    let told = talk.heard();
+    assert_eq!(dones(&told).len(), 1, "the turn of the prompt is over: {told:?}");
+
+    // The helper ends and the model says the number: no prompt is open.
+    talk.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "msg_late", "content": {"type": "text", "text": "The helper counted 12 files."}}));
+    let late = talk.heard();
+    assert!(late.iter().any(|event| matches!(event, chat::Event::Started)), "the Thread says that the agent is at work again: {late:?}");
+    let said: String = late
+        .iter()
+        .filter_map(|event| match event {
+            chat::Event::Said { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(said.contains("The helper counted 12 files."), "the number is in the Thread: {late:?}");
+    assert_eq!(prompts_sent(&talk).len(), 1, "no prompt was sent for it");
+
+    pass(&mut talk, Duration::from_secs(13));
+    let over = talk.heard();
+    assert_eq!(dones(&over), [(chat::How::Fine, "done".to_string())], "and that turn ends as the others do: {over:?}");
+}

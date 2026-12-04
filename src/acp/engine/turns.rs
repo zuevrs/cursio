@@ -700,8 +700,11 @@ impl Engine {
             vendor.acp_quirks.steer_turn_request(&session, &expected_turn, &saying.text)
         };
         // An agent that said it takes a message into the turn that runs is given it so, as the blocks that a prompt of it would carry. One that
-        // did not say so keeps the stop-and-send way whatever its card says.
-        let into_turn_msg = if notice_msg.is_none() && request_msg.is_none() && self.steering && !self.opts.omp_rpc {
+        // did not say so keeps the stop-and-send way whatever its card says. So does one whose steer sits behind a shell command that runs: it reads the message at its next step, which
+        // for OpenCode 2 is after the command (its own recording of 2.4.4: `injected` at 5 s, the message acted on after the command of 12 s; a real 2.4.5 with a command of 91 s did not
+        // say the word it was asked for in a minute), and a person who pressed Send now meant now. Claude Code's adapter moves the command to the background, so it is steered.
+        let steer_sits_behind_command = self.transcript.command_runs() && !vendor.acp_quirks.steer_moves_command_to_background();
+        let into_turn_msg = if notice_msg.is_none() && request_msg.is_none() && self.steering && !self.opts.omp_rpc && !steer_sits_behind_command {
             vendor.acp_quirks.steer_into_turn_request(&session, &self.prompt_of(&saying))
         } else {
             None
