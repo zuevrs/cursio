@@ -332,6 +332,18 @@ impl Blocks {
         self.list.iter().rev().find(|block| !block.running && block.output_range.is_some())
     }
 
+    /// The last line that the last command printed, when that command failed: what a program that did not start said last, such as
+    /// `Unrecognized flag: --model in command opencode`. It is the last row of the output that has anything in it, rows that wrapped joined as the
+    /// terminal joins them, and trimmed. None where the last command ran well, is still running, printed nothing (the rows of a long command that
+    /// wrapped are the command and not what it printed) or was not marked, and where the pane is on a screen of its own.
+    pub fn last_failed_line<T: EventListener>(&self, term: &Term<T>) -> Option<String> {
+        let block = self.list.last().filter(|block| !block.running && matches!(block.exit, Some(code) if code != 0))?;
+        let (first, last) = block.output_range?;
+        let from = Line(first.0.max(last.0 - FAILED_TAIL_ROWS));
+        let text = term.bounds_to_string(Point::new(from, Column(0)), Point::new(last, term.last_column()));
+        text.lines().rev().map(str::trim).find(|line| !line.is_empty()).map(str::to_string)
+    }
+
     /// The row the prompt before the one at `top` began on: where a jump back from the top of the view goes.
     pub fn previous_prompt(&self, top: Line) -> Option<Line> {
         let at = self.prompts.partition_point(|start| *start < top);
@@ -476,6 +488,10 @@ impl Tick {
 
 /// How many rows a prompt may be, for the scan below the view to find the mark of a prompt that begins in it.
 const REACH: i32 = 12;
+
+/// How many of the last rows of a failed command's output are read for its last line (`Blocks::last_failed_line`): a command that printed ten
+/// thousand rows is not read from its first.
+const FAILED_TAIL_ROWS: i32 = 40;
 
 /// The blocks that begin on the rows from `top` to `bottom`: a scan of those rows and a few below them, which is all a
 /// frame can afford, and which is what the gutter draws.
@@ -1250,6 +1266,8 @@ fn is_plausible_branch_token(s: &str) -> bool {
         && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.'))
 }
 
+#[cfg(test)]
+mod failed_line_tests;
 #[cfg(test)]
 mod found_tests;
 #[cfg(test)]

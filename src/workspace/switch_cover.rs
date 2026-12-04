@@ -52,6 +52,8 @@ const NOTE_LASTS: Duration = Duration::from_secs(8);
 /// said in the size of a row.
 const FAILURE_SIZE: f32 = crate::chat_ui::THREAD_ROW;
 const SAYS_SIZE: f32 = crate::chat_ui::THREAD_META;
+/// The most of a program's last line that the failure's card names (`Terminal::last_failed_line`), in characters: a line longer than that is cut at a whole letter.
+const REASON_LONGEST: usize = 160;
 
 /// What a pane keeps of itself from the press that switched it until the other form has drawn.
 #[derive(Clone)]
@@ -572,6 +574,13 @@ impl Workspace {
                     let line = div().max_w(px(420.0)).text_center().text_size(px(SAYS_SIZE)).text_color(look.dim).child(SharedString::from(words));
                     probe::named(line, || "switch-cover-says".to_string())
                 });
+                // What the program said last, when it ended with a failure: the card hides the pane, and the reason is in the pane. A program that said nothing, or a shell that
+                // marks nothing, has none, and then the card is as it was.
+                let reason = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).last_failed_line()).map(|line| {
+                    let words = SharedString::from(crate::graphemes::head(&line, REASON_LONGEST).to_string());
+                    let line = div().max_w(px(420.0)).text_center().text_size(px(SAYS_SIZE)).text_color(look.dim).child(words);
+                    probe::named(line, || "switch-cover-reason".to_string())
+                });
                 let room = div()
                     .absolute()
                     .inset_0()
@@ -584,6 +593,7 @@ impl Workspace {
                     .text_center()
                     .child(tile())
                     .child(div().text_size(px(FAILURE_SIZE)).text_color(theme.text).child(SharedString::from(why)))
+                    .children(reason)
                     .children(says)
                     .children(held.back.as_ref().map(|_| probe::named(div().pt(px(4.0)).child(button), || "switch-cover-back".to_string())));
                 Layer { live: Live::Hidden, card: Some(probe::named(room, || "switch-cover-failed".to_string()).into_any_element()), under: None }

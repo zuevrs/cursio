@@ -2775,6 +2775,13 @@ impl Terminal {
         Blocks::of(&self.term.lock()).has_prompts()
     }
 
+    /// The last line that the last command printed, when it failed (`Blocks::last_failed_line`): what a program that would not start said at the
+    /// end, which the card of a start that did not come up names as its reason. None where the shell marks nothing or the command printed nothing.
+    pub fn last_failed_line(&self) -> Option<String> {
+        let term = self.term.lock();
+        self.blocks(&term).last_failed_line(&term)
+    }
+
     /// Selects the output, or the command, of the block that has this row in it, with the selection the terminal has for
     /// anything else (so it is copied, extended and cleared as any is), and says whether there was something to select.
     pub fn select_block(&self, line: Line, part: Part) -> bool {

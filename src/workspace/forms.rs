@@ -1801,6 +1801,10 @@ mod switch_remote_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_cover_says_tests.rs"]
 mod switch_cover_says_tests;
+// The card of a start that failed names what the program said last, where the pane's shell marks its commands.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_cover_reason_tests.rs"]
+mod switch_cover_reason_tests;
 // A Thread saved in the middle of the switch from the screen comes back with the picks that were still being asked of it, on both ways of restoring (a new server, and the same one).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_thread_picks_tests.rs"]
