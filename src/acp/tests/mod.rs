@@ -10,6 +10,7 @@ mod ask_paths;
 mod ask_cells;
 mod auth;
 mod cursor_pairs;
+mod cursor_unified_sign_in;
 mod dead_ends;
 mod hostile;
 mod device_rows;

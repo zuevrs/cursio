@@ -49,7 +49,8 @@ impl VendorSpec {
             // Its page says that its help for `exec` prints the available models, and nobody has run it to see how.
             VendorId::Droid => MenuNotes { list_command: Some("droid exec --help"), no_effort: Some(DROID_LEVELS_BY_MODEL) },
             // Its own help names no flag for how much the model thinks: a thinking model is another model id.
-            VendorId::Cursor => MenuNotes { no_effort: Some(CURSOR_NO_EFFORT), ..MenuNotes::NONE },
+            // The unified program that `cursor-agent` can be now has a subcommand `models` that nothing reads (`cursor::kind`); Cursor's own lists its models and has no command to name.
+            VendorId::Cursor => MenuNotes { list_command: super::cursor::kind::here().words().list_command, no_effort: Some(CURSOR_NO_EFFORT) },
             _ => MenuNotes::NONE,
         }
     }

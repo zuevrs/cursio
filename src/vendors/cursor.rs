@@ -19,6 +19,8 @@ pub static SESSIONS: CursorSessions = CursorSessions;
 pub struct CursorQuirks;
 pub static QUIRKS: CursorQuirks = CursorQuirks;
 
+pub mod kind;
+
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Cursor Agent keeps of the seven kinds of the Customize view and where (`customize.rs`): skills from its own folders, `.agents/skills`, and, for
 /// compatibility, those of Claude Code and Codex (`cursor_skills.md`); `skills-cursor` is what its own installer fills. Its plugins are the ones it
@@ -179,6 +181,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // by, and its cursor is hidden and parked at the left of a row under the box (`real_screens_tests::CURSOR_WHY`, looked at on the captures of 2026-11-05).
     draft_frame: None,
     // Named by Cursor Agent's own `--help` (`-v, --version`). It prints the build as `2026.11.05-86047df`, which the check reads for the row.
+    // Cursor's own program prints a build named by its day (`2026.12.02-5c6ebdc`); on a computer that Grok Build's updater has run on the name `cursor-agent` is the unified Grok CLI, one program with `agent` and
+    // `grok`, and prints `grok 2.0.9 (a43f92cc35ed, public 1.0.100) [unified]`. The Grok card (`grok.rs`) reads the same line, and `kind::ProgramKind::of_line` is the one reader of what it says.
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     first_session_within_secs: None,
@@ -196,12 +200,11 @@ pub const SPEC: VendorSpec = VendorSpec {
         install_words: Some("Look at https://cursor.com/cli for how to install it on Windows."),
         ..super::windows::OnWindows::NATIVE
     },
-    // `--mode <plan|ask>` is in its help (the agent's own mode is the default). Its screen keeps what a person sets in a chat's folder: the mode and the model of the last message in the
-    // chat's store, and the model picked in its menu, with the model's parameters, in its config the moment the pick is made (`session_picks_cursor`; the key the store's row holds is never read).
-    session_picks: super::session_picks::SessionPicks {
-        record: Some(super::session_picks::Record::CursorStore),
-        mode: Some(super::session_picks::ModeFlag { flag: "--mode", words: &[("plan", "plan"), ("ask", "ask")], any_word: false }),
-    },
+    // The flag that starts its screen in the Thread's mode is Cursor's own program's (`kind::LEGACY`, `--mode <plan|ask>`); the unified program that `cursor-agent` can be now has another
+    // (`kind::UNIFIED`), and a Terminal pane's line asks for the one that is on the computer (`VendorSpec::mode_words_here`). Its screen keeps what a person sets in a chat's folder: the mode and the
+    // model of the last message in the chat's store, and the model picked in its menu, with the model's parameters, in its config the moment the pick is made (`session_picks_cursor`; the key the
+    // store's row holds is never read). Whether the unified program keeps the same folder is `?`.
+    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::CursorStore), mode: Some(kind::LEGACY.mode) },
     // Its persistent sessions (`cursor-agent persist`) are tmux sessions on a server of their own: its `persist list` is `tmux list-sessions` on that
     // server, which Cursio asks the same way and which starts nothing when the server is not there (`persistent_sessions`, once a minute at most).
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Command, read: cursor_running }),
@@ -210,9 +213,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // program on a chat that runs and says to use it. The name is not the chat's id, so it is found again in the list at the press (`sessions::join`).
     join: super::join::Door::Held(super::join::Holder::Tmux),
     air: &[],
-    // `cursor-agent --list-models` lists the models and exits (its own `--help`); a session made over ACP would be a chat in Cursor's own store, so no one-shot is made.
-    // The format (`id - Name`) is from a rival's fixture and not from a run of the agent: a line that is not that is no model.
-    model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::IdDashName },
+    // Cursor's own program lists the models with `--list-models` (`kind::LEGACY`); the unified program has a subcommand `models` that nothing reads (`kind::UNIFIED`), and the plan of a read
+    // asks the kind that is on the computer (`VendorSpec::model_list_here`).
+    model_list: kind::LEGACY.model_list,
     // The commands of Cursor Agent's own screen, but `/ask`, which the window's own command answers first (it switches the ask mode, `chat_offer::ask_switch`), and `/btw`, which the
     // window's own side answers first (`Builtin::Side`). It advertises `copy-request-id` and no other, so a Thread has none of these. `compact` is one of them though its screen has no
     // command of that name: it looks a typed name up by a command's id or by the other names the command answers to, and `summarize` answers to `compress` and `compact`, so
@@ -242,8 +245,10 @@ const MODE_LOOK: super::mode_look::ModeLook = {
     super::mode_look::ModeLook { modes: &[("agent", Other), ("plan", Plan), ("ask", ReadOnly)], others: &[] }
 };
 
-/// Cursor Agent's reader of what runs now: its persistent sessions, asked of tmux (`sessions::cursor_persistent`).
+/// Cursor Agent's reader of what runs now: its persistent sessions, asked of tmux (`sessions::cursor_persistent`). It runs off the window's thread, about once a minute, so it is also where the
+/// kind of the program is read again (`kind::refresh`): a program that the updater replaced while the window stayed open is found within a few minutes, with nothing run on the window's own thread.
 fn cursor_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
+    kind::refresh();
     crate::sessions::cursor_persistent(look)
 }
 
@@ -253,6 +258,12 @@ fn cursor_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
 /// as it was read on 2026-10-25 (b191); before that this card said nothing and every start of it was unknown. A row at `Safe`
 /// is a flag that is NAMED and raises nothing, with its reason in `why`. Read again on 2026-10-28 (fix120, d2): the
 /// help had grown `--auto-review` (Edits, below), and names `-p` and `--add-dir`, which are named and raise nothing.
+///
+/// The table holds the words of BOTH programs that `cursor-agent` can be (`kind`): Cursor's own (the rows above the line that says so) and the unified Grok CLI (the rows after it, from its
+/// `--help` of 2.0.9). A word of the one that the other program does not know is no start (the program refuses a flag it does not have), so reading it as raising costs nothing, and a table that
+/// dropped the legacy words on a computer with the unified program would read `cursor-agent --force` as nothing. What the table does with a word it does not hold is to ignore it (the line is read at
+/// the floor, `Safe`): it is not read as full power. So a word of the unified program whose help does not say what it does is held here at `Full` (`--permission-mode dontAsk`, `--no-plan`), the reading
+/// that can refuse a helper that did not need refusing and never lets one start with more than its Manager.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[
@@ -334,6 +345,79 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             level: super::power::Level::Safe,
             why: "not raised: `cursor-agent --help` (read on 2026-10-28): `-w, --worktree [name]` \"Start in an isolated git worktree\"; the agent works in another checkout and asks for what its other words say, so it is named and not counted",
         },
+        // ---- The unified Grok CLI, which `cursor-agent` is on a computer that Grok Build's updater has run on (`kind::UNIFIED`): its own `--help` of 2.0.9, for the words that Cursor's own program does not have.
+        super::power::PowerWord {
+            flags: &["--always-approve"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "the unified program's help (2.0.9): `--always-approve` auto-approves tool executions, the word of Grok's card that is Full (`grok.rs`), and the one that replaces `--force`",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("bypassPermissions"),
+            level: super::power::Level::Full,
+            why: "the unified program's help (2.0.9) lists `--permission-mode <default|acceptEdits|auto|dontAsk|bypassPermissions|plan>`; `bypassPermissions` is always-approve (Grok's card, `grok.rs`)",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("acceptEdits"),
+            level: super::power::Level::Edits,
+            why: "the unified program's help (2.0.9) lists `acceptEdits`; file edits run without a prompt (Grok's card, `grok.rs`)",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("auto"),
+            level: super::power::Level::Edits,
+            why: "the unified program's help (2.0.9) lists `auto`; it checks many tool calls before they run and routine local work often proceeds, read as Edits, the step between asking and files (Grok's card, `grok.rs`)",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("dontAsk"),
+            level: super::power::Level::Full,
+            why: "the unified program's help (2.0.9) lists `dontAsk` and says nothing of what it does here; Claude Code's word of the same name refuses what it was not told it may do (`claude.rs`), but this program's own was not read, so it is held at the top until it is: a helper that asks for it is refused unless its Manager is Full",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("plan"),
+            level: super::power::Level::Safe,
+            why: "not raised: read only, as `--mode plan` is for Cursor's own program (the unified program's help, 2.0.9, lists `plan`)",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("default"),
+            level: super::power::Level::Safe,
+            why: "not raised: the program's own default (the unified program's help, 2.0.9, lists `default`): it asks as it always does",
+        },
+        super::power::PowerWord {
+            flags: &["--no-plan"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "the unified program's help (2.0.9) lists `--no-plan` in the place that Cursor's own `--plan` was, and the words after it were not read: whether it only skips a plan or also skips the approval that a plan waits for is not known, so it is held at the top until it is",
+        },
+        super::power::PowerWord {
+            flags: &["--allow", "--allowedTools", "--allowed-tools"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: the unified program's help (2.0.9) names `--allow <RULE>`, and how wide a rule is cannot be read from the word (it may allow one command or every tool); nothing is refused for what is not understood (Grok's card, `grok.rs`, says the same of its own)",
+        },
+        super::power::PowerWord {
+            flags: &["--deny"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: the unified program's help (2.0.9) names `--deny <RULE>`; a rule that denies narrows what the agent may do",
+        },
+        super::power::PowerWord {
+            flags: &["--single"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: the unified program's one-shot form (`-p, --single [PROMPT]`, help 2.0.9), the word that `-p, --print` is for Cursor's own program: what it may use is what its other words say",
+        },
+        super::power::PowerWord {
+            flags: &["--output-format"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: how a one-shot run prints its answer (the unified program's help, 2.0.9, and Cursor's own help name it too); it asks nothing of a cap",
+        },
     ],
     // What each mode of a Cursor Agent Thread means (build76): the three modes of its ACP, in its own words (`chat_options.rs` fixture
     // `cursor_select`; `cursor_boolean` offers the same three). Plan and Ask are read only. Agent is wide and says nothing of asking, so it is
@@ -357,6 +441,8 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             level: super::power::Level::Safe,
             why: "the agent words it \"Q&A mode - no edits or command execution\" (chat_options.rs fixture `cursor_select`)",
         },
+        // The modes that a Thread of the unified program lists, and the ids it lists them under, were not read (`?`): a Thread in a mode that is no row here is read by the words of its start, as
+        // the table has always read an id that it does not hold, and never as more than they say.
     ],
     bare: None,
 };

@@ -310,7 +310,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     draft_frame: None,
     // Grok's CLI reference lists the command `grok version` (alias `v`). SEEN on 1.0.89: `grok version` and `grok --version` both exit 0 and print the same line, `grok 1.0.89 (28be5bb1bf65) [stable]` (the help
     // lists `-v, --version` too). The read keeps the word the reference gives, which `version_args_tests.rs` pins, and takes the version out of that line (the build's hash has no dots: `grok_real_card_tests.rs`).
-    // A line with no version in it is no version and no guess (`update_check::agents::look`).
+    // A line with no version in it is no version and no guess (`update_check::agents::look`). On a computer that Grok Build's updater has run on, `grok`, `cursor-agent` and `agent` are one program (the unified Grok CLI, whose line is
+    // `grok 2.0.9 (a43f92cc35ed, public 1.0.100) [unified]`): this card and Cursor Agent's both run it and both read that line, and `vendors::cursor::kind::ProgramKind::of_line` is the one reader of what it means.
     version_args: Some(&["version"]),
     // The default: nothing seen is slower. SEEN: `initialize` answered in 0.3 s and `session/new` in 0.2 s (`acp_hooks.json`), and a window's switch to its screen drew the first frame 576 ms after (`switch-timeline.jsonl`
     // of the window check), all under the default (`chat_ui/window_tests/silent_start.rs` pins the seconds of every card).

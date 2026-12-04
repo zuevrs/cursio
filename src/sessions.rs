@@ -531,8 +531,8 @@ impl Product {
         let spec = self.spec();
         let level_forced = cwd.is_some_and(|cwd| crate::vendors::forced_effort::forced_effort_in(spec, cwd).is_some());
         let mut words = spec.terminal_picks.words_in(spec.terminal_model_flag, picks, level_forced);
-        // The mode the Thread is in, where the card names a flag for it (`vendors::session_picks`).
-        words.extend(spec.session_picks.mode_words(picks));
+        // The mode the Thread is in, where the card names a flag for it (`vendors::session_picks`), in the words of the program that is on this computer (Cursor Agent has two: `vendors::cursor::kind`).
+        words.extend(spec.mode_words_here(picks));
         if words.is_empty() {
             return Some(line);
         }

@@ -88,7 +88,8 @@ impl Plan {
 
 /// What the card of an agent says about how its models are read, with the line that starts it (empty for an agent that cannot start: it has no row in the tabs either).
 pub(crate) fn plan(card: &VendorSpec, start: &[String]) -> Plan {
-    match card.model_list {
+    // The way of the program that is on this computer: Cursor Agent has two (`vendors::cursor::kind`), and every other card says the one.
+    match card.model_list_here() {
         ModelList::Command { argv, parse } => Plan::Command { program: card.tui_binary, argv, parse, within: COMMAND_WITHIN },
         ModelList::OneShot | ModelList::OneShotOnce { .. } | ModelList::Initialize if start.is_empty() => Plan::Nothing { why: "no line is known that starts the agent" },
         ModelList::OneShot => Plan::OneShot { command: start.to_vec(), within: ONE_SHOT_WITHIN },

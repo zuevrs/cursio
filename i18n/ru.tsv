@@ -7593,6 +7593,7 @@ This model is not available	Эта модель недоступна
 The model's provider has no balance left	У провайдера модели закончился баланс
 You are not signed in	Вы не вошли в аккаунт
 Signing in failed	Не удалось войти
+{agent} now runs Grok Build, so it needs your Grok sign-in. Press Open in Terminal and sign in there.	{agent} теперь работает на Grok Build, поэтому ему нужен вход в Grok. Нажмите «Открыть в Терминале» и войдите там.
 Cursio opens dsh’s own screen from a Thread only by its profile tui, and dsh’s home has none. Sign in to dsh in Settings, Agents instead.	Cursio открывает собственный экран dsh из Треда только через его профиль tui, а в домашней папке dsh его нет. Войти в dsh можно в Настройках, на странице «Агенты».
 Cursio cannot open dsh’s own screen on another computer, and knows no other way to sign in to dsh.	Cursio не может открыть собственный экран dsh на другом компьютере и не знает другого способа войти в dsh.
 The connection was lost	Связь потеряна

@@ -386,7 +386,6 @@ fn a_word_of_one_agent_is_no_word_of_another_even_where_the_spelling_is_shared()
             "gemini --auto",
             "gemini --auto-approve",
             "gemini --full-auto",
-            "cursor-agent --permission-mode bypassPermissions",
             "cursor-agent -a never",
             "cursor-agent --approval-mode yolo",
             "cursor-agent --auto",
@@ -413,6 +412,9 @@ fn a_word_of_one_agent_is_no_word_of_another_even_where_the_spelling_is_shared()
     assert_eq!(asks("cursor-agent --yolo"), Level::Full);
     assert_eq!(asks("codex --sandbox danger-full-access"), Level::Full);
     assert_eq!(asks("cursor-agent --sandbox disabled"), Level::Full);
+    // Mended to the NEW fact (the unified Grok CLI behind `cursor-agent`): `cursor-agent --permission-mode bypassPermissions` was in the list above as a flag that is no flag of Cursor Agent's; the
+    // unified program that the name can be now has `--permission-mode` in its own help (`vendors::cursor::kind`), so the card holds it and the line asks for Full, like Claude Code's and Grok's.
+    assert_eq!(asks("cursor-agent --permission-mode bypassPermissions"), Level::Full);
     assert_eq!(asks("gemini --approval-mode auto_edit"), Level::Edits);
     assert_eq!(asks("omp --approval-mode auto_edit"), Level::Safe, "auto_edit is a choice of Gemini's, not of omp's");
     assert_eq!(asks("omp --approval-mode write"), Level::Edits);

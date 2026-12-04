@@ -425,7 +425,7 @@ impl Engine {
     /// The line that a card that sends this way to the terminal (`SignInRoute::AtTerminal` names its id) signs in by: its own `sign_in` line, at the terminal of this pane
     /// (`terminal_line`). None where the card leaves the way to the agent, has no line, or nobody is at a terminal (`how_to_sign_in` says how then, as it did).
     fn terminal_route(&self, way: &AuthMethod) -> Option<(String, Vec<String>)> {
-        if !self.vendor()?.sign_in_route.at_terminal(&way.id) {
+        if !self.vendor()?.signs_in_at_terminal(&way.id) {
             return None;
         }
         self.escape_line()

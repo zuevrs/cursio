@@ -562,12 +562,27 @@ fn reason_line(who: &str, words: &str) -> String {
     if let Some(reason) = crate::adapters::reason_in_note(words) {
         return adapter_words::line(who, reason);
     }
+    // Cursor Agent, whose program is now Grok Build, and wants the sign-in of Grok: the one sentence that names the program and says what to press.
+    if let Some(line) = grok_build_sign_in_line(who, words) {
+        return line;
+    }
     let line = plain_error(words).line;
     let who = who.trim();
     if !who.is_empty() && (line == tr!(words::SESSION_GONE) || line == tr!(words::NOT_LOADED) || line == tr!(words::DID_NOT_START)) {
         return with_agent(who, &line);
     }
     line
+}
+
+/// What the card of a Thread that did not open says for Cursor Agent when the program behind that name is Grok Build (`vendors::cursor::kind`) and wants its sign-in: the program that is there, and the
+/// button that goes on (`Open in Terminal` opens the program's own screen, which asks). The program is known by the line of its version, or, where that is not read yet, by the sign-in line that it names
+/// itself (`grok login`) in what it said; an agent that is not Cursor Agent, a failure that is not a missing sign-in and a Cursor Agent that is not known to be Grok Build get none and are told as ever.
+fn grok_build_sign_in_line(who: &str, words: &str) -> Option<String> {
+    if crate::vendors::by_name(who) != Some(crate::vendors::VendorId::Cursor) || plain_error(words).line != tr!(words::NOT_SIGNED_IN) {
+        return None;
+    }
+    let grok_build = crate::vendors::cursor::kind::here().is_unified() || words.contains("grok login");
+    grok_build.then(|| tr_f!("{agent} now runs Grok Build, so it needs your Grok sign-in. Press Open in Terminal and sign in there.", agent = who.trim()))
 }
 
 /// `line`, a sentence that begins with the words for `The agent`, with the agent's name (`who`) in their place. The sentence is the table's, so the
@@ -2803,6 +2818,8 @@ mod said_plain_window_tests;
 mod dead_ends_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_dead_end_tests;
+#[cfg(test)]
+mod grok_sign_in_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod carry_tests;
 #[cfg(all(test, feature = "offscreen"))]
