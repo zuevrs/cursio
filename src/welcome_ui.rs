@@ -4,7 +4,7 @@
 //! on; and Continue. Continue gives each agent that is ready what its card says (`welcome::plan`), with the code that the Set up
 //! switch of Settings, Agents runs, and goes away to the first tab, which is what a new tab is (`Workspace::open_first_tab`): an empty
 //! Thread with the agent that is ready, in which no word is sent until the person writes, or a plain shell where `new_tab = "terminal"`
-//! says so. Esc and the cross go to that tab as well, and set nothing up.
+//! says so. Esc and the word Skip go to that tab as well, and set nothing up.
 //!
 //! "What exactly?" shows in a small table what is put in each agent, and in which file. When something cannot be written the screen
 //! stays, says which agent and why, and Continue tries again once before it goes on. What the programs of the agents say of
@@ -101,7 +101,7 @@ pub enum WelcomeEvent {
     /// as a tab as Open Folder does (`Workspace::start_in_folder`), and the first tab goes if nothing was done in it. `told` and `note` are what
     /// `Continued` says.
     Started { folder: std::path::PathBuf, told: Option<String>, note: bool },
-    /// The card came back from an install that did not finish (`WelcomeView::tried_install`) and its door was pressed: the card goes away as the cross sends it, and the tab that the install ran in is
+    /// The card came back from an install that did not finish (`WelcomeView::tried_install`) and its door was pressed: the card goes away as Skip sends it, and the tab that the install ran in is
     /// shown, where it is still open, with what the install said in it (b5344).
     ShowInstallTab(crate::layout::PaneId),
 }
@@ -144,12 +144,18 @@ fn box_room(window_width: f32, short: bool) -> f32 {
     body_room(window_width) - 2.0 * box_pad(short)
 }
 
-/// The gap between the title and the button that closes the card.
+/// The gap between the title and the word Skip that closes the card.
 const TITLE_GAP: f32 = 12.0;
 
-/// How wide the room for the title is: the card without what its head keeps at each side, the close button, and the gap before it.
-fn title_room(window_width: f32) -> f32 {
-    body_room(window_width) - controls::ICON_BUTTON - TITLE_GAP
+/// How wide a button of `widgets::button` is, worked out for a room: its word at 14 with 14 of room at each side. A point is left off each side, so that the room that is left beside it is never less
+/// than what the layout gives (a room that is too small makes a line that fits break, and one that is a little too big only loses a little of the balance). In Russian the words are longer.
+fn button_room(window: &Window, word: &str) -> f32 {
+    balance::line_width(window, word, 14.0, gpui_kit::FontWeight::MEDIUM) + 2.0 * 13.0
+}
+
+/// How wide the room for the title is on the first page: the card without what its head keeps at each side, the word Skip, and the gap before it.
+fn title_room(window: &Window) -> f32 {
+    (body_room(design_width(window)) - button_room(window, tr!("Skip")) - TITLE_GAP).max(0.0)
 }
 
 /// The gap between the line that stands in the foot and Continue.
@@ -159,8 +165,7 @@ const FOOT_GAP: f32 = 10.0;
 /// A point is left off each side of the button, so that the room is never less than what the layout gives (a room that is too small makes a line that fits break, and one that is a little
 /// too big only loses a little of the balance). In Russian the word is longer, and so the line has less.
 fn foot_room(window: &Window) -> f32 {
-    let label = balance::line_width(window, tr!("Continue"), 14.0, gpui_kit::FontWeight::MEDIUM);
-    body_room(design_width(window)) - FOOT_GAP - (label + 2.0 * 13.0)
+    body_room(design_width(window)) - FOOT_GAP - button_room(window, tr!("Continue"))
 }
 
 /// How many lines the update line takes where it stands in the foot, counted where the layout draws it: no wider than the width it is set to (`update_line`) and no wider than the room that is
@@ -984,12 +989,12 @@ impl WelcomeView {
         }
     }
 
-    /// Esc and the cross: the welcome goes, and sets nothing more up. What Continue had already set up before a failure kept it open is
+    /// Esc and Skip: the welcome goes, and sets nothing more up. What Continue had already set up before a failure kept it open is
     /// still said, once.
     fn close(&mut self, cx: &mut Context<Self>) {
         // A Continue that was waiting for the programs is not wanted any more.
         self.continue_when_heard = false;
-        // On the page of folders Esc and the cross are Skip.
+        // On the page of folders Esc is the page's Skip.
         if self.folders.on_page() {
             self.skip(cx);
             return;
@@ -1620,24 +1625,29 @@ impl Render for WelcomeView {
                                     .when(short, |title| title.line_height(px(26.0)))
                                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                     .text_color(theme.text)
-                                    // The words stand in a box of their own, as wide as `text-wrap: balance` makes them, so that the close button stays at the end of the head.
+                                    // The words stand in a box of their own, as wide as `text-wrap: balance` makes them, so that Skip stays at the end of the head.
                                     .child(named(
                                         div().max_w(px(balance::width(
                                             window,
                                             title,
                                             21.0,
                                             gpui_kit::FontWeight::SEMIBOLD,
-                                            title_room(design_width(window)),
+                                            if on_folders { body_room(design_width(window)) } else { title_room(window) },
                                         ))).child(title),
                                         || "welcome-title".to_string(),
                                     )),
                             )
-                            .child(named(
-                                controls::icon_button("welcome-close", assets::CLOSE, theme)
-                                    .tip(tr!("Skip"), Some(tr!("Esc")))
-                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close(cx))),
-                                || "welcome-close".to_string(),
-                            )),
+                            // The word Skip is where the cross was, and does what Esc does: the one way to leave the card. It keeps the name of the cross, which the scripts and the scenes click, and, as the
+                            // cross was, it is no stop of the Tab key (Esc is the keyboard's way, and the first stop is the switch). The page of folders has a Skip of its own in its foot, and no second
+                            // one stands in its head.
+                            .children((!on_folders).then(|| {
+                                named(
+                                    widgets::button("welcome-close", tr!("Skip"), Kind::Quiet, theme)
+                                        .tab_stop(false)
+                                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close(cx))),
+                                    || "welcome-close".to_string(),
+                                )
+                            })),
                     )
                     .child(widgets::scrolling(body, &self.scroll).child(fades))
                     .child(if on_folders {

@@ -358,7 +358,7 @@ fn the_welcome_is_one_screen_with_a_mark_for_each_agent_one_sentence_one_switch_
     let rows = vec![ready(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)];
     let (_guard, handle, view) = welcome_window(cx, rows, None, WIDE);
     let names = drawn(cx, handle);
-    // A mark for each agent, whether it is here or not; one switch, its words and the press-down; and the one button.
+    // A mark for each agent, whether it is here or not; one switch, its words and the press-down; the one button, and the word Skip, which is how a person leaves the card.
     for name in [
         "welcome-mark-claude-code",
         "welcome-mark-codex",
@@ -678,18 +678,18 @@ fn an_agent_that_takes_no_note_is_set_up_without_the_note_being_asked_for(cx: &m
     finish(&home);
 }
 
-// ---- Esc, the cross and Enter ----------------------------------------------------------------------------------------------
+// ---- Esc, Skip and Enter ----------------------------------------------------------------------------------------------
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn escape_and_the_cross_close_with_nothing_set_up_and_enter_is_continue(cx: &mut TestAppContext) {
+fn escape_and_skip_close_with_nothing_set_up_and_enter_is_continue(cx: &mut TestAppContext) {
     let (home, places) = home_of("close");
     let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places.clone()), WIDE);
     let (heard, _listening) = listen(cx, &view);
     cx.simulate_keystrokes(handle, "escape");
     assert_eq!(*heard.borrow(), [Heard::Done]);
     click(cx, handle, &view, "welcome-close");
-    assert_eq!(*heard.borrow(), [Heard::Done, Heard::Done], "the cross is the same");
+    assert_eq!(*heard.borrow(), [Heard::Done, Heard::Done], "the word Skip is the same");
     let left: Vec<String> = std::fs::read_dir(&home).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(left, ["library"], "nothing was written: {left:?}");
     // Enter is Continue's while the card itself has the keyboard.
@@ -1111,8 +1111,13 @@ fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_either_size_in_a
                 click(cx, handle, &view, "welcome-exactly");
             }
             let spots = spots(cx, handle);
-            let [x, _, w, _] = spots["welcome-close"];
-            let side = x + w;
+            // The card's inside ends one margin from the card's edge. It is worked out from the card and not read from a button: the spot of a button is its label's, which has a margin of the button at each side.
+            let side = (size.0 + card_width(size.0)) / 2.0 - controls::XL;
+            // Skip is the last thing of the head and the title ends before it begins.
+            let [skip_x, _, skip_w, _] = spots["welcome-close"];
+            let [title_x, _, title_w, _] = spots["welcome-title"];
+            assert!(skip_x + skip_w <= side + 1.0, "{state} at {size:?}: Skip reaches {} and the card ends at {side}", skip_x + skip_w);
+            assert!(title_x + title_w <= skip_x + 1.0, "{state} at {size:?}: the title ends at {} and Skip begins at {skip_x}", title_x + title_w);
             // What is in the head and the foot of the card is not in the body that scrolls, and may be drawn where the body would be: the
             // title is the head's, and the body is under it when it has been taken to the table. The
             // update line is the foot's where the window is short or no agent is ready (build33_update_notices, u5: the new fact of this

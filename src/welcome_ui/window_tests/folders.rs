@@ -1,5 +1,5 @@
 //! The page of folders that follows Continue on a first run, in GPUI's test context: what Continue does with it and without it, what
-//! Start, Skip, Esc and the cross end with, and the keys. The history that a card finds is given to the test (`stand_in_folders`): what is
+//! Start, Skip and Esc end with, and the keys. The history that a card finds is given to the test (`stand_in_folders`): what is
 //! looked at is never this Mac's, and a test that gives none finds none.
 
 #[cfg(unix)]
@@ -167,11 +167,11 @@ fn continue_with_a_history_shows_the_page_and_ends_nothing_yet(cx: &mut TestAppC
         "welcome-folders-other",
         "welcome-folders-start",
         "welcome-folders-skip",
-        "welcome-close",
     ] {
         assert!(names.iter().any(|name| name == want), "{want} is not drawn: {names:?}");
     }
-    for gone in ["welcome-next", "welcome-switch", "welcome-exactly", "welcome-update-line", "welcome-folder-3"] {
+    // The page has the Skip of its own in its foot: the first card's is not drawn there, and no cross stands in the head, so there is one way to skip and not two.
+    for gone in ["welcome-next", "welcome-switch", "welcome-exactly", "welcome-update-line", "welcome-folder-3", "welcome-close"] {
         assert!(!names.iter().any(|name| name == gone), "{gone} is drawn on the page of folders: {names:?}");
     }
     let said = describe(cx, &scene.view);
@@ -221,17 +221,16 @@ fn a_click_on_start_that_is_part_of_the_click_on_continue_starts_nothing(cx: &mu
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn skip_escape_and_the_cross_end_the_card_as_continue_does_and_open_no_folder(cx: &mut TestAppContext) {
+fn skip_and_escape_end_the_card_as_continue_does_and_open_no_folder(cx: &mut TestAppContext) {
     let (told, note) = told_without_the_page(cx, "folders-skip-told");
-    for (way, name) in [("skip", "folders-skip"), ("escape", "folders-escape"), ("cross", "folders-cross")] {
+    for (way, name) in [("skip", "folders-skip"), ("escape", "folders-escape")] {
         let scene = first_run(cx, three(), name, WIDE);
         let (heard, _listening) = listen(cx, &scene.view);
         click(cx, scene.handle, &scene.view, "welcome-next");
         assert!(asked(&heard).is_empty());
         match way {
             "skip" => click(cx, scene.handle, &scene.view, "welcome-folders-skip"),
-            "escape" => key(cx, scene.handle, "escape"),
-            _ => click(cx, scene.handle, &scene.view, "welcome-close"),
+            _ => key(cx, scene.handle, "escape"),
         }
         assert_eq!(asked(&heard), [Heard::Continued { told: told.clone(), note }], "{way}");
         finish(&scene.home);
@@ -371,8 +370,8 @@ fn a_long_name_and_a_long_path_leave_the_page_whole_at_both_sizes(cx: &mut TestA
         let scene = first_run(cx, rows, "folders-hostile", size);
         click(cx, scene.handle, &scene.view, "welcome-next");
         let spots = spots(cx, scene.handle);
-        let [x, _, w, _] = spots["welcome-close"];
-        let side = x + w;
+        // The card's inside ends one margin from the card's edge: it is worked out from the card, for the spot of a button is its label's, which has a margin of the button at each side.
+        let side = (size.0 + card_width(size.0)) / 2.0 - controls::XL;
         let mut heights = Vec::new();
         let mut last_bottom = f32::MIN;
         for ix in 0..6 {

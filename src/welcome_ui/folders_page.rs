@@ -1,7 +1,7 @@
 //! The second page of the first run: when the agents' own history names a folder that is still there, the card that Continue was pressed
 //! on shows "Pick a folder to start in" (`welcome::folders`: up to six folders, newest first, one ticked, and one row that opens the
 //! system's dialog) and Skip and Start in its foot. Continue's own work is done as it always was; what it says, in one quiet line at the
-//! foot of the first tab, is said when this page ends. Skip, Esc and the cross end the card as Continue does without the page; Start
+//! foot of the first tab, is said when this page ends. Skip and Esc end the card as Continue does without the page; Start
 //! opens the ticked folder as a tab (`WelcomeEvent::Started`, which the window answers with `Workspace::start_in_folder`).
 //!
 //! The history is read in the background once a first run's card is open (`WelcomeView::look_for_folders`). Until the read has ended,

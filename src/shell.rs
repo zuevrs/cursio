@@ -1437,7 +1437,7 @@ impl Shell {
                 }
             }
             WelcomeEvent::ShowInstallTab(pane) => {
-                // The door of an install that did not finish: the card goes away as the cross sends it, and the tab that the install ran in is shown, if it is still open. Nothing is run.
+                // The door of an install that did not finish: the card goes away as Skip sends it, and the tab that the install ran in is shown, if it is still open. Nothing is run.
                 self.close_welcome(window, cx);
                 self.local().update(cx, |workspace, cx| workspace.reveal(*pane, window, cx));
             }

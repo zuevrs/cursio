@@ -23,11 +23,13 @@ fn the_room_that_the_sentence_and_the_title_are_balanced_for_is_the_room_that_th
         // The row of the switch fills the box from side to side, as the sentence under it is let: its width is the room of the sentence.
         let [_, _, row, _] = spots["welcome-switch-words"];
         assert!((row - box_room(size.0, short)).abs() < ROUNDING, "the sentence has {row} in a window of {size:?}, and is balanced for {}", box_room(size.0, short));
-        // The head gives the title what is left of it before the button that closes the card and the gap in front of it: that is the room of the title.
+        // The head gives the title what is left of it before Skip and the gap in front of it: that is the room of the title. The spot of a button is its label's, which has 14 points of the button at each side.
         let [title_x, _, title, _] = spots["welcome-title"];
-        let [close_x, _, _, _] = spots["welcome-close"];
-        let room = close_x - TITLE_GAP - title_x;
-        assert!((room - title_room(size.0)).abs() < ROUNDING, "the title has {room} in a window of {size:?}, and is balanced for {}", title_room(size.0));
+        let [skip_x, _, _, _] = spots["welcome-close"];
+        let room = skip_x - 14.0 - TITLE_GAP - title_x;
+        let worked = cx.update_window(handle, |_, window, _| title_room(window)).expect("the window is open");
+        // Never less than the layout gives (a title that fits would break), and not much more (the balance would not hold): `title_room` leaves a point off each side of the button on purpose.
+        assert!(worked >= room - 0.51 && worked <= room + 8.0, "the title has {room} in a window of {size:?}, and is balanced for {worked}");
         // What is balanced is never wider than its room.
         let [_, _, sentence, _] = spots["welcome-sentence"];
         assert!(sentence <= row + 0.51 && title <= room + 0.51, "{sentence} in {row}, {title} in {room}");
