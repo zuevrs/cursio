@@ -205,7 +205,7 @@ fn in_project(turn: &Turn, root: &Path) -> bool {
 impl Workspace {
     /// The conversation in a pane changed: when it ended a turn that changed files, this Thread is the one that ended one last.
     pub(in crate::workspace) fn turn_noted(&mut self, pane: PaneId, cx: &mut Context<Self>) {
-        let kept = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()?.items.memo("last_kept", chat_checkpoint::last_kept)).map(|(_, turn)| turn);
+        let kept = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()?.items.memo(crate::chat::filed_rows::LAST_KEPT, chat_checkpoint::last_kept)).map(|(_, turn)| turn);
         let group = &mut self.files.card.turn;
         let Some(turn) = kept else { return };
         if group.seen.get(&pane) == Some(&turn) {

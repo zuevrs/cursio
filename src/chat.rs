@@ -4335,6 +4335,9 @@ pub use filed_rows::Rows;
 pub use filed_rows::remove_home_folder;
 #[cfg(test)]
 mod filed_rows_tests;
+// What the window's saves ask of the rows is asked before they are filed.
+#[cfg(test)]
+mod filed_rows_asked_tests;
 
 /// The window's own quiet notes across a replay from the beginning: kept with the messages before them and put back where the replay has said as many (`b968`).
 mod carried_notes;

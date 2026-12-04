@@ -55,6 +55,12 @@ pub const FORGIVEN_AFTER: u32 = 20 * QUIET_LOOKS;
 /// What stands in the place of a row that its file could not give back.
 pub const UNREADABLE: &str = tr_const!("This part of the Thread could not be read back.");
 
+/// The names under which the window's saves of its state ask the rows (`Rows::memo`): the note of a switch of agent (`workspace::carry_on`) and the last turn that was kept
+/// (`workspace::card::turn_group`). The window asks both while the rows are still in memory, just before it files them (`Rows::look_asking`), so that a Thread that lies in its file is saved
+/// from what it kept and is not read back for them: measured, twelve Threads that went to their files were all read back at the Asleep step, thirteen minutes later, for these two questions.
+pub const SEAM: &str = "seam";
+pub const LAST_KEPT: &str = "last_kept";
+
 /// What the looks that the window makes at its Threads over and over (every second, at every drawing of the rail) ask of their rows. A Thread that is filed answers them from what was
 /// known when it went to the file, and is not read back for them: a look that read every row of every Thread once a second would keep every Thread's rows in memory.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -249,6 +255,12 @@ impl Rows {
     /// window gives one write to each look, so that a dozen Threads that went quiet together are not written in one frame): the rows then stay where they are and the next look
     /// finds them due still. Whether rows went to the file now.
     pub fn look(&mut self, eager: bool, may_write: bool) -> bool {
+        self.look_asking(eager, may_write, |_| {})
+    }
+
+    /// `look`, which hands the rows to `before_filing` once the look has found them due and before it writes them, while they are still in memory: what the window's saves ask of every Thread
+    /// (`SEAM`, `LAST_KEPT`, through `memo`) is then answered and kept with the file, and nothing reads the rows back for it afterwards. Not called for a look that files nothing.
+    pub fn look_asking(&mut self, eager: bool, may_write: bool, before_filing: impl FnOnce(&Rows)) -> bool {
         if self.touched.swap(false, Ordering::Relaxed) {
             self.quiet = 0;
         } else {
@@ -265,6 +277,7 @@ impl Rows {
         if rows.len() < MIN_ROWS || (!eager && self.quiet < QUIET_LOOKS << self.backed_off) || !may_write {
             return false;
         }
+        before_filing(self);
         sweep_dead_folders(&root_folder());
         match self.file_away(&home_folder()) {
             Ok(()) => true,

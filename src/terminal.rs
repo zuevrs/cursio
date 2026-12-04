@@ -114,6 +114,13 @@ fn is_news(took: Duration, told_after: Option<Duration>, asked: bool) -> bool {
     asked && told_after.is_some_and(|after| took >= after)
 }
 
+/// What the window's saves of its state ask of the rows of every Thread (`chat::filed_rows::SEAM`: `workspace::carry_on`, and `LAST_KEPT`: `workspace::card::turn_group`), asked once more while
+/// the rows are still in memory, just before they go to their file (`chat::Rows::look_asking`): a Thread that lies in its file then answers the save from what it kept and is not read back.
+fn ask_what_the_saves_ask(rows: &chat::Rows) {
+    rows.memo(chat::filed_rows::SEAM, crate::chat_ui::carried::seam_of);
+    rows.memo(chat::filed_rows::LAST_KEPT, crate::chat_checkpoint::last_kept);
+}
+
 impl EventEmitter<TerminalEvent> for Terminal {}
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -2658,7 +2665,7 @@ impl Terminal {
     /// short of memory, and the first read after that brings them back (`chat::Rows::look`). `may_write` says whether this look may spend the time of a write. Whether rows went, so that
     /// the allocator is asked for what they held.
     pub fn let_go_of_rows(&mut self, eager: bool, may_write: bool) -> bool {
-        self.chat.as_mut().is_some_and(|chat| chat.items.look(eager, may_write))
+        self.chat.as_mut().is_some_and(|chat| chat.items.look_asking(eager, may_write, ask_what_the_saves_ask))
     }
 
     /// Takes the history back, from the server, for a tab that is come back

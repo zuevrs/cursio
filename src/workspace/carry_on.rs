@@ -337,7 +337,7 @@ pub(crate) fn missing_session_note(label: &str, session: &str) -> String {
 pub(super) fn seam_of_terminal(terminal: &Terminal) -> Option<String> {
     terminal
         .chat()
-        .and_then(|chat| chat.items.memo("seam", crate::chat_ui::carried::seam_of).or_else(|| chat.seam.clone()))
+        .and_then(|chat| chat.items.memo(crate::chat::filed_rows::SEAM, crate::chat_ui::carried::seam_of).or_else(|| chat.seam.clone()))
         .or_else(|| terminal.pending_seam.clone())
 }
 
@@ -767,7 +767,7 @@ impl Workspace {
                 chat: true,
                 seen_at: now,
                 // What a Thread that went on with another agent begins with is the window's own note, which the new session does not hold.
-                seam: chat.items.memo("seam", crate::chat_ui::carried::seam_of),
+                seam: chat.items.memo(crate::chat::filed_rows::SEAM, crate::chat_ui::carried::seam_of),
                 // What a Thread that came back from the agent's own screen is to be asked for once its agent is up.
                 picks: thread_picks(pane, terminal),
                 worn: terminal.worn().map(str::to_string),
