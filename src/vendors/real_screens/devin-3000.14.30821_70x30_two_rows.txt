@@ -1,0 +1,16 @@
+
+ ✓ Trust /private/tmp/live/six-run-devin-18976-z9tdvhw5/tmp/work?
+
+⠀⣴⣾⣶⡄⠀⠀⠀⠀
+⠀⠛⠿⠟⠻⣶⣾⣶⡄  Devin CLI
+⠀⣤⣶⣦⣴⠿⢿⠿⠃  v3000.14.30821
+⠀⠻⢿⠿⠃⠀⠀⠀⠀
+
+
+
+ ⏺ /private/tmp/live/six-run-devin-18976-z9tdvhw5/tmp/work
+──────────────────────────────────────────────────────────────────────
+❭ first line of two
+  second line of two
+──────────────────────────────────────────────────────────────────────
+SWE-1.6 Fast  Press Ctrl+L to clear the screen, Ctrl+Shift+L to redraw

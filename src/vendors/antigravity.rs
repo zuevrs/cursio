@@ -30,6 +30,7 @@
 
 use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 
+use super::draft_frame::{DraftFrame, Edge};
 use super::effort_look::DEFAULT_EFFORT_LOOK;
 use super::settings_sheet::{Counted, FileFormat, KeyKind, Rule, SettingKey, SettingsFile, SettingsSheet, project_file, word};
 use crate::hooks::{Told, Verdict, other_step, run_for, text};
@@ -565,6 +566,24 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     allowed: super::own_screen::Way::Screen("/permissions"),
 };
 
+/// The box of Antigravity CLI 1.5.14, between two rules (`Edge::Spanning`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns): `>` and a space at the left edge between a rule as wide
+/// as the screen and another, and under them one row with `? for shortcuts` at the left and the model at the right. An empty box is the bare `>`: it has no placeholder. A message that was sent stays above
+/// the box as `> words` under a shorter rule, which is not the box's, so the two rules that are as wide as each other are the box. The captures show no sign of a turn at work on the screen, so nothing keeps
+/// the box from being read then. The cursor stands where the words end, so the card is not `ghost`. The question of a new folder (`Do you trust the contents of this project?` over `> Yes, I trust this folder`)
+/// has no rules round it, so its `>` is not a box.
+pub const DRAFT_FRAME: DraftFrame = DraftFrame {
+    edge: Edge::Spanning,
+    marks: &[">"],
+    indent: 2,
+    foot: &[],
+    status_row: false,
+    foot_rows: 1,
+    ghost: false,
+    placeholders: &[],
+    stands_for: &[],
+    elsewhere: &["to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Antigravity,
     key: "antigravity",
@@ -726,7 +745,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `execute` tool, which does not say it).
     client_terminal: false,
     outer_session_env: &[],
-    draft_frame: None,
+    draft_frame: Some(&DRAFT_FRAME),
     // SEEN: `agy --version` prints `1.5.11` (`1.5.14` after the program replaced itself), one line; `agy version` is an ERROR (`unexpected argument "version"`), so the flag is the way.
     version_args: Some(&["--version"]),
     // The default stays: one real run of 1.5.11 answered `initialize` in 0.1 s and `session/new` in 0.0 s, the first answer (`PONG`) came after 5.9 s and a turn that read a file after 30 s, and in a

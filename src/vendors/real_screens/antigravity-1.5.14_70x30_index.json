@@ -1,0 +1,52 @@
+{
+ "agent": "antigravity",
+ "version": "1.5.14",
+ "cols": 70,
+ "rows": 30,
+ "states": {
+  "empty": {
+   "raw_bytes": 3880,
+   "cursor_x": 2,
+   "cursor_y": 13,
+   "cursor_hidden": false
+  },
+  "typed": {
+   "raw_bytes": 4078,
+   "cursor_x": 23,
+   "cursor_y": 13,
+   "cursor_hidden": false
+  },
+  "two_rows": {
+   "raw_bytes": 5049,
+   "cursor_x": 20,
+   "cursor_y": 14,
+   "cursor_hidden": false
+  },
+  "wrapped": {
+   "raw_bytes": 7297,
+   "cursor_x": 27,
+   "cursor_y": 15,
+   "cursor_hidden": false
+  },
+  "working": {
+   "raw_bytes": 12943,
+   "cursor_x": 2,
+   "cursor_y": 16,
+   "cursor_hidden": false
+  },
+  "answered": {
+   "raw_bytes": 13481,
+   "cursor_x": 2,
+   "cursor_y": 18,
+   "cursor_hidden": false
+  },
+  "typed_after_answer": {
+   "raw_bytes": 13734,
+   "cursor_x": 18,
+   "cursor_y": 18,
+   "cursor_hidden": false
+  }
+ },
+ "newline_key": "ctrl_j",
+ "answer_reached_screen": true
+}

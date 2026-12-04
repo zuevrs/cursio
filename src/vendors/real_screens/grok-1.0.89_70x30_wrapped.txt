@@ -1,0 +1,29 @@
+
+  /p/t/l/s/tmp/work                        1.3k / 256k │ [Dashboard]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ╭────────────────────────────────────────────────────────────────╮
+  │ ❯ alpha bravo charlie delta echo foxtrot golf hotel india      │
+  │   juliet kilo lima mike november oscar papa quebec romeo       │
+  │   sierra tango alpha bravo charlie delta echo foxtrot golf     │
+  │   hotel india juliet kilo lima mike november oscar papa quebec │
+  │   romeo sierra tango                                           │
+  ╰────────────────────────────────── glm-5.3-flash · auto-review ─╯
+
+  Enter:send  │  Opt+Enter:newline  │  Shift+Tab:mode

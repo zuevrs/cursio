@@ -1,0 +1,15 @@
+
+ ✓ Trust /private/tmp/live/six-run-devin-55004-3q3fk90c/tmp/work?
+
+⠀⣴⣾⣶⡄⠀⠀⠀⠀
+⠀⠛⠿⠟⠻⣶⣾⣶⡄  Devin CLI
+⠀⣤⣶⣦⣴⠿⢿⠿⠃  v3000.14.30821
+⠀⠻⢿⠿⠃⠀⠀⠀⠀
+
+
+
+ ⏺ /private/tmp/live/six-run-devin-55004-3q3fk90c/tmp/work
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❭ half typed words here
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+SWE-1.6 Fast                                          Press Ctrl+L to clear the screen, Ctrl+Shift+L to redraw

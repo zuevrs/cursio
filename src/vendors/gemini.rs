@@ -9,6 +9,7 @@
 //! screen made (a Thread's, by its id, was seen to come back), a real sign-in (`oauth-personal`, `vertex-ai`, `gateway`: never a person's own), `SessionStart` over ACP on a version newer than 0.68.0, a turn after a `session/load`, the folders of subagents and plugins,
 //! Windows, and the `theme` key of the settings sheet. Where a cell says `0.68.0` it is a fact of that version and that day, never of "latest".
 
+use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::{CallWords, McpConfigShape, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsFile, folder_file, project_file};
 use super::SettingsSheet;
@@ -60,6 +61,25 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     rules: super::own_screen::Way::Screen("/memory"),
     hooks: super::own_screen::Way::Screen("/hooks"),
     allowed: super::own_screen::Way::Screen("/policies"),
+};
+
+/// The box of Gemini CLI 0.68.0, found by its foot (`Edge::Footed`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns): no frame, and no rule next to the words.
+/// Under the numbered tips of its start come a rule as wide as the screen and a hint row (`Shift+Tab to accept edits`), then, after a blank row, the row of the words (a space, `>`, a space, the
+/// words; the rows after the first begin with three blanks), a blank row and a foot of two rows: `workspace (/directory)`, `sandbox` and `/model`, and under them the folder, `no sandbox` and the
+/// model. The box is the rows from the mark down to the blank row over the foot, and the foot's heading (`foot`) is what says that the screen is Gemini's. An empty box shows
+/// `Type your message or @path/to/file` (a placeholder). The cursor is hidden and stands where the words end. While a turn runs the hint row says `esc to cancel` (`agent_sense` reads it) and the
+/// foot is gone, so nothing is read; a sent message above the box begins with the same ` > ` but is never between the box and the foot.
+pub const DRAFT_FRAME: DraftFrame = DraftFrame {
+    edge: Edge::Footed,
+    marks: &[" >"],
+    indent: 3,
+    foot: &["workspace (/directory)"],
+    status_row: false,
+    foot_rows: 1,
+    ghost: false,
+    placeholders: &[Placeholder::Line("Type your message or @path/to/file")],
+    stands_for: &[],
+    elsewhere: &["to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
 };
 
 pub const SPEC: VendorSpec = VendorSpec {
@@ -233,11 +253,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // not asked (its `initialize` was seen with `terminal: true` offered, and no turn after it): one real turn with a stand-in that offers it would say, and only then may this change.
     client_terminal: false,
     outer_session_env: &[],
-    // None, and what is known of its box is SEEN on a real 0.68.0 (2026-11-21, `Authenticated with gemini-api-key`, the screen after a turn): no rounded frame. The row of the words is ` >   Type your message or @path/to/file`
-    // when it is empty (a space, the mark, three spaces), between a rule as wide as the screen and another; over the upper rule stand a rule and a hint row (`Shift+Tab to accept edits`) and under the lower one the footer
-    // (`workspace (/directory)`, `sandbox`, `/model` and under them the folder, `no sandbox` and the model). That is the shape of `Edge::Rules`, which the cards of Claude Code and omp use, but nobody has read it for this program: only
-    // the empty box and the screen after an answer were kept, and a reader is written against words typed and not sent, two rows, a long line, a turn that runs and the cursor (`real_screens_tests`), none of them captured.
-    draft_frame: None,
+    draft_frame: Some(&DRAFT_FRAME),
     // The word of its preset in `catalogue::PRESETS` (Gemini CLI, `version_args`), which the check has always asked.
     version_args: Some(&["--version"]),
     // The default stays: nothing in the start of Gemini CLI is slow. A real 0.68.0 (2026-11-21) answered `initialize` in 0.5 to 1.7 s and `session/new` in 0.0 s; the 9.1 to 11.5 s of a whole first turn

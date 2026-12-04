@@ -1,0 +1,24 @@
+
+ ▝▜▄     Gemini CLI v0.68.0
+   ▝▜▄
+  ▗▟▀    Authenticated with gemini-api-key /auth
+ ▝▀
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+
+
+──────────────────────────────────────────────────────────────────────
+ Shift+Tab to accept edits
+
+
+ > first line of two
+   second line of two
+
+ workspace (/directory)          sandbox                       /model
+ /private/.../tmp/work           no sandbox          gemini-2.5-flash

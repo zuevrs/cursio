@@ -397,6 +397,9 @@ mod reword_tests;
 // What Grok's card leaves out of the answer of a read, the number and the arrow before the first line (b5361).
 #[cfg(test)]
 mod grok_read_tests;
+// The boxes of Droid, Grok, Gemini CLI, Devin, Antigravity, Hermes Agent and pi: what each must never read, and every cut of their real screens.
+#[cfg(test)]
+mod draft_frame_newer_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[allow(unused_imports)]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -707,9 +710,11 @@ pub struct VendorSpec {
     /// How the agent's own screen draws the box that holds what is typed and not sent (`draft_frame::DraftFrame`, `build140` t1): where it starts and ends,
     /// its mark, the rows that are no words (rules, hint lines, a placeholder) and what says the screen is not at its box. The switch to the Thread reads
     /// the words out of the screen with it, and only where the whole frame is there; a diagnostic that asks where an agent's prompt is (`server_prompt`)
-    /// finds the box by the same frames. None where nobody has written the frame: nothing is read from that agent's screen. Claude Code, Codex and omp
-    /// have one (omp's is `ghost`: it completes the word being typed in a dim colour, so it is read only with the cursor). OpenCode and Cursor Agent were
-    /// looked at on their real screens of 2026-11-05 and have none, each with its reason beside its `None`.
+    /// finds the box by the same frames. None where nobody has written the frame: nothing is read from that agent's screen. Every card has one but Cursor
+    /// Agent's (the reason is beside its `None`) and dsh's (its screen is a profile that only exists where a person made it, and none was captured). Claude Code, Codex, omp and OpenCode were read on their real screens
+    /// of 2026-11-05, Droid, Grok, Gemini CLI, Devin, Antigravity, Hermes Agent and pi on those of 2026-12-04. A card is `ghost` where the screen's text cannot say
+    /// which words are the person's (omp completes the word being typed in a dim colour, Hermes Agent shows an example sentence, pi has no mark), so it is read only
+    /// with the cursor.
     pub draft_frame: Option<&'static draft_frame::DraftFrame>,
     /// The words that the agent's own program is started with to say which version of it is installed, as its own `--help` words them
     /// (`-v, --version`; the program's first line is the answer, `update_check::agents::installed_in` reads the version out of it). The check

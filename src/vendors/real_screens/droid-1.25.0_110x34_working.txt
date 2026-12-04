@@ -1,0 +1,29 @@
+
+
+                            █████████    █████████     ████████    ███   █████████
+                            ███    ███   ███    ███   ███    ███   ███   ███    ███
+                            ███    ███   ███    ███   ███    ███   ███   ███    ███
+                            ███    ███   █████████    ███    ███   ███   ███    ███
+                            ███    ███   ███    ███   ███    ███   ███   ███    ███
+                            ███    ███   ███    ███   ███    ███   ███   ███    ███
+                            █████████    ███    ███    ████████    ███   █████████
+
+                                               v1.25.0 - Airgap
+
+                          TIP: Use /new to start a fresh session with clean context
+
+                              shift+tab to cycle modes · ctrl+N to cycle models
+                                   ctrl+L for autonomy · tab for reasoning
+
+                                             Skills (…)  MCPs (0)
+
+
+   Reply with the single word PONG and nothing else.
+
+ ⠋ Streaming...  (Press ESC to stop)
+
+ Auto (Med) · allow reversible commands                                                    Local Flash (High)
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ > Enter to steer · Ctrl+Enter to queue                                                                     │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+? for help                                                                                               IDE ◌

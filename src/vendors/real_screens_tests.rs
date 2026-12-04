@@ -3,13 +3,20 @@
 //! Each agent was started for real on 2026-11-05 (checks C102, C103 and C104: Claude Code 2.1.295, Codex
 //! 0.166.0, omp 18.16.0, OpenCode 1.19.0, Cursor Agent 2026.11.05) in a scratch folder, typed the words below WITHOUT sending them, and kept the whole
 //! screen as text for each state. The folder `real_screens/` is a copy of those captures and is never edited: a newer version of an agent is a NEW
-//! capture beside these. One capture is three kinds of file:
+//! capture beside these. Seven more were captured the same way on 2026-12-04, each at both sizes with all seven states (Droid 1.25.0, Grok 1.0.89, Gemini CLI
+//! 0.68.0, Devin 3000.14.30821, Antigravity 1.5.14, Hermes Agent 0.23.2 and pi 1.7.0), and their copies differ from the captures in two things, which are said here and nowhere else:
+//! the `.raw` of each is cut at the byte of its last state (what the capture tool sent after that, to clear the words it had typed, is left out, so that the last state is the end of
+//! the stream), and the 14 screens of Antigravity and their cursor rows are what the app's emulator holds after the same bytes. The tool's own emulator has no alternate screen, so it
+//! kept nine rows of the question that Antigravity asks about a new folder (`Do you trust the contents of this project?`, drawn there and left with `\u{1b}[?1049l`) over its screen, and
+//! `replay_tests` found the text and the cursor row of every Antigravity file differ from the replay of its stream; the replay is the right one, since it is the screen a window holds.
+//! One more file of Antigravity is kept as it was captured: the screen of its question about a command (`KEPT_FOR_A_TEST`), which has no stream and no state of the table.
+//! One capture is three kinds of file:
 //! - `AGENT-VERSION_COLSxROWS_STATE.txt`: the visible screen, one row per line, trailing spaces cut (a `.txt` is read by the readers of the screen);
 //! - `AGENT-VERSION_COLSxROWS.raw`: every byte the agent wrote in the whole session, the states one after the other (`replay_tests` feeds them to the
 //!   app's own emulator);
 //! - `AGENT-VERSION_COLSxROWS_index.json`: for each state how long the stream was at its screen (`raw_bytes`), and where the cursor stood then.
 //!
-//! The states: `empty` (nothing typed), `typed` (`half typed words here`), `two_rows` (two lines with the agent's own newline; Claude Code and Codex only),
+//! The states: `empty` (nothing typed), `typed` (`half typed words here`), `two_rows` (two lines with the agent's own newline; Claude Code, Codex and the seven newer agents, not omp, OpenCode or Cursor Agent),
 //! `wrapped` (forty words, longer than the box is wide), `working` (a turn runs), `answered` (the answer is shown, the box is empty) and
 //! `typed_after_answer` (`half typed again` under the answer). Cursor Agent keeps four: its message never got an answer in the capture.
 //!
@@ -25,6 +32,8 @@ pub(crate) const HALF: &str = "half typed words here";
 pub(crate) const TWO: &str = "first line of two\nsecond line of two";
 /// The state `wrapped`: `alpha bravo ... tango` twice, one line that the agent wrapped to fit its box.
 pub(crate) const FORTY: &str = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango";
+/// The state `wrapped` of Antigravity at 70 columns: the box kept only the first 25 of the forty words, and these are what stood in it.
+pub(crate) const CUT_SHORT: &str = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango alpha bravo charlie delta echo";
 /// The state `typed_after_answer`: typed under the answer of a turn.
 pub(crate) const AGAIN: &str = "half typed again";
 /// Cursor Agent's `typed_after_answer`: its first message was never sent (no answer came in the capture), so it still stood in the box and the words
@@ -136,7 +145,7 @@ macro_rules! stream {
 /// nothing (no ghost text was seen).
 pub(crate) const CURSOR_WHY: &str = "no kind of frame fits: the mark after a margin of two columns, two blank rows and two rows of its own with no word to know them by under the box, the cursor parked at column 0 below";
 
-/// All the 44 screens. `words` is what a reader must find today: Cursor Agent has no frame on its card, so each row of it that has words in its box says `None` and
+/// All the 142 screens. `words` is what a reader must find today: Cursor Agent has no frame on its card, so each row of it that has words in its box says `None` and
 /// the reason (`CURSOR_WHY` above); `fix203` t8 gave omp a frame (it is read with the cursor of the index, `Screen::cursor`), and b4734 gave OpenCode one
 /// (`Edge::Bar`: its three rows with words in the box are now read, which each said `None` and `OPENCODE_WHY` before).
 pub(crate) const SCREENS: &[Screen] = &[
@@ -184,9 +193,107 @@ pub(crate) const SCREENS: &[Screen] = &[
     screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "typed", Some(HALF), None, CURSOR_WHY),
     screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "wrapped", Some(FORTY), None, CURSOR_WHY),
     screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "typed_after_answer", Some(CURSOR_AGAIN), None, CURSOR_WHY),
+    screen!("droid", "droid", "1.25.0", 110, 34, "empty", None, None, ""),
+    screen!("droid", "droid", "1.25.0", 110, 34, "typed", Some(HALF), Some(HALF), ""),
+    screen!("droid", "droid", "1.25.0", 110, 34, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("droid", "droid", "1.25.0", 110, 34, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("droid", "droid", "1.25.0", 110, 34, "working", None, None, ""),
+    screen!("droid", "droid", "1.25.0", 110, 34, "answered", None, None, ""),
+    screen!("droid", "droid", "1.25.0", 110, 34, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("droid", "droid", "1.25.0", 70, 30, "empty", None, None, ""),
+    screen!("droid", "droid", "1.25.0", 70, 30, "typed", Some(HALF), Some(HALF), ""),
+    screen!("droid", "droid", "1.25.0", 70, 30, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("droid", "droid", "1.25.0", 70, 30, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("droid", "droid", "1.25.0", 70, 30, "working", None, None, ""),
+    screen!("droid", "droid", "1.25.0", 70, 30, "answered", None, None, ""),
+    screen!("droid", "droid", "1.25.0", 70, 30, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("grok", "grok", "1.0.89", 110, 34, "empty", None, None, ""),
+    screen!("grok", "grok", "1.0.89", 110, 34, "typed", Some(HALF), Some(HALF), ""),
+    screen!("grok", "grok", "1.0.89", 110, 34, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("grok", "grok", "1.0.89", 110, 34, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("grok", "grok", "1.0.89", 110, 34, "working", None, None, ""),
+    screen!("grok", "grok", "1.0.89", 110, 34, "answered", None, None, ""),
+    screen!("grok", "grok", "1.0.89", 110, 34, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("grok", "grok", "1.0.89", 70, 30, "empty", None, None, ""),
+    screen!("grok", "grok", "1.0.89", 70, 30, "typed", Some(HALF), Some(HALF), ""),
+    screen!("grok", "grok", "1.0.89", 70, 30, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("grok", "grok", "1.0.89", 70, 30, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("grok", "grok", "1.0.89", 70, 30, "working", None, None, ""),
+    screen!("grok", "grok", "1.0.89", 70, 30, "answered", None, None, ""),
+    screen!("grok", "grok", "1.0.89", 70, 30, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("gemini", "gemini", "0.68.0", 110, 34, "empty", None, None, ""),
+    screen!("gemini", "gemini", "0.68.0", 110, 34, "typed", Some(HALF), Some(HALF), ""),
+    screen!("gemini", "gemini", "0.68.0", 110, 34, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("gemini", "gemini", "0.68.0", 110, 34, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("gemini", "gemini", "0.68.0", 110, 34, "working", None, None, ""),
+    screen!("gemini", "gemini", "0.68.0", 110, 34, "answered", None, None, ""),
+    screen!("gemini", "gemini", "0.68.0", 110, 34, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("gemini", "gemini", "0.68.0", 70, 30, "empty", None, None, ""),
+    screen!("gemini", "gemini", "0.68.0", 70, 30, "typed", Some(HALF), Some(HALF), ""),
+    screen!("gemini", "gemini", "0.68.0", 70, 30, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("gemini", "gemini", "0.68.0", 70, 30, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("gemini", "gemini", "0.68.0", 70, 30, "working", None, None, ""),
+    screen!("gemini", "gemini", "0.68.0", 70, 30, "answered", None, None, ""),
+    screen!("gemini", "gemini", "0.68.0", 70, 30, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("devin", "devin", "3000.14.30821", 110, 34, "empty", None, None, ""),
+    screen!("devin", "devin", "3000.14.30821", 110, 34, "typed", Some(HALF), Some(HALF), ""),
+    screen!("devin", "devin", "3000.14.30821", 110, 34, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("devin", "devin", "3000.14.30821", 110, 34, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("devin", "devin", "3000.14.30821", 110, 34, "working", None, None, ""),
+    screen!("devin", "devin", "3000.14.30821", 110, 34, "answered", None, None, ""),
+    screen!("devin", "devin", "3000.14.30821", 110, 34, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("devin", "devin", "3000.14.30821", 70, 30, "empty", None, None, ""),
+    screen!("devin", "devin", "3000.14.30821", 70, 30, "typed", Some(HALF), Some(HALF), ""),
+    screen!("devin", "devin", "3000.14.30821", 70, 30, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("devin", "devin", "3000.14.30821", 70, 30, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("devin", "devin", "3000.14.30821", 70, 30, "working", None, None, ""),
+    screen!("devin", "devin", "3000.14.30821", 70, 30, "answered", None, None, ""),
+    screen!("devin", "devin", "3000.14.30821", 70, 30, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("antigravity", "antigravity", "1.5.14", 110, 34, "empty", None, None, ""),
+    screen!("antigravity", "antigravity", "1.5.14", 110, 34, "typed", Some(HALF), Some(HALF), ""),
+    screen!("antigravity", "antigravity", "1.5.14", 110, 34, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("antigravity", "antigravity", "1.5.14", 110, 34, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("antigravity", "antigravity", "1.5.14", 110, 34, "working", None, None, ""),
+    screen!("antigravity", "antigravity", "1.5.14", 110, 34, "answered", None, None, ""),
+    screen!("antigravity", "antigravity", "1.5.14", 110, 34, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("antigravity", "antigravity", "1.5.14", 70, 30, "empty", None, None, ""),
+    screen!("antigravity", "antigravity", "1.5.14", 70, 30, "typed", Some(HALF), Some(HALF), ""),
+    screen!("antigravity", "antigravity", "1.5.14", 70, 30, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("antigravity", "antigravity", "1.5.14", 70, 30, "wrapped", Some(CUT_SHORT), Some(CUT_SHORT), ""),
+    screen!("antigravity", "antigravity", "1.5.14", 70, 30, "working", None, None, ""),
+    screen!("antigravity", "antigravity", "1.5.14", 70, 30, "answered", None, None, ""),
+    screen!("antigravity", "antigravity", "1.5.14", 70, 30, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("hermes", "hermes", "0.23.2", 110, 34, "empty", None, None, ""),
+    screen!("hermes", "hermes", "0.23.2", 110, 34, "typed", Some(HALF), Some(HALF), ""),
+    screen!("hermes", "hermes", "0.23.2", 110, 34, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("hermes", "hermes", "0.23.2", 110, 34, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("hermes", "hermes", "0.23.2", 110, 34, "working", None, None, ""),
+    screen!("hermes", "hermes", "0.23.2", 110, 34, "answered", None, None, ""),
+    screen!("hermes", "hermes", "0.23.2", 110, 34, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("hermes", "hermes", "0.23.2", 70, 30, "empty", None, None, ""),
+    screen!("hermes", "hermes", "0.23.2", 70, 30, "typed", Some(HALF), Some(HALF), ""),
+    screen!("hermes", "hermes", "0.23.2", 70, 30, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("hermes", "hermes", "0.23.2", 70, 30, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("hermes", "hermes", "0.23.2", 70, 30, "working", None, None, ""),
+    screen!("hermes", "hermes", "0.23.2", 70, 30, "answered", None, None, ""),
+    screen!("hermes", "hermes", "0.23.2", 70, 30, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("pi", "pi", "1.7.0", 110, 34, "empty", None, None, ""),
+    screen!("pi", "pi", "1.7.0", 110, 34, "typed", Some(HALF), Some(HALF), ""),
+    screen!("pi", "pi", "1.7.0", 110, 34, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("pi", "pi", "1.7.0", 110, 34, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("pi", "pi", "1.7.0", 110, 34, "working", None, None, ""),
+    screen!("pi", "pi", "1.7.0", 110, 34, "answered", None, None, ""),
+    screen!("pi", "pi", "1.7.0", 110, 34, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
+    screen!("pi", "pi", "1.7.0", 70, 30, "empty", None, None, ""),
+    screen!("pi", "pi", "1.7.0", 70, 30, "typed", Some(HALF), Some(HALF), ""),
+    screen!("pi", "pi", "1.7.0", 70, 30, "two_rows", Some(TWO), Some(TWO), ""),
+    screen!("pi", "pi", "1.7.0", 70, 30, "wrapped", Some(FORTY), Some(FORTY), ""),
+    screen!("pi", "pi", "1.7.0", 70, 30, "working", None, None, ""),
+    screen!("pi", "pi", "1.7.0", 70, 30, "answered", None, None, ""),
+    screen!("pi", "pi", "1.7.0", 70, 30, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
 ];
 
-/// The seven raw streams: each agent's whole session at each size.
+/// The 21 raw streams: each agent's session at each size (the seven of 2026-12-04 are cut at their last state, see the top of this file).
 pub(crate) const STREAMS: &[Stream] = &[
     stream!("claude", "claude-code", "2.1.295", 110, 34),
     stream!("claude", "claude-code", "2.1.295", 70, 30),
@@ -195,7 +302,25 @@ pub(crate) const STREAMS: &[Stream] = &[
     stream!("omp", "omp", "18.16.0", 110, 34),
     stream!("opencode", "opencode", "1.19.0", 110, 34),
     stream!("cursor", "cursor-agent", "2026.11.05", 110, 34),
+    stream!("droid", "droid", "1.25.0", 110, 34),
+    stream!("droid", "droid", "1.25.0", 70, 30),
+    stream!("grok", "grok", "1.0.89", 110, 34),
+    stream!("grok", "grok", "1.0.89", 70, 30),
+    stream!("gemini", "gemini", "0.68.0", 110, 34),
+    stream!("gemini", "gemini", "0.68.0", 70, 30),
+    stream!("devin", "devin", "3000.14.30821", 110, 34),
+    stream!("devin", "devin", "3000.14.30821", 70, 30),
+    stream!("antigravity", "antigravity", "1.5.14", 110, 34),
+    stream!("antigravity", "antigravity", "1.5.14", 70, 30),
+    stream!("hermes", "hermes", "0.23.2", 110, 34),
+    stream!("hermes", "hermes", "0.23.2", 70, 30),
+    stream!("pi", "pi", "1.7.0", 110, 34),
+    stream!("pi", "pi", "1.7.0", 70, 30),
 ];
+
+/// Captures that no row of `SCREENS` names, because each is one screen with no stream and no state of the table, kept for a test that reads that screen alone
+/// (`draft_frame_newer_tests`): what Antigravity really drew when it asked leave to run a command. The capture tool's own emulator drew it, and it was never replayed.
+pub(crate) const KEPT_FOR_A_TEST: &[&str] = &["antigravity-1.5.14_110x34_permission1.txt"];
 
 /// The screens of one agent, by the key of its card.
 pub(crate) fn screens_of(key: &'static str) -> impl Iterator<Item = &'static Screen> {
@@ -225,6 +350,7 @@ fn every_file_of_the_folder_is_in_a_table_and_every_row_of_a_table_has_its_file(
         expected.push(format!("{}.raw", stream.stem()));
         expected.push(format!("{}_index.json", stream.stem()));
     }
+    expected.extend(KEPT_FOR_A_TEST.iter().map(|name| name.to_string()));
     expected.sort();
     let found = files_in_folder();
     let forgotten: Vec<&String> = found.iter().filter(|name| !expected.contains(name)).collect();
@@ -234,8 +360,8 @@ fn every_file_of_the_folder_is_in_a_table_and_every_row_of_a_table_has_its_file(
     let mut once = expected.clone();
     once.dedup();
     assert_eq!(once, expected, "a file is named by two rows");
-    assert_eq!(SCREENS.len(), 44, "the number of screens that were captured");
-    assert_eq!(STREAMS.len(), 7);
+    assert_eq!(SCREENS.len(), 142, "the number of screens that were captured");
+    assert_eq!(STREAMS.len(), 21);
 }
 
 #[test]
@@ -306,12 +432,15 @@ fn every_agent_has_its_states_at_each_size_it_was_captured_at() {
 
 #[test]
 fn each_agent_has_the_states_that_the_readme_says_it_kept() {
-    // Claude Code and Codex at two sizes with seven states, omp and OpenCode at one with six, Cursor Agent with four.
-    for (key, count) in [("claude", 14), ("codex", 14), ("omp", 6), ("opencode", 6), ("cursor", 4)] {
+    // Claude Code and Codex at two sizes with seven states, omp and OpenCode at one with six, Cursor Agent with four, and the seven agents of 2026-12-04 at two sizes with seven.
+    for (key, count) in [("claude", 14), ("codex", 14), ("omp", 6), ("opencode", 6), ("cursor", 4)]
+        .into_iter()
+        .chain(["droid", "grok", "gemini", "devin", "antigravity", "hermes", "pi"].map(|key| (key, 14)))
+    {
         assert_eq!(screens_of(key).count(), count, "{key}");
         assert!(super::by_key(key).is_some(), "{key} is the key of a card");
     }
-    assert_eq!(SCREENS.len(), 44);
+    assert_eq!(SCREENS.len(), 142);
 }
 
 #[test]
@@ -324,5 +453,6 @@ fn the_table_of_words_is_the_one_the_readme_of_the_captures_names() {
     assert_eq!(&words[..20], &words[20..], "twice the same twenty words");
     assert_eq!(&words[..3], ["alpha", "bravo", "charlie"]);
     assert_eq!(words[19], "tango");
+    assert_eq!(CUT_SHORT.split(' ').collect::<Vec<_>>(), words[..25], "the first 25 of the forty");
     assert_eq!(AGAIN, "half typed again");
 }

@@ -1,0 +1,52 @@
+{
+ "agent": "grok",
+ "version": "1.0.89",
+ "cols": 70,
+ "rows": 30,
+ "states": {
+  "empty": {
+   "raw_bytes": 5242,
+   "cursor_x": 6,
+   "cursor_y": 25,
+   "cursor_hidden": false
+  },
+  "typed": {
+   "raw_bytes": 6437,
+   "cursor_x": 27,
+   "cursor_y": 25,
+   "cursor_hidden": false
+  },
+  "two_rows": {
+   "raw_bytes": 9778,
+   "cursor_x": 24,
+   "cursor_y": 25,
+   "cursor_hidden": false
+  },
+  "wrapped": {
+   "raw_bytes": 12582,
+   "cursor_x": 24,
+   "cursor_y": 25,
+   "cursor_hidden": false
+  },
+  "working": {
+   "raw_bytes": 19564,
+   "cursor_x": 6,
+   "cursor_y": 25,
+   "cursor_hidden": false
+  },
+  "answered": {
+   "raw_bytes": 24436,
+   "cursor_x": 6,
+   "cursor_y": 25,
+   "cursor_hidden": false
+  },
+  "typed_after_answer": {
+   "raw_bytes": 25546,
+   "cursor_x": 22,
+   "cursor_y": 25,
+   "cursor_hidden": false
+  }
+ },
+ "newline_key": "ctrl_j",
+ "answer_reached_screen": true
+}

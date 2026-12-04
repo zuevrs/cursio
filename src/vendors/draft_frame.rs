@@ -25,6 +25,13 @@
 //! begins after a margin (two columns in a Thread, eighteen on the start screen), the words after two spaces, a blank bar row above and below them, the row that names the mode and the model
 //! inside the bars (`Build \u{b7} glm-5.3-flash router`), and an edge of `\u{2580}` that begins with `\u{2579}` under all that (`Edge::Bar`, `bar_box`). A message that was sent is drawn on the same
 //! bars, with a blank bar row above and below its words, so a box is taken only where the row of the mode stands under the words and the first two blank rows after a row of words end it.
+//!
+//! Seven more agents were read on their real screens of 2026-12-04, at 110 and at 70 columns (`real_screens_tests`), and each shape that the four before did not have is an `Edge` of its own. Droid and Grok draw a rounded
+//! box with corners (`Edge::Box`: the words wrap eight columns short of the box, and a row that is full carries the space that the line broke on). Gemini CLI draws no frame and no rule next to its words: a mark and a space,
+//! and a foot of two rows under them (`Edge::Footed`). Devin and Antigravity draw the box between two rules as wide as the screen, which the rules of a turn in the transcript are not (`Edge::Spanning`). Hermes Agent
+//! does the same with no indent under the first row, and the terminal wraps a long line wherever it reaches the last column (`Edge::Flush`). pi draws no mark at all, so its box is told by the row of figures under it and
+//! by the cursor standing in it (`Edge::Rules` with no mark). A card is `ghost` where the box shows an example sentence that is not the same at each start (Hermes Agent) or where nothing but the cursor says which
+//! rows are the box (pi). Every cut of each of these screens and every row left out of it gives nothing or words that were typed (`draft_frame_newer_tests`).
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -40,6 +47,19 @@ pub enum Edge {
     /// bars under that, and an edge of `\u{2580}` that begins with `\u{2579}` and shuts the box (OpenCode, `bar_box`). The agent has no mark and no rule, so `marks` is empty and `indent`
     /// is 0, and the box is known by this shape alone.
     Bar,
+    /// A box drawn with corners and bars after a margin of spaces (Droid, Grok): a top edge `\u{256d}\u{2500}\u{256e}`, rows that begin and end with a bar (`\u{2502} > words \u{2502}`) and a bottom
+    /// edge `\u{2570}\u{2500}\u{256f}`, all as wide as each other, with a title allowed inside an edge (Grok's `\u{2500}\u{2500} glm-5.3-flash \u{b7} auto-review \u{2500}\u{256f}`). The words are the rows between, the bar and
+    /// the space after it taken off at each side, and the agent's own rows (a mode line above the box, its keys under it) stand outside (`cornered`).
+    Box,
+    /// No rule under the box: as `Plain`, except that ONE more row of the agent's own stands under the row that one of `foot` names, and says whatever it likes (Gemini CLI's
+    /// `workspace (/directory)  sandbox  /model` over the folder, the sandbox and the model, which are different on every machine). The foot is that row of words and the one under it.
+    Footed,
+    /// `Rules` for an agent that does not indent the rows under the first and leaves a long line to the terminal, which wraps it at the last column in the middle of a word if need be
+    /// (Hermes): a row as wide as the box is one line with the row under it, with nothing between, and a row that stops short ends a line that the person ended with Return.
+    Flush,
+    /// `Rules` for an agent whose two rules reach the last column of the screen and whose transcript has rules of its own of another width (Antigravity draws one of 60 columns over a message that
+    /// was sent): the two rules of the box are as wide as the screen, and two that are not (the separator of a turn, a row that was cut in the middle) are not the box's.
+    Spanning,
 }
 
 /// What an empty box shows in place of words, which are never the person's.
@@ -57,13 +77,16 @@ pub enum Placeholder {
 pub struct DraftFrame {
     /// How the box is shut.
     pub edge: Edge,
-    /// What begins the first row of the words, before one space: the agent's own mark.
+    /// What begins the first row of the words, before one space: the agent's own mark. Empty where the agent has none: a box of bars (`Edge::Bar`) is known by its bars, and a
+    /// box between two rules (`Edge::Rules`) by the rules and by what stands under them (pi), and its rows are then the words as they stand, from the first column
+    /// (`words_of` takes none for words that begin with a space or with a rule, which the agent draws for something of its own).
     pub marks: &'static [&'static str],
     /// How many columns the rows under the first are indented by: the mark and its space.
     pub indent: usize,
-    /// Words (in lower case) that the agent's own lines under the box have, where `edge` is `Plain`: a line under the box that has none of them is
+    /// Words (in lower case) that the agent's own lines under the box have, where `edge` is `Plain` or `Footed`: a line under the box that has none of them is
     /// not a foot (unless it is a status row, `status_row`), and the box is not recognised. Where `edge` is `Rules` the rows under the box may be
-    /// anything, up to `foot_rows` of them.
+    /// anything, up to `foot_rows` of them, unless the card names words here: then one of the rows under the lower rule has one of them, or the rules are not the box (Hermes's `\u{2624}`,
+    /// pi's `%/`: two rules as wide as the screen with a reply or a list between them are drawn by those agents too).
     pub foot: &'static [&'static str],
     /// Whether the agent draws a STATUS row under its box, where `edge` is `Plain`: Codex 0.166.0's `GPT-6.1-Sol ultra · /work/app` (the model, its
     /// effort, the folder, and after a turn ` · ` and the title of the Thread), which has none of the words of `foot`. Such a row is known by its
@@ -276,20 +299,27 @@ fn framed<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Fo
         return None;
     }
     match frame.edge {
-        Edge::Rules => ruled(frame, rows),
-        Edge::Plain => plain(frame, rows, columns),
+        Edge::Rules | Edge::Flush => ruled(frame, rows, None),
+        Edge::Spanning => ruled(frame, rows, Some(columns)),
+        Edge::Plain => plain(frame, rows, columns, 0),
+        Edge::Footed => plain(frame, rows, columns, 1),
         Edge::Bar => bar_box(frame, rows, height),
+        Edge::Box => cornered(frame, rows, columns),
     }
 }
 
 /// A box shut between two rules. The bottom rule is among the last rows (the agent's own hint lines stand under it), the top rule is the nearest
-/// above it, and the two are as wide as each other.
-fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
+/// above it, and the two are as wide as each other, and as wide as the screen where `spanning` gives its columns.
+fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str], spanning: Option<usize>) -> Option<Found<'a>> {
     let from = rows.len().saturating_sub(frame.foot_rows + 1);
     let bottom = (from..rows.len()).rev().find(|&at| rule_width(rows[at]).is_some())?;
+    // A card that names words for its foot has one of them under the lower rule: two rules with nothing of the agent's own under them are not its box.
+    if !frame.foot.is_empty() && !rows[bottom + 1..].iter().any(|row| is_foot_row(frame, row)) {
+        return None;
+    }
     let top = (bottom.saturating_sub(MOST_ROWS + 1)..bottom).rev().find(|&at| rule_width(rows[at]).is_some())?;
     let width = rule_width(rows[top])?;
-    if rule_width(rows[bottom]) != Some(width) {
+    if rule_width(rows[bottom]) != Some(width) || spanning.is_some_and(|columns| width != columns) {
         return None;
     }
     let inside = &rows[top + 1..bottom];
@@ -323,7 +353,12 @@ fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
 /// stands after the box but its own rows. So a row of the transcript cannot be taken for it: a message that was sent (`›` higher up) or a `»` in the
 /// middle of a reply has the live box, or other rows, between it and the foot (the live box is always drawn last), and a screen with no foot, with no
 /// blank row before the foot, or with a row under the foot that is none of the agent's own gives nothing.
-fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Found<'a>> {
+///
+/// `tail` is the number of rows at the very end that say whatever the agent likes and are not looked at (`Edge::Footed`: one, the row of values under Gemini CLI's row of
+/// names); the foot is counted from the row over them, and an agent that draws a margin of a column at each side wraps its rows two columns short of the screen.
+fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize, tail: usize) -> Option<Found<'a>> {
+    let rows = &rows[..rows.len().checked_sub(tail)?];
+    let width = if tail == 0 { columns } else { columns.saturating_sub(2) };
     let mut hints = 0;
     while hints < frame.foot_rows && hints < rows.len() {
         if !is_foot_row(frame, rows[rows.len() - 1 - hints]) {
@@ -354,7 +389,7 @@ fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Fou
             return None;
         }
     }
-    Some(Found { rows: rows[at..gap].to_vec(), first_row: at, barred: false, left: 0, width: columns })
+    Some(Found { rows: rows[at..gap].to_vec(), first_row: at, barred: false, left: 0, width })
 }
 
 /// A box of bars (`Edge::Bar`), found from the edge that shuts it: that edge is one of the last rows that are not blank (the agent's own hint rows stand under it, at most `foot_rows`
@@ -426,6 +461,66 @@ fn bar_text(row: &str, margin: usize) -> Option<&str> {
 /// Whether the text of a bar row is the row of the mode and the model (`Build \u{b7} glm-5.3-flash router`): a letter or a digit first, and ` \u{b7} ` in it.
 fn is_mode_row(text: &str) -> bool {
     text.chars().next().is_some_and(char::is_alphanumeric) && text.contains(" \u{b7} ")
+}
+
+/// A box drawn with corners (`Edge::Box`), found from its bottom edge: that edge is among the last rows (the agent's own keys stand under it, at most `foot_rows` rows), and the rows over
+/// it are rows of the same bars, as wide as the edge, up to the top edge, which has the same margin and the same width. A row that is not one of those ends the search with nothing
+/// found, so a box of the transcript that has another margin or width (Grok's banner above its own box) is never taken for the live one, and a box of no rows is none.
+fn cornered<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Found<'a>> {
+    let from = rows.len().saturating_sub(frame.foot_rows + 1);
+    let (bottom, margin, width) = (from..rows.len()).rev().find_map(|at| corner_edge(rows[at], false).map(|(margin, width)| (at, margin, width)))?;
+    let mut inside: Vec<&'a str> = Vec::new();
+    let mut top = bottom;
+    loop {
+        if top == 0 || bottom - top > MOST_ROWS {
+            return None;
+        }
+        top -= 1;
+        if let Some(edge) = corner_edge(rows[top], true) {
+            if edge != (margin, width) {
+                return None;
+            }
+            break;
+        }
+        inside.push(bar_row(rows[top], margin, width)?);
+    }
+    inside.reverse();
+    if inside.is_empty() {
+        return None;
+    }
+    // The words begin after the margin, the bar and a space. Both agents wrap their text eight columns short of the screen, at 110 columns and at 70 (the captures of each at both sizes:
+    // Droid's box is as wide as the screen and Grok's two columns less, and the text stops inside the box by four and by none more), so that is what a row may take.
+    Some(Found { rows: inside, first_row: top + 1, barred: false, left: margin + 2, width: columns.saturating_sub(8) })
+}
+
+/// An edge of a box of corners: after a margin of spaces, a corner (`top`: `\u{256d}` or `\u{250c}`; otherwise `\u{2570}` or `\u{2514}`), glyphs of a rule, and the corner at the other end
+/// (`\u{256e}`, `\u{2510}`, `\u{256f}` or `\u{2518}`). A title may stand in the glyphs, with a space each side (`\u{2500}\u{2500} glm-5.3-flash \u{b7} auto-review \u{2500}`), as it does in the edge under Grok's box. It
+/// says the margin and how many cells the whole edge takes, which is how far the rows of the box reach.
+fn corner_edge(row: &str, top: bool) -> Option<(usize, usize)> {
+    let is_glyph = |ch: char| matches!(ch, '\u{2500}' | '\u{2501}' | '\u{2550}');
+    let margin = row.bytes().take_while(|&byte| byte == b' ').count();
+    let (open, close): ([char; 2], [char; 2]) = if top { (['\u{256d}', '\u{250c}'], ['\u{256e}', '\u{2510}']) } else { (['\u{2570}', '\u{2514}'], ['\u{256f}', '\u{2518}']) };
+    let body = row[margin..].strip_prefix(open)?.strip_suffix(close)?;
+    let lead = body.chars().take_while(|&ch| is_glyph(ch)).count();
+    let rest = body.trim_start_matches(is_glyph);
+    if rest.is_empty() {
+        return (lead >= MIN_RULE).then_some((margin, margin + 2 + lead));
+    }
+    let rest = rest.strip_prefix(' ')?;
+    let closed = rest.trim_end_matches(is_glyph);
+    let tail = rest.chars().count() - closed.chars().count();
+    let title = closed.strip_suffix(' ')?;
+    (lead > 0 && tail > 0 && !title.trim().is_empty()).then(|| (margin, margin + 2 + lead + 1 + title.width() + 1 + tail))
+}
+
+/// What a row of a box of corners holds: after `margin` spaces a bar, the text, and a bar at the cell `width`; the space after the first bar is taken off and the spaces before the
+/// second. Nothing for any other row.
+fn bar_row(row: &str, margin: usize, width: usize) -> Option<&str> {
+    if row.width() != width || !row.get(..margin)?.bytes().all(|byte| byte == b' ') {
+        return None;
+    }
+    let inner = row.get(margin..)?.strip_prefix(BARS)?.strip_suffix(BARS)?;
+    Some(inner.strip_prefix(' ').unwrap_or(inner).trim_end())
 }
 
 /// Whether `row`, one of the last rows of the screen, is one of the agent's own under its box: one of its words (`DraftFrame::foot`, in any case) or
@@ -501,8 +596,9 @@ fn at_cursor(frame: &DraftFrame, found: &mut Found, cursor: Cursor) -> bool {
     let Some(at) = cursor.row.checked_sub(found.first_row).filter(|&at| at < found.rows.len()) else {
         return false;
     };
-    // The words of a box of bars begin at `left` (the margin, the bar and two spaces are not in its rows); the rows of the other boxes are the screen's own.
-    if found.barred || cursor.column < frame.indent.max(found.left) {
+    // The rows of a box of bars or of corners begin at `left` (the margin, the bar and the space after it are not in them), and the words after the mark and its space; the rows of
+    // the other boxes are the screen's own, with `left` 0.
+    if found.barred || cursor.column < found.left + frame.indent {
         return false;
     }
     found.rows.truncate(at + 1);
@@ -528,10 +624,15 @@ fn cut_at(row: &str, column: usize) -> &str {
 /// before it (the agent wrapped it) joined to that one by a space.
 fn words_of(frame: &DraftFrame, found: &Found) -> Option<String> {
     let (first, rest) = found.rows.split_first()?;
-    // A box of bars has no mark: its rows are the words as they stand, and what a person types there is no choice of a menu.
-    let first = if frame.edge == Edge::Bar { *first } else { after_mark(frame, first)? };
+    // A box of bars has no mark: its rows are the words as they stand, and what a person types there is no choice of a menu. Nor has pi's box between two rules.
+    let first = if frame.edge == Edge::Bar || frame.marks.is_empty() { *first } else { after_mark(frame, first)? };
     // A choice of a menu is a numbered row after a mark (`1. Yes`), never a person's words.
     if frame.edge != Edge::Bar && is_numbered(first) {
+        return None;
+    }
+    // A box of two rules that has no mark has the words from its first column: a row that begins with a space or with a rule is something the agent drew of its own there
+    // (a title, a list, a spinner in a rule), and the box is then not read.
+    if frame.edge == Edge::Rules && frame.marks.is_empty() && found.rows.iter().any(|row| row.starts_with(' ') || row.starts_with(['\u{2500}', '\u{2501}', '\u{2550}'])) {
         return None;
     }
     let mut lines = vec![first];
@@ -547,12 +648,38 @@ fn words_of(frame: &DraftFrame, found: &Found) -> Option<String> {
     }
     let mut text = String::new();
     for (at, line) in lines.iter().enumerate() {
+        let mut line: &str = line;
         if at > 0 {
-            text.push(if wrapped(lines[at - 1], line, found.width, frame.indent) { ' ' } else { '\n' });
+            if frame.edge == Edge::Flush {
+                // The terminal wrapped a line that reached the last column of the box: the row under it goes on with it, in the middle of a word if the line broke there. A row one
+                // column short is a line that broke at a space, which the screen's text no longer has at the end of the row (Hermes at 70 columns): a space joins them.
+                let reach = found.rows[at - 1].width();
+                if found.width > 0 && !line.is_empty() && reach + 1 >= found.width {
+                    if reach < found.width {
+                        text.push(' ');
+                    }
+                } else {
+                    text.push('\n');
+                }
+            } else if frame.edge == Edge::Box && carried_space(lines[at - 1], line, found.width, frame.indent) {
+                // Droid begins the row with the space that the break fell on, when a row is full to its last column: that space is the one between the words.
+                text.push(' ');
+                line = &line[1..];
+            } else {
+                text.push(if wrapped(lines[at - 1], line, found.width, frame.indent) { ' ' } else { '\n' });
+            }
         }
         text.push_str(line);
     }
     Some(text)
+}
+
+/// Whether `line` is the rest of `before` that begins with the space where the agent broke it: one space and then a word that would not have fitted on `before`
+/// (`wrapped` counts the same way). Two spaces are an indent of the person's own.
+fn carried_space(before: &str, line: &str, width: usize, indent: usize) -> bool {
+    let Some(rest) = line.strip_prefix(' ').filter(|rest| !rest.starts_with(' ')) else { return false };
+    let word = rest.split(' ').next().unwrap_or_default();
+    !before.is_empty() && !word.is_empty() && before.width() + 1 + word.width() > width.saturating_sub(indent + WRAP_SLACK)
 }
 
 /// Whether `line` is the rest of `before`, which the agent wrapped because the first word of `line` would not have fitted on it.

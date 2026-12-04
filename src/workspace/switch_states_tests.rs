@@ -467,15 +467,15 @@ fn draw_real(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, screen: &crat
 }
 
 /// The screen that the agent REALLY drew with half a message typed in its box and none sent, where one was captured (`real_screens/*_110x34_typed.txt`: Claude Code, Codex, omp,
-/// OpenCode and Cursor Agent; the table's key of Cursor Agent is `cursor`).
+/// OpenCode, Cursor Agent and, since 2026-12-04, pi and six more that this table does not walk; the table's key of Cursor Agent is `cursor`).
 fn real_typed_screen(product: Product) -> Option<&'static crate::testkit::vendors::real_screens_tests::Screen> {
     let key = if product == Product::Cursor { "cursor" } else { product.key() };
     crate::testkit::vendors::real_screens_tests::screens_of(key).find(|screen| screen.state == "typed" && screen.columns == 110)
 }
 
 /// Cell 2: Words typed in the box of the agent's screen and not sent, the Thread icon pressed. The words go into the field where the card of the agent reads its box
-/// (`VendorSpec::draft_frame`: Claude Code, Codex, omp), and no line says that earlier messages were lost, for there were none: nothing was sent, so the agent wrote no file
-/// and lists no session. Where the card reads no box (pi, Cursor Agent, OpenCode, dsh) the words are not carried and the Thread must still not claim a loss that was none.
+/// (`VendorSpec::draft_frame`: every card but Cursor Agent's and dsh's), and no line says that earlier messages were lost, for there were none: nothing was sent, so the agent wrote no file
+/// and lists no session. Where the card reads no box (Cursor Agent, dsh) the words are not carried and the Thread must still not claim a loss that was none.
 #[cfg(unix)]
 fn c2_typed_not_sent(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let ground = Ground::new("c2", product, &[]);

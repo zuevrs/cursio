@@ -35,7 +35,6 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("rpc_ui", "unknown: a page"),
     ("refuses_programs", "unknown: a real Hermes"),
     ("client_terminal", "unknown: a real Hermes (whether it runs its commands through the client's terminal)"),
-    ("draft_frame", "unknown: a real Hermes (how its screen frames what a person has typed)"),
     // Mended to the new fact (2026-12-01, its pages read again): the rows of its rules left the table (the context files its page names are read), and the lines of the four that stay say what would settle each.
     ("customize.skills", "unknown: a reader (its page puts a skill one level below a category folder, `~/.hermes/skills/mlops/axolotl/SKILL.md`, and the view lists the folders that lie directly in a place)"),
     ("customize.commands", "unknown: a reader (what a person adds are the entries of `quick_commands:` in `config.yaml`, and no reader lists the entries of that YAML mapping)"),
@@ -95,7 +94,6 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "rpc_ui" => spec.rpc_ui.is_none(),
             "refuses_programs" => !spec.refuses_programs,
             "client_terminal" => !spec.client_terminal,
-            "draft_frame" => spec.draft_frame.is_none(),
             "customize.skills" => matches!(spec.customize.skills, Cell::Unknown),
             "customize.commands" => matches!(spec.customize.commands, Cell::Unknown),
             "customize.subagents" => matches!(spec.customize.subagents, Cell::Unknown),
@@ -125,5 +123,6 @@ fn the_count_of_unknown_cells_is_the_one_the_report_of_the_card_gives() {
     // have lines that say what would settle each.
     // Mended to the new fact (its record of a session, 2026-12-04): 31. `session_picks` (what its screen records of what a person chose) was seen on a real 0.23.2 (its `state.db` has the model of each session, and
     // a pick of its approvals or its level leaves no trace there) and left the table; the card reads the model (`session_picks_newer`).
-    assert_eq!(UNKNOWN.len(), 31);
+    // Mended to the new fact (its real screens, 2026-12-04): 30. `draft_frame` (how its screen frames what a person has typed) was seen at 110 and at 70 columns and left the table: the card has a frame.
+    assert_eq!(UNKNOWN.len(), 30);
 }

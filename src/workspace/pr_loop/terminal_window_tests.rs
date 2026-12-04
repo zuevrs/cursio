@@ -228,8 +228,9 @@ fn the_box_of_codex_is_read_with_words_and_without(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn an_agent_whose_card_has_no_reader_of_its_box_is_one_whose_box_cannot_be_read(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("term_no_reader"), project("term_no_reader"));
-    // Gemini has a card with a power and no reader of its box: whatever its screen shows, the loop cannot tell whether the person has words in it.
-    let scene = agent_in_its_screen(cx, &repo, "gemini", &["gemini"], CLAUDE_WORDS);
+    // Cursor Agent has a card with a power and no reader of its box (Gemini CLI was the one here until its real screens of 2026-12-04 were read, and it has one now): whatever its
+    // screen shows, the loop cannot tell whether the person has words in it.
+    let scene = agent_in_its_screen(cx, &repo, "cursor-agent", &["cursor-agent"], CLAUDE_WORDS);
     let kept = power_now(cx, &scene);
     assert!(kept.is_some(), "its power is known");
     assert_eq!(stands(cx, &scene, kept.as_ref(), None), (Agent::Idle, Typing::BoxUnread));

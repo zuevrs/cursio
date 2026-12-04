@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
+use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::DEFAULT_EFFORT_LOOK;
 use super::{CallWords, Reworded, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, run_for, step, text};
@@ -408,6 +409,25 @@ impl VendorHooks for DroidHooks {
     }
 }
 
+/// The box of Droid 1.25.0, found by its corners (`Edge::Box`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns, started with its airgap switch, so
+/// the banner says `v1.25.0 - Airgap`): a rounded frame (`╭─╮`, `│ > words │`, `╰─╯`) at the foot, a row over it with the mode and the model, and `? for help` with the state of
+/// the IDE under it. The words wrap eight columns short of the frame's right edge, and the rows after the first stand under the first's words. An empty box shows `Try "..."` in
+/// it and a box at work shows `Enter to steer · Ctrl+Enter to queue` (both are placeholders, read as an empty box); while a turn streams the screen says `(Press ESC to stop)` and the box is
+/// not read at all. Its cursor is hidden and parked under the box, so the card is not `ghost` and the cursor is never the rule: where the agent draws a suggestion after a person's
+/// words the reader cannot tell it from them (none was seen on the captures).
+pub const DRAFT_FRAME: DraftFrame = DraftFrame {
+    edge: Edge::Box,
+    marks: &[">"],
+    indent: 2,
+    foot: &[],
+    status_row: false,
+    foot_rows: 1,
+    ghost: false,
+    placeholders: &[Placeholder::Wraps("Try \"", "\""), Placeholder::Line("Enter to steer \u{b7} Ctrl+Enter to queue")],
+    stands_for: &[],
+    elsewhere: &["to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Droid,
     key: "droid",
@@ -551,12 +571,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
-    // None, and what is known of the box is SEEN under the airgap switch (`airgap_ready.txt`, `airgap_answered.txt`): a rounded frame (`╭─╮`, `│ > ... │`, `╰─╯`) whose row begins with `>` and a space, a line over
-    // it with the mode (`Auto (Med) · allow reversible commands`) and at the right the model (`Local Flash (High)`), and under it `? for help` (with the seconds of the turn in brackets before it after one) and at
-    // the right the state of the MCP servers and of the IDE.
-    // A reader of what a person half typed there (`draft_frame`) is written against the captures of every state (`real_screens_tests`: words typed and not sent, two rows, a long line, a turn that runs, the
-    // cursor), and only the empty box and the answered screen were kept: the rest is owed to one capture of the screen with the switch.
-    draft_frame: None,
+    draft_frame: Some(&DRAFT_FRAME),
     // SEEN: `droid --version` prints `1.17.0` and nothing else. Its program is asked for its version, which is how a person's update of it (his Droid went from 1.14.0 to 1.17.0 by itself)
     // is seen by the window, and how the look compares it with the newest that its feed names (`update_feed`).
     version_args: Some(&["--version"]),

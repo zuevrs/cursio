@@ -37,7 +37,10 @@ fn what_its_start_line_can_change_is_one_word_and_the_other_slices_of_the_card_a
     // Its `--help` has `-m/--model MODEL` and says that it applies to `-z/--oneshot` and `--tui`; a pane of it runs plain `hermes`, so no flag is named (`seen.rs` runs the refusal).
     assert_eq!(spec.terminal_model_flag, None);
     assert!(spec.forced_effort.is_none(), "no saved page names a setting that forces a level");
-    assert!(spec.rpc_ui.is_none() && spec.draft_frame.is_none() && !spec.refuses_programs);
+    // Mended to the new fact (its real screens of 2026-12-04, `draft_frame_newer_tests`): the card has a frame now, read with the cursor only (`ghost`), for the box shows an example sentence that is not the
+    // same at each start.
+    assert!(spec.rpc_ui.is_none() && !spec.refuses_programs);
+    assert!(spec.draft_frame.is_some_and(|frame| frame.ghost));
     // Mended to the new fact (2026-12-04): this also said that `screen_only` is empty. Its table of what the gateway has names 28 commands of its screen that it refuses, and the card lists them, so the cell
     // is no quiet value any more: `chat_offer::droid_hermes_screen_tests` walks the list, and `unknown.rs` says what is still unknown of it.
     assert!(spec.air.is_empty());

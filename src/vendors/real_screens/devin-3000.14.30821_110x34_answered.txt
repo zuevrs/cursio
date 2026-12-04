@@ -1,0 +1,17 @@
+
+ ✓ Trust /private/tmp/live/six-run-devin-55004-3q3fk90c/tmp/work?
+
+⠀⣴⣾⣶⡄⠀⠀⠀⠀
+⠀⠛⠿⠟⠻⣶⣾⣶⡄  Devin CLI
+⠀⣤⣶⣦⣴⠿⢿⠿⠃  v3000.14.30821
+⠀⠻⢿⠿⠃⠀⠀⠀⠀
+
+❭ Reply with the single word PONG and nothing else.
+
+ PONG
+
+ ⏺ /private/tmp/live/six-run-devin-55004-3q3fk90c/tmp/work
+─────────────────────────────────────────────────────────────────── Reply with the single word PONG and not… ─
+❭ Ask Devin to build features, fix bugs, or work on your code
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+SWE-1.6 Fast                                                   Type @ to mention files and add them as context

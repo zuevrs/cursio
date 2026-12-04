@@ -1,0 +1,15 @@
+
+ ✓ Trust /private/tmp/live/six-run-devin-18976-z9tdvhw5/tmp/work?
+
+⠀⣴⣾⣶⡄⠀⠀⠀⠀
+⠀⠛⠿⠟⠻⣶⣾⣶⡄  Devin CLI
+⠀⣤⣶⣦⣴⠿⢿⠿⠃  v3000.14.30821
+⠀⠻⢿⠿⠃⠀⠀⠀⠀
+
+❭ Reply with the single word PONG and nothing else.
+
+⠀⠸ Thinking · 2s (esc twice to interrupt)
+─────────────────────────── Reply with the single word PONG and not… ─
+❭ Guide Devin while it works
+──────────────────────────────────────────────────────────────────────
+SWE-1.6 Fast  Press Ctrl+L to clear the screen, Ctrl+Shift+L to redraw

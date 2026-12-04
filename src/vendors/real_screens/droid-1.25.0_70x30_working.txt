@@ -1,0 +1,29 @@
+
+
+        █████████    █████████     ████████    ███   █████████
+        ███    ███   ███    ███   ███    ███   ███   ███    ███
+        ███    ███   ███    ███   ███    ███   ███   ███    ███
+        ███    ███   █████████    ███    ███   ███   ███    ███
+        ███    ███   ███    ███   ███    ███   ███   ███    ███
+        ███    ███   ███    ███   ███    ███   ███   ███    ███
+        █████████    ███    ███    ████████    ███   █████████
+
+                           v1.25.0 - Airgap
+
+                 TIP: Press Ctrl+N to cycle AI models
+
+          shift+tab to cycle modes · ctrl+N to cycle models
+               ctrl+L for autonomy · tab for reasoning
+
+                         Skills (…)  MCPs (0)
+
+
+   Reply with the single word PONG and nothing else.
+
+ ⠋ Thinking...  (Press ESC to stop)
+
+ Auto (Med) · allow reversible commands            Local Flash (High)
+╭────────────────────────────────────────────────────────────────────╮
+│ > Enter to steer · Ctrl+Enter to queue                             │
+╰────────────────────────────────────────────────────────────────────╯
+[⏱ 1s] ? for help                                                IDE ◌

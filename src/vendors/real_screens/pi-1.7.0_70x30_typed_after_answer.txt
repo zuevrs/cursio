@@ -1,0 +1,30 @@
+ bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to
+ use or extend Pi.
+
+[Skills]
+  ego-browser
+
+
+──────────────────────────────────────────────────────────────────────
+ Update Available
+ New version 1.8.0 is available. Run pi update
+ Changelog: https://pi.dev/changelog
+──────────────────────────────────────────────────────────────────────
+
+
+ Reply with the single word PONG and nothing else.
+
+
+ The user wants me to reply with the single word PONG and nothing
+ else.
+
+ PONG
+
+──────────────────────────────────────────────────────────────────────
+half typed again
+──────────────────────────────────────────────────────────────────────
+/private/tmp/live/work-six-screen-pi-45356
+↑1.5k ↓20 1.2%/128k (auto)                               glm-5.3-flash

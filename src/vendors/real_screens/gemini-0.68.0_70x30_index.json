@@ -1,0 +1,52 @@
+{
+ "agent": "gemini",
+ "version": "0.68.0",
+ "cols": 70,
+ "rows": 30,
+ "states": {
+  "empty": {
+   "raw_bytes": 3279,
+   "cursor_x": 3,
+   "cursor_y": 23,
+   "cursor_hidden": true
+  },
+  "typed": {
+   "raw_bytes": 6162,
+   "cursor_x": 24,
+   "cursor_y": 19,
+   "cursor_hidden": true
+  },
+  "two_rows": {
+   "raw_bytes": 13131,
+   "cursor_x": 21,
+   "cursor_y": 20,
+   "cursor_hidden": true
+  },
+  "wrapped": {
+   "raw_bytes": 17257,
+   "cursor_x": 63,
+   "cursor_y": 22,
+   "cursor_hidden": true
+  },
+  "working": {
+   "raw_bytes": 61130,
+   "cursor_x": 68,
+   "cursor_y": 25,
+   "cursor_hidden": true
+  },
+  "answered": {
+   "raw_bytes": 101047,
+   "cursor_x": 3,
+   "cursor_y": 23,
+   "cursor_hidden": true
+  },
+  "typed_after_answer": {
+   "raw_bytes": 103898,
+   "cursor_x": 19,
+   "cursor_y": 23,
+   "cursor_hidden": true
+  }
+ },
+ "newline_key": "ctrl_j",
+ "answer_reached_screen": true
+}

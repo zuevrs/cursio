@@ -1,0 +1,27 @@
+        ███    ███   ███    ███   ███    ███   ███   ███    ███
+        ███    ███   ███    ███   ███    ███   ███   ███    ███
+        █████████    ███    ███    ████████    ███   █████████
+
+                           v1.25.0 - Airgap
+
+                 TIP: Press Ctrl+N to cycle AI models
+
+          shift+tab to cycle modes · ctrl+N to cycle models
+               ctrl+L for autonomy · tab for reasoning
+
+                         Skills (…)  MCPs (0)
+
+
+   Reply with the single word PONG and nothing else.
+
+   Thinking:
+   The user wants me to reply with the single word PONG and
+   nothing else. Simple request, no tools needed.
+
+⛬  PONG
+
+ Auto (Med) · allow reversible commands            Local Flash (High)
+╭────────────────────────────────────────────────────────────────────╮
+│ >                                                                  │
+╰────────────────────────────────────────────────────────────────────╯
+[⏱ 8s] ? for help                                                IDE ◌

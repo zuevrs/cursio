@@ -20,6 +20,7 @@
 //! Cursio's: no `Working`, no `Done`, only what the process alone says, and the answer is the person's to give, for Cursio sends no key for it (`first_screen` below, `grok_trust_screen_tests.rs`).
 //! A Thread (`agent stdio`) is not asked. Whether the folder of a fresh Worktree asks again is owed.
 
+use super::draft_frame::{DraftFrame, Edge};
 use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, first_text, other_step, pretty_json, run_for, text};
 use crate::install::{
@@ -213,6 +214,24 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     allowed: super::own_screen::Way::Unknown,
 };
 
+/// The box of Grok 1.0.89, found by its corners (`Edge::Box`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns): a rounded frame two columns in from the
+/// left (`╭─╮`, `│ ❯ words │`, `╰─ glm-5.3-flash · auto-review ─╯`, the model and the mode sit in the bottom edge), one blank row and a row of keys under it (`Enter:send │ Opt+Enter:newline
+/// │ ...`), and a row at the very top of the screen with the folder and the size of the context. The words wrap eight columns short of the frame's right edge. The box has no placeholder:
+/// empty it is `│ ❯ │`. At work the keys row says `Ctrl+c:cancel` and the screen shows a spinner and `[stop]`, and the box is not read (`elsewhere`; `agent_sense` does not know these words).
+/// Its cursor stands where the words end and nothing is added after them, so the card is not `ghost`.
+pub const DRAFT_FRAME: DraftFrame = DraftFrame {
+    edge: Edge::Box,
+    marks: &["\u{276f}"],
+    indent: 2,
+    foot: &[],
+    status_row: false,
+    foot_rows: 2,
+    ghost: false,
+    placeholders: &[],
+    stands_for: &[],
+    elsewhere: &["ctrl+c:cancel", "[stop]", "to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Grok,
     key: "grok",
@@ -370,7 +389,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // would say, and only then may this change.
     client_terminal: false,
     outer_session_env: &[],
-    draft_frame: None,
+    draft_frame: Some(&DRAFT_FRAME),
     // Grok's CLI reference lists the command `grok version` (alias `v`). SEEN on 1.0.89: `grok version` and `grok --version` both exit 0 and print the same line, `grok 1.0.89 (28be5bb1bf65) [stable]` (the help
     // lists `-v, --version` too). The read keeps the word the reference gives, which `version_args_tests.rs` pins, and takes the version out of that line (the build's hash has no dots: `grok_real_card_tests.rs`).
     // A line with no version in it is no version and no guess (`update_check::agents::look`). On a computer that Grok Build's updater has run on, `grok`, `cursor-agent` and `agent` are one program (the unified Grok CLI, whose line is

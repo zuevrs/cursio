@@ -1,0 +1,25 @@
+
+
+        █████████    █████████     ████████    ███   █████████
+        ███    ███   ███    ███   ███    ███   ███   ███    ███
+        ███    ███   ███    ███   ███    ███   ███   ███    ███
+        ███    ███   █████████    ███    ███   ███   ███    ███
+        ███    ███   ███    ███   ███    ███   ███   ███    ███
+        ███    ███   ███    ███   ███    ███   ███   ███    ███
+        █████████    ███    ███    ████████    ███   █████████
+
+                           v1.25.0 - Airgap
+
+                 TIP: Press Ctrl+N to cycle AI models
+
+          shift+tab to cycle modes · ctrl+N to cycle models
+               ctrl+L for autonomy · tab for reasoning
+
+                         Skills (…)  MCPs (0)
+
+
+ Auto (Med) · allow reversible commands            Local Flash (High)
+╭────────────────────────────────────────────────────────────────────╮
+│ > half typed words here                                            │
+╰────────────────────────────────────────────────────────────────────╯
+? for help                                                       IDE ◌

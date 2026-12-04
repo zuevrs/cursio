@@ -15,6 +15,7 @@
 //! turn (how its tools are worded, what it asks) is what the wires of a run showed and no more. A cell that none of the three says is `Unknown`,
 //! `None` or empty, with the reason over the line, and is never a guess.
 
+use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, normal, other_step, run_for, text, wants};
@@ -305,6 +306,24 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     allowed: super::own_screen::Way::Unknown,
 };
 
+/// The box of Devin CLI 3000.14.30821, between two rules (`Edge::Spanning`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns): the mark `❭` and a space at the left edge, with no frame
+/// round it, between a rule as wide as the screen and another, and under them the model (`SWE-1.6 Fast`) and a hint row (`Press Ctrl+L to clear the screen, ...`). An empty box shows
+/// `Ask Devin to build features, fix bugs, or work on your code`. While a turn runs the upper rule has a title (the sent message cut short: `── Reply with the single word PONG and not… ─`, which the
+/// reader allows as long as the rule is whole), the box says `Guide Devin while it works` (a placeholder) and the spinner row over it names `esc twice to interrupt`, which `agent_sense` reads, so nothing
+/// is read. The cursor stands where the words end and nothing is added after them, so the card is not `ghost`.
+pub const DRAFT_FRAME: DraftFrame = DraftFrame {
+    edge: Edge::Spanning,
+    marks: &["\u{276d}"],
+    indent: 2,
+    foot: &[],
+    status_row: false,
+    foot_rows: 1,
+    ghost: false,
+    placeholders: &[Placeholder::Line("Ask Devin to build features, fix bugs, or work on your code"), Placeholder::Line("Guide Devin while it works")],
+    stands_for: &[],
+    elsewhere: &["to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Devin,
     key: "devin",
@@ -581,7 +600,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // It is turned on after one real turn has shown what a command of Devin really carries and that Stop ends it (the checks owed for the card).
     client_terminal: false,
     outer_session_env: &[],
-    draft_frame: None,
+    draft_frame: Some(&DRAFT_FRAME),
     // SEEN, 2026-11-21: `devin --version` (and `-V`, and the subcommand `devin version`) printed `devin 3000.14.30821 (a09cd7f323ee)`. The flag is the one that is run.
     version_args: Some(&["--version"]),
     // MEASURED, 2026-11-21, through a local router: `initialize` 0.1 to 0.3 s and the first answer 7 s. That is faster than the 20 s that a start of any agent is allowed before a Thread tells that

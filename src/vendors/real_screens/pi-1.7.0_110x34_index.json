@@ -1,0 +1,52 @@
+{
+ "agent": "pi",
+ "version": "1.7.0",
+ "cols": 110,
+ "rows": 34,
+ "states": {
+  "empty": {
+   "raw_bytes": 4482,
+   "cursor_x": 0,
+   "cursor_y": 30,
+   "cursor_hidden": true
+  },
+  "typed": {
+   "raw_bytes": 5835,
+   "cursor_x": 21,
+   "cursor_y": 30,
+   "cursor_hidden": true
+  },
+  "two_rows": {
+   "raw_bytes": 9434,
+   "cursor_x": 18,
+   "cursor_y": 30,
+   "cursor_hidden": true
+  },
+  "wrapped": {
+   "raw_bytes": 12029,
+   "cursor_x": 36,
+   "cursor_y": 30,
+   "cursor_hidden": true
+  },
+  "working": {
+   "raw_bytes": 29039,
+   "cursor_x": 0,
+   "cursor_y": 30,
+   "cursor_hidden": true
+  },
+  "answered": {
+   "raw_bytes": 29888,
+   "cursor_x": 0,
+   "cursor_y": 30,
+   "cursor_hidden": true
+  },
+  "typed_after_answer": {
+   "raw_bytes": 31241,
+   "cursor_x": 16,
+   "cursor_y": 30,
+   "cursor_hidden": true
+  }
+ },
+ "newline_key": "ctrl_j",
+ "answer_reached_screen": true
+}

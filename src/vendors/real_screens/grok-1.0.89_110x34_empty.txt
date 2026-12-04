@@ -1,0 +1,33 @@
+
+  /p/t/l/s/tmp/work
+
+
+                            GROK_HOME is in /tmp, where macOS deletes unused files.
+                                      Run /doctor for details and fixes.
+
+   ╭──────────────────────────────────────────────────────────────────────────────────────────────────────╮
+   │                                                                                                      │
+   │  ⠀⠀⠀⠀⠀⠀⣀⣀⡀⠀⠀⠀⢀⠄   Grok Build  1.0.89                                                                 │
+   │  ⠀⠀⠀⣠⣾⠿⠛⠛⠛⠛⢀⡴⠁⠀                                                                                      │
+   │  ⠀⠀⣼⡟⠁⠀⠀⠀⢀⡴⠻⣿⡀⠀   Changelog                                                                          │
+   │  ⠀⠀⣿⡇⠀⠀⠀⠔⠁⠀⠀⣿⡇⠀                                                                                      │
+   │  ⠀⠀⢹⣷⠀⠀⠀⠀⠀⢀⣴⡿⠀⠀    • /btw answers now appear in scrollback when a new question is asked.             │
+   │  ⠀⢀⠞⠁⠠⢶⣶⣶⣶⠿⠋⠀⠀⠀    • New /rename command on the dashboard renames the selected session without op…   │
+   │  ⠐⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀    • Typed or pasted answers on question cards are no longer misinterpreted as sh…   │
+   │                                                                                                      │
+   │                   Resume session                                                             ctrl+r  │
+   │                   New worktree                                                               ctrl+w  │
+   │                   Changelog                                                                          │
+   │                   Quit                                                                       ctrl+q  │
+   │                                                                                                      │
+   ╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+   Update: v1.0.100 available, press ctrl+u to restart
+
+  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯                                                                                                      │
+  ╰────────────────────────────────────────────────────────────────────────── glm-5.3-flash · auto-review ─╯
+
+                                                                                      Signed in with API key

@@ -1,4 +1,5 @@
-//! `server_prompt::screen_prompt_match` (`fix203` t5): what `Server::explain` says of a pane's screen, on the 44 real screens and on the rows of a shell.
+//! `server_prompt::screen_prompt_match` (`fix203` t5): what `Server::explain` says of a pane's screen, on the real screens (the 44 of 2026-11-05 and the 98 of seven newer
+//! agents of 2026-12-04) and on the rows of a shell.
 //! The last row of a real screen is the agent's own foot (Claude Code's `⏵⏵ auto mode on`, Codex's status row), so the prompt of an agent is the first
 //! row of its box, which the cards' frames find (`draft_frame::prompt_row`); the old reading of the last row stays for a shell and for the older looks.
 
@@ -39,11 +40,56 @@ fn the_box_of_claude_code_codex_and_omp_is_a_prompt_in_every_state_but_work() {
     assert_eq!(seen, 12 + 12 + 5);
 }
 
+/// What a pane that has just printed says on the captures where it is more than nothing, and never `prompt`: the spinner that Droid, Grok, Hermes Agent and pi
+/// turn at work (`explain` reads the glyph of braille in a row), and Gemini CLI's four numbered tips, which `menu::find` takes for a choice (`vendors::readers_tests`,
+/// `MENU_GAPS`, a named gap).
+fn busy_says(screen: &Screen) -> Option<&'static str> {
+    match (screen.key, screen.state) {
+        ("droid" | "grok" | "hermes" | "pi", "working") => Some("spinner"),
+        ("gemini", "working") => Some("menu: Tips for getting started:"),
+        _ => None,
+    }
+}
+
 #[test]
 fn a_screen_that_still_changes_is_not_at_its_prompt() {
     for screen in SCREENS {
-        assert_eq!(said_of(screen, BUSY), None, "{}", screen.label());
+        assert_eq!(said_of(screen, BUSY).as_deref(), busy_says(screen), "{}", screen.label());
     }
+}
+
+#[test]
+fn the_box_of_the_six_newer_agents_with_a_mark_is_a_prompt_at_rest_and_the_box_of_pi_is_none() {
+    let mut seen = 0;
+    for screen in SCREENS.iter().filter(|screen| matches!(screen.key, "droid" | "grok" | "gemini" | "devin" | "antigravity" | "hermes")) {
+        let says = said_of(screen, AT_REST).unwrap_or_default();
+        if screen.state == "working" {
+            // At work it is a spinner, a menu of tips or nothing, and never a prompt: but Antigravity's capture at 110 columns was taken before its work row was drawn,
+            // so the screen is the empty box (`vendors::readers_tests`, `KNOWN_GAPS`).
+            if (screen.key, screen.columns) == ("antigravity", 110) {
+                assert_eq!(says, "prompt: >", "{}", screen.label());
+            } else {
+                assert!(!says.starts_with("prompt"), "{}: {says:?}", screen.label());
+            }
+            continue;
+        }
+        // Where the card has a mark of ASCII (Droid's `>`, Gemini CLI's ` >`, Antigravity's `>`) the row says it as it stands, with no space before it.
+        let row = says.strip_prefix("prompt: ").unwrap_or_else(|| panic!("{}: {says:?}", screen.label()));
+        assert!(!row.contains('\u{a0}') && !row.starts_with(' '), "{}: {row:?}", screen.label());
+        if let Some(first) = screen.typed.and_then(|typed| typed.split_whitespace().next()) {
+            assert!(row.contains(first), "{}: {row:?}", screen.label());
+        }
+        seen += 1;
+    }
+    // Six agents, six looks at each of two sizes.
+    assert_eq!(seen, 6 * 6 * 2);
+    // pi has no mark: its box is found by its shape, and the row of a prompt is the row after a mark, so nothing of pi's says `prompt` (at work it says a spinner).
+    let mut pi = 0;
+    for screen in SCREENS.iter().filter(|screen| screen.key == "pi" && screen.state != "working") {
+        assert_eq!(said_of(screen, AT_REST), None, "{}", screen.label());
+        pi += 1;
+    }
+    assert_eq!(pi, 6 * 2);
 }
 
 #[test]
@@ -108,8 +154,9 @@ fn every_mark_of_every_card_is_a_prompt_as_the_last_row_and_a_shell_keeps_its_ow
         let row = format!("{mark} fix the parser");
         assert_eq!(said(&format!("a reply\n\n{row}\n"), 80, BUSY), Some(format!("prompt: {row}")), "{mark}");
     }
-    // The marks of Codex's live box, of its sent messages and of its older look are among them, and Claude Code's plain `>` of its older look is not.
-    for mark in ["\u{bb}", "\u{203a}", "\u{258c}", "\u{276f}"] {
+    // The marks of Codex's live box, of its sent messages and of its older look, and Devin's `\u{276d}`, are among them, and the plain `>` is not (Claude Code's older look, Droid,
+    // Antigravity: a shell and a program use it too).
+    for mark in ["\u{bb}", "\u{203a}", "\u{258c}", "\u{276f}", "\u{276d}"] {
         assert!(draft_frame::marks().contains(&mark), "{mark}");
     }
     assert!(!draft_frame::marks().contains(&">"));

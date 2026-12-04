@@ -1,5 +1,6 @@
 //! Vendor specification for pi.
 
+use super::draft_frame::{DraftFrame, Edge};
 use super::{AdapterLine, McpCliSetup, McpConfigShape, SessionFold, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
@@ -53,6 +54,25 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     rules: super::own_screen::Way::Unknown,
     hooks: super::own_screen::Way::Unknown,
     allowed: super::own_screen::Way::Unknown,
+};
+
+/// The box of pi 1.7.0, known by its shape alone: pi draws no mark (`Edge::Rules` with no `marks`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns and 70): the words stand
+/// on rows of their own from the first column between a rule as wide as the screen and another, and under them come the folder and a row of figures with the model (`0.0%/128k (auto)  glm-5.3-flash`).
+/// Nothing in the box says that it is the box, and pi draws other things between two such rules (its `Update Available` notice, its answers), so the box is read only where the cursor stands in it (the
+/// card is `ghost`: the terminal's cursor is hidden but stands where the words end), where the row of figures stands under it (`foot`, `%/`), and where no row of it begins with a space or with a rule
+/// glyph (a title, a spinner such as `── ⠹ Working ──`, or a list is pi's own). A selector drawn between the same rules, with the same rows under it and the cursor in it, whose rows begin at the
+/// first column, was never captured and would be read as words. The words that stand for a long paste are the ones that omp's card names from pi's own editor; no paste was captured.
+pub const DRAFT_FRAME: DraftFrame = DraftFrame {
+    edge: Edge::Rules,
+    marks: &[],
+    indent: 0,
+    foot: &["%/"],
+    status_row: false,
+    foot_rows: 3,
+    ghost: true,
+    placeholders: &[],
+    stands_for: &["[paste #", "[Image #"],
+    elsewhere: &["to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
 };
 
 pub const SPEC: VendorSpec = VendorSpec {
@@ -181,7 +201,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
-    draft_frame: None,
+    draft_frame: Some(&DRAFT_FRAME),
     // Named by pi's own `--help` (`--version, -v`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,

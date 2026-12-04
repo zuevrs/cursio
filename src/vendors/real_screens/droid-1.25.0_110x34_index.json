@@ -1,0 +1,52 @@
+{
+ "agent": "droid",
+ "version": "1.25.0",
+ "cols": 110,
+ "rows": 34,
+ "states": {
+  "empty": {
+   "raw_bytes": 152424,
+   "cursor_x": 0,
+   "cursor_y": 25,
+   "cursor_hidden": true
+  },
+  "typed": {
+   "raw_bytes": 154904,
+   "cursor_x": 0,
+   "cursor_y": 25,
+   "cursor_hidden": true
+  },
+  "two_rows": {
+   "raw_bytes": 160221,
+   "cursor_x": 0,
+   "cursor_y": 26,
+   "cursor_hidden": true
+  },
+  "wrapped": {
+   "raw_bytes": 164339,
+   "cursor_x": 0,
+   "cursor_y": 27,
+   "cursor_hidden": true
+  },
+  "working": {
+   "raw_bytes": 177973,
+   "cursor_x": 12,
+   "cursor_y": 27,
+   "cursor_hidden": true
+  },
+  "answered": {
+   "raw_bytes": 224744,
+   "cursor_x": 0,
+   "cursor_y": 31,
+   "cursor_hidden": true
+  },
+  "typed_after_answer": {
+   "raw_bytes": 227229,
+   "cursor_x": 0,
+   "cursor_y": 31,
+   "cursor_hidden": true
+  }
+ },
+ "newline_key": "ctrl_j",
+ "answer_reached_screen": true
+}

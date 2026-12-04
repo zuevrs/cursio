@@ -44,6 +44,7 @@
 //!
 //! The hooks, the servers and the sessions that the screen began are built (2026-11-22) and are told at `hooks`, at `mcp_config_rel` and at `session` and `asked_sessions`, each with what no run has seen yet.
 
+use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 use super::{CallWords, Reworded, VendorAcpQuirks, VendorId, VendorSpec};
 
@@ -208,6 +209,26 @@ fn without_numbered_fences(text: &str) -> Option<String> {
     }
     left_out.then(|| kept.join("\n"))
 }
+
+/// The box of Hermes Agent 0.23.2, between two rules as wide as the screen (`Edge::Flush`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns and 70): `❯` and a space at the left
+/// edge, then the words; a line that is longer than the screen goes on in the next row from the first column with no indent, because the terminal wraps it at the last column, in the middle of a word if
+/// need be (a row that stops short ends a line that the person ended with Return). Under the lower rule stands ONE status row that begins with `☤` (the model, the context, the clock and the folder),
+/// which is what says that two rules are Hermes's box: the message that was sent and the answer stand between two rules of forty columns too. The empty box shows an example sentence that is not the same
+/// at each start (`Explain this error and how to fix it` at 110 columns, `Set a reminder or schedule a recurring task` at 70) and the screen's text keeps it where words would stand, with the cursor before
+/// it: so the card is `ghost` and only the cursor tells the words from the example. At work the upper rule has a title (`── ⠧ Working… · 2s ──`), the box says `type to redirect this turn · Tab queues it for
+/// after` and the status row names `enter interrupt` and `ctrl+c stop`, so nothing is read (`agent_sense` does not know these words, `elsewhere` does).
+pub const DRAFT_FRAME: DraftFrame = DraftFrame {
+    edge: Edge::Flush,
+    marks: &["\u{276f}"],
+    indent: 0,
+    foot: &["\u{2624}"],
+    status_row: false,
+    foot_rows: 1,
+    ghost: true,
+    placeholders: &[Placeholder::Line("Explain this error and how to fix it"), Placeholder::Line("type to redirect this turn \u{b7} Tab queues it for after")],
+    stands_for: &[],
+    elsewhere: &["enter interrupt", "ctrl+c stop", "to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
+};
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Hermes,
@@ -400,7 +421,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `unknown`: whether it runs its commands through the client's terminal has not been looked at.
     client_terminal: false,
     outer_session_env: &[],
-    draft_frame: None,
+    draft_frame: Some(&DRAFT_FRAME),
     // SEEN: `hermes --version` prints `Hermes Agent v0.23.2 (2026.9.24) · upstream 27ea115f` and the install folder on the next line. The first line is the answer
     // (`update_check::agents::installed_in` reads `0.23.2` out of it and not the date after it: `hermes_tests/seen.rs`). The readers that ask every program with `--version` when a card
     // says none (the Agents page, the first screen) are unchanged by it; the two that need the card to say it (the look against a feed, the read after an update) ask this card now:

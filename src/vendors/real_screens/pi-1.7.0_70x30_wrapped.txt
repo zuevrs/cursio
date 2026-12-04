@@ -1,0 +1,30 @@
+
+ ▀▀█  v1.7.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · !
+ bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to
+ use or extend Pi.
+
+[Skills]
+  ego-browser
+
+
+──────────────────────────────────────────────────────────────────────
+ Update Available
+ New version 1.8.0 is available. Run pi update
+ Changelog: https://pi.dev/changelog
+──────────────────────────────────────────────────────────────────────
+
+
+
+
+──────────────────────────────────────────────────────────────────────
+alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo
+lima mike november oscar papa quebec romeo sierra tango alpha bravo
+charlie delta echo foxtrot golf hotel india juliet kilo lima mike
+november oscar papa quebec romeo sierra tango
+──────────────────────────────────────────────────────────────────────
+/private/tmp/live/work-six-screen-pi-45356
+0.0%/128k (auto)                                         glm-5.3-flash

@@ -1,0 +1,13 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.14
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 3.1 Pro (Low)
+   ▄▀▀    ▀▀▄     /private/tmp/live/six-run-antigravity-67054-pibu5_4g/tmp/work
+  ▄▀▀      ▀▀▄
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec
+  romeo sierra tango alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november
+  oscar papa quebec romeo sierra tango
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                          Gemini 3.1 Pro · low

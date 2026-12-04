@@ -1,0 +1,33 @@
+
+  /p/t/l/s/tmp/work                                                                1.3k / 256k │ [Dashboard]
+
+
+     ❯ Reply with the single word PONG and nothing else.                                           3:10 PM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    ⠙ Waiting for response… 2.9s                                                          2.9s ⇣1.33k [stop]
+
+  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯                                                                                                      │
+  ╰────────────────────────────────────────────────────────────────────────── glm-5.3-flash · auto-review ─╯
+
+  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+x:shortcuts

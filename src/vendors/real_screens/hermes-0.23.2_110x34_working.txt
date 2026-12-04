@@ -1,0 +1,34 @@
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠻⢿⣿⣦⡉⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                      image_gen: image_generate                             │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⢷⣦⣈⠛⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                      memory: memory                                        │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⣴⠦⠈⠙⠿⣦⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                      (and 5 more toolsets...)                              │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣤⡈⠁⢤⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                                                                            │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⠷⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                      Available Skills                                      │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                      apple: apple-notes, apple-reminders, findmy,          │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                      imessage                                              │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                      autonomous-ai-agents: claude-code, codex, +2 more     │
+│  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀                      creative: architecture-diagram, ascii-video, +7 more  │
+│                                                      devops: sdlc-review                                   │
+│  glm-5.3-flash · Nous Research                       email: email-inbox-triage, himalaya                   │
+│  /private/tmp/live/six-run-hermes-35788-ssnw6vry/t…  media: youtube-content                                │
+│  Session: be89aa25                                   note-taking: obsidian                                 │
+│                                                      productivity: document-to-action-items, +8 more       │
+│                                                      research: arxiv, competitor-news-monitor, +1 more     │
+│                                                      social-media: xurl                                    │
+│                                                      software-development: codebase-inspection, +7 more    │
+│                                                      web: blocked-page-recovery                            │
+│                                                                                                            │
+│                                                      19 tools · 44 skills · /help for commands             │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Welcome to Hermes Agent! Type your message or /help for commands.
+✦ Tip: Cron jobs can attach skills: hermes cron add --skill blogwatcher "Check for new posts".
+
+
+
+────────────────────────────────────────
+❯ Reply with the single word PONG and nothing else.
+────────────────────────────────────────
+── ⠧ Working… · 2s ───────────────────────────────────────────────────────────────────────────────────────────
+☤ ❯ type to redirect this turn · Tab queues it for after
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☤ glm-5.3-flash · ctx -- · [░░░░░░░░░░] -- · 56s · ⏱ 2s            enter interrupt · tab queue · ctrl+c stop

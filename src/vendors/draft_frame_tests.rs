@@ -293,12 +293,13 @@ fn the_same_words_are_not_added_twice() {
 // ---- the cards -----------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn only_claude_code_codex_omp_and_opencode_have_a_frame_and_the_first_three_are_read_by_their_own_marks() {
+fn every_card_has_a_frame_but_cursor_agents_and_dsh_and_claude_code_and_codex_read_only_their_own_screens() {
     // Mended to the new fact (fix203 t8c): omp is the third. Mended again to the new fact of b4734: OpenCode is the fourth, a box of bars with no mark (`draft_frame_bar_tests`).
-    // Cursor Agent has none, for the reason in `real_screens_tests`.
+    // Mended again to the new fact of 2026-12-04: the seven agents captured that day have one each (`draft_frame_newer_tests`). Cursor Agent has none, for the reason in
+    // `real_screens_tests`, and dsh's screen is a profile that only exists where a person made it: none was captured.
     for id in VendorId::ALL {
         let has = id.spec().draft_frame.is_some();
-        assert_eq!(has, matches!(id, VendorId::Claude | VendorId::Codex | VendorId::Omp | VendorId::OpenCode), "{}", id.spec().key);
+        assert_eq!(has, !matches!(id, VendorId::Cursor | VendorId::Dsh), "{}", id.spec().key);
     }
     // Each reads its own screen and not the other's.
     assert!(claude(CODEX_WORDS).is_none() && codex(CLAUDE_WORDS).is_none());

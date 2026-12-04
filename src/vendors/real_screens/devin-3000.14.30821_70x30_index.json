@@ -1,0 +1,52 @@
+{
+ "agent": "devin",
+ "version": "3000.14.30821",
+ "cols": 70,
+ "rows": 30,
+ "states": {
+  "empty": {
+   "raw_bytes": 1986,
+   "cursor_x": 2,
+   "cursor_y": 12,
+   "cursor_hidden": false
+  },
+  "typed": {
+   "raw_bytes": 2811,
+   "cursor_x": 23,
+   "cursor_y": 12,
+   "cursor_hidden": false
+  },
+  "two_rows": {
+   "raw_bytes": 6031,
+   "cursor_x": 20,
+   "cursor_y": 13,
+   "cursor_hidden": false
+  },
+  "wrapped": {
+   "raw_bytes": 9668,
+   "cursor_x": 47,
+   "cursor_y": 15,
+   "cursor_hidden": false
+  },
+  "working": {
+   "raw_bytes": 24062,
+   "cursor_x": 2,
+   "cursor_y": 12,
+   "cursor_hidden": false
+  },
+  "answered": {
+   "raw_bytes": 29656,
+   "cursor_x": 2,
+   "cursor_y": 14,
+   "cursor_hidden": false
+  },
+  "typed_after_answer": {
+   "raw_bytes": 30408,
+   "cursor_x": 18,
+   "cursor_y": 14,
+   "cursor_hidden": false
+  }
+ },
+ "newline_key": "ctrl_j",
+ "answer_reached_screen": true
+}
