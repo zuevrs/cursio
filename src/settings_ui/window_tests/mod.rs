@@ -824,3 +824,5 @@ mod choice_labels_russian;
 mod extended_palette_under_strip;
 // A key that is held repeats and a repeat is nobody's second press: an Enter held on a link of the foot of a page asks for the file once (b5259).
 mod held_key;
+// The Agents page looks again at what is installed when the window comes back, when a command ends in a pane and when the page is shown.
+mod agents_look_again;

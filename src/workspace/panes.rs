@@ -961,8 +961,9 @@ impl Workspace {
                     TerminalEvent::Progress => cx.notify(),
                     // The shell watches this window: it asks for Secure Keyboard Entry again when the pane in front is the one.
                     TerminalEvent::Password => cx.notify(),
-                    // A command that ended is heard above by the row that follows this tab; nothing else of the window needs it.
-                    TerminalEvent::CommandEnded => {}
+                    // A command that ended is heard above by the row that follows this tab, and by the shell, which tells the Agents page of Settings to look again at what is
+                    // installed (a line that was run in this pane may have put an agent on the computer).
+                    TerminalEvent::CommandEnded => cx.emit(WorkspaceEvent::CommandEnded),
                     // What the agent said of its tool servers is a notice of the window and no row of the Thread (`notices_list.rs`).
                     TerminalEvent::Aside(aside) => this.aside_told(id, aside.clone(), cx),
                 }

@@ -1022,6 +1022,9 @@ mod paste_picture_note_window_tests;
 mod agent_update_quiet_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_update_not_run_window_tests;
+// The end of a command in a pane is told to the shell, which tells the Agents page of Settings.
+#[cfg(all(test, feature = "offscreen"))]
+mod command_ended_window_tests;
 // What a scripted run says a pane runs (the step `procs`), so that the pictures of a pane's programs are the same in every draw (b949).
 #[cfg(feature = "offscreen")]
 mod proc_seed;
@@ -2498,6 +2501,9 @@ pub enum WorkspaceEvent {
     /// The window of an agent that was taken out of another window is to end and give back what it holds (`agent_window.rs`, `Move back to window`): the window that holds the
     /// workspace answers it, and the shell does not hear it.
     BackHome,
+    /// A command ended in one of the panes (the shell's own word that it is over, `OSC 133;D`): told to the Settings window, whose Agents page looks again at what is installed when it
+    /// is open, so that an install that was just run in a pane is not still said to be missing.
+    CommandEnded,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

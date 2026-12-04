@@ -717,6 +717,34 @@ pub fn search_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// The places under a person's home that programs of this kind install to, which a window from the Dock has not on its PATH: the folders of the installers of the agents and of
+/// the tools they need, and where `npm install -g` and the managers of Node put a program (`node_dirs`). `var` says what a variable is, so that a test can hand in its own.
+fn home_dirs(home: &Path, var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = [
+        ".local/bin",
+        ".cargo/bin",
+        ".bun/bin",
+        ".npm-global/bin",
+        ".claude/local",
+        ".opencode/bin",
+        ".volta/bin",
+        "go/bin",
+        ".pyenv/shims",
+        ".local/share/mise/shims",
+        ".factory/bin",
+        ".amp/bin",
+    ]
+    .iter()
+    .map(|sub| home.join(sub))
+    .collect();
+    for dir in node_dirs::node_tool_dirs(home, var) {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
 fn search_dirs_of_the_process() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|path| path_dirs(&path))
@@ -727,22 +755,7 @@ fn search_dirs_of_the_process() -> Vec<PathBuf> {
         return dirs;
     }
     if let Some(home) = crate::os_paths::home_var().map(PathBuf::from).filter(|home| home.is_absolute()) {
-        for sub in [
-            ".local/bin",
-            ".cargo/bin",
-            ".bun/bin",
-            ".npm-global/bin",
-            ".claude/local",
-            ".opencode/bin",
-            ".volta/bin",
-            "go/bin",
-            ".pyenv/shims",
-            ".local/share/mise/shims",
-            ".factory/bin",
-            ".amp/bin",
-        ] {
-            dirs.push(home.join(sub));
-        }
+        dirs.extend(home_dirs(&home, &|name| std::env::var_os(name)));
     }
     // The folders of a Mac and of Linux. On Windows the folders the cards name under the profile are added (`OnWindows::program_dirs`, from
     // the pages the plan kept and a real PC: Claude Code's `.local\bin`, Cursor Agent's `AppData\Local\cursor-agent`), and nothing is guessed
@@ -1040,6 +1053,7 @@ fn parse_answer(text: &str) -> HashSet<String> {
         .collect()
 }
 
+mod node_dirs;
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_screen_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1068,6 +1082,8 @@ mod first_words_tests;
 mod chat_cell_tests;
 #[cfg(test)]
 mod extra_folders_tests;
+#[cfg(test)]
+mod node_dirs_tests;
 
 #[cfg(test)]
 mod tests {

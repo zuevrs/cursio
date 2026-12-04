@@ -41,14 +41,35 @@ pub(super) const AGENT_LIST_WORDS: &str = "agents list catalogue set up setup yo
 /// page is opened each of them is asked again, which is how the chip learns that it is done.
 static SIGNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// How soon the person's shell is asked again after its last answer: a login shell reads every startup file the person has, which takes seconds for some.
+const SHELL_AGAIN: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How soon after a look at what is installed another may be asked for by the end of a command: a run of short commands is one look.
+const LOOK_AGAIN: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Whether the person's shell is due to be asked: it never was, or `SHELL_AGAIN` has passed since it answered.
+pub(in crate::settings_ui) fn shell_due(answered: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    answered.is_none_or(|at| now.saturating_duration_since(at) >= SHELL_AGAIN)
+}
+
+/// Whether the end of a command may ask for a look at what is installed: none was made yet, or `LOOK_AGAIN` has passed since the last.
+pub(in crate::settings_ui) fn look_due(looked: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    looked.is_none_or(|at| now.saturating_duration_since(at) >= LOOK_AGAIN)
+}
+
 /// What the list remembers between frames.
 pub(super) struct CataloguePage {
     merged: catalogue::Merged,
     /// How each stands without asking it: its program is here, or is not. By id.
     seen: HashMap<String, State>,
-    /// The programs that only the person's own shell knows of, once it was asked.
+    /// The programs that only the person's own shell knows of, as it answered last.
     by_shell: HashSet<String>,
-    shell_asked: bool,
+    /// When that shell last answered, and whether it is being asked now: it is asked again when the page looks again (an install in a pane may have put a program where only the shell's
+    /// own folders reach), but never twice at once and not within `SHELL_AGAIN` of the last answer.
+    shell_at: Option<std::time::Instant>,
+    shell_busy: bool,
+    /// When the computer was last looked at for what is installed, so that the ends of several commands in a row make one look (`LOOK_AGAIN`).
+    looked_at: Option<std::time::Instant>,
     /// A test's own list is in (`catalogue_stand_in`): the page opened again must not read this computer over it.
     #[cfg(all(test, feature = "offscreen"))]
     stood_in: bool,
@@ -126,7 +147,9 @@ impl CataloguePage {
             merged: catalogue::Merged::default(),
             seen: HashMap::new(),
             by_shell: HashSet::new(),
-            shell_asked: false,
+            shell_at: None,
+            shell_busy: false,
+            looked_at: None,
             #[cfg(all(test, feature = "offscreen"))]
             stood_in: false,
             _shell: None,
@@ -213,6 +236,7 @@ impl SettingsView {
         if !tests_own {
             self.catalogue.refresh(&self.config);
         }
+        self.catalogue.looked_at = Some(std::time::Instant::now());
         self.catalogue.accounts.base = crate::accounts::accounts_dir();
         self.setup_forget();
         self.catalogue.sure = None;
@@ -260,49 +284,91 @@ impl SettingsView {
         &self.catalogue.merged.entries
     }
 
+    /// A test's page, whose last look at what is installed was long ago: the next end of a command makes one (`look_due`), where one a moment ago would have stopped it.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn catalogue_looked_long_ago(&mut self) {
+        self.catalogue.looked_at = None;
+    }
+
     /// A test's list: these agents, each in the state given, whatever this computer has. The person's shell is not asked for more (what it
     /// found would replace the list), and no Check is under way.
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn catalogue_stand_in(&mut self, agents: Vec<(Entry, State)>) {
         let page = &mut self.catalogue;
-        page.shell_asked = true;
         page.stood_in = true;
         page._shell = None;
+        page.shell_busy = false;
         page.seen = agents.iter().map(|(entry, state)| (entry.id.clone(), state.clone())).collect();
         page.checked.clear();
         page.checking.clear();
         page.merged = catalogue::Merged { entries: agents.into_iter().map(|(entry, _)| entry).collect(), problems: Vec::new() };
     }
 
-    /// Asks the person's shell, once and out of the way of the window, which of the programs that are not found it has. A
-    /// scripted run says that only its own PATH counts, and then the shell is not asked.
+    /// Asks the person's shell, out of the way of the window, which of the programs that the folders do not have it has (what version managers make of a PATH). It is asked again
+    /// each time the page looks again (`catalogue_look_again`), for an install in a pane may have made a program known to that shell only; never twice at once, and not within
+    /// `SHELL_AGAIN` of its last answer, for a login shell reads every startup file the person has. What it answers replaces what it answered before, so that a program that was taken
+    /// away is no longer said to be here. A scripted run says that only its own PATH counts, and then the shell is not asked; a test that did ask once asks no more.
     fn catalogue_ask_shell(&mut self, cx: &mut Context<Self>) {
-        if self.catalogue.shell_asked {
+        #[cfg(all(test, feature = "offscreen"))]
+        if self.catalogue.stood_in {
             return;
         }
-        self.catalogue.shell_asked = true;
+        if self.catalogue.shell_busy || (cfg!(test) && self.catalogue.shell_at.is_some()) || !shell_due(self.catalogue.shell_at, std::time::Instant::now()) {
+            return;
+        }
         if std::env::var_os("CURSIO_PATH_ONLY").is_some_and(|value| !value.is_empty()) {
             return;
         }
+        // What the folders do not have: a name that the shell found before is asked again, and one that is gone from it is gone from the list.
+        let dirs = agents::search_dirs();
         let wanted: HashSet<String> = self
             .catalogue
             .merged
             .entries
             .iter()
-            .filter(|entry| self.catalogue.seen.get(&entry.id) == Some(&State::NotFound))
+            .filter(|entry| catalogue::probe(entry, &dirs, &HashSet::new()) == State::NotFound)
             .map(|entry| entry.needs.clone())
             .collect();
         let wanted: Vec<String> = wanted.into_iter().collect();
+        self.catalogue.shell_busy = true;
         self.catalogue._shell = Some(cx.spawn(async move |this, cx| {
             let found = cx.background_executor().spawn(async move { agents::ask_login_shell(&wanted) }).await;
             let _ = this.update(cx, |this, cx| {
-                if !found.is_empty() {
-                    this.catalogue.by_shell.extend(found);
+                this.catalogue.shell_busy = false;
+                this.catalogue.shell_at = Some(std::time::Instant::now());
+                if found != this.catalogue.by_shell {
+                    this.catalogue.by_shell = found;
                     this.catalogue.refresh(&this.config);
                     cx.notify();
                 }
             });
         }));
+    }
+
+    /// The computer is looked at again for what is installed: the folders, the person's shell for what only it knows, and the files that each agent's facts are read from. The page does it
+    /// whenever it is shown (`catalogue_open`), when the window gets the focus back (`catalogue_back`) and when a command ends in a pane while it is open (`catalogue_command_ended`),
+    /// so that the line that says `Not installed` is true after the install that the person just ran. Nothing is run but the shell's own look for a name.
+    pub(super) fn catalogue_look_again(&mut self, cx: &mut Context<Self>) {
+        // A test's own list is the truth of that test, as when the page is opened.
+        #[cfg(all(test, feature = "offscreen"))]
+        let tests_own = self.catalogue.stood_in;
+        #[cfg(not(all(test, feature = "offscreen")))]
+        let tests_own = false;
+        if !tests_own {
+            self.catalogue.refresh(&self.config);
+        }
+        self.catalogue.looked_at = Some(std::time::Instant::now());
+        self.catalogue_ask_shell(cx);
+        self.catalogue_ask_health(cx);
+        cx.notify();
+    }
+
+    /// A command ended in one of the panes of the window (the shell's own word, `OSC 133;D`): when the Agents page is the one that is open, it looks again, unless it just did (a run of
+    /// short commands is one look).
+    pub fn catalogue_command_ended(&mut self, cx: &mut Context<Self>) {
+        if self.page == Page::Agents && look_due(self.catalogue.looked_at, std::time::Instant::now()) {
+            self.catalogue_look_again(cx);
+        }
     }
 
     /// How an agent stands: what Check learned of it while its program is still here, else what the look at the files said.
@@ -623,10 +689,12 @@ impl SettingsView {
 
     /// The window comes back to the front: what the Agents page says of an agent is read from files that a terminal, a Thread or the window's own start may have
     /// changed while this one was behind (an adapter that was moved, an extension that was put in), so the page reads them again (`catalogue_ask_health`: files only,
-    /// no agent is run). The owner's A741: the Codex row went on saying that its adapter was older than this Cursio uses until the page was left and opened again.
+    /// no agent is run). The owner's A741: the Codex row went on saying that its adapter was older than this Cursio uses until the page was left and opened again. The same
+    /// goes for the programs: an agent that was installed in a terminal while this window was behind is looked for again (`catalogue_look_again`), where the head went on saying
+    /// `Not installed` after `npm install -g` had run.
     pub(super) fn catalogue_back(&mut self, cx: &mut Context<Self>) {
         if self.page == Page::Agents {
-            self.catalogue_ask_health(cx);
+            self.catalogue_look_again(cx);
         }
     }
 

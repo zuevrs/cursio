@@ -1324,6 +1324,10 @@ impl Shell {
                 let said = said.clone();
                 self.in_settings_window(cx, |settings, _, cx| settings.agent_updates(said, cx));
             }
+            // A command ended in a pane: the Agents page of Settings, when it is the page that is open, looks again at what is installed (the line that was run there may have put an agent on the computer).
+            WorkspaceEvent::CommandEnded => {
+                self.in_settings_window(cx, |settings, _, cx| settings.catalogue_command_ended(cx));
+            }
             WorkspaceEvent::StartOnComputer { computer, id, folder, words } => {
                 self.start_on(computer, PageStart { id: id.clone(), folder: folder.clone(), words: words.clone() }, window, cx)
             }

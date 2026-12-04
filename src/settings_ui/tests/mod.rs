@@ -101,3 +101,5 @@ mod last_checked_reach;
 mod within_items;
 // The line under the row of an agent that starts only the tools of its own list says how Cursio's tools reach it, and no other agent has that line (b5379).
 mod tools_door_note;
+// When the Agents page looks again at what is installed: the end of a command, the shell that is asked again.
+mod agents_look_again;
