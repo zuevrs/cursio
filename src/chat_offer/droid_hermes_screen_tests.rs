@@ -1,6 +1,6 @@
 //! The commands that only Droid's and Hermes Agent's own screens have (`VendorSpec::screen_only` of the two cards), typed in a Thread of that agent. Droid runs none of its built-in commands over
-//! its protocol, so a line that began with one went to its model as words and the model made up an answer; Hermes's gateway refuses 28 commands of its screen with a note of its own. Either way
-//! the Thread says where the screen is and sends nothing. The lists are of the screens as they were looked at on 2026-12-04 (Droid 1.25.0, Hermes Agent 0.23.2) and are walked with the helper of
+//! its protocol, so a line that began with one went to its model as words and the model made up an answer; Hermes's gateway refuses 28 commands of its screen with a note of its own, and runs two
+//! (`yolo`, `approvals`) that take its approvals away from the person without anything of the Thread changing. Either way the Thread says where the screen is and sends nothing. The lists are of the screens as they were looked at on 2026-12-04 (Droid 1.25.0, Hermes Agent 0.23.2) and are walked with the helper of
 //! `four_pages_tests`; the rules that every card's list obeys are in `screen_lists_tests`.
 
 use super::four_pages_tests::walk_the_page;
@@ -58,10 +58,11 @@ fn compact_is_droids_screen_and_no_words_for_its_model_unless_it_says_it_has_the
     assert_eq!(said(&thread_of(card, &["compact"]), &[], "/compact keep the tests"), Said::Agent);
 }
 
-/// Hermes Agent 0.23.2's screen: the 28 names that its table of what the gateway has marks as refused or unavailable over its protocol, in the order of its own `/help`.
+/// Hermes Agent 0.23.2's screen: the 28 names that its table of what the gateway has marks as refused or unavailable over its protocol, and the two that it runs and that turn its approvals off
+/// (`yolo`, `approvals`), in the order of its own `/help`.
 const HERMES_SCREEN: &[&str] = &[
-    "redraw", "history", "save", "prompt", "compose", "rewind", "handoff", "worktree", "rollback", "stop", "agents", "journey", "learning", "memory-graph", "statusbar", "sb", "timestamps", "ts", "skin",
-    "wake", "palette", "copy", "paste", "image", "pet", "browser", "quit", "exit",
+    "redraw", "history", "save", "prompt", "compose", "rewind", "handoff", "worktree", "rollback", "stop", "agents", "journey", "learning", "memory-graph", "statusbar", "sb", "timestamps", "ts", "yolo",
+    "approvals", "skin", "wake", "palette", "copy", "paste", "image", "pet", "browser", "quit", "exit",
 ];
 
 /// Names of that `/help` that the window answers before the card's list is read (its own commands and the common list). The card lists none of them.
@@ -74,7 +75,35 @@ const HERMES_ADVERTISED: &[&str] = &["help", "model", "tools", "context", "reset
 #[test]
 fn every_command_of_hermes_screen_that_its_gateway_refuses_is_said_where_it_is_and_none_goes_to_the_gateway() {
     walk_the_page(VendorId::Hermes, HERMES_SCREEN, HERMES_WINDOW);
-    assert_eq!(HERMES_SCREEN.len(), 28);
+    assert_eq!(HERMES_SCREEN.len(), 30, "the 28 that its table refuses and the two that turn its approvals off");
+}
+
+#[test]
+fn yolo_and_approvals_typed_in_a_thread_of_hermes_never_reach_its_gateway_in_any_form() {
+    // The gateway runs both: `/yolo` answered "YOLO mode ON for this session" and from then on Hermes asked about nothing, with no update of any option for the Thread to show. So the line is
+    // said where it is, whatever follows the name (a person who types `/approvals off` meant it) and whatever the capitals.
+    let card = VendorId::Hermes.spec();
+    let talk = thread_of(card, HERMES_ADVERTISED);
+    for (text, name) in [
+        ("/yolo", "yolo"),
+        ("/YOLO", "yolo"),
+        ("  /yolo  ", "yolo"),
+        ("/yolo on", "yolo"),
+        ("/approvals", "approvals"),
+        ("/Approvals off", "approvals"),
+        ("/approvals manual", "approvals"),
+        ("/approvals smart please", "approvals"),
+    ] {
+        assert_eq!(said(&talk, &[], text), Said::Away(name), "{text:?} would take away the approvals that the person chose, and the Thread could not show it");
+    }
+    // Only the command is held: a word that merely begins like it, a path, and a message that mentions it are the person's words for the agent, as for every command.
+    for text in ["/yolos", "/yolo/now", "/approvals-list", "turn /yolo on for me", "/yolo\nand then"] {
+        assert_eq!(said(&talk, &[], text), Said::Agent, "{text:?} is no command of its screen");
+    }
+    // A Hermes that says some day that it has the command (the whole of the list is believed this way) keeps it as its own.
+    let later = thread_of(card, &["yolo"]);
+    assert_eq!(said(&later, &[], "/yolo"), Said::Agent);
+    assert_eq!(said(&later, &[], "/approvals"), Said::Away("approvals"), "its neighbour that it does not say it has stays the screen's");
 }
 
 #[test]
