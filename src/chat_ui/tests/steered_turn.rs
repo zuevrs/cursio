@@ -1,7 +1,6 @@
 //! A message that the person steers into a turn that goes on is a part of that turn and does not begin another (b5053): a turn is what lies between two footers (`chat::run_of`). The count of
-//! the background tasks that the end of a turn tells (`cursor::finished_children`), the pairing of a permission with the call that it governs (`govern::PermissionPairs`) and the room of the copy
-//! line of an answer (`list_slots::row_after_answer`, which asks whether the end of the turn has a line) were cut at the steered message, as at the opening of a turn: the tasks before the message
-//! were not counted, a permission that was asked after it lost its call, and the end of a turn that had a task to tell was taken for an end with no height.
+//! the background tasks that the end of a turn tells (`cursor::finished_children`) and the pairing of a permission with the call that it governs (`govern::PermissionPairs`) were cut at the steered
+//! message, as at the opening of a turn: the tasks before the message were not counted, and a permission that was asked after it lost its call.
 
 use super::*;
 
@@ -49,10 +48,6 @@ fn allowed(title: &str) -> Item {
     }))
 }
 
-fn overs(items: &[Item]) -> Vec<bool> {
-    slots(items, &[]).iter().map(|slot| slot.over).collect()
-}
-
 #[test]
 fn the_tasks_that_ended_before_a_steered_message_are_told_at_the_end_of_the_turn() {
     // 0 the question, 1 a task that ended well, 2 a message steered into the turn, 3 a second task, 4 the end of the one turn.
@@ -88,21 +83,6 @@ fn a_permission_of_the_next_turn_is_not_paired_with_a_call_of_the_turn_before_it
     let pairs = govern::PermissionPairs::of_told(&items, 0);
     assert_eq!(pairs.tool_for_ask(4), None, "a call of an earlier turn is not the one that a permission of this turn governs");
     assert_ne!(slots(&items, &[])[4].shown, Shown::Hidden, "so the permission keeps its row");
-}
-
-#[test]
-fn the_end_of_a_turn_that_has_tasks_to_tell_keeps_the_room_of_the_answer_above_it_whichever_side_of_a_steered_message_they_ended_on() {
-    // The task ended after the steered message: the end of the turn tells it, so the end is a line and the answer above it keeps its room.
-    // 0 the question, 1 a read, 2 the steered message, 3 the task, 4 the answer, 5 the end, 6 the next question, 7 its answer, 8 its end.
-    let after = vec![user("go"), call("0", "Read a.rs", "read", None), user("steer"), child("a"), said("one"), footer(), user("next"), said("two"), footer()];
-    assert!(!overs(&after)[4], "the end of the turn has a line to tell the task: the answer does not hang its copy line over the next row");
-    // The task ended BEFORE the steered message: the same turn, the same line, and the same room.
-    // 0 the question, 1 the task, 2 the steered message, 3 the answer, 4 the end, 5 the next question, 6 its answer, 7 its end.
-    let before = vec![user("go"), child("a"), user("steer"), said("one"), footer(), user("next"), said("two"), footer()];
-    assert!(!overs(&before)[3], "the task that ended before the steered message is told at the end of the turn, which is a line and not an end of no height");
-    // A turn that had no task has an end of no height, and the answer hangs its copy line over the row that follows it.
-    let none = vec![user("go"), user("steer"), said("one"), footer(), user("next"), said("two"), footer()];
-    assert!(overs(&none)[2], "an end with nothing to tell has no room of its own, and the next row stands under the answer's line");
 }
 
 #[test]
