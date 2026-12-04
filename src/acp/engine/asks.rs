@@ -402,6 +402,11 @@ impl Engine {
                 if !moves {
                     return;
                 }
+                // The helper's own words are rows of its card (`helper_chunks.rs`): what it was saying is said when it ends.
+                if helper.status.is_over() {
+                    let session = helper.id.clone();
+                    self.helper_said(&session, out);
+                }
                 // No call is named: the helper's card is the one of the call that comes to name it (`unified_helper`), and a name that was no call's would stay.
                 if self.chat.roster.told_by_task("", vec![*helper]) {
                     let items = self.chat.roster.agents().to_vec();

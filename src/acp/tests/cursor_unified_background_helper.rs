@@ -11,17 +11,17 @@ use crate::acp::Detail;
 use crate::acp::plan::AgentStatus;
 use crate::vendors::{VendorAcpQuirks, VendorId};
 
-const CALL: &str = "call-fdc9d4d3-5de9-44f7-832e-3651b09349d9-1\nfc_dd1f576c-5f38-4d9f-af6b-00abbf26cc59_0";
-const HELPER: &str = "ce09f86d-1d35-4e3d-9bcb-dadd269dbf66";
-const PARENT: &str = "50b519c6-a493-45a0-83cd-35e4c7657108";
-const PROMPT: &str = "Compute 6 times 7. Reply with only the integer result, nothing else.";
+pub(super) const CALL: &str = "call-fdc9d4d3-5de9-44f7-832e-3651b09349d9-1\nfc_dd1f576c-5f38-4d9f-af6b-00abbf26cc59_0";
+pub(super) const HELPER: &str = "ce09f86d-1d35-4e3d-9bcb-dadd269dbf66";
+pub(super) const PARENT: &str = "50b519c6-a493-45a0-83cd-35e4c7657108";
+pub(super) const PROMPT: &str = "Compute 6 times 7. Reply with only the integer result, nothing else.";
 
 fn marked() -> Value {
     json!({"x.ai/tool": {"version": 1, "name": "spawn_subagent", "kind": "task", "namespace": "grok_build", "label": "Subagent", "read_only": false}})
 }
 
 /// A Thread of Cursor Agent, up and at work on one message, and a window that is told what it says.
-fn at_work() -> (Talk, chat::ChatLog) {
+pub(super) fn at_work() -> (Talk, chat::ChatLog) {
     let mut talk = Talk::new(thread_of(VendorId::Cursor));
     talk.up();
     talk.heard();
@@ -32,7 +32,7 @@ fn at_work() -> (Talk, chat::ChatLog) {
 }
 
 /// What the window is told since it was told last, which it takes in, and the events themselves.
-fn feed(talk: &mut Talk, window: &mut chat::ChatLog) -> Vec<chat::Event> {
+pub(super) fn feed(talk: &mut Talk, window: &mut chat::ChatLog) -> Vec<chat::Event> {
     let told = talk.heard();
     for event in told.clone() {
         window.apply(event);
@@ -41,7 +41,7 @@ fn feed(talk: &mut Talk, window: &mut chat::ChatLog) -> Vec<chat::Event> {
 }
 
 /// The first frame of the call, as it was recorded: titled with the tool's name, with what the helper is to do as its input.
-fn begins() -> Value {
+pub(super) fn begins() -> Value {
     json!({
         "sessionUpdate": "tool_call", "toolCallId": CALL, "title": "spawn_subagent",
         "rawInput": {"prompt": PROMPT, "description": "Compute 6 times 7"}, "_meta": marked(),
@@ -49,7 +49,7 @@ fn begins() -> Value {
 }
 
 /// The frame after it: the title is the description now, and the input says that the call waits (`run_in_background` is false).
-fn goes_on() -> Value {
+pub(super) fn goes_on() -> Value {
     json!({
         "sessionUpdate": "tool_call_update", "toolCallId": CALL, "kind": "other", "title": "Compute 6 times 7", "locations": [],
         "rawInput": {"variant": "Task", "prompt": PROMPT, "description": "Compute 6 times 7", "run_in_background": false, "task_id": null}, "_meta": marked(),
@@ -57,7 +57,7 @@ fn goes_on() -> Value {
 }
 
 /// The frame that ends the call, with the text that the program wrote: the helper's answer, then the two blocks that are for the model.
-fn call_ends() -> Value {
+pub(super) fn call_ends() -> Value {
     json!({
         "sessionUpdate": "tool_call_update", "toolCallId": CALL, "kind": "other", "status": "completed", "title": "Compute 6 times 7",
         "content": [{"type": "content", "content": {"type": "text", "text": format!(
@@ -73,18 +73,18 @@ fn call_ends() -> Value {
 }
 
 /// A notice of the program, with no `id`, as it was recorded.
-fn notice(update: Value) -> Value {
+pub(super) fn notice(update: Value) -> Value {
     json!({"jsonrpc": "2.0", "method": "_x.ai/session_notification", "params": {"sessionId": PARENT, "update": update}})
 }
 
-fn spawned(id: &str, description: &str) -> Value {
+pub(super) fn spawned(id: &str, description: &str) -> Value {
     notice(json!({
         "sessionUpdate": "subagent_spawned", "subagent_id": id, "parent_session_id": PARENT, "parent_prompt_id": "d7a5870d-2728-425d-a4ca-5fa0d552bd01", "child_session_id": id,
         "subagent_type": "general-purpose", "description": description, "effective_context_source": "new", "model": "grok-4.7-high", "agentAddress": id,
     }))
 }
 
-fn finished(id: &str, status: &str, tool_calls: u64, duration_ms: u64, output: &str) -> Value {
+pub(super) fn finished(id: &str, status: &str, tool_calls: u64, duration_ms: u64, output: &str) -> Value {
     notice(json!({
         "sessionUpdate": "subagent_finished", "subagent_id": id, "child_session_id": id, "status": status, "tool_calls": tool_calls, "turns": 1,
         "duration_ms": duration_ms, "tokens_used": 0, "output": output, "will_wake": false,

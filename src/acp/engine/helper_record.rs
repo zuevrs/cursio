@@ -50,7 +50,7 @@ impl Engine {
     }
 
     /// The rows of a helper's card, one update after another, as the agent's own updates are taken.
-    fn tell_helper_rows(&mut self, session: &str, updates: Vec<Value>, out: &mut Vec<Out>) {
+    pub(super) fn tell_helper_rows(&mut self, session: &str, updates: Vec<Value>, out: &mut Vec<Out>) {
         for update in updates {
             self.updated(&json!({"sessionId": session, "update": update}), out);
         }

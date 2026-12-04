@@ -2126,6 +2126,22 @@ impl Transcript {
         filled.map(Value::Object)
     }
 
+    /// The call that is the card of helper `helper`, where one was named to it: OpenCode 2's call says it in its last update, and Cursor Agent's helper is given the call that its brief names
+    /// (`name_helper_call`).
+    pub(super) fn helper_call(&self, helper: &str) -> Option<&str> {
+        self.helper_calls.get(helper).map(String::as_str)
+    }
+
+    /// Names the card of helper `helper` where the helper's own session says which call began it (Cursor Agent: the `taskCallId` in the `_meta` of the brief that the session opens with, the same as the id
+    /// of the call that waits for it): that call, if it is one of this turn's. The helper's words and steps go to that card from then on; the end of the call names the helper too, and the roster's row follows
+    /// that. A call that is not known leaves the helper without a card, which leaves its words out as they were. A helper that has a card keeps it.
+    pub(super) fn name_helper_call(&mut self, helper: &str, call: &str) {
+        if self.helper_calls.contains_key(helper) || self.helper_calls.len() >= MOST_TOOLS || !self.tools.contains_key(call) {
+            return;
+        }
+        self.helper_calls.insert(helper.to_string(), call.to_string());
+    }
+
     /// Whether a call of this turn has begun and has not ended: a turn of the agent's own, of which no frame says the end, is not over while one is open (`engine::own_turn`).
     pub(super) fn calls_open(&self) -> bool {
         self.tools.values().any(|tool| !tool.ended)

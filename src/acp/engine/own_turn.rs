@@ -98,9 +98,14 @@ fn works(update: &Value) -> bool {
 
 impl Engine {
     /// What the agent says of the session itself came (a helper's own frames are left out, for the helper is at work and the main agent may not be: OpenCode marks them with the helper's
-    /// session, Claude Code's adapter with the call that began the helper). With no turn open, a word or a call begins one; with one of the agent's own open, anything of it keeps it open.
+    /// session, Claude Code's adapter with the call that began the helper, and the rows of a helper's words, which are the engine's own and no word of the agent). With no turn open, a word or a call begins one; with one of the agent's own open, anything of it keeps it open.
     pub(super) fn own_turn_work(&mut self, update: &Value, out: &mut Vec<Out>) {
-        if !self.starts_own_turns || !works(update) || child::helper_session_of(update).is_some() || child::is_claude_helper_step(update) {
+        if !self.starts_own_turns
+            || !works(update)
+            || child::helper_session_of(update).is_some()
+            || child::is_claude_helper_step(update)
+            || crate::chat::is_words(text(update, "kind").unwrap_or_default())
+        {
             return;
         }
         if let (Phase::Turn(_), Some(own)) = (self.phase, self.own.as_mut()) {

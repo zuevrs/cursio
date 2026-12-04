@@ -13,6 +13,8 @@ mod cursor_pairs;
 mod cursor_unified_sign_in;
 mod cursor_unified_helper;
 mod cursor_unified_background_helper;
+// What a helper of the unified Cursor Agent says and thinks is rows of its card, by the call that its brief names.
+mod helper_words_cursor;
 mod cursor_unified_context;
 mod dead_ends;
 mod hostile;
@@ -1177,8 +1179,10 @@ mod thinking_summaries;
 mod fork_point;
 // The mandate that a superagent gave a dsh worker is the first words of its Thread, said as one quiet note and not as a message of the person's (b3851).
 mod mandate_note;
-// The helpers of OpenCode 2: the call that starts one says its agent and what it was sent to do, its steps sit under that call, and its own words are left out.
+// The helpers of OpenCode 2: the call that starts one says its agent and what it was sent to do, its steps sit under that call, and its own words are not the agent's.
 mod opencode_helpers;
+// What a helper of OpenCode 2 says and thinks, from the updates of the turn that carry its mark: rows of its card.
+mod helper_words_opencode;
 // OpenCode 2 begins turns by itself (a helper that ended in the background reports to it): the Thread takes them for work, and a message said meanwhile waits or is sent again.
 mod opencode_own_turns;
 mod own_turns_loops;

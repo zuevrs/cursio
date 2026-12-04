@@ -215,11 +215,27 @@ impl Engine {
                 self.child_model(theirs, update, out);
                 return;
             }
+            // What a helper of a session of its own says and thinks is rows of its card (`helper_chunks.rs`); the brief that it was sent with is the card's own words already, and says which call that is.
+            match text(update, "sessionUpdate") {
+                Some("agent_message_chunk" | "agent_thought_chunk") => {
+                    self.helper_chunk(theirs, update, out);
+                    return;
+                }
+                Some("user_message_chunk") => {
+                    self.helper_brief(theirs, update);
+                    return;
+                }
+                _ => {}
+            }
             if !matches!(
                 text(update, "sessionUpdate"),
                 Some("tool_call" | "tool_call_update" | "subagent_spawned" | "subagent_state_update" | "subagent_update")
             ) {
                 return;
+            }
+            // The words that stood before a call of the helper are told before it.
+            if text(update, "sessionUpdate") == Some("tool_call") {
+                self.helper_said(theirs, out);
             }
             child_session = Some(theirs);
         }
@@ -240,14 +256,25 @@ impl Engine {
             && child::parent_of(update).is_none()
             && let Some(mut obj) = update.as_object().cloned()
         {
-            obj.insert("parentToolCallId".to_string(), json!(parent_id));
+            // The card of a helper that was named one (Cursor Agent's, by what it is for) is the call that began it, and a helper that has none is the session's own name.
+            let card = self.transcript.helper_call(parent_id).unwrap_or(parent_id);
+            obj.insert("parentToolCallId".to_string(), json!(card));
             routed_update = Some(Value::Object(obj));
         }
         let update = routed_update.as_ref().unwrap_or(update);
-        // OpenCode 2 tells what a helper does on the session of the turn that began it, each update marked with the helper's session: the helper's own words are not the agent's and are left
-        // out (what it did is its calls), its calls sit under the call that began it, and the last word of that call has the input that its first words said (`Transcript::filled_in`).
-        if child::helper_session_of(update).is_some() && matches!(text(update, "sessionUpdate"), Some("agent_message_chunk" | "agent_thought_chunk")) {
-            return;
+        // OpenCode 2 tells what a helper does on the session of the turn that began it, each update marked with the helper's session: the helper's own words are not the agent's and are no words of
+        // the Thread, they are rows of the helper's card (`helper_chunks.rs`), its calls sit under the call that began it, and the last word of that call has the input that its first words said
+        // (`Transcript::filled_in`).
+        if let Some(helper) = child::helper_session_of(update) {
+            match text(update, "sessionUpdate") {
+                Some("agent_message_chunk" | "agent_thought_chunk") => {
+                    self.helper_chunk(helper, update, out);
+                    return;
+                }
+                // The words that stood before a call of the helper are told before it.
+                Some("tool_call") => self.helper_said(helper, out),
+                _ => {}
+            }
         }
         let filled = self.transcript.filled_in(update);
         let update = filled.as_ref().unwrap_or(update);

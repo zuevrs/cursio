@@ -273,6 +273,8 @@ impl Engine {
         // A turn that ends before the snapshot of its start was made (the agent had no tool to ask the window for, or was stopped) has no start to
         // keep any more; what the agent asked meanwhile is answered as given up, and the snapshot is let go of.
         self.keep_start_over(out);
+        // A helper that was saying something when the turn ended has no end of its own to be told: what it said is rows of its card now.
+        self.helpers_said(out);
         // A question that was still asked is asked no more.
         if let Some(pending) = self.asks.front() {
             let erase = pending.choice.erase();

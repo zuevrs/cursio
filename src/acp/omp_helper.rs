@@ -126,6 +126,8 @@ struct Open {
     index: u64,
     kind: &'static str,
     text: String,
+    /// The message that the chunks of the block said they were of, for an agent that tells its helper's words in chunks (`Held::chunk`).
+    message: Option<String>,
 }
 
 /// What is kept of one helper's words between its frames.
@@ -189,6 +191,19 @@ impl Words {
     /// The helper is over: what it was saying is said.
     pub(super) fn end(&mut self, helper: &str, card: &str) -> Vec<Value> {
         self.helpers.get_mut(helper).map(|held| held.said(card)).unwrap_or_default()
+    }
+
+    /// A piece of what helper `helper` says (`thought` false) or thinks, for an agent that tells its helper's own session as chunks (`agent_message_chunk`, `agent_thought_chunk`: Cursor Agent's
+    /// helper session, OpenCode 2's marked updates) and not as the blocks that omp tells. `message` is the id that the chunk gives its message, if it gives one. The block that the pieces make is
+    /// said when another message or another kind begins, or when something else ends it (`end`, and `said` through `event`): what that block made is the rows that this returns.
+    pub(super) fn chunk(&mut self, helper: &str, card: &str, thought: bool, message: Option<&str>, delta: &str) -> Vec<Value> {
+        let held = self.helpers.entry(helper.to_string()).or_default();
+        held.chunk(card, if thought { HELPER_THOUGHT } else { HELPER_TEXT }, message, delta)
+    }
+
+    /// The helpers that have a block open, which a turn's end (and the end of a helper) has to say before it is gone: a block that nothing ended would never be rows.
+    pub(super) fn saying(&self) -> Vec<String> {
+        self.helpers.iter().filter(|(_, held)| held.open.is_some()).map(|(helper, _)| helper.clone()).collect()
     }
 
     /// The chip of a card was pressed: the row that says that the file of helper `helper` is being read. It is a call that has begun and does not end until omp
@@ -281,7 +296,7 @@ impl Held {
             .and_then(|blocks| blocks.get(index as usize))
             .and_then(|block| block.get("text").or_else(|| block.get("thinking")))
             .and_then(Value::as_str);
-        let open = self.open.get_or_insert_with(|| Open { index, kind, text: String::new() });
+        let open = self.open.get_or_insert_with(|| Open { index, kind, text: String::new(), message: None });
         match whole {
             Some(text) => open.text = text.to_string(),
             None => open.text.push_str(said.get("delta").and_then(Value::as_str).unwrap_or_default()),
@@ -291,6 +306,28 @@ impl Held {
             open.text.truncate(kept);
         }
         self.told = true;
+        out
+    }
+
+    /// A chunk of what the helper says: it joins the block that is open when it is of the same kind and of the same message, and ends that block when it is not. A chunk that gives no message
+    /// is of the one that is open, and a block that began with none takes the first one that a chunk names. What a block holds is bounded as a message of omp's is (`MOST_MESSAGE`).
+    fn chunk(&mut self, card: &str, kind: &'static str, message: Option<&str>, delta: &str) -> Vec<Value> {
+        let mut out = Vec::new();
+        let another = self.open.as_ref().is_some_and(|open| open.kind != kind || matches!((open.message.as_deref(), message), (Some(had), Some(now)) if had != now));
+        if another {
+            out.extend(self.said(card));
+        }
+        let open = self.open.get_or_insert_with(|| Open { index: 0, kind, text: String::new(), message: None });
+        if open.message.is_none() {
+            open.message = message.map(str::to_string);
+        }
+        if open.text.len() < MOST_MESSAGE {
+            open.text.push_str(delta);
+            if open.text.len() > MOST_MESSAGE {
+                let kept = crate::graphemes::head(&open.text, MOST_MESSAGE).len();
+                open.text.truncate(kept);
+            }
+        }
         out
     }
 
@@ -385,3 +422,6 @@ impl Held {
 
 #[cfg(test)]
 mod wrap_tests;
+
+#[cfg(test)]
+mod chunk_tests;

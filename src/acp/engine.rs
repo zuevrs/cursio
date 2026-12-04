@@ -48,6 +48,7 @@ mod own_turn;
 mod provider_retry;
 mod secret_ask;
 mod helper_record;
+mod helper_chunks;
 // The answer of Claude Code's `/list-agents` with the folders of the other sessions left out.
 mod list_agents;
 // The window that Claude Code says in its answer to `/context`, which the usage ring takes in place of the adapter's size.

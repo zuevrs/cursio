@@ -2,17 +2,18 @@
 //!
 //! The call that starts a helper begins with no input, goes on with the input (`agent`, `description`, `prompt`) and ends at once, with the helper's session in `rawOutput.metadata.sessionID`
 //! and none of the input: the helper runs on, and what it does is told as updates of the SESSION OF THE TURN, each marked in `_meta` with the helper's session (`opencode/child-session`) and,
-//! for a call, named `ses_X:call_Y`. The Thread has to say which helper the row is (the agent and what it was sent to do), put each step under that row, and leave the helper's own words out.
+//! for a call, named `ses_X:call_Y`. The Thread has to say which helper the row is (the agent and what it was sent to do), put each step under that row, and keep the helper's own words from being the agent's
+//! (they are rows of the card: `helper_words_opencode`).
 
 use super::*;
 
 const OPENCODE: [&str; 2] = ["opencode", "acp"];
-const HELPER: &str = "ses_dbed34b32ffe43XSRhZgcHluc6";
-const CALL: &str = "call_b7c84e37b7ef4766826f684d";
+pub(super) const HELPER: &str = "ses_dbed34b32ffe43XSRhZgcHluc6";
+pub(super) const CALL: &str = "call_b7c84e37b7ef4766826f684d";
 const STEP: &str = "ses_dbed34b32ffe43XSRhZgcHluc6:call_cc55f011fe8f47be81c28b2c";
 
 /// A Thread of OpenCode, up and at work on one message.
-fn at_work() -> Talk {
+pub(super) fn at_work() -> Talk {
     let mut talk = Talk::new(Options { command: OPENCODE.iter().map(|word| word.to_string()).collect(), ..chatty() });
     talk.up();
     talk.heard();
@@ -22,13 +23,13 @@ fn at_work() -> Talk {
 }
 
 /// What the helper's updates carry besides: the helper's session, the session that began it, how deep it is and what it is called.
-fn marked(mut update: Value) -> Value {
+pub(super) fn marked(mut update: Value) -> Value {
     update["_meta"] = json!({"opencode/child-session": {"id": HELPER, "parentID": "ses_dbed3abc3ffeXI91svV33Tfol9", "depth": 1, "title": "Read first line of notes.txt"}});
     update
 }
 
 /// The call that starts a helper, as the three updates of the real run said it, and what the window was told of them.
-fn starts_a_helper(talk: &mut Talk) -> Vec<chat::Event> {
+pub(super) fn starts_a_helper(talk: &mut Talk) -> Vec<chat::Event> {
     talk.update(json!({"sessionUpdate": "tool_call", "toolCallId": CALL, "name": "subagent", "title": "subagent", "kind": "think", "status": "pending", "locations": [], "rawInput": {}}));
     let mut told = talk.heard();
     talk.update(json!({
@@ -62,7 +63,7 @@ fn reads_in_the_helper(talk: &mut Talk, id: &str, marks: bool) -> Vec<chat::Even
 }
 
 /// How the window was last told that the call `id` began: its title, kind, parent and agent.
-fn last_began(told: &[chat::Event], id: &str) -> Option<(String, String, Option<String>, Option<String>)> {
+pub(super) fn last_began(told: &[chat::Event], id: &str) -> Option<(String, String, Option<String>, Option<String>)> {
     told.iter().rev().find_map(|event| match event {
         chat::Event::ToolBegan { id: said, title, kind, parent, agent, .. } if said == id => Some((title.clone(), kind.clone(), parent.clone(), agent.clone())),
         _ => None,
@@ -104,7 +105,7 @@ fn the_call_that_starts_a_helper_of_opencode_2_is_a_helper_row_with_its_agent_an
 }
 
 #[test]
-fn the_steps_that_a_helper_of_opencode_2_takes_sit_under_the_call_that_started_it_and_its_own_words_are_left_out() {
+fn the_steps_that_a_helper_of_opencode_2_takes_sit_under_the_call_that_started_it_and_its_own_words_are_not_the_agents() {
     let mut talk = at_work();
     starts_a_helper(&mut talk);
     talk.update(marked(json!({
