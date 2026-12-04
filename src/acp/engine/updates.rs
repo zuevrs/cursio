@@ -242,6 +242,9 @@ impl Engine {
         }
         let filled = self.transcript.filled_in(update);
         let update = filled.as_ref().unwrap_or(update);
+        // The answer of Claude Code's `/list-agents` lists the person's other sessions with the folders they work in: the Thread tells the rest (`list_agents.rs`).
+        let folderless = self.without_folders_of(update);
+        let update = folderless.as_ref().unwrap_or(update);
         // The answer of `/context` says the window that Claude Code works in, and the usage ring says the same from then on (`context_window.rs`).
         self.learn_context_window(update, out);
         // A word or a call of an agent that begins turns by itself, with none open, begins one; what it says of one that is open keeps it open (`own_turn.rs`).

@@ -1186,3 +1186,5 @@ mod title_of_a_command;
 mod claude_context_window;
 // A loop that Claude Code's `/loop` makes is told in a line when it is made and one when it is ended, which say that it goes with the session.
 mod claude_loop_note;
+// The answer of Claude Code's `/list-agents` has the folders of the person's other sessions left out of the rows, and nothing else changed.
+mod claude_list_agents;

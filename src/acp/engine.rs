@@ -48,6 +48,8 @@ mod own_turn;
 mod provider_retry;
 mod secret_ask;
 mod helper_record;
+// The answer of Claude Code's `/list-agents` with the folders of the other sessions left out.
+mod list_agents;
 // The window that Claude Code says in its answer to `/context`, which the usage ring takes in place of the adapter's size.
 mod context_window;
 // What the agent asked of itself to be woken for (`ScheduleWakeup`, `CronCreate`): a Thread that has one to come is not let go of.
@@ -934,7 +936,7 @@ pub struct Engine {
     /// The names of the commands (`mcp`, `goal`, without the slash) that the person began a turn with in this Thread, the last few: a title that is only the text of one of
     /// them is the agent's name for a first message that was a command, and not a name (`learn_title`).
     typed_commands: Vec<String>,
-    /// The name of the command that the turn at work (or the last one) began with, none when it began with words (`context_window.rs`).
+    /// The name of the command that the turn at work (or the last one) began with, none when it began with words (`context_window.rs`, `list_agents.rs`).
     turn_command: Option<String>,
     /// The window that Claude Code said in its answer to `/context`, with the model that answered, for the usage ring (`context_window.rs`).
     own_window: Option<(Option<String>, u64)>,
