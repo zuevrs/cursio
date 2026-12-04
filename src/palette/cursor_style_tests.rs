@@ -1,5 +1,5 @@
-//! The palette's `Change cursor style`: the door to the row of the cursor's shape, beside `Change cursor blink interval`, which is the door to the row of the time between the blinks.
-//! Each is found by the words a person would say for it and first for its own, has no key of its own and opens no list.
+//! The palette's `Change cursor style`: the list of the cursor's five shapes (b5133), beside `Change cursor blink interval`, which is the door to the row of the time between the blinks.
+//! Each is found by the words a person would say for it and first for its own and has no key of its own; the style opens a list of values and the blink opens none.
 use super::*;
 
 fn place(command: Command, query: &str) -> Option<usize> {
@@ -26,13 +26,16 @@ fn the_two_cursor_commands_do_not_take_each_others_words() {
     assert_ne!(place(Command::ChangeCursorStyle, "change cursor blink interval"), Some(0), "the blink is not the style command's");
 }
 
+// MENDED to the new fact (b5133): `Change cursor style` opens a list of the five shapes now, as the commands for the weight and the volume do, and no longer takes Settings to the row.
 #[test]
-fn change_cursor_style_is_a_command_with_no_key_and_no_list() {
+fn change_cursor_style_is_a_command_with_no_key_and_a_list_of_shapes() {
     assert!(Command::ALL.contains(&Command::ChangeCursorStyle));
     assert_eq!(Command::ALL.iter().filter(|command| **command == Command::ChangeCursorStyle).count(), 1);
     assert_eq!(Command::ChangeCursorStyle.title(), "Change cursor style");
     assert_eq!(Command::ChangeCursorStyle.shortcut(), None);
     assert_eq!(Command::ChangeCursorStyle.key_id(), None);
-    assert!(!Command::ChangeCursorStyle.opens_a_list());
+    assert!(Command::ChangeCursorStyle.opens_a_list());
+    assert!(Command::ChangeCursorStyle.values_page().is_some());
+    assert!(!Command::ChangeCursorBlinkInterval.opens_a_list(), "the blink is still the door to its row of Settings");
     assert_eq!(Choice::Command(Command::ChangeCursorStyle).key(), Some("cmd:Change cursor style".to_string()));
 }

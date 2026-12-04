@@ -909,7 +909,6 @@ fn opens_a_sheet(event: &WorkspaceEvent) -> bool {
             | WorkspaceEvent::AgentCatalogue
             | WorkspaceEvent::Subscriptions
             | WorkspaceEvent::AgentSettings(_)
-            | WorkspaceEvent::CursorStyle
             | WorkspaceEvent::OpenDiagnostics
             | WorkspaceEvent::ImportThemeFile
             | WorkspaceEvent::SettingRow { .. }

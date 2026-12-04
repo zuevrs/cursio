@@ -637,8 +637,8 @@ pub enum Command {
     /// The marks on the tabs, the dot at the corner of a tab's card and the turning dots of a tab at work, are taken off or put on again: the switch `Show activity in tabs` of Settings, Appearance, saved the
     /// same way (`tab_status`, b3179, Rex Beta's `Show Activity in Tabs` and `Hide Activity in Tabs`). It has no key of its own.
     ToggleTabStatus,
-    /// The settings, at the row of what the cursor looks like (`terminal.cursor_shape`: Auto, Block, Rounded, Bar or Underline), the page taken to the row and the row lit, as
-    /// `ChangeCursorBlinkInterval` does for the time between the blinks.
+    /// What the cursor looks like (`terminal.cursor_shape`), picked from a list of the five shapes with the one in use ticked: Auto, Block, Rounded, Bar or Underline, the words of the row
+    /// `Shape` of Settings (`workspace/setting_lists.rs`). `ChangeCursorBlinkInterval` is the other door to the cursor and still takes Settings to its row.
     ChangeCursorStyle,
     /// The files that the screen of the pane in front names, shown in the system's Quick Look panel (`quicklook.rs`, b3544; Command-Y): a Mac's own, so a Windows palette does not list it.
     /// A second press puts the panel away. Web addresses are only counted and said, never fetched.
@@ -855,6 +855,25 @@ pub enum Command {
     PinQuickTerminalTo,
     /// Whether the Quick Terminal stays up when the keyboard goes elsewhere: the one command, the state a press goes to in its title (`title_while_on`). This Mac's.
     KeepQuickTerminalOnTop,
+    /// How thick the line round the pane in front is (`focus_border_strength`, b5130): a list of the three words of the row `Strength of the line` of Settings, the one in use ticked
+    /// (`workspace/setting_lists.rs`). It has no key of its own.
+    ChangeActivePaneHighlightStrength,
+    /// How much of its colour the line round the pane in front keeps (`focus_border_opacity`, b5130: the row `Opacity of the line` of Settings): a list of the ten tenths, the one nearest to what the file
+    /// says ticked. It has no key of its own.
+    ChangeActivePaneHighlightOpacity,
+    /// What a selection of the terminal is filled with (`terminal.selection_bg`, b5132: the field `Fill` of the row `Selection colours` of Settings), typed as `#rrggbb`, and the look's own where nothing
+    /// is typed. The answer is the pick that the page's `Use` makes (`workspace/terminal_look.rs`). It has no key of its own.
+    ChangeSelectionBackground,
+    /// The colour of the selected text (`terminal.selection_fg`, b5132: the field `Text` of the same row), typed as the fill is. It has no key of its own.
+    ChangeSelectionForeground,
+    /// The family that the text of the terminal is drawn in (`font.family`, b5138): a list of the monospaced fonts of this computer, the one in use ticked. The fonts are looked for out of the way of the window
+    /// the first time (what Settings does for its chips), and the list opens when they are found. It has no key of its own.
+    ChangeTerminalFont,
+    /// The size of the terminal's text in points, typed (`font.size`, b5139: the stepper `Font size` of Settings, whose range it keeps); the window follows at once, as it does for `Bigger` and `Smaller`. It has no key of its own.
+    ChangeFontSize,
+    /// How far apart the characters of the terminal are drawn, typed as a percentage of the width the font gives (`10%`) or as points (`1pt`), and 0 for the font's own (`font.cell_width`, b5141: the stepper
+    /// `Character spacing` of Settings). It has no key of its own.
+    ChangeCharacterSpacing,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1156,6 +1175,13 @@ impl Command {
         Command::ChangeQuickTerminalDisplay,
         Command::PinQuickTerminalTo,
         Command::KeepQuickTerminalOnTop,
+        Command::ChangeActivePaneHighlightStrength,
+        Command::ChangeActivePaneHighlightOpacity,
+        Command::ChangeSelectionBackground,
+        Command::ChangeSelectionForeground,
+        Command::ChangeTerminalFont,
+        Command::ChangeFontSize,
+        Command::ChangeCharacterSpacing,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1457,6 +1483,13 @@ impl Command {
             Command::ChangeQuickTerminalDisplay => tr_const!("Change Quick Terminal display"),
             Command::PinQuickTerminalTo => tr_const!("Pin Quick Terminal to..."),
             Command::KeepQuickTerminalOnTop => tr_const!("Keep Quick Terminal on top"),
+            Command::ChangeActivePaneHighlightStrength => tr_const!("Change active pane highlight strength..."),
+            Command::ChangeActivePaneHighlightOpacity => tr_const!("Change active pane highlight opacity..."),
+            Command::ChangeSelectionBackground => tr_const!("Change selection background colour..."),
+            Command::ChangeSelectionForeground => tr_const!("Change selection foreground colour..."),
+            Command::ChangeTerminalFont => tr_const!("Change Terminal font family..."),
+            Command::ChangeFontSize => tr_const!("Change Terminal font size..."),
+            Command::ChangeCharacterSpacing => tr_const!("Change character spacing..."),
         }
     }
 
@@ -1686,6 +1719,13 @@ impl Command {
             | Command::ChangeQuickTerminalDisplay
             | Command::PinQuickTerminalTo
             | Command::KeepQuickTerminalOnTop
+            | Command::ChangeActivePaneHighlightStrength
+            | Command::ChangeActivePaneHighlightOpacity
+            | Command::ChangeSelectionBackground
+            | Command::ChangeSelectionForeground
+            | Command::ChangeTerminalFont
+            | Command::ChangeFontSize
+            | Command::ChangeCharacterSpacing
             | Command::TogglePaneStyle
             | Command::ToggleExtendedPalette
             | Command::HideTabListUntilNeeded
@@ -1965,6 +2005,10 @@ impl Command {
                 | Command::NewThreadOnComputer
                 | Command::MovePutAwayWindows
                 | Command::PinQuickTerminalTo
+                | Command::ChangeCursorStyle
+                | Command::ChangeActivePaneHighlightStrength
+                | Command::ChangeActivePaneHighlightOpacity
+                | Command::ChangeTerminalFont
         )
     }
 
@@ -1990,6 +2034,17 @@ impl Command {
             Command::PinQuickTerminalTo => {
                 Some(ValuesPage { placeholder: tr_const!("Select Quick Terminal Edge..."), chip: tr_const!("Edge"), setting: tr_const!("Quick Terminal edge") })
             }
+            Command::ChangeCursorStyle => Some(ValuesPage { placeholder: tr_const!("Select Cursor Style..."), chip: tr_const!("Cursor"), setting: tr_const!("Cursor style") }),
+            Command::ChangeActivePaneHighlightStrength => Some(ValuesPage {
+                placeholder: tr_const!("Select Active Pane Highlight Strength..."),
+                chip: tr_const!("Strength"),
+                setting: tr_const!("Active pane highlight strength"),
+            }),
+            Command::ChangeActivePaneHighlightOpacity => Some(ValuesPage {
+                placeholder: tr_const!("Select Active Pane Highlight Opacity..."),
+                chip: tr_const!("Opacity"),
+                setting: tr_const!("Active pane highlight opacity"),
+            }),
             _ => None,
         }
     }
@@ -2277,7 +2332,8 @@ impl Command {
             Command::RenamePane => tr_const!("rename pane name title label call head tab window"),
             Command::ResetTerminal => tr_const!("reset terminal reinitialize garbled broken stuck mouse mode escape screen state scrollback clean new"),
             Command::ChangeLineHeight => tr_const!("line height spacing leading percent percentage adjustment adjust lines rows gap taller shorter space terminal font"),
-            Command::ChangeFontWeight => tr_const!("font weight style face bold boldness thin light regular medium heavy thickness stroke typography text terminal"),
+            // Rex Beta's `Enable Terminal Font Smoothing` and `Disable Terminal Font Smoothing` (`font-thicken`) are this list: smoother, thicker text is the word Thicker, and it is the one list of the weight (his A1163d).
+            Command::ChangeFontWeight => tr_const!("font weight style face bold boldness thin light regular medium heavy thickness stroke typography text terminal smoothing smooth thicken thicker antialiasing font-thicken"),
             Command::ChangeSoundVolume => tr_const!("sound volume loud louder quiet quieter softer silent tone tones bell beep ding notification notifications level audio"),
             Command::ChangeNoticePosition => tr_const!("notification notifications notice position place where corner top bottom left right center middle banner line message toast panes edge"),
             Command::ChangeFontStyle => tr_const!("font style bold italic faces face oblique slanted slant heavy emphasis regular plain both neither text terminal typography"),
@@ -2311,6 +2367,13 @@ impl Command {
             Command::ChangeQuickTerminalDisplay => tr_const!("quick terminal quake dropdown display screen monitor mouse pointer active window menu bar primary change cycle"),
             Command::PinQuickTerminalTo => tr_const!("quick terminal quake dropdown pin edge top bottom left right side attach dock position floating centre center"),
             Command::KeepQuickTerminalOnTop => tr_const!("quick terminal quake dropdown keep top stay focus blur hide lost leave click away on top pinned"),
+            Command::ChangeActivePaneHighlightStrength => tr_const!("active pane highlight line border outline edge focus strength thin normal strong thick thickness width ring frame percent terminal"),
+            Command::ChangeActivePaneHighlightOpacity => tr_const!("active pane highlight line border outline edge focus opacity percent transparency transparent faint fainter alpha terminal"),
+            Command::ChangeSelectionBackground => tr_const!("selection background fill colour color highlight selected text terminal hex rrggbb paint reset own look"),
+            Command::ChangeSelectionForeground => tr_const!("selection foreground text colour color highlight selected terminal hex rrggbb ink reset own look"),
+            Command::ChangeTerminalFont => tr_const!("font family typeface face monospaced monospace mono terminal text typography menlo monaco courier jetbrains fira"),
+            Command::ChangeFontSize => tr_const!("font size text size points pt number type typed zoom bigger smaller terminal typography exact"),
+            Command::ChangeCharacterSpacing => tr_const!("character spacing letter spacing tracking width cell cells kerning horizontal percent points pixels terminal typography wider narrower"),
             Command::ChooseScene => tr_const!("scene scenes background backdrop wallpaper picture image thread behind glyphs koi duck pond sand beetles ripple sparkle sea colony star chart field lines plain parallax plugin theme dark light choose pick preview"),
         }
     }
@@ -2494,6 +2557,10 @@ pub enum Choice {
     /// A project of this window, in the list of `Move tab to project...` (b4266): the tab `tab`, with the tabs chosen with it, joins it (`Workspace::move_tab_to_project`). The tab is the one the list was opened
     /// for (the tab in front for the palette's command, the tab that was pressed for the line of a tab's menu). Never found by the one search and never kept among what was picked lately (`key` is none).
     MoveTabTo { tab: u64, root: PathBuf },
+    /// Take the computer of this name off the list that Settings, Computers keeps (b5107, Rex Beta's `client.host.remove`), after one question: the entry of the file goes and a connection that is open ends, and
+    /// what runs there carries on, as the button of the page and the `Remove` of the computer's menu do it (`Workspace::forget_computer`). Found by the word and by the name as `Disconnect NAME` is, never listed at
+    /// rest and never kept among what was picked lately (`key` is none): a computer that was removed is not there to be removed again.
+    ForgetComputer(String),
 }
 
 impl Choice {
@@ -2514,7 +2581,7 @@ impl Choice {
             | Choice::ThreadSettings => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
             Choice::Pane(_) => Kind::Pane,
-            Choice::Machine(_) | Choice::SshHost(_) | Choice::Disconnect(_) => Kind::Computer,
+            Choice::Machine(_) | Choice::SshHost(_) | Choice::Disconnect(_) | Choice::ForgetComputer(_) => Kind::Computer,
             Choice::Setup(_) => Kind::Setup,
             Choice::Project(_) => Kind::Project,
             Choice::Session(_) => Kind::Session,
@@ -2569,9 +2636,9 @@ impl Choice {
     }
 
     /// A switch of a page that the palette made a command of: found by typing, never listed at rest (the list of commands is the one a person
-    /// knows, and the groups say how many more there are). So is the line that disconnects a computer: the computers listed at rest are the ones to go to.
+    /// knows, and the groups say how many more there are). So are the lines that disconnect or remove a computer: the computers listed at rest are the ones to go to.
     fn quiet_at_rest(&self) -> bool {
-        matches!(self, Choice::Setting { .. } | Choice::SettingRow { .. } | Choice::Disconnect(_))
+        matches!(self, Choice::Setting { .. } | Choice::SettingRow { .. } | Choice::Disconnect(_) | Choice::ForgetComputer(_))
     }
 
     /// What `set ` lists: the switches of the pages, and the commands written by hand that are one (`Command::is_setting`).
@@ -2715,6 +2782,26 @@ impl Entry {
             keywords: found_by_title(keywords, &title, tr_const!("Disconnect {name}"), &[("name", &name)]),
             title,
             detail: Some(tr_const!("Its entry stays; what runs there carries on").to_string()),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
+    /// `Remove NAME` (b5107): takes a computer off the list of Settings, Computers after one question; what runs there carries on. It is found as a computer is, by the word and by its name (the way
+    /// that `Disconnect NAME` is), and it is never among what the palette lists at rest.
+    pub fn forget_computer(name: &str) -> Entry {
+        let title = tr_f!("Remove {name}", name = name);
+        let mut keywords = found_by(tr_const!("remove forget delete computer machine remote ssh server host list"));
+        keywords.push(' ');
+        keywords.push_str(name);
+        Entry {
+            choice: Choice::ForgetComputer(name.to_string()),
+            keywords: found_by_title(keywords, &title, tr_const!("Remove {name}"), &[("name", &name)]),
+            title,
+            detail: Some(tr_const!("Off the list; what runs there carries on").to_string()),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2986,6 +3073,22 @@ impl Entry {
             title: label.to_string(),
             detail: None,
             keywords: found_by(words),
+            urgent: false,
+            tint: None,
+            show: if on { Show::On } else { Show::Nothing },
+            copy: None,
+            logo: None,
+        }
+    }
+
+    /// One value of a list that has too many to give each its own words, the monospaced fonts of the system (`Change Terminal font family...`): its name, a tick when it is the one in use, found by its name only.
+    /// Picking it hands `pick` on and says `said`.
+    pub fn value_plain(label: &str, pick: crate::config_edit::Pick, said: String, on: bool) -> Entry {
+        Entry {
+            choice: Choice::Pick { pick, said },
+            title: label.to_string(),
+            detail: None,
+            keywords: String::new(),
             urgent: false,
             tint: None,
             show: if on { Show::On } else { Show::Nothing },
@@ -5070,6 +5173,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::ThreadSettings => return "palette-thread-settings".to_string(),
         // `ctl palette-disconnect-studio`: by the computer's name (b4147).
         Choice::Disconnect(name) => return format!("palette-disconnect-{}", crate::probe::slug(name, || "computer".to_string())),
+        // `ctl palette-remove-computer-studio`: by the computer's name (b5107).
+        Choice::ForgetComputer(name) => return format!("palette-remove-computer-{}", crate::probe::slug(name, || "computer".to_string())),
         // `ctl palette-set-told-bell`: by the name the page gives the switch; not counted among the commands either.
         Choice::Setting { id, .. } => return format!("palette-set-{id}"),
         // `ctl palette-setting-row-terminal-ligatures`: by the page and the title of the row; not counted among the commands either.
@@ -5224,6 +5329,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Tab(_) | Choice::Pane(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
         Choice::Machine(_) | Choice::SshHost(_) | Choice::ThreadOn(_) => assets::SERVER,
         Choice::Disconnect(_) => assets::PLUG,
+        Choice::ForgetComputer(_) => assets::TRASH,
         Choice::Schedule(_) => assets::PLAY,
         Choice::Revision { .. } => assets::HISTORY,
         Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
@@ -6351,8 +6457,15 @@ mod tests {
         // Thirty-one with `Move put-away windows...` (b4149): it shows the four corners of the panes that the strip of the windows that are put away may stand in, to pick one.
         // Thirty-two with `Pin Quick Terminal to...`: it shows the five places that the Quick Terminal may be pinned to, to pick one.
         // Thirty-three with `Move tab to project...` (b4266): it shows the projects of the window, to pick the one to move the tab to.
-        assert_eq!(lists.len(), 33);
+        // MENDED to the new fact (b5133): thirty-four with `Change cursor style`, which shows the five shapes of the cursor to pick one, where it opened Settings before.
+        // MENDED to the new fact (b5130, b5138): thirty-seven with `Change active pane highlight strength...` and `Change active pane highlight opacity...` (the three words and the ten tenths of the line round
+        // the pane in front) and `Change Terminal font family...` (the monospaced fonts of this computer), each a list to pick one from.
+        assert_eq!(lists.len(), 37);
         for command in [
+            Command::ChangeCursorStyle,
+            Command::ChangeActivePaneHighlightStrength,
+            Command::ChangeActivePaneHighlightOpacity,
+            Command::ChangeTerminalFont,
             Command::PinQuickTerminalTo,
             Command::SetUpdateChannel,
             Command::SetUpdateAutomation,
@@ -7226,9 +7339,12 @@ mod key_recorder_tests;
 // The character that the AltGr key of a PC types is text in a list of the palette, and no Control-N or Control-P.
 #[cfg(all(test, feature = "offscreen"))]
 mod altgr_tests;
-// `Change cursor style`, the neighbour of `Change cursor blink interval`: its title, the words that find it, and that it has no key and opens no list.
+// `Change cursor style`, the neighbour of `Change cursor blink interval`: its title, the words that find it, and that it has no key and opens the list of the five shapes.
 #[cfg(test)]
 mod cursor_style_tests;
+// The commands for the look of the terminal that Rex Beta's palette sets by words (b5130 to b5141), and the line `Remove NAME` (b5107): found by the words for them, with no key, the chevron only where a list comes next.
+#[cfg(test)]
+mod terminal_look_commands_tests;
 // `Import theme file...`, the row that opens the import dialog: its words, and that it has no key and opens no list.
 #[cfg(test)]
 mod import_theme_file_tests;

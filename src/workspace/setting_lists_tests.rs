@@ -12,7 +12,9 @@ use gpui_kit::TestAppContext;
 // Mended to the new fact (his b4163): six lists, with `Set update channel...` and `Set update automation...` after the four.
 // Mended to the new fact (b4149): seven, the corner of the strip of the put-away windows (`Move put-away windows...`) after them.
 // Mended to the new fact (the Quick Terminal): eight, the edge it is pinned to (`Pin Quick Terminal to...`) after them.
-const LISTS: [Command; 8] = [
+// Mended to the new fact (b5133): nine, the shape of the cursor (`Change cursor style`) after them.
+// Mended to the new fact (b5130): eleven, the strength and the opacity of the line round the pane in front after them (`Change Terminal font family...` is a list of the fonts found at the moment it is asked, which `values_of` does not have).
+const LISTS: [Command; 11] = [
     Command::ChangeFontWeight,
     Command::ChangeSoundVolume,
     Command::ChangeNoticePosition,
@@ -21,6 +23,9 @@ const LISTS: [Command; 8] = [
     Command::SetUpdateAutomation,
     Command::MovePutAwayWindows,
     Command::PinQuickTerminalTo,
+    Command::ChangeCursorStyle,
+    Command::ChangeActivePaneHighlightStrength,
+    Command::ChangeActivePaneHighlightOpacity,
 ];
 
 #[test]

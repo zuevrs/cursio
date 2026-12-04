@@ -404,7 +404,64 @@ Sound volume	Громкость звука
 Keys	Клавиши
 Search the keys of the window	Искать среди клавиш окна
 close	закрыть
-font weight style face bold boldness thin light regular medium heavy thickness stroke typography text terminal	шрифт толщина насыщенность начертание жирность жирный тонкий светлый обычный средний вес текст терминал
+font weight style face bold boldness thin light regular medium heavy thickness stroke typography text terminal smoothing smooth thicken thicker antialiasing font-thicken	шрифт толщина насыщенность начертание жирность жирный тонкий светлый обычный средний вес текст терминал сглаживание сглаживать утолщение утолщать толще антиалиасинг
+A character spacing moves from {least} to {most} percent	Расстояние между символами меняется от {least} до {most} процентов
+A character spacing moves from {least} to {most} points	Расстояние между символами меняется от {least} до {most} пунктов
+A font size goes from {least} to {most} points	Размер шрифта меняется от {least} до {most} пунктов
+Active pane highlight opacity	Непрозрачность выделения активной панели
+Active pane highlight strength	Сила выделения активной панели
+Change Terminal font family...	Изменить семейство шрифта терминала...
+Change Terminal font size...	Изменить размер шрифта терминала...
+Change active pane highlight opacity...	Изменить непрозрачность выделения активной панели...
+Change active pane highlight strength...	Изменить силу выделения активной панели...
+Change character spacing...	Изменить расстояние между символами...
+Change selection background colour...	Изменить цвет фона выделения...
+Change selection foreground colour...	Изменить цвет текста выделения...
+Character spacing is now {spacing}	Расстояние между символами теперь {spacing}
+Character spacing is the width the font gives	Расстояние между символами — как задаёт шрифт
+Close Other Panes	Закрыть другие панели
+Cursor style	Вид курсора
+Font	Шрифт
+Font size is now {size} points	Размер шрифта теперь {size} пунктов
+No monospaced fonts were found on this computer	На этом компьютере не найдено моноширинных шрифтов
+Off the list; what runs there carries on	Убран из списка; то, что там запущено, продолжает работать
+Opacity	Непрозрачность
+Pop Out Pane	Вынести панель в окно
+Remove {name}	Убрать {name}
+Remove {name} from the list? What runs there carries on. Enter removes it, Esc leaves it.	Убрать {name} из списка? То, что там запущено, продолжит работать. Enter убирает, Esc отменяет.
+Select Active Pane Highlight Opacity...	Выберите непрозрачность выделения активной панели...
+Select Active Pane Highlight Strength...	Выберите силу выделения активной панели...
+Select Cursor Style...	Выберите вид курсора...
+Select Terminal Font...	Выберите шрифт терминала...
+Selection background is now {colour}	Фон выделения теперь {colour}
+Selection background is the look’s own	Фон выделения — собственный у оформления
+Selection foreground is now {colour}	Текст выделения теперь {colour}
+Selection foreground is the cells’ own	Текст выделения — собственный у ячеек
+Strength	Сила
+Type a colour such as #264f78, or nothing for the look’s own. Enter sets it, Esc leaves.	Введите цвет, например #264f78, или ничего — для цвета оформления. Enter применяет, Esc отменяет.
+Type a font size in points, from {least} to {most}. Enter sets it, Esc leaves.	Введите размер шрифта в пунктах, от {least} до {most}. Enter применяет, Esc отменяет.
+Type a size in points	Введите размер в пунктах
+Type a spacing: a percentage such as 10%, or points such as 1pt	Введите расстояние: проценты, например 10%, или пункты, например 1pt
+Type how far apart the characters are: a percentage such as 10%, or points such as 1pt; 0 is the width the font gives. Enter sets it, Esc leaves.	Введите, как далеко друг от друга стоят символы: проценты, например 10%, или пункты, например 1pt; 0 — ширина, которую задаёт шрифт. Enter применяет, Esc отменяет.
+active pane highlight line border outline edge focus opacity percent transparency transparent faint fainter alpha terminal	выделение активная панель линия рамка граница контур край фокус непрозрачность процент прозрачность прозрачная бледная бледнее альфа терминал
+active pane highlight line border outline edge focus strength thin normal strong thick thickness width ring frame percent terminal	выделение активная панель линия рамка граница контур край фокус сила тонкая обычная сильная толстая толщина ширина кольцо процент терминал
+auto automatic program asks default usual	авто автоматически программа спрашивает обычный по умолчанию
+bar beam line vertical caret ibeam	полоса вертикальная линия каретка ibeam
+block box square filled	блок квадрат прямоугольник залитый
+character spacing letter spacing tracking width cell cells kerning horizontal percent points pixels terminal typography wider narrower	расстояние между символами межбуквенный интервал трекинг ширина ячейка ячейки кернинг горизонтальный процент пункты пиксели терминал типографика шире уже
+font family typeface face monospaced monospace mono terminal text typography menlo monaco courier jetbrains fira	шрифт семейство гарнитура начертание моноширинный моно терминал текст типографика menlo monaco courier jetbrains fira
+font size text size points pt number type typed zoom bigger smaller terminal typography exact	размер шрифта размер текста пункты пт число ввести набрать масштаб больше меньше терминал типографика точный
+normal medium usual default	обычная средняя обычный по умолчанию
+remove forget delete computer machine remote ssh server host list	убрать забыть удалить компьютер машина удалённый ssh сервер хост список
+rounded soft round corners block	скруглённый мягкий круглый углы блок
+selection background fill colour color highlight selected text terminal hex rrggbb paint reset own look	выделение фон заливка цвет подсветка выделенный текст терминал hex rrggbb краска сброс собственный оформление
+selection foreground text colour color highlight selected terminal hex rrggbb ink reset own look	выделение передний план текст цвет подсветка выделенный терминал hex rrggbb чернила сброс собственный оформление
+strong stronger thick thicker heavy bold wide	сильная сильнее толстая толще жирная широкая
+thin thinner fine light narrow hairline	тонкая тоньше тонкий светлая узкая волосяная
+underline underscore under line horizontal	подчёркивание подчеркивание под линия горизонтальная
+{setting}: {value} (the line round the pane in front is off)	{setting}: {value} (линия вокруг панели впереди выключена)
+{typed} is not a size in points	{typed} — не размер в пунктах
+{typed} is not a spacing	{typed} — не расстояние
 line height spacing leading percent percentage adjustment adjust lines rows gap taller shorter space terminal font	высота строки межстрочный интервал отступ процент проценты поправка строки зазор выше ниже терминал шрифт
 sound volume loud louder quiet quieter softer silent tone tones bell beep ding notification notifications level audio	звук громкость громко громче тихо тише беззвучно тон сигнал звонок уведомление уведомления уровень аудио
 keyboard shortcuts shortcut keys key bindings keybindings chords hotkeys cheat sheet help reference list all show	клавиатура сочетания клавиш горячие привязки шпаргалка справка список все показать

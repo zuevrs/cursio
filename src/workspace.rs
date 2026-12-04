@@ -1661,6 +1661,14 @@ mod setting_asks_tests;
 mod setting_lists;
 #[cfg(all(test, feature = "offscreen"))]
 mod setting_lists_tests;
+// The palette's commands for the look of the terminal, that Rex Beta's palette sets by words (b5130 to b5141): the lists and the typed questions, through the real keys of the palette.
+mod terminal_look;
+#[cfg(all(test, feature = "offscreen"))]
+mod terminal_look_tests;
+// `Remove NAME`: a computer taken off the list by the palette (b5107), after one question.
+mod computer_forget;
+#[cfg(all(test, feature = "offscreen"))]
+mod computer_forget_tests;
 mod key_help;
 #[cfg(all(test, feature = "offscreen"))]
 mod key_help_tests;
@@ -2465,8 +2473,6 @@ pub enum WorkspaceEvent {
     /// A door of a Thread, or of the agent's own screen (`/settings`, the row of the list under the field, the row of the head's menu, the row of the palette), asked for the settings of
     /// an agent: Settings open on the page of that agent, over the window, with the Thread in front (where there is one) said to the page (`Shell::open_agent_settings`).
     AgentSettings(crate::vendors::VendorId),
-    /// The settings are to be opened at the row of the cursor's shape (the palette's `Change cursor style`).
-    CursorStyle,
     /// The settings are to be opened at the Diagnostics page, with the keyboard in them (the palette's row; its key is `OpenDiagnostics`, which the shell hears itself).
     OpenDiagnostics,
     /// The dialog that brings another terminal's settings and colours along is to be opened (the palette's `Import theme file...`).

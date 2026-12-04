@@ -134,6 +134,8 @@ impl Workspace {
                         && !this.look_asks_answered(what, state, window, cx)
                         && !this.open_repo_answered(what, state, text, window, cx)
                         && !this.setting_asks_answered(what, text, window, cx)
+                        && !this.terminal_look_answered(what, text, window, cx)
+                        && !this.computer_asks_answered(what, state, cx)
                     {
                         this.answered(what, state.clone(), text.clone(), window, cx);
                     }
@@ -999,6 +1001,12 @@ impl Workspace {
             Choice::Disconnect(name) => name.as_str(),
             _ => "",
         }));
+        // `Remove NAME` for each computer of the list of Settings, Computers (b5107), open or not, in the same order: found by typing, never at rest, and asked once before it goes.
+        let forgettable: Vec<Entry> = self.config.machines.iter().map(|spec| spec.name.trim()).filter(|name| !name.is_empty()).map(Entry::forget_computer).collect();
+        entries.extend(crate::machine_order::sorted(forgettable, &self.config.machine_order, |entry| match &entry.choice {
+            Choice::ForgetComputer(name) => name.as_str(),
+            _ => "",
+        }));
         // The computers that ssh knows by a name, and Cursio has not been to; the ones that only its known_hosts
         // remembers are fewer, and say so.
         let used: Vec<(String, String)> = machines
@@ -1091,6 +1099,8 @@ impl Workspace {
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
             // `Disconnect NAME` (b4147): the list of the disconnected with the name on it, as the menu of the computer's heading asks for it.
             Choice::Disconnect(name) => self.disconnect_computer(&name, cx),
+            // `Remove NAME` (b5107): asked once in the line that other questions are asked in, and then taken off the list as the button of the Computers page does it.
+            Choice::ForgetComputer(name) => self.ask_forget_computer(&name, window, cx),
             // `New Thread on computer...` (b3539): that computer comes to the front and the Thread is started in its window, as `New tab on <Computer>` at its heading starts a tab (`Shell::start_on`).
             Choice::ThreadOn(computer) => cx.emit(WorkspaceEvent::StartOnComputer { computer, id: crate::chat_ui::agent_list::NEW_THREAD.to_string(), folder: None, words: String::new() }),
             // Written into the config first, and then gone to: the window takes the events in this order.

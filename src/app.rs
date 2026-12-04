@@ -807,8 +807,12 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action(tr!("Split Left"), SplitLeft),
             MenuItem::action(tr!("Split Up"), SplitUp),
             MenuItem::action(tr!("Zoom Pane"), ZoomPane),
+            // The pane that has the keyboard leaves the split and floats over it (b5152, Rex Beta's pane lines); the key is its row's.
+            MenuItem::action(tr!("Pop Out Pane"), PopOutPane),
             MenuItem::separator(),
             MenuItem::action(tr!("Close Pane"), ClosePane),
+            // Close other panes has no row of its own in the key table (the palette made one, with no key until a person gives it one): the line asks for that row, and shows the key that row has.
+            MenuItem::action(tr!("Close Other Panes"), RunCommand(crate::palette::Command::CloseOtherPanes)),
             MenuItem::action(tr!("Close Tab"), CloseTab),
             MenuItem::action(tr!("Close Window"), CloseWindow),
             MenuItem::action(tr!("Reopen Closed Tab"), ReopenClosedTab),

@@ -75,6 +75,11 @@ fn every_command_that_only_the_menu_holds_has_a_row_in_the_palette_or_is_named_h
         for item in &menu.items {
             let OwnedMenuItem::Action { name, action, .. } = item else { continue };
             let said = action_name(action.as_ref());
+            // A line that asks for a command of the palette by its name (`RunCommand`, b5152: Close Other Panes) is that command's own door, whatever the command is called.
+            if said == "RunCommand" && Command::ALL.iter().any(|command| RunCommand(*command).partial_eq(action.as_ref())) {
+                lines.insert(said);
+                continue;
+            }
             if !has_a_row(&said) && !LEFT_OUT.iter().any(|(left, _)| *left == said) {
                 only_the_menu.push(format!("{} > {name} ({said})", menu.name));
             }

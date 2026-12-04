@@ -176,15 +176,20 @@ impl Workspace {
             ComputerRow::Answer => self.machines.update(cx, |machines, cx| machines.answer(ix, cx)),
             ComputerRow::Edit => cx.emit(WorkspaceEvent::ComputerDo(name, crate::settings_ui::Computing::Show)),
             ComputerRow::Disconnect => self.disconnect_computer(&name, cx),
-            ComputerRow::Remove => {
-                // The file is written first and the connection ended after: when this window is the computer's own, ending the connection takes the window's subscription
-                // with it, and what it said after that would not be heard.
-                let told = tr_f!("Removed {name}: what runs there carries on", name = name);
-                cx.emit(WorkspaceEvent::Setting(Pick::ForgetMachine(name)));
-                self.machines.update(cx, |machines, cx| machines.close(ix, cx));
-                self.say_here(told, false, cx);
-            }
+            ComputerRow::Remove => self.forget_computer(&name, cx),
         }
         cx.notify();
+    }
+
+    /// `Remove` of the menu of a computer and of the palette (b5107): the computer is taken off the list of the file, and a connection that is open is ended, what runs there carries on. The file is written
+    /// first and the connection ended after: when this window is the computer's own, ending the connection takes the window's subscription with it, and what it said after that would not be heard.
+    pub(super) fn forget_computer(&mut self, name: &str, cx: &mut Context<Self>) {
+        let told = tr_f!("Removed {name}: what runs there carries on", name = name);
+        cx.emit(WorkspaceEvent::Setting(Pick::ForgetMachine(name.to_string())));
+        let open = self.machines.read(cx).chips.iter().position(|chip| chip.is_remote() && chip.name.as_ref() == name);
+        if let Some(ix) = open {
+            self.machines.update(cx, |machines, cx| machines.close(ix, cx));
+        }
+        self.say_here(told, false, cx);
     }
 }

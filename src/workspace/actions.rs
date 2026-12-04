@@ -245,7 +245,6 @@ impl Workspace {
             Command::CheckForUpdates => self.check_for_updates_now(cx),
             Command::ChangeOptionKeyBehavior => cx.emit(WorkspaceEvent::OptionKey),
             Command::ChangeCursorBlinkInterval => cx.emit(WorkspaceEvent::CursorBlinkInterval),
-            Command::ChangeCursorStyle => cx.emit(WorkspaceEvent::CursorStyle),
             Command::ImportThread => self.import_thread(window, cx),
             Command::ExportThread => {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
@@ -282,7 +281,16 @@ impl Workspace {
             | Command::SetUpdateChannel
             | Command::SetUpdateAutomation
             | Command::MovePutAwayWindows
-            | Command::PinQuickTerminalTo => self.open_values(command, window, cx),
+            | Command::PinQuickTerminalTo
+            | Command::ChangeCursorStyle
+            | Command::ChangeActivePaneHighlightStrength
+            | Command::ChangeActivePaneHighlightOpacity => self.open_values(command, window, cx),
+            // The look of the terminal that is typed or found out of the way of the window (`terminal_look.rs`, b5132 to b5141).
+            Command::ChangeSelectionBackground => self.ask_selection_colour(terminal_look::SelectionPart::Background, window, cx),
+            Command::ChangeSelectionForeground => self.ask_selection_colour(terminal_look::SelectionPart::Foreground, window, cx),
+            Command::ChangeTerminalFont => self.open_font_families(window, cx),
+            Command::ChangeFontSize => self.ask_font_size(window, cx),
+            Command::ChangeCharacterSpacing => self.ask_character_spacing(window, cx),
             Command::FocusFilter => self.focus_filter(window, cx),
             Command::RefreshSessions => self.refresh_sessions(cx),
             Command::CopyDebugInfo => self.copy_debug_info(cx),

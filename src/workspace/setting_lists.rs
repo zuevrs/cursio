@@ -4,8 +4,8 @@
 //! nothing else: the page, the tick and the pick are the same for every list.
 
 use super::*;
-use crate::config::{BoldItalic, NoticePosition, PutAwayAt, QuickEdge, SoundVolume, StrokeWeight, UpdateChannel};
-use crate::palette::{Command, Entry, Palette};
+use crate::config::{BoldItalic, CursorShapeSetting, FocusBorderStrength, NoticePosition, PutAwayAt, QuickEdge, SoundVolume, StrokeWeight, UpdateChannel, line_opacity_of};
+use crate::palette::{Command, Entry, Palette, ValuesPage};
 
 /// One value of a list.
 pub(super) struct Value {
@@ -15,7 +15,7 @@ pub(super) struct Value {
     pub(super) pick: Pick,
     /// Whether it is the value in use.
     pub(super) on: bool,
-    /// The words that find it besides its label.
+    /// The words that find it besides its label; none for a list that is too long to give each its own (the families of the fonts), where only the label finds it.
     pub(super) words: &'static str,
 }
 
@@ -62,6 +62,39 @@ pub(super) fn values_of(command: Command, config: &Config) -> Option<Vec<Value>>
                 (tr!("Regular only"), BoldItalic::Neither, tr_const!("regular only plain neither none no bold no italic")),
             ];
             Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::FontBoldItalic(value), on: faces == value, words }).collect())
+        }
+        // What the cursor looks like (`terminal.cursor_shape`, b5133): the five words of the row `Shape` of Settings, in its order.
+        Command::ChangeCursorStyle => {
+            let shape = config.terminal.cursor_shape;
+            let words = [
+                (tr!("Auto"), CursorShapeSetting::Auto, tr_const!("auto automatic program asks default usual")),
+                (tr!("Block"), CursorShapeSetting::Block, tr_const!("block box square filled")),
+                (tr!("Rounded"), CursorShapeSetting::Rounded, tr_const!("rounded soft round corners block")),
+                (tr!("Bar"), CursorShapeSetting::Bar, tr_const!("bar beam line vertical caret ibeam")),
+                (tr!("Underline"), CursorShapeSetting::Underline, tr_const!("underline underscore under line horizontal")),
+            ];
+            Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::CursorShape(value), on: shape == value, words }).collect())
+        }
+        // How thick the line round the pane in front is (`focus_border_strength`, b5130): the three words of the row `Strength of the line` of Settings, in its order.
+        Command::ChangeActivePaneHighlightStrength => {
+            let strength = config.focus_border_strength;
+            let words = |value: FocusBorderStrength| match value {
+                FocusBorderStrength::Thin => tr_const!("thin thinner fine light narrow hairline"),
+                FocusBorderStrength::Normal => tr_const!("normal medium usual default"),
+                FocusBorderStrength::Strong => tr_const!("strong stronger thick thicker heavy bold wide"),
+            };
+            Some(
+                FocusBorderStrength::ALL
+                    .into_iter()
+                    .map(|value| Value { label: tr!(value.label()).to_string(), pick: Pick::FocusBorderStrength(value), on: strength == value, words: words(value) })
+                    .collect(),
+            )
+        }
+        // How much of its colour that line keeps (`focus_border_opacity`, b5130): the ten tenths that the arrows of the row `Opacity of the line` of Settings step through, the whole colour first and the
+        // one nearest to what the file says ticked (the file may say any number of the range).
+        Command::ChangeActivePaneHighlightOpacity => {
+            let nearest = (line_opacity_of(config.focus_border_opacity) * 10.0).round() as u32;
+            Some((1..=10u32).rev().map(|tenths| Value { label: format!("{}%", tenths * 10), pick: Pick::FocusBorderOpacity(tenths as f32 / 10.0), on: tenths == nearest, words: "" }).collect())
         }
         Command::SetUpdateChannel => {
             let channel = config.update_channel();
@@ -114,6 +147,15 @@ impl Workspace {
         let (Some(values), Some(page)) = (values_of(command, &self.config), command.values_page()) else {
             return;
         };
+        // The line round the pane in front can be switched off, and then its strength and its opacity are kept and not seen: the row of Settings is dimmed for it, and the word that a pick says is the
+        // palette's way of telling it.
+        let line_is_off = matches!(command, Command::ChangeActivePaneHighlightStrength | Command::ChangeActivePaneHighlightOpacity) && !self.config.focus_border;
+        self.open_value_page(values, page, line_is_off, window, cx);
+    }
+
+    /// The page of `values` under the words of `page`, with the one in use ticked: the page of every list of this file and of the families of the fonts, which `terminal_look.rs` finds out of the way
+    /// of the window. `unseen` says that what is picked will not show until something else is switched on, which the line that a pick says adds.
+    pub(super) fn open_value_page(&mut self, values: Vec<Value>, page: ValuesPage, unseen: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
             self.close_palette(window, cx);
         }
@@ -121,8 +163,12 @@ impl Workspace {
             .into_iter()
             .map(|value| {
                 // What the window says once one is picked: the setting and the value, as the page of Settings would show it.
-                let said = tr_f!("{setting}: {value}", setting = tr!(page.setting), value = value.label);
-                Entry::value(&value.label, value.pick, said, value.on, value.words)
+                let said = if unseen {
+                    tr_f!("{setting}: {value} (the line round the pane in front is off)", setting = tr!(page.setting), value = value.label)
+                } else {
+                    tr_f!("{setting}: {value}", setting = tr!(page.setting), value = value.label)
+                };
+                if value.words.is_empty() { Entry::value_plain(&value.label, value.pick, said, value.on) } else { Entry::value(&value.label, value.pick, said, value.on, value.words) }
             })
             .collect();
         let theme = self.theme;
