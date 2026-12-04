@@ -377,6 +377,10 @@ fn head_line_icon(key: &str) -> Option<&'static str> {
         "form-screen" => assets::TERMINAL,
         "form-chat" => assets::CHAT,
         "manager-make" => assets::CROWN,
+        // The sound of a scene: the line that does what the speaker of the head does, the one that sets the volume and the one that sets the ambience.
+        "scene-sound" => assets::VOLUME_HIGH,
+        "scene-sound-volume" => assets::VOLUME_UP,
+        "scene-sound-ambience" => assets::AUDIO_LINES,
         _ => return None,
     })
 }

@@ -531,11 +531,14 @@ pub enum Builtin {
     /// `/shell LINE` and `/bash LINE` (b3392): the line is asked of the agent in words, which runs it in its terminal by its own leave (`ChatView::run_shell`); the window runs nothing itself. The agent's own
     /// command of a name and a skill of it are theirs (`gives_way`).
     Shell,
+    /// `/fireworks`: a short show over the Thread's background; `/fireworks auto off` and `auto on` choose whether one goes off by itself when the agent says "merged" or a Task's pull request is merged. The window's only where the agent has no
+    /// command or skill of the name (`gives_way`).
+    Fireworks,
 }
 
 impl Builtin {
     /// All of them, in the order that the menu lists them.
-    pub const ALL: [Builtin; 15] = [
+    pub const ALL: [Builtin; 16] = [
         Builtin::Model,
         Builtin::Thinking,
         Builtin::Mode,
@@ -551,6 +554,7 @@ impl Builtin {
         Builtin::Commit,
         Builtin::Side,
         Builtin::Shell,
+        Builtin::Fireworks,
     ];
 
     /// The names it answers to, its own first.
@@ -571,6 +575,7 @@ impl Builtin {
             Builtin::Ask => &["ask"],
             Builtin::Side => &["btw", "side"],
             Builtin::Shell => &["shell", "bash"],
+            Builtin::Fireworks => &["fireworks"],
         }
     }
 
@@ -592,6 +597,7 @@ impl Builtin {
             Builtin::Ask => tr!("Switch ask mode on or off"),
             Builtin::Side => tr!("Ask on the side"),
             Builtin::Shell => tr!("Have the agent run a shell command"),
+            Builtin::Fireworks => tr!("Set off a show of fireworks"),
         }
     }
 
@@ -604,7 +610,7 @@ impl Builtin {
     /// The agent's own command of a name of it, and a skill of that name, are theirs where they exist: a person who has one keeps it, and the window offers its own only where
     /// nothing of the name is there already. It is so for the two steps of git, for the two words of the side and for the two of the shell line.
     pub fn gives_way(self) -> bool {
-        self.is_git() || matches!(self, Builtin::Side | Builtin::Shell)
+        self.is_git() || matches!(self, Builtin::Side | Builtin::Shell | Builtin::Fireworks)
     }
 
     /// The one that goes by `name`, in any case.
@@ -886,6 +892,8 @@ pub fn builtins(talk: &Talk) -> Vec<Builtin> {
             Builtin::Side => talk.side,
             // The line is words for the agent, so the Thread needs nothing but to be ready; the agent's own command of the name and a skill of it are theirs, name by name (`gives_way`).
             Builtin::Shell => true,
+            // A show over the background needs nothing of the thread; the agent's own command of the name and a skill of it are theirs (`gives_way`).
+            Builtin::Fireworks => true,
         })
         .collect()
 }
@@ -1136,7 +1144,7 @@ fn cannot(which: Builtin, talk: &Talk) -> String {
         Builtin::Mode => tr_f!("{who} has no mode to change.", who = who),
         Builtin::Stage => tr!("This folder has no git repository to stage in.").to_string(),
         Builtin::Commit => tr!("This folder has no git repository to commit in.").to_string(),
-        Builtin::Compact | Builtin::Diff | Builtin::Side | Builtin::Shell => tr_f!("/{name} is not available in this Thread.", name = which.names()[0]),
+        Builtin::Compact | Builtin::Diff | Builtin::Side | Builtin::Shell | Builtin::Fireworks => tr_f!("/{name} is not available in this Thread.", name = which.names()[0]),
     }
 }
 
@@ -2050,12 +2058,13 @@ mod tests {
         let rows = offers(&claude(), &[], "", 40);
         assert_eq!(
             titles(&rows),
-            ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/shell", "/init", "/review"]
+            ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/shell", "/fireworks", "/init", "/review"]
         );
-        // Mended to the new fact (b3392): `/shell` is the window's own and stands last of them, so the Thread part is ten rows and the agent's begins after it.
+        // Mended to the new fact (b3392): `/shell` is the window's own and stands last of them, so the Thread part is ten rows and the agent's begins after it. Mended again (b4552): `/fireworks`
+        // stands after it, so the Thread part is eleven rows.
         let sections: Vec<_> = rows.iter().map(|row| row.section()).collect();
-        assert!(sections[..10].iter().all(|section| *section == Some(Section::Thread)), "{sections:?}");
-        assert!(sections[10..].iter().all(|section| *section == Some(Section::Agent)), "{sections:?}");
+        assert!(sections[..11].iter().all(|section| *section == Some(Section::Thread)), "{sections:?}");
+        assert!(sections[11..].iter().all(|section| *section == Some(Section::Agent)), "{sections:?}");
         // What each stands at now is its small tag, each thing said once: the level is `/model`'s and `/thinking` under it does not say it
         // again, and a mode that is only called `Default` says nothing (T2-12; `chat_ui::tests::slash_values` has it for three agents).
         assert_eq!(rows[0].badge(), Some("Claude Sonnet 4.5 \u{b7} High"));
@@ -2069,9 +2078,9 @@ mod tests {
 
     #[test]
     fn a_command_of_the_window_is_offered_only_where_the_thread_can_run_it() {
-        // Nothing to switch, nothing yet to go back to: what is left is what needs nothing of the thread, and the shell line, which is words for the agent (b3392: mended to the new fact).
+        // Nothing to switch, nothing yet to go back to: what is left is what needs nothing of the thread, the shell line, which is words for the agent (b3392: mended to the new fact), and the show of fireworks (b4552: the same).
         let fresh = Talk { last_user: None, ..talk("Claude", vec![], vec![]) };
-        assert_eq!(builtins(&fresh), [Builtin::Compact, Builtin::New, Builtin::Diff, Builtin::Shell]);
+        assert_eq!(builtins(&fresh), [Builtin::Compact, Builtin::New, Builtin::Diff, Builtin::Shell, Builtin::Fireworks]);
         // Every one of them, for an agent that has what they need: a mode called ask is what `/ask` needs (b2396), and a side that can be asked is what `/btw` needs (b2426).
         let with_ask = setting("mode", "mode", "default", &[("default", "Default"), ("acceptEdits", "Accept Edits"), ("plan", "Plan"), ("ask", "Ask")]);
         let every = Talk { git: true, side: true, ..talk("Codex", vec![models(), levels(), with_ask, setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]) };
@@ -2080,9 +2089,9 @@ mod tests {
         let no_git = builtins(&Talk { git: false, ..every });
         assert_eq!(no_git, Builtin::ALL.iter().copied().filter(|each| !matches!(each, Builtin::Stage | Builtin::Commit)).collect::<Vec<_>>());
         // An agent that is not one of the eight has no terminal to start another thread in, and no compacting of its own.
-        assert_eq!(builtins(&helper()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff, Builtin::Shell]);
+        assert_eq!(builtins(&helper()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff, Builtin::Shell, Builtin::Fireworks]);
         // dsh has a screen of its own now, so its pane starts the next Thread and a branch by it, as the others' do.
-        assert_eq!(builtins(&dsh()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::New, Builtin::Fork, Builtin::Undo, Builtin::Diff, Builtin::Shell]);
+        assert_eq!(builtins(&dsh()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::New, Builtin::Fork, Builtin::Undo, Builtin::Diff, Builtin::Shell, Builtin::Fireworks]);
         // A thread that is not ready runs none: the agent is not there to be told.
         assert!(builtins(&Talk { ready: false, ..claude() }).is_empty());
         // Plan is the window's only where the agent has a plan mode to switch to.

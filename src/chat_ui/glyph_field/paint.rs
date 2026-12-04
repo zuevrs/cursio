@@ -369,13 +369,20 @@ fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<Re
     .into_any_element()
 }
 
+/// What the Thread's frame gives the room: its background (`room_layers`) and, over every layer of it and under the words of the Thread, the show of fireworks while one goes (`scene_paint::fireworks`).
+pub fn room(view: &mut ChatView, room: backdrops::Room, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
+    let mut layers = room_layers(view, room, who, window, cx);
+    layers.extend(scene_paint::fireworks(view, room, cx));
+    layers
+}
+
 /// What the Thread's frame gives the room's background: the moment to draw is worked out (and the one task that asks for the next frame is set,
 /// `rhythm::Glyphs::frame`) and the layers are made: the ground (`surface`) and over it the field. `room` says what this frame is (`backdrops::Room`) and the setting where its background stands
 /// (`backdrops::Stands`): the field of letters is the empty room's, a plain empty Thread whose agent is up, and where the room is not one, no layer is made at all (but for the 400 ms in which a
 /// field that was on dissolves, and the ground with it), so no mark is put in the tree. A plugin's scene stands behind a conversation too, calmer there
 /// (`backdrops::calm_of`); a state or a sheet over the pane takes it away. The moment is worked out the same way for the field and for a scene, by the same clock, and the one layer is the scene's:
 /// neither the ground nor the letters are made.
-pub fn room(view: &mut ChatView, room: backdrops::Room, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
+fn room_layers(view: &mut ChatView, room: backdrops::Room, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     // What the setting asks for (`backdrops::LIST`): the letters with the ground under them, a plugin's scene, or nothing (`off`, the plain ground). The
     // letters and the scenes live by the one clock of `rhythm`, so a change from one to the other goes on from the same moment. What is drawn is what the card that chooses a background
     // is on while one is open (`backdrops::worn_in`), else the one that the Thread chose for itself, else the one that the table of the Thread's project says (A1145), else the setting.
@@ -395,6 +402,8 @@ pub fn room(view: &mut ChatView, room: backdrops::Room, who: &str, window: &mut 
     let keyed = on && clocked && moves && crate::notify::window_active(window) && rhythm::keyboard_is_here(view, window, cx);
     // A run that may not move draws no letters, and the setting `off` draws nothing: the field is simply gone, with no dissolving.
     let shown = if on && clocked && moves { view.glyphs.frame(true, true, keyed, cx) } else { view.glyphs.frame(false, clocked && moves, false, cx) };
+    // The sound of a scene that has one, which the person may have turned on: heard in a Thread that is in use, and in no other (a Thread that wears none and has none playing costs nothing).
+    scene_paint::hear(view, scene.as_ref(), on, window, cx);
     if let Some(data) = scene {
         // A plugin's scene stands where the field and its ground stood: neither is in this frame, nor is the name of either.
         surface::forget();

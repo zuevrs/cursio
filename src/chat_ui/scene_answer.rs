@@ -255,7 +255,26 @@ pub struct Touches {
     events: Vec<Touch>,
     down: bool,
     last: Option<(f32, f32)>,
+    /// The press that is down: when it began, where across the room it was (0 to 1) and how far the pointer has gone since, in points.
+    held: Option<Held>,
+    /// The short presses that have been let go and not yet taken, each with where it was (0 to 1 across the room) and when it was let go.
+    taps: Vec<(f32, Instant)>,
 }
+
+/// A press that is down.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    at: Instant,
+    share: f32,
+    travelled: f32,
+}
+
+/// A press is a tap when it is let go within this many seconds and the pointer has gone no further than `TAP_SLOP` points since it began: a long press or a drag is none (the sound of a scene is made by a tap).
+pub const TAP_SECONDS: f32 = 0.35;
+pub const TAP_SLOP: f32 = 6.0;
+/// The most taps kept, and how many seconds one is worth: a tap that nobody took in that time is not a sound that is late, it is none.
+const MOST_TAPS: usize = 8;
+const TAP_GOOD_FOR: f32 = 0.5;
 
 /// The most events kept between two frames, and the least a pointer goes, in points, to be a new event.
 const MOST_EVENTS: usize = 48;
@@ -272,9 +291,15 @@ impl Touches {
 
     /// A press at `x`, `y`: heard where it is in a margin, and then the hand is down until it lets go.
     pub fn pressed(&mut self, x: f32, y: f32, margins: &Margins) {
+        self.pressed_at(x, y, margins, Instant::now());
+    }
+
+    /// The same at the moment `at`, which is what a tap is timed from.
+    pub fn pressed_at(&mut self, x: f32, y: f32, margins: &Margins, at: Instant) {
         if margins.holds(x, y) {
             self.down = true;
             self.last = Some((x, y));
+            self.held = Some(Held { at, share: (x / margins.room.0.max(1.0)).clamp(0.0, 1.0), travelled: 0.0 });
             self.push(Touch::Press(x, y));
         }
     }
@@ -283,18 +308,42 @@ impl Touches {
     pub fn moved(&mut self, x: f32, y: f32, margins: &Margins) {
         if !margins.holds(x, y) {
             self.last = None;
+            // A press that goes in among the words is not a tap.
+            self.held = None;
             return;
         }
         let gone = self.last.map_or(f32::INFINITY, |(from_x, from_y)| (x - from_x).hypot(y - from_y));
         let least = if self.down { DRAG_STEP } else { HOVER_STEP };
         if gone >= least {
+            if let (Some(held), true) = (self.held.as_mut(), self.down) {
+                held.travelled += gone;
+            }
             self.last = Some((x, y));
             self.push(if self.down { Touch::Drag(x, y) } else { Touch::Hover(x, y) });
         }
     }
 
     pub fn released(&mut self) {
+        self.released_at(Instant::now());
+    }
+
+    /// The hand let go at `at`: a press that was short and did not move was a tap, and is kept for the sound of the scene.
+    pub fn released_at(&mut self, at: Instant) {
         self.down = false;
+        if let Some(held) = self.held.take()
+            && held.travelled <= TAP_SLOP
+            && at.saturating_duration_since(held.at).as_secs_f32() <= TAP_SECONDS
+        {
+            if self.taps.len() >= MOST_TAPS {
+                self.taps.remove(0);
+            }
+            self.taps.push((held.share, at));
+        }
+    }
+
+    /// The taps since the last time, taken, each where it landed across the room (0 to 1): those that are older than they are good for are not among them.
+    pub fn take_taps(&mut self, now: Instant) -> Vec<f32> {
+        std::mem::take(&mut self.taps).into_iter().filter(|(_, at)| now.saturating_duration_since(*at).as_secs_f32() <= TAP_GOOD_FOR).map(|(share, _)| share).collect()
     }
 
     /// Whether the hand is down in a margin.

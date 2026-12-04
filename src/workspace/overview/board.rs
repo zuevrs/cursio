@@ -646,7 +646,15 @@ pub(super) fn store_asked(
         Ok(pr) => pr.map(|pr| merge::newest(known, PrView::of(&pr))),
         Err(_) => known.cloned(),
     };
+    // A pull request that was open when it was last read and is merged now: the Task is done, and a show of fireworks goes off over the Threads by itself (`/fireworks auto off` ends that). One that was
+    // merged before this window read it for the first time is no news.
+    let just_merged = known.is_some_and(|before| {
+        before.merge != merge::Merge::Merged && view.as_ref().is_some_and(|now| now.merge == merge::Merge::Merged && now.pill.number == before.pill.number)
+    });
     reading.pr = Some(Asked { branch, view });
+    if just_merged {
+        crate::chat_ui::backdrops::fireworks_for_merge();
+    }
 }
 
 /// The folder at `root` is asked about again at the next chance: what the watcher keeps back is let go.

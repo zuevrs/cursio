@@ -1395,7 +1395,8 @@ fn a_bare_slash_lists_three_parts_with_a_quiet_head_over_each_and_the_rows_keep_
         // Mended by b2398: `/copy` is the window's own too, and stands after them and before the agent's (it was a screen of the terminal, listed once typed). Mended by b2400:
         // `/skills` stands beside it, for the same reason, and so does `/help` (b2401).
         // Mended by b3392: `/shell` is the window's own too and stands after `/diff`, before the windows' own.
-        assert_eq!(rows, ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/shell", "/settings", "/copy", "/skills", "/help", "/review"]);
+        // Mended by b4552: `/fireworks` is the window's own too and stands after `/shell`, before the windows' own.
+        assert_eq!(rows, ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/shell", "/fireworks", "/settings", "/copy", "/skills", "/help", "/review"]);
         let mut drawn = false;
         for _ in 0..4 {
             window.render_frame(cx);
@@ -1434,9 +1435,11 @@ fn a_thread_whose_agent_ended_has_its_band_over_its_field_and_the_list_above_giv
     let (band, field) = (after["chat-ended"], after["chat-field"]);
     assert!(same_box(before["chat-field"], field), "the field is where it was and as high: {:?} then {field:?}", before["chat-field"]);
     assert!(band.1 + band.3 <= field.1 + 0.5 && field.1 - (band.1 + band.3) <= 12.0, "the band stands over the field, a little room between them: {band:?} {field:?}");
-    // The list above gives way by the band and the room between the two; the row under the field and the head of the pane stay where they were.
+    // The list above gives way by the band and the room between the two (the room is read from the boxes: its number is a look and is not pinned here); the row under the
+    // field and the head of the pane stay where they were.
     let (then, now) = (before["chat-transcript"], after["chat-transcript"]);
-    assert!((then.3 - now.3 - (band.3 + 8.0)).abs() <= 1.0, "the list is {} shorter, the band is {} high and the room is 8: {then:?} then {now:?}", then.3 - now.3, band.3);
+    let room = field.1 - (band.1 + band.3);
+    assert!((then.3 - now.3 - (band.3 + room)).abs() <= 1.0, "the list is {} shorter, the band is {} high and the room is {room}: {then:?} then {now:?}", then.3 - now.3, band.3);
     // Mended to the new fact (his A1109: the foot row is the one row under the field, and no strip hangs under it): the row under the field that stays is the foot line.
     if let (Some(then), Some(now)) = (before.get("chat-foot-line"), after.get("chat-foot-line")) {
         assert!(same_box(*then, *now), "{then:?} then {now:?}");

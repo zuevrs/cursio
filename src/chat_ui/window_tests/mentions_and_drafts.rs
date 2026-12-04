@@ -140,7 +140,8 @@ fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_on
         // window's own commands (as omp's does), and the skills are one place further.
         // Mended by b2398: `/copy` is the window's own and stands after them, so the skills are one place further; and by b2400 for `/skills`, another, and by b2401 for `/help`, another.
         // Mended by b3392: `/shell` is the window's own and stands after `/diff`, so the skills are one place further.
-        assert_eq!(view.read(cx).offers().unwrap().0, ["/compact", "/new", "/diff", "/shell", "/settings", "/copy", "/skills", "/help", "/ship", "/review"]);
+        // Mended by b4552: `/fireworks` is the window's own and stands after `/shell`, so the skills are one place further.
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/compact", "/new", "/diff", "/shell", "/fireworks", "/settings", "/copy", "/skills", "/help", "/ship", "/review"]);
         let mut drawn = false;
         for _ in 0..4 {
             window.render_frame(cx);
@@ -153,7 +154,7 @@ fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_on
         }
         assert!(drawn, "the rows are drawn");
         // The one of another agent's goes along as its file; the one of this agent's is only a word.
-        view.update(cx, |view, cx| view.offer_accept(Some(8), window, cx));
+        view.update(cx, |view, cx| view.offer_accept(Some(9), window, cx));
         assert_eq!(view.read(cx).draft(cx), "/ship ");
         assert_eq!(view.read(cx).attached(), [skill.to_str().unwrap()]);
         view.update(cx, |view, cx| {

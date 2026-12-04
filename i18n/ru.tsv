@@ -9201,3 +9201,13 @@ The pull request could not be read.	Не удалось прочитать пу�
 GitHub answered with another pull request.	GitHub ответил другим пулл-реквестом.
 Take the files that are listed out of the next commit	Убрать показанные файлы из следующего коммита
 Put the files that are listed, but not those in conflict, in the next commit	Включить в следующий коммит показанные файлы, кроме тех, что в конфликте
+Turn on the sound of this scene	Включить звук этой сцены
+Turn off the sound of this scene	Выключить звук этой сцены
+Scene volume: {word}	Громкость сцены: {word}
+Scene ambience: {word}	Фон сцены: {word}
+Set off a show of fireworks	Запустить фейерверк
+Fireworks.	Фейерверк.
+Fireworks are already going.	Фейерверк уже идёт.
+Try /fireworks, /fireworks auto off or /fireworks auto on.	Попробуйте /fireworks, /fireworks auto off или /fireworks auto on.
+Fireworks no longer go off by themselves. /fireworks still starts a show.	Фейерверк больше не запускается сам. Команда /fireworks по-прежнему его запускает.
+Fireworks go off by themselves when the agent says "merged" or a pull request is merged.	Фейерверк запускается сам, когда агент говорит «merged» или пулл-реквест влит.

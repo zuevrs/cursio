@@ -267,6 +267,10 @@ pub struct State {
     effect: Option<Held>,
     /// The plate of the veil, as one picture over the card (`scene_veil::plate`), with what it was made from; kept like the effect's.
     plate: Option<PlateHeld>,
+    /// The sound of the scene (`sound`): what the Thread's items said when it last listened, and when the next event of the ambience is due. It belongs to the Thread, like the session.
+    sound: sound::Voice,
+    /// What the show of fireworks has read of the Thread's rows, for the word "merged" (`fireworks::Word`): every Thread is looked at, with a scene or without.
+    merged: fireworks::Word,
     /// How the session behind the scene stands and how far the scene shows it (`answer`): they belong to the Thread, so a change of the scene does not start them over.
     session: answer::Session,
     levels: answer::Levels,
@@ -1234,6 +1238,92 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
     elements
 }
 
+/// What a frame of a Thread tells the sound of the scene it wears (`sound`): whether the person is here (the room shows the scene, the window is in front, the keyboard is in this Thread), what is new in the
+/// Thread, the short presses of the hand, and whether a question waits. What the voice asks for is done by the stage; while the ambience plays the Thread asks for a frame each second, so that its events come
+/// and a Thread that stops being drawn is noticed. A Thread that wears no scene with a sound, and has none playing, costs nothing here.
+pub fn hear(view: &mut ChatView, scene: Option<&Arc<SceneData>>, on: bool, window: &mut Window, cx: &mut Context<ChatView>) {
+    let state = view.glyphs.scene();
+    // A turn that has just ended with the word "merged" in what the agent said sets a show of fireworks off, in any Thread (a scene is no part of it). What comes while the agent is not up yet is a history
+    // that loads: it is read as seen, and no cue of the sound is made of it either.
+    let (ready, said) = {
+        let log = view.terminal.read(cx).chat();
+        let ready = log.is_none_or(|log| log.ready);
+        let items = log.map_or(&[][..], |log| log.items.as_slice());
+        (ready, state.borrow_mut().merged.look(items, ready))
+    };
+    if said {
+        fireworks::on_merge();
+    }
+    let Some(program) = scene.and_then(|scene| sound::program_of(scene)) else {
+        // No scene with a sound is worn: a Thread that has nothing of it costs nothing, and one that just stopped wearing it ends what it had playing.
+        if !state.borrow().sound.is_idle() {
+            let id = state.borrow().sound.id();
+            sound::on_stage(|stage| stage.end(id, false));
+            state.borrow_mut().sound.forget();
+        }
+        return;
+    };
+    let program = Some(program);
+    let prefs = sound::prefs::get();
+    let here = ready && program.is_some() && on && prefs.on && crate::notify::window_active(window) && rhythm::keyboard_is_here(view, window, cx);
+    let now = sound::now();
+    let id = state.borrow().sound.id();
+    let taps = state.borrow().touches.borrow_mut().take_taps(Instant::now());
+    let playing = program.is_some_and(|program| sound::on_stage(|stage| stage.plays(id, program)).unwrap_or(false));
+    let events = match program {
+        Some(program) if here => sound::on_stage(|stage| stage.chances(program)).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let actions = {
+        let log = view.terminal.read(cx).chat();
+        let (items, working): (&[crate::chat::Item], bool) = log.map_or((&[], false), |log| (log.items.as_slice(), log.working.is_some()));
+        let waiting = here && !items.is_empty() && answer::Session::of(items, working).waiting;
+        let heard = sound::Heard { program, here, waiting, items, taps: if here { &taps } else { &[] }, playing, events: &events, prefs, now };
+        state.borrow_mut().sound.step(&heard)
+    };
+    sound::on_stage(|stage| stage.apply(id, program, &actions, sound::level_of(prefs), now));
+    let held = sound::on_stage(|stage| stage.holds(id)).unwrap_or(false);
+    if held {
+        if !state.borrow().sound.has_watchdog() {
+            let task = watch(id, cx);
+            state.borrow_mut().sound.set_watchdog(Some(task));
+        }
+        view.glyphs.heard().settle_in(&cx.entity().downgrade(), cx, Duration::from_secs(1));
+    } else if actions.contains(&sound::Action::StartLoop) {
+        // The sound is wanted and is not there yet (it is still being made, the first time): look again soon, in a scene that stands still too.
+        view.glyphs.heard().settle_in(&cx.entity().downgrade(), cx, Duration::from_millis(300));
+    } else if state.borrow().sound.has_watchdog() {
+        state.borrow_mut().sound.set_watchdog(None);
+    }
+}
+
+/// The timer of an ambience that is playing: every second and a half it moves the fade on and asks whether the Thread has been drawn lately, and when it has not (its window was hidden, so no frame came) the
+/// ambience is ended and the timer with it.
+fn watch(id: u64, cx: &mut Context<ChatView>) -> gpui_kit::Task<()> {
+    cx.spawn(async move |_view, cx| loop {
+        cx.background_executor().timer(Duration::from_millis(1500)).await;
+        let alive = sound::on_stage(|stage| {
+            let now = sound::now();
+            stage.tick(now);
+            stage.alive(id, now)
+        })
+        .unwrap_or(false);
+        if !alive {
+            break;
+        }
+    })
+}
+
+/// The show of fireworks over this Thread's room, when one goes and the room is shown (not covered by a state or a sheet): one canvas over every layer of the background, of a scene or of none (`fireworks`).
+pub fn fireworks(view: &ChatView, room: backdrops::Room, cx: &mut Context<ChatView>) -> Option<AnyElement> {
+    if room.sheet || !(room.open || room.empty) {
+        return None;
+    }
+    // In the empty room the words stand only in the block of the field, and the show is quiet only there; behind a conversation they stand the whole height of the column.
+    let over = if room.empty { view.block_room() } else { None };
+    fireworks::layer(view.theme, view.glyphs.heard(), cx.entity().downgrade(), over)
+}
+
 /// What the hand raised, painted over the scene and under the Thread, in the margins only: the field takes what the listeners heard and the time since the last frame, and paints; while any of it is still going
 /// the next frame is asked for, a thirtieth of a second on, and when none is nothing is asked for and nothing is painted.
 fn hand_layer(field: Rc<RefCell<answer::Field>>, touches: Rc<RefCell<answer::Touches>>, heard: Rc<Heard>, theme: Theme, view: WeakEntity<ChatView>) -> AnyElement {
@@ -1273,6 +1363,10 @@ mod veil;
 mod strokes;
 #[path = "scene_answer.rs"]
 mod answer;
+#[path = "scene_sound.rs"]
+pub(super) mod sound;
+#[path = "scene_fireworks.rs"]
+pub(super) mod fireworks;
 #[cfg(target_os = "macos")]
 #[path = "scene_program.rs"]
 mod program;

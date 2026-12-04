@@ -202,6 +202,14 @@ pub const ARROW_DOWN: &str = "cursio/arrow-down.svg";
 pub const BELL: &str = "cursio/bell.svg";
 /// A bell with a dot at its shoulder: the line that marks an agent that was looked at as one that was not (`workspace/card/read_marks.rs`).
 pub const BELL_DOT: &str = "cursio/bell-dot.svg";
+/// A speaker with two waves: the sound of a scene is on, in the head of a Thread (`workspace/scene_sound_head.rs`).
+pub const VOLUME_HIGH: &str = "cursio/volume-high.svg";
+/// A speaker with a stroke through it: the sound of a scene is off, in the head of a Thread.
+pub const VOLUME_OFF: &str = "cursio/volume-off.svg";
+/// A speaker with a plus: the line of the pane's menu that sets the volume of a scene's sound.
+pub const VOLUME_UP: &str = "cursio/volume-up.svg";
+/// Five upright lines of different heights, as a sound wave drawn: the line of the pane's menu that sets whether a scene has its ambience.
+pub const AUDIO_LINES: &str = "cursio/audio-lines.svg";
 /// Three lines, each with a slider on it: the General page in the list of the settings (`settings_ui::Page::icon`). The bar's gear (`SETTINGS`)
 /// is the door into the settings, so the page of what belongs to no one thing does not take it.
 pub const SLIDERS_HORIZONTAL: &str = "cursio/sliders-horizontal.svg";
@@ -318,6 +326,10 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("arrow-down"),
     icon_file!("bell"),
     icon_file!("bell-dot"),
+    icon_file!("volume-high"),
+    icon_file!("volume-off"),
+    icon_file!("volume-up"),
+    icon_file!("audio-lines"),
     icon_file!("sliders-horizontal"),
     icon_file!("palette"),
     icon_file!("keyboard"),

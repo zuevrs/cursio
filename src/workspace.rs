@@ -1833,6 +1833,8 @@ mod asleep_pressure_tests;
 mod add_folder;
 #[cfg(all(test, feature = "offscreen"))]
 mod add_folder_tests;
+// The speaker in the head of a Thread whose scene has a sound, and the lines of its volume and ambience in the pane's menu (`scene_sound_head.rs`).
+mod scene_sound_head;
 // An agent that a person started by hand comes back with the model, the level of thought and the word of power that it was typed with (`restore_line.rs`).
 mod restore_line;
 #[cfg(all(test, feature = "offscreen", unix))]

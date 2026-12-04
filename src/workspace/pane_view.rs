@@ -81,6 +81,8 @@ pub(super) struct HeaderChips {
     /// The pane is a Terminal Manager that has begun panes in this window: the head has the chip that says how many helpers and how many ask (`roster_card.rs`), and a press opens
     /// the list of them. How many letters its words have (none: the head has no such chip).
     pub roster_chars: Option<usize>,
+    /// The Thread wears a scene that has a sound, so the head has the speaker that turns it on and off (`scene_sound_head.rs`).
+    pub sound: bool,
 }
 
 /// What the person hid of the head's own buttons, as the width arithmetic and the drawing ask it (`chrome_buttons::Hidden` is what the file
@@ -166,6 +168,8 @@ pub(super) struct HeaderFit {
     pub place: ChipFit,
     /// The chip of a Terminal Manager's helpers (`3 helpers`, and how many ask): `Full` or `Hidden` (the pane's menu has the line that opens the list then).
     pub roster: ChipFit,
+    /// The speaker of a scene that has a sound: `Full` or `Hidden` (the pane's menu has the line that does what it does then).
+    pub sound: ChipFit,
 }
 
 /// What a line of the pane's menu does: the chips of the pane's header that had no room and went behind the menu, and what the
@@ -219,6 +223,12 @@ pub(super) enum HeaderMenuDo {
     StopTaskRun,
     /// Asks for a folder to give the next Thread of the pane's agent besides its own (`workspace/add_folder.rs`, b4764): a line of the head menu of a Thread of an agent that takes them.
     AddFolder,
+    /// Turns the sound of the Thread's scene on or off, as the speaker of the head does (`workspace/scene_sound_head.rs`): the line that stands in for the speaker where the head has no room.
+    SceneSound,
+    /// The next volume of the sound of scenes: a line of the head menu of a Thread whose scene has a sound.
+    SceneVolume,
+    /// Whether the steady sound of scenes plays or only the short cues: the line after the volume.
+    SceneAmbience,
 }
 
 /// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the pages that read the
@@ -621,6 +631,9 @@ enum Piece {
     /// The chip of a Terminal Manager's helpers (`roster_card.rs`): before every other piece, the plugin's chip included, for the same reason: a head that lost it is the head that
     /// never had it, and nothing the head showed without it is given up for it. The pane's menu has the line that opens the list.
     Roster,
+    /// The speaker of a scene that has a sound (`scene_sound_head.rs`): before the sign of Find, so that a head that lost it is the head that never had it and nothing the head showed without it
+    /// is given up for it. The pane's menu has the line that does what it does.
+    Sound,
 }
 
 /// In the order they give way as the head narrows: the buttons of plugins, what the agent said, the branch, what the head offers (a
@@ -644,11 +657,12 @@ enum Piece {
 /// row of its own, and it is one icon of 24 points that the pane's menu and Command-F say as well, so what the head had before it is
 /// never given up for it. The chip of a helper's Manager and the button `To tab` (`design38_helpers_fold`) are before all of them, for the same reason, and the chip of a Terminal
 /// Manager's helpers (`roster_card.rs`) is before those.
-const GIVEN_UP: [Piece; 18] = [
+const GIVEN_UP: [Piece; 19] = [
     Piece::Roster,
     Piece::Place,
     Piece::Parent,
     Piece::ToTab,
+    Piece::Sound,
     Piece::Find,
     Piece::Plugins,
     Piece::Sentence,
@@ -705,6 +719,7 @@ impl Piece {
             Piece::ToTab => drop_whole(&mut fit.to_tab),
             Piece::Place => drop_whole(&mut fit.place),
             Piece::Roster => drop_whole(&mut fit.roster),
+            Piece::Sound => drop_whole(&mut fit.sound),
         }
     }
 }
@@ -741,6 +756,7 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         to_tab: present(chips.to_tab),
         place: present(chips.place_chars.is_some()),
         roster: present(chips.roster_chars.is_some()),
+        sound: present(chips.sound),
     };
     // What the name asks for: its words, and after them the caret of a door (`NAME_CARET`), which the words do not count: a head that was full by the count
     // of the words alone cut the name's last letters where the caret stands (`golden_empty_turn_410` had `Claude C…` for `Claude Code`), and the pieces that
@@ -749,7 +765,7 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
     // What stands round the pieces: the padding, the tile, and the gap that is before every piece but the first. The line that
     // holds the folder, the branch and the sentence is always a piece (it is what is left over), like the name and the buttons.
     let others = |fit: &HeaderFit| -> f32 {
-        let chips_here = [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager, fit.find, fit.asleep, fit.parent, fit.to_tab, fit.place, fit.roster]
+        let chips_here = [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager, fit.find, fit.asleep, fit.parent, fit.to_tab, fit.place, fit.roster, fit.sound]
             .iter()
             .filter(|chip| **chip != ChipFit::Hidden)
             .count();
@@ -812,12 +828,13 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
             ChipFit::Hidden => 0.0,
         };
         let find_w = if fit.find == ChipFit::Hidden { 0.0 } else { FIND_BUTTON };
+        let sound_w = if fit.sound == ChipFit::Hidden { 0.0 } else { SOUND_BUTTON };
         let asleep_w = if fit.asleep == ChipFit::Hidden { 0.0 } else { ASLEEP_WORD };
         let parent_w = if fit.parent == ChipFit::Hidden { 0.0 } else { PARENT_BASE + chips.parent_chars.min(PARENT_LETTERS) as f32 * LETTER };
         let to_tab_w = if fit.to_tab == ChipFit::Hidden { 0.0 } else { TO_TAB_WIDTH };
         let place_w = if fit.place == ChipFit::Hidden { 0.0 } else { PLACE_BASE + chips.place_chars.unwrap_or(0).min(PLACE_LETTERS) as f32 * LETTER };
         let roster_w = if fit.roster == ChipFit::Hidden { 0.0 } else { ROSTER_BASE + chips.roster_chars.unwrap_or(0).min(ROSTER_LETTERS) as f32 * LETTER };
-        state_w + running_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w + find_w + asleep_w + parent_w + to_tab_w + place_w + roster_w
+        state_w + running_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w + find_w + asleep_w + parent_w + to_tab_w + place_w + roster_w + sound_w
     };
     // Each plugin button is an icon button of the head's own size, with the gap that the buttons have between them.
     let plugins_w = |fit: &HeaderFit| if fit.plugins == ChipFit::Hidden { 0.0 } else { plugin_buttons as f32 * PLUGIN_BUTTON };
@@ -873,6 +890,8 @@ const SENTENCE_ROOM: f32 = 168.0;
 const FORM_BUTTON: f32 = controls::ICON_BUTTON;
 /// The sign that opens the Find of a Thread: one icon button of the head's own size (the gap before it is counted with the others').
 const FIND_BUTTON: f32 = controls::ICON_BUTTON;
+/// The speaker of a scene that has a sound: one icon button of the head's own size (the gap before it is counted with the others').
+const SOUND_BUTTON: f32 = controls::ICON_BUTTON;
 /// What the sign of Find says when it is rested on, and the line of the pane's menu that takes its place where the head has no room.
 const FIND_WORDS: &str = tr_const!("Find in this Thread");
 /// What the caret of a name that is a door takes after its words: 2 points of gap and the glyph. A head that has a door (`HeaderChips::door`) counts
@@ -998,6 +1017,8 @@ impl Workspace {
         let place = self.place_chip();
         // The chip of a Terminal Manager's helpers, when the pane is one that has some.
         let roster = self.head_roster(id, cx).filter(|_| !dead);
+        // The speaker of the scene that the Thread wears, where the scene has a sound.
+        let speaker = self.head_speaker(id, cx);
         let fit = header_fit_with(
             width,
             HeaderChips {
@@ -1026,6 +1047,7 @@ impl Workspace {
                 rename: self.can_rename_pane(id),
                 reset: self.can_reset_terminal(id),
                 roster_chars: roster.map(HelperCount::letters),
+                sound: speaker.is_some(),
             },
             plugin_buttons.len(),
         );
@@ -1058,6 +1080,8 @@ impl Workspace {
         if self.head_has_find(id, cx) && fit.find == ChipFit::Hidden {
             rows.push((tr!(FIND_WORDS).to_string(), "find-in-thread".to_string(), HeaderMenuDo::FindInThread, true));
         }
+        // The sound of the scene that the Thread wears, where it has one: its volume, its ambience, and the line of the speaker where the head had no room for it.
+        rows.extend(self.scene_sound_rows(id, fit.sound != ChipFit::Hidden, cx));
         // The chip of a Thread that sleeps, which the head had no room for: the line that wakes it.
         if self.is_asleep(id, cx) && fit.asleep == ChipFit::Hidden {
             rows.push((tr!("Wake this Thread").to_string(), "wake-thread".to_string(), HeaderMenuDo::Wake, true));
@@ -1219,6 +1243,9 @@ impl Workspace {
             HeaderMenuDo::Plugin { plugin, action } => self.run_plugin_command_in(&plugin, &action, Some(id)),
             HeaderMenuDo::OmpSettings => self.open_omp_settings_from_head(id, window, cx),
             // What Command-F does, with the keyboard in this pane: the Thread of the pane is asked (`open_find`), never a way of its own.
+            HeaderMenuDo::SceneSound => self.press_scene_sound(cx),
+            HeaderMenuDo::SceneVolume => self.press_scene_volume(cx),
+            HeaderMenuDo::SceneAmbience => self.press_scene_ambience(cx),
             HeaderMenuDo::FindInThread => {
                 self.focus_pane(id, window, cx);
                 self.run_command(Command::Find, window, cx);
@@ -1644,6 +1671,8 @@ impl Workspace {
         let doors = self.head_doors(id, cx);
         // The chip that a plugin put next to the title, if one did: the same on every head, and none in a window that shows another Computer.
         let place = self.place_chip();
+        // The speaker of the scene that the Thread wears, where the scene has a sound.
+        let speaker = self.head_speaker(id, cx);
         let fit = header_fit_with(
             (rect.w - corner_taken - door_taken - row_taken).max(0.0),
             HeaderChips {
@@ -1672,6 +1701,7 @@ impl Workspace {
                 rename: self.can_rename_pane(id),
                 reset: self.can_reset_terminal(id),
                 roster_chars: roster.map(HelperCount::letters),
+                sound: speaker.is_some(),
             },
             plugin_buttons.len(),
         );
@@ -1754,6 +1784,11 @@ impl Workspace {
         // from the right edge and the `...` the second, whatever else is drawn: the switch is never alone in the middle of the head and the `...`
         // does not move when a pane gains or loses its switch (build127, t4). The sign of Find is the first of the group, as it was.
         let find_sign = (fit.find != ChipFit::Hidden).then(|| self.find_sign(id, buttons.clone(), menu_open, cx));
+        // The speaker of a scene that has a sound, after it; where it is not drawn it is not where it was.
+        let sound_sign = speaker.filter(|_| fit.sound != ChipFit::Hidden).map(|speaker| self.sound_sign(id, buttons.clone(), menu_open, speaker, cx));
+        if sound_sign.is_none() {
+            probe::forget_exact(&format!("pane-sound-{id}"));
+        }
         // A helper that stands beside its Manager has the way back to a tab of its own before the head's buttons, in words (`helper_doors.rs`).
         let to_tab_button = (doors == Some(Doors::ToTab) && fit.to_tab != ChipFit::Hidden)
             .then(|| chip_with_head(self.to_tab_button(id, menu_open, cx), &head_group, at_rest.rest));
@@ -1828,6 +1863,7 @@ impl Workspace {
             .children(window_door)
             .children(to_tab_button)
             .children(find_sign)
+            .children(sound_sign)
             .children(plugin_icons)
             .when_some(zoom.filter(|_| zoom_on), |this, zoomed| {
                 // A right press on the zoom button hides it: the wrapper takes the press that the button does not.
@@ -2922,6 +2958,7 @@ mod tests {
             // The chip that a plugin puts next to the title (b2701) is the first piece to give way and has its own table (`plugin_places_tests`): none here.
             place_chars: None,
             roster_chars: None,
+            sound: false,
             hidden: PaneHide::default(),
             rename: false,
             reset: false,
@@ -3304,6 +3341,7 @@ mod tests {
                 // The chip that a plugin puts next to the title (b2701) is the first piece to give way and has its own table (`plugin_places_tests`): none here.
                 place_chars: None,
                 roster_chars: None,
+                sound: false,
                 hidden: PaneHide::default(),
                 rename: false,
                 reset: false,
@@ -3364,6 +3402,7 @@ mod tests {
             // The chip that a plugin puts next to the title (b2701) is the first piece to give way and has its own table (`plugin_places_tests`): none here.
             place_chars: None,
             roster_chars: None,
+            sound: false,
             hidden: PaneHide::default(),
             rename: false,
             reset: false,

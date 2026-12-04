@@ -313,6 +313,80 @@ impl ChatView {
     pub(super) fn scene_thread(&self, cx: &gpui_kit::App) -> Option<String> {
         self.terminal.read(cx).chat()?.session.clone().filter(|id| thread_scene::valid(id))
     }
+
+    /// The speaker of the scene that this Thread wears, for its pane's head: none where the scene has no sound (or this build has no speaker to reach), and so the head draws none.
+    pub(crate) fn scene_speaker(&self, cx: &gpui_kit::App) -> Option<SceneSpeaker> {
+        match drawing(worn_in(|| self.scene_thread(cx), || self.scene_folder(cx))) {
+            Draw::Scene(scene) => super::scene_paint::sound::speaker_for(&scene).map(|_| speaker_now()),
+            Draw::Field | Draw::Nothing => None,
+        }
+    }
+}
+
+// ---- the sound of a scene ----------------------------------------------------------------------------------------
+
+/// What the head of a Thread knows of the sound of the scene it wears: whether it is on, how loud, and whether the steady sound plays or only the cues. The choices are the person's and are kept for every Thread
+/// (`scene_paint::sound::prefs`); the scene's own sound is `scene_paint::sound`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SceneSpeaker {
+    pub on: bool,
+    pub volume: crate::config::SoundVolume,
+    pub ambience: bool,
+}
+
+fn speaker_from(prefs: super::scene_paint::sound::prefs::Prefs) -> SceneSpeaker {
+    SceneSpeaker { on: prefs.on, volume: prefs.volume, ambience: prefs.ambience }
+}
+
+/// The speaker as the person has set it now.
+pub(crate) fn speaker_now() -> SceneSpeaker {
+    speaker_from(super::scene_paint::sound::prefs::get())
+}
+
+/// A press on the speaker: the sound of scenes goes on if it was off and off if it was on, and the choice is kept.
+pub(crate) fn toggle_scene_sound() -> SceneSpeaker {
+    speaker_from(super::scene_paint::sound::toggle())
+}
+
+/// A press on the line of the volume: the next of quiet, normal and loud, the quiet one after the loud.
+pub(crate) fn next_scene_volume() -> SceneSpeaker {
+    speaker_from(super::scene_paint::sound::prefs::change(|prefs| prefs.volume = super::scene_paint::sound::next_volume(prefs.volume)))
+}
+
+/// A press on the line of the ambience: the steady sound goes on if it was off and off if it was on, and the cues stay either way.
+pub(crate) fn toggle_scene_ambience() -> SceneSpeaker {
+    speaker_from(super::scene_paint::sound::prefs::change(|prefs| prefs.ambience = !prefs.ambience))
+}
+
+// ---- the fireworks -----------------------------------------------------------------------------------------------
+
+/// A Task's pull request was merged where no Thread's room is in view (the Board read it): a show of fireworks waits for the first room that is drawn and then goes off by itself, unless the person turned
+/// that off (`/fireworks auto off`).
+pub(crate) fn fireworks_for_merge() -> bool {
+    super::scene_paint::fireworks::on_merge_unseen()
+}
+
+impl ChatView {
+    /// `/fireworks` sets a show off; `/fireworks auto off` and `/fireworks auto on` choose whether one goes off by itself when the agent says "merged" or a Task's pull request is merged. The answer is a quiet word of the Thread, and the
+    /// command leaves the field as the others do.
+    pub(super) fn run_fireworks(&mut self, words: &str, text: &str, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) {
+        let words = words.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();
+        let said = match words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+            [] if super::scene_paint::fireworks::start(super::scene_paint::sound::now()) => tr!("Fireworks."),
+            [] => tr!("Fireworks are already going."),
+            ["auto", "off"] => {
+                super::scene_paint::sound::prefs::change(|choice| choice.fireworks_auto = false);
+                tr!("Fireworks no longer go off by themselves. /fireworks still starts a show.")
+            }
+            ["auto", "on"] => {
+                super::scene_paint::sound::prefs::change(|choice| choice.fireworks_auto = true);
+                tr!("Fireworks go off by themselves when the agent says \"merged\" or a pull request is merged.")
+            }
+            _ => tr!("Try /fireworks, /fireworks auto off or /fireworks auto on."),
+        };
+        self.spent(text, window, cx);
+        self.quiet(said, cx);
+    }
 }
 
 // ---- where a background stands ---------------------------------------------------------------------------------

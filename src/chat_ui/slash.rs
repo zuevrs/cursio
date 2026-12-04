@@ -256,6 +256,7 @@ impl ChatView {
             }
             Builtin::Side => self.run_side(words, text, window, cx),
             Builtin::Shell => self.run_shell(words, text, talk, window, cx),
+            Builtin::Fireworks => self.run_fireworks(words, text, window, cx),
             Builtin::Fast => {
                 let Some(switch) = chat_offer::fast_switch(&talk.footer()) else { return };
                 let on = match words.to_lowercase().as_str() {
