@@ -1895,7 +1895,7 @@ pub struct TopRow {
     pub foot_lead: f32,
 }
 
-/// The comfortable look: the strip in the bar is 46 high with capsules of 34 (6 above and below) and chips of 30 (the plate of a tab lies 2 inside its capsule), the foot's row the same 46 with the
+/// The comfortable look: the strip in the bar is 46 high with capsules of 34 (6 above and below) and chips of 30 (the chip of a bar that stays flat; in a capsule the plate of a tab lies 3 inside it, `strip_capsules::plate_in`), the foot's row the same 46 with the
 /// same capsules and chips (the foot is the bar along the top turned over, his A1176b: it had a row of 42 with capsules and chips of 26) and 12 before the first piece, and the title row 42, which is the
 /// list's first row too. The bar of the window was 44 for every place, with chips of 28, before the places had each a height of their own.
 pub const TOP_ROW_COMFORTABLE: TopRow = TopRow {

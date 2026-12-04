@@ -4,9 +4,9 @@
 //! is flat on the bar as it was. The three have one shape (a pill) and one fill, so that the chips inside keep their corner (`inner_radius`) and the capsules read as one set.
 //!
 //! All three are as thick as the capsules of the row they stand in (`Workspace::capsule_height`: 34 or 32 along the top, the table's own for the foot): in his screenshot of Rex Beta's bar the capsule of its
-//! one tab and the capsule of its project are the same height. A chip of the tabs is not the capsule: it is the table's chip (`design::top_row`), the capsule less `PLATE_GAP` at each side, so that what lights
-//! in the capsule (the plate of the open tab, the wash of the one pointed at) lies INSIDE its rim with the same gap above, below and at the ends, and its corner is the capsule's less that gap
-//! (`plate_in`). It is the one rule of a plate in a holder that the choice of a row of choices has (`controls::HAIR`), not a second capsule laid over the first (his A1176a). The one chip of the picker is
+//! one tab and the capsule of its project are the same height. A chip of the tabs is not the capsule: it is the capsule less `CAPSULE_GAP` at each side (`plate_in`: 28 in 34, 26 in 32; the table's chip, 30 and 28, is the chip of a bar that
+//! stays flat), so that what lights in the capsule (the plate of the open tab, the wash of the one pointed at) lies INSIDE its rim with the same gap above, below and at the ends, and its corner is
+//! the capsule's less that gap. The gap is one point more than the track's (`controls::HAIR`), so that the plate reads as a capsule inside a capsule and not as a second line beside the rim (his A1254f). The one chip of the picker is
 //! the capsule and lights as it (`whole_chip`); the only tab wears no plate, its capsule says it is the open one (his A1158a), and what lights under the pointer is its wash, inside the rim like any chip's;
 //! a disc of a button is `rhythm::PLATE_DISC` with the room that is left (`rhythm::room_in`) at its ends and above and below it.
 
@@ -14,10 +14,14 @@ use super::*;
 use crate::design::{self, Surface, Tone, rhythm};
 use crate::design::{Form, Shaped};
 
-/// How far a plate lies inside the EDGE of the capsule that holds it, on every side: the capsule's hairline and what is left of the gap in its own fill. It is the gap of the app's own track
-/// (`controls::HAIR`: the choice that is chosen in a row of choices lies this far inside its track, with the track's corner less this), and what the table of the rows says of the chips of the
-/// strip: a capsule of 34 holds chips of 30, 32 holds 28.
+/// How far a plate lies inside the EDGE of the quiet plate that holds a Manager's group, on every side (and how far a helper's pill lies inside its Manager's chip): the gap of the app's own track
+/// (`controls::HAIR`: the choice that is chosen in a row of choices lies this far inside its track, with the track's corner less this).
 pub(super) const PLATE_GAP: f32 = controls::HAIR;
+
+/// How far a plate lies inside the EDGE of the CAPSULE that holds it, on every side: the capsule's hairline and two points of its own fill, so that the rim and the plate read as two
+/// capsules one inside the other and not as two lines a point apart (a capsule of 34 holds chips of 28, 32 holds 26). One point more than the track's gap: at the ends of the capsule the plate of the
+/// open tab stood 1 pt inside the rim and the two edges read as one thick line (his A1254f and A1254g).
+pub(super) const CAPSULE_GAP: f32 = PLATE_GAP + 1.0;
 
 /// What a plate is that lies in a capsule `thick` across: how thick, and how much of the capsule's own fill is seen round it. The one function for the strip along the top and for the strip at the
 /// foot, so that the foot is the top turned over and not a second drawing. Its corner is half its thickness (the plate is painted a capsule of its own height, `strip_moves`), which is the
@@ -32,7 +36,7 @@ pub(super) struct PlateIn {
 
 /// The plate of a capsule `thick` across.
 pub(super) fn plate_in(thick: f32) -> PlateIn {
-    PlateIn { thick: (thick - 2.0 * PLATE_GAP).max(0.0), air: PLATE_GAP - rhythm::RIM }
+    PlateIn { thick: (thick - 2.0 * CAPSULE_GAP).max(0.0), air: CAPSULE_GAP - rhythm::RIM }
 }
 
 /// How tall the pill of a Manager's helper is, and the chip that ends the Manager's group: the Manager's own chip less `PLATE_GAP` at each side, so that they lie in the quiet plate of their group

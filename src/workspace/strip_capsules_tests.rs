@@ -98,14 +98,16 @@ fn room_round(chip: [f32; 4], capsule: [f32; 4]) -> [f32; 4] {
 }
 
 #[test]
-fn the_plate_of_a_capsule_lies_inside_it_by_the_gap_of_a_track_and_keeps_the_capsules_corner_less_that_gap() {
+fn the_plate_of_a_capsule_lies_inside_it_by_the_capsules_gap_and_keeps_the_capsules_corner_less_that_gap() {
     use crate::design::{capsule_corner, rhythm};
+    // MENDED to the new fact (his A1254f, rule 8): the gap is the capsule's own, `CAPSULE_GAP`, one point more than a track's (`PLATE_GAP`, which a Manager's group and its helpers keep); the test
+    // reads the relation to the constant and no number, so it stays.
     // The rule, for every thickness a row can have: the plate is the capsule less the gap at each side, and a pill whatever its thickness is, so its corner (half its thickness) is the capsule's
     // less the gap and the line of the capsule's own fill that is seen round it is one width all the way round; the room that the capsule keeps at its ends is what lies between its hairline and
     // that plate.
     for thick in [22.0, 26.0, 30.0, 32.0, 34.0, 40.0] {
         let plate = super::strip_capsules::plate_in(thick);
-        let gap = super::strip_capsules::PLATE_GAP;
+        let gap = super::strip_capsules::CAPSULE_GAP;
         assert!((plate.thick - (thick - 2.0 * gap)).abs() < 1e-4, "{thick}: the plate lies the gap inside each side: {plate:?}");
         assert!((capsule_corner(plate.thick) - (capsule_corner(thick) - gap)).abs() < 1e-4, "{thick}: concentric with the capsule: {plate:?}");
         assert!((rhythm::room_in(thick, plate.thick) - plate.air).abs() < 1e-4, "{thick}: the room the capsule keeps at its ends is the air round the plate: {plate:?}");

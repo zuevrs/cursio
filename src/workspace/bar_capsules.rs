@@ -31,8 +31,8 @@ impl Workspace {
     }
 
     /// How thick a tab's chip is where the strip stands flat on the bar (`tabs_hide = "never"`): a chip's own thickness (`design::top_row`), which along the top is less than the capsules of the buttons
-    /// beside it (30 where they are 34). Where the strip floats the chip is the table's plate in the capsule (`strip_capsules::plate_in`), and the capsule of the tabs is as thick as the others
-    /// (`capsule_height`), so the two agree on every row of the table that has a gap of 2 between them.
+    /// beside it (30 where they are 34). Where the strip floats the chip is the plate in the capsule (`strip_capsules::plate_in`: 3 inside the rim, so 28 in 34), and the capsule of the tabs is as thick as the others
+    /// (`capsule_height`); the table's chip is for the strip that stays flat.
     pub(super) fn chip_thickness(&self) -> f32 {
         let rows = design::top_row();
         if self.bar_at_foot() { rows.foot.chip } else { rows.strip.chip }
