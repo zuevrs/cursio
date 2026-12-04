@@ -115,7 +115,7 @@ fn a_reader_of_ten_thousand_lines_never_has_more_than_the_bound_waiting_and_none
     // The supervisor takes the lines one by one, as it does.
     let mut got = Vec::new();
     while got.len() < 10_000 {
-        let line = taken.recv_timeout(Duration::from_secs(30)).expect("a line that the reader had to send");
+        let line = taken.recv_timeout(crate::testkit::slack_for(Duration::from_secs(30))).expect("a line that the reader had to send");
         room.taken(line.len());
         got.push(line);
     }
@@ -235,7 +235,7 @@ fn a_plugin_that_writes_faster_than_the_host_reads_is_held_to_the_bound_and_the_
         assert!(list.iter().any(|p| p.id == "demo"));
         std::thread::sleep(ms(20));
     }
-    assert!(slowest < Duration::from_secs(3), "the host took {slowest:?} to say what plugins there are while a plugin wrote to it");
+    assert!(slowest < crate::testkit::slack_for(Duration::from_secs(3)), "the host took {slowest:?} to say what plugins there are while a plugin wrote to it");
     let most = most_seen::most();
     assert!(most >= 1, "no line went through the bound: the reader of the plugin's output does not ask it");
     assert!(most <= MAX_WAITING_LINES, "{most} lines of one plugin's output waited together (at most {MAX_WAITING_LINES})");

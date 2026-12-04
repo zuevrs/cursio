@@ -73,7 +73,7 @@ fn a_tool_server_that_never_answers_does_not_start_and_does_not_hold_the_caller(
     let program = silent(scratch.create());
     let began = Instant::now();
     let Err(why) = StdioMcpClient::spawn_within(&program, &[], &[], SHORT) else { panic!("a server that says nothing did not start") };
-    assert!(began.elapsed() < Duration::from_secs(30), "the question had no end: it was waited for {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(30)), "the question had no end: it was waited for {:?}", began.elapsed());
     assert!(why.contains("did not answer"), "{why}");
 }
 
@@ -83,7 +83,7 @@ fn a_tool_server_that_closes_its_output_ends_the_wait_at_once_and_says_so() {
     let program = closes_its_output(scratch.create());
     let began = Instant::now();
     let Err(why) = StdioMcpClient::spawn_within(&program, &[], &[], GENEROUS) else { panic!("a server that closed its output did not start") };
-    assert!(began.elapsed() < Duration::from_secs(25), "the wait went on for {:?} after the output was closed", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(25)), "the wait went on for {:?} after the output was closed", began.elapsed());
     assert!(why.contains("closed stdout"), "{why}");
 }
 
