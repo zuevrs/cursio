@@ -3983,6 +3983,7 @@ fn agent_start(rest: &[String]) -> Done {
 /// What `agent start --prompt` does once the pane is there. A prompt that went with the start (`with_start`: `put_prompt_in_start` for a Thread,
 /// `put_prompt_in_line` for a program in its own screen) is in what starts the helper, so there is nothing to wait for or to type and the pane is
 /// said at once; any other waits until the helper is up and says it (`agent_start_prompt_saying`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn finish_prompted_start(
     line: &mut Line, caller: Option<u32>, pane: u32, prompt: &str, (wait, timeout): (bool, Option<Duration>), first: &str, with_start: bool,
     mark: Mark,

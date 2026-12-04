@@ -4928,10 +4928,10 @@ impl Server {
             program: None,
         };
         starter(&spec, name)?;
-        if let Some(by) = started_by {
-            if let Some(pane) = self.pane(id) {
-                *lock(&pane.started_by) = Some(by);
-            }
+        if let Some(by) = started_by
+            && let Some(pane) = self.pane(id)
+        {
+            *lock(&pane.started_by) = Some(by);
         }
         self.lineage_took_way(family, input_for_idem.as_deref());
         if let Some(key) = idem_key {
