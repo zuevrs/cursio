@@ -5388,6 +5388,7 @@ Show one	Показать одну
 {folder} is not there any more, so this pane started somewhere else	{folder} больше нет, поэтому эта панель запустилась в другом месте
 {agent} is at work. {press} again to break it off and go on from where it is.	{agent} работает. Нажмите «{press}» ещё раз, чтобы прервать его и продолжить с того места, где он сейчас.
 {agent} is on {machine}: what you picked on its screen (model, effort, mode) is not read here, so the Thread keeps the choices it had.	{agent} работает на {machine}: то, что вы выбрали на его экране (модель, усилие, режим), здесь не читается, поэтому Тред сохраняет прежние настройки.
+{agent}'s own screen has none of Cursio's tools: only the Thread has them. Give, in Settings, Tools, puts them on its own list.	На собственном экране {agent} нет инструментов Cursio: они есть только в Треде. «Выдать» в разделе «Настройки, Инструменты» кладёт их в собственный список агента.
 Tab {n}	Вкладка {n}
 {name} has no Terminal here: its {profile} profile is not made.	У {name} здесь нет Терминала: профиль {profile} не создан.
 Cursio opens only the Thread of {name} on another Computer.	Cursio открывает на другом Компьютере только Тред {name}.

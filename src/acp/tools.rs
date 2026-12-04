@@ -213,6 +213,12 @@ pub(crate) fn scope_reads_threads(spec: &str) -> bool {
     args.get(1..).and_then(|flags| crate::mcp::Options::parse(flags).ok()).is_some_and(|options| options.groups.contains(&crate::mcp::Group::Project))
 }
 
+/// Whether the agent of a chat that is begun with `--tools SPEC` is given any tool of Cursio's: false for a scope of none and for one that cannot be read, since the Thread is not
+/// begun with that. The window asks it of the line of a Thread that goes to its agent's own screen, which is a program of its own that has no tool but the ones on the agent's own list.
+pub(crate) fn scope_gives_tools(spec: &str) -> bool {
+    ToolScope::parse(spec).ok().and_then(|scope| scope.serve_args()).is_some()
+}
+
 thread_local! {
     static LAST_PARSED_SCOPE: RefCell<Option<ToolScope>> = const { RefCell::new(None) };
     static LAST_SKIPPED_MCP_NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };

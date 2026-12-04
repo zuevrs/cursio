@@ -157,6 +157,7 @@ mod ask_stale_step;
 mod sign_in_screen;
 // Devin takes the tool servers of a new session and starts none of them, only those of its own list: a Thread of it is sent none, is not told that Cursio's tools are there, and says so in its footer (b5379).
 mod devin_tools_door;
+mod droid_tools_round_trip;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

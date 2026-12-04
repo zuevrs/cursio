@@ -386,9 +386,19 @@ pub fn with_extra_folders(command: &str, folders: &[std::path::PathBuf]) -> Stri
 /// is not a chat, one with no `--tools` (a chat is begun with none unless it is given them) and one whose scope gives no such tool have none. Ask it of the line
 /// that is really run (`with_chat_tools` has been applied): the brief that a switch writes names the tool only where it is there (b627).
 pub fn chat_line_reads_threads(command: &str) -> bool {
-    if acp_command_of(command).is_none() {
-        return false;
-    }
+    tools_scope_of(command).is_some_and(crate::acp::scope_reads_threads)
+}
+
+/// Whether the Thread that `command` starts is given any tool of Cursio's: a chat of Cursio's whose own words (before the `--`) say `--tools SCOPE` with a scope that is not none, read as
+/// `cursio acp` reads it. What a Thread has and the agent's own screen has not (the screen starts only the tools on the agent's own list), so a switch to the screen asks it of the line the
+/// Thread was begun with. A line that is no chat, one with no `--tools` and one whose scope cannot be read have none.
+pub fn chat_line_has_tools(command: &str) -> bool {
+    tools_scope_of(command).is_some_and(crate::acp::scope_gives_tools)
+}
+
+/// The scope that a chat of Cursio's line names with `--tools` among its own words (the last one, as `cursio acp` takes it), or none for a line that is no chat or names none.
+fn tools_scope_of(command: &str) -> Option<&str> {
+    acp_command_of(command)?;
     let at = command.find(" -- ").unwrap_or(command.len());
     let mut words = command[..at].split_whitespace();
     let mut scope = None;
@@ -397,7 +407,7 @@ pub fn chat_line_reads_threads(command: &str) -> bool {
             scope = words.next();
         }
     }
-    scope.is_some_and(crate::acp::scope_reads_threads)
+    scope
 }
 
 /// A command that starts a chat, with any `--resume` or `--fork` among Cursio's own words (before the `--`) taken out so that
@@ -1115,6 +1125,8 @@ mod other_shell_tests;
 mod known_tests;
 #[cfg(test)]
 mod thread_tools_tests;
+#[cfg(test)]
+mod thread_has_tools_tests;
 #[cfg(test)]
 mod own_names_tests;
 #[cfg(test)]

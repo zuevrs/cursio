@@ -662,6 +662,15 @@ impl Workspace {
         {
             super::cursor_bridge::join_says(&mut held.then_says, Self::folder_gone_words(dir));
         }
+        // A Thread that had Cursio's tools goes to a screen that starts without them, and the agent whose screen tells its model so would have the model say it first (`switch_tools`): the
+        // pane says it once the screen is up. The agent's own list is read on this computer only, so a screen on another Computer is not told of.
+        if switch.from == Form::Chat
+            && local
+            && let Some(held) = held.as_mut()
+            && let Some(words) = super::switch_tools::left_behind(switch.product, recorded.as_deref(), || super::switch_tools::not_on_its_list(switch.product))
+        {
+            super::cursor_bridge::join_says(&mut held.then_says, words);
+        }
         // A screen on another Computer: what the person picked on it (the model, how much it thinks, the mode) is in the agent's files THERE, and `picks_seen_on_screen` reads this Mac's
         // only, so the Thread has the choices it had. Where something may have been picked (the screen is not one that nobody used) and the card has a reader of the agent's files, the
         // pane says so once, in the quiet line that a switch already has for what comes after it.

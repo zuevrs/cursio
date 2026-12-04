@@ -619,7 +619,10 @@ fn there_and_back(cx: &mut TestAppContext, product: Product, setup: &Setup, pane
     });
     let _ = std::fs::remove_dir_all(&dir);
     want(again == literal, || format!("the screen is typed {again:?} the second time, not {literal:?}"))?;
-    want(said.iter().all(Option::is_none), || format!("something is said of a beginning that was none: {said:?}"))
+    // One line is no beginning and may stand here: what Droid's own screen lacks, said at a press that leaves a Thread that has Cursio's tools (the Thread that the first press made has them, the
+    // stand-in that the scene began with has not). Every other agent says nothing at all, and Droid nothing else.
+    let tools_lost = crate::workspace::switch_tools::left_behind(product, Some("cursio acp --tools panes -- droid"), || true);
+    want(said.iter().all(|words| words.is_none() || *words == tools_lost), || format!("something is said of a beginning that was none: {said:?}"))
 }
 
 #[gpui_kit::test]

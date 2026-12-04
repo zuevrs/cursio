@@ -94,6 +94,8 @@ mod schedules_view;
 mod popover_kit;
 pub mod prompt_bar;
 mod switch_cover;
+// What a Thread that had Cursio's tools says when it goes to an agent's own screen that starts without them.
+mod switch_tools;
 // The Thread's last picture while a switch to the agent's own screen is on its way (build226); its tests are declared in `forms.rs` beside the other tests of the switch.
 mod switch_picture;
 // What the head of a pane says while its other form is on its way: the words, the mark that breathes and the line that sweeps (design45).
@@ -1299,6 +1301,8 @@ mod plugin_lines_menu_window_tests;
 // The door between a Thread and the agent's own screen, by the id of a session, for the agents that are asked what they have (Droid first), and the Sessions panel that lists what they said.
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_agents_door_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod switch_tools_window_tests;
 // The head of a pane at rest is one rule for every card: a Thread of each card of the registry is walked through one table of states.
 #[cfg(all(test, feature = "offscreen"))]
 mod head_at_rest_cards_tests;

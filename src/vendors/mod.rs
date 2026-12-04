@@ -44,6 +44,8 @@ pub mod draft_frame;
 // What each agent keeps of the seven kinds of the Customize view, and where (build172, C1).
 pub mod customize;
 pub mod own_screen;
+// Which agents say to their own model that Cursio's tools are gone when the screen starts without them (Droid).
+pub mod screen_tools;
 pub mod terminal_picks;
 // The words of a start line that a person typed by hand which a card names, kept for the next time the agent is brought back.
 pub mod restore_flags;
