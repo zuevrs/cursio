@@ -104,6 +104,8 @@ pub enum WelcomeEvent {
     /// The card came back from an install that did not finish (`WelcomeView::tried_install`) and its door was pressed: the card goes away as Skip sends it, and the tab that the install ran in is
     /// shown, where it is still open, with what the install said in it (b5344).
     ShowInstallTab(crate::layout::PaneId),
+    /// The line that says what macOS may ask for later was pressed: the Settings window opens on the page `macOS permissions`, and the card stays where it is.
+    OpenPermissions,
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
@@ -196,6 +198,11 @@ fn design_width(window: &Window) -> f32 {
 /// it about 40 points more, which it holds from about 505, so SHORT is 540: a window lower than that has the line in the foot, beside
 /// Continue, where it takes nothing from the body that the first view has to hold (build33_update_notices, u5).
 const SHORT: f32 = 540.0;
+
+/// A window lower than this has no line about what macOS may ask for later (`permissions_words`): the body of the roomy card is drawn to the point for what it holds (the update line in the box of the switch, two
+/// rows that carry a step and `What exactly?` under them go to the foot of a card of 486 to 519, `LOW_CARD`), and one more line at its end would put a fade on a body that had none. The first window of the
+/// app is 760 high, and the page that the line is about is in Settings in any window.
+const PERMISSIONS_FROM: f32 = 640.0;
 
 /// The leading of the update line where it stands in the foot beside Continue. The sentence names where each kind of agent is asked (about
 /// 125 characters), so in the narrowest foot it may take three lines, and three lines of 14.5 are 43.5 points, inside the 44 that a short
@@ -427,6 +434,8 @@ pub struct WelcomeView {
     focus: FocusHandle,
     /// The switch, as a stop of the Tab key: Space and Enter flip it while it has the keyboard.
     switch_focus: FocusHandle,
+    /// The line that says what macOS may ask for later, as a stop of the Tab key: Enter and Space press it as a click does.
+    permissions_focus: FocusHandle,
     theme: Theme,
     /// The agents, as they stand: where each is and what it said of itself.
     rows: Vec<Row>,
@@ -475,6 +484,8 @@ pub struct WelcomeView {
     edges_seen: Rc<Cell<Option<(bool, bool)>>>,
     /// Whether the window of the last frame was short (see `SHORT`).
     short: bool,
+    /// What the line about the asks of macOS said in the last frame, none where it was not drawn (`permissions_line`): the text model has it.
+    permissions_said: Option<String>,
     /// The second page, of folders: what the history of the agents named, and which page is shown (`folders_page`).
     folders: Folders,
     /// The keys of the person's other terminals that are Cursio's now, up to five (`moved_keys`): none until the look is over, and none for a person who moved none.
@@ -554,6 +565,7 @@ impl WelcomeView {
         let view = WelcomeView {
             focus: cx.focus_handle(),
             switch_focus: cx.focus_handle().tab_stop(true),
+            permissions_focus: cx.focus_handle().tab_stop(true),
             theme,
             rows: facts.rows,
             on: true,
@@ -578,6 +590,7 @@ impl WelcomeView {
             exactly_at: 0,
             edges_seen: Rc::new(Cell::new(None)),
             short: false,
+            permissions_said: None,
             folders: Folders::new(),
             moved: Vec::new(),
             _moving: None,
@@ -707,6 +720,9 @@ impl WelcomeView {
         out.push_str(&format!("  footer: [{}]\n", tr!("Continue")));
         if self.continue_when_heard {
             out.push_str("  continue: waiting for the programs\n");
+        }
+        if let Some(said) = &self.permissions_said {
+            out.push_str(&format!("  permissions: {said}\n"));
         }
         // What the fades at the edges of the body say, as the last frame drew them.
         match self.edges_seen.get() {
@@ -1429,6 +1445,39 @@ impl WelcomeView {
         tr_f!("This screen comes back when the install ends, or from {command} in the command palette.", command = tr!(crate::palette::SET_UP_AGENTS))
     }
 
+    /// What the one quiet line at the end of the body says: that macOS may ask for the four things that Cursio uses it for, later, and where they are told. The names and the page's title are the
+    /// page's own (`settings_ui::permission_words`), so that the card and the page never name two sets. None in a window lower than `PERMISSIONS_FROM`, where the body has no room for one more line
+    /// (the pins of `fix14_welcome_small` and `LOW_CARD` draw it to the point for what it holds) and the page is in Settings all the same, and none on Windows, which asks for none of the four.
+    fn permissions_words(&self, window: &Window) -> Option<String> {
+        if f32::from(crate::scale::viewport(window).height) < PERMISSIONS_FROM {
+            return None;
+        }
+        let (names, page) = crate::settings_ui::permission_words()?;
+        Some(tr_f!("Later macOS may ask to allow {names}. See {page} in Settings.", names = firstrun::and_list(&names), page = page))
+    }
+
+    /// The line itself, which is the link: it keeps the quiet ink of the card's other sentences, is wrapped as they are, and is underlined while the pointer is on it. A press opens the page, and the card stays.
+    fn permissions_line(&self, words: &str, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let line = div()
+            .id("welcome-permissions")
+            .text_size(px(12.5))
+            .line_height(px(self.gap(16.0, 18.0)))
+            .text_color(theme.text_dim)
+            .max_w(px(balance::width(window, words, 12.5, gpui_kit::FontWeight::NORMAL, body_room(design_width(window)))))
+            .cursor_pointer()
+            .hover(|style| style.underline())
+            .child(SharedString::from(words.to_string()))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_permissions(cx)));
+        let line = named(controls::key_stop(line, &self.permissions_focus, "welcome-permissions".to_string(), &theme), || "welcome-permissions".to_string());
+        div().flex_none().pt(px(self.gap(6.0, 12.0))).flex().flex_col().items_start().child(line)
+    }
+
+    /// The line was pressed: the window opens the page of what macOS may ask for. The card is not closed by it, and nothing is set up.
+    fn open_permissions(&mut self, cx: &mut Context<Self>) {
+        cx.emit(WelcomeEvent::OpenPermissions);
+    }
+
     /// The container of the body: it scrolls when the screen is longer than the card.
     fn body(&self) -> Stateful<Div> {
         div()
@@ -1556,6 +1605,12 @@ impl Render for WelcomeView {
         }
         if settled {
             parts.extend(self.moved_block());
+        }
+        // What macOS may ask for later, said last of the body and only where the window has the room for one more line (`PERMISSIONS_FROM`).
+        let permissions = if settled && !on_folders { self.permissions_words(window) } else { None };
+        self.permissions_said = permissions.clone();
+        if let Some(words) = permissions {
+            parts.push(self.permissions_line(&words, window, cx).into_any_element());
         }
         let body = self.body().children(if on_folders { self.folders_parts(window, cx) } else { parts });
 

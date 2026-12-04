@@ -177,6 +177,7 @@ mod diagnostics_page;
 mod diagnostics_live;
 // The page `macOS permissions`: what Cursio asks macOS for, whether it has it, and the button that opens the pane where it is switched on (b2608).
 mod permissions_page;
+pub(crate) use permissions_page::asked_words as permission_words;
 // The page `Places`: the places of the window that a plugin may fill, written from the table that the host checks a plugin against (b2703).
 mod places_page;
 // The page `Accounts`: every account of each agent in the order the rotation tries them, with a bar for each window it was told and `Sign in again` (b2756).
@@ -1685,6 +1686,12 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The page `macOS permissions` (the line of the first card that says what macOS may ask for opens it).
+    pub fn show_permissions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Permissions, window, cx);
+        cx.notify();
+    }
+
     /// The Terminal page, taken to the row of the Option key and lit for a moment as a search lights the row it found (the palette's `Change
     /// option key behavior`).
     pub fn show_option_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2060,6 +2067,12 @@ impl SettingsView {
     #[cfg(test)]
     pub fn is_sheet(&self) -> bool {
         self.sheet
+    }
+
+    /// Whether the page `macOS permissions` is the one shown, for the tests of the line on the first card that opens it.
+    #[cfg(test)]
+    pub fn shows_permissions(&self) -> bool {
+        matches!(self.page, Page::Permissions)
     }
 
     /// Whether the keyboard is in the settings, in a field of them or on the sheet itself: the key that opens them closes them only then.

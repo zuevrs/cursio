@@ -6369,6 +6369,7 @@ A subagent of yours: type its name	Ваш субагент: введите ег�
 not trusted: Codex skips it until /hooks	не доверен: Codex пропускает его, пока вы не откроете /hooks
 1 not trusted: Codex skips it until /hooks	1 не доверен: Codex пропускает его, пока вы не откроете /hooks
 {count} not trusted: Codex skips them until /hooks	{count} не доверены: Codex пропускает их, пока вы не откроете /hooks
+Later macOS may ask to allow {names}. See {page} in Settings.	Позже macOS может спросить разрешение: {names}. Подробнее: {page} в настройках.
 What changed and is not committed, as a patch	Что изменилось и не закоммичено, в виде патча
 All that this branch changed since it left the trunk	Всё, что эта ветка изменила с тех пор, как ушла от основной
 The last 80 lines of the nearest terminal	Последние 80 строк ближайшего терминала

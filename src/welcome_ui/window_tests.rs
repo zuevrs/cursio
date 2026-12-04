@@ -167,6 +167,7 @@ mod not_here_last;
 mod found_short;
 mod long_list;
 mod rooms;
+mod permissions_line;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
@@ -177,6 +178,7 @@ enum Heard {
     SignIn(Agent),
     Install(Agent, String),
     ShowInstallTab(crate::layout::PaneId),
+    Permissions,
 }
 
 fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Vec<Heard>>>, gpui_kit::Subscription) {
@@ -191,6 +193,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Ve
                 WelcomeEvent::SignIn(agent) => Heard::SignIn(*agent),
                 WelcomeEvent::Install(agent, line) => Heard::Install(*agent, line.clone()),
                 WelcomeEvent::ShowInstallTab(pane) => Heard::ShowInstallTab(*pane),
+                WelcomeEvent::OpenPermissions => Heard::Permissions,
             });
         })
     });

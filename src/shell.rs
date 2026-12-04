@@ -172,6 +172,9 @@ mod settings_window_tests;
 // What the actions of the settings window do to the windows: the first window comes forward to show the result and the settings window stays open; from the sheet, the sheet goes.
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_window_actions_tests;
+// The line of the first card that says what macOS may ask for opens the settings on that page, and the card stays.
+#[cfg(all(test, feature = "offscreen"))]
+mod permissions_door_tests;
 // A link to a setting that the system handed over opens the settings at the page and the row it names (b3477).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_link_tests;
@@ -1441,6 +1444,8 @@ impl Shell {
                 self.close_welcome(window, cx);
                 self.local().update(cx, |workspace, cx| workspace.reveal(*pane, window, cx));
             }
+            // The Settings window opens on the page of what macOS may ask for; the card stays in this window with what the person set on it.
+            WelcomeEvent::OpenPermissions => self.open_permissions(window, cx),
         }
     }
 

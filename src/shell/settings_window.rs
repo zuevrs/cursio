@@ -114,6 +114,22 @@ impl Shell {
         });
     }
 
+    /// Opens the settings on the page `macOS permissions`, with the keyboard in them: the line of the first card that says what macOS may ask for opens it, and the card stays where it is.
+    /// The other ways into the settings put the card away (`open_the_settings`) and the card is marked as read when it goes, so a line that took one of them would end the first run
+    /// by a press on a sentence, with Continue never pressed: this one opens the window itself and leaves the card for Continue.
+    pub fn open_permissions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_window.is_some() {
+            self.raise_settings_window(cx);
+        } else {
+            self.open_settings_window(window, cx);
+            cx.notify();
+        }
+        self.in_settings_window(cx, |settings, window, cx| {
+            settings.show_permissions(window, cx);
+            settings.take_keyboard(window, cx);
+        });
+    }
+
     /// Opens Customize, the sheet of what the agents on this Mac can use (`build172_customize_one_place`): on the pill that is asked for and narrowed to an agent where one is
     /// named. It is the settings' own view with no pages beside it, over the window it edits. With the sheet open and the keyboard in it, the key that opens it puts it away; with
     /// the keyboard elsewhere the key gives it back; a pill or an agent that is asked for is shown at once.
