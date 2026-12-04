@@ -57,6 +57,15 @@ pub(super) enum Door {
     Card,
 }
 
+/// Whether the one menu of the window has a line for the Sessions (his A1263a: why does the menu offer them when the list at the side has them already). It has none while their rows are in
+/// front of the person: the list in the layout is the plan's `Home::Rows` and never had a line, and the drawer of a list that is put away or hides itself, while it is drawn, is the same list over
+/// the panes (`side_column`), with the past rows in it when the switch `Past sessions` is on. The funnel's line goes the same way (`funnel_has_a_line`). Where the drawer is not drawn the line
+/// is a door, since the list is not on the screen, and so it is where the switch is off, for the line is what turns the rows on (`want_past_rows`); the tabs along the top have no list at all.
+/// ⌥⌘S, the palette and the View menu are the doors from anywhere and are not touched.
+pub(super) fn sessions_line_stays(drawer_drawn: bool, past_rows_on: bool) -> bool {
+    !(drawer_drawn && past_rows_on)
+}
+
 /// What the window keeps of the card.
 #[derive(Default)]
 pub(in crate::workspace) struct Pop {

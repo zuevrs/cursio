@@ -515,12 +515,12 @@ impl Workspace {
         let hidden = self.config.bar_buttons();
         chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
-            // The Sessions button is in no corner or pill (the clock is the strip's, `build_horizontal_sessions_door`), so its line is always here (`chrome_buttons::plan` gives a window whose
-            // list is away a line of the one menu).
+            // The Sessions button is in no corner or pill (the clock is the strip's, `build_horizontal_sessions_door`), so its line is here (`chrome_buttons::plan` gives a window whose
+            // list is away a line of the one menu), except while the drawer is drawn with the past rows in it, which is the Sessions in front of the person (`sessions_line_stays`).
             .filter(|id| match *id {
                 // While the drawer is drawn its foot holds the funnel (his A1018), so the menu has no line for it then, as the bar's has none (`render_bar`).
                 "side-eye" => super::sidebar::funnel_has_a_line(false, !self.drawer_is_drawn()),
-                "sessions" => true,
+                "sessions" => super::sessions_door::sessions_line_stays(self.drawer_is_drawn(), self.sidebar.past),
                 "files" => !files_door,
                 // The eye of the strip (b3344) is the strip's door: a window in one row has no strip, so it has no line for it.
                 "bar-activity" => false,

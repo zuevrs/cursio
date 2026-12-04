@@ -159,6 +159,15 @@ fn a_person_who_hid_the_clock_has_none_and_its_line_in_the_one_menu_opens_the_ca
     assert!(!boxes(cx, handle).contains_key("sessions"), "while the clock is still the one that the person hid");
 }
 
+/// The rule of the menu's line for the Sessions over its four cases (his A1263a): the drawer of a list that is put away drawn or not, the switch `Past sessions` on or off. Only the drawer that is
+/// drawn with the past rows in it leaves the line out; the windows that read it are in `one_row_menu_tests`, `sidebar_edge_away_tests` and `sidebar_hide_tests`.
+#[test]
+fn the_menus_line_for_the_sessions_is_left_out_only_while_the_drawer_is_drawn_with_the_rows_on() {
+    for (drawer_drawn, rows_on, stays) in [(false, false, true), (false, true, true), (true, false, true), (true, true, false)] {
+        assert_eq!(super::sessions_door::sessions_line_stays(drawer_drawn, rows_on), stays, "the drawer is drawn: {drawer_drawn}, the switch is on: {rows_on}");
+    }
+}
+
 /// The chip of the scope stands one clock further to the right than it did, so the menu that it opens hangs where the chip is and not under the clock (the anchor of the menu is the chip's
 /// left edge, which the bar knows from the room that its first buttons take: the one control of the tabs, `strip_control_room`, and the clock).
 #[gpui_kit::test]

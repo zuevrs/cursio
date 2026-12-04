@@ -361,6 +361,7 @@ fn the_drawer_of_a_list_put_away_by_hand_is_the_lists_own_column_with_no_panel_s
     let rest = spots(cx, handle, "");
     assert!(!rest.contains_key("side-search") && !rest.contains_key("side-eye"), "nothing of the column is drawn while the drawer is down: {:?}", names(&rest));
     assert!(lines(cx).contains(&"side-eye"), "with the drawer down the funnel is a line of the one menu: {:?}", lines(cx));
+    assert!(lines(cx).contains(&"sessions"), "and so are the Sessions, for no rows of them are on the screen then: {:?}", lines(cx));
 
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     assert!(up(cx, &workspace) && !pill_is_up(cx, &workspace), "the edge brought the drawer, and the pill is not up");
@@ -378,7 +379,21 @@ fn the_drawer_of_a_list_put_away_by_hand_is_the_lists_own_column_with_no_panel_s
     assert!(chip[1] >= bar_row(), "the chip of the projects is in the row under it: {chip:?}");
     assert!(eye[0] < more[0] && more[0] < plus[0] && eye[1] > 600.0 && more[1] > 600.0 && plus[1] > 600.0, "the foot is the list's: the funnel, the one menu, the plus: {eye:?} {more:?} {plus:?}");
     let said = lines(cx);
-    assert!(said.contains(&"sessions") && !said.contains(&"side-eye"), "the one menu has a line for the Sessions and none for the funnel while the foot has it: {said:?}");
+    // Mended to the new fact (his A1263a, rule 8): the line for the Sessions stood here with the funnel's gone, but the drawer is the list over the panes with the past rows in it (the switch
+    // `Past sessions` is on), so the one menu has no line for the Sessions while it is drawn, as it has none for the funnel, which the foot has. The line is the door again with the switch off,
+    // for it turns the rows on, and where the drawer is down (the first look of this test).
+    assert!(!said.contains(&"sessions") && !said.contains(&"side-eye"), "the one menu has no line for the Sessions, whose rows the drawer has, and none for the funnel while the foot has it: {said:?}");
+    edit(cx, &workspace, |ws, cx| {
+        ws.sidebar.past = false;
+        cx.notify();
+    });
+    spots(cx, handle, "");
+    assert!(lines(cx).contains(&"sessions") && !lines(cx).contains(&"side-eye"), "with the switch off the Sessions have their line, which turns the rows on: {:?}", lines(cx));
+    edit(cx, &workspace, |ws, cx| {
+        ws.sidebar.past = true;
+        cx.notify();
+    });
+    spots(cx, handle, "");
     assert!(away(cx, &workspace) && column(cx, &workspace, 860.0) == 0.0, "the list is still put away: the drawer is a look at it");
 
     // The way back is not in the drawer: the View menu's `Show or Hide Tab List` brings the list into the layout (the bar's own `side-show` and the palette's line do the same once the drawer is down).

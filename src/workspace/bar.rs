@@ -1374,10 +1374,10 @@ impl Workspace {
                     return super::sidebar::funnel_has_a_line(hides && !drawer, put_away && !drawer);
                 }
                 // The clock of the Sessions is the bar's button in the strip, so its line is in the menu where the person hid it, and in a window whose list is away, where the
-                // capsule has no clock (`chrome_buttons::plan`); the list's own group `Earlier` is the door where the column is shown, and there is no line. The drawer has no such
-                // group (`side_column`), so while it is drawn the line is there, as it was in the bar's menu while the drawer was a second sidebar.
+                // capsule has no clock (`chrome_buttons::plan`); the list's own past rows are the door where the column is shown, and there is no line. The drawer is the same list over the panes
+                // (`side_column`), so while it is drawn with the past rows in it there is no line either (`sessions_line_stays`, his A1263a); with the switch off the line is what turns them on.
                 if *id == "sessions" {
-                    return doors.sessions == chrome_buttons::Home::Menu || drawer;
+                    return (doors.sessions == chrome_buttons::Home::Menu || drawer) && super::sessions_door::sessions_line_stays(drawer, self.sidebar.past);
                 }
                 // The eye of the strip (b3344) is the strip's door: a line of the menu where the person hid it or the room took it, and only where an eye could stand at all. A window that has
                 // no strip (the list is in the layout) or no tab has no line for it, whatever an older file says of it.

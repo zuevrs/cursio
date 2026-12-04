@@ -126,6 +126,29 @@ fn the_windows_menu_of_a_thread_pane_has_none_of_the_panes_lines(cx: &mut TestAp
     the_windows_menu_has_the_windows_lines_and_none_of_the_panes(cx, true);
 }
 
+/// His A1263a: while the drawer of the list that is put away is drawn, with the past rows in it, the window's menu has no line for the Sessions (their rows are in front of the person) and none for the
+/// funnel (the drawer's foot has it); with the switch `Past sessions` off the Sessions are a line again, for the line is what turns the rows on. With the drawer down both lines are there, as the
+/// tests above read them. The pane's own menu never had a line of the bar's, so it has none for the Sessions either.
+#[gpui_kit::test]
+fn the_windows_menu_has_no_line_for_the_sessions_while_the_drawer_shows_their_rows(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = one_row_with(cx, false);
+    assert_eq!(window_keys(cx, &workspace, 100), THE_WINDOWS, "with the drawer down the window's menu has every line");
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.bring_the_drawer(cx)));
+    boxes(cx, handle);
+    assert!(cx.update(|cx| workspace.read(cx).drawer_is_drawn()), "the drawer is drawn for this look");
+    let without = |left_out: &[&str]| THE_WINDOWS.iter().copied().filter(|key| !left_out.contains(key)).collect::<Vec<_>>();
+    assert_eq!(window_keys(cx, &workspace, 100), without(&["sessions", "side-eye"]), "with the rows in the drawer the menu has no line for the Sessions and none for the funnel");
+    assert_eq!(held(&pane_keys(cx, &workspace, 100), &["sessions"]), Vec::<&str>::new(), "and the pane's own menu never had one");
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.sidebar.past = false;
+            cx.notify();
+        })
+    });
+    boxes(cx, handle);
+    assert_eq!(window_keys(cx, &workspace, 100), without(&["side-eye"]), "with the switch off there are no rows to look at, and the Sessions have their line");
+}
+
 /// His A949k: one sign, one menu. The `...` of the first head opens the pane's menu as the `...` of the second does, the right button on the head opens the same, and the window's lines
 /// have a button of their own in the first head alone.
 #[gpui_kit::test]
