@@ -1637,6 +1637,11 @@ mod forms_dsh_tests;
 #[path = "forms_recorded_line_tests.rs"]
 mod forms_recorded_line_tests;
 
+// The way back from the agent's own screen to its Thread is there for every agent that has a Thread, whatever its launcher is.
+#[cfg(test)]
+#[path = "switch_back_everywhere_tests.rs"]
+mod switch_back_everywhere_tests;
+
 // What a press says it carried of the earlier messages, for the file of starts, and why (his A1137e, «я хочу по всем агентам рабочее»).
 #[path = "switch_carry.rs"]
 mod switch_carry;

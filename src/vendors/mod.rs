@@ -1392,6 +1392,13 @@ pub trait VendorAcpQuirks: Send + Sync {
         false
     }
 
+    /// Words of the long program that this agent's launcher runs as inline code (`python3 -I -c 'CODE' ARGS`), where the launcher has no script that a list of processes could name.
+    /// Hermes Agent's `hermes` has been a shell script that `exec`s such a program since 0.23.6, so the process in front of the pane that ran it was `python3`, no agent's, and the pane
+    /// had no way back to the Thread (`named_by_inline_code`). Empty for every other agent: their programs have a name of their own.
+    fn inline_launcher_words(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Whether the description that this agent gives a model says that the model's row is only another spelling of a row the list has already (dsh's router
     /// words it `Same route as ...; spelling kept for existing configs.`). Such a row stays in the list, since an old config may still name it, and the window
     /// draws what tells it from its twins in the quietest ink (`chat_ui::model_menu::repeats`): nothing is hidden. False for every other agent.
@@ -2163,6 +2170,12 @@ pub fn by_binary(bin: &str) -> Option<VendorId> {
         }
     }
     None
+}
+
+/// The program of the agent whose launcher runs `code`, a program that was given to an interpreter on its command line (`python3 -c CODE`) and so has no name of its own: the card that
+/// names a word of it (`inline_launcher_words`) says whose it is, and the name is the one that a person types (`VendorSpec::tui_binary`). None for any other code.
+pub fn named_by_inline_code(code: &str) -> Option<&'static str> {
+    all().iter().map(|vendor| vendor.spec()).find(|spec| spec.acp_quirks.inline_launcher_words().iter().any(|word| code.contains(word))).map(|spec| spec.tui_binary)
 }
 
 /// The vendor whose mark is the picture at `path` (`VendorSpec::logo`): a tile that is handed a logo asks the card of the agent it is the

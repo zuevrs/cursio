@@ -265,8 +265,13 @@ pub fn friendly_name(args: &[String], fallback: &str) -> String {
         let mut rest = args.iter().skip(1);
         while let Some(arg) = rest.next() {
             match arg.as_str() {
-                // Code given on the command line has no name of its own.
-                "-c" | "-e" | "-p" | "--eval" | "--print" => break,
+                // Code given on the command line has no name of its own, unless a card knows the launcher it comes from (Hermes Agent's: `vendors::named_by_inline_code`).
+                "-c" | "-e" | "-p" | "--eval" | "--print" => {
+                    if let Some(name) = rest.next().and_then(|code| crate::vendors::named_by_inline_code(code)) {
+                        return name.to_string();
+                    }
+                    break;
+                }
                 "-m" => {
                     if let Some(module) = rest.next().filter(|module| !module.is_empty()) {
                         return module.clone();

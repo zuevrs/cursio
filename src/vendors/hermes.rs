@@ -160,6 +160,14 @@ impl VendorAcpQuirks for HermesQuirks {
         let (server, tool) = call.title.trim().strip_prefix("mcp__")?.split_once("__")?;
         Reworded::mcp(name_sent_by_the_client(server)?, tool)
     }
+
+    /// The `hermes` that a person types is a shell script (`~/.local/bin/hermes`, which `exec`s `~/.hermes/hermes-agent/.hermes/bin/hermes`) and that one `exec`s `python3 -I -c '<a program of 7 KB>' "$@"`
+    /// (SEEN on 0.23.6, 2026-12-05): the process in front of a pane that runs Hermes' screen is a Python with the program on its command line, which has no name of its own, so the pane was `python3`, no
+    /// agent's, and had neither the way back to the Thread nor the agent's name on its tab. The program imports its own package, `hermes_cli` (`from hermes_cli.main import main`, and the modules of its
+    /// update and recovery), which is what names it.
+    fn inline_launcher_words(&self) -> &'static [&'static str] {
+        &["hermes_cli"]
+    }
 }
 
 /// The name that a client gave a server, from the name that Hermes Agent calls it by: `editor_`, the name, an underscore and eight lower-case hexadecimal digits (SEEN: `editor_cursio_86ff2559`). `None` for any

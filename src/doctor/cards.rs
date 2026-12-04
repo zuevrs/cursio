@@ -104,7 +104,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Hermes Agent has one: the answer of its read tool is a header and then the lines of the file in a fence, each numbered (`1|one`), which the row of the call leaves out (b4737). No other recorded turn of it differs from the default words.
     // Mended to the new fact: `start_means_setup` reads the refusal that a Hermes with no provider makes of a new session (`Internal error`, `storage_unavailable`, beside its one way, the terminal setup) as a want of sign-in.
     // Mended to the new fact (b5380): the server that a client sent is called `editor_NAME_HASH` by Hermes Agent, and the card says the call of its tool with the name that was sent (`reword_call`).
-    (VendorId::Hermes, &["read_result_without_numbers", "start_means_setup", "reword_call"]),
+    // Mended to the new fact: `inline_launcher_words` names Hermes Agent's launcher, a Python program that is given on the command line of its process (0.23.6), so that the pane that runs its screen is called `hermes`.
+    (VendorId::Hermes, &["read_result_without_numbers", "start_means_setup", "reword_call", "inline_launcher_words"]),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
     (VendorId::Antigravity, &["reword_call"]),
     // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).

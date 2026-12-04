@@ -10,6 +10,7 @@ use super::{VendorSpec, by_key};
 mod card;
 mod door;
 mod home;
+mod launcher;
 mod sign_in;
 mod slices;
 mod look;
