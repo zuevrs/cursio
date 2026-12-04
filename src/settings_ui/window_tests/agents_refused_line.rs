@@ -34,11 +34,18 @@ fn the_page_of_gemini_says_what_google_said_when_its_screen_refused_the_account(
 }
 
 #[gpui_kit::test]
-fn the_line_is_not_there_for_an_agent_found_ready_or_for_another_agent(cx: &mut TestAppContext) {
+fn the_line_is_not_there_for_an_agent_found_ready(cx: &mut TestAppContext) {
     // Gemini CLI that a check found ready is signed in whatever its screen said before.
     let (_guard, _handle, view) = page_of(cx, "agents-refused-ready", "Gemini CLI", VendorId::Gemini, State::Ready);
     crate::sign_in_refused::remember(VendorId::Gemini);
     assert!(!said(cx, &view).contains("  refused "), "{}", said(cx, &view));
+}
+
+// The two pages are two tests: a page's guard holds the window lock until the test ends, so a second page opened by the same test waits for the lock its own first page still holds, for ever, and with it every
+// window test that comes after in the process.
+#[gpui_kit::test]
+fn the_line_is_not_there_for_another_agent_than_the_one_that_refused(cx: &mut TestAppContext) {
+    crate::sign_in_refused::remember(VendorId::Gemini);
     // Another agent that needs signing in has no refusal of Google's on its page.
     let (_guard, _handle, view) = page_of(cx, "agents-refused-other", "Codex", VendorId::Codex, State::NeedsSignIn);
     assert!(!said(cx, &view).contains("  refused "), "{}", said(cx, &view));
