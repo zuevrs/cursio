@@ -7,8 +7,11 @@
 //!
 //! In full screen the row it comes in begins under the menu bar's place (what the screen says of it, `menu_bar_over`; none in a window), not at the window's top edge: the pointer that goes to the top edge to
 //! bring the menu bar brings the bar too, and the menu bar is not drawn over its buttons. The system's full-screen toolbar window is a view that GPUI cannot put one into, so this is the nearest thing a window
-//! can do by itself, and it asks no new key: the word that already says the tabs hide says it for every window of a Mac. A bar that does not hide, a strip at the foot, the list of the vertical tabs and a
-//! window of Windows (its three buttons of the caption stand in the bar's row) are as they were.
+//! can do by itself, and it asks no new key: the word that already says the tabs hide says it for every window of a Mac. A bar that does not hide, the list of the vertical tabs and a window of Windows (its
+//! three buttons of the caption stand in the bar's row) are as they were.
+//!
+//! The bar that hides at the window's FOOT (`strip_at = "bottom"`) is the same thing turned over: the same scrim, whole from the window's foot to the top of the bar's row and fading out upward over the panes,
+//! and nothing else at its edge. It had a line across the whole width, a band of another fill and a shadow of its own, as the list's drawer has at its edge, and the bar along the top never had any of them.
 
 use super::*;
 use crate::config::{StripAt, TabsHide, TabsLayout};
@@ -64,6 +67,47 @@ pub(super) fn veil_row(menu_bar: f32, out: f32, row: f32) -> f32 {
     lowered(menu_bar, out) + row
 }
 
+/// How tall the part of the scrim is that is whole while `out` of the bar at the foot is out: from the window's foot to the top of the bar's row, which is `row` tall and stands `foot_slide` of itself
+/// below the foot while it comes (the top's `veil_row`, turned over).
+pub(super) fn veil_foot(out: f32, row: f32) -> f32 {
+    row - Workspace::foot_slide(out)
+}
+
+/// The scrim of a bar that hides, laid from the edge it comes from: `whole` points of the window's ground that hold what is under them, then `fade` points of the same ground that grow clear. From the
+/// window's top edge, or, with `at_foot`, from its foot, where it is the same drawing turned over (a gradient's angle is the way it runs: 180 degrees runs down, 0 runs up).
+fn scrim(ground: Hsla, whole: f32, fade: f32, at_foot: bool) -> gpui_kit::Div {
+    let clear = Hsla { a: 0.0, ..ground };
+    let angle = if at_foot { 0.0 } else { 180.0 };
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .h(px(whole + fade))
+        .when(at_foot, |this| this.bottom_0())
+        .when(!at_foot, |this| this.top_0())
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .h(px(whole))
+                .bg(ground)
+                .occlude()
+                .when(at_foot, |this| this.bottom_0())
+                .when(!at_foot, |this| this.top_0()),
+        )
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .h(px(fade))
+                .bg(linear_gradient(angle, linear_color_stop(ground, 0.0), linear_color_stop(clear, 1.0)))
+                .when(at_foot, |this| this.bottom(px(whole)))
+                .when(!at_foot, |this| this.top(px(whole))),
+        )
+}
+
 impl Workspace {
     /// Whether this frame's bar is the host of its row (`is_host`): it is not in the layout and comes over the panes.
     pub(super) fn bar_is_a_host(&self) -> bool {
@@ -87,39 +131,17 @@ impl Workspace {
         })
     }
 
-    /// The scrim under the bar while it comes over the panes: the window's ground, whole from the window's top edge to the foot of the bar's row, where it holds what is under it (`occlude`: a pane's head
-    /// there does not light and takes no press while the bar is up), and fading out over the `chrome_scrim::FADE` points below it, where it holds nothing. It fades with the bar. None for a bar that is
-    /// not the host, and for one that is away.
+    /// The scrim under the bar while it comes over the panes: the window's ground, whole from the window's edge to the far side of the bar's row, where it holds what is under it (`occlude`: a pane's head
+    /// there does not light and takes no press while the bar is up), and fading out over the `chrome_scrim::FADE` points past it, where it holds nothing. It fades with the bar. The edge is the top, or the
+    /// foot for a bar that stands there (`scrim`: the same drawing turned over). None for a bar that does not hide, and for one that is away.
     pub(super) fn host_scrim(&self) -> Option<gpui_kit::AnyElement> {
         let out = self.strip_out();
-        if !self.bar_is_a_host() || out <= 0.0 {
+        let at_foot = self.bar_at_foot() && self.strip_hides();
+        if !(at_foot || self.bar_is_a_host()) || out <= 0.0 {
             return None;
         }
         let ground = Hsla { a: 1.0, ..design::fill(&self.theme, Tone::Ground) };
-        let row = veil_row(self.sidebar.hiding.strip.menu_bar(), out, strip_row());
-        let fade = super::chrome_scrim::FADE;
-        Some(
-            probe::named(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(row + fade))
-                    .opacity(out)
-                    .child(div().absolute().top_0().left_0().right_0().h(px(row)).bg(ground).occlude())
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(row))
-                            .left_0()
-                            .right_0()
-                            .h(px(fade))
-                            .bg(linear_gradient(180.0, linear_color_stop(ground, 0.0), linear_color_stop(Hsla { a: 0.0, ..ground }, 1.0))),
-                    ),
-                || "bar-scrim".to_string(),
-            )
-            .into_any_element(),
-        )
+        let whole = if at_foot { veil_foot(out, foot_row()) } else { veil_row(self.sidebar.hiding.strip.menu_bar(), out, strip_row()) };
+        Some(probe::named(scrim(ground, whole, super::chrome_scrim::FADE, at_foot).opacity(out), || "bar-scrim".to_string()).into_any_element())
     }
 }

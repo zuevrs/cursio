@@ -15,10 +15,9 @@
 //! the list's button (the View menu's `Show or Hide Tab List`, which is the key the list's drawer has; F6 walks the areas and brings the list's drawer only) and goes with the pointer leaving, Escape or a press in a pane, never while a menu of a
 //! tab, a rename, a tab that is carried, the card of a tab or the card of the Sessions that hangs from the clock is open. The list's own state is not touched: a window has either the list or the strip, and the state of this one is its own (`Hiding::strip`).
 //!
-//! On the Glass the row lays no fill of its own, as the drawer does not (his A1037c): what lies under it is cut away (`layer_above_strip`), so the glass shows through it as it does through the bar. Where the ground
-//! is solid (Classic) it has the drawer's fill and a shadow.
+//! At the foot the row comes on the same scrim as the bar along the top, turned over (`fullscreen_host.rs`): the window's ground under the row and a fade past it, with no line along its edge, no band of another
+//! fill and no shadow of its own.
 
-use super::sidebar_hide::drawer_edge;
 use super::*;
 use crate::config::TabsHide;
 use crate::design;
@@ -370,21 +369,6 @@ impl Workspace {
             self.show_the_lights(if view.fullscreen { 1.0 } else { out }, window);
         }
         Some(out)
-    }
-
-    /// What this frame's bar at the foot is filled with, if anything: what the list's drawer is filled with (`drawer_fill`).
-    pub(super) fn strip_fill(&self) -> Option<Hsla> {
-        self.drawer_fill()
-    }
-
-    /// The panes and the rest of the layer, under a bar at the foot that lays no fill: cut away from the strip's top edge down to the window's foot, so that what the strip covers is the window's own ground
-    /// and nothing that lies under it shows there. It is a clip and not a shift, as the drawer's (`layer_beside_drawer`): the layer is laid out where it always was, only what is drawn of it and what the pointer reaches
-    /// is the part above the strip, and the clip follows the strip's edge frame by frame while it comes and goes.
-    pub(super) fn layer_above_strip(&self, root: gpui_kit::Div, layer: Vec<AnyElement>, out: f32, viewport: (f32, f32), window_size: gpui_kit::Size<Pixels>) -> gpui_kit::Div {
-        let edge = drawer_edge(self.strip_own_row(), out);
-        let holder = div().absolute().top_0().left_0().w(window_size.width).h(window_size.height);
-        let holder = self.slide_layer(holder, layer, viewport);
-        root.child(div().absolute().top_0().left_0().right_0().bottom(crate::scale::raw(edge)).overflow_hidden().child(holder))
     }
 
     /// What a scripted run reads of the strip (`describe`): whether it is up and what brought it. Each word ends with a newline, as a line of the dump for the scripts does, and the caller takes

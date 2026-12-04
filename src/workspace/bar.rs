@@ -630,24 +630,13 @@ impl Workspace {
             let room = self.strip_room();
             // What the strip has: the tabs, a chip for each project whose tabs are folded, and a chip after the tab of each Manager whose helpers have tabs.
             let items = self.strip_items();
-            // A Manager, its chip and the helpers that stand with them are ONE run of chips (`tabs::family_runs`): a hairline capsule is drawn round it (`strip_moves.rs`), and no line stands between
-            // the run and the chips beside it.
+            // A Manager, the helpers that stand with it and the chip of the ones that are folded are ONE run of chips (`tabs::family_runs`): a quiet plate is laid under it (`strip_moves.rs`), and no
+            // line stands inside it or between it and the chips beside it.
             let runs = tabs::family_runs(&items);
             let run_of = |at: usize| runs.iter().position(|(first, last)| (*first..=*last).contains(&at));
-            // A run stands off the chip before it and the one after it by what its hairline takes past its own chips (`rhythm::RIM`), so that the line is as far from a neighbour as the chips are from each
-            // other and not a point or two from the edge of a fill. Not at the end of the row, where the hairline lies on the edge of the capsule that holds the strip.
-            let stand_off = |at: usize| -> (bool, bool) {
-                // Inside the capsule of the tabs a family draws no hairline of its own (a ring inside the capsule's ring), so it stands off nothing.
-                if capsules {
-                    return (false, false);
-                }
-                let run = run_of(at);
-                (run.is_some() && at > 0 && run_of(at - 1) != run, run.is_some() && at + 1 < items.len() && run_of(at + 1) != run)
-            };
-            let off_room = (0..items.len()).map(&stand_off).map(|(before, after)| f32::from(u8::from(before) + u8::from(after))).sum::<f32>() * design::rhythm::RIM;
-            // The chips of a Manager's helpers are small and take room of their own and no cell of a tab: the tabs share what is left.
+            // The end of a group takes room of its own and no cell of a tab: the tabs share what is left.
             let helper_chips = items.iter().filter(|item| matches!(item, tabs::Item::Helpers { .. })).count();
-            let room = (room - self.helper_chips_room(&items) - off_room).max(0.0);
+            let room = (room - self.helper_chips_room(&items)).max(0.0);
             // The pinned tabs are small and stand before the strip that moves: its room is for the others.
             let pinned_items = items.iter().filter(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].pinned)).count();
             // A tab that was just closed still has its room while it narrows: the others keep their width until it is gone, and
@@ -703,12 +692,12 @@ impl Workspace {
                 tabs::Item::Folded { .. } => true,
                 tabs::Item::Helpers { head, .. } => !self.helpers_open(*head),
             };
-            // The line in the gap before the chip at `at` (`tab_divider`): between two chips at rest of one row (the pinned tabs and the others are two rows) and inside one run of a family, never beside a
-            // fill or at the edge of a run, where the run's own hairline is the line, and none while a tab is carried (the gap it opens says where it goes).
+            // The line in the gap before the chip at `at` (`tab_divider`): between two chips at rest of one row (the pinned tabs and the others are two rows) that stand in no family: a family is a plate of its
+            // own, and a line inside it or at its edge would be a second edge. Never beside a fill, and none while a tab is carried (the gap it opens says where it goes).
             let divider_at = |at: usize| -> Option<gpui_kit::Div> {
                 let prior = at.checked_sub(1)?;
                 let pinned = |item: &tabs::Item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].pinned);
-                (!carrying && at_rest(prior) && at_rest(at) && pinned(&items[prior]) == pinned(&items[at]) && (capsules || run_of(prior) == run_of(at))).then(|| tab_divider(&theme, chip_h))
+                (!carrying && at_rest(prior) && at_rest(at) && pinned(&items[prior]) == pinned(&items[at]) && run_of(prior).is_none() && run_of(at).is_none()).then(|| tab_divider(&theme, chip_h))
             };
             let built: Vec<gpui_kit::AnyElement> = items.iter().enumerate().map(|(at, item)| {
                 #[cfg(test)]
@@ -718,12 +707,14 @@ impl Workspace {
                     tabs::Item::Folded { root, tabs: members } => {
                         return self.folded_chip(root, members, cell, divider_at(at), cx);
                     }
-                    tabs::Item::Helpers { head, .. } => {
-                        return self.helpers_chip(*head, chip_h, run_of(at), divider_at(at), stand_off(at), cx);
+                    tabs::Item::Helpers { head, tabs: behind, chip, .. } => {
+                        return self.helpers_chip(*head, behind.len(), *chip, chip_h, run_of(at), cx);
                     }
                 };
                 let tab = &self.tabs[ix];
                 let active = ix == self.active;
+                // A helper of a Manager stands in the quiet plate of its group, a step in from it as the chip stands in the capsule: its pill is smaller than a tab's of its own (`strip_capsules::helper_pill`).
+                let own_h = if run_of(at).is_some_and(|run| runs[run].0 != at) { strip_capsules::helper_pill(chip_h) } else { chip_h };
                 // The only tab of a strip that floats in a capsule is the whole of that capsule: it wears no plate (the capsule says it is the open one, his A1158a), it is as wide as Rex's one tab (`LONE_WIDTH`) whether or not
                 // the strip fills, with its mark and name at its left, and its x comes with the pointer and is not drawn at rest (his picture of Rex's bar, b4430).
                 let held_alone = capsules && lone_tab.is_some_and(|(lone, _, _)| lone == ix);
@@ -831,11 +822,11 @@ impl Workspace {
                     .id(("tab", tab.id))
                     .group(group.clone())
                     .relative()
-                    .h(px(chip_h))
-                    .pl(px(if discs { mark_room_in(chip_h) } else { controls::MD }))
+                    .h(px(own_h))
+                    .pl(px(if discs { mark_room_in(own_h) } else { controls::MD }))
                     // The room that the x is in, after the title: the tab does not grow for it when it is pointed at. Where there is no x (the
                     // name is being typed) the room is kept as it was.
-                    .pr(px(if close.is_some() { close_after_in(chip_h) } else { CLOSE_GAP + controls::ICON_BUTTON_SMALL + close_after_in(chip_h) }))
+                    .pr(px(if close.is_some() { close_after_in(own_h) } else { CLOSE_GAP + controls::ICON_BUTTON_SMALL + close_after_in(own_h) }))
                     // When there are more tabs than fit, they all give way a little, down
                     // to a width at which a name can still be read; past that the strip scrolls,
                     // by whole tabs (`cell`).
@@ -885,14 +876,8 @@ impl Workspace {
                     window,
                     cx,
                 );
-                // It says where it stands while the frame is laid out, for the plate to lie there, and for the hairline round the family that it stands in.
-                let (off_before, off_after) = stand_off(at);
-                let off = px(design::rhythm::RIM);
-                let chip = chip
-                    .when(plated, |this| this.child(self.measure_picked()))
-                    .when(off_before, |this| this.ml(off))
-                    .when(off_after, |this| this.mr(off))
-                    .when_some(run_of(at), |this, run| this.child(self.measure_member(run)));
+                // It says where it stands while the frame is laid out, for the plate to lie there, and for the quiet plate of the family that it stands in.
+                let chip = chip.when(plated, |this| this.child(self.measure_picked())).when_some(run_of(at), |this, run| this.child(self.measure_member(run)));
                 // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked (never
                 // while a menu of the tabs is open: the menu and the card are never up together).
                 // The first real title of a tab comes in clear of nothing (`title_hold.rs`): where motion is wanted, and only once.
@@ -920,7 +905,7 @@ impl Workspace {
                             move |carried, grab, _, cx| {
                                 let (moves, strip, tears) = (moves.clone(), strip.clone(), tears.clone());
                                 tears.set(false);
-                                cx.new(|_| TabGhost::new(carried.label.clone(), theme).of_chip(chip_h).held_in(move || moves.reach(&strip), grab).tearing(tears))
+                                cx.new(|_| TabGhost::new(carried.label.clone(), theme).of_chip(own_h).held_in(move || moves.reach(&strip), grab).tearing(tears))
                             }
                         })
                     })
@@ -1215,7 +1200,7 @@ impl Workspace {
             // hole between. A strip that is folded takes a gap back and a lone tab's chip takes its room, and the room that was measured
             // then is not the one the strip would have: `strip_is_folded` takes both out, so that what the strip draws never changes
             // what it is judged by (it stood and folded on every other frame, for ever, when it did).
-            let lone = strip_items_vec.iter().filter(|item| !matches!(item, tabs::Item::Helpers { .. })).count() == 1;
+            let lone = strip_items_vec.len() == 1;
             let least = lone_tab.map_or(tabs::CROWDED_WIDTH, |(_, _, least)| least);
             let no_room = tabs::strip_is_folded(least, self.strip_folded.get(), lone, self.strip_room_real(), crate::scale::factor(), crate::scale::lens(controls::SM), self.chip_room_real());
             self.strip_folded.set(no_room);
@@ -1291,6 +1276,10 @@ impl Workspace {
         // (a strip with one chip in view and the rest behind the list of all tabs had its fade over that chip and its x, b4535), while a chip that is cut with no fade was a hard edge inside a round
         // end (the chip and a speck of its badge stood in the corner). Its outer corners are the capsule's end, so it is not a block that stands out of it (`edge_fade`).
         let fade_ends = strip_cut::faded_ends((more_before, more_after), (self.strip_cut(true), self.strip_cut(false)), capsules || fades);
+        // The fade has round outer corners only at an end of the capsule: with the list of all tabs after the strip, or the pinned tabs and the machines before it, the strip is cut square in the middle of it.
+        let round_fades = strip_cut::round_ends(capsules, has_pins || host.is_some(), hidden && build_strip);
+        // A plate of a family that the strip cuts at such an end follows the capsule's arc (`strip_moves::run_outline`).
+        self.strip_moves.ends(round_fades);
 
         // Where the bar lays its pieces in capsules the window's own buttons have one too, as thick as the row's and as Rex lays it (`lights_capsule.rs`): the first piece stands clear of it.
         let lights_cap = lights_capsule::lights_capsule_of(capsules, at_foot, crate::caption::windows_window(), window.is_fullscreen(), left, capsule_h, self.sidebar.one_row.lights_size());
@@ -1494,8 +1483,8 @@ impl Workspace {
                                             div().absolute().top_0().bottom_0().left(px(shadow_room)).right(px(shadow_room)).child(mark)
                                         })),
                                 )
-                                .when(fade_ends.0, |this| this.child(edge_fade(fade_into, true, capsules)))
-                                .when(fade_ends.1, |this| this.child(edge_fade(fade_into, false, capsules))),
+                                .when(fade_ends.0, |this| this.child(edge_fade(fade_into, true, round_fades.0)))
+                                .when(fade_ends.1, |this| this.child(edge_fade(fade_into, false, round_fades.1))),
                         )
                 })
                 .when(hidden && build_strip, |this| {
@@ -1741,7 +1730,7 @@ impl Workspace {
                 }
             });
         // The bar at the window's foot is the same bar, put on the foot with what is the foot's own (`strip_bottom.rs`).
-        if at_foot { self.bar_on_the_foot(bar, self.strip_fill()) } else { bar.into_any_element() }
+        if at_foot { self.bar_on_the_foot(bar) } else { bar.into_any_element() }
     }
 
     /// The search: the one button that opens the palette. It is the last button of the head of the list while the list stands in the layout and the bar's own at its right end

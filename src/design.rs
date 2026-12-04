@@ -402,12 +402,6 @@ pub fn shadow(theme: &Theme, tone: Tone) -> Vec<BoxShadow> {
     shadow_in(theme.appearance == Appearance::Dark, tone)
 }
 
-/// What a tone casts when it stands at the window's FOOT: the same layers turned over, so that each falls up from the box onto what lies above it, as `shadow` falls down from a box at the top
-/// onto what lies below. A shadow that falls down from a bar that is the window's last row falls out of the window and is not seen (the bar at the foot that lies over the panes had none to show).
-pub fn shadow_up(theme: &Theme, tone: Tone) -> Vec<BoxShadow> {
-    shadow(theme, tone).into_iter().map(|layer| BoxShadow { offset: point(layer.offset.x, -layer.offset.y), ..layer }).collect()
-}
-
 /// The same for a place that knows only whether the window is dark (the library's menus).
 pub fn shadow_in(dark: bool, tone: Tone) -> Vec<BoxShadow> {
     match tone {
@@ -1035,6 +1029,19 @@ pub fn picked_fill(theme: &Theme, in_capsule: bool) -> Hsla {
     let least = (contrast(hover(theme, tone), holder) + OPEN_OVER_HOVER).max(if light { OPEN_TAB_LEAST } else { 1.0 });
     let step = (1..=40).map(|n| n as f32 / 100.0).find(|step| contrast(lit(theme, tone, *step), holder) >= least);
     wash_of(theme.text, step.unwrap_or(0.40))
+}
+
+/// How much of the text's colour the quiet plate under a Manager and its helpers is washed with: under the 6 per cent of a chip that is pointed at, so that a chip inside it is still lit when the
+/// pointer is on it, and far under the plate of the open tab (`picked_fill`).
+pub const GROUP_STEP: f32 = 0.05;
+
+/// The same for a person whose system asks for Increase contrast: the plate is the one mark of the group (it has no rim), and at 5 per cent it is not found.
+pub const GROUP_STEP_FIRM: f32 = 0.08;
+
+/// The fill of the quiet plate that holds a Manager's tab and its helpers as one thing (`workspace/strip_moves.rs`), over the capsule or the bar that holds it: a wash, so that it is the same step over
+/// every surface it can stand on, and with no rim, no shadow and no line of its own.
+pub fn group_fill(theme: &Theme) -> Hsla {
+    wash_of(theme.text, if crate::access::increase_contrast() { GROUP_STEP_FIRM } else { GROUP_STEP })
 }
 
 // ---- the place that takes what is carried ------------------------------------------------------------------------------

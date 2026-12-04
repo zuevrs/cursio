@@ -1,6 +1,6 @@
-//! The chip after a Manager's tab in the strip along the top (`strip_helpers.rs`, b1693), in windows of GPUI's test platform with plain panes that say how they stand (no program starts, no
-//! server is asked): the chip that counts the helpers and those that ask, the list that a press opens and what its lines do, the tabs of the helpers that are quiet leaving the strip while the
-//! ones that ask stay, the tab in front that never leaves, the keys that count the tabs that are in the strip, and the list at the side, which nests the rows itself and has no chip.
+//! The group of a Manager's helpers in the strip along the top (`strip_helpers.rs`, b1693), in windows of GPUI's test platform with plain panes that say how they stand (no program starts, no
+//! server is asked): the chip at the end of the group that counts the helpers that are folded, the list that a press opens and what its lines do, the tabs of the helpers that are quiet leaving the
+//! strip while the ones that ask stay, the tab in front that never leaves, the keys that count the tabs that are in the strip, and the list at the side, which nests the rows itself and has no chip.
 
 use super::trays::names_tests::{attach_seen_tab, pane_info, quiet_workspace, status_of};
 use super::*;
@@ -101,16 +101,15 @@ fn report(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> String {
 }
 
 #[gpui_kit::test]
-fn a_manager_whose_helpers_have_tabs_has_one_chip_after_its_tab_that_counts_them_and_those_that_ask(cx: &mut TestAppContext) {
+fn a_manager_whose_helpers_have_tabs_has_one_chip_at_the_end_of_its_group_that_counts_the_folded_ones(cx: &mut TestAppContext) {
     use AgentState::*;
     let opened = strip_with(cx, 62100, &[Waiting, Working, Done], TabsLayout::Horizontal);
     let chips = spots(cx, opened.1, "strip-helpers-");
-    assert!(chips.contains_key("strip-helpers-0"), "the Manager's tab has the chip: {:?}", chips.keys().collect::<Vec<_>>());
-    assert!(chips.contains_key("strip-helpers-asking-0"), "and it says that a helper asks: a dot and a number");
-    assert_eq!(chips.keys().filter(|name| !name.contains("asking")).count(), 1, "one chip, and none for a helper");
+    assert!(chips.contains_key("strip-helpers-0"), "the Manager's group has the chip: {:?}", chips.keys().collect::<Vec<_>>());
+    assert_eq!(chips.len(), 1, "one chip, and no dot or number on it for the helper that asks: that helper is a tab of the group: {:?}", chips.keys().collect::<Vec<_>>());
     let tabs = spots(cx, opened.1, "tab-");
-    let (manager, first, chip) = (tabs["tab-0"], tabs["tab-1"], chips["strip-helpers-0"]);
-    assert!(manager[0] < chip[0] && chip[0] < first[0], "the chip stands after the Manager's tab and before the next: {manager:?} {chip:?} {first:?}");
+    let (manager, asks, unseen, chip) = (tabs["tab-0"], tabs["tab-1"], tabs["tab-3"], chips["strip-helpers-0"]);
+    assert!(manager[0] < asks[0] && asks[0] < unseen[0] && unseen[0] < chip[0], "the Manager's tab, the helpers that stay, then the chip: {manager:?} {asks:?} {unseen:?} {chip:?}");
     assert!(report(cx, &opened).contains("strip helpers: manager (3 helpers, 1 ask, folded true, 1 behind it)"), "{}", report(cx, &opened));
     assert_eq!(tabs_drawn(cx, &opened), [0, 1, 3], "the helper that only works is behind the chip; the one that asks and the one that finished unseen keep their tabs");
 }
@@ -128,7 +127,7 @@ fn the_tabs_of_helpers_that_are_quiet_leave_the_strip_when_folded_and_the_one_th
     let manager = 62120;
     let opened = strip_with(cx, manager, &[Waiting, Working, Working], TabsLayout::Horizontal);
     fold(cx, &opened, manager, true);
-    assert_eq!(items(cx, &opened), [tabs::Item::Tab(0), tabs::Item::Helpers { head: 0, tabs: vec![2, 3], stand: vec![1] }, tabs::Item::Tab(1)], "the chip, and the helper that asks");
+    assert_eq!(items(cx, &opened), [tabs::Item::Tab(0), tabs::Item::Tab(1), tabs::Item::Helpers { head: 0, tabs: vec![2, 3], stand: vec![1], chip: true }], "the helper that asks, and the chip last");
     assert_eq!(tabs_drawn(cx, &opened), [0, 1], "the two that work have no chip of their own in the row");
     assert!(report(cx, &opened).contains("strip helpers: manager (3 helpers, 1 ask, folded true, 2 behind it)"), "{}", report(cx, &opened));
     fold(cx, &opened, manager, false);
@@ -147,6 +146,7 @@ fn a_helper_that_only_works_is_behind_the_chip_and_one_that_finished_is_never_pu
     let finished = strip_with(cx, 62140, &[Done, Done], TabsLayout::Horizontal);
     assert_eq!(tabs_drawn(cx, &finished), [0, 1, 2], "what finished wants a look and stays");
     assert!(report(cx, &finished).contains("0 behind it"), "{}", report(cx, &finished));
+    assert!(!spots(cx, finished.1, "strip-helpers-").contains_key("strip-helpers-0"), "nothing is folded and the person has not opened the line: no chip, the helpers are the group");
 }
 
 #[gpui_kit::test]
@@ -158,13 +158,13 @@ fn one_helper_that_asks_does_not_bring_the_others_out_of_the_chip(cx: &mut TestA
     assert!(report(cx, &opened).contains("strip helpers: manager (5 helpers, 1 ask, folded true, 4 behind it)"), "{}", report(cx, &opened));
     let order: Vec<_> = items(cx, &opened);
     assert_eq!(order.len(), 3, "{order:?}");
-    assert_eq!(crate::tabs::family_runs(&order), vec![(0, 2)], "and they are one run: the Manager's tab, the chip, the helper's tab");
+    assert_eq!(crate::tabs::family_runs(&order), vec![(0, 2)], "and they are one run: the Manager's tab, the helper's tab, the chip");
 }
 
 #[gpui_kit::test]
 fn a_line_of_helpers_that_have_said_nothing_is_folded_by_itself_and_the_chip_still_counts_them(cx: &mut TestAppContext) {
     let opened = strip_of(cx, 62145, vec![None, None], TabsLayout::Horizontal);
-    assert_eq!(items(cx, &opened), [tabs::Item::Tab(0), tabs::Item::Helpers { head: 0, tabs: vec![1, 2], stand: vec![] }], "nobody said anything: their tabs are behind the chip");
+    assert_eq!(items(cx, &opened), [tabs::Item::Tab(0), tabs::Item::Helpers { head: 0, tabs: vec![1, 2], stand: vec![], chip: true }], "nobody said anything: their tabs are behind the chip");
     assert_eq!(tabs_drawn(cx, &opened), [0]);
     assert!(report(cx, &opened).contains("strip helpers: manager (2 helpers, 0 ask, folded true, 2 behind it)"), "{}", report(cx, &opened));
     assert!(spots(cx, opened.1, "strip-helpers-").contains_key("strip-helpers-0"), "and the chip is the way to them");
@@ -268,15 +268,15 @@ fn a_chip_that_was_drawn_is_told_by_its_width_for_the_words_it_had_and_for_no_ot
     // The strip shares its room out once the chips have theirs, and what the words of a chip come to is for the person's language to say (his A1146, the bar pack): the room the chip took when
     // it was drawn is the room it takes, until its words change; a guess that stood 8 points over put his case into cells at 1100 points.
     let moves = crate::workspace::strip_moves::StripMoves::default();
-    assert_eq!(moves.chip_width(7, "2 helpers|1|0"), None, "a chip that was never drawn is guessed");
-    moves.chip_drawn(7, "2 helpers|1|0", 112.0);
-    assert_eq!(moves.chip_width(7, "2 helpers|1|0"), Some(112.0));
-    assert_eq!(moves.chip_width(7, "3 helpers|1|0"), None, "other words, other width");
-    assert_eq!(moves.chip_width(7, "2 helpers|2|0"), None, "another count of the ones that ask, another width");
-    assert_eq!(moves.chip_width(8, "2 helpers|1|0"), None, "another Manager's chip");
-    moves.chip_drawn(7, "3 helpers|1|0", 120.0);
-    assert_eq!(moves.chip_width(7, "3 helpers|1|0"), Some(120.0));
-    assert_eq!(moves.chip_width(7, "2 helpers|1|0"), None, "the last drawing is the one told");
+    assert_eq!(moves.chip_width(7, "+2"), None, "a chip that was never drawn is guessed");
+    moves.chip_drawn(7, "+2", 112.0);
+    assert_eq!(moves.chip_width(7, "+2"), Some(112.0));
+    assert_eq!(moves.chip_width(7, "+3"), None, "other words, other width");
+    assert_eq!(moves.chip_width(7, ""), None, "a chevron alone, another width");
+    assert_eq!(moves.chip_width(8, "+2"), None, "another Manager's chip");
+    moves.chip_drawn(7, "+3", 120.0);
+    assert_eq!(moves.chip_width(7, "+3"), Some(120.0));
+    assert_eq!(moves.chip_width(7, "+2"), None, "the last drawing is the one told");
 }
 
 // ---- the family and its list (his A1176c: «не нравится также как выглядит когда агент запускает агента») ----
@@ -317,9 +317,10 @@ fn the_line_that_shows_the_quiet_helpers_is_ticked_while_they_are_in_the_strip_a
     assert!(spots(cx, opened.1, "strip-helpers-tick").contains_key("strip-helpers-tick"), "the quiet helpers are in the strip: the line is ticked");
 }
 
-/// The width of the list of the helpers that a press on the chip of `manager` opens, when the helpers are called `names`: the width of its lines, which are the width of the list.
+/// The width of the list of the helpers that a press on the chip of `manager` opens, when the helpers are called `names`: the width of its lines, which are the width of the list. The helpers work and
+/// none asks, so they are folded behind the chip: a helper that asks stands in the group as a tab of its own, and a group whose helpers all ask has nothing behind a chip and none to press.
 fn list_width(cx: &mut TestAppContext, manager: PaneId, names: &[&str]) -> f32 {
-    let opened = strip_named(cx, manager, vec![Some(AgentState::Waiting); names.len()], names, TabsLayout::Horizontal);
+    let opened = strip_named(cx, manager, vec![Some(AgentState::Working); names.len()], names, TabsLayout::Horizontal);
     click(cx, opened.1, "strip-helpers-", "strip-helpers-0");
     settle(cx, opened.1);
     let rows = spots(cx, opened.1, "strip-helpers-row-");
@@ -339,14 +340,16 @@ fn the_list_is_as_wide_as_its_longest_line_and_not_padded_to_a_least_width(cx: &
 }
 
 #[gpui_kit::test]
-fn the_chip_of_a_family_is_quiet_while_the_helpers_work_and_has_a_dot_and_a_number_only_when_one_asks(cx: &mut TestAppContext) {
+fn the_chip_of_a_family_is_quiet_and_has_no_dot_for_the_helper_that_asks_for_that_helper_is_a_tab_of_the_group(cx: &mut TestAppContext) {
     use AgentState::*;
-    // His A1176c: «ONE quiet chip»: the number of helpers, and a dot only when one asks. The loader that it wore while helpers worked and none asked is gone: what they do is in the list, one word a line.
+    // His A1176c: «ONE quiet chip». The loader that it wore while helpers worked and none asked is gone: what they do is in the list, one word a line. The dot and the number of the helpers that ask went
+    // with the redone group: a helper that asks stands in the group as a tab of its own, so the chip said it a second time.
     let working = strip_with(cx, 62230, &[Working, Working], TabsLayout::Horizontal);
     let chips = spots(cx, working.1, "strip-helpers-");
     assert!(chips.contains_key("strip-helpers-0"), "the chip is there");
     assert!(!chips.keys().any(|name| name.contains("asking") || name.contains("busy")), "nobody asks: the chip has no dot and no loader: {:?}", chips.keys().collect::<Vec<_>>());
     drop(working);
     let asking = strip_with(cx, 62240, &[Waiting, Working], TabsLayout::Horizontal);
-    assert!(spots(cx, asking.1, "strip-helpers-").contains_key("strip-helpers-asking-0"), "a helper asks: the chip has the dot and the number");
+    assert!(!spots(cx, asking.1, "strip-helpers-").contains_key("strip-helpers-asking-0"), "a helper asks: it is a tab of the group and the chip has no number for it");
+    assert!(spots(cx, asking.1, "tab-").contains_key("tab-1"), "the one that asks has its tab");
 }

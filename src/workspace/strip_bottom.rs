@@ -14,7 +14,7 @@
 
 use super::*;
 use crate::config::{StripAt, TabsLayout};
-use crate::design::{self, Tone};
+use crate::design;
 
 /// Whether the bar of a window stands at the foot: the tabs are along the top (`tabs = "horizontal"`) and `strip_at` says `bottom`, in a window that is not in Zen mode (which has no bar at all) and is not a window
 /// of Windows (its bar is its caption). A window with the list of the vertical tabs has no strip to put anywhere, and a window under 480 points that is asked for the list shows its strip in the bar at the top, as ever.
@@ -101,20 +101,11 @@ impl Workspace {
 
     /// The bar at the window's foot, made once by `render_bar` (which sets its place: as wide as the window, `foot_row()` tall, standing on the window's foot, `foot_slide` of it below the edge while it comes, with the
     /// room before the first piece that the look keeps, `foot_lead`, and the window's own rim at its end) and given what is the foot's own here. A bar that hides lies OVER the panes, so it occludes (what is under it
-    /// does not hover or take a press) and has the list drawer's fill where the ground is solid (`drawer_fill`); on the Glass it has none and the layer under it is cut away (`layer_above_strip`). The fade is the
+    /// does not hover or take a press). It has no fill, shadow or line of its own: what lies under it is the scrim of `fullscreen_host.rs`, the one the bar along the top comes on, turned over. The fade is the
     /// row's own (`bar_row_hides`), which `render_bar` has put on it already.
-    pub(super) fn bar_on_the_foot(&self, bar: gpui_kit::Div, fill: Option<Hsla>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
+    pub(super) fn bar_on_the_foot(&self, bar: gpui_kit::Div) -> gpui_kit::AnyElement {
         let over = self.strip_hides();
-        probe::named(
-            // The shadow falls UP onto the panes: at the top a bar that lies over them casts down, and one that cast down at the foot cast it out of the window (nothing to see).
-            bar.when_some(fill.filter(|_| over), |this, fill| this.bg(fill).shadow(design::shadow_up(&theme, Tone::Floating)))
-                .when(over, |this| this.occlude())
-                // The line between the row and the panes that it lies over: the hairline that the list's drawer has at its edge.
-                .when(over, |this| this.child(div().absolute().left_0().right_0().top_0().h(px(1.0)).bg(design::edge(&theme, Tone::Ground)))),
-            || "strip-foot".to_string(),
-        )
-        .into_any_element()
+        probe::named(bar.when(over, |this| this.occlude()), || "strip-foot".to_string()).into_any_element()
     }
 
     /// How far below the window's bottom edge the bar at the foot begins to stand while `out` of it is there: the slide of the strip (`design::STRIP_SLIDE`, toward its own edge) for what is missing.

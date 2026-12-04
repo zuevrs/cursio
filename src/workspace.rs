@@ -3673,7 +3673,7 @@ impl Render for Workspace {
         // A list that hides is not in the layout (`edges` are 0); its drawer, when it is up, lies over the panes (`sidebar_hide.rs`).
         let drawer = self.hide_frame(window, cx);
         // The strip of the horizontal tabs that hides is looked at the same way: how far out it is, when it hides (`strip_hide.rs`).
-        let strip_out = self.strip_frame(window, cx);
+        self.strip_frame(window, cx);
         // The top buttons that come only under the pointer while the list is away (`chrome_pill.rs`): decided before the one row is, which asks whether it has a corner.
         let chrome = self.chrome_frame(window, cx);
         // The files and the changes take the right of what is left (beside the sidebar when it is at the right: from the window's edge, the list, then the panel), and the panes what is
@@ -4062,14 +4062,9 @@ impl Render for Workspace {
         let drawer = drawer.filter(|_| edges.list() <= 0.0 && leaving.is_none());
         let drawer_fill = self.drawer_fill();
         let design_size = (f32::from(viewport.width), f32::from(viewport.height));
-        // The bar at the window's foot that hides is over the panes while it is up or on its way, and the same is done for it on the Glass: its strip of the layer is cut away (`layer_above_strip`).
-        let strip_over = strip_out.filter(|out| *out > 0.0 && at_foot);
         root = match drawer {
             Some((out, width)) if drawer_fill.is_none() => self.layer_beside_drawer(root, layer, width, out, design_size, window.viewport_size()),
-            _ => match strip_over {
-                Some(out) if drawer_fill.is_none() => self.layer_above_strip(root, layer, out, design_size, window.viewport_size()),
-                _ => self.slide_layer(root, layer, design_size),
-            },
+            _ => self.slide_layer(root, layer, design_size),
         };
         // While the person's own pages in the Browser are the system's view, everything laid over the panes below is one layer drawn with `deferred`: the window's composition puts
         // the view between the panes and that layer, so a menu, a sheet or the palette is over the page and not under it. With the pictures nothing is changed.

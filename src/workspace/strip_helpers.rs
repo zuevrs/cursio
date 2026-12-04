@@ -1,13 +1,13 @@
 //! The helpers of a Manager in the horizontal strip (`design38_helpers_fold`, plan T3, b1693). A strip is a row of chips and cannot nest, as the vertical list does (`nest_rows.rs`), so a
-//! Manager whose helpers have tabs of their own has ONE chip after its tab: it says how many helpers there are and how many of them ask (or that they work), and it opens a list of them. The
-//! tabs of the helpers leave the strip and the ones that need a look stay in it, as a tab of their own, right after the chip, so that the Manager, its chip and those tabs are one run of
-//! chips with one hairline round them (`strip_nest.rs` tells which stay; `tabs::family_runs`, `strip_moves.rs`); a helper that is in front is never put away. The fold is the list's and the
-//! Sessions panel's own memory (`family_open`): a press on the line of the list that folds or opens is seen in all three places.
+//! Manager whose helpers have tabs of its own is ONE group of chips: its own tab first, then the helpers that need a look (a smaller pill each, `strip_capsules::helper_pill`), then ONE chip at the end
+//! that stands for the helpers that are folded away and opens a list of all of them. The group lies on one quiet plate (`strip_moves.rs`) and has no line inside it, so a helper is never taken for a
+//! peer of its Manager's neighbours. The chip says only how many are folded (`+3`) and has no number for the ones that ask: those stand in the group as tabs of their own, so saying them twice was
+//! the fault of the old chip (`strip_nest.rs` tells which stay; `tabs::family_runs`). A group with nothing folded has no chip unless the person opened the line, and then the chip is how it is
+//! folded again. The fold is the list's and the Sessions panel's own memory (`family_open`): a press on the line of the list that folds or opens is seen in all three places.
 //!
 //! The window works out the nests once for a frame (`refresh_strip_nests`, before the strip is asked what it shows) and keeps them by the number of the tab, so that what the keys and the
 //! notices ask (`tab_folded`) and what the strip draws (`strip_items`) are told by one answer without a window to ask.
 
-use super::nest_rows::helpers_words;
 use super::tab_words::state_word;
 use super::*;
 use crate::design::Tone;
@@ -19,8 +19,6 @@ use std::rc::Rc;
 pub(super) const LAYER: &str = "strip-helpers-menu";
 /// What the chip is besides its words: the room round them (`CAPSULE_ROOM` at each end), the gap and the chevron (`controls::chip`).
 const CHIP_BESIDES: f32 = 2.0 * controls::CAPSULE_ROOM + controls::XS + controls::ICON_SMALL;
-/// What the dot and the number of the helpers that ask add to the chip.
-const CHIP_ASKING: f32 = 2.0 * controls::XS + 7.0 + 8.0;
 /// The list is never taller than this: more helpers than fit scroll. It is as wide as its widest line and no wider (his A1176c: 265 points for two lines).
 const MENU_MOST: f32 = 424.0;
 /// The room of the mark in a line of the list, which is the room of the picture in a line of every menu (`controls::menu_line`): the dot of a helper and the tick of the line that shows the quiet ones
@@ -41,17 +39,22 @@ pub(super) enum HelpersDo {
     Fold,
 }
 
-/// What the chip of `nest` says, as one key: its words and how many helpers ask. A chip that was drawn with this key has the width it was measured at (`StripMoves::chip_drawn`).
-fn chip_key(nest: &Nest) -> String {
-    format!("{}|{}", helpers_words(nest.kids.len()), nest.asking)
+/// What the chip says: how many helpers are folded behind it as `+3`, and no words when none are (the person opened the line, and the chip is the way to fold it again: a chevron alone).
+fn chip_words(folded: usize) -> String {
+    if folded == 0 { String::new() } else { format!("+{folded}") }
 }
 
-/// How much of the strip's room the chip of `nest` takes with the gap after it: its words as wide as they are, and the dot and the number where some helper asks. A guess, for the first frame
-/// and the one after the words change (a chip that was drawn is told by its width, `Workspace::helper_chips_room`): it is a point or two over the width of English words and under that of
-/// longer ones, and the tabs share what is left, with the strip laid out by the room it really has.
-fn chip_room(nest: &Nest) -> f32 {
-    let words = unicode_width::UnicodeWidthStr::width(helpers_words(nest.kids.len()).as_str()) as f32;
-    words * 6.2 + CHIP_BESIDES + if nest.asking > 0 { CHIP_ASKING } else { 0.0 } + tabs::GAP
+/// What the chip says, as one key. A chip that was drawn with this key has the width it was measured at (`StripMoves::chip_drawn`).
+fn chip_key(folded: usize) -> String {
+    chip_words(folded)
+}
+
+/// How much of the strip's room the chip that stands for `folded` helpers takes with the gap before it and the room that its group keeps past it: its words as wide as they are. A guess, for the first
+/// frame and the one after the words change (a chip that was drawn is told by its width, `Workspace::helper_chips_room`): it is a point or two over the width of figures and under that of longer
+/// ones, and the tabs share what is left, with the strip laid out by the room it really has.
+fn chip_room(folded: usize) -> f32 {
+    let words = unicode_width::UnicodeWidthStr::width(chip_words(folded).as_str()) as f32;
+    words * 6.8 + CHIP_BESIDES - if folded == 0 { controls::XS } else { 0.0 } + strip_capsules::PLATE_GAP + tabs::GAP
 }
 
 /// A line of the list in the recipe of a line of a menu (`controls::menu_line`): `MENU_ROW` tall, the room of a picture first (`mark`; with none the room stays empty, so the words stand where they do
@@ -146,7 +149,7 @@ impl Workspace {
                 let head = place(nest.head)?;
                 let behind = nest.away.iter().filter_map(|id| place(*id)).filter(|ix| *ix != self.active).collect();
                 let kids = nest.kids.iter().filter_map(|id| place(*id)).collect();
-                Some(tabs::HelperChip { head, behind, kids })
+                Some(tabs::HelperChip { head, behind, kids, open: !nest.folded })
             })
             .collect()
     }
@@ -156,16 +159,21 @@ impl Workspace {
         ix != self.active && self.tabs.get(ix).is_some_and(|tab| !tab.pinned && self.strip_nests.iter().any(|nest| nest.away.contains(&tab.id)))
     }
 
-    /// How much of the strip's room the chips among `items` take, with the gap after each: the width a chip came out when it was last drawn with the words it has now, in design points,
-    /// and the guess of `chip_room` for one that was not.
+    /// How much of the strip's room the ends of groups among `items` take, as laid out: what a chip takes with the gap before it and the room that its group keeps past it, the width it came out when it
+    /// was last drawn with the words it has now, in design points, or the guess of `chip_room` for one that was not; a group with no chip takes only that room.
     pub(super) fn helper_chips_room(&self, items: &[tabs::Item]) -> f32 {
         items
             .iter()
             .filter_map(|item| match item {
-                tabs::Item::Helpers { head, .. } => self.tabs.get(*head).and_then(|tab| self.strip_nest_of(tab.id)),
+                tabs::Item::Helpers { head, tabs: behind, chip, .. } => Some((self.tabs.get(*head)?.id, behind.len(), *chip)),
                 _ => None,
             })
-            .map(|nest| self.strip_moves.chip_width(nest.head, &chip_key(nest)).map_or_else(|| chip_room(nest), |real| crate::scale::design(real) + tabs::GAP))
+            .map(|(id, folded, chip)| {
+                if !chip {
+                    return strip_capsules::PLATE_GAP;
+                }
+                self.strip_moves.chip_width(id, &chip_key(folded)).map_or_else(|| chip_room(folded), |real| crate::scale::design(real) + strip_capsules::PLATE_GAP + tabs::GAP)
+            })
             .sum()
     }
 
@@ -177,50 +185,32 @@ impl Workspace {
         self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER && menu.tab == Some(id))
     }
 
-    /// The chip after the tab of a Manager: how many helpers it has, and a dot and the number of those that ask, in the words of a state that needs a person, and nothing more: it is the ONE quiet chip
-    /// of a family (his A1176c), and what the helpers do is in the list under it, one word a line. It is a chip of the strip like any other, at the height of the tabs it stands among (a plate of its
-    /// capsule when its list is open), and has no tooltip: the words on it are all there is to say (his A1146c: a tip that says the chip again is a thing drawn twice). A press opens the list of
-    /// them under the chip; a right press is the Manager's tab's own menu. `run` is the family it stands in, `divider` the line in the gap before it and `off` whether it stands off the chip before it
-    /// and the one after it by the room that the hairline of the family takes (`bar.rs`, `stand_off`).
-    pub(super) fn helpers_chip(&self, head: usize, chip_h: f32, run: Option<usize>, divider: Option<gpui_kit::Div>, off: (bool, bool), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The end of the group of the Manager whose tab is `head`, which stands last in it (`tabs::Item::Helpers`): the chip that says how many helpers are folded behind it (`folded`, as `+3`) when there
+    /// is one (`chip`), in the pill of a helper, the Manager's chip less the room of its group's plate (`strip_capsules::helper_pill`). It has no tooltip: the words on it are all there is to say (his A1146c:
+    /// a tip that says the chip again is a thing drawn twice), and the list under it says each helper once. A press opens the list of all the helpers under the chip; a right press is the Manager's
+    /// tab's own menu. `run` is the family it stands in, whose plate takes in the room kept past the end (`group_end`).
+    pub(super) fn helpers_chip(&self, head: usize, folded: usize, chip: bool, chip_h: f32, run: Option<usize>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let room = px(crate::design::rhythm::RIM);
         let Some(id) = self.tabs.get(head).map(|tab| tab.id) else {
             return div().into_any_element();
         };
-        let Some(nest) = self.strip_nest_of(id) else {
-            return div().into_any_element();
-        };
+        if !chip {
+            return self.group_end(run, chip_h, None);
+        }
         let open = self.helpers_open(head);
         // Where the chip stands when it is drawn, so that the list hangs under its left edge and not where the press happened to land on it.
         let seen: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
         let place = seen.clone();
         // How wide it comes out is kept for the strip's room (`helper_chips_room`).
-        let (moves, key) = (self.strip_moves.clone(), chip_key(nest));
-        let asking = (nest.asking > 0).then(|| {
-            probe::named(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::XS))
-                    .child(widgets::dot(mark::Status::Needs.colour(theme), LINE_DOT))
-                    .child(div().whitespace_nowrap().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(mark::Status::Needs.word_colour(theme)).child(SharedString::from(nest.asking.to_string()))),
-                move || format!("strip-helpers-asking-{head}"),
-            )
-        });
-        probe::named(
-            controls::chip(("strip-helpers", id), helpers_words(nest.kids.len()), theme)
-                .capsule(chip_h)
+        let (moves, key) = (self.strip_moves.clone(), chip_key(folded));
+        let pill = probe::named(
+            controls::chip(("strip-helpers", id), chip_words(folded), theme)
+                .capsule(strip_capsules::helper_pill(chip_h))
                 .px(px(controls::CAPSULE_ROOM))
                 .on(Tone::Ground)
-                .children(asking)
                 .chevron()
                 .selected(open)
-                .children(divider)
-                .when(off.0, |chip| chip.ml(room))
-                .when(off.1, |chip| chip.mr(room))
-                .when_some(run, |chip, run| chip.child(self.measure_member(run)))
+                .when(folded == 0, |chip| chip.gap(px(0.0)))
                 .child(
                     gpui_kit::canvas(
                         move |bounds, _, _| {
@@ -245,8 +235,25 @@ impl Workspace {
                     }),
                 ),
             move || format!("strip-helpers-{head}"),
-        )
-        .into_any_element()
+        );
+        self.group_end(run, chip_h, Some(pill.into_any_element()))
+    }
+
+    /// The end of a group: the room that the group's plate keeps past its last pill (`strip_capsules::PLATE_GAP`, so that the plate's end is concentric with the pill's), with the chip in it when there is
+    /// one. It is as tall as the Manager's chip, so the plate that is laid from the boxes of its members is as tall as the Manager's chip too (`StripMoves::paint_groups`). With no chip it draws nothing and
+    /// takes back the strip's gap before it (`tabs::GAP`), so that the last helper's tab stands where it would with no end at all.
+    fn group_end(&self, run: Option<usize>, chip_h: f32, chip: Option<gpui_kit::AnyElement>) -> gpui_kit::AnyElement {
+        div()
+            .relative()
+            .flex_none()
+            .flex()
+            .items_center()
+            .h(px(chip_h))
+            .pr(px(strip_capsules::PLATE_GAP))
+            .when(chip.is_none(), |end| end.ml(px(-tabs::GAP)))
+            .children(chip)
+            .when_some(run, |end, run| end.child(self.measure_member(run)))
+            .into_any_element()
     }
 
     /// Opens the list under the chip of the Manager whose tab is `head`, or puts it away when it is open.

@@ -26,6 +26,8 @@ pub(super) struct StripMoves {
     /// its room out once the chips have theirs, and what a chip's words come to is for the person's language to say, so a chip that was drawn is told by its width and not by a guess
     /// (`strip_helpers::chip_room` is the guess for one that was not, or whose words have changed since).
     chips: RefCell<std::collections::HashMap<u64, (String, f32)>>,
+    /// Which ends of the strip are an end of its capsule, as this frame laid the bar out (`strip_cut::round_ends`): a plate of a family that the strip cuts there follows the capsule's round end.
+    round: Cell<(bool, bool)>,
     /// The plate as the frames before left it.
     plate: super::sidebar::PlateMemory,
 }
@@ -49,6 +51,11 @@ impl StripMoves {
     /// No tab is pinned in this frame: there is no row of pinned chips to be held with.
     pub(super) fn no_pins(&self) {
         self.pins.set(None);
+    }
+
+    /// Which ends of the strip are an end of its capsule in this frame (`strip_cut::round_ends`).
+    pub(super) fn ends(&self, round: (bool, bool)) {
+        self.round.set(round);
     }
 
     /// A chip of the family run `run` says where it stands: the run's box grows to hold it.
@@ -107,17 +114,21 @@ fn measuring(give: impl Fn(Bounds<Pixels>) + 'static) -> gpui_kit::AnyElement {
     canvas(move |bounds, _, _| give(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full().into_any_element()
 }
 
-/// The box of the hairline round a run of chips that stands at `run` while the strip shows `view`: the run with `room` round it, and where the run goes on past the view at an end, that end moved out
-/// of sight by the height of the line, so that what is seen there is the straight line going on under the strip's fade and no arc. The arc of an end that the view cuts is the cut of the clip and not the
+/// The box of the plate under a run of chips that stands at `run` while the strip shows `view`: the run with `room` round it, and where the run goes on past the view at an end, that end moved out
+/// of sight by the height of the plate, so that what is seen there is the plate going on under the strip's fade and no arc. The arc of an end that the view cuts is the cut of the clip and not the
 /// end of the run, and at the strip's edge it stood as a second line (his case at 860 points, where the Manager's tab is scrolled out and its chip is the first thing seen).
-fn run_outline(run: Bounds<Pixels>, view: Bounds<Pixels>, room: Pixels) -> Bounds<Pixels> {
+///
+/// `round` says which ends of the view are an end of the strip's capsule (`strip_cut::round_ends`): the capsule's own end is round, and the clip is a box, so a plate that went on under the fade
+/// there showed its square corners outside the arc of the capsule. At such an end the plate stops at the view, with the arc of its own height, which lies in the capsule's: the capsule's end
+/// seems filled by it, and the fade lies over it as it lies over the capsule. Where the strip ends in the middle of the capsule the fade is square and the plate goes on under it.
+fn run_outline(run: Bounds<Pixels>, view: Bounds<Pixels>, room: Pixels, round: (bool, bool)) -> Bounds<Pixels> {
     let (top, height) = (run.origin.y - room, run.size.height + room * 2.0);
     let (mut left, mut right) = (run.origin.x - room, run.origin.x + run.size.width + room);
     if left < view.origin.x {
-        left = view.origin.x - height;
+        left = if round.0 { view.origin.x } else { view.origin.x - height };
     }
     if right > view.origin.x + view.size.width {
-        right = view.origin.x + view.size.width + height;
+        right = if round.1 { view.origin.x + view.size.width } else { view.origin.x + view.size.width + height };
     }
     Bounds::new(point(left, top), size(right - left, height))
 }
@@ -163,8 +174,8 @@ impl Workspace {
         measuring(move |bounds| moves.picked.set(Some(bounds)))
     }
 
-    /// A chip that stands in a family of chips (`tabs::family_runs`: a Manager's tab, its chip of helpers and the helpers that stay in the strip) says where it stands, for the hairline that is
-    /// drawn round the run (`StripMoves::paint_families`).
+    /// A chip that stands in a family of chips (`tabs::family_runs`: a Manager's tab, the helpers that stay in the strip and the end of the group) says where it stands, for the quiet plate that is
+    /// laid under the run (`StripMoves::paint_groups`).
     pub(super) fn measure_member(&self, run: usize) -> gpui_kit::AnyElement {
         let moves = self.strip_moves.clone();
         measuring(move |bounds| moves.member(run, bounds))
@@ -175,8 +186,8 @@ impl Workspace {
     /// and it takes no press. It is painted, not laid out: where a chip stands is only known once the chips are placed, and a plate that was put where the frame before
     /// found it would trail the chips by a frame while the strip moves. The canvas forgets the last chip in its own prepaint, which comes before the chips'.
     ///
-    /// `in_capsule` is whether the tabs stand in a capsule of their own (`strip_capsules.rs`): the capsule is the holder, with the one hairline, and the plate and the chips of the families draw none
-    /// of their own (`Surface::picked_pill_in_plate`).
+    /// `in_capsule` is whether the tabs stand in a capsule of their own (`strip_capsules.rs`): the capsule is the holder, with the one hairline, and the plate of the open tab draws none of its own
+    /// (`Surface::picked_pill_in_plate`); the plates of the families never have a line, in a capsule or out of it.
     pub(super) fn strip_plate(&self, in_capsule: bool) -> gpui_kit::AnyElement {
         let moves = &self.strip_moves;
         let (front, theme, scroll) = (moves.front.get(), self.theme, self.tab_scroll.clone());
@@ -187,9 +198,7 @@ impl Workspace {
                 forget.runs.borrow_mut().clear();
             },
             move |_, (), window, _| {
-                if !in_capsule {
-                    draw.paint_families(&scroll, &theme, window);
-                }
+                draw.paint_groups(&scroll, &theme, window);
                 draw.paint_plate(front, &scroll, &theme, in_capsule, window);
             },
         )
@@ -200,27 +209,27 @@ impl Workspace {
 }
 
 impl StripMoves {
-    /// The hairline round each family of chips: a capsule that hugs its chips (as tall as they are, and the hairline on each side: `rhythm::RIM`) in the one rim of what floats
-    /// (`design::edge`), and no fill, no shadow and no second line. A Manager's tab, its chip and the helpers that stay with them are inside it as one thing. It is for a strip that stands flat on the
-    /// bar: where the tabs stand in a capsule of their own that capsule is the one ring, and a family inside it would be a second (`strip_plate`). It is painted under the chips and the plate, from where
-    /// this frame put the chips.
-    fn paint_families(&self, scroll: &ScrollHandle, theme: &Theme, window: &mut Window) {
+    /// The quiet plate under each family of chips: ONE fill (`design::group_fill`) as tall as the Manager's chip, which is the tallest of the run (the helpers' pills are a step smaller and lie in it, `strip_capsules::helper_pill`),
+    /// with the corner of its own half height, and no rim, no shadow and no line of its own. It is the same where the tabs stand in a capsule and where they stand flat on the bar, so that a Manager and its
+    /// helpers read as one thing at either edge and never as peers of the tabs beside them. It is painted under the chips and the plate of the open tab, from where this frame put the chips, and in the strip's own
+    /// clip: a run that goes on past the view has that end out of sight (`run_outline`), so that no arc is cut at the strip's edge, or, where that edge is the capsule's own round end, it ends in the
+    /// capsule's arc and no square corner stands out of it.
+    fn paint_groups(&self, scroll: &ScrollHandle, theme: &Theme, window: &mut Window) {
         let runs = self.runs.borrow();
         if runs.iter().all(Option::is_none) {
             return;
         }
-        let room = gpui_kit::px(crate::scale::lens(design::rhythm::RIM));
-        let ink = design::edge(theme, design::Tone::Floating);
-        // The run is `room` taller than the strip's own view on each side, and a mask that is the view alone cut the ends of its arcs short of the rim.
-        let view = scroll.bounds();
-        let mask = Bounds::new(point(view.origin.x, view.origin.y - room), size(view.size.width, view.size.height + room * 2.0));
-        window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+        let ink = design::group_fill(theme);
+        let (view, round) = (scroll.bounds(), self.round.get());
+        window.with_content_mask(Some(ContentMask { bounds: view }), |window| {
             for run in runs.iter().flatten() {
-                let bounds = run_outline(*run, view, room);
-                let corner = gpui_kit::px(crate::scale::lens(design::capsule_corner(crate::scale::design(f32::from(run.size.height + room * 2.0)))));
-                // The line's own colour, with no alpha, behind it: `outline` has transparent black there, and the quad's edge is mixed between its background and its border, so on an arc every
-                // pixel that was not whole came out darker than the ink (178 of 255 where the rim of a plate reads 228 on the Light look, and nothing to see on the Dark one).
-                window.paint_quad(outline(bounds, ink, BorderStyle::default()).corner_radii(Corners::all(corner)).background(Hsla { a: 0.0, ..ink }));
+                let bounds = run_outline(*run, view, gpui_kit::px(0.0), round);
+                // A run that lies wholly past an end that is the capsule's has nothing in view.
+                if bounds.size.width <= gpui_kit::px(0.0) {
+                    continue;
+                }
+                let corner = gpui_kit::px(crate::scale::lens(design::capsule_corner(crate::scale::design(f32::from(bounds.size.height)))));
+                window.paint_quad(fill(bounds, ink).corner_radii(Corners::all(corner)));
             }
         });
     }
@@ -285,24 +294,44 @@ mod tests {
     #[test]
     fn a_run_that_stands_whole_in_the_view_is_outlined_with_its_room_and_nothing_else() {
         let (view, run, room) = (at(0.0, 600.0), at(100.0, 300.0), px(2.0));
-        let outline = run_outline(run, view, room);
-        assert_eq!(outline.origin, point(run.origin.x - room, run.origin.y - room));
-        assert_eq!(outline.size, size(run.size.width + room * 2.0, run.size.height + room * 2.0));
+        for round in [(false, false), (true, true)] {
+            let outline = run_outline(run, view, room, round);
+            assert_eq!(outline.origin, point(run.origin.x - room, run.origin.y - room));
+            assert_eq!(outline.size, size(run.size.width + room * 2.0, run.size.height + room * 2.0));
+        }
     }
 
     #[test]
     fn a_run_that_goes_on_past_the_view_has_that_end_out_of_sight_so_that_no_arc_is_cut_at_the_edge() {
         let (view, room) = (at(100.0, 400.0), px(2.0));
         let (left_run, right_run, both_run) = (at(60.0, 200.0), at(300.0, 400.0), at(50.0, 700.0));
-        let left = run_outline(left_run, view, room);
+        let left = run_outline(left_run, view, room, (false, false));
         assert!(left.origin.x <= view.origin.x - left.size.height, "the arc is as wide as the line is tall, and it lies out of the view");
         assert_eq!(left.origin.x + left.size.width, left_run.origin.x + left_run.size.width + room, "the end that is in view stays where it was");
-        let right = run_outline(right_run, view, room);
+        let right = run_outline(right_run, view, room, (false, false));
         assert!(right.origin.x + right.size.width >= view.origin.x + view.size.width + right.size.height);
         assert_eq!(right.origin.x, right_run.origin.x - room);
-        let both = run_outline(both_run, view, room);
+        let both = run_outline(both_run, view, room, (false, false));
         assert!(both.origin.x <= view.origin.x - both.size.height && both.origin.x + both.size.width >= view.origin.x + view.size.width + both.size.height);
         assert_eq!((both.origin.y, both.size.height), (left.origin.y, left.size.height), "the line keeps its height");
+    }
+
+    #[test]
+    fn a_run_that_the_capsules_own_end_cuts_stops_at_the_view_and_a_run_wholly_past_it_has_nothing_in_view() {
+        let (view, room) = (at(100.0, 400.0), px(0.0));
+        let (left_run, right_run, both_run) = (at(60.0, 200.0), at(300.0, 400.0), at(50.0, 700.0));
+        let left = run_outline(left_run, view, room, (true, false));
+        assert_eq!((left.origin.x, left.origin.x + left.size.width), (view.origin.x, left_run.origin.x + left_run.size.width), "the cut end is the view's edge, the other end stays");
+        let right = run_outline(right_run, view, room, (false, true));
+        assert_eq!((right.origin.x, right.origin.x + right.size.width), (right_run.origin.x, view.origin.x + view.size.width));
+        let both = run_outline(both_run, view, room, (true, true));
+        assert_eq!((both.origin.x, both.size.width), (view.origin.x, view.size.width), "a run that goes on past both ends fills the view");
+        let past = run_outline(at(-300.0, 200.0), view, room, (true, true));
+        assert!(past.size.width <= px(0.0), "a run wholly before the view has no width in it");
+        // An end that is not the capsule's is moved out of sight whichever way the other end is.
+        let mixed = run_outline(both_run, view, room, (true, false));
+        assert_eq!(mixed.origin.x, view.origin.x);
+        assert!(mixed.origin.x + mixed.size.width >= view.origin.x + view.size.width + mixed.size.height);
     }
 
     #[test]

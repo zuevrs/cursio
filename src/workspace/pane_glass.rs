@@ -64,11 +64,6 @@ pub(crate) fn supported() -> bool {
 const TINT_SHARE: f32 = 0.5;
 
 impl Workspace {
-    /// Whether the bar that hides is over the panes at the window's foot now, up or on its way: its strip of the panes' layer is cut away (`layer_above_strip`).
-    fn strip_is_over_the_panes(&self) -> bool {
-        self.strip_hides() && self.bar_at_foot() && self.strip_out() > 0.0
-    }
-
     /// Gives the system the layers of this frame. `render_panes` says which panes stand still (the ones that a zoom or a split does not carry in a box).
     pub(super) fn place_pane_glass(&self, panes: &[(PaneId, Rect)], carried: &[PaneId], window: &Window) {
         let board = self.overview.is_some();
@@ -82,7 +77,7 @@ impl Workspace {
                 still: !carried.contains(pane),
             })
             .collect();
-        let calm = !self.panes_are_sliding() && !self.drawer_is_drawn() && !self.strip_is_over_the_panes();
+        let calm = !self.panes_are_sliding() && !self.drawer_is_drawn();
         let layers = plan(self.config.pane_glass, self.theme.glass, calm, &cards);
         #[cfg(test)]
         tests::note(&layers);

@@ -5,25 +5,22 @@
 use super::*;
 
 impl Workspace {
-    /// The tab that stands alone in the strip (the chips of a Manager's helpers beside it aside), if one does: its place, the width that its chip needs to read its name whole (`tabs::lone_need`: the chip's
-    /// own parts and the tab's title, the title capped at the longest name that an agent has by default) and the room that the strip must have for the tab to be drawn at all (`tabs::lone_least`, which is
-    /// never under that of a tab in a crowd). Pinned and renamed tabs have their own widths and ask for none.
+    /// The tab that stands alone in the strip (`tabs::alone_tab`: a Manager with the chip of its helpers after it is a group, not a lone tab), if one does: its place, the width that its chip needs to read
+    /// its name whole (`tabs::lone_need`: the chip's own parts and the tab's title, the title capped at the longest name that an agent has by default) and the room that the strip must have for the tab to
+    /// be drawn at all (`tabs::lone_least`, which is never under that of a tab in a crowd). Pinned and renamed tabs have their own widths and ask for none.
     pub(super) fn lone_tab_least(&self, window: &Window, items: &[tabs::Item], words: &[(String, Option<String>)]) -> Option<(usize, f32, f32)> {
-        let mut shown = items.iter().filter(|item| !matches!(item, tabs::Item::Helpers { .. }));
-        let (Some(tabs::Item::Tab(ix)), None) = (shown.next(), shown.next()) else {
-            return None;
-        };
-        let tab = self.tabs.get(*ix)?;
+        let ix = tabs::alone_tab(items)?;
+        let tab = self.tabs.get(ix)?;
         if tab.pinned || self.renaming.as_ref().is_some_and(|renaming| renaming.tab == tab.id) {
             return None;
         }
-        let (name, folder) = words.get(*ix)?;
+        let (name, folder) = words.get(ix)?;
         let title = super::tab_words::title_width(window, name, folder.as_deref());
         let longest = crate::vendors::all().iter().map(|vendor| super::tab_words::title_width(window, vendor.spec().display_name, None)).fold(0.0, f32::max);
         let stack = mark::stack::width(mark::stack::STRIP, self.float.panes(tab).len());
         // The chip of a tab in a strip that hides is the plate of its capsule (`chip_height`, `strip_capsules::plate_in`), and its rooms follow its height.
         let chip = self.chip_height();
         let chrome = super::bar::mark_room_in(chip) + stack + controls::SM + super::bar::CLOSE_GAP + controls::ICON_BUTTON_SMALL + super::bar::close_after_in(chip);
-        Some((*ix, tabs::lone_need(chrome, title, longest), tabs::lone_least(chrome, title, longest)))
+        Some((ix, tabs::lone_need(chrome, title, longest), tabs::lone_least(chrome, title, longest)))
     }
 }

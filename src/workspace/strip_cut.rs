@@ -16,9 +16,26 @@ pub(super) fn faded_ends(goes_on: (bool, bool), cut: (bool, bool), covers: bool)
     (covers && goes_on.0 && cut.0, covers && goes_on.1 && cut.1)
 }
 
+/// Which faded ends of the strip lie at an end of their capsule, `(start, end)`: there the fade's outer corners are the capsule's own round ones (`bar::edge_fade`). The strip begins the
+/// capsule unless the row of pinned tabs or the machines' chips stand before it (`tabs_before`), and it ends it unless the list of all tabs stands after it (`list_after`). Where the strip
+/// is cut in the middle of the capsule the fade is square: a round one leaves the corners of what lies under it showing there, and the plate of a Manager's group stood out of the end of a
+/// crowded strip as a block with square corners.
+pub(super) fn round_ends(in_capsule: bool, tabs_before: bool, list_after: bool) -> (bool, bool) {
+    (in_capsule && !tabs_before, in_capsule && !list_after)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fade_is_round_only_at_an_end_of_the_capsule() {
+        assert_eq!(round_ends(true, false, false), (true, true), "the strip alone in its capsule: both ends are the capsule's");
+        assert_eq!(round_ends(true, false, true), (true, false), "the list of all tabs after it: the right end is cut in the middle of the capsule");
+        assert_eq!(round_ends(true, true, false), (false, true), "pinned tabs before it: so is the left end");
+        assert_eq!(round_ends(true, true, true), (false, false));
+        assert_eq!(round_ends(false, false, false), (false, false), "no capsule, no round end");
+    }
 
     /// A strip from 250 to 452 that holds exactly one chip of 202 points, as a window of 700 does, with the next chip four points past its end.
     const VIEW: (f32, f32) = (250.0, 452.0);

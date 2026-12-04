@@ -380,26 +380,29 @@ pub fn label_of(name: &str) -> (String, f32) {
     (shown, width)
 }
 
-/// What the strip of tabs shows: a tab, one chip for a run of the tabs of a project that is folded, or the chip after a Manager's tab that stands for its helpers.
+/// What the strip of tabs shows: a tab, one chip for a run of the tabs of a project that is folded, or the end of a Manager's group, which is the chip that stands for the helpers that are folded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
     Tab(usize),
     /// The tabs (by their places) that the chip stands for, and the project they are of.
     Folded { root: PathBuf, tabs: Vec<usize> },
-    /// The chip after the tab `head` of a Manager whose helpers have tabs in the strip (`strip_nest.rs`): it says how many there are and how many ask, and opens a list of them. `tabs` are the
-    /// places of the helpers' tabs that stand behind it and are no chip of the row now (the quiet ones, while the line of helpers is folded). `stand` are the places of the helpers' tabs that
-    /// stay in the strip: they are the next items after the chip, so that the Manager's tab, its chip and these tabs are ONE run (`family_runs`) and a helper's tab is never found among
-    /// the peers of its Manager.
-    Helpers { head: usize, tabs: Vec<usize>, stand: Vec<usize> },
+    /// The end of the group of a Manager whose helpers have tabs in the strip (`strip_nest.rs`). `stand` are the places of the helpers' tabs that stay in the strip: they are the items just before this
+    /// one, after the Manager's tab, so that the Manager's tab, these tabs and this item are ONE run (`family_runs`) and a helper's tab is never found among the peers of its Manager. `tabs` are the
+    /// places of the helpers' tabs that stand behind it and are no chip of the row now (the quiet ones, while the line of helpers is folded). `chip` is whether the group ends in a chip that opens a list
+    /// of them: when something is folded behind it, or the person opened the line and the chip is the way to fold it again. A line that is folded with nothing behind it (every helper asks or is in
+    /// front) has no chip: it would count nothing and fold nothing, so the item only ends the group.
+    Helpers { head: usize, tabs: Vec<usize>, stand: Vec<usize>, chip: bool },
 }
 
-/// One Manager's helpers as `with_helper_chips` takes them: the place of its tab, the places of the helpers' tabs that stand behind its chip, and the places of all the helpers' tabs in the
-/// order of the strip (the ones that stay in the strip are those of them that are not behind the chip).
+/// One Manager's helpers as `with_helper_chips` takes them: the place of its tab, the places of the helpers' tabs that stand behind its chip, the places of all the helpers' tabs in the
+/// order of the strip (the ones that stay in the strip are those of them that are not behind the chip), and whether the person opened the line (then nothing is behind the chip, and the chip is how
+/// it is folded again).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HelperChip {
     pub head: usize,
     pub behind: Vec<usize>,
     pub kids: Vec<usize>,
+    pub open: bool,
 }
 
 /// What the strip shows, given the project of each tab, the tab in front (which is never folded away:
@@ -452,10 +455,10 @@ pub fn slot_of(items: &[Item], ix: usize) -> Option<usize> {
     })
 }
 
-/// `items` with the chips of the helpers of Managers: for each of `nests` whose Manager has a tab of its own in the row, a chip after that tab, the tabs behind the chip taken out of the
-/// row, and the helpers' tabs that stay in it brought to stand right after the chip, in the order of the strip, whatever stands between them and their Manager in the order of the tabs
-/// (a helper that was started after another tab of the project would stand beside that tab, a peer of the Manager that began it). A Manager that is no tab of the row (its project is
-/// folded into a chip, or the scope leaves it out) has no chip, and its helpers stand where they stood.
+/// `items` with the groups of the helpers of Managers: for each of `nests` whose Manager has a tab of its own in the row, the tabs behind the chip taken out of the row, the helpers' tabs that stay
+/// in it brought to stand right after the Manager's tab, in the order of the strip, whatever stands between them and their Manager in the order of the tabs (a helper that was started after
+/// another tab of the project would stand beside that tab, a peer of the Manager that began it), and at the end of them the chip of what is folded (`Item::Helpers`). A Manager that is no tab of the
+/// row (its project is folded into a chip, or the scope leaves it out) has no group, and its helpers stand where they stood.
 pub fn with_helper_chips(items: Vec<Item>, nests: &[HelperChip]) -> Vec<Item> {
     // The places that stand as a tab of their own, asked about for every helper of every nest and for every item: a strip has hundreds of tabs, so it is a set, not a scan of the items.
     let shown: HashSet<usize> = items.iter().filter_map(|item| if let Item::Tab(at) = item { Some(*at) } else { None }).collect();
@@ -487,24 +490,37 @@ pub fn with_helper_chips(items: Vec<Item>, nests: &[HelperChip]) -> Vec<Item> {
             let nest = live[at];
             let behind: Vec<usize> = nest.behind.iter().copied().filter(|at| *at != nest.head && shown.contains(at)).collect();
             let stand = stands[at].clone();
-            out.push(Item::Helpers { head: nest.head, tabs: behind, stand: stand.clone() });
-            out.extend(stand.into_iter().map(Item::Tab));
+            out.extend(stand.iter().copied().map(Item::Tab));
+            let chip = !behind.is_empty() || nest.open;
+            // A group is a Manager with something beside it: a helper that stays or a chip.
+            if chip || !stand.is_empty() {
+                out.push(Item::Helpers { head: nest.head, tabs: behind, stand, chip });
+            }
         }
     }
     out
 }
 
-/// The runs of the strip that are one family: for each chip of helpers, the place among `items` of its Manager's tab (just before it) and of the last of the helpers' tabs that stand after it,
-/// as `(first, last)`. A Manager and its chip alone are a run of two.
+/// The runs of the strip that are one family: for each end of a group of helpers (`Item::Helpers`, which stands last), the place among `items` of its Manager's tab (before the helpers' tabs that
+/// stand) and of the end itself, as `(first, last)`. A Manager and its chip alone are a run of two.
 pub fn family_runs(items: &[Item]) -> Vec<(usize, usize)> {
     items
         .iter()
         .enumerate()
         .filter_map(|(at, item)| match item {
-            Item::Helpers { stand, .. } if at > 0 => Some((at - 1, at + stand.len())),
+            Item::Helpers { stand, .. } if at > stand.len() => Some((at - stand.len() - 1, at)),
             _ => None,
         })
         .collect()
+}
+
+/// The place of the tab that stands alone in the strip: the one item, when that is a tab. A tab with the end of its group after it (the chip of the helpers that are folded behind it) is the head of
+/// a group and not alone: it keeps the width its name needs and the chip stands right after it on the same plate, where a wide pill of its own would leave the chip at the far end of its capsule.
+pub fn alone_tab(items: &[Item]) -> Option<usize> {
+    match items {
+        [Item::Tab(at)] => Some(*at),
+        _ => None,
+    }
 }
 
 /// The tab that going `delta` tabs on from `from` comes to, round the row, the ones that are folded away

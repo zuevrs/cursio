@@ -35,6 +35,13 @@ pub(super) fn plate_in(thick: f32) -> PlateIn {
     PlateIn { thick: (thick - 2.0 * PLATE_GAP).max(0.0), air: PLATE_GAP - rhythm::RIM }
 }
 
+/// How tall the pill of a Manager's helper is, and the chip that ends the Manager's group: the Manager's own chip less `PLATE_GAP` at each side, so that they lie in the quiet plate of their group
+/// (`strip_moves`: as tall as the Manager's chip) as the chips lie in the capsule, with the same gap above, below and at the end. One step in, one rule: a helper is plainly of its Manager and a
+/// tab of its own is not.
+pub(super) fn helper_pill(chip: f32) -> f32 {
+    (chip - 2.0 * PLATE_GAP).max(0.0)
+}
+
 impl Workspace {
     /// Whether the bar lays the strip, the project's chip and the buttons in capsules in this frame: while the strip hides, the way Rex lays its own. A strip that stays has none.
     pub(super) fn strip_in_capsules(&self) -> bool {
