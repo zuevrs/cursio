@@ -26,7 +26,7 @@ You get a conversation with a coding agent in your project's folder, drawn as me
 3. Only the agents' own settings folders change. *What exactly?* lists each file, and Settings, Agents undoes it.
 4. If agents have worked in folders before, a second page, *Pick a folder to start in*, offers up to six of them. Pick one and press **Start**, and a Thread opens in that folder with an agent that is ready.
 5. Write what you want and press Return. Without a folder, the first tab is the page of tiles with the agent that is ready lit: Return starts it, and typing starts it with your words in its field.
-6. While the agent works, one dim line under the last row says what it does now. When it asks, the question is a card over the field: **Allow**, **Reject** or **Always allow**.
+6. While the agent works, one dim line under the last row says what it does now. When it asks, the question is a card over the field: **Allow**, **Reject** or **Always allow**. For a shell command the buttons say **Run**, **Skip** and **Always run**.
 7. In the field, `@` names a file or one of the project's earlier Threads, so that the agent can read it. [A Thread](#a-thread) has the rest.
 
 <picture>
@@ -35,7 +35,7 @@ You get a conversation with a coding agent in your project's folder, drawn as me
   <img alt="A Thread with Claude Code at work. A line says it explored 2 files and made 2 searches, a second says it is editing 2 files and has run 2 commands (+13 −1) and opens into the rows, and the last row, Running cargo test, is the one in progress." src="img/thread-at-work-light.png">
 </picture>
 
-Cursio never installs an agent. With none found, *Show how to install* types the install line into a new tab and leaves the Return to you. The palette's *Set up agents* shows the setup screen again, and [INSTALL.md](INSTALL.md#4-the-first-screen) goes through it step by step.
+Cursio never installs an agent. With none found, *Show how to install* lists the install line of each agent, and *Install in a terminal* beside a line types it into a new Terminal tab and leaves the Return to you. The palette's *Set up agents* shows the setup screen again, and [INSTALL.md](INSTALL.md#4-the-first-screen) goes through it step by step.
 
 **Next:** [Run several agents at once](#run-several-agents-at-once).
 
@@ -213,7 +213,7 @@ You get the shells and agents of another machine, a Mac mini, a Linux server or 
 You get an agent or a command that starts by itself, at a time or when something happens, and goes on when the window is shut.
 
 1. Open Settings, Automations and add one: a name, what it starts (an agent or a command), when, and where.
-2. For *when*, pick a kind of time: every few minutes, hourly, daily, weekdays, some days, once, or on a file change. A line under it says when it comes next.
+2. For *when*, pick a kind of time: every few minutes, hourly, daily, weekdays, some days, once, or on file change. A line under it says when it comes next.
 3. Or write it in `config.toml`:
 
 ```toml
@@ -248,7 +248,7 @@ One panel sits beside the panes: Files and Changes, at the right, with a switch 
 
 A Thread draws the conversation: your messages, what the agent says, and what it does as rows. The rows say what it read, what it searched, what it edited with its lines added and taken out, and which command it ran. While it works, one dim line under the last row says what it does now. A picture that the agent took of a page with its browser tools stays in the row of the call. When the turn ends and the rows of its work are one line, the last picture is shown again under the answer, small, and a click opens it.
 
-When the agent asks, the question is a card over the field: Allow, Reject or Always allow, with an edit shown as a diff.
+When the agent asks, the question is a card over the field: Allow, Reject or Always allow, with an edit shown as a diff. For a shell command the buttons say Run, Skip and Always run.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/thread-asks-dark.png">
@@ -272,7 +272,7 @@ A Thread can go on with another agent from the list of agents, in the same pane.
 
 ## Look and feel
 
-Change Theme in the palette lists the looks, `theme = "auto"` follows the system, and ⇧⌘L switches between light and dark. Change Light Theme and Change Dark Theme pick the look for each side of `auto` without putting the window in it. The window has two styles, Classic and Glass. Settings, Appearance shows each as a small picture, and `interface_style` says which. `ui_scale` sets how big the interface is (85 to 140 per cent) and `density` how tall the rows of the lists are.
+*Change theme...* in the palette lists the looks, `theme = "auto"` follows the system, and ⇧⌘L switches between light and dark. *Change light theme...* and *Change dark theme...* pick the look for each side of `auto` without putting the window in it. The window has two styles, Classic and Glass. Settings, Appearance shows each as a small picture, and `interface_style` says which. `ui_scale` sets how big the interface is (85 to 140 per cent), and the switch *Compact layout* in Settings, Appearance makes the rows of the lists and the heads of the panes lower (`density` and `pane_style`).
 
 Settings, Terminal, *Import from another terminal* (or `cursio import`) brings along the font, the colours and a few settings from Ghostty, WezTerm, iTerm2, Alacritty or Terminal.app. [REFERENCE.md](REFERENCE.md#import-from-another-terminal) says what comes along and how to undo it.
 
@@ -288,6 +288,9 @@ These keys work whatever you are doing, and each is a setting that you can chang
 | The quick-entry bar: a line to type a prompt for an agent | ⌃⌥Q | `[quick_entry]` |
 | The card of the agent that wants you most | ⌃⌥I | `[rail]` |
 | The card of the first, second … ninth mark of the rail, in the order they are drawn | ⌃⌥1 to ⌃⌥9 | `[rail]`, `tile_keys` |
+| Take a picture of the window in front, of any app, and put it on the line of the Thread you are in | ⌃⌥W | `[capture]`, off until *Capture the window in front* is on in Settings, macOS permissions |
+
+On Windows the keys for Show Cursio, the card and the quick-entry bar (Ctrl+Alt+C, Ctrl+Alt+I and Ctrl+Alt+Q) are not set until the switch *Keys that work from any app* in Settings, Keyboard is on.
 
 ## Updates
 

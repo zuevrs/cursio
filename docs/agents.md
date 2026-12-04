@@ -9,6 +9,30 @@ cursio doctor
 cursio hooks look
 ```
 
+## The thirteen agents, one by one
+
+These are the agents that Cursio has a card for, and what each card says.
+
+| Agent | Program | Opens as | Hooks go in | Sessions come from | Signs in with |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code | `claude` | Terminal | `settings.json` in `~/.claude` | its files in `~/.claude/projects` | `claude auth login` |
+| Codex | `codex` | Terminal | `hooks.json` in `~/.codex`, and the trust in `config.toml` | its files in `~/.codex/sessions` | `codex login` |
+| omp | `omp` | Thread | none: it says how it is by itself | its files in `~/.omp/agent/sessions` | `omp` |
+| pi | `pi` | Terminal | `cursio.ts` in `~/.pi/agent/extensions` | its files in `~/.pi/agent/sessions` | `pi` |
+| Cursor Agent | `cursor-agent` | Terminal | `hooks.json` in `~/.cursor` | the agent, asked | `cursor-agent login` |
+| OpenCode | `opencode` | Terminal | `cursio.js` in `~/.config/opencode/plugins` | the agent, asked | `opencode auth login` |
+| Gemini CLI | `gemini` | Terminal | `settings.json` in `~/.gemini` | the agent, asked | `gemini` |
+| Grok | `grok` | Terminal | `hooks/cursio.json` in `~/.grok` | the agent, asked | `grok login` |
+| dsh | `dsh` | Thread | a plugin in its patch file `cordis.patch.yml` | the agent, asked | `dsh` |
+| Droid | `droid` | Terminal | `hooks.json` in `~/.factory` | the agent, asked | `droid` |
+| Hermes Agent | `hermes` | Terminal | `config.yaml` in `~/.hermes` | the agent, asked | `hermes acp --setup` |
+| Antigravity | `agy` | Terminal | `hooks.json` in `~/.gemini/config` | the agent, asked | `agy` |
+| Devin | `devin` | Terminal | `config.json` in `~/.config/devin` | the agent, asked | `devin auth login` |
+
+*Opens as* is what the palette starts: omp and dsh open as a Thread, and the others open as a Terminal until you pick *Thread* in the *Opens as* choice on the agent's row in Settings, Agents (the sections below say more). The hooks column names the file that `cursio hooks install` writes. Cursio reads the session files of Claude Code, Codex, omp and pi. The others keep their sessions where only they can read them, so Cursio asks each one for the list of its own (`session/list` of the protocol below), in the background, when the Earlier list of the Sessions panel is shown.
+
+Cursio never signs in for you. The last column is the agent's own program, and the first screen and Settings run the same line. For Gemini CLI, Grok, Antigravity and Devin the page that the sign-in opens ends in a code that you paste in a terminal, so a Thread's *Sign in* runs that line in a terminal of the pane; for the others the Thread asks the agent to sign in, and the page opens in your browser.
+
 ## Hooks: Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, Droid, Antigravity, Devin, pi, OpenCode, dsh, Hermes Agent
 
 You get the exact state of these agents on their tabs and on the rail, set up with one click. Press **Continue** on the setup screen (the palette's `Set up agents` shows it again), or `Set up` on the agent's page in Settings, Agents. `What exactly?` lists each file first, and `Take Cursio out of it` puts everything back.
@@ -33,7 +57,7 @@ cursio hooks uninstall claude
 - Devin keeps its hooks in `config.json` in its own folder (`~/.config/devin`, and `%APPDATA%\devin` on Windows), in the shape that Claude Code's have. Cursio does not make that file: Devin makes it the first time it runs, so start Devin once and then set it up. A `config.json` that has a comment in it is left as it is, because Cursio reads plain JSON. Devin also runs the hooks that are in Claude Code's settings, so Cursio tells one Devin session once, by Devin's own entry, and not a second time by that copy.
 - Hermes Agent keeps its hooks in the `hooks:` block of `config.yaml` in its home folder (`~/.hermes`, or where `HERMES_HOME` says). Cursio writes its block there and adds its own pairs of event and command to `shell-hooks-allowlist.json` beside it, because Hermes runs a hook only when that file lists it; Cursio never turns on `hooks_auto_accept` or `--accept-hooks` for you, and `uninstall` takes out only what it put in. The command is the full path of the Cursio that installed it, so after the app is moved, set it up again. Hermes runs a hook in a background gateway, not in the screen's own process, so Cursio finds the pane by the `Session:` line that the screen printed.
 
-Most agents have a variable that moves their settings, and Cursio follows it: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `OMP_CODING_AGENT_DIR` (omp also reads `PI_CODING_AGENT_DIR`, as pi does), `OPENCODE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `GROK_HOME`, `HERMES_HOME`, `FACTORY_HOME_OVERRIDE` (Droid's: it names the home folder that holds `.factory`, not `.factory` itself). Antigravity and Devin follow none. dsh's card looks in `~/.dsh` only: its `DSH_HOME` moves the sessions and the plugin that Cursio reads, and not its card.
+Most agents have a variable that moves their settings, and Cursio follows it: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `OMP_CODING_AGENT_DIR` (omp also reads `PI_CODING_AGENT_DIR`, as pi does), `OPENCODE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `GROK_HOME`, `HERMES_HOME`, `FACTORY_HOME_OVERRIDE` (Gemini CLI's and Droid's name the home folder that holds `.gemini` or `.factory`, not that folder itself). Antigravity and Devin follow none. dsh's card looks in `~/.dsh` only: its `DSH_HOME` moves the sessions and the plugin that Cursio reads, and not its card.
 
 For its hooks, Cursor Agent is the exception. It reads `hooks.json` from the `.cursor` folder of your home folder and from nowhere else, so that is where Cursio puts them, whatever `CURSOR_CONFIG_DIR` says. The variable still moves the rest of what Cursor Agent keeps, its sessions among it.
 

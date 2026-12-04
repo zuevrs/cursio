@@ -89,6 +89,6 @@ cursio import --keys --from tmux --file ~/dotfiles/tmux.conf
 cursio import --keys --from tmux --json
 ```
 
-Settings, Appearance, Import shows the same plan. Its button **Add these keys** is the only thing that writes: it adds each key to the row of its command in `[keys]`, and for a key after a prefix (tmux's `C-a c`) it also sets `keymap_prefix` when there is none.
+Settings, Terminal, Import shows the same plan. Its button **Add these keys** is the only thing that writes: it adds each key to the row of its command in `[keys]`, and for a key after a prefix (tmux's `C-a c`) it also sets `keymap_prefix` when there is none.
 
 For every key and setting, see [REFERENCE.md](REFERENCE.md).
