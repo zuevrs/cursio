@@ -16,7 +16,7 @@
 //! `None` or empty, with the reason over the line, and is never a guess.
 
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
-use super::{VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, normal, other_step, run_for, text, wants};
 use crate::install::{Hooked, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json};
 use crate::wire::AgentState;
@@ -73,7 +73,7 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
-/// How Devin lists its sessions: Cursio reads no file of Devin's (they are in `~/.local/share/devin/cli/sessions.db`, SQLite, SEEN, and nothing here reads that), and Devin says what it has when it is asked (ACP `session/list`, which
+/// How Devin lists its sessions: the list reads no file of Devin's (they are in `~/.local/share/devin/cli/sessions.db`, SQLite, SEEN; only the picks of a session on its screen are read from it, `session_picks_newer`), and Devin says what it has when it is asked (ACP `session/list`, which
 /// its `initialize` advertises (SEEN on devin 3000.14.30821, 2026-11-21: `list` stands with `additionalDirectories`, `close` and `delete` among its session capabilities), which was not sent to a real Devin, and whose answer `asked` keeps).
 pub struct DevinAsked;
 
@@ -245,6 +245,23 @@ pub struct DevinHooks;
 
 pub static HOOKS: DevinHooks = DevinHooks;
 
+/// How Devin words a call that the Thread says in a shape of its own: a read. SEEN on 3000.14.30821 (the real read of `notes.txt`): the call is titled `Read file`, a title that names no file, and the file is
+/// in `locations` and in `rawInput.file_path`, so a row said as `Read` and a link to a file called `file`, which is none.
+pub struct DevinQuirks;
+
+pub static ACP_QUIRKS: DevinQuirks = DevinQuirks;
+
+impl VendorAcpQuirks for DevinQuirks {
+    /// A read whose title names no file (`Read file`, `file`, none at all) is said from the file that the call named, as `Read` and its path, so that the row names the file and says its folder quietly and a press
+    /// opens it. A title that names one, a call of another kind and a read that named no file are left as they were said.
+    fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        if call.kind != "read" || !matches!(call.title.trim().to_ascii_lowercase().as_str(), "" | "file" | "read file") {
+            return None;
+        }
+        Reworded::read(call.file()?)
+    }
+}
+
 impl VendorHooks for DevinHooks {
     fn parse_hook_stdin(&self, report: &Value) -> Verdict {
         devin(report)
@@ -353,9 +370,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: None,
     // What a `read` looked like on the wire (SEEN, 2026-11-21, two turns through ACP, and one through the engine of a Thread: its row said `Read file`, kind `read`, and `2 lines` for the result): a
     // `tool_call` of kind `read` titled `Read file` with the file in `locations`, then three `tool_call_update` (`in_progress` twice, `completed` with a text content `1 lines`), and no permission
-    // ask. Nothing in it asks for a quirk, so the card keeps `NO_QUIRKS`: `acp/tests/devin_read_turn.rs` gives the engine those frames as the program sent them (the record cut each at 300
-    // characters, so the `rawInput` of the call is not in the test) and pins that one row begins and ends and nobody is asked. How a COMMAND's result is worded was not in that turn.
-    acp_quirks: &super::NO_QUIRKS,
+    // ask. Nothing in it asks for a way to read its results, but the title of the read names no file, so the card says the read from the file that the call named (`DevinQuirks`, b5377):
+    // `acp/tests/devin_read_turn.rs` gives the engine those frames as the program sent them (the record cut each at 300 characters, so the `rawInput` of the call is not in the test) and pins that one row
+    // begins and ends and nobody is asked. How a COMMAND's result is worded was not in that turn.
+    acp_quirks: &ACP_QUIRKS,
     // Its sessions are the ones it says it has when it is asked (`ASKED` above; its `initialize` advertises `session/list`, SEEN on 3000.14.30821, and no `session/list` was sent to it): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
     asked_sessions: Some(&ASKED),
     mark: super::VendorMark {
@@ -489,7 +507,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     side: super::side::NO_SIDE,
     // Not with certainty: its answer to `initialize` says `loadSession`, and no session of it has been gone back to and read.
     wake: super::wake::Wake::Never("its start says it loads a session and nobody has gone back to one of its sessions"),
-    tools_door: super::ToolsDoor::Stdio,
+    // SEEN twice (2026-12-04, a real 3000.14.30821 through a private home, the saved exchange `devin_tools`): `session/new` with one `cursio` entry as a program was answered with a session and no error,
+    // and the agent's own `mcp_list_servers` then said `No servers found` and `mcp_list_tools` `Server cursio not found in configuration`: the program was never started and the turn ended with
+    // `no cursio MCP server is configured`. Its `initialize` names where its list is (`_meta.mcpConfigPath`, `<home>/.config/devin/mcp_config.json`, the file of `mcp_config_rel`). So a Thread's own
+    // list does not reach it, and its tools come by that file (`mcp_install` below: `devin mcp add`). Its handshake also says `mcpCapabilities.http` and `sse`; whether it takes an ADDRESS in
+    // `session/new` was NOT tried (a real run), so the card does not say `Http`.
+    tools_door: super::ToolsDoor::File,
     // `ask_user_question` is one of the tools of its profiles.
     lacks_question_tool: false,
     // The installer script of its page (it ends by asking for a login) and the Homebrew cask of its entry in the registry; both are for a Unix shell, so a PC is shown
@@ -577,7 +600,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         install_words: Some("Its installer for Windows is the script at https://cli.devin.ai/install.ps1."),
         ..super::windows::OnWindows::NATIVE
     },
-    session_picks: super::session_picks::NO_PICKS,
+    // Its `sessions.db` has a row for each session with the model and the mode (SEEN on 3000.14.30821, 2026-12-04; `session_picks_newer`). No flag of its help that takes the mode was read for the screen's start.
+    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::DevinStore), mode: None },
     running: None,
     mode_look: super::mode_look::NO_MODE_LOOK,
     join: super::join::Door::Nothing { why: "no command of Devin CLI that was read opens a second screen onto a session that runs" },

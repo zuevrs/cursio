@@ -111,6 +111,9 @@ pub struct Tool {
     status: String,
     /// What the agent calls the tool, when it says (see `child::name_of`).
     name: Option<String>,
+    /// How the card of the agent said this call in the shape that the window reads (`VendorAcpQuirks::reword_call`: `mcp__server__tool` for a tool of a server). The first words that the card gave stay: the agent
+    /// may say what the call is in its first frame only, and may put its own title back in a later one.
+    reworded: Option<crate::vendors::Reworded>,
     /// The call that this one is a step of, and the kind of child agent that it starts (an empty word where that is not said), as far as
     /// they were told: once known they stay.
     parent: Option<String>,
@@ -237,7 +240,11 @@ impl Tool {
         let said = self
             .args
             .clone()
-            .or_else(|| (!starts && child::is_mcp(&self.title, self.name.as_deref())).then(|| child::args_of(self.input.as_ref())).flatten())
+            .or_else(|| {
+                (!starts && child::is_mcp(&self.title, self.name.as_deref()))
+                    .then(|| child::args_of(self.reworded.as_ref().and_then(|said| said.given.as_ref()).or(self.input.as_ref())))
+                    .flatten()
+            })
             .or_else(|| (!starts && self.kind == "other").then(|| dialect::omp_device_intent_of(self.name.as_deref(), self.input.as_ref())).flatten());
         (self.title.clone(), kind, self.parent.clone(), self.agent.clone().filter(|agent| !agent.is_empty()), said)
     }
@@ -1742,6 +1749,25 @@ impl Transcript {
             || (dialect::is_bare_tool_title(&tool.title, tool.name.as_deref()) && (span_in.is_some() || span_out.is_some()))
         {
             tool.title = dialect::normalize_title(&tool.title, &tool.kind, tool.name.as_deref(), span_in, span_out);
+        }
+        // A call that the card of the agent words in a way of its own is said as the window reads it (`VendorAcpQuirks::reword_call`): the first words that the card gave stay, so that a later frame that
+        // puts the agent's own title back, or says nothing of what the call is, leaves the row as it was said.
+        let said = quirks.and_then(|card| {
+            card.reword_call(&crate::vendors::CallWords {
+                title: &tool.title,
+                kind: &tool.kind,
+                meta: update.get("_meta"),
+                input: tool.input.as_ref(),
+                places: tool.locations.as_ref(),
+            })
+        });
+        if said.is_some() {
+            tool.reworded = said;
+        }
+        if let Some(said) = &tool.reworded
+            && tool.title != said.title
+        {
+            tool.title = said.title.clone();
         }
         if let Some(parent) = child::parent_of(update) {
             tool.parent = Some(parent);

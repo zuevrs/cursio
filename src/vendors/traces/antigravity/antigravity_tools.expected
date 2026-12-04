@@ -1,0 +1,16 @@
+Hello who="agy" cwd="/work/project" ready=false session=-
+Early text="list the panes"
+Forkable can=false
+Takes image=true
+Wakeable can=false
+{"t":"settings","items":[{"id":"model","name":"Model","category":"model","current":"gemini-3.1-pro","choices":[{"value":"gemini-4-neon","name":"Gemini 4 Neon","note":"","group":""},{"value":"gemini-4-carbon","name":"Gemini 4 Carbon","note":"","group":""},{"value":"gemini-4-hydrogen","name":"Gemini 4 Hydrogen","note":"","group":""},{"value":"gemini-4-argon","name":"Gemini 4 Argon","note":"","group":""},{"value":"gemini-3.8-flash","name":"Gemini 3.8 Flash","note":"","group":""},{"value":"gemini-3.7-flash","name":"Gemini 3.7 Flash","note":"","group":""},{"value":"gemini-3.6-flash","name":"Gemini 3.6 Flash","note":"","group":""},{"value":"gemini-3.1-pro","name":"Gemini 3.1 Pro","note":"","group":""}],"note":""},{"id":"thought_level","name":"Thinking Level","category":"thought_level","current":"low","choices":[{"value":"low","name":"Low","note":"","group":""},{"value":"high","name":"High","note":"","group":""}],"note":""},{"id":"mode","name":"Mode","category":"mode","current":"default","choices":[{"value":"default","name":"Default","note":"Ask before edits and commands, per your permission settings.","group":""},{"value":"accept-edits","name":"Accept edits","note":"Approve file edits in the workspace without asking.","group":""},{"value":"plan","name":"Plan","note":"Plan carefully before executing a task.","group":""}],"note":""}]}
+Hello who="Antigravity" cwd="/work/project" ready=true session="03912895-9b44-44c2-b362-9ae37b2640e6"
+User queued=false text="list the panes"
+Started
+ToolBegan id="c05f13f9-978e-4e2a-9e29-56c81a368c31" kind="other" title="mcp__cursio__pane_list"
+Working doing="mcp__cursio__pane_list" secs=0
+ToolEnded id="c05f13f9-978e-4e2a-9e29-56c81a368c31" ok=true title="mcp__cursio__pane_list" details=[]
+{"t":"titled","title":"List Panes Using Cursio Tool"}
+Said fresh=false text="The pane list showed one tab (\"bash\") with two panes: an idle shell (\"shell\") and an Antigravity agent (\"antigravity\", Gemini 3.1 Pro) that is currently working on editing `run_plan.mjs` in a worktree."
+Done how=fine words="done" secs=0
+Over

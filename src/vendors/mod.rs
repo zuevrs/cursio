@@ -178,6 +178,8 @@ mod session_picks_cursor;
 mod session_picks_dsh;
 // What the unified `cursor-agent` leaves for a session in its own folder (the model and the level it thinks at, two small files).
 mod session_picks_unified;
+// What Droid, Devin, Grok, Gemini CLI and Hermes Agent keep of a session that says what a person picked on their screens.
+mod session_picks_newer;
 #[cfg(test)]
 mod session_picks_tests;
 // What the tests of `session_picks` and of the window's switch lay down in a made-up home (OpenCode's database, its stored picks).
@@ -213,6 +215,9 @@ mod session_picks_dsh_tests;
 // What each reader does with a file that is hostile: very large, cut, with one huge line, a BOM, CRLF, wrong types, a device, a pipe, no permission (`build221`, question 8).
 #[cfg(test)]
 mod session_picks_hostile_tests;
+// What the readers of the five newer agents make of the shapes that were seen of their records, and of words that no agent writes.
+#[cfg(test)]
+mod session_picks_newer_tests;
 // A Claude Code session that opens with the summary of a compaction is called by what the person asked, whatever words the summary has.
 #[cfg(test)]
 mod claude_compact_head_tests;
@@ -386,6 +391,12 @@ mod draft_frame_bar_tests;
 // How tall that box grows before the field scrolls inside itself: a third of the window's rows (b4828).
 #[cfg(test)]
 mod draft_frame_bar_cap_tests;
+// How a card says a call that its agent worded in a way of its own (`reword_call`), from the real words of five agents' calls of Cursio's `pane_list` (b5380).
+#[cfg(test)]
+mod reword_tests;
+// What Grok's card leaves out of the answer of a read, the number and the arrow before the first line (b5361).
+#[cfg(test)]
+mod grok_read_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[allow(unused_imports)]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -393,6 +404,9 @@ pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
 #[allow(unused_imports)]
 pub use mode_look::{ModeKind, ModeLook, NO_MODE_LOOK};
 pub use settings_sheet::SettingsSheet;
+// How the Thread says a call that its agent worded in a way of its own: a tool of a server as `mcp__server__tool`, a read as `Read` and its file (`VendorAcpQuirks::reword_call`).
+pub mod reword;
+pub use reword::{CallWords, Reworded};
 use std::path::{Path, PathBuf};
 
 /// Every first-class coding-agent vendor Cursio knows, in the order shown on the Settings Agents page.
@@ -628,7 +642,7 @@ pub struct VendorSpec {
     /// (`workspace/asleep.rs`); `wake::NOT_KNOWN` is what an agent with no card says.
     pub wake: wake::Wake,
     /// How the agent takes the tool servers that a session is given (`mcpServers` of `session/new`, `load` and `resume`): as programs it starts
-    /// itself, which is the protocol's baseline, or as an address (`ToolsDoor`).
+    /// itself, which is the protocol's baseline, as an address, or not at all, the agent starting only the servers of its own list (`ToolsDoor`).
     pub tools_door: ToolsDoor,
     /// Whether the agent has no tool of its own that asks the person a question, or has one in some of its modes only (dsh's ACP profile has none:
     /// a call of one ends in `unknown tool`; Codex has `request_user_input` in its Plan mode and none in its Default mode). Cursio gives such an
@@ -814,6 +828,11 @@ pub enum ToolsDoor {
     /// As an address that the agent is told and speaks to over HTTP (`dsh --profile acp` says `mcpCapabilities.http` and refuses a program).
     /// The Thread opens a door of its own for it (`mcp_http`) and names the address and the key in the request.
     Http,
+    /// Not through the request at all: the agent starts only the tool servers of its OWN list (a file) and takes the list of `session/new` with no error and no use of it (Devin
+    /// 3000.14.30821, SEEN twice: its own `mcp_list_servers` answered `No servers found`, the program of the entry was never started, and its `initialize` names the file in
+    /// `_meta.mcpConfigPath`). A Thread gives such an agent no list, says in its footer that it has none of Cursio's tools, and the Tools page tells the way that is left: the
+    /// agent's own `mcp add`, which `Give` runs (`mcp_cli_setup`).
+    File,
 }
 
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.
@@ -1393,6 +1412,14 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// How the Thread says a call that this agent words in a way of its own (`reword`): a call of a tool of a server in the one shape that the window reads, `mcp__server__tool`, so that its row says
+    /// `Ran pane_list in cursio` for every agent and not the agent's machine name for the tool; a read whose title names no file, said as `Read` and the file it named. Asked of every update of every call, with
+    /// what the agent said in that frame, so it must say `None` of a call it does not know to the byte, and the same words of one it has said already (the engine keeps the first words that a card gave).
+    /// `None` for every agent whose words for a call are the ones that the window reads as they are.
+    fn reword_call(&self, _call: &CallWords<'_>) -> Option<Reworded> {
+        None
+    }
+
     /// How this agent's adapter is pointed at the person's own program instead of fetching a copy of it, for an agent that starts through a package that brings its own program
     /// (`npm_spec::OwnProgram`: Claude Code's `CLAUDE_CODE_EXECUTABLE`, Codex's relay). `None` for every agent whose package brings none (pi) and for every agent that starts its own program.
     fn own_program(&self) -> Option<&'static npm_spec::OwnProgram> {
@@ -1400,8 +1427,14 @@ pub trait VendorAcpQuirks: Send + Sync {
     }
 }
 
+/// What a card that has nothing to say of its agent's wording starts from. Every real card says something of its own now (the six newer ones reword a call), so the app itself names it
+/// nowhere and only the tests do. It is built for the tests alone (`dead_rules` takes no new `allow(dead_code)`), and the next card with nothing to say of its wording takes the
+/// `#[cfg(test)]` off these three.
+#[cfg(test)]
 pub struct NoQuirks;
+#[cfg(test)]
 pub static NO_QUIRKS: NoQuirks = NoQuirks;
+#[cfg(test)]
 impl VendorAcpQuirks for NoQuirks {}
 
 impl std::fmt::Debug for &'static dyn VendorAcpQuirks {

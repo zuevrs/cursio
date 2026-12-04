@@ -2922,6 +2922,41 @@ fn said_up_to(text: &str, failed: bool, most: usize) -> Value {
     json!({ "content": [{ "type": "text", "text": clip_to(text, most) }], "isError": failed })
 }
 
+/// The word that a list is held under when an answer that is a list is given as an object (`with_object_structured`): the tool's own name without `_list`, in the plural
+/// (`pane_list` is `panes`, `worktree_list` is `worktrees`), a name that is in the plural already as it stands (`machines`), and `result` for any other.
+fn held_as(tool: &str) -> String {
+    match tool.strip_suffix("_list").filter(|noun| !noun.is_empty()) {
+        Some(noun) => format!("{noun}s"),
+        None if tool.ends_with('s') => tool.to_string(),
+        None => "result".to_string(),
+    }
+}
+
+/// An answer for a client that checks `structuredContent` with the protocol's schema, where it must be an object (`result-structured` of `spec_table`). The text of a tool is JSON
+/// when its program printed `--json`, and a client may fill `structuredContent` in itself by parsing that text: Gemini CLI 0.68.0 does, and for `pane_list`, `tab_list`, `agent_list` and
+/// `machines`, whose text is a list, its own schema then refused the call with `expected record, received array` (b5378). A text that is JSON and is not an object is given its
+/// `structuredContent` here, an object that holds the value under one word (`held_as`), and the text stays as it was for every client that reads it. What is left alone: a text that is not JSON,
+/// one that is an object (a client that parses it gets an object), an answer that has a `structuredContent` already, and one that does not begin with text (a picture).
+fn with_object_structured(mut answer: Value, tool: &str) -> Value {
+    if answer.get("structuredContent").is_some() {
+        return answer;
+    }
+    let first = &answer["content"][0];
+    let parsed = match (first["type"].as_str(), first["text"].as_str()) {
+        (Some("text"), Some(text)) => serde_json::from_str::<Value>(text),
+        _ => return answer,
+    };
+    match parsed {
+        Ok(Value::Object(_)) | Err(_) => answer,
+        Ok(held) => {
+            let mut object = serde_json::Map::new();
+            object.insert(held_as(tool), held);
+            answer["structuredContent"] = Value::Object(object);
+            answer
+        }
+    }
+}
+
 pub fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -3434,7 +3469,7 @@ impl Server {
                     reply(id, json!({ "tools": list }))
                 }
                 "tools/call" => match self.call(&params, cancel) {
-                    Ok(Some(result)) => reply(id, result),
+                    Ok(Some(result)) => reply(id, with_object_structured(result, params.get("name").and_then(Value::as_str).unwrap_or_default())),
                     Ok(None) => return None,
                     Err(message) => failure(id, -32602, &message),
                 },
@@ -4035,6 +4070,7 @@ mod tests {
     mod handshake;
     mod handshake_fallback;
     mod unknown_names_cut;
+    mod object_structured;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()

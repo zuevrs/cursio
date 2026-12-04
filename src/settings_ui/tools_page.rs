@@ -331,6 +331,11 @@ pub(super) fn tools_note(agent: welcome::Agent, here: bool) -> Option<&'static s
         // Seen on Gemini CLI 0.68.0 (A1061b item 2): a server on the user's own list is turned off in a folder that is not trusted, and a new folder is asked about once. It is the program's own rule and
         // no fault of the entry, so the row says it in a line of its own and is not painted as one.
         welcome::Agent::Gemini => Some(tr!("Gemini CLI uses these tools only in a folder you have told it to trust. It asks once for a new folder.")),
+        // Seen on Devin 3000.14.30821 (b5379): it takes the tool servers of a new session with no error and starts none of them, only the ones on its own list. The card says so (`ToolsDoor::File`), and
+        // what a Thread cannot give it the row's own step can: it runs the agent's own `mcp add` (`mcp_cli_setup`).
+        card if card.spec().tools_door == crate::vendors::ToolsDoor::File => {
+            Some(tr!("It starts only the tools on its own list and uses none that a Thread gives it, so Cursio's tools reach it through that list: Give runs its own mcp add."))
+        }
         _ => None,
     }
 }

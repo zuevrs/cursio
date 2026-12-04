@@ -2,7 +2,7 @@
 //!
 //! The card says that its protocol forks (`ForkOnScreen::Acp`: a real Hermes Agent 0.23.2 made another session of one that a protocol run began and of one that its own screen began), so a row of a session that is
 //! over offers Fork, and the line that it types is `cursio acp --fork ID -- hermes acp` with no first message of its own (`vendors/hermes_tests/door.rs`). This file holds what the Thread that line starts does with
-//! what Hermes answers. The Thread is begun from that line itself, cut into words and read by the program's own `parse_args`, and the words of Hermes are the capture of its handshake (`traces/hermes`, a stand-in's, as
+//! what Hermes answers. The Thread is begun from that line itself, cut into words and read by the program's own `parse_args`, and the words of Hermes are the recording of its handshake (`traces/hermes`, a real Hermes Agent's, as
 //! `hermes_wire.rs` says): `loadSession`, and `sessionCapabilities` with `fork`, `list` and `resume`. No Hermes runs.
 //!
 //! What stood already and is not said again: `sessions.rs` has the empty id for an agent that says only `fork` (`an_empty_id_in_the_answer_to_a_fork_is_no_session_made_and_is_met_as_an_answer_with_no_id_is`) and
@@ -31,7 +31,7 @@ fn capture() -> Vec<Value> {
 
 /// The Thread that a row's Fork starts: the line that the row types (`Route::command`, which `fork_row` presses), cut into words and read as `cursio acp` reads its own, so that what is held here is what the window
 /// asks for and not a copy of it. `brief` is a first message that is given with the fork, which the row's own line has none of.
-fn from_the_row(source: &str, brief: Option<&str>) -> Options {
+pub(super) fn from_the_row(source: &str, brief: Option<&str>) -> Options {
     let line = crate::handoff::fork_route(Product::Hermes, None, source).and_then(|route| route.command(Product::Hermes, source)).expect("a row of Hermes that is over offers Fork");
     let words = crate::library::split_words(&line).expect("a line that reads");
     assert_eq!(&words[..2], ["$CURSIO_BIN", "acp"], "{line}");
@@ -58,7 +58,7 @@ fn answer_with(id: &str) -> Value {
 }
 
 /// What a Thread tells its window that went wrong.
-fn bad_notes(told: &[chat::Event]) -> Vec<&str> {
+pub(super) fn bad_notes(told: &[chat::Event]) -> Vec<&str> {
     told.iter().filter_map(|event| match event { chat::Event::Note { text, bad: true } => Some(text.as_str()), _ => None }).collect()
 }
 

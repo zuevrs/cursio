@@ -38,6 +38,21 @@ pub enum Record {
     /// dsh's session log (`session.v3.jsonl.zstd`): the request that its newest turn made says the model and the level it ran with. The shape of that request was not seen on a real log,
     /// so a log that does not have it finds nothing.
     DshLog,
+    /// Droid's `<id>.settings.json` in its sessions folder (one JSON object, rewritten whenever the session changes): the `model`, the `reasoningEffort` and the `autonomyMode`, which is the
+    /// Thread's own mode id word for word. It has no time in it, so the time the file was written says whether the screen touched it (SEEN, `session_picks_newer`).
+    DroidSettings,
+    /// Devin's `sessions.db` (SQLite) read through `sqlite3 -readonly` like OpenCode's: the `model` and the `agent_mode` of the session's row, which is the Thread's own mode id, and when it
+    /// was last active.
+    DevinStore,
+    /// Grok's session folder (`sessions/<folder>/<id>/`): the `current_model_id` of its `summary.json` and the model of the newest `turn_started` of its `events.jsonl`. Its Thread has no
+    /// mode to lay a permission state on, so only the model is read.
+    GrokSession,
+    /// Gemini CLI's chat file (`tmp/<project>/chats/session-<time>-<first eight of the id>.jsonl`): the `model` of its newest `gemini` line, the one that answered, which is a word that
+    /// the agent RAN with (`Pick::Ran`). Its mode and level live in the process and are in no file.
+    GeminiChats,
+    /// Hermes Agent's `state.db` (SQLite): the `model` of the session's row, with the provider it ran through, as its Thread names a model (`custom:glm-5.3-flash`). Its mode and level leave
+    /// no trace there.
+    HermesStore,
 }
 
 /// The flag with which an agent's CLI takes the mode its Thread was in, and the words of the Thread's modes it takes.
@@ -130,7 +145,7 @@ pub enum Pick {
     Is(String),
     /// A word that the agent RAN with and that says no more than that (a reply's model id, a prompt's permission mode): the agent's own answer to `session/load` is read from the
     /// same record. It overrules a pick that the pane holds only where it names ANOTHER choice than the held one; a pane that holds none, or a model held as the agent's own
-    /// `default`, is left to the answer, for a concrete model id cannot say that the person changed a `default` they never named (a mode is always a named one).
+    /// `default` (or Gemini CLI's `auto`), is left to the answer, for a concrete model id cannot say that the person changed a `default` they never named (a mode is always a named one).
     Ran(String),
 }
 
@@ -171,7 +186,10 @@ impl Found {
                 (Pick::Is(word), None) => settings.push(kind.made(word)),
                 (Pick::Ran(word), Some(at)) => {
                     let held = &settings[at];
-                    if held.current.trim().is_empty() || (kind == Kind::Model && held.current.trim().eq_ignore_ascii_case("default")) {
+                    // A model held as the agent's own `default`, or as Gemini CLI's `auto` (its router answers with whichever model it chose for that turn), is the agent's to choose: what answered
+                    // is not another pick of the person's.
+                    let left_to_the_agent = kind == Kind::Model && ["default", "auto"].iter().any(|word| held.current.trim().eq_ignore_ascii_case(word));
+                    if held.current.trim().is_empty() || left_to_the_agent {
                         continue;
                     }
                     let named = choice_for(word, &held.choices, kind == Kind::Model).filter(|choice| choice.value != held.current).map(|choice| choice.value.clone());

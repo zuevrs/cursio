@@ -291,3 +291,7 @@ mod steered_turn;
 mod finished_children_under_a_call;
 // The scenes that come with the app stand in the list of backdrops after the looks that are no scene.
 mod shipped_scenes_list;
+// The row of one call of Cursio's `pane_list` as five agents worded it, and as each card says it (b5380).
+mod vendor_tool_rows;
+// The row of one read of `notes.txt` as four agents worded it, and as each card says it (b5377).
+mod vendor_read_rows;

@@ -216,8 +216,9 @@ fn what_no_page_and_no_real_session_has_said_stays_empty() {
     assert!(card.sessions.is_none() && card.asked_sessions.is_some());
     assert!(card.hooks.is_some() && card.mcp_config_rel.is_some() && card.own_places == [".gemini/config"]);
     assert!(card.skills_subdir.is_none(), "its skills are not under the card's folder");
-    // How its tool results are worded and what it does with the client's terminal: no turn of it has been recorded.
-    assert!(include_str!("antigravity.rs").contains("acp_quirks: &super::NO_QUIRKS"), "its card names no quirk: no recorded turn of it shows one");
+    // How its tool results are worded and what it does with the client's terminal: no turn of it has been recorded. Mended to the new fact (b5380): the card names ONE quirk now, the words of a call of a tool of
+    // Cursio's own server (`Run mcp_cursio_pane_list`, a real call of 1.5.14); the pin said that it names none (`acp_quirks: &super::NO_QUIRKS`), and the recorded read turn still needs none.
+    assert!(include_str!("antigravity.rs").contains("acp_quirks: &ACP_QUIRKS"), "its card names its one quirk, the words of a tool of a server");
     assert!(!card.client_terminal);
     // The modes that a Thread of it lists over ACP, whether it takes a session picked by the person back, and the effort that its models take: none was seen.
     assert!(card.side.is_none());

@@ -5,7 +5,7 @@ use super::hermes;
 use crate::vendors::launch_folder::LaunchFolder;
 use crate::vendors::mode_look::ModeKind;
 use crate::vendors::session_facts::{ForkOnScreen, InAThread};
-use crate::vendors::session_picks::NO_PICKS;
+use crate::vendors::session_picks::{Record, SessionPicks};
 use crate::vendors::terminal_picks::TerminalPicks;
 use crate::vendors::wake::Wake;
 use crate::vendors::{NO_QUIRKS, ToolsDoor, VendorAcpQuirks};
@@ -30,7 +30,9 @@ fn what_its_start_line_can_change_is_one_word_and_the_other_slices_of_the_card_a
     // word and nothing else (`power.rs` of this folder holds what it means), and its permission choice is still an option of the session whose modes name no level.
     assert_eq!(spec.power.words.len(), 1, "one word is named: `--yolo`");
     assert!(spec.power.mode_power.is_empty() && spec.power.bare.is_none(), "the descriptions of its modes speak of edits only, so no level of a mode is written");
-    assert_eq!(spec.session_picks, NO_PICKS);
+    // Mended to the new fact (the record of a real session, 2026-12-04): the pin said `NO_PICKS`; its `state.db` says the model of a session, and a pick of its approvals or its level leaves no trace there, so the card reads
+    // the model and nothing else (`session_picks_newer`), and has no flag that starts its screen in the mode.
+    assert_eq!(spec.session_picks, SessionPicks { record: Some(Record::HermesStore), mode: None });
     assert_eq!(spec.terminal_picks, TerminalPicks::NONE, "the id that a Thread shows (`custom:glm-5.3-flash`) is not the model that the screen's own line reads");
     // Its `--help` has `-m/--model MODEL` and says that it applies to `-z/--oneshot` and `--tui`; a pane of it runs plain `hermes`, so no flag is named (`seen.rs` runs the refusal).
     assert_eq!(spec.terminal_model_flag, None);

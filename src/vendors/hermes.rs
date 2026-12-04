@@ -25,6 +25,14 @@
 //!   `rootHermesSessionId`.
 //! - The `config.yaml` of a fresh home is 2,457 lines, nearly all comments: `# mcp_servers:`, `# hooks:` and `# hooks_auto_accept: false` are commented, so a fresh file has no active key of those names.
 //!
+//! SEEN on 2026-12-04 (a real 0.23.2 read `notes.txt`, kept whole in `traces/hermes/hermes_read.jsonl` and replayed by `acp/tests/hermes_wire.rs` and `acp::trace_tests`; until then that file was a copy typed from the
+//! shapes above, and three words of it differed from the real turn):
+//! - the header of the answer of the read tool says `Read notes.txt — 3 total lines` with an EM DASH, where the card and the typed copy said a hyphen;
+//! - a BLANK line stands between that header and the numbered fence (`1|alpha line`), which the typed copy did not have, so a row that left the fence out was left with a blank line at its end
+//!   (`without_numbered_fences` drops it);
+//! - the first `tool_call` of the read has NO `status` (`pending` was typed), and the turn has no `agent_thought_chunk` at all and a reply in eleven pieces, not one; `session/new` offered
+//!   `reasoning_effort` at `default`, the first of nine stops, and 14 commands.
+//!
 //! SEEN on 2026-11-21 (21:03, a private home, `FACTS_2.md` of the run folder `agents_here/hermes`):
 //! - `hermes --resume local-<64 hex>` on its own screen goes back to that conversation (`Resumed session ...`, a box `Previous Conversation`); `hermes -z PROMPT --resume ID` exits 1 with `Error: invalid_params`
 //!   (a one-shot cannot resume).
@@ -37,7 +45,7 @@
 //! The hooks, the servers and the sessions that the screen began are built (2026-11-22) and are told at `hooks`, at `mcp_config_rel` and at `session` and `asked_sessions`, each with what no run has seen yet.
 
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
-use super::{VendorAcpQuirks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, VendorAcpQuirks, VendorId, VendorSpec};
 
 /// What Hermes keeps of the seven kinds of the Customize view (`customize.rs`). It has skills, servers, hooks and a plugin folder of its own. Its servers are the `mcp_servers:` mapping of `config.yaml`, and
 /// the Customize view lists their NAMES from the lines of that file (`yaml_mcp.rs`; a file that does not read cleanly is a line in words and no count). Its hooks are the `hooks:` mapping of the same
@@ -113,9 +121,9 @@ impl super::VendorAskedStore for HermesAsked {
 
 // ---- the numbered fence of a read ------------------------------------------------------------
 
-/// How Hermes Agent words what its read tool gave back (b4737). SEEN of a real turn that read a file: the answer is a header that says what was read and how long it is (`Read a.txt - 3 total lines`), then the lines
-/// of the file in a fence of their own with the number of each in front (`1|one`). The numbers are the agent's way of citing a line and no part of what a read shows, so a row of the Thread keeps the header and
-/// leaves the fence out. What is not that shape is never cut on a guess.
+/// How Hermes Agent words what its read tool gave back (b4737). SEEN of a real turn that read a file: the answer is a header that says what was read and how long it is (`Read notes.txt — 3 total lines`, an em
+/// dash), a blank line, then the lines of the file in a fence of their own with the number of each in front (`1|alpha line`). The numbers are the agent's way of citing a line and no part of what a read shows,
+/// so a row of the Thread keeps the header and leaves the fence out, with the blank line that only parted the two. What is not that shape is never cut on a guess.
 pub struct HermesQuirks;
 
 pub static ACP_QUIRKS: HermesQuirks = HermesQuirks;
@@ -136,6 +144,28 @@ impl VendorAcpQuirks for HermesQuirks {
             && data.and_then(|data| data.get("details")).and_then(serde_json::Value::as_str) == Some("storage_unavailable")
             && matches!(ways, [("hermes-setup", true)])
     }
+
+    /// A read, and a tool of an MCP server that a client sent in `session/new`. The tool is called by Hermes Agent `mcp__editor_NAME_HASH__tool` (SEEN on 0.23.2, the real call of Cursio's `pane_list`: `mcp__editor_cursio_86ff2559__pane_list`),
+    /// so a row said it with the prefix and the hash of the agent's own bookkeeping where the person knows the server by its name. The row is said from the name that was sent (`Ran pane_list in cursio`);
+    /// a server of Hermes' own list keeps the name it has, which needs no mending.
+    fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        // A read is titled `read_file: NAME` (SEEN on 0.23.2, the real read of `notes.txt`: kind `read`, the file in `locations`): the name of the agent's own tool and a colon before the file, so a row said
+        // `Read` and plain words that begin with `read_file:` (b5359). It is said as `Read` and the file that the call named, and as the name after the colon where it named none.
+        if call.kind == "read"
+            && let Some(name) = call.title.trim().strip_prefix("read_file:")
+        {
+            return Reworded::read(call.file().unwrap_or(name));
+        }
+        let (server, tool) = call.title.trim().strip_prefix("mcp__")?.split_once("__")?;
+        Reworded::mcp(name_sent_by_the_client(server)?, tool)
+    }
+}
+
+/// The name that a client gave a server, from the name that Hermes Agent calls it by: `editor_`, the name, an underscore and eight lower-case hexadecimal digits (SEEN: `editor_cursio_86ff2559`). `None` for any
+/// other name, so that a server from Hermes' own list, and a name that only looks like this one, are said as they are.
+fn name_sent_by_the_client(server: &str) -> Option<&str> {
+    let (name, hash) = server.strip_prefix("editor_")?.rsplit_once('_')?;
+    (!name.is_empty() && hash.len() == 8 && hash.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))).then_some(name)
 }
 
 /// Whether a line of a file as Hermes Agent numbers it: digits (after the spaces that pad them), a bar, then the line itself, which may be empty (`12|`).
@@ -169,6 +199,12 @@ fn without_numbered_fences(text: &str) -> Option<String> {
             kept.extend(&lines[at..after]);
         }
         at = after;
+    }
+    // The blank line that parted the header from the fence goes with it: a result that ends in a line of nothing shows an empty row under the header.
+    if left_out {
+        while kept.last().is_some_and(|line| line.trim().is_empty()) {
+            kept.pop();
+        }
     }
     left_out.then(|| kept.join("\n"))
 }
@@ -246,9 +282,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // SEEN: its sessions are rows of `<home>/.hermes/state.db` (SQLite: the tables `sessions` and `messages` among 14 others). A reader of that file is a feature of its own and is not
     // built, so no list of its past sessions is read from disk; what it says when asked, and the table that its screen's own program prints, are `asked_sessions` below.
     sessions: None,
-    // SEEN of a real read: a `tool_call` of kind `read` titled `read_file: NAME`, no permission ask, 19 `agent_thought_chunk`s, and a reply in one chunk that begins with two newlines, all as the protocol
-    // words them, so the card says nothing of those. What it does say is the numbered fence of a file it read (`1|one`): `read_result_without_numbers` (b4737) leaves it out of the row of the call. The replay
-    // of that turn (`traces/hermes`) is a typed copy of these shapes and not the real file, so a replay of the real wire is owed.
+    // SEEN of a real read: a `tool_call` of kind `read` titled `read_file: NAME`, no permission ask, and a reply that begins with two newlines, all as the protocol words them, so the card says nothing of
+    // those. What it does say is the numbered fence of a file it read (`1|alpha line`): `read_result_without_numbers` (b4737) leaves it out of the row of the call. The replay of that turn is the real
+    // wire (`traces/hermes/hermes_read.jsonl`, since 2026-12-04; the head of this file tells how it differs from the copy that stood there before).
     acp_quirks: &ACP_QUIRKS,
     // Its sessions are the ones it says it has when it is asked (`ASKED` above; SEEN: `sessionCapabilities` has `list`, a real call answered `{sessions: []}` for a fresh folder, and on 2026-11-21 a
     // list that had the sessions of protocol runs and NOT the ones that its screen began): the Sessions panel lists them, and with them the screen's own, from the table of `hermes sessions list --source cli`
@@ -389,7 +425,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         install_words: Some("Its installer for Windows is the script at https://hermes-agent.nousresearch.com/install.ps1."),
         ..super::windows::OnWindows::UNKNOWN
     },
-    session_picks: super::session_picks::NO_PICKS,
+    // Its `state.db` has a row for each session with the model and the provider it ran through (SEEN on 0.23.2, 2026-12-04, `session_picks_newer`); a pick of its approvals or its level leaves no trace there.
+    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::HermesStore), mode: None },
     // No reader: nothing of Hermes' own list of what runs has been looked at.
     running: None,
     // The kinds are the agent's own words for its modes (SEEN in `session/new`): `default` is "Ask before edits.", `accept_edits` is "Auto-allow workspace and temp-dir edits; still asks for

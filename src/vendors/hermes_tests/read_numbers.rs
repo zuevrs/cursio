@@ -10,9 +10,26 @@ fn without(text: &str) -> Option<String> {
 }
 
 #[test]
-fn the_answer_of_a_read_that_a_real_hermes_gave_is_its_header_with_no_fence() {
-    // The words of the recorded turn (`traces/hermes/hermes_read.jsonl`, 0.23.2).
+fn the_answer_of_a_read_that_a_real_hermes_gave_is_its_header_with_no_fence_and_no_blank_line_after_it() {
+    // The words of the recorded turn (`traces/hermes/hermes_read.jsonl`, 0.23.2, 2026-12-04): an em dash in the header, a BLANK line between it and the fence, and bars after the numbers. Mended to the
+    // new fact (b5359): this pin had the typed copy's words, a hyphen and no blank line, and said `Read a.txt - 3 total lines`.
+    assert_eq!(
+        without("Read notes.txt \u{2014} 3 total lines\n\n```\n1|alpha line\n2|beta line\n3|gamma line\n```").as_deref(),
+        Some("Read notes.txt \u{2014} 3 total lines"),
+        "the header stays and the blank line that parted it from the fence goes with the fence"
+    );
+    // The typed copy's words, with no blank line, are read as they were.
     assert_eq!(without("Read a.txt - 3 total lines\n```\n1|one\n2|two\n3|three\n```").as_deref(), Some("Read a.txt - 3 total lines"));
+}
+
+#[test]
+fn a_blank_line_that_is_not_the_last_stays_where_it_was_and_only_the_ones_at_the_end_go() {
+    // Words after the fence keep the blank lines round them: the card never reflows what it does not take out.
+    assert_eq!(without("Read a.txt \u{2014} 1 total line\n\n```\n1|one\n```\n\n[showing the first line]").as_deref(), Some("Read a.txt \u{2014} 1 total line\n\n\n[showing the first line]"));
+    // Several blank lines at the end, and blank lines of spaces, are all of one kind.
+    assert_eq!(without("Read a.txt \u{2014} 1 total line\n\n  \n```\n1|one\n```\n\n").as_deref(), Some("Read a.txt \u{2014} 1 total line"));
+    // A text with no fence to take out is not touched, whatever it ends with.
+    assert_eq!(without("Read a.txt \u{2014} 1 total line\n\n"), None);
 }
 
 #[test]

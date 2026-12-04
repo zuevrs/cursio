@@ -80,6 +80,23 @@ impl Engine {
         self.doorway.by_door
     }
 
+    /// Whether the card says that the agent starts only the tool servers of its own list and uses none that a request gives it (`ToolsDoor::File`, Devin): the
+    /// Thread sends no list, tells the agent nothing of Cursio's tools, and says in its footer that it has none.
+    pub(super) fn tools_from_own_list_only(&self) -> bool {
+        self.vendor().is_some_and(|card| card.tools_door == ToolsDoor::File)
+    }
+
+    /// The footer's word for such an agent, when this Thread was to have Cursio's tools: what is so (the Thread gives none) and where the way is (the Tools page puts
+    /// Cursio on the agent's own list). Said whether or not Cursio is on that list already: it is about what THIS Thread gives.
+    fn own_list_state(&self) -> chat::Quiet {
+        chat::Quiet {
+            word: tr!("No tools").to_string(),
+            reason: tr_f!("{who} starts only the tools on its own list, so this Thread has none of Cursio's.", who = self.who),
+            what_to_do: tr!("Add Cursio to that list in Settings, Tools.").to_string(),
+            details: String::new(),
+        }
+    }
+
     /// Whether the door of the Thread is open now.
     pub(super) fn doorway_is_open(&self) -> bool {
         self.doorway.is_open()
@@ -237,6 +254,10 @@ impl Engine {
     /// would not open or could not be reached), and nothing for the rest: where tools are on, as every agent has them, nothing is said, and a door that is open
     /// and well is said nowhere in the footer (fix394: the empty Thread is the same for every agent, and the Tools page of Settings says which tools there are).
     pub(super) fn tools_quiet(&self) -> Option<(chat::QuietKey, chat::Quiet)> {
+        // An agent that starts only the servers of its own list is given none, and a Thread that was to have Cursio's tools says so (one that was to have none says nothing).
+        if self.tools_from_own_list_only() && self.own_server().is_some() {
+            return Some((chat::QuietKey::Tools, self.own_list_state()));
+        }
         if self.servers_refused && !self.pi_has_extension_tools() {
             let quiet = match (self.doorway.unreached.as_deref(), self.doorway.could_not.as_deref()) {
                 (Some(said), _) => self.unreached_state(said),

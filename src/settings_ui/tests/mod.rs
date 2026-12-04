@@ -99,3 +99,5 @@ mod sheet_room;
 mod last_checked_reach;
 // A setting that a block draws inside itself is found by a search as a row is (b5001).
 mod within_items;
+// The line under the row of an agent that starts only the tools of its own list says how Cursio's tools reach it, and no other agent has that line (b5379).
+mod tools_door_note;

@@ -28,7 +28,7 @@
 //! whether that sign-in writes `modelProvider` into its settings (it keeps the route in the system keyring, which is never read here); and a Thread that comes back after it was let go of
 //! while quiet (`wake`).
 
-use super::{VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 
 use super::effort_look::DEFAULT_EFFORT_LOOK;
 use super::settings_sheet::{Counted, FileFormat, KeyKind, Rule, SettingKey, SettingsFile, SettingsSheet, project_file, word};
@@ -44,6 +44,28 @@ pub const ACCOUNT_WORDS: &str = tr_const!("Cursio talks to Antigravity only thro
 
 pub struct AntigravityHooks;
 pub static HOOKS: AntigravityHooks = AntigravityHooks;
+
+/// How Antigravity words a call that the Thread says in its own shape: a tool of Cursio's own server. SEEN on 1.5.14 (the real call of `pane_list`): the title is `Run mcp_cursio_pane_list`, a verb and a machine name
+/// where the person knows the server and the tool, and the call's `rawInput` is `{"toolSummary": "..."}`, a line that the agent wrote about the call and not what the tool was given.
+pub struct AntigravityQuirks;
+
+pub static ACP_QUIRKS: AntigravityQuirks = AntigravityQuirks;
+
+impl VendorAcpQuirks for AntigravityQuirks {
+    /// A read, and a call of a tool of Cursio's own server, said as every agent's are (`Read` and the file's path, `Ran pane_list in cursio`). The server and the tool are joined by a single underscore in the agent's name, so they can be told
+    /// apart only where the server is known: Cursio's is, and a title that names another server is left as it was said. What the agent put in `rawInput` is its own summary of the call, so no words of what the tool was given follow.
+    fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        if call.kind == "read"
+            && let Some(name) = call.title.trim().strip_prefix("File ")
+        {
+            // A read is titled `File notes.txt` (SEEN on 1.5.14): the word `File` and the name, which a row said as `Read File notes.txt` in plain words, no path. It is said as `Read` and the path that the
+            // call named (`locations`, `rawInput.Path`), and as `Read` and the name where it named none.
+            return Reworded::read(call.file().unwrap_or(name));
+        }
+        let tool = call.title.trim().strip_prefix("Run mcp_")?.strip_prefix(crate::mcp_setup::NAME)?.strip_prefix('_')?;
+        Reworded::mcp(crate::mcp_setup::NAME, tool).map(|said| said.with_given(json!({})))
+    }
+}
 
 /// The name of Cursio's own hook in the file. The file is an object whose top-level keys are hook NAMES (SEEN: `{"cursio": {"SessionStart": [...], "PreToolUse": [...]}}`), so what is
 /// Cursio's is one key, the person's other hooks stay beside it, and an uninstall takes this name out and no other.
@@ -604,8 +626,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Where its sessions are kept and how they are read: a `.db` for each conversation (SEEN), which nothing here reads, so it has no reader of its own sessions.
     sessions: None,
     // The words of its ACP tool results are the common ones, as far as one recorded turn says (`antigravity_seen_tests.rs` reads that turn's shape): a `read` came as a `tool_call` of kind `read`
-    // titled `File notes.txt`, then an `execute` tool asked for a permission, and the answer came as 93 `agent_message_chunk`. A card that needs quirks says so in `impl`s, and this one has none.
-    acp_quirks: &super::NO_QUIRKS,
+    // titled `File notes.txt`, then an `execute` tool asked for a permission, and the answer came as 93 `agent_message_chunk`. One thing is said in its own words (`AntigravityQuirks`, b5380): a call of a tool
+    // of Cursio's own server, titled `Run mcp_cursio_pane_list`, is said as every agent's is.
+    acp_quirks: &ACP_QUIRKS,
     // Its sessions are the ones it says it has when it is asked (`ASKED` above; `session/list` answered six sessions on 1.5.11, SEEN 2026-11-21): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
     asked_sessions: Some(&ASKED),
     // The mark of Google's Antigravity CLI (`assets/logos/antigravity.svg`): `antigravity.svg` of Lobe Icons (MIT) at commit 9752d967494e48d8f83f2808feb2b0207bf70997, its one path kept
@@ -722,6 +745,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         install_words: Some("Its installer for Windows is the script at https://antigravity.google/cli/install.ps1."),
         ..super::windows::OnWindows::NATIVE
     },
+    // Its record of a conversation is protobuf in BLOBs (SEEN on 1.5.14, 2026-12-04) and Cursio decodes none of it, so no reader is built: the pane's held picks stand.
     session_picks: super::session_picks::NO_PICKS,
     // No reader: where it keeps what runs is not known.
     running: None,

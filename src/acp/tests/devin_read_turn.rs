@@ -3,8 +3,9 @@
 //! the name of its last mode (`Bypass Pe...`; the name below is the one that fits those letters and is not asserted anywhere), the `tool_call` inside its `rawInput` (not given here), and the last
 //! `tool_call_update` inside its `_meta` (not given here). Every id, path and word that IS given is the record's, the session's name among them: two words, not a UUID.
 //!
-//! What the test pins is what the card says in `acp_quirks`: nothing in such a turn needs a quirk, so the engine tells the call as it tells any agent's, one row that began as a read, titled `Read file`,
-//! and ended well, and no question for the person. How Devin words a COMMAND's result was not in that turn, and nothing here says it.
+//! What the test pins is what the card says in `acp_quirks`: nothing in such a turn needs a way to read a result, so the engine tells the call as it tells any agent's, one row that began as a read and ended well,
+//! and no question for the person. Mended to the new fact (b5377): the title of the read, `Read file`, names no file, so the card says the read from the file that the call named, and the row began as `Read`
+//! and that path where these pins said `Read file`. How Devin words a COMMAND's result was not in that turn, and nothing here says it.
 
 use super::*;
 
@@ -81,12 +82,16 @@ fn the_read_turn() -> (Talk, Vec<chat::Event>) {
     (talk, told)
 }
 
+// Mended to the new fact (b5377): the card names ONE quirk now, the words of a read whose title names no file (`reword_call`); the test said that it names none and was called
+// `the_card_keeps_the_default_wording_of_tool_results_because_the_read_that_was_seen_needed_no_quirk`. The results of that read still need no other.
 #[test]
-fn the_card_keeps_the_default_wording_of_tool_results_because_the_read_that_was_seen_needed_no_quirk() {
+fn the_card_names_one_quirk_for_a_read_that_names_no_file_and_no_way_to_read_a_result() {
     assert!(
-        std::ptr::addr_eq(crate::vendors::VendorId::Devin.spec().acp_quirks, &crate::vendors::NO_QUIRKS as &dyn crate::vendors::VendorAcpQuirks),
-        "a quirk is added when a turn shows a wording that the default cannot read, and the turns seen showed none"
+        !std::ptr::addr_eq(crate::vendors::VendorId::Devin.spec().acp_quirks, &crate::vendors::NO_QUIRKS as &dyn crate::vendors::VendorAcpQuirks),
+        "the card says a read from the file that the call named, where its title names none"
     );
+    let card = crate::vendors::VendorId::Devin.spec().acp_quirks;
+    assert!(card.read_result_without_numbers("1 lines").is_none() && !card.stop_ends_commands(), "and says nothing else: the words of its results are the default's");
 }
 
 #[test]
@@ -106,7 +111,8 @@ fn the_read_that_the_real_devin_made_is_told_as_one_row_that_began_and_ended_wel
             _ => None,
         })
         .collect();
-    assert_eq!(began, [("Read file".to_string(), "read".to_string())], "one row begins, as the program titled it: {told:?}");
+    // Mended to the new fact (b5377): the row begins as `Read` and the file that the call named, where the program titled it `Read file`.
+    assert_eq!(began, [("Read /private/tmp/orb_agents_work/devin_acp/notes.txt".to_string(), "read".to_string())], "one row begins, as the card says the program's read: {told:?}");
     assert_eq!(ended, [true], "and it ends well, once, whatever the three updates were (two `in_progress` that say the same, then `completed`): {told:?}");
     assert!(!told.iter().any(|event| matches!(event, chat::Event::Ask { .. })), "a read that Devin made asked nothing, and nothing asks the person: {told:?}");
     assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })), "and no frame of the run (a mode, a title, a notification of its own) is told as a fault: {told:?}");

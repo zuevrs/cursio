@@ -88,19 +88,25 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `provider_retry` is OpenCode 2's own wait before it asks its provider again, which the working line says.
     (VendorId::OpenCode, &["steer_into_turn_request", "starts_own_turns", "asks_by_itself", "read_result_without_numbers", "provider_retry", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
     // Gemini CLI's card says the two words that it writes in the replay of a saved session and nobody typed (b4736, moved here from the transcript): its own context and the placeholder of the answer of a tool.
-    (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer"]),
-    (VendorId::Grok, &[]),
+    // Mended to the new fact (b5380): Gemini CLI words a tool of a server as `TOOL (SERVER MCP Server)`, and the card says it the way the window reads it (`reword_call`).
+    (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer", "reword_call"]),
+    // Grok calls a tool of a server through its own `use_tool` and the card says it the way the window reads it (b5380); a read gives back the number of its first line, which the card leaves out (b5361).
+    (VendorId::Grok, &["read_result_without_numbers", "reword_call"]),
     // The card of Droid overrides the three methods of a Stop that leaves a command (a real run of November 2026: `session/cancel` answered `cancelled` and the process kept); a saved trace of how it words a tool result has not been looked at.
-    (VendorId::Droid, &["stop_leaves_commands_note", "stop_leaves_commands", "stop_ends_commands"]),
+    // Mended to the new fact (b5380): the first frame of a call of a tool of a server names the server and the tool in its `_meta`, and the card says the call the way the window reads it (`reword_call`).
+    (VendorId::Droid, &["stop_leaves_commands_note", "stop_leaves_commands", "stop_ends_commands", "reword_call"]),
     // Mended to the new fact: `jobs_kept` is what a Stop in a later turn knows of a job that an earlier turn began (`stop_left_jobs` reads it).
     // Mended to the new fact (r259): `is_spelling_of_another` says that a model whose description begins `Same route as` is another spelling of a row
     // the list has (the window draws it in the quietest ink; nothing is hidden).
     (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another"]),
     // Hermes Agent has one: the answer of its read tool is a header and then the lines of the file in a fence, each numbered (`1|one`), which the row of the call leaves out (b4737). No other recorded turn of it differs from the default words.
     // Mended to the new fact: `start_means_setup` reads the refusal that a Hermes with no provider makes of a new session (`Internal error`, `storage_unavailable`, beside its one way, the terminal setup) as a want of sign-in.
-    (VendorId::Hermes, &["read_result_without_numbers", "start_means_setup"]),
-    (VendorId::Antigravity, &[]),
-    (VendorId::Devin, &[]),
+    // Mended to the new fact (b5380): the server that a client sent is called `editor_NAME_HASH` by Hermes Agent, and the card says the call of its tool with the name that was sent (`reword_call`).
+    (VendorId::Hermes, &["read_result_without_numbers", "start_means_setup", "reword_call"]),
+    // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
+    (VendorId::Antigravity, &["reword_call"]),
+    // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).
+    (VendorId::Devin, &["reword_call"]),
 ];
 
 /// The quirks that this agent's card turns on, by the name of the method.
@@ -144,6 +150,7 @@ fn door_word(door: ToolsDoor) -> &'static str {
     match door {
         ToolsDoor::Stdio => "stdio",
         ToolsDoor::Http => "http",
+        ToolsDoor::File => "file",
     }
 }
 

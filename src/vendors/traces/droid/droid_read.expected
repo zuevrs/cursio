@@ -1,0 +1,16 @@
+Hello who="droid" cwd="/work/project" ready=false session=-
+Early text="read notes.txt"
+Forkable can=true
+Takes image=true
+Wakeable can=false
+{"t":"settings","items":[{"id":"autonomy_level","name":"Autonomy Level","category":"mode","current":"auto-medium","choices":[{"value":"normal","name":"Auto (Off)","note":"","group":""},{"value":"spec","name":"Spec","note":"","group":""},{"value":"auto-low","name":"Auto (Low)","note":"","group":""},{"value":"auto-medium","name":"Auto (Medium)","note":"","group":""},{"value":"auto-high","name":"Auto (High)","note":"","group":""}],"note":"Which tool actions the agent may run without confirmation."},{"id":"model","name":"Model","category":"model","current":"custom:Local-Flash-0","choices":[{"value":"auto","name":"Auto Model","note":"1x Factory token rate","group":""},{"value":"custom:Local-Flash-0","name":"Local Flash","note":"","group":""}],"note":"The model used for this session. Changing this may also change the available Reasoning Effort options."},{"id":"reasoning_effort","name":"Reasoning Effort","category":"thought_level","current":"high","choices":[{"value":"low","name":"Low","note":"","group":""},{"value":"high","name":"High","note":"","group":""},{"value":"max","name":"Max","note":"","group":""}],"note":"Controls how much thinking the model performs before responding. The available options depend on the selected model."}]}
+Hello who="Droid" cwd="/work/project" ready=true session="25d455be-1ec6-4299-916e-c6a8e1d8068d"
+User queued=false text="read notes.txt"
+Started
+{"t":"titled","title":"Read first word of notes.txt"}
+ToolBegan id="call_51d6b20fd2c47f81_0" kind="read" title="Read notes.txt"
+Working doing="Read notes.txt" secs=0
+ToolEnded id="call_51d6b20fd2c47f81_0" ok=true title="Read notes.txt" details=[out:"ORANGE grows on trees"]
+Said fresh=true text="ORANGE"
+Done how=fine words="done" secs=0
+Over

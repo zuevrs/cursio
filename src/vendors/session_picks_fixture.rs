@@ -1,6 +1,6 @@
 //! What the tests of `session_picks` and of the window's switch lay down in a made-up home: the folders and files of an agent as it writes them, never a real
 //! agent's and never the home of the person who runs the test. OpenCode keeps its messages in a database that the test makes with the `sqlite3` program that the
-//! reader itself uses; where there is none, the test says it was skipped and passes.
+//! reader itself uses, and so do Devin and Hermes Agent their sessions; where there is none, the test says it was skipped and passes.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -105,4 +105,66 @@ pub(crate) fn cursor_base(name: &str, folder: &Path, id: &str, chat: &CursorChat
         touch(&file, at);
     }
     Some(base)
+}
+
+/// One row for a table `sessions` as the SQL that goes between the brackets of `values (...)`: each of the four is a literal as SQL spells it (`'sable-starflower'`, `null`, `1790000000`), so
+/// that a test can write a column of the wrong type or none.
+pub(crate) fn session_row(id: &str, model: &str, second: &str, last_activity: &str) -> String {
+    format!("{id}, {model}, {second}, {last_activity}")
+}
+
+/// `text` as an SQL string literal.
+pub(crate) fn sql_text(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
+/// The table `sessions` of an agent's database as `schema` makes it, with `rows` (`session_row`) in `file`, by the `sqlite3` program that the readers use: false where there is none.
+/// `second` is the name of the column that stands after `model` in the rows (Devin's `agent_mode`, Hermes Agent's `billing_provider`).
+fn sessions_database(file: &Path, schema: &str, second: &str, rows: &[String]) -> bool {
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let mut sql = format!("create table sessions ({schema});");
+    for row in rows {
+        sql.push_str(&format!("insert into sessions (id, model, {second}, last_activity_at) values ({row});"));
+    }
+    match std::process::Command::new("sqlite3").arg(file).arg(sql).output() {
+        Ok(done) if done.status.success() => true,
+        _ => {
+            eprintln!("SKIPPED: no sqlite3 here to make the database with");
+            false
+        }
+    }
+}
+
+/// Devin's `sessions.db` at `file`, with the columns of its table `sessions` that matter here (SEEN on 3000.14.30821) and the `rows` given: false where there is no `sqlite3`.
+pub(crate) fn devin_database(file: &Path, rows: &[String]) -> bool {
+    let schema = "id text primary key, working_directory text, backend_type text, model text, agent_mode text, created_at integer, last_activity_at integer, title text, hidden integer not null default 0";
+    sessions_database(file, schema, "agent_mode", rows)
+}
+
+/// Hermes Agent's `state.db` at `file`, with the columns of its table `sessions` that matter here (SEEN on 0.23.2) and the `rows` given: false where there is no `sqlite3`.
+pub(crate) fn hermes_database(file: &Path, rows: &[String]) -> bool {
+    let schema = "id text primary key, source text, model text, billing_provider text, started_at real, ended_at real, last_activity_at real, title text, hidden integer not null default 0";
+    sessions_database(file, schema, "billing_provider", rows)
+}
+
+/// The home of a person who runs Devin: `.local/share/devin/cli/sessions.db` with the `rows` given. `None` where there is no `sqlite3`.
+pub(crate) fn devin_home(name: &str, rows: &[String]) -> Option<(PathBuf, crate::procinfo::HomePin)> {
+    let home = place(name);
+    if !devin_database(&home.join(".local/share/devin/cli/sessions.db"), rows) {
+        let _ = std::fs::remove_dir_all(&home);
+        return None;
+    }
+    let pin = crate::procinfo::pin_home_in_test(home.clone());
+    Some((home, pin))
+}
+
+/// The home of a person who runs Hermes Agent: `.hermes/state.db` with the `rows` given. `None` where there is no `sqlite3`.
+pub(crate) fn hermes_home(name: &str, rows: &[String]) -> Option<(PathBuf, crate::procinfo::HomePin)> {
+    let home = place(name);
+    if !hermes_database(&home.join(".hermes/state.db"), rows) {
+        let _ = std::fs::remove_dir_all(&home);
+        return None;
+    }
+    let pin = crate::procinfo::pin_home_in_test(home.clone());
+    Some((home, pin))
 }

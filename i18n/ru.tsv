@@ -9213,3 +9213,6 @@ Went back to build {build} on {name}.	На {name} возвращена сбор�
 Put build {build} on {name}.	На {name} установлена сборка {build}.
 The one before ({previous}) is kept, to go back to.	Предыдущая сборка ({previous}) сохранена, чтобы можно было к ней вернуться.
 Reconnect to use it: what is open now still runs the one before, and nothing there was ended.	Переподключитесь, чтобы начать её использовать: то, что открыто сейчас, по-прежнему работает на предыдущей сборке, и ничего там не завершено.
+{who} starts only the tools on its own list, so this Thread has none of Cursio's.	{who} запускает только инструменты из своего списка, поэтому в этом Треде нет инструментов Cursio.
+Add Cursio to that list in Settings, Tools.	Добавьте Cursio в этот список в разделе «Настройки, Инструменты».
+It starts only the tools on its own list and uses none that a Thread gives it, so Cursio's tools reach it through that list: Give runs its own mcp add.	Он запускает только инструменты из своего списка и не использует те, что даёт Тред, поэтому инструменты Cursio попадают к нему через этот список: «Выдать» запускает его собственную команду mcp add.

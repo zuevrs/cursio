@@ -9,7 +9,7 @@
 //! screen made (a Thread's, by its id, was seen to come back), a real sign-in (`oauth-personal`, `vertex-ai`, `gateway`: never a person's own), `SessionStart` over ACP on a version newer than 0.68.0, a turn after a `session/load`, the folders of subagents and plugins,
 //! Windows, and the `theme` key of the settings sheet. Where a cell says `0.68.0` it is a fact of that version and that day, never of "latest".
 
-use super::{McpConfigShape, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, McpConfigShape, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsFile, folder_file, project_file};
 use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, other_step, pretty_json, run_for, text};
@@ -254,7 +254,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The plan's table (section 4) did not check Gemini CLI on Windows: nothing is written.
     // No page was read that says how Gemini CLI is had on Windows (`Way::Unknown`), but the card's second line is for Homebrew, which Windows has not: its npm line is the one for it.
     windows: super::windows::OnWindows { install_with: Some("npm"), ..super::windows::OnWindows::UNKNOWN },
-    session_picks: super::session_picks::NO_PICKS,
+    // Its chat file says the model that answered each reply (SEEN on 0.68.0, 2026-12-04, `session_picks_newer`); its mode and its level are in no file, and no flag of its help that takes the mode was read.
+    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::GeminiChats), mode: None },
     // No reader (build272): Gemini CLI keeps no list of what runs that a program which only looks can read.
     running: None,
     mode_look: MODE_LOOK,
@@ -323,6 +324,21 @@ impl VendorAcpQuirks for GeminiQuirks {
             rest = tail.trim_start();
         }
         true
+    }
+
+    /// A call of a tool of an MCP server is titled `TOOL (SERVER MCP Server)` by Gemini CLI (SEEN on 0.68.0, the real call of Cursio's `pane_list`: `pane_list (cursio MCP Server)`), and the row is said from
+    /// those two names as every agent's tool of a server is (`Ran pane_list in cursio`). A title that is not of that shape, one with a space in the name of the tool, and a tool of Gemini's own are left as they are.
+    fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        if call.kind == "read" {
+            // A read is titled with the file's NAME only (SEEN on 0.68.0: `notes.txt`, the file's folder is in `locations`), so a row's link opens that name under the Thread's folder, which is the file only
+            // where the file is there. A title that is the name of the file that the call named is said as `Read` and the path; any other title is left as it is.
+            let place = call.first_place()?;
+            let named = std::path::Path::new(place).file_name().and_then(|name| name.to_str());
+            return if named == Some(call.title.trim()) { Reworded::read(place) } else { None };
+        }
+        let inner = call.title.trim().strip_suffix(" MCP Server)")?;
+        let (tool, server) = inner.split_once(" (")?;
+        Reworded::mcp(server, tool)
     }
 }
 

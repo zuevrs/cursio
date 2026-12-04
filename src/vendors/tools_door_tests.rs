@@ -14,10 +14,17 @@ fn only_dsh_codex_cursor_and_opencode_take_their_tools_at_an_address_and_only_th
     // The commit that flipped its card is one commit with this line; reverting it alone puts this pin back to dsh and Codex.
     // Mended to the new fact (b4733): OpenCode joined them. Its own question tool is switched off for `opencode acp` (ACP cannot answer it), so a Thread of it asked nothing with
     // a card. The commit that flipped its card is one commit with this line; reverting it alone puts this pin back to dsh, Codex and Cursor Agent.
+    // Mended to the new fact (b5379): Devin is given no list at all, a third door (`File`): a real 3000.14.30821 answered `session/new` with one program in `mcpServers` and then said
+    // `No servers found`, for it starts only the servers of its own list (`acp/tests/devin_tools_door.rs` has the exchange). The commit that gave it the door is one commit with this line.
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let by_address = matches!(vendor, VendorId::Dsh | VendorId::Codex | VendorId::Cursor | VendorId::OpenCode);
-        assert_eq!(card.tools_door, if by_address { ToolsDoor::Http } else { ToolsDoor::Stdio }, "{}: how it is given its tools", card.key);
+        let door = match vendor {
+            _ if by_address => ToolsDoor::Http,
+            VendorId::Devin => ToolsDoor::File,
+            _ => ToolsDoor::Stdio,
+        };
+        assert_eq!(card.tools_door, door, "{}: how it is given its tools", card.key);
         assert_eq!(card.lacks_question_tool, by_address, "{}: whether Cursio gives it a tool to ask the person", card.key);
     }
 }

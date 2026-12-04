@@ -1,0 +1,19 @@
+Hello who="droid" cwd="/work/project" ready=false session=-
+Early text="list the panes"
+Forkable can=true
+Takes image=true
+Wakeable can=false
+{"t":"settings","items":[{"id":"autonomy_level","name":"Autonomy Level","category":"mode","current":"auto-medium","choices":[{"value":"normal","name":"Auto (Off)","note":"","group":""},{"value":"spec","name":"Spec","note":"","group":""},{"value":"auto-low","name":"Auto (Low)","note":"","group":""},{"value":"auto-medium","name":"Auto (Medium)","note":"","group":""},{"value":"auto-high","name":"Auto (High)","note":"","group":""}],"note":"Which tool actions the agent may run without confirmation."},{"id":"model","name":"Model","category":"model","current":"custom:Local-Flash-0","choices":[{"value":"auto","name":"Auto Model","note":"1x Factory token rate","group":""},{"value":"custom:Local-Flash-0","name":"Local Flash","note":"","group":""}],"note":"The model used for this session. Changing this may also change the available Reasoning Effort options."},{"id":"reasoning_effort","name":"Reasoning Effort","category":"thought_level","current":"high","choices":[{"value":"low","name":"Low","note":"","group":""},{"value":"high","name":"High","note":"","group":""},{"value":"max","name":"Max","note":"","group":""}],"note":"Controls how much thinking the model performs before responding. The available options depend on the selected model."}]}
+Hello who="Droid" cwd="/work/project" ready=true session="e271818d-a318-4ae6-8632-a2772e7d37f3"
+User queued=false text="list the panes"
+Started
+{"t":"titled","title":"List cursio panes with tool"}
+ToolBegan id="call_567db65499985baa_0" kind="search" title="Search tools: cursio___pane_list"
+Working doing="Search tools: cursio___pane_list" secs=0
+ToolEnded id="call_567db65499985baa_0" ok=true title="Search tools: cursio___pane_list" details=[out:"Loaded 1 tool(s): cursio___pane_list"]
+ToolBegan id="call_2cb75d507c344abc_0" kind="other" title="mcp__cursio__pane_list"
+Working doing="mcp__cursio__pane_list" secs=0
+ToolEnded id="call_2cb75d507c344abc_0" ok=true title="mcp__cursio__pane_list" details=[out:"[]"]
+Said fresh=true text="It returned an empty list, meaning there are currently no panes open in cursio."
+Done how=fine words="done" secs=0
+Over

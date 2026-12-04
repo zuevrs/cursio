@@ -661,7 +661,8 @@ impl Engine {
     /// (`--tools`) and the agent has not said no to them; none otherwise. An agent that takes an address and no program is told the address of
     /// the door of this Thread in place of the program (`door`).
     fn mcp_servers(&mut self) -> Value {
-        if self.servers_refused {
+        // An agent that starts only the servers of its own list takes the list of a request and uses none of it: it is given none (`ToolsDoor::File`).
+        if self.servers_refused || self.tools_from_own_list_only() {
             self.doorway.shut();
             return json!([]);
         }

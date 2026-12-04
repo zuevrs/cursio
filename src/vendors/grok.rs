@@ -20,7 +20,7 @@
 //! Cursio's: no `Working`, no `Done`, only what the process alone says, and the answer is the person's to give, for Cursio sends no key for it (`first_screen` below, `grok_trust_screen_tests.rs`).
 //! A Thread (`agent stdio`) is not asked. Whether the folder of a fresh Worktree asks again is owed.
 
-use super::{VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, first_text, other_step, pretty_json, run_for, text};
 use crate::install::{
     Hooked, agent_folder, hooks_add, hooks_has, hooks_remove, json_command, parse_json, read_for_status, shown,
@@ -32,6 +32,68 @@ use std::path::{Path, PathBuf};
 
 pub struct GrokHooks;
 pub static HOOKS: GrokHooks = GrokHooks;
+
+/// How Grok words what the Thread says in its own shape: a tool of an MCP server and what a read gave back. SEEN on 1.0.89 (the real call of Cursio's `pane_list`): Grok calls such a tool through its own tool
+/// `use_tool`, which is given `{"tool_name": "SERVER__TOOL", "tool_input": {...}}`, so the row is titled `use_tool` where the person knows a tool of a server. SEEN on 1.0.89 (the real read of `notes.txt`): the text
+/// of the result has the number of the first line and an arrow before it (`1→alpha line`), see `without_arrows`.
+pub struct GrokQuirks;
+
+pub static ACP_QUIRKS: GrokQuirks = GrokQuirks;
+
+impl VendorAcpQuirks for GrokQuirks {
+    /// A call of a tool of a server through `use_tool`, said as every agent's tool of a server is (`Ran pane_list in cursio`), with the words of `tool_input` for what it was given and not the wrapper
+    /// around them. Grok refuses a name that is not `server__tool` (SEEN: `'pane_list' is not a valid MCP tool name`), and such a call is no call of a tool of a server: it keeps the words it had.
+    fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        let input = call.input?;
+        let (server, tool) = input.get("tool_name")?.as_str()?.split_once("__")?;
+        let given = input.get("tool_input")?;
+        Reworded::mcp(server, tool).map(|said| said.with_given(given.clone()))
+    }
+
+    /// The answer of a read without the number and the arrow that Grok puts before the first line of the file (b5361), or `None` where it has none (see `without_arrows`).
+    fn read_result_without_numbers(&self, text: &str) -> Option<String> {
+        without_arrows(text)
+    }
+}
+
+/// The number of a line of a file and the arrow that Grok puts after it (`12→text`), with the rest of the line: `None` for a line that does not begin so. Spaces before the number are the program's padding.
+fn numbered_line(line: &str) -> Option<(u64, &str)> {
+    let body = line.trim_start_matches(' ');
+    let digits = body.bytes().take_while(u8::is_ascii_digit).count();
+    // Nine digits are more than a file has lines, and a longer run is somebody's text and no number of the program's.
+    if digits == 0 || digits > 9 {
+        return None;
+    }
+    let rest = body[digits..].strip_prefix('\u{2192}')?;
+    Some((body[..digits].parse().ok()?, rest))
+}
+
+/// What a read gave back, without the numbers of its lines. SEEN on 1.0.89 (the real read of a three-line `notes.txt`): the text of the result is `1→alpha line`, `beta line`, `gamma line` and a line break at the end,
+/// the number and the arrow before the FIRST line only, while `rawOutput.FileContent.raw_output` holds the file as it is. The numbers are the agent's way of citing a line and no part of what a read shows, so a
+/// row of the Thread keeps the lines and leaves them out. Only a text whose first line begins with a number and an arrow is touched, and after it only the lines of a run that carry the numbers that follow (a
+/// file of numbered lines is stripped to its end; the first line that does not carry the next number ends the run, and what follows it is the file's own, even a line that begins with a digit and an arrow); the
+/// rest of the text is kept to the byte, line breaks included.
+fn without_arrows(text: &str) -> Option<String> {
+    let mut lines = text.split('\n');
+    let (first, rest) = numbered_line(lines.next()?)?;
+    let mut next = first.checked_add(1);
+    let mut kept = String::with_capacity(text.len());
+    kept.push_str(rest);
+    for line in lines {
+        kept.push('\n');
+        match (numbered_line(line), next) {
+            (Some((number, rest)), Some(wanted)) if number == wanted => {
+                kept.push_str(rest);
+                next = number.checked_add(1);
+            }
+            _ => {
+                kept.push_str(line);
+                next = None;
+            }
+        }
+    }
+    Some(kept)
+}
 
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Grok keeps of the seven kinds of the Customize view (`customize.rs`), as the pages of its own user guide say it (`docs/user-guide/`, which the program ships into its home; each line names
@@ -210,10 +272,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[],
     hooks: Some(&HOOKS),
     sessions: None,
-    // `NO_QUIRKS` holds for what the wire of the real run showed: a read turn's `tool_call` `read_file` (no kind), its update of kind `read` titled ``Read `notes.txt` `` and the `completed` with no kind are read by the default
-    // as one read that ends, with no ask (`acp/tests/grok_real_wire.rs`, from `acp_hooks.json`). A write, a shell command and a permission offer were not run, so the default's reading of THEIR words is not
-    // proven for Grok (owed: one real turn that writes a file and one that runs a command).
-    acp_quirks: &super::NO_QUIRKS,
+    // The default holds for what the wire of the real run showed of a read: a read turn's `tool_call` `read_file` (no kind), its update of kind `read` titled ``Read `notes.txt` `` and the `completed` with no kind are read by
+    // the default as one read that ends, with no ask (`acp/tests/grok_real_wire.rs`, from `acp_hooks.json`). A write, a shell command and a permission offer were not run, so the default's reading of THEIR words is not
+    // proven for Grok (owed: one real turn that writes a file and one that runs a command). One thing is said in its own words (`GrokQuirks`, b5380): a tool of a server, which Grok calls through its `use_tool`.
+    acp_quirks: &ACP_QUIRKS,
     // Its sessions are the ones it says it has when it is asked (`ASKED` above; `session/list` answered with one session on 1.0.89, SEEN): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
     asked_sessions: Some(&ASKED),
     mark: super::VendorMark {
@@ -327,7 +389,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4) did not check Grok on Windows: nothing is written.
     windows: super::windows::OnWindows::UNKNOWN,
-    session_picks: super::session_picks::NO_PICKS,
+    // Its session folder says the model (`summary.json`, and the `turn_started` lines of `events.jsonl`; SEEN on 1.0.89, 2026-12-04, `session_picks_newer`). Its Thread has no mode to lay a permission state on.
+    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::GrokSession), mode: None },
     // No reader (build272): Grok keeps no list of what runs that a program which only looks can read.
     running: None,
     // None: the `session/new` of 1.0.89 lists no mode (SEEN: `modes` is absent and `configOptions` has the model alone), and the 1.0.41 capture (a third party's) listed none either. Its SCREEN has modes of its own

@@ -44,7 +44,6 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("terminal_picks", "unknown: a real Hermes (whether `-m` takes the id that a Thread shows, `custom:glm-5.3-flash`, and which levels `--reasoning` takes)"),
     ("forced_effort", "unknown: a page (no setting that forces a level is named)"),
     ("windows", "unknown: a page (nothing of it on Windows is saved but where its installer is; only a run on a Windows computer settles the rest)"),
-    ("session_picks", "unknown: a real Hermes (what its screen records of what a person chose)"),
     ("air", "unknown: a page"),
     // Mended to the new fact (2026-12-04, its screen's `/help` and its table of what the gateway has, read against 0.23.2): the card lists the 28 names that the gateway refuses, so the cell is no longer empty. What is still
     // unknown is the 25 names of its screen that the table does not name (`NOT_TRIED`): they stay off the list until one of them is tried by hand.
@@ -105,7 +104,6 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "forced_effort" => spec.forced_effort.is_none(),
             // Mended to the new fact (the real look of 2026-11-21): the slice says where its installer for Windows is (`install_words`) and nothing else, so it is `UNKNOWN` but for those words.
             "windows" => spec.windows == crate::vendors::windows::OnWindows { install_words: spec.windows.install_words, ..crate::vendors::windows::OnWindows::UNKNOWN },
-            "session_picks" => spec.session_picks == crate::vendors::session_picks::NO_PICKS,
             "air" => spec.air.is_empty(),
             "screen_only" => NOT_TRIED.iter().all(|name| !spec.screen_only.contains(name)),
             other => panic!("a cell of the table that no arm reads: {other}"),
@@ -125,5 +123,7 @@ fn the_count_of_unknown_cells_is_the_one_the_report_of_the_card_gives() {
     // hooks stand at is shown: the card has a hooks slice) were settled and left the table; `mcp_*` stays, narrowed to what nothing has settled, and so do `sessions` and `wake`, whose lines say what was seen since.
     // Mended to the new fact (its rules, 2026-12-01): 32. `customize.rules` (the context files that its page names are read from the card) left the table; the four other cells of the view that stay in it
     // have lines that say what would settle each.
-    assert_eq!(UNKNOWN.len(), 32);
+    // Mended to the new fact (its record of a session, 2026-12-04): 31. `session_picks` (what its screen records of what a person chose) was seen on a real 0.23.2 (its `state.db` has the model of each session, and
+    // a pick of its approvals or its level leaves no trace there) and left the table; the card reads the model (`session_picks_newer`).
+    assert_eq!(UNKNOWN.len(), 31);
 }

@@ -130,17 +130,58 @@ const JUDGED: &[(&str, usize)] = &[
     ("dsh-0.0.1-pong", 5),
     ("omp-18.13.3-acp-handshake", 3),
     ("pi-0.0.34-handshake-unsigned", 3),
+    ("antigravity_read", 7),
+    ("antigravity_tools", 10),
     ("claude_rows", 29),
     ("codex_patch", 7),
     ("cursor_read", 8),
+    ("devin_read", 10),
+    ("droid_read", 7),
+    ("droid_tools", 9),
+    ("gemini_read", 6),
+    ("gemini_tools", 7),
+    ("grok_read", 106),
+    ("grok_tools", 13),
+    ("hermes_read", 22),
+    ("hermes_tools", 10),
     ("omp_subagent", 9),
     ("opencode_bash", 10),
     ("pi_todo", 7),
 ];
 
 /// The lines whose method no schema names and which belong to an agent's own namespace: (source, line, method).
-const EXTENSIONS_SAID: &[(&str, usize, &str)] =
-    &[("claude-0.99.0-handshake", 9, "_auth/status_update"), ("codex-2.3.0-handshake", 4, "_auth/status_update")];
+const EXTENSIONS_SAID: &[(&str, usize, &str)] = &[
+    ("claude-0.99.0-handshake", 9, "_auth/status_update"),
+    ("codex-2.3.0-handshake", 4, "_auth/status_update"),
+    // Grok's own notices, in the order they came in the recorded read (`grok_read`): its setup phases, its servers and queue, the interaction notices, the usage and the end of the turn (b5361).
+    ("grok_read", 2, "_x.ai/session/setup"),
+    ("grok_read", 3, "_x.ai/session/setup"),
+    ("grok_read", 4, "_x.ai/session/setup"),
+    ("grok_read", 5, "_x.ai/session/setup"),
+    ("grok_read", 6, "_x.ai/session/setup"),
+    ("grok_read", 7, "_x.ai/mcp/servers_updated"),
+    ("grok_read", 8, "_x.ai/session/setup"),
+    ("grok_read", 9, "_x.ai/session/setup"),
+    ("grok_read", 10, "_x.ai/session/setup"),
+    ("grok_read", 12, "_x.ai/session/setup"),
+    ("grok_read", 13, "_x.ai/session/setup"),
+    ("grok_read", 14, "_x.ai/session/setup"),
+    ("grok_read", 15, "_x.ai/session/setup"),
+    ("grok_read", 16, "_x.ai/mcp_initialized"),
+    ("grok_read", 19, "_x.ai/sessions/changed"),
+    ("grok_read", 20, "_x.ai/queue/changed"),
+    ("grok_read", 21, "_x.ai/queue/changed"),
+    ("grok_read", 22, "_x.ai/session_notification"),
+    ("grok_read", 52, "_x.ai/session_notification"),
+    ("grok_read", 54, "_x.ai/session_notification"),
+    ("grok_read", 56, "_x.ai/session_notification"),
+    ("grok_read", 58, "_x.ai/session_notification"),
+    ("grok_read", 101, "_x.ai/session_notification"),
+    ("grok_read", 102, "_x.ai/queue/changed"),
+    ("grok_read", 103, "_x.ai/session_notification"),
+    ("grok_read", 104, "_x.ai/session/prompt_complete"),
+    ("grok_read", 105, "_x.ai/sessions/changed"),
+];
 
 /// The lines that the schema does not take, read once: (source, line, method, the words of the checker). The first column says what the
 /// engine does with it.

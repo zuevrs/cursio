@@ -69,7 +69,7 @@ mod tests {
         // Droid's handshake says `loadSession` and `resume`, but no session of it was seen to come back with what was said in it, and no trace of it is kept.
         (VendorId::Droid, Wake::Never("")),
         // Mended to the new fact: Hermes Agent is the eleventh card. Its handshake says `loadSession` and `sessionCapabilities.resume`, but no recorded handshake shows a session come back
-        // with what was said in it (traces/hermes is a capture of a stand-in), and its start takes 10 to 25 s, so it is not let go of.
+        // with what was said in it (traces/hermes is a real turn that began a session and read a file, not one that came back to a session), and its start takes 10 to 25 s, so it is not let go of.
         (VendorId::Hermes, Wake::Never("")),
         // The `initialize` of a real `agy acp` says `loadSession: true` and lists `load` and `resume`, but no Thread of it has been seen to come back with what was
         // said, so it is not let go of on its word alone (the reason is on its card).

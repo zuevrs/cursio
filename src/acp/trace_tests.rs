@@ -332,6 +332,74 @@ const ACP_WIRE_TRACES: &[AcpWireTraceCase] = &[
         expected_file: "claude/claude_rows.expected",
         prompt: "rows",
     },
+    // The real calls of Cursio's `pane_list` by five of the newer agents (b5380), cut to the frames of the call: each is ONE title that the window reads as a tool of a server.
+    AcpWireTraceCase {
+        vendor: VendorId::Droid,
+        trace_file: "droid/droid_tools.jsonl",
+        expected_file: "droid/droid_tools.expected",
+        prompt: "list the panes",
+    },
+    AcpWireTraceCase {
+        vendor: VendorId::Hermes,
+        trace_file: "hermes/hermes_tools.jsonl",
+        expected_file: "hermes/hermes_tools.expected",
+        prompt: "list the panes",
+    },
+    AcpWireTraceCase {
+        vendor: VendorId::Antigravity,
+        trace_file: "antigravity/antigravity_tools.jsonl",
+        expected_file: "antigravity/antigravity_tools.expected",
+        prompt: "list the panes",
+    },
+    AcpWireTraceCase {
+        vendor: VendorId::Gemini,
+        trace_file: "gemini/gemini_tools.jsonl",
+        expected_file: "gemini/gemini_tools.expected",
+        prompt: "list the panes",
+    },
+    AcpWireTraceCase {
+        vendor: VendorId::Grok,
+        trace_file: "grok/grok_tools.jsonl",
+        expected_file: "grok/grok_tools.expected",
+        prompt: "list the panes",
+    },
+    // The real reads of `notes.txt` by four of the newer agents (b5377), cut to the frames of the handshake, the call and the answer: what each card makes of the title of the read.
+    AcpWireTraceCase {
+        vendor: VendorId::Droid,
+        trace_file: "droid/droid_read.jsonl",
+        expected_file: "droid/droid_read.expected",
+        prompt: "read notes.txt",
+    },
+    AcpWireTraceCase {
+        vendor: VendorId::Devin,
+        trace_file: "devin/devin_read.jsonl",
+        expected_file: "devin/devin_read.expected",
+        prompt: "read notes.txt",
+    },
+    AcpWireTraceCase {
+        vendor: VendorId::Antigravity,
+        trace_file: "antigravity/antigravity_read.jsonl",
+        expected_file: "antigravity/antigravity_read.expected",
+        prompt: "read notes.txt",
+    },
+    AcpWireTraceCase {
+        vendor: VendorId::Gemini,
+        trace_file: "gemini/gemini_read.jsonl",
+        expected_file: "gemini/gemini_read.expected",
+        prompt: "read notes.txt",
+    },
+    AcpWireTraceCase {
+        vendor: VendorId::Hermes,
+        trace_file: "hermes/hermes_read.jsonl",
+        expected_file: "hermes/hermes_read.expected",
+        prompt: "read notes.txt",
+    },
+    AcpWireTraceCase {
+        vendor: VendorId::Grok,
+        trace_file: "grok/grok_read.jsonl",
+        expected_file: "grok/grok_read.expected",
+        prompt: "read notes.txt",
+    },
 ];
 
 fn format_detail(detail: &Detail) -> String {
@@ -616,4 +684,97 @@ fn wire_trace_omp_subagent() {
 #[test]
 fn wire_trace_claude_rows() {
     run_acp_wire_trace_case(&ACP_WIRE_TRACES[5]);
+}
+
+#[test]
+fn wire_trace_droid_tools() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[6]);
+}
+
+#[test]
+fn wire_trace_hermes_tools() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[7]);
+}
+
+#[test]
+fn wire_trace_antigravity_tools() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[8]);
+}
+
+#[test]
+fn wire_trace_gemini_tools() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[9]);
+}
+
+#[test]
+fn wire_trace_grok_tools() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[10]);
+}
+
+/// The title of a `ToolBegan` or a `ToolEnded` line of a replay: what stands between `title="` and the quote that ends it (a title has no quote in it, a `Debug` string escapes one).
+fn title_of(line: &str) -> Option<&str> {
+    let rest = &line[line.find("title=\"")? + "title=\"".len()..];
+    Some(&rest[..rest.find('"')?])
+}
+
+/// The five real calls of `pane_list` come out of the engine as the one title that the window reads as a tool of a server (`Ran pane_list in cursio`), and none of the agent's own words for it is
+/// the title of a row that began or ended (b5380). The calls that the agents made to look the tool up (Droid and Hermes ask their own tools first, Grok's first name was refused) are the agent's own
+/// rows, said as they came; a result that quotes the agent's own name for the tool is the agent's own text.
+#[test]
+fn the_real_calls_of_cursios_pane_list_are_one_title_for_every_agent() {
+    let own_words = ["cursio: Pane list", "editor_cursio_", "Run mcp_cursio_", "(cursio MCP Server)"];
+    for case in &ACP_WIRE_TRACES[6..11] {
+        let label = case.trace_file;
+        let replay = replay_acp_wire_trace(case);
+        let titles: Vec<&str> = replay.lines().filter(|line| line.starts_with("ToolBegan ") || line.starts_with("ToolEnded ")).filter_map(title_of).collect();
+        let said = titles.iter().filter(|title| **title == "mcp__cursio__pane_list").count();
+        assert!(said >= 2, "{label}: the call is said as `mcp__cursio__pane_list` on the row that began and on the one that ended, not {said} times:\n{replay}");
+        for title in &titles {
+            assert!(own_words.iter().all(|word| !title.contains(word)), "{label}: {title}");
+        }
+    }
+}
+
+#[test]
+fn wire_trace_droid_read() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[11]);
+}
+
+#[test]
+fn wire_trace_devin_read() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[12]);
+}
+
+#[test]
+fn wire_trace_antigravity_read() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[13]);
+}
+
+#[test]
+fn wire_trace_gemini_read() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[14]);
+}
+
+#[test]
+fn wire_trace_hermes_read() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[15]);
+}
+
+#[test]
+fn wire_trace_grok_read() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[16]);
+}
+
+/// The real reads of `notes.txt` begin and end as ONE row that names the file, for every agent (b5377): Droid titled its read `Read notes.txt` and it stays so; Devin titled it `Read file`, Antigravity
+/// `File notes.txt` and Gemini CLI `notes.txt`, none of which sets a row that names the file and opens it, and each card says `Read` and the path that the call named.
+#[test]
+fn the_real_reads_of_notes_txt_are_one_row_that_names_the_file_for_every_agent() {
+    let named = ["Read notes.txt", "Read /work/project/notes.txt", "Read /work/project/notes.txt", "Read /work/project/notes.txt"];
+    for (case, want) in ACP_WIRE_TRACES[11..15].iter().zip(named) {
+        let label = case.trace_file;
+        let replay = replay_acp_wire_trace(case);
+        let titles_of = |lead: &str| -> Vec<&str> { replay.lines().filter(|line| line.starts_with(lead)).filter_map(title_of).collect() };
+        assert_eq!(titles_of("ToolBegan "), [want], "{label}: the row begins as one read that names the file:\n{replay}");
+        assert_eq!(titles_of("ToolEnded "), [want], "{label}: and ends as the same row:\n{replay}");
+    }
 }

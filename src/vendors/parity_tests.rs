@@ -155,7 +155,7 @@ static SIGN_IN: [SignIn; 13] = [
         ways: &[Way::TerminalOpened, Way::AgentDrives],
         route: SignInRoute::InThread,
         route_why: "kept as it was: `hermes-setup` is a terminal way already, run at the terminal of the pane",
-        source: "`hermes-setup` (type `terminal`, args `--setup`) and `custom` (the credentials of the configured provider) from the shapes of the real handshake that the capture `vendors/traces/hermes/hermes_read.jsonl` copies (a stand-in typed from them, `acp/tests/hermes_wire.rs`); no real login was seen",
+        source: "`hermes-setup` (type `terminal`, args `--setup`) and `custom` (the credentials of the configured provider) from the real handshake that the recording `vendors/traces/hermes/hermes_read.jsonl` keeps (`acp/tests/hermes_wire.rs`); no real login was seen",
     },
     SignIn {
         id: VendorId::Antigravity,

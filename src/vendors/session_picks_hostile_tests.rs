@@ -5,8 +5,8 @@
 //! One table runs every reader against every one of those shapes, and says what a reader may do: say what the clean file says, or nothing, and take no longer than a second or two. It
 //! never panics and never says anything else. A few shapes are said more exactly: what lies before a half-written last line is read, and so is the end of a file that is longer than any
 //! session, for the readers of a log (the end is read, never the whole). The line walker of omp reads pi's file as well, with its own words for a model, so pi is a row of the table too.
-//! The databases of OpenCode and Cursor Agent are read by `sqlite3`, and a file that is no database is a hostile file of their own: cut, with another header, or with a page count that
-//! no file of that size has (the last section).
+//! Droid's settings file and Grok's summary are documents of the table, Grok's log of turns and Gemini CLI's chat are logs of it (b5375). The databases of OpenCode, Cursor Agent, Devin and Hermes Agent
+//! are read by `sqlite3`, and a file that is no database is a hostile file of their own: cut, with another header, or with a page count that no file of that size has (the last section).
 //!
 //! Every file is made by the test in a folder of its own and every agent's home is a made-up one (`sessions::homes_for_test`, `procinfo::pin_home_in_test`): no real file is read and
 //! no agent runs.
@@ -253,6 +253,62 @@ fn dsh(dir: &Path) -> Rig {
     Rig { name: "dsh", kind: Kind::Lines, reads_the_end: false, file, good, head: 1, wrong, want: Found { model: pick(r#"["deepseek-official","glm-5.3"]"#), effort: pick("max"), ..Found::default() }, read, _pins: Vec::new() }
 }
 
+/// Droid's settings file of a session: the model, the level and the mode that the picks of its screen leave in it (one JSON object; it holds no time, so the file's own date is the time).
+#[cfg(unix)]
+fn droid(dir: &Path) -> Rig {
+    let home = dir.join("home");
+    let file = home.join(".factory/sessions/-work-project").join(format!("{SESSION}.settings.json"));
+    let pin = crate::procinfo::pin_home_in_test(home);
+    let environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let good = lines(&["{", r#"  "autonomyMode": "auto-medium","#, r#"  "interactionMode": "auto","#, r#"  "model": "custom:Local-Flash-0","#, r#"  "reasoningEffort": "high""#, "}"]);
+    let wrong = lines(&["{", r#"  "autonomyMode": {"a": 1},"#, r#"  "model": ["custom:Local-Flash-0"],"#, r#"  "reasoningEffort": 9"#, "}"]);
+    let read = Box::new(|| session_picks::read(&Look { product: Product::Droid, cwd: Path::new("/work/project"), session: SESSION, since: begun(), alone: true }));
+    let want = Found { model: pick("custom:Local-Flash-0"), effort: pick("high"), mode: pick("auto-medium"), ..Found::default() };
+    Rig { name: "droid", kind: Kind::Document, reads_the_end: false, file, good, head: 0, wrong, want, read, _pins: vec![Box::new(pin), Box::new(environment)] }
+}
+
+/// Grok's `summary.json` of a session, in the folder that is named by the session's id.
+#[cfg(unix)]
+fn grok_summary(dir: &Path) -> Rig {
+    let home = dir.join("home");
+    let file = home.join(".grok/sessions/%2Fwork%2Fproject").join(SESSION).join("summary.json");
+    let pin = crate::procinfo::pin_home_in_test(home);
+    let environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let good = lines(&["{", r#"  "agent_name": "grok-build-plan","#, r#"  "current_model_id": "glm-5.3-flash","#, r#"  "sandbox_profile": "off""#, "}"]);
+    let wrong = lines(&["{", r#"  "current_model_id": ["glm-5.3-flash"],"#, r#"  "agent_name": 3"#, "}"]);
+    let read = Box::new(|| session_picks::read(&Look { product: Product::Grok, cwd: Path::new("/work/project"), session: SESSION, since: begun(), alone: true }));
+    Rig { name: "grok-summary", kind: Kind::Document, reads_the_end: false, file, good, head: 0, wrong, want: Found { model: pick("glm-5.3-flash"), ..Found::default() }, read, _pins: vec![Box::new(pin), Box::new(environment)] }
+}
+
+/// Grok's `events.jsonl` of a session, where the summary is not (so the end of the log is what says): the `turn_started` line of a turn after the screen began.
+#[cfg(unix)]
+fn grok_events(dir: &Path) -> Rig {
+    let home = dir.join("home");
+    let file = home.join(".grok/sessions/%2Fwork%2Fproject").join(SESSION).join("events.jsonl");
+    let pin = crate::procinfo::pin_home_in_test(home);
+    let environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let good = vec![format!(r#"{{"model_id":"glm-5.3-flash","session_id":"{SESSION}","ts":"{}","turn_number":1,"type":"turn_started","yolo_mode":false}}"#, later())];
+    let wrong = vec![format!(r#"{{"model_id":["glm-5.3-flash"],"session_id":"{SESSION}","ts":"{}","turn_number":1,"type":"turn_started"}}"#, later())];
+    let read = Box::new(|| session_picks::read(&Look { product: Product::Grok, cwd: Path::new("/work/project"), session: SESSION, since: begun(), alone: true }));
+    Rig { name: "grok-events", kind: Kind::Lines, reads_the_end: true, file, good, head: 0, wrong, want: Found { model: pick("glm-5.3-flash"), ..Found::default() }, read, _pins: vec![Box::new(pin), Box::new(environment)] }
+}
+
+/// Gemini CLI's chat file of a session: the `main` line that names the session, a message of the person's, and a reply after the screen began that says the model.
+#[cfg(unix)]
+fn gemini(dir: &Path) -> Rig {
+    let home = dir.join("home");
+    let file = home.join(".gemini/tmp/work/chats").join(format!("session-2026-12-04T14-56-{}.jsonl", &SESSION[..8]));
+    let pin = crate::procinfo::pin_home_in_test(home);
+    let environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let main = format!(r#"{{"sessionId":"{SESSION}","projectHash":"0123456789abcdef","startTime":"2026-12-04T14:56:00.000Z","kind":"main"}}"#);
+    let user = format!(r#"{{"id":"d049","timestamp":"{}","type":"user","content":[{{"text":"a question"}}]}}"#, later());
+    let good = vec![main.clone(), user.clone(), format!(r#"{{"id":"9f1c","timestamp":"{}","type":"gemini","content":"an answer","model":"gemini-3-flash-preview"}}"#, later())];
+    let wrong = vec![main, user, format!(r#"{{"id":"9f1c","timestamp":"{}","type":"gemini","content":"an answer","model":{{"a":1}}}}"#, later())];
+    let read = Box::new(|| session_picks::read(&Look { product: Product::Gemini, cwd: Path::new("/work/project"), session: SESSION, since: begun(), alone: true }));
+    let want = Found { model: Some(Pick::Ran("gemini-3-flash-preview".to_string())), ..Found::default() };
+    Rig { name: "gemini", kind: Kind::Lines, reads_the_end: true, file, good, head: 1, wrong, want, read, _pins: vec![Box::new(pin), Box::new(environment)] }
+}
+
 /// The ways a file can lie.
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -390,7 +446,19 @@ type Make = fn(&Path) -> Rig;
 #[cfg(unix)]
 #[test]
 fn every_reader_says_what_the_clean_file_says_or_nothing_for_every_hostile_file_and_takes_no_longer_than_it_may() {
-    let rigs: [(&str, Make); 7] = [("claude", claude), ("codex", codex), ("omp", omp), ("pi", pi), ("opencode", opencode), ("cursor", cursor), ("dsh", dsh)];
+    let rigs: [(&str, Make); 11] = [
+        ("claude", claude),
+        ("codex", codex),
+        ("omp", omp),
+        ("pi", pi),
+        ("opencode", opencode),
+        ("cursor", cursor),
+        ("dsh", dsh),
+        ("droid", droid),
+        ("grok-summary", grok_summary),
+        ("grok-events", grok_events),
+        ("gemini", gemini),
+    ];
     let mut faults = Vec::new();
     for (name, make) in rigs {
         for shape in SHAPES {
@@ -726,6 +794,44 @@ fn a_database_that_is_cut_or_has_other_words_for_a_header_or_claims_two_billion_
             let _ = std::fs::remove_dir_all(base.parent().unwrap());
         }
         let _ = std::fs::remove_dir_all(&folder);
+    }
+    assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+}
+
+/// The readers of Devin and Hermes Agent ask `sqlite3` too: the unbroken database says what its row holds (so the reader does look at it), and the same file, broken three ways, says nothing, takes
+/// no longer than a second or two, and never panics. Where there is no `sqlite3` to make the databases with, the test says so and passes.
+#[cfg(unix)]
+#[test]
+fn a_database_that_is_cut_or_has_other_words_for_a_header_or_claims_two_billion_pages_is_read_as_nothing_by_devin_and_hermes_agent() {
+    use super::session_picks_fixture::{devin_home, hermes_home, session_row, sql_text};
+    let mut faults = Vec::new();
+    let at = (now() + 30).to_string();
+    for broken in Broken::ALL {
+        // Devin: the row of the session, last active after the screen began.
+        let rows = [session_row(&sql_text("sable-starflower"), &sql_text("swe-1-6-fast"), &sql_text("smart"), &at)];
+        if let Some((home, _pin)) = devin_home(&format!("hostile-db-devin-{broken:?}"), &rows) {
+            let read = || session_picks::read(&Look { product: Product::Devin, cwd: Path::new("/work/project"), session: "sable-starflower", since: begun(), alone: true });
+            let clean = Found { model: pick("swe-1-6-fast"), mode: pick("smart"), ..Found::default() };
+            if read() != clean {
+                faults.push(format!("devin / {broken:?}: the database as it was made is not read: {:?}", read()));
+            }
+            broken.on(&home.join(".local/share/devin/cli/sessions.db"));
+            says_nothing("devin", broken, &read, &mut faults);
+            let _ = std::fs::remove_dir_all(&home);
+        }
+        // Hermes Agent: the row of the session, with the provider it ran through.
+        let rows = [session_row(&sql_text(SESSION), &sql_text("glm-5.3-flash"), &sql_text("custom"), &format!("{at}.5"))];
+        if let Some((home, _pin)) = hermes_home(&format!("hostile-db-hermes-{broken:?}"), &rows) {
+            let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+            let read = || session_picks::read(&Look { product: Product::Hermes, cwd: Path::new("/work/project"), session: SESSION, since: begun(), alone: true });
+            let clean = Found { model: pick("custom:glm-5.3-flash"), ..Found::default() };
+            if read() != clean {
+                faults.push(format!("hermes / {broken:?}: the database as it was made is not read: {:?}", read()));
+            }
+            broken.on(&home.join(".hermes/state.db"));
+            says_nothing("hermes", broken, &read, &mut faults);
+            let _ = std::fs::remove_dir_all(&home);
+        }
     }
     assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
 }

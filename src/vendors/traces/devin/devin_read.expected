@@ -1,0 +1,16 @@
+Hello who="devin" cwd="/work/project" ready=false session=-
+Early text="read notes.txt"
+Forkable can=false
+Takes image=true
+Wakeable can=false
+{"t":"settings","items":[{"id":"mode","name":"Session Mode","category":"mode","current":"accept-edits","choices":[{"value":"accept-edits","name":"Code","note":"Write and edit code","group":""},{"value":"smart","name":"Smart","note":"Auto-approve actions the model judges safe","group":""},{"value":"ask","name":"Ask","note":"Answer questions without code changes","group":""},{"value":"plan","name":"Plan","note":"Plan changes before implementing","group":""},{"value":"bypass","name":"Bypass Permissions","note":"Auto-approve all tool calls unless your organization's policy requires approval","group":""}],"note":""}]}
+Hello who="Devin" cwd="/work/project" ready=true session="flash-deer"
+User queued=false text="read notes.txt"
+Started
+{"t":"titled","title":"Read the file notes.txt in the current folder and reply with its first word only..."}
+ToolBegan id="call_d23725d1efdd4f5d98b67c83" kind="read" title="Read /work/project/notes.txt"
+Working doing="Read /work/project/notes.txt" secs=0
+ToolEnded id="call_d23725d1efdd4f5d98b67c83" ok=true title="Read /work/project/notes.txt" details=[out:"1 lines"]
+Said fresh=false text="ORANGE"
+Done how=fine words="done" secs=0
+Over

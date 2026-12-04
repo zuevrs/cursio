@@ -22,7 +22,7 @@ fn hermes() -> Options {
     Options { command: vec!["hermes".into(), "acp".into()], ..chatty() }
 }
 
-/// The first lines of the capture of Hermes's handshake (`traces/hermes`, a stand-in's, as `hermes_wire.rs` says).
+/// The first lines of the recording of Hermes's handshake (`traces/hermes`, a real Hermes Agent's, as `hermes_wire.rs` says).
 fn handshake() -> Value {
     let path = crate::testkit::tree::root().join("src/vendors/traces/hermes/hermes_read.jsonl");
     let raw = std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("the capture {}: {why}", path.display()));

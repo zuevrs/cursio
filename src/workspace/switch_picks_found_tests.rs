@@ -156,19 +156,20 @@ fn a_model_picked_on_the_screen_before_any_message_is_read_from_the_stored_picks
 
 #[gpui_kit::test]
 fn an_agent_that_has_no_reader_is_asked_for_what_the_thread_had_and_nothing_else(cx: &mut TestAppContext) {
-    // Gemini CLI has no reader on its card (it was never seen on a real machine; Cursor Agent and dsh have one since their cards name it): a switch is what it was before this work.
+    // Mended to the new fact (the records of the six newer agents were seen, 2026-12-04): this used Gemini CLI, which has a reader since its card names one. Antigravity is the agent that has none (its record of a
+    // conversation is protobuf in BLOBs and is not decoded), and a switch of it is what it was before the readers were built.
     let dir = place("found-none");
     let (_guard, handle, workspace) = {
         let root = dir.join("project");
         window(cx, move |window, cx| {
             let mut ws = quiet_workspace(window, cx);
-            ws.config.agents.push(crate::config::AgentConfig { name: Product::Gemini.name().to_string(), command: stand_in(Product::Gemini) });
+            ws.config.agents.push(crate::config::AgentConfig { name: Product::Antigravity.name().to_string(), command: stand_in(Product::Antigravity) });
             tab_of(&mut ws, &[PANE], "work", window, cx);
             ws.active = 0;
-            screen_is_up(&ws, PANE, Product::Gemini.key(), &root, cx);
+            screen_is_up(&ws, PANE, Product::Antigravity.key(), &root, cx);
             ws.panes[&PANE].terminal.update(cx, |terminal, _| {
                 terminal.resumes(SESSION.to_string());
-                terminal.carries_picks(Product::Gemini.key(), vec![option("model", "model", "gpt-5.2", &["auto", "gpt-5.2"])]);
+                terminal.carries_picks(Product::Antigravity.key(), vec![option("model", "model", "gpt-5.2", &["auto", "gpt-5.2"])]);
             });
             ws
         })
@@ -178,7 +179,7 @@ fn an_agent_that_has_no_reader_is_asked_for_what_the_thread_had_and_nothing_else
         ws.switch_form_with(PANE, None, false, window, cx);
         ws.tabs[0].focused
     });
-    let said = [Event::Reset, Event::Settings { items: vec![option("model", "model", "auto", &["auto", "gpt-5.2"])] }, Event::Hello { who: Product::Gemini.name().into(), cwd: dir.join("project").to_string_lossy().into_owned(), ready: true, session: Some(SESSION.to_string()) }];
+    let said = [Event::Reset, Event::Settings { items: vec![option("model", "model", "auto", &["auto", "gpt-5.2"])] }, Event::Hello { who: Product::Antigravity.name().into(), cwd: dir.join("project").to_string_lossy().into_owned(), ready: true, session: Some(SESSION.to_string()) }];
     comes_up(cx, &workspace, handle, thread, &said);
     assert_eq!(asked_for(thread, "none"), [pair("model", "gpt-5.2")]);
     let _ = std::fs::remove_dir_all(&dir);

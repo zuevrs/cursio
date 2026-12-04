@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use super::effort_look::DEFAULT_EFFORT_LOOK;
-use super::{StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, run_for, step, text};
 use crate::install::{Done, Hooked, change_keeping_first, hooks_add, hooks_remove, parse_json, pretty, read_for_status, shown, words_of};
 use crate::wire::AgentState;
@@ -129,6 +129,17 @@ impl VendorAcpQuirks for DroidQuirks {
     /// is such a shell, under the process that the Thread started, is not seen: an end that finds nothing says nothing of its own and leaves the note above.
     fn stop_ends_commands(&self) -> bool {
         true
+    }
+
+    /// A call of a tool of an MCP server is titled by Droid in words of its own (`cursio: Pane list`; SEEN on 1.25.0, the real call of Cursio's `pane_list`), and the first frame of the call says exactly which tool it
+    /// is in its `_meta`: `{"factory": {"source": "mcp", "server": "cursio", "tool": "pane_list"}}`. The row is said from those two names, as every agent's tool of a server is (`Ran pane_list in cursio`). A
+    /// call of Droid's own tool says another `source`, and a frame with no such `_meta` (the updates that follow) is left to what the first one made of the call.
+    fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        let factory = call.meta?.get("factory")?;
+        if factory.get("source")?.as_str()? != "mcp" {
+            return None;
+        }
+        Reworded::mcp(factory.get("server")?.as_str()?, factory.get("tool")?.as_str()?)
     }
 }
 
@@ -564,7 +575,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         install_words: Some("Its installer for Windows is Factory's own, run in PowerShell: irm https://app.factory.ai/cli/windows | iex"),
         ..super::windows::OnWindows::UNKNOWN
     },
-    session_picks: super::session_picks::NO_PICKS,
+    // What it keeps of a session says what is in force, whichever side picked it (SEEN on 1.25.0, 2026-12-04: a pick over the protocol and Shift+Tab, Ctrl+L and Tab on its screen all wrote the same
+    // `<id>.settings.json`; `session_picks_newer`). No flag of its help that takes the mode was read, so the screen begins in the mode that is its own.
+    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::DroidSettings), mode: None },
     running: None,
     // Five modes were SEEN in the `session/new` of a real 1.17.0 under the airgap switch (2026-11-21): `normal`, `spec`, `auto-low`, `auto-medium` and `auto-high`; only their ids were kept, with no line of
     // the agent's own that says what each one lets it do, and a kind is written only where the agent's words say it (`mode_look.rs`), so none is. Its screen's own words for one (`Auto (Med) · allow

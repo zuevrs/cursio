@@ -1,22 +1,21 @@
-//! What a Thread does with Hermes Agent as its card and its handshake say it is: the greeting, a turn that reads a file and is answered in ONE chunk, a change that
-//! is asked about and answered, a turn that is stopped, a fork, and the terminal way of signing in that its handshake names. No Hermes runs. The lines are
-//! `src/vendors/traces/hermes/hermes_read.jsonl`, which is a CAPTURE OF A STAND-IN (`fake_acp_hermes.py`) and no recording of the real one. Its answer to `session/new` has the
-//! shapes of the REAL one of Hermes Agent 0.23.2 (the stand-in's own header says they were copied from a real run): the three options of its config (the edit policy of the
-//! mode, the model, the reasoning effort), the three modes with their own words, the one model and the provenance ids, which are one word. The rest was typed from what was read
-//! of the program's handshake and of three of its turns: what the stand-in assumed is marked in its own file and is a row of the checks that are owed to a real Hermes Agent. A
-//! shape that the real program does not have fails here only when somebody looks at it, so what was assumed is no claim about the program.
+//! What a Thread does with Hermes Agent as its card and its handshake say it is: the greeting, a turn that reads a file, a change that is asked about and answered, a turn that is
+//! stopped, a fork, and the terminal way of signing in that its handshake names. No Hermes runs. The lines are `src/vendors/traces/hermes/hermes_read.jsonl`, the RECORDING of a real
+//! Hermes Agent 0.23.2 (2026-12-04) that read `notes.txt` and answered: its handshake, its answer to `session/new` (the three options of its config, the three modes with their own words,
+//! the one model and the provenance ids, which are one word), the commands it says it has, the read and the reply. Until b5359 the file was a capture of a stand-in typed from what had been
+//! read of the program's handshake and three of its turns; what the real turn changed in these pins is said where it is pinned (an em dash and a blank line in the answer of the read, no
+//! status on the first frame of the call, no thought, a reply in pieces, nine stops of effort and fourteen commands). The change, the stop and the fork below are still typed.
 
 use super::*;
 
-/// The id that the stand-in gives its first session: `local-` and 64 hex digits, as the real ones are.
-const SESSION: &str = "local-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+/// The id of the session that the recorded run made: `local-` and 64 hex digits.
+const SESSION: &str = "local-01373d439916b6176b64de8ce5ed3f829ca9f6a90a8686fc30cce7c221f10bbb";
 
 /// Hermes Agent as a Thread starts it: the card's own start line, no name of its own, so that the card says who it is.
 fn hermes() -> Options {
     Options { command: vec!["hermes".into(), "acp".into()], ..chatty() }
 }
 
-/// The lines of the capture, one JSON object each.
+/// The lines of the recording, one JSON object each.
 fn capture() -> Vec<Value> {
     let path = crate::testkit::tree::root().join("src/vendors/traces/hermes/hermes_read.jsonl");
     let raw = std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("the capture {}: {why}", path.display()));
@@ -79,20 +78,24 @@ fn a_hermes_thread_is_greeted_with_the_cards_name_and_told_what_its_handshake_sa
     // The card says nobody has looked at whether it goes back to a session with what was said in it, so the Thread does not let go of it while it is quiet.
     assert!(told.contains(&chat::Event::Wakeable { can: false }), "{told:?}");
     let commands = commands_told(&told).expect("the commands that the agent said");
-    assert_eq!(commands.iter().map(|command| command.name.as_str()).collect::<Vec<_>>(), ["help", "model"]);
+    // Mended to the new fact (b5359): the recording has the fourteen commands that the real program lists, where the typed copy had two (`help`, `model`).
+    assert_eq!(
+        commands.iter().map(|command| command.name.as_str()).collect::<Vec<_>>(),
+        ["help", "model", "tools", "context", "reset", "compress", "steer", "queue", "usage", "status", "version", "title", "undo", "retry"]
+    );
     // Its three options, as the real handshake has them, are learned as settings: what it does with an edit (`edit_approval_policy`, the mode: `ask` is Default), its one model, and
-    // its reasoning effort (`reasoning_effort`, the level of thought: `medium`, of eight stops). Mended to the real shape: the handshake that was typed first had one option, `permission`,
-    // and none of effort.
+    // its reasoning effort (`reasoning_effort`, the level of thought). Mended to the real shape: the handshake that was typed first had one option, `permission`, and none of effort; and to the
+    // new fact (b5359): in the recorded run the level in force is `default`, the first of nine stops, where the typed copy had `medium` of eight.
     let settings = settings_told(&told);
     let one = |id: &str| settings.iter().find(|item| item.id == id).unwrap_or_else(|| panic!("no {id} among {settings:?}"));
     assert_eq!((one("edit_approval_policy").category.as_str(), one("edit_approval_policy").current.as_str()), ("mode", "ask"), "{settings:?}");
     assert_eq!((one("model").category.as_str(), one("model").current.as_str()), ("model", "custom:glm-5.3-flash"), "{settings:?}");
     let effort = one("reasoning_effort");
-    assert_eq!((effort.category.as_str(), effort.current.as_str()), ("thought_level", "medium"), "{settings:?}");
+    assert_eq!((effort.category.as_str(), effort.current.as_str()), ("thought_level", "default"), "{settings:?}");
     assert_eq!(
         effort.choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(),
-        ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
-        "the eight stops, in the order the agent has them"
+        ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
+        "the nine stops, in the order the agent has them: its own `default` first"
     );
     assert!(settings.iter().all(|item| item.id != "permission"), "the option that the typed handshake had is not in the real one: {settings:?}");
 }
@@ -120,13 +123,14 @@ fn a_level_of_effort_that_is_picked_in_a_hermes_thread_goes_to_the_agent_as_its_
     assert_eq!(talk.sent.len(), before + 1, "nothing more was asked after the answer: {:?}", talk.sent_methods());
 }
 
+// Mended to the new fact (b5359): the reply of the recorded turn came in eleven pieces and not one, so the test is no longer called `..._and_a_reply_that_came_in_one_chunk`.
 #[test]
-fn a_hermes_turn_that_reads_a_file_shows_the_call_with_what_was_read_and_not_the_numbered_lines_and_a_reply_that_came_in_one_chunk() {
+fn a_hermes_turn_that_reads_a_file_shows_the_call_with_what_was_read_and_not_the_numbered_lines_and_a_reply_that_came_in_pieces() {
     let lines = capture();
     let mut talk = up();
     let mut log = chat::ChatLog::default();
     rows_of(&mut talk, &mut log);
-    let prompt = say(&mut talk, "read a.txt");
+    let prompt = say(&mut talk, "read notes.txt");
     assert_eq!(prompt, lines.last().unwrap()["id"], "the capture answers the prompt that the Thread sent");
     // The updates, and the answer to the prompt, in the order that the capture has them; the three that began it were heard by `up`.
     for line in &lines[3..] {
@@ -136,21 +140,23 @@ fn a_hermes_turn_that_reads_a_file_shows_the_call_with_what_was_read_and_not_the
     let rows = log.describe();
     let call = rows.iter().find(|row| row.starts_with("tool ")).unwrap_or_else(|| panic!("a row of the call: {rows:?}"));
     assert!(call.starts_with("tool done: ") && call.contains("[read]"), "a read that was answered without an ask is a call that is done: {call}");
-    assert!(call.contains("a.txt"), "{call}");
+    assert!(call.contains("notes.txt"), "{call}");
     // Mended to the new fact (b4737): the call kept the lines of the file as the agent worded them, with its numbers (`1|one`), because no word of the card could say that they are no part of what a
-    // read shows. `read_result_without_numbers` is that word: the row keeps the header that says what was read and how long it is, and not the numbered fence of the file.
+    // read shows. `read_result_without_numbers` is that word: the row keeps the header that says what was read and how long it is, and not the numbered fence of the file. Mended again (b5359),
+    // to the words of the recorded turn: an em dash in the header, and a blank line between it and the fence, which is no row either (it was `Read a.txt - 3 total lines` with no blank line).
     let tool = log.items.iter().find_map(|item| if let chat::Item::Tool(tool) = item { Some(tool) } else { None }).expect("the call is a row of the Thread");
     let lines: Vec<&str> = tool.details.iter().filter_map(|detail| if let crate::acp::Detail::Output(line) = detail { Some(line.as_str()) } else { None }).collect();
-    assert_eq!(lines, ["Read a.txt - 3 total lines"], "the header says what was read and how long it is, and the numbered fence of the file is not in the row: {:?}", tool.details);
+    assert_eq!(lines, ["Read notes.txt \u{2014} 3 total lines"], "the header says what was read and how long it is, the numbered fence of the file is not in the row, and the blank line before it is not a row: {:?}", tool.details);
     let said = rows.iter().find(|row| row.starts_with("said: ")).unwrap_or_else(|| panic!("the reply: {rows:?}"));
-    assert!(said.contains("The second line is two."), "{said}");
+    assert!(said.contains("is \"beta line\"."), "{said}");
     assert!(rows.iter().any(|row| row.starts_with("footer fine")), "the turn ended well: {rows:?}");
-    assert!(rows.iter().any(|row| row.starts_with("thought: ")), "what it thought is a row: {rows:?}");
+    // Mended to the new fact (b5359): the recorded turn has no thought at all (the typed copy had three `agent_thought_chunk`), so no row of one is asked for.
     let said_chunks: Vec<&str> = told.iter().filter_map(|event| match event {
         chat::Event::Said { text, .. } => Some(text.as_str()),
         _ => None,
     }).collect();
-    assert_eq!(said_chunks, ["\n\nThe second line is two."], "the whole reply came in one chunk and begins with the two newlines the real one begins with: {told:?}");
+    assert_eq!(said_chunks.len(), 11, "the real reply came in eleven pieces: {told:?}");
+    assert_eq!(said_chunks.concat(), "\n\nThe second line of notes.txt is \"beta line\".", "and the pieces are the reply, which begins with the two newlines the real one begins with: {told:?}");
 }
 
 /// What the stand-in asks before it changes a file: the protocol's `Diff` in the call, and three options with ids of the stand-in's own.

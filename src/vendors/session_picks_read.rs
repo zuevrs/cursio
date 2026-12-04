@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 /// A line that is longer than this is let go of: it is a tool's output or a picture, and no pick.
-const MOST_LINE: usize = 4 << 20;
+pub(super) const MOST_LINE: usize = 4 << 20;
 
 /// A file of stored picks that was written in the first seconds after the screen began is the screen starting up (it may write its own last model back), not a person's pick:
 /// a pick needs the person's hands, and the screen has not been up that long.
@@ -26,6 +26,11 @@ pub(super) fn read(record: Record, look: &Look) -> Found {
         Record::OpenCodeStore => opencode(look, since),
         Record::CursorStore => super::session_picks_cursor::read(look, since),
         Record::DshLog => super::session_picks_dsh::read(look, since),
+        Record::DroidSettings => super::session_picks_newer::droid(look, since),
+        Record::DevinStore => super::session_picks_newer::devin(look, since),
+        Record::GrokSession => super::session_picks_newer::grok(look, since),
+        Record::GeminiChats => super::session_picks_newer::gemini(look, since),
+        Record::HermesStore => super::session_picks_newer::hermes(look, since),
         lines => {
             let Some(file) = crate::sessions::past_here(look.product, look.cwd, look.session).and_then(|past| past.file) else { return Found::default() };
             let Some((bytes, whole_start)) = crate::sessions::tail::tail_of(&file) else { return Found::default() };
@@ -50,7 +55,8 @@ pub(super) fn found_in_lines(record: Record, bytes: &[u8], whole_start: bool, si
             Record::PiLines => pi_line(&value, &mut found),
             Record::ClaudeLines => claude_line(&value, &mut found),
             Record::CodexLines => codex_line(&value, &mut found),
-            Record::OpenCodeStore | Record::CursorStore | Record::DshLog => {}
+            Record::GeminiChats => gemini_line(&value, &mut found),
+            Record::OpenCodeStore | Record::CursorStore | Record::DshLog | Record::DroidSettings | Record::DevinStore | Record::GrokSession | Record::HermesStore => {}
         }
     }
     found
@@ -63,7 +69,8 @@ fn mentions(record: Record, line: &[u8]) -> bool {
         Record::PiLines => has("model_change") || has("thinking_level_change"),
         Record::ClaudeLines => has("\"assistant\"") || has("command-name") || has("permissionMode"),
         Record::CodexLines => has("turn_context") || has("thread_settings_applied"),
-        Record::OpenCodeStore | Record::CursorStore | Record::DshLog => false,
+        Record::GeminiChats => has("\"gemini\""),
+        Record::OpenCodeStore | Record::CursorStore | Record::DshLog | Record::DroidSettings | Record::DevinStore | Record::GrokSession | Record::HermesStore => false,
     }
 }
 
@@ -169,6 +176,19 @@ fn codex_line(line: &Value, found: &mut Found) {
     }
     if let Some(effort) = effort {
         found.effort = Some(Pick::Is(effort.to_string()));
+    }
+}
+
+// ---- Gemini CLI ---------------------------------------------------------------------------------------------------------------------
+
+/// A `gemini` line of a chat file is a reply, and its `model` is the one that answered: a word that the agent RAN with (`Pick::Ran`), which changes a held pick only where it names another choice of
+/// the Thread's own list. The `user` lines, the first `main` line and the `$set` lines that only move `lastUpdated` say no model.
+fn gemini_line(line: &Value, found: &mut Found) {
+    if line.get("type").and_then(Value::as_str) != Some("gemini") {
+        return;
+    }
+    if let Some(model) = text(line, "model") {
+        found.model = Some(Pick::Ran(model.to_string()));
     }
 }
 

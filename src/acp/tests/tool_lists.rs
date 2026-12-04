@@ -15,7 +15,8 @@ pub(super) fn listed_for(key: &str) -> (Vec<String>, Value) {
     let mut talk = Talk::new(Options { name: Some(key.into()), ..dsh() });
     talk.engine.listen_for_tools(tx);
     up_with(&mut talk, takes_an_address());
-    let server = servers_of(&talk).remove(0);
+    // Mended to the new fact (b5379): an agent that starts only the servers of its own list is given none (`ToolsDoor::File`), so there is no server to list and no name.
+    let Some(server) = servers_of(&talk).into_iter().next() else { return (Vec::new(), Value::Null) };
     let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
     let answer = if server["type"] == "http" {
         let (status, body) = knock(&url_of(&server), Some(&key_of(&server)), &list);
@@ -37,6 +38,11 @@ fn the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_and
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let (names, _) = listed_for(card.key);
+        // Mended to the new fact (b5379): Devin starts only the servers of its own list (`File`), so a Thread of it is given none and lists none; the pin holds for every other card.
+        if card.tools_door == crate::vendors::ToolsDoor::File {
+            assert!(names.is_empty(), "{}: a card that says `File` is given no tool server: {names:?}", card.key);
+            continue;
+        }
         assert!(names.iter().any(|name| name == "pane_list"), "{}: the tools of the level `panes`: {names:?}", card.key);
         // Mended to the new fact (2026-11-19): Cursor Agent is given the question tool too, since its real turns found none of its own in any mode.
         // Mended to the new fact again (b4733): so is OpenCode, whose own question tool is switched off for `opencode acp`.
@@ -69,8 +75,11 @@ fn every_card_but_dsh_codex_cursor_and_opencode_is_given_the_program_byte_for_by
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let (_, server) = listed_for(card.key);
-        // Mended to the new fact (2026-11-19): Cursor Agent takes an address now, as dsh and Codex do. And (b4733) OpenCode.
-        if matches!(vendor, VendorId::Dsh | VendorId::Codex | VendorId::Cursor | VendorId::OpenCode) {
+        // Mended to the new fact (2026-11-19): Cursor Agent takes an address now, as dsh and Codex do. And (b4733) OpenCode. And (b5379) Devin starts only the tools of its own list, so a Thread of it is sent no
+        // entry at all (`devin_tools_door.rs`); the pin held for it, to the byte, while the card said `Stdio`.
+        if card.tools_door == crate::vendors::ToolsDoor::File {
+            assert!(server.is_null(), "{}: it starts only the tools of its own list, so the Thread sends it no entry: {server}", card.key);
+        } else if matches!(vendor, VendorId::Dsh | VendorId::Codex | VendorId::Cursor | VendorId::OpenCode) {
             assert_eq!(server["type"], "http", "{} takes an address", card.key);
         } else {
             assert_eq!(server.to_string(), always.to_string(), "{}: the entry is the program's, to the byte", card.key);

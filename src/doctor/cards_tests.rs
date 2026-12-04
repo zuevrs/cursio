@@ -54,7 +54,13 @@ fn each_card_of_the_document_says_what_the_card_in_the_code_says() {
         assert_eq!(said("lacks_question_tool"), spec.lacks_question_tool, "{}", spec.key);
         assert_eq!(said("refuses_programs"), spec.refuses_programs, "{}", spec.key);
         assert_eq!(said("client_terminal"), spec.client_terminal, "{}", spec.key);
-        assert_eq!(said("tools_door"), if spec.tools_door == ToolsDoor::Http { "http" } else { "stdio" }, "{}", spec.key);
+        // Mended to the new fact (b5379): a card whose agent starts only the servers of its own list says `file`, the third word.
+        let door = match spec.tools_door {
+            ToolsDoor::Stdio => "stdio",
+            ToolsDoor::Http => "http",
+            ToolsDoor::File => "file",
+        };
+        assert_eq!(said("tools_door"), door, "{}", spec.key);
         let way = match spec.wake {
             Wake::Load => "load",
             Wake::Resume => "resume",
@@ -299,11 +305,11 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Devin at 24. Each of the packs wrote its own card as the one after dsh or as the end of the text, and the merge kept all three, so each card takes ITS two lines now.
     // Droid: the program line of its Thread, no session files read, and the floor of its power (a plain start only reads). Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `droid_hooks_tests`):
     // its card has hooks now, so its line says `hooks: hooks`; the pin said `hooks: none`. Mended to the new fact again (2026-11-22): its card has three quirks, the ones about a Stop that
-    // leaves a command (`stop_leaves_commands_note`, `stop_leaves_commands`, `stop_ends_commands`); the pin said `quirks: 0`.
+    // leaves a command (`stop_leaves_commands_note`, `stop_leaves_commands`, `stop_ends_commands`); the pin said `quirks: 0`. And a fourth (b5380): `reword_call`, the call of a tool of a server named in its `_meta`.
     let droid = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
     assert!(droid.starts_with("droid ") && droid.contains("acp: droid exec --output-format acp-daemon"), "{droid}");
     assert!(
-        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 3")
+        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 4")
             && droid.contains("power floor: safe") && droid.contains("hooks: hooks"),
         "{droid}"
     );
@@ -311,10 +317,13 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     let agy = text.lines().skip(22).take(2).collect::<Vec<_>>().join("\n");
     assert!(agy.starts_with("antigravity Antigravity   acp: agy acp\n"), "{agy}");
     // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21, `antigravity_hooks_tests`): its card has hooks now, so its second line says `hooks: hooks`.
-    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 0") && agy.contains("hooks: hooks"), "{agy}");
-    // Devin's card comes last, after Antigravity's: it goes through no adapter, has no quirk of its own, and does not wake a session it has not been seen to load.
+    // Mended to the new fact (b5380): its card names one quirk, the words of a call of a tool of Cursio's own server (`reword_call`); the pin said `quirks: 0`.
+    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 1") && agy.contains("hooks: hooks"), "{agy}");
+    // Devin's card comes last, after Antigravity's: it goes through no adapter and does not wake a session it has not been seen to load. Mended to the new fact (b5379): it
+    // starts only the tools of its own list and ignores those of `session/new`, so its card says the third door, `file`; the pin said `tools: stdio`. Mended to the new fact again (b5377): its card names one
+    // quirk, the words of a read whose title names no file (`reword_call`); the pin said `has no quirk of its own` and `quirks: 0`.
     let devin = text.lines().skip(24).take(2).collect::<Vec<_>>().join("\n");
-    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: stdio") && devin.contains("wake: never") && devin.contains("quirks: 0"), "{devin}");
+    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: file") && devin.contains("wake: never") && devin.contains("quirks: 1"), "{devin}");
 }
 
 #[test]

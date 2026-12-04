@@ -135,7 +135,7 @@ mod antigravity;
 mod devin_terminals;
 // A signed-out Devin refuses `session/new` with the code -32000 and `Authentication failed:`: the Thread asks to sign in, or ends in one line when nobody is there to ask.
 mod devin_signed_out;
-// A read in the shape that the real Devin made over ACP (a `tool_call` of kind `read` titled `Read file`, three updates, no ask): the card needs no quirk for it.
+// A read in the shape that the real Devin made over ACP (a `tool_call` of kind `read` titled `Read file`, three updates, no ask): the card needs no way to read its results, and says the row from the file the call named (b5377).
 mod devin_read_turn;
 // How many Threads may work at once: a turn past the limit waits for room, in its Thread's own queue, and begins when a Thread stops.
 mod room;
@@ -148,6 +148,8 @@ mod ask_same_words;
 mod ask_stale_step;
 // The sign-in card as the rail's card reads it off the pane's screen: its question is its own words, never the shell's echo of the line that started the agent.
 mod sign_in_screen;
+// Devin takes the tool servers of a new session and starts none of them, only those of its own list: a Thread of it is sent none, is not told that Cursio's tools are there, and says so in its footer (b5379).
+mod devin_tools_door;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
@@ -1164,3 +1166,7 @@ mod opencode_asks_two;
 mod opencode_read;
 // OpenCode 2 says its own waits before it asks its provider again (`_meta["opencode/retry"]`), and the Thread says them on its working line.
 mod opencode_retry;
+// The turn of Grok Build 1.0.89 that read a file, line by line from its real wire: the row, the number before the first line that the card leaves out, and the interaction notices that are no ask (b5361).
+mod grok_read_real;
+// The fork of a Hermes Agent session as its protocol really answered it, line by line from the recording: the session that is gone back to, the late updates of the old one that are not the Thread's, and what is said next (b5360).
+mod hermes_fork_real;

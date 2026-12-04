@@ -182,11 +182,13 @@ fn its_modes_and_models_that_the_session_listed_are_in_the_card_and_the_one_that
     assert!(!card().client_terminal, "what `agy acp` does with `terminal/*` was not seen");
 }
 
+// Mended to the new fact (b5380): the card names ONE quirk now, the words of a call of a tool of Cursio's own server (`reword_call`, from a real call of `pane_list` on 1.5.14), so the test no longer says
+// that the card names none; the turn of 1.5.11 that it describes is the one that needed none, and its words are still the card's.
 #[test]
-fn the_card_names_no_quirk_because_the_recorded_turn_needs_none_and_it_says_what_the_turn_was() {
+fn the_card_names_one_quirk_for_a_tool_of_a_server_and_says_what_the_recorded_turn_was() {
     use super::{NO_QUIRKS, VendorAcpQuirks};
     let spec = card();
-    assert!(std::ptr::addr_eq(spec.acp_quirks, &NO_QUIRKS as &dyn VendorAcpQuirks), "the default words hold");
+    assert!(!std::ptr::addr_eq(spec.acp_quirks, &NO_QUIRKS as &dyn VendorAcpQuirks), "the card says the words of a call of Cursio's own tool");
     // What the recorded turn of 1.5.11 was, as the card tells it: a `read` came as a `tool_call` of kind `read` titled `File notes.txt`, then an `execute` tool asked for a permission, and the
     // answer came as 93 `agent_message_chunk`.
     let said = prose();

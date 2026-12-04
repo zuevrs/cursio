@@ -62,7 +62,7 @@ impl Engine {
         if !(self.tells_where)() {
             return None;
         }
-        let own = !self.servers_refused && self.opts.mcp_servers.iter().any(|server| server.name == crate::mcp_setup::NAME);
+        let own = !self.servers_refused && !self.tools_from_own_list_only() && self.opts.mcp_servers.iter().any(|server| server.name == crate::mcp_setup::NAME);
         let tools = if own { self.opts.tools } else { crate::config::ChatTools::None };
         let question_tool = own && self.tools_by_door() && self.doorway_is_open() && !self.asks_itself;
         Some(thread_briefing(self.vendor(), tools, question_tool, (self.tells_visuals)(), crate::briefing::kept_now()).text())
