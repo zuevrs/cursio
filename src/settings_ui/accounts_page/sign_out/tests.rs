@@ -35,6 +35,18 @@ fn the_agents_that_sign_out_on_their_own_screen_or_with_a_line_are_typed_in_a_ne
     }
 }
 
+/// S09: pi's card names the variable of its folder, so `Sign out` is planned for pi by the same code as for the others: its own screen, behind that variable, with `/logout` typed there. The store lists five
+/// agents (`accounts::PRODUCTS`, b2978) and the Accounts page reads that list, so no account of pi is listed to carry the button: this is the plan of the day the list takes pi, and the line below pins that it
+/// does not yet.
+#[test]
+fn pi_signs_out_on_its_own_screen_behind_the_variable_of_its_folder_though_no_account_of_pi_is_listed() {
+    let plan = plan(Product::Pi);
+    let Plan::Type(tab) = &plan else { panic!("{plan:?}") };
+    assert!(tab.line.contains(accounts::env_var(Product::Pi).expect("a variable")) && tab.line.contains("/profiles/work") && tab.line.trim_end().ends_with(" pi"), "{}", tab.line);
+    assert!(tab.then.contains("/logout"), "{}", tab.then);
+    assert!(!accounts::PRODUCTS.contains(&Product::Pi), "the page reads the five of the store, so pi has no row yet");
+}
+
 #[test]
 fn the_button_says_sign_out_until_the_agent_is_being_asked_and_each_step_has_its_own_line() {
     assert_eq!(button_words(None), button_words(Some(&Step::Sure)), "the button keeps its words until the agent is being asked");

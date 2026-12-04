@@ -833,3 +833,5 @@ mod extended_palette_under_strip;
 mod held_key;
 // The Agents page looks again at what is installed when the window comes back, when a command ends in a pane and when the page is shown.
 mod agents_look_again;
+// The rules and the keys of an agent's own file that a press on its page changes (b5527): Cursor Agent's rules with `Remove` and `Undo`, its Vim keys and thinking, pi's theme and hiding of thinking.
+mod agent_page_file_writes;

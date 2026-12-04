@@ -6,8 +6,9 @@
 //!
 //! Three rules, because the sheet must never break them:
 //! - Reading never writes: not a byte of an agent's file, not a folder, not a mode. A test lists the fixture files before and after. The one
-//!   writer is `write`: this file has no call to it, and the page calls it from a person's press on a control and from `Undo`, for the keys that a
-//!   card marks `Pick` or `Toggle` (Codex's four; the pages of the other six agents only read) and from no other place (`never_tests`).
+//!   writer is `write`: this file has no call to it, and the page calls it from a person's press on a control, on `Remove` at a rule and on `Undo`, for the keys that a
+//!   card marks `Pick` or `Toggle` and for the rules of a permissions list that `rules` lists, and from no other place (`never_tests`). The pages of the agents whose card marks no
+//!   key only read. The rules that the page lists are read by `rules`, which holds the text of the two lists and nothing else of the file.
 //! - A value that may be a secret is never put into a `Facts`. A key the card does not name is not read; an `env` is counted and not read;
 //!   a server is told by its program (and, for a launcher such as `npx`, the package it starts) or by the host of its address, and never
 //!   by an option, an environment value, a header or the rest of a URL; a rule of a `permissions` table is told by its plain words (a program, a subcommand, a flag) and never by
@@ -678,7 +679,7 @@ impl Facts {
         self.file.as_ref().is_some_and(|file| file.is_file)
     }
 
-    /// Whether this agent's card has keys that the page writes at all (`Pick`, `Toggle`): none of the other six has.
+    /// Whether this agent's card has keys that the page writes at all (`Pick`, `Toggle`): Codex's, pi's and Cursor Agent's have, and none of the other ten cards does.
     pub fn writes(&self) -> bool {
         self.vendor.spec().settings_sheet.is_some_and(|sheet| sheet.keys.iter().any(|key| key.kind.is_written()))
     }
@@ -714,6 +715,8 @@ impl Facts {
     }
 }
 
+mod json;
+pub mod rules;
 pub mod write;
 pub(crate) mod permissions;
 
@@ -721,6 +724,8 @@ pub(crate) mod permissions;
 mod permissions_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod json_tests;
 #[cfg(test)]
 mod hostile_fourth_tests;
 #[cfg(test)]

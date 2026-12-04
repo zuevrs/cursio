@@ -70,6 +70,12 @@ mod terminal_stop_tests;
 mod extension_files_tests;
 #[cfg(test)]
 mod pi_briefing_tests;
+// What the variable of an account moves for pi, and what it leaves as it was (`pi.rs`, `config_env_var`).
+#[cfg(test)]
+mod pi_account_tests;
+// What the page counts of pi's extensions: its folder's and a project's (`pi.rs`, `CUSTOMIZE`).
+#[cfg(test)]
+mod pi_extensions_tests;
 #[cfg(test)]
 mod extension_program_gone_tests;
 #[cfg(test)]

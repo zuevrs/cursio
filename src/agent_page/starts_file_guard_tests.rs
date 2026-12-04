@@ -1,6 +1,7 @@
-//! The guard of `starts::file_control` (b3012): the rows write the file of ONE agent, `WRITES_FILE_OF` (his answer `d69_writes`: Cursio writes no key of any other agent's file), and the guard
-//! is what says so. Today no other card has a key that the page writes (`KeyKind::Pick` is Codex's alone), so the lookup of keys would leave every other card out by itself and no input
-//! could tell the guard from its absence. Here the lookup is given: every card is handed the keys of Codex's card, as a card that one day had such keys would be, and only the guard keeps it out.
+//! The guard of `starts::file_control` (b3012): the rows of a START write the file of ONE agent, `WRITES_FILE_OF` (the answer `d69_writes` kept every write to it; the keys of Cursor Agent's and pi's
+//! that b5527 added are rows of their own, `file_keys`, and no start), and the guard is what says so. Today no other card has a `KeyKind::Pick` that a start names (pi's `theme` is a pick, and no start
+//! row asks for it), so the lookup of keys would leave every other card out by itself and no input could tell the guard from its absence. Here the lookup is given: every card is handed the
+//! keys of Codex's card, as a card that one day had such keys would be, and only the guard keeps it out.
 
 use super::starts::*;
 use crate::vendors::VendorId;

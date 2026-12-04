@@ -2,7 +2,7 @@
 
 use super::draft_frame::{DraftFrame, Edge};
 use super::{AdapterLine, McpCliSetup, McpConfigShape, SessionFold, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
-use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
+use super::settings_sheet::{FileFormat, KeyKind, Pick, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use crate::hooks::{Verdict, warp};
 use crate::install::Hooked;
@@ -23,8 +23,10 @@ pub static QUIRKS: PiQuirks = PiQuirks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What pi keeps of the seven kinds of the Customize view and where (`customize.rs`): skills from its own folders and from `.agents/skills` (its
-/// document `pi_skills.md`), rules as the agent sheet names them, prompts as its commands, extensions (`pi_extensions.md`: `~/.pi/agent/extensions/*.ts`)
-/// as its plugins. It has no subagents on purpose (`pi_readme.md`, line 19: it "skips features like sub-agents and plan mode").
+/// document `pi_skills.md`), rules as the agent sheet names them, prompts as its commands, extensions (`pi_extensions.md`: `~/.pi/agent/extensions/*.ts`, and `.pi/extensions` of a project, which
+/// `docs/extensions.md` of pi 1.5.2 lists under "Extension Locations" as the same layouts) as its plugins, counted and never written: a script that lies directly in the folder is one, and an extension that
+/// is a folder with an `index.ts` in it (the page's other two layouts) is not counted, as omp's and OpenCode's are not. It has no subagents on purpose (`pi_readme.md`, line 19: it "skips features like
+/// sub-agents and plan mode").
 const CUSTOMIZE: super::customize::Customize = {
     use super::customize::{Base, Cell, Customize, Place, Shape, Spot, MD, SCRIPTS};
     Customize {
@@ -41,7 +43,7 @@ const CUSTOMIZE: super::customize::Customize = {
         commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "prompts", MD)])),
         hooks: Cell::Has(Place::FROM_CARD),
         subagents: Cell::Not("it has no subagents, on purpose"),
-        plugins: Cell::Has(Place::of(&[Spot::new(Base::Agent, "extensions", SCRIPTS)])),
+        plugins: Cell::Has(Place::of(&[Spot::new(Base::Agent, "extensions", SCRIPTS), Spot::new(Base::Project, ".pi/extensions", SCRIPTS)])),
         unread: &[],
     }
 };
@@ -88,7 +90,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     starts_as_thread: false,
     requires_base_binary_on_path: true,
     initial_prompt_flag: Some(""),
-    config_env_var: None,
+    // The variable that names the folder of an account (`accounts::env_var`, which the Accounts page asks before it offers `Sign out` or `Sign in again`): the one pi's own docs name for its folder
+    // (`docs/environment-variables.md` line 81 and `docs/configuration.md` line 9 of pi 1.5.2), the same that omp, its fork, has, and the one the list below holds for the fence. Giving it moves
+    // what `src/vendors/pi_account_tests.rs` pins; it does not put pi among the agents the store lists (`accounts::PRODUCTS`, b2978).
+    config_env_var: Some("PI_CODING_AGENT_DIR"),
     config_env_vars: &["PI_CODING_AGENT_DIR"],
     default_home_rel: ".pi/agent",
     keeps_local_session_files: true,
@@ -291,8 +296,11 @@ fn pi_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
 const POWER: super::power::PowerTable = super::power::PowerTable { floor: super::power::Level::Full, words: &[], mode_power: &[], bare: None };
 
 /// What the settings sheet says of pi (`agent_sheet`). NOT SEEN on a real file (pi is not on the Mac this was built on): `defaultThinkingLevel`
-/// is also a key of omp, its fork, and `theme` and `defaultModel` are from pi's documentation, from memory; that pi
-/// reads `AGENTS.md` or else `CLAUDE.md` in one folder, and `.pi/SYSTEM.md`, is from memory too.
+/// is also a key of omp, its fork, and `defaultModel` is from pi's documentation, from memory; that pi
+/// reads `AGENTS.md` or else `CLAUDE.md` in one folder, and `.pi/SYSTEM.md`, is from memory too. `theme` (`system`, `dark`, `light`, or a name of a person's own, default `system`) and
+/// `hideThinkingBlock` (a boolean, default off) were read in pi 1.5.2's own `docs/settings.md` and `docs/themes.md`, and the page changes the two by a press (the file is `FileFormat::Json`: the
+/// writer takes strict JSON only and leaves a file with a comment or a trailing comma in it as it is); `defaultThinkingLevel` is not written from here, for the Effort row gives the level with
+/// a start.
 const SHEET: SettingsSheet = SettingsSheet {
     door: tr_const!("pi settings"),
     file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
@@ -316,8 +324,9 @@ const SHEET: SettingsSheet = SettingsSheet {
             label: "Theme",
             about: "The colors of pi's own screen",
             paths: &[&["theme"]],
-            kind: KeyKind::Choice(&[word("dark", "Dark"), word("light", "Light")]),
+            kind: KeyKind::Pick(&Pick { words: &[word("system", "System"), word("dark", "Dark"), word("light", "Light")], named: &[], thread: None }),
         },
+        SettingKey { id: "hide_thinking", label: "Hide thinking", about: "Whether pi's own screen leaves out what the model thinks", paths: &[&["hideThinkingBlock"]], kind: KeyKind::Toggle },
         SettingKey { id: "model", label: "Model", about: "What a new Thread starts with", paths: &[&["defaultModel"]], kind: KeyKind::Text },
     ],
     counted: &[],

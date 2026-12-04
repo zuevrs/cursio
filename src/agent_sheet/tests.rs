@@ -210,7 +210,7 @@ fn pi_and_gemini_say_their_few_keys_and_pi_says_it_has_no_approval() {
     let pi = home.facts(VendorId::Pi);
     assert_eq!(pi.file.as_ref().unwrap().label, "~/.pi/agent/settings.json");
     assert_eq!(shown(&pi, "level"), Some("Extra high"));
-    // A theme that is not one of the two is shown as it is written.
+    // A theme that is none of the three words of the card is shown as it is written.
     assert_eq!(shown(&pi, "theme"), Some("solarized"));
     assert_eq!(shown(&pi, "model"), Some("claude-opus"));
     assert_eq!(pi.notes, ["pi has no approval step: it runs a tool call without asking, so there is no setting for it here."]);

@@ -1,14 +1,15 @@
-//! The one writer of the settings sheet: a key of an agent's own TOML file, set, taken out, or put back as it was. The page calls it when a person
-//! presses a control or `Undo`, for the keys that a card marks `Pick` or `Toggle` (Codex's four) and for nothing else; the readers have no call that
-//! writes and no other place calls it (`never_tests`). It keeps what the person wrote as they wrote it, and each promise is a test (`write/tests.rs`,
-//! `write/refusal_tests.rs`):
+//! The one writer of the settings sheet: a key of an agent's own TOML or JSON file, set, taken out, or put back as it was, and one rule of the permissions list of an
+//! agent whose file has one (`forget_rule`, `put_back_rule`). The page calls it when a person presses a control, `Remove` or `Undo`, for the keys that a card marks `Pick` or
+//! `Toggle` and for nothing else; the readers have no call that writes and no other place calls it (`never_tests`). It keeps what the person wrote as they wrote it, and each
+//! promise is a test (`write/tests.rs`, `write/refusal_tests.rs`, `write/json_tests.rs`, `write/rules_tests.rs`):
 //! - It writes ONLY a key that the agent's card names and marks as written, at the path the card gives. Any other path (a provider, a token, a header, a
-//!   server, a key the card has never heard of) is refused before the file is read, so a table that may hold a secret is never opened.
-//! - It changes ONE value. Every comment, blank line and key that it does not know stays, in the order they were in (`toml_edit` keeps the format); a table is
-//!   made only for a key that needs one, and a key that is taken out leaves its comments on the line beside it. The line ends of the file (LF, or CRLF
-//!   throughout), its byte order mark and its mode (0600 stays 0600) stay too, and a file that `toml_edit` would not print back exactly as it read it is not
-//!   edited at all.
-//! - A file that is not valid TOML, not text, not a plain file, very large, read-only or with two kinds of line ends is not touched, and the refusal says
+//!   server, a key the card has never heard of) is refused before the file is read, so a table that may hold a secret is never opened. A file of JSON that the agent
+//!   itself reads with comments in it (`FileFormat::Jsonc`) is never written.
+//! - It changes ONE value. Every comment, blank line and key that it does not know stays, in the order they were in (`toml_edit` keeps the format of a TOML file; a JSON
+//!   file is changed by its text, `json.rs`, and not printed again); a table is made only for a key that needs one, and a key that is taken out leaves its comments on
+//!   the line beside it. The line ends of the file (LF, or CRLF throughout), its byte order mark and its mode (0600 stays 0600) stay too, and a file that `toml_edit`
+//!   would not print back exactly as it read it, or an edit of a JSON file that does not read back as that one change, is not made at all.
+//! - A file that is not valid TOML (or JSON), not text, not a plain file, very large, read-only or with two kinds of line ends is not touched, and the refusal says
 //!   so in words that carry nothing of the file (`Refusal::words`).
 //! - Before the first change of a day it keeps the text as it was, in Cursio's own folder (`settings-backups/<agent>/`, never beside the person's file),
 //!   and goes on only when that backup is on the disk. A later change of the same day does not replace it: it is how the file stood when the day began.
@@ -18,11 +19,12 @@
 //! - The new file is whole or not at all, and a link stays a link (`atomic_file::write`). If somebody else wrote the file after it was read (the agent
 //!   itself edits it), nothing is written.
 
-use super::{MAX_BYTES, line_at};
+use super::rules::{self, RuleList};
+use super::{MAX_BYTES, json, line_at};
 use crate::atomic_file::{self, Mode, PRIVATE};
 use crate::io_words;
 use crate::os_fs::PermissionsExt as _;
-use crate::vendors::settings_sheet::{FileFormat, KeyKind, SettingKey};
+use crate::vendors::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsSheet};
 use crate::vendors::VendorId;
 use std::borrow::Cow;
 use std::io::{Error, ErrorKind};
@@ -30,7 +32,13 @@ use std::path::{Path, PathBuf};
 use toml_edit::{Decor, DocumentMut, Item, RawString, Table, TableLike, Value};
 
 #[cfg(test)]
+mod json_tests;
+#[cfg(test)]
+mod keys_tests;
+#[cfg(test)]
 mod refusal_tests;
+#[cfg(test)]
+mod rules_tests;
 #[cfg(test)]
 mod tests;
 
@@ -38,8 +46,7 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Put<'a> {
     Word(&'a str),
-    /// A switch of the file. The page's rows are all choices of words, so only a test puts one (`dead_rules`).
-    #[cfg(test)]
+    /// A switch of the file.
     Flag(bool),
 }
 
@@ -48,7 +55,7 @@ pub enum Put<'a> {
 pub enum Was {
     /// The file did not set the key.
     Unset,
-    /// The value as TOML, without the spaces and the comment around it (`"never"`, `true`, `'never'`).
+    /// The value as the file spelled it, without the spaces and the comment around it (TOML: `"never"`, `true`, `'never'`; JSON: `"dark"`, `false`).
     Value(String),
 }
 
@@ -69,6 +76,10 @@ pub enum Refusal {
     NotAChoice,
     /// The file is not valid TOML. `line` is where the parser met the mistake.
     NotValid { line: Option<usize> },
+    /// The file is not valid JSON (a comment, a comma that ends a list, a single quote and a name with no quotes are not JSON to the agent either). `line` is where the text stopped being JSON.
+    NotValidJson { line: Option<usize> },
+    /// A name stands twice in an object on the way to the key: the agent reads one of them, and which is not Cursio's to guess.
+    Twice,
     /// The file holds a list or a table where one value goes (or a table where a table is needed holds a value), and that is not replaced.
     NotOneValue,
     NotAFile,
@@ -96,6 +107,9 @@ impl Refusal {
             Refusal::NotAChoice => tr!("That is not one of the choices for this setting.").to_string(),
             Refusal::NotValid { line: Some(line) } => tr_f!("The file is not valid TOML at line {line}, so Cursio left it as it is. Mend it in the file.", line = line),
             Refusal::NotValid { line: None } => tr!("The file is not valid TOML, so Cursio left it as it is. Mend it in the file.").to_string(),
+            Refusal::NotValidJson { line: Some(line) } => tr_f!("The file is not valid JSON at line {line}, so Cursio left it as it is. Mend it in the file.", line = line),
+            Refusal::NotValidJson { line: None } => tr!("The file is not valid JSON, so Cursio left it as it is. Mend it in the file.").to_string(),
+            Refusal::Twice => tr!("A name stands twice in the file, so Cursio could not tell which of them the agent reads and left it as it is. Edit it in the file.").to_string(),
             Refusal::NotOneValue => tr!("The file holds more than one value there, so Cursio left it as it is. Edit it in the file.").to_string(),
             Refusal::NotAFile => tr!("The settings file is not a plain file, so Cursio left it as it is.").to_string(),
             Refusal::TooBig => tr!("The settings file is very large, so Cursio left it as it is.").to_string(),
@@ -125,6 +139,53 @@ pub fn put_back(vendor: VendorId, file: &Path, path: &[&str], was: &Was) -> Resu
     change(&Place::here(vendor, file), path, Act::Back(was))
 }
 
+/// A rule that `forget_rule` took out of a list, with the place it stood in: what `put_back_rule` needs to put it back where it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gone {
+    pub list: RuleList,
+    pub text: String,
+    /// Where in the list the rule stood (0 is the first); where the rule was not there any more, 0.
+    pub at: usize,
+    /// False when the list did not hold the rule (somebody took it out before the press): nothing was written and no backup was kept.
+    pub changed: bool,
+}
+
+/// Takes the rule `text` out of the list `list` of `permissions` in the file of `vendor`, and out of that list alone: the first string of it that reads as `text` (a rule that stands in
+/// the other list stays, and so does a second copy in this one), found by what it says and not by the place it had when the page read the file. Every other key, the order of
+/// the keys and the indentation stay as they are. For the agents whose card has the rules (`rules::takes_out`) and for no other.
+pub fn forget_rule(vendor: VendorId, file: &Path, list: RuleList, text: &str) -> Result<Gone, Refusal> {
+    forget_rule_at(&Place::here(vendor, file), list, text)
+}
+
+/// Puts the rule `text` back into the list `list` before the rule that stands at `at` now (or at its end), as `Gone` says: what an `Undo` of `forget_rule` does.
+/// None of it is done for a rule that the list holds already, so a second press changes nothing. It is the one thing that `forget_rule` is undone by; the
+/// file is read again, so a rule that somebody added since stays.
+pub fn put_back_rule(vendor: VendorId, file: &Path, gone: &Gone) -> Result<bool, Refusal> {
+    put_back_rule_at(&Place::here(vendor, file), gone)
+}
+
+fn rule_list(place: &Place<'_>, list: RuleList) -> Result<[&'static str; 2], Refusal> {
+    if rules::takes_out(place.vendor) { Ok(["permissions", list.key()]) } else { Err(Refusal::NotAKey) }
+}
+
+fn forget_rule_at(place: &Place<'_>, list: RuleList, text: &str) -> Result<Gone, Refusal> {
+    let path = rule_list(place, list)?;
+    let found = edit_json(place, false, |base| json::remove_element(base, &path, text))?;
+    let (at, changed) = found.unwrap_or((0, false));
+    Ok(Gone { list, text: text.to_string(), at, changed })
+}
+
+fn put_back_rule_at(place: &Place<'_>, gone: &Gone) -> Result<bool, Refusal> {
+    let path = rule_list(place, gone.list)?;
+    let element = json::json_string(&gone.text);
+    // A rule that is in the list already is not put in a second time: what the person did since stays, and a second `Undo` is nothing.
+    let held = |base: &str| json::elements(base, &path).map(|held| held.is_some_and(|held| held.iter().any(|one| one.is_string && one.text == gone.text)));
+    let done = edit_json(place, false, |base| {
+        if held(base)? { Ok(None) } else { json::insert_element(base, &path, gone.at, &element).map(|new| Some((new, ()))) }
+    })?;
+    Ok(done.is_some_and(|(_, changed)| changed))
+}
+
 /// Where a change happens: the agent, its file, the folder of Cursio's own that keeps the day's backup, and the day.
 struct Place<'a> {
     vendor: VendorId,
@@ -150,23 +211,57 @@ enum Act<'a> {
     Back(&'a Was),
 }
 
-/// The key of `vendor`'s card that the page writes at `path`: the one question that decides whether a file is opened at all.
-fn written_key(vendor: VendorId, path: &[&str]) -> Result<SettingKey, Refusal> {
-    let sheet = vendor.spec().settings_sheet.ok_or(Refusal::NotAKey)?;
-    let file = sheet.file.ok_or(Refusal::NotAKey)?;
-    if file.format != FileFormat::Toml {
-        return Err(Refusal::NotAKey);
-    }
-    sheet.keys.iter().find(|key| key.kind.is_written() && key.paths.contains(&path)).copied().ok_or(Refusal::NotAKey)
+/// The key of `vendor`'s card that the page writes at `path`, and the format of the file it is in: the one question that decides whether a file is opened at all. A file whose
+/// agent also reads comments in it (JSONC) is never written.
+fn written_key(vendor: VendorId, path: &[&str]) -> Result<(SettingKey, FileFormat), Refusal> {
+    written_in(vendor.spec().settings_sheet.ok_or(Refusal::NotAKey)?, path)
 }
 
-/// The value a key takes for what it is told to be: only the card's own words for a choice, and the two sides of a switch.
-fn value_for(key: &SettingKey, put: Put<'_>) -> Result<Value, Refusal> {
+/// `written_key` for a card that is given: what a card may have written is decided by its own words alone.
+fn written_in(sheet: &SettingsSheet, path: &[&str]) -> Result<(SettingKey, FileFormat), Refusal> {
+    let file = sheet.file.ok_or(Refusal::NotAKey)?;
+    if !matches!(file.format, FileFormat::Toml | FileFormat::Json) {
+        return Err(Refusal::NotAKey);
+    }
+    let key = sheet.keys.iter().find(|key| key.kind.is_written() && key.paths.contains(&path)).copied().ok_or(Refusal::NotAKey)?;
+    Ok((key, file.format))
+}
+
+/// The word or the switch that a key is told to be, as the card allows it: only the card's own words for a choice, and the two sides of a switch.
+enum Told {
+    Word(&'static str),
+    Flag(bool),
+}
+
+fn told(key: &SettingKey, put: Put<'_>) -> Result<Told, Refusal> {
     match (key.kind, put) {
-        (KeyKind::Pick(pick), Put::Word(word)) => pick.words.iter().find(|own| own.value == word).map(|own| Value::from(own.value)).ok_or(Refusal::NotAChoice),
-        #[cfg(test)]
-        (KeyKind::Toggle, Put::Flag(on)) => Ok(Value::from(on)),
+        (KeyKind::Pick(pick), Put::Word(word)) => pick.words.iter().find(|own| own.value == word).map(|own| Told::Word(own.value)).ok_or(Refusal::NotAChoice),
+        (KeyKind::Toggle, Put::Flag(on)) => Ok(Told::Flag(on)),
         _ => Err(Refusal::NotAChoice),
+    }
+}
+
+/// The value a TOML key takes for what it is told to be.
+fn value_for(key: &SettingKey, put: Put<'_>) -> Result<Value, Refusal> {
+    Ok(match told(key, put)? {
+        Told::Word(word) => Value::from(word),
+        Told::Flag(on) => Value::from(on),
+    })
+}
+
+/// The value a JSON key takes for what it is told to be, as JSON text.
+fn json_for(key: &SettingKey, put: Put<'_>) -> Result<String, Refusal> {
+    Ok(match told(key, put)? {
+        Told::Word(word) => json::json_string(word),
+        Told::Flag(on) => on.to_string(),
+    })
+}
+
+/// A value that a change of a JSON file recorded, read again: one string, number, switch or null, as it was spelled, with nothing around it.
+fn json_scalar(text: &str) -> Result<String, Refusal> {
+    match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(serde_json::Value::String(_) | serde_json::Value::Number(_) | serde_json::Value::Bool(_) | serde_json::Value::Null) if text.trim() == text => Ok(text.to_string()),
+        _ => Err(Refusal::NotOneValue),
     }
 }
 
@@ -183,9 +278,81 @@ fn scalar(text: &str) -> Result<Value, Refusal> {
 }
 
 fn change(place: &Place<'_>, path: &[&str], act: Act<'_>) -> Result<Done, Refusal> {
-    let key = written_key(place.vendor, path)?;
+    let (key, format) = written_key(place.vendor, path)?;
+    match format {
+        FileFormat::Json => change_json(place, &key, path, act),
+        _ => change_toml(place, &key, path, act),
+    }
+}
+
+/// The change of a key of a JSON file: the value is set in the place it stands, or put after the last key of its object; a key that is taken out takes its comma with it. The text
+/// of the file is changed in the one place (`json.rs`) and nothing else of it is printed again.
+fn change_json(place: &Place<'_>, key: &SettingKey, path: &[&str], act: Act<'_>) -> Result<Done, Refusal> {
     let wanted = match act {
-        Act::Set(put) => Some(value_for(&key, put)?),
+        Act::Set(put) => Some(json_for(key, put)?),
+        Act::Back(Was::Value(text)) => Some(json_scalar(text)?),
+        Act::Back(Was::Unset) | Act::Unset => None,
+    };
+    let none = Done { was: Was::Unset, changed: false };
+    Ok(match wanted {
+        // No file: taking a key out of nothing is nothing, and putting one in makes the file, in a folder that is there.
+        Some(value) => match edit_json(place, true, |base| json::set(base, path, &value).map(Some))? {
+            Some((was, changed)) => Done { was: was.map_or(Was::Unset, Was::Value), changed },
+            None => none,
+        },
+        None => match edit_json(place, false, |base| json::unset(base, path))? {
+            Some((was, changed)) => Done { was: Was::Value(was), changed },
+            None => none,
+        },
+    })
+}
+
+/// What a file with nothing in it holds for a JSON agent, and what a file that is made holds before its first key: an object with nothing in it.
+const NEW_JSON: &str = "{}\n";
+
+/// The fault of the text as a refusal that says where the text stopped being JSON.
+fn refused(text: &str, fault: json::Fault) -> Refusal {
+    match fault {
+        json::Fault::Invalid(at) => Refusal::NotValidJson { line: Some(json::line_of(text, at)) },
+        json::Fault::Twice => Refusal::Twice,
+        json::Fault::NotOneValue => Refusal::NotOneValue,
+        json::Fault::Reformats => Refusal::Reformats,
+    }
+}
+
+/// What every change of a JSON file has in common: the turn of the folder, the file read (and refused where it may not be changed), its line ends and its byte order mark kept, `edit` run on
+/// its text, and what `edit` made saved at the same door as a TOML file is (the backup of the day, the mode, the check that nobody wrote the file since it was read). `edit` says none where there
+/// is nothing to change, and what it found where there is. A file that is not there is made for an edit that needs one (`create`), in a folder that is there; a file with nothing in it is read as
+/// an object with nothing in it. What comes back is what `edit` found and whether the file was written; none where `edit` had nothing to change.
+fn edit_json<T>(place: &Place<'_>, create: bool, edit: impl FnOnce(&str) -> Result<Option<(String, T)>, json::Fault>) -> Result<Option<(T, bool)>, Refusal> {
+    let _turn = crate::install::hold(&atomic_file::resolved(place.file).unwrap_or_else(|_| place.file.to_path_buf()));
+    let Some(disk) = read(place.file)? else {
+        if !create {
+            return Ok(None);
+        }
+        folder_is_there(place.file)?;
+        let Some((new, found)) = edit(NEW_JSON).map_err(|fault| refused(NEW_JSON, fault))? else { return Ok(None) };
+        save(place, None, new)?;
+        return Ok(Some((found, true)));
+    };
+    let breaks = Breaks::of(&disk.text)?;
+    let (mark, body) = match disk.text.strip_prefix('\u{feff}') {
+        Some(rest) => ("\u{feff}", rest),
+        None => ("", disk.text.as_str()),
+    };
+    let plain = breaks.to_lf(body);
+    let base: &str = if plain.trim().is_empty() { NEW_JSON } else { &plain };
+    let Some((new, found)) = edit(base).map_err(|fault| refused(base, fault))? else { return Ok(None) };
+    if new == base {
+        return Ok(Some((found, false)));
+    }
+    save(place, Some(&disk), format!("{mark}{}", breaks.to_file(new)))?;
+    Ok(Some((found, true)))
+}
+
+fn change_toml(place: &Place<'_>, key: &SettingKey, path: &[&str], act: Act<'_>) -> Result<Done, Refusal> {
+    let wanted = match act {
+        Act::Set(put) => Some(value_for(key, put)?),
         Act::Back(Was::Value(text)) => Some(scalar(text)?),
         Act::Back(Was::Unset) | Act::Unset => None,
     };

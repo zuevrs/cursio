@@ -22,7 +22,8 @@ pub(crate) mod standing;
 
 const STATE_FILE: &str = "accounts.json";
 
-/// The agents whose config and credential folders can be switched by an environment variable.
+/// The agents that the store lists: the Accounts page, the chips of the Sessions list, the report and `cursio account list` read these five. pi and Gemini CLI have a variable that names their folder too
+/// (`env_var`), so `add_in` takes them where they are named, but they are not listed here (b2978); `vendors::pi_account_tests` pins what that leaves out for pi.
 pub const PRODUCTS: [Product; 5] = [
     Product::Claude,
     Product::Codex,
@@ -1848,6 +1849,7 @@ mod tests {
         assert_eq!(env_var(Product::Cursor), Some("CURSOR_CONFIG_DIR"));
         assert_eq!(env_var(Product::OpenCode), Some("OPENCODE_CONFIG_DIR"));
         assert_eq!(env_var(Product::Omp), Some("PI_CODING_AGENT_DIR"));
+        assert_eq!(env_var(Product::Pi), Some("PI_CODING_AGENT_DIR"), "pi, whose folder omp's is a fork of, is told it by the same name (S09)");
     }
 
     #[test]

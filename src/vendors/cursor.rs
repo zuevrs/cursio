@@ -464,9 +464,10 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
     bare: None,
 };
 
-/// What the settings sheet says of Cursor Agent (`agent_sheet`). `approvalMode`, `editor.vimMode` and `permissions` are the keys of its own
-/// `cli-config.json` as its CLI's documentation names them (`study_native_threads`); the file also holds account details (`authInfo`) and
-/// caches, which the sheet never reads.
+/// What the settings sheet says of Cursor Agent (`agent_sheet`). `approvalMode`, `editor.vimMode`, `display.showThinkingBlocks` and `permissions` are the keys of its own
+/// `cli-config.json` as its CLI's documentation names them (`study_native_threads`) and as its own settings screen of 2026.12.04 words them; the file also holds account details (`authInfo`) and
+/// caches, which the sheet never reads. The page changes two of them by a press, the two switches `editor.vimMode` and `display.showThinkingBlocks` (both off in its own defaults), and takes a rule
+/// out of the two lists of `permissions`; `approvalMode` is how freely it acts, and is only ever read.
 const SHEET: SettingsSheet = SettingsSheet {
     door: tr_const!("Cursor Agent settings"),
     file: Some(SettingsFile { names: &["cli-config.json"], format: FileFormat::Json }),
@@ -478,7 +479,8 @@ const SHEET: SettingsSheet = SettingsSheet {
             paths: &[&["approvalMode"]],
             kind: KeyKind::Choice(&[word("allowlist", "Allow list"), word("unrestricted", "Run everything")]),
         },
-        SettingKey { id: "vim", label: "Vim keys", about: "In Cursor Agent's own screen", paths: &[&["editor", "vimMode"]], kind: KeyKind::Switch },
+        SettingKey { id: "vim", label: "Vim keys", about: "In Cursor Agent's own screen", paths: &[&["editor", "vimMode"]], kind: KeyKind::Toggle },
+        SettingKey { id: "thinking", label: "Show thinking", about: "What the model thinks, in Cursor Agent's own screen", paths: &[&["display", "showThinkingBlocks"]], kind: KeyKind::Toggle },
         SettingKey {
             id: "rules",
             label: "Permission rules",

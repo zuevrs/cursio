@@ -256,8 +256,11 @@ fn an_agent_that_is_not_looked_at_is_never_begun_again_whatever_the_store_says()
     assert_eq!(cli::account_product(&command(&[PROGRAM]), &none), Some(Product::Claude));
     assert_eq!(cli::account_product(&command(&[PROGRAM]), &claude_is_set), None, "what the person set is theirs, and a profile never replaces it");
     assert_eq!(cli::account_product(&command(&["gemini", "--experimental-acp"]), &none), Some(Product::Gemini));
-    assert_eq!(cli::account_product(&command(&["pi"]), &none), None, "an agent with no folder for an account has none to look at");
-    assert_eq!(cli::account_product(&command(&["dsh", "--profile", "acp"]), &none), None, "nor has this one");
+    // Mended to the new fact (S09): pi's card names the variable of an account's folder now, so a Thread of pi looks at the store like the others; the store holds no pi account until the person makes one
+    // (`vendors::pi_account_tests`), and with none in use nothing is begun again.
+    assert_eq!(cli::account_product(&command(&["pi"]), &none), Some(Product::Pi));
+    assert_eq!(cli::account_product(&command(&["pi"]), &|name: &str| name == "PI_CODING_AGENT_DIR"), None, "what the person set is theirs, pi's too");
+    assert_eq!(cli::account_product(&command(&["dsh", "--profile", "acp"]), &none), None, "an agent with no folder for an account has none to look at");
     assert_eq!(cli::account_product(&command(&["/opt/fake/agent", "--acp"]), &none), None, "nor one that is not known");
 }
 

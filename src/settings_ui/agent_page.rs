@@ -6,8 +6,9 @@
 //! A setting is shown once, where it applies: a row that holds for every agent is on the first page and on no other.
 //!
 //! Nothing here reads a file on the window's thread but the one that a press has just written (`starts`): what the frames say is `agent_page::Data`, put together out of the way of
-//! the window when the page is opened and when an agent is picked. The page writes nothing of an agent's own files but the four keys of Codex's settings file that Cursio ever
-//! writes, by the press of a person and through the one writer of the settings sheet (`starts`); every other value of the rows of how it starts is a word of Cursio's own table that a
+//! the window when the page is opened and when an agent is picked. The page writes nothing of an agent's own files but the few keys that a card marks as written (the four of Codex's settings
+//! file that Cursio always wrote, Cursor Agent's Vim keys and thinking, pi's theme and hiding of thinking) and a rule that a press on `Remove` takes out of a permissions list of Cursor
+//! Agent's file, by the press of a person and through the one writer of the settings sheet (`starts`); every other value of the rows of how it starts is a word of Cursio's own table that a
 //! start gives the agent. How an agent stands is said in the six words of `welcome::stand` alone, and each button does what it always did (`catalogue_sign_in`, `catalogue_run`,
 //! `catalogue_check`, the card's own line typed into a new tab).
 //!
@@ -42,6 +43,11 @@ pub(in crate::settings_ui) mod texts;
 // The frame `Allowed`: what the agent's own rules let it do without asking, and what Cursio was told to allow for the Thread in front, each of which can be forgotten.
 #[path = "agent_page/allowed.rs"]
 pub(in crate::settings_ui) mod allowed;
+
+// The rows of the keys of the agent's own settings file that a press changes besides the rows of a start (Cursor Agent's Vim keys and thinking, pi's theme and hiding of thinking), which stand
+// in the group `Files` of the fold.
+#[path = "agent_page/key_rows.rs"]
+mod key_rows;
 
 // The page for every agent, the first entry of the list: what holds for all of them, shown once, under a head of its own.
 #[path = "agent_page/everyone.rs"]
@@ -1046,6 +1052,7 @@ impl SettingsView {
             None => out.push_str("    file: none\n"),
         }
         out.push_str(&self.agent_page_start_describe(data));
+        out.push_str(&self.agent_page_key_describe(data));
         let fault = if data.status.fault { "fault" } else { "fine" };
         out.push_str(&format!("    status: {fault} | {}\n", data.status.words));
         out.push_str(&self.agent_page_cursio_describe(row));

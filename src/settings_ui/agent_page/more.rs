@@ -119,8 +119,8 @@ impl SettingsView {
         [FRAME_TOOLS, FRAME_HAS, FRAME_ALLOWED, FRAME_FILES, FRAME_PROGRAM].into_iter().map(|(label, words)| Item::Within { title: tr!(label), detail: String::new(), words }).collect()
     }
 
-    /// The group `Files`: the agent's own settings file, with the button that opens it, and the sessions that the project has with the agent. None of it for an agent that has neither a file that Cursio
-    /// knows nor sessions that it can read.
+    /// The group `Files`: the agent's own settings file, with the button that opens it, the keys of it that a press changes (`key_rows`: Cursor Agent's and pi's own), and the sessions that the project
+    /// has with the agent. None of it for an agent that has neither a file that Cursio knows nor sessions that it can read.
     fn more_files_rows(&self, data: &Data, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let mut lines: Vec<AnyElement> = Vec::new();
@@ -142,6 +142,8 @@ impl SettingsView {
             let row = self.more_row(tr!("Settings file"), Some((SharedString::from(words), ink)), div().flex_none().children(open));
             lines.push(self.more_line("agent-page-file", Row { detail_name: Some("agent-page-file-says"), ..row }));
         }
+        // The keys of that file that a press changes (Cursor Agent's and pi's own), each with the switch or the select of the page.
+        lines.extend(self.agent_page_key_lines(data, cx));
         lines.extend(self.more_sessions_row(data));
         lines
     }

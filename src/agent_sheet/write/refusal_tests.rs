@@ -51,15 +51,18 @@ fn the_key_is_looked_at_before_the_file_so_a_file_that_may_hold_a_secret_is_neve
 }
 
 #[test]
-fn only_the_four_keys_of_the_codex_card_are_written_and_no_other_agent_has_one() {
-    let mut written = Vec::new();
+fn only_the_keys_that_a_card_marks_are_written_and_each_agent_refuses_the_keys_of_the_others() {
+    // Mended for the settings of the agents that the window changes (b5527): the four keys of Codex's card, and now the keys of pi's (`theme`, `hideThinkingBlock`) and of Cursor Agent's
+    // (`editor.vimMode`, `display.showThinkingBlocks`). His answer `d69_writes` kept the writes to Codex's file; the task of b5527 gives the window the few keys of Cursor Agent's and pi's own
+    // files that are safe to change, one press at a time (`facts.md`).
+    let mut written: Vec<(VendorId, &str, Vec<String>)> = Vec::new();
     for vendor in VendorId::ALL {
         let Some(sheet) = vendor.spec().settings_sheet else { continue };
         for key in sheet.keys {
             if key.kind.is_written() {
-                assert_eq!(vendor, VendorId::Codex, "{vendor:?} {} is written", key.id);
+                assert!([VendorId::Codex, VendorId::Pi, VendorId::Cursor].contains(&vendor), "{vendor:?} {} is written", key.id);
                 assert_eq!(key.paths.len(), 1, "a key that is written is at one path: {}", key.id);
-                written.push((key.id, key.paths[0].to_vec()));
+                written.push((vendor, key.id, key.paths[0].iter().map(|part| part.to_string()).collect()));
                 // A key that can hold a secret, an address, a program or a header is never one that is written.
                 for part in key.paths[0] {
                     for secret in ["provider", "token", "header", "secret", "password", "bearer", "auth", "env", "mcp", "url", "command", "args", "key"] {
@@ -69,18 +72,31 @@ fn only_the_four_keys_of_the_codex_card_are_written_and_no_other_agent_has_one()
             }
         }
     }
-    let ids: Vec<&str> = written.iter().map(|(id, _)| *id).collect();
-    assert_eq!(ids, ["approval", "sandbox", "network", "effort"]);
-    // A refusal for every other agent, with a file of its own named by the card, and the file untouched.
+    let ids: Vec<(VendorId, &str)> = written.iter().map(|(vendor, id, _)| (*vendor, *id)).collect();
+    assert_eq!(
+        ids,
+        [
+            (VendorId::Codex, "approval"),
+            (VendorId::Codex, "sandbox"),
+            (VendorId::Codex, "network"),
+            (VendorId::Codex, "effort"),
+            (VendorId::Pi, "theme"),
+            (VendorId::Pi, "hide_thinking"),
+            (VendorId::Cursor, "vim"),
+            (VendorId::Cursor, "thinking"),
+        ]
+    );
+    // A refusal for every agent that is asked for a key of another's card, with a file of its own named by the card, and the file untouched.
     for vendor in VendorId::ALL {
-        if vendor == VendorId::Codex {
-            continue;
-        }
         let bench = Bench::with("refuse-other-agents", RICH);
         let place = Place { vendor, file: &bench.file, copies: bench.copies.clone(), day: DAY.to_string() };
-        for (_, path) in &written {
+        for (owner, _, path) in &written {
+            if *owner == vendor {
+                continue;
+            }
             let path: Vec<&str> = path.iter().map(|part| &**part).collect();
             assert_eq!(change(&place, &path, Act::Set(Put::Word("never"))), Err(Refusal::NotAKey), "{vendor:?}");
+            assert_eq!(change(&place, &path, Act::Set(Put::Flag(true))), Err(Refusal::NotAKey), "{vendor:?}");
         }
         untouched(&bench, RICH);
     }

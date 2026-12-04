@@ -19,6 +19,9 @@ fn a_rule_that_names_a_file_or_a_site_is_told_as_it_is_written_unless_it_carries
         ("mcp__github__get_issue", ("mcp__github__get_issue", false)),
         ("mcp__github__get_issue(*)", ("mcp__github__get_issue(*)", false)),
         ("WebFetch", ("WebFetch", false)),
+        // Cursor Agent's rule for a server's tool names the server and the tool, and is told as written unless it carries a key.
+        ("Mcp(github:create_issue)", ("Mcp(github:create_issue)", false)),
+        ("Mcp(github:get?token=abc)", ("Mcp(\u{2026})", true)),
         // An address with a password in front of its host, or a key in its query, is left out.
         ("WebFetch(https://user:pw@example.com/x)", ("WebFetch(\u{2026})", true)),
         ("WebFetch(https://example.com/x?token=abc)", ("WebFetch(\u{2026})", true)),

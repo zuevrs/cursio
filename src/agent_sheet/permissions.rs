@@ -20,9 +20,9 @@ const MOST_WORDS: usize = 8;
 /// The longest word of a command that is plain: a program, a subcommand or a flag is never longer, and a token that is would not be a word at all.
 const LONGEST_WORD: usize = 24;
 
-/// The tools whose rule names a file, a folder or a site and not a command: what stands in the brackets is shown as it is written. Every other tool, a command's (`Bash`, `Shell`) or one that the
-/// page does not know, is told by its plain words.
-const NAMING_TOOLS: &[&str] = &["Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "Task", "Skill"];
+/// The tools whose rule names a file, a folder, a site or a server's tool and not a command: what stands in the brackets is shown as it is written (`Mcp` is Cursor Agent's `Mcp(server:tool)`).
+/// Every other tool, a command's (`Bash`, `Shell`) or one that the page does not know, is told by its plain words.
+const NAMING_TOOLS: &[&str] = &["Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "Task", "Skill", "Mcp"];
 
 /// What a rule answers for the call it matches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

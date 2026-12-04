@@ -176,6 +176,8 @@ pub struct Data {
     pub file: Option<FileFact>,
     /// What that file holds at the keys of the agent's card, as the settings sheet of a Thread reads them: what the rows of how it starts are made of. None for an agent that has no such file.
     pub facts: Option<Facts>,
+    /// The rules of the permissions lists of the agent's own file, one row each, for the agent whose rules the page takes out by a press (`agent_sheet::rules`); nothing for the others.
+    pub rules: agent_sheet::rules::Listed,
     /// The models that the agent listed the last time a Thread of it said them (the value and the name, in its order); none where none did.
     pub models: Vec<(String, String)>,
     /// How Cursio's status stands in it.
@@ -198,6 +200,7 @@ impl Data {
         });
         let facts = agent_sheet::Facts::read_in(vendor, &places, &source.project);
         let file = facts.as_ref().and_then(|facts| facts.file.clone());
+        let rules = agent_sheet::rules::read(vendor, file.as_ref());
         // How the hooks stand is said once (`hearing`): where the person's own settings have none and the project's files do, they are in place for every line below, as they are for the list.
         let hearing = found.hooks.as_ref().map_or(Hearing::Not, |user| hearing::through(card, user, Some(source.project.as_path())));
         let found = &Found { hooks: found.hooks.clone().map(|user| hearing::standing(user, hearing)), ..found.clone() };
@@ -229,7 +232,7 @@ impl Data {
                 Has { kind, hold }
             })
             .collect();
-        Data { vendor, stand: known.stand(), program, file, facts, models: models_listed(card.key), status, hearing, has, earlier: earlier(vendor, source) }
+        Data { vendor, stand: known.stand(), program, file, facts, rules, models: models_listed(card.key), status, hearing, has, earlier: earlier(vendor, source) }
     }
 
     /// Reads the agent's own settings file again, after a press wrote a key of it: the rows say what the file holds now and never what was asked for. Only the file and what is made of it
@@ -238,6 +241,7 @@ impl Data {
         let places = source.places(self.vendor);
         self.facts = agent_sheet::Facts::read_in(self.vendor, &places, &source.project);
         self.file = self.facts.as_ref().and_then(|facts| facts.file.clone());
+        self.rules = agent_sheet::rules::read(self.vendor, self.file.as_ref());
     }
 }
 
@@ -314,6 +318,9 @@ mod earlier_tests;
 pub mod examples;
 #[cfg(test)]
 mod examples_tests;
+pub mod file_keys;
+#[cfg(test)]
+mod file_keys_tests;
 pub mod starts;
 #[cfg(test)]
 mod starts_tests;

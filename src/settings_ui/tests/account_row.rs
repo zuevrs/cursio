@@ -34,7 +34,7 @@ fn the_row_is_for_the_agents_whose_folder_a_variable_names_and_for_no_other() {
     assert_eq!(
         shown,
         ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "omp"],
-        "Pi has no variable for its folder, the store lists five agents, not Gemini CLI, and Droid, Devin, Grok and Antigravity have no accounts behind the chip (b2978)"
+        "the store lists five agents (`accounts::PRODUCTS`, b2978): Pi has a variable for its folder since S09, as Gemini CLI has, and neither is listed; Droid, Devin, Grok and Antigravity have no accounts behind the chip"
     );
     for product in accounts::PRODUCTS {
         assert!(accounts::env_var(product).is_some(), "{product:?} is one of the five");
@@ -73,7 +73,12 @@ fn the_sign_in_line_sets_the_variable_of_that_agent_for_that_one_program_and_quo
     assert!(!omp.runs);
     assert_eq!(made_words("work", &omp), "Account work is made and not switched to. In the new tab press Return, then type /login.");
     assert_eq!(made_words("work", &claude), "Account work is made and not switched to. Sign in as the other account in the new tab.");
-    assert_eq!(sign_in_for(&Posix, Product::Pi, plain), None, "no variable, no line");
+    // Mended to the new fact (S09): pi's card names the variable of its folder now, so its line is made like omp's, the program alone, typed and not run. The Agents page still has no row for it
+    // (`product_of` above: the store lists five agents).
+    let pi = sign_in_for(&Posix, Product::Pi, plain).unwrap();
+    assert_eq!(pi.line, "env PI_CODING_AGENT_DIR=/tmp/a/codex/work pi");
+    assert!(!pi.runs);
+    assert_eq!(made_words("work", &pi), "Account work is made and not switched to. In the new tab press Return, then type /login.");
 }
 
 /// The line of a Windows tab: PowerShell and `cmd` have no `env`, so each sets the variable first, in its own words, and the whole path is one word.
@@ -93,7 +98,8 @@ fn the_sign_in_line_of_a_windows_tab_sets_the_variable_first_in_the_words_of_pow
     assert_eq!(omp.line, r"$env:PI_CODING_AGENT_DIR='C:\Users\Ann O''Neil\Cursio accounts\omp\second'; omp");
     assert!(!omp.runs);
     assert_eq!(sign_in_for(&Cmd, Product::Omp, odd).unwrap().line, r#"set "PI_CODING_AGENT_DIR=C:\Users\Ann O'Neil\Cursio accounts\omp\second" && omp"#);
-    assert_eq!(sign_in_for(&PowerShell, Product::Pi, odd), None, "no variable, no line");
+    // Mended to the new fact (S09): pi's card names the variable of its folder now, and its line is made as omp's is.
+    assert_eq!(sign_in_for(&PowerShell, Product::Pi, odd).unwrap().line, r"$env:PI_CODING_AGENT_DIR='C:\Users\Ann O''Neil\Cursio accounts\omp\second'; pi");
     assert_eq!(sign_in_for(&Cmd, Product::Codex, std::path::Path::new("C:\\a\"b")), None, "cmd has no way to write a quote in the value, so nothing is typed");
 }
 

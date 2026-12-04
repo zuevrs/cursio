@@ -1,14 +1,17 @@
 //! The group `Allowed` of the fold of the page of one agent (`agent_page`): what the agent's own rules let it do without asking, and what Cursio itself was told to allow for the Thread in front.
 //!
-//! It only reads. The agent's rules are counted from its own settings file where the card holds the place (`PermissionRules`: Claude Code, Cursor Agent, Antigravity; the file is opened by the row
+//! It only reads, except for Cursor Agent's rules. The agent's rules are counted from its own settings file where the card holds the place (`PermissionRules`: Claude Code, Cursor Agent, Antigravity; the file is opened by the row
 //! of the group `Files`) and listed one by one behind a fold that the person opens, each with what it answers and in the words that are safe to show (`agent_sheet::permissions`: a command is told
 //! by its plain words, so a secret in it is not on the page); Claude Code's `sandbox.enabled` and Antigravity's `enableTerminalSandbox` are a row where the file sets them. The agent's own screen
 //! changes them (`vendors::own_screen`: Claude Code's `/permissions`, Gemini's `/policies`); where the card holds no place the line says
-//! `Not read yet` and where the agent lists them, and never an empty list that could be taken for none. Nothing in a vendor's service is revoked and nothing of an agent's own is written: `Forget` is for what Cursio kept,
-//! one kind of call that `Always allow` answered for the rest of a Thread, which is then asked about again.
+//! `Not read yet` and where the agent lists them, and never an empty list that could be taken for none. Nothing in a vendor's service is revoked. For Cursor Agent the fold lists the rules of its
+//! two lists, one line each with the kind that the rule itself says, and `Remove` takes that rule out of that list of its own file, by the one writer of the sheet (`agent_sheet::rules`,
+//! `agent_sheet::write::forget_rule`), with an `Undo`; every other agent's rules are listed and never written. `Forget` is for what Cursio kept, one kind of
+//! call that `Always allow` answered for the rest of a Thread, which is then asked about again.
 
 use super::*;
 use crate::agent_sheet::permissions::SANDBOX_KEYS;
+use crate::agent_sheet::rules::{self, Listed as RulesListed, Rule, RuleList};
 use crate::agent_sheet::{Facts, FileFact, FileState, Permission};
 use crate::vendors::own_screen::Way;
 use crate::vendors::settings_sheet::KeyKind;
@@ -126,9 +129,7 @@ impl SettingsView {
         if let Some(shown) = sandbox_of(data) {
             lines.push(self.allowed_sandbox_row(&shown));
         }
-        if let Some(facts) = data.facts.as_ref().filter(|facts| !facts.permissions.is_empty()) {
-            lines.extend(self.allowed_rules_fold(facts, cx));
-        }
+        lines.extend(self.allowed_rules_fold(data, cx));
         if !kinds.is_empty() {
             let count = self.more_value("agent-page-allowed-cursio-value", kinds.len().to_string());
             let head = self.more_row(tr!("Always allowed in this Thread"), self.more_hint(tr!("Cursio answers these asks for you until the Thread ends")), count);
@@ -172,25 +173,52 @@ impl SettingsView {
     }
 
     /// The fold `The rules, one by one` under the row of the agent's own rules: shut, one row with a chevron; open, a line for each rule that the file's table holds (what it answers and the rule in
-    /// the words that are safe to show, `agent_sheet::permissions`), and a note for what the page does not list or leaves out of a rule. It only reads.
-    fn allowed_rules_fold(&self, facts: &Facts, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// the words that are safe to show, `agent_sheet::permissions`), and a note for what the page does not list or leaves out of a rule. For the agent whose rules the page takes out (`rules::takes_out`)
+    /// the lines are the rules of its two lists, each with `Remove`; for every other agent the fold only reads. What the last press of `Remove` did stands under the fold with its `Undo`, shut or open.
+    fn allowed_rules_fold(&self, data: &Data, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
-        let open = self.expanded_advanced.contains(ADVANCED_AGENT_RULES);
-        let toggle: Flip = Rc::new(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(ADVANCED_AGENT_RULES, window, cx)));
-        let chevron = glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim);
-        let row = self.more_row(tr!(RULES_TITLE), self.more_hint(tr!(RULES_ABOUT)), chevron);
-        let mut lines = vec![self.more_line("settings-advanced-agent-rules", Row { flip: Some(toggle), ..row })];
-        if open {
-            lines.extend(facts.permissions.iter().enumerate().map(|(at, rule)| self.allowed_rule_line(at, rule)));
-            if facts.permissions_more > 0 {
-                let more = tr_n!(facts.permissions_more, "{n} more rule in its settings file", "{n} more rules in its settings file", n = facts.permissions_more);
-                lines.push(self.more_note("agent-page-rules-more", more));
-            }
-            if facts.permissions.iter().any(|rule| rule.reduced) {
-                lines.push(self.more_note("agent-page-rules-left-out", tr!("A … stands for words that may be a secret: the file has them")));
+        let vendor = data.vendor;
+        let editable = rules::takes_out(vendor) && !matches!(data.rules, RulesListed::Nothing);
+        let read = data.facts.as_ref().filter(|facts| !facts.permissions.is_empty());
+        let mut lines: Vec<AnyElement> = Vec::new();
+        if editable || read.is_some() {
+            let open = self.expanded_advanced.contains(ADVANCED_AGENT_RULES);
+            let toggle: Flip = Rc::new(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(ADVANCED_AGENT_RULES, window, cx)));
+            let chevron = glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim);
+            let row = self.more_row(tr!(RULES_TITLE), self.more_hint(tr!(RULES_ABOUT)), chevron);
+            lines.push(self.more_line("settings-advanced-agent-rules", Row { flip: Some(toggle), ..row }));
+            if open {
+                if editable {
+                    lines.extend(self.allowed_listed_rules(data, cx));
+                } else if let Some(facts) = read {
+                    lines.extend(self.allowed_read_rules(facts));
+                }
             }
         }
+        if rules::takes_out(vendor) {
+            lines.extend(self.agent_page_rules_said(vendor, cx));
+        }
         lines
+    }
+
+    /// The lines of an open fold for an agent whose rules the page only reads: a line for each rule that its table holds, how many more there are, and what a `…` stands for.
+    fn allowed_read_rules(&self, facts: &Facts) -> Vec<AnyElement> {
+        let mut lines: Vec<AnyElement> = facts.permissions.iter().enumerate().map(|(at, rule)| self.allowed_rule_line(at, rule)).collect();
+        lines.extend(self.allowed_rules_notes(facts.permissions_more, facts.permissions.iter().any(|rule| rule.reduced)));
+        lines
+    }
+
+    /// The notes under a list of rules: how many more the file holds than the page lists, and what a `…` in a rule stands for.
+    fn allowed_rules_notes(&self, more: usize, reduced: bool) -> Vec<AnyElement> {
+        let mut notes = Vec::new();
+        if more > 0 {
+            let words = tr_n!(more, "{n} more rule in its settings file", "{n} more rules in its settings file", n = more);
+            notes.push(self.more_note("agent-page-rules-more", words));
+        }
+        if reduced {
+            notes.push(self.more_note("agent-page-rules-left-out", tr!("A … stands for words that may be a secret: the file has them")));
+        }
+        notes
     }
 
     /// One rule of the agent's own file: what it answers, quiet, at the left, and the rule in the font of the terminal.
@@ -217,6 +245,72 @@ impl SettingsView {
                     .child(SharedString::from(rule.rule.clone())),
             );
         named(line, move || format!("agent-page-rule-{at}")).into_any_element()
+    }
+
+    /// The rules of the lists of the agent's own file, in the open fold, for the agent whose rules the page takes out (`rules::takes_out`): the allowed ones and then the denied ones,
+    /// each list under its name, each rule one line in the words that are safe to show. A file that reads and is not what the editor takes a rule out of says why and lists none, and
+    /// more rules than a page lists say how many are left to the file.
+    fn allowed_listed_rules(&self, data: &Data, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let vendor = data.vendor;
+        let mut lines: Vec<AnyElement> = Vec::new();
+        match &data.rules {
+            RulesListed::Nothing => {}
+            RulesListed::Unlisted(words) => lines.push(self.more_note("agent-page-rules-not-listed", *words)),
+            RulesListed::Rules { rules, more } => {
+                for list in RuleList::BOTH {
+                    let of_list: Vec<&Rule> = rules.iter().filter(|rule| rule.list == list).collect();
+                    if of_list.is_empty() {
+                        continue;
+                    }
+                    lines.push(self.more_note(format!("agent-page-rules-{}", list.key()), list.caption()));
+                    lines.extend(of_list.into_iter().enumerate().map(|(at, rule)| self.allowed_listed_rule_line(vendor, at, rule, cx)));
+                }
+                lines.extend(self.allowed_rules_notes(*more, rules.iter().any(|rule| rule.reduced)));
+            }
+        }
+        lines
+    }
+
+    /// One rule of a list: the kind that the rule says (`Shell`, `Read`, `Write`, `Mcp`: the agent's own word, as the file spells it) in quiet words, the rule in the font of the terminal in the words
+    /// that are safe to show (`agent_sheet::permissions`), and `Remove` where the rule is a string that can be taken out by what it says, whole, as the file has it. The line is known to a script by its
+    /// list and its place in it and never by what the rule says.
+    fn allowed_listed_rule_line(&self, vendor: VendorId, at: usize, rule: &Rule, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let name = format!("agent-page-rule-{}-{at}", rule.list.key());
+        let remove = rule.removable.then(|| {
+            let remove_name = format!("{name}-remove");
+            let (list, text) = (rule.list, rule.text.clone());
+            named(
+                widgets::button(SharedString::from(remove_name.clone()), tr!("Remove"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.agent_page_forget_rule(vendor, list, text.clone(), cx);
+                })),
+                move || remove_name,
+            )
+        });
+        let mono = SharedString::from(self.config.font.family.clone());
+        let kind = rule.kind.clone().map(|kind| div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(kind)));
+        let line = div()
+            .w_full()
+            .flex_none()
+            .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
+            .px(px(controls::MD))
+            .py(px(crate::scale::row_pad(crate::scale::Row::Setting)))
+            .flex()
+            .items_center()
+            .gap(px(controls::XL))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::SM))
+                    .children(kind)
+                    .child(div().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text).font_family(mono).child(SharedString::from(rule.shown.clone()))),
+            )
+            .children(remove.map(|remove| div().flex_none().child(remove)));
+        named(line, move || name).into_any_element()
     }
 
     /// One kind of call that Cursio answers for the Thread: what it is in words, and `Forget`, after which the Thread asks about it again. Nothing is sent to the agent.
@@ -272,10 +366,25 @@ impl SettingsView {
         if let Some(shown) = sandbox_of(data) {
             out.push_str(&format!("    allowed sandbox: {shown}\n"));
         }
-        // The rules one by one are listed where the fold is open, as they are drawn.
+        // The rules one by one are listed where the fold is open, as they are drawn: for the agent whose rules the page takes out, their list, their kind and whether they have `Remove`, and for the
+        // others what each answers; and never what a rule says beyond the words that are safe to show (a rule is the person's, and a script is told no more than it needs).
         if self.expanded_advanced.contains(ADVANCED_AGENT_RULES) {
-            for rule in data.facts.iter().flat_map(|facts| &facts.permissions) {
-                out.push_str(&format!("    allowed rule: {} | {}\n", rule.answer.name(), rule.rule));
+            match &data.rules {
+                RulesListed::Unlisted(_) if rules::takes_out(data.vendor) => out.push_str("    allowed rules: not listed\n"),
+                RulesListed::Rules { rules, more } if rules::takes_out(data.vendor) => {
+                    for rule in rules {
+                        let remove = if rule.removable { "remove" } else { "none" };
+                        out.push_str(&format!("    allowed rule: {} | {} | {remove}\n", rule.list.key(), rule.kind.as_deref().unwrap_or("-")));
+                    }
+                    if *more > 0 {
+                        out.push_str(&format!("    allowed rules more: {more}\n"));
+                    }
+                }
+                _ => {
+                    for rule in data.facts.iter().flat_map(|facts| &facts.permissions) {
+                        out.push_str(&format!("    allowed rule: {} | {}\n", rule.answer.name(), rule.rule));
+                    }
+                }
             }
         }
         for (key, words) in self.catalogue.allowed.of(data.vendor) {

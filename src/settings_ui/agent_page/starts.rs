@@ -9,6 +9,7 @@
 use super::*;
 use crate::agent_page::starts as model;
 use crate::agent_sheet::Held;
+use crate::agent_sheet::rules::RuleList;
 use crate::agent_sheet::write::{self, Put, Was};
 use crate::config_edit::Pick;
 use std::path::PathBuf;
@@ -18,10 +19,25 @@ use std::path::PathBuf;
 pub(super) enum Said {
     /// The file says it now. The value is what the file held before, which Undo writes back.
     Wrote(Was),
+    /// Rules that presses of `Remove` took out of the lists of the file and that no `Undo` put back yet, the last one last (never none). A press of `Undo` puts back the last, where it stood,
+    /// so that a second `Remove` does not take the way back of the first.
+    Took(Vec<write::Gone>),
+    /// The rule was not in the list any more (the agent or the person took it out since the page read the file): nothing was written.
+    Absent,
     /// Undo put it back.
     PutBack,
     /// Nothing was written, and the sentence says why.
     Refused(String),
+}
+
+/// The name under which what the last press on a rule did is held: the rules of an agent have one line for it, as a key has, and a press on `Undo` finds it by this.
+pub(super) const RULES_SAID: &str = "rules";
+
+/// What a press writes at a key of the agent's own file: one word of a menu, or the side of a switch. A press on the entry `Default` writes nothing and takes the key out (`None`, not a value).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Written {
+    Word(String),
+    Flag(bool),
 }
 
 impl SettingsView {
@@ -107,6 +123,8 @@ impl SettingsView {
                 Said::Wrote(_) => says.push(self.agent_page_start_done(vendor, id, tr!("Applies to the next Thread"), true, cx)),
                 Said::PutBack => says.push(self.agent_page_start_done(vendor, id, tr!("Put back. Applies to the next Thread"), false, cx)),
                 Said::Refused(words) => says.push(self.agent_page_start_says(format!("agent-page-{id}-refused"), words.clone(), theme.warn)),
+                // A rule is not a key of a row: what a press on one did is said under the rules (`agent_page_rules_said`).
+                Said::Took(_) | Said::Absent => {}
             }
         }
         named(
@@ -135,21 +153,24 @@ impl SettingsView {
     }
 
     /// A quiet line of words under a row.
-    fn agent_page_start_says(&self, name: String, words: String, ink: Hsla) -> AnyElement {
+    pub(super) fn agent_page_start_says(&self, name: String, words: String, ink: Hsla) -> AnyElement {
         named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(ink).child(SharedString::from(words)), move || name).into_any_element()
     }
 
     /// What was done to a key of the agent's own file, with the Undo of it where there is one to be had.
-    fn agent_page_start_done(&self, vendor: VendorId, id: &'static str, words: &'static str, undo: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn agent_page_start_done(&self, vendor: VendorId, id: &'static str, words: impl Into<SharedString>, undo: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
+        let words: SharedString = words.into();
+        // The names are made of words and hyphens, as every name of the page is (`hide_thinking` is `hide-thinking`).
+        let id_name = id.replace('_', "-");
         let button = undo.then(|| {
-            let name = format!("agent-page-{id}-undo");
+            let name = format!("agent-page-{id_name}-undo");
             named(
                 widgets::button(SharedString::from(name.clone()), tr!("Undo"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.agent_page_undo(vendor, id, cx))),
                 move || name,
             )
         });
-        let name = format!("agent-page-{id}-done");
+        let name = format!("agent-page-{id_name}-done");
         div()
             .flex()
             .items_center()
@@ -231,8 +252,13 @@ impl SettingsView {
                 }
                 self.pick(Pick::AgentStart(vendor.spec().key, word, value), cx);
             }
-            model::Writes::File(id) => self.agent_page_write(vendor, id, value, cx),
+            model::Writes::File(id) => self.agent_page_write(vendor, id, value.map(Written::Word), cx),
         }
+    }
+
+    /// A press on the switch of a key of the agent's own file: the side that the switch was put on is written.
+    pub(super) fn agent_page_flip_key(&mut self, vendor: VendorId, id: &'static str, on: bool, cx: &mut Context<Self>) {
+        self.agent_page_write(vendor, id, Some(Written::Flag(on)), cx);
     }
 
     /// The file of the agent, the path of its key `id` and what the file holds there, as read for the page: none where the page may not write now.
@@ -247,30 +273,89 @@ impl SettingsView {
         Some((file, path, setting.held))
     }
 
-    /// Writes one key of the agent's own file: the word, or (none) the key taken out so that the agent is on its own default again.
-    fn agent_page_write(&mut self, vendor: VendorId, id: &'static str, value: Option<String>, cx: &mut Context<Self>) {
+    /// Writes one key of the agent's own file: the word or the side of the switch, or (none) the key taken out so that the agent is on its own default again.
+    fn agent_page_write(&mut self, vendor: VendorId, id: &'static str, value: Option<Written>, cx: &mut Context<Self>) {
         let Some((file, path, held)) = self.agent_page_target(vendor, id) else { return };
         let same = match (&value, held) {
             (None, Held::Unset) => true,
-            (Some(word), Held::Word(held)) => word == held,
+            (Some(Written::Word(word)), Held::Word(held)) => word == held,
+            (Some(Written::Flag(on)), Held::Flag(held)) => *on == held,
             _ => false,
         };
         if same {
             return;
         }
-        let done = match &value {
-            Some(word) => write::set(vendor, &file, path, Put::Word(word)),
+        let put = value.as_ref().map(|value| match value {
+            Written::Word(word) => Put::Word(word),
+            Written::Flag(on) => Put::Flag(*on),
+        });
+        let done = match put {
+            Some(put) => write::set(vendor, &file, path, put),
             None => write::unset(vendor, &file, path),
         };
         self.agent_page_done(vendor, id, done.map(|done| done.changed.then_some(Said::Wrote(done.was))), cx);
     }
 
-    /// A press on Undo: the key is put back as it was spelled before the press.
+    /// A press on Undo: the key is put back as it was spelled before the press, or the rule that a press took out is put back in its list, where it stood.
     fn agent_page_undo(&mut self, vendor: VendorId, id: &'static str, cx: &mut Context<Self>) {
-        let Some((_, Said::Wrote(was))) = self.catalogue.agent_page.said.iter().find(|(held, _)| *held == id).cloned() else { return };
-        let Some((file, path, _)) = self.agent_page_target(vendor, id) else { return };
-        let done = write::put_back(vendor, &file, path, &was);
-        self.agent_page_done(vendor, id, done.map(|_| Some(Said::PutBack)), cx);
+        match self.catalogue.agent_page.said.iter().find(|(held, _)| *held == id).cloned() {
+            Some((_, Said::Wrote(was))) => {
+                let Some((file, path, _)) = self.agent_page_target(vendor, id) else { return };
+                let done = write::put_back(vendor, &file, path, &was);
+                self.agent_page_done(vendor, id, done.map(|_| Some(Said::PutBack)), cx);
+            }
+            Some((_, Said::Took(mut taken))) => {
+                let (Some(gone), Some(file)) = (taken.pop(), self.agent_page_file_found(vendor)) else { return };
+                let done = write::put_back_rule(vendor, &file, &gone);
+                // What is still out stays to be put back, one press for each, the last first: the line says `Undo` until none is left.
+                let said = if taken.is_empty() { Said::PutBack } else { Said::Took(taken) };
+                self.agent_page_done(vendor, id, done.map(|_| Some(said)), cx);
+            }
+            _ => {}
+        }
+    }
+
+    /// The settings file of the agent as the page read it, where it was there and read: none where there is none to take a rule out of or to put one back in.
+    fn agent_page_file_found(&self, vendor: VendorId) -> Option<PathBuf> {
+        let (_, data) = self.catalogue.agent_page.read.as_ref().filter(|(read, _)| *read == vendor)?;
+        data.file.as_ref().filter(|file| matches!(file.state, FileState::Found { .. })).map(|file| file.path.clone())
+    }
+
+    /// A press on `Remove` at a rule: THAT rule leaves THAT list of the agent's own file, found by what it says and not by the place it had when the page read the file (the agent writes the
+    /// file too), by the one writer of the sheet; the file is read again and the page says what it holds now. Nothing else of the file is touched.
+    pub(super) fn agent_page_forget_rule(&mut self, vendor: VendorId, list: RuleList, text: String, cx: &mut Context<Self>) {
+        let Some(file) = self.agent_page_file_found(vendor) else { return };
+        // What earlier presses took out stays to be put back: this one adds to it.
+        let mut taken = match self.catalogue.agent_page.said.iter().find(|(held, _)| *held == RULES_SAID) {
+            Some((_, Said::Took(taken))) => taken.clone(),
+            _ => Vec::new(),
+        };
+        let done = write::forget_rule(vendor, &file, list, &text);
+        let said = done.map(|gone| {
+            Some(if gone.changed {
+                taken.push(gone);
+                Said::Took(taken)
+            } else {
+                Said::Absent
+            })
+        });
+        self.agent_page_done(vendor, RULES_SAID, said, cx);
+    }
+
+    /// What the last press on a rule did, under the rules: the sentence, with `Undo` where a rule can be put back.
+    pub(super) fn agent_page_rules_said(&self, vendor: VendorId, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let (_, said) = self.catalogue.agent_page.said.iter().find(|(held, _)| *held == RULES_SAID)?;
+        Some(match said {
+            Said::Took(taken) if taken.len() > 1 => {
+                self.agent_page_start_done(vendor, RULES_SAID, tr_f!("Removed: {count}. Undo puts the last one back", count = taken.len()), true, cx)
+            }
+            Said::Took(_) => self.agent_page_start_done(vendor, RULES_SAID, tr!("Removed. Applies to the next Thread"), true, cx),
+            Said::PutBack => self.agent_page_start_done(vendor, RULES_SAID, tr!("Put back. Applies to the next Thread"), false, cx),
+            Said::Absent => self.agent_page_start_says("agent-page-rules-absent".to_string(), tr!("That rule was not in the file any more. Nothing was changed.").to_string(), theme.text_dim),
+            Said::Refused(words) => self.agent_page_start_says("agent-page-rules-refused".to_string(), words.clone(), theme.warn),
+            Said::Wrote(_) => return None,
+        })
     }
 
     /// What a write came to: the file is read again, so that the rows say what it holds now and never what was asked for, and the row says what happened.

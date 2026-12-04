@@ -3,8 +3,9 @@
 //! and the models the agent listed) and what the person's table says (`[agent_start.NAME]`, `config::AgentStart`), so each promise is a test.
 //!
 //! A value is written in ONE of two places, and only the card says which:
-//! - Codex's keys `approval_policy`, `sandbox_mode` and `model_reasoning_effort` (and `network_access`, which has no row here) are the only keys of an agent's own file that
-//!   Cursio ever writes, one at a time by the person's press and with an Undo (`agent_sheet::write`): their rows say `saved in` the file.
+//! - Codex's keys `approval_policy`, `sandbox_mode` and `model_reasoning_effort` (and `network_access`, which has no row here) are the keys of an agent's own file that a START writes,
+//!   one at a time by the person's press and with an Undo (`agent_sheet::write`): their rows say `saved in` the file. The few other keys that the window changes (Cursor Agent's and pi's,
+//!   `file_keys`) are no start: they are rows of their own, and no word of a start is written into the file of an agent but Codex's.
 //! - Every other row keeps its word in Cursio's own table for the agent, and the word is GIVEN to the agent when a Thread starts (`--model`, `--effort`, `--mode`, the road
 //!   a profile's start takes): the agent's files are not touched and a Thread that runs keeps what it began with.
 //!
@@ -19,8 +20,9 @@ use crate::vendors::VendorId;
 use crate::vendors::power::Level;
 use crate::vendors::settings_sheet::{KeyKind, SettingKey, Word};
 
-/// The one agent whose own settings file the rows write, and only the keys that its card marks as written (`KeyKind::Pick`): his answer `d69_writes` is that Cursio writes no key
-/// of an agent's own file beyond the four of Codex's that it always wrote. A card that someday marks a key as written does not make its row write the agent's file by itself.
+/// The one agent whose own settings file the rows of a START write, and only the keys that its card marks as written (`KeyKind::Pick`). Mended to the new fact: his answer `d69_writes` kept
+/// every write to Codex's four keys, and the task b5527 added the few keys of Cursor Agent's and pi's own files that the window changes (`file_keys`, which are no rows of a start). A card that
+/// someday marks a key as written does not make a row of a start write the agent's file by itself.
 pub const WRITES_FILE_OF: VendorId = VendorId::Codex;
 
 /// The longest a model's name is shown in a menu, in characters (`graphemes::head` cuts it whole): as long as a chip of the row of small jobs (`small_jobs::CHIP_CHARS`, which only a

@@ -1,7 +1,10 @@
-//! What the page of one agent in Settings may do to the files of an agent (`agent_page`, its `starts`): his answer `d69_writes` is that Cursio writes NO key of an agent's own file
-//! beyond the four of Codex's that it always wrote (`approval_policy`, `sandbox_mode`, `network_access`, `model_reasoning_effort`), one at a time, by the press of a person, through the
-//! one writer of the settings sheet (`agent_sheet::write`) and with an Undo; every other value of the rows is a word of Cursio's own table that a start gives the agent. These tests read
-//! the sources and the cards, so a call, a card or a key that changes that fails here until a person has read it.
+//! What the page of one agent in Settings may do to the files of an agent (`agent_page`, its `starts`): Cursio writes the four keys of Codex's that it always wrote (`approval_policy`,
+//! `sandbox_mode`, `network_access`, `model_reasoning_effort`) and the few keys that a card marks as written besides them, which are the ones that b5527 named (pi's `theme` and
+//! `hideThinkingBlock`, Cursor Agent's `editor.vimMode` and `display.showThinkingBlocks`), and takes a rule out of a permissions list of Cursor Agent's file, each one at a time, by the press of a
+//! person, through the one writer of the settings sheet (`agent_sheet::write`) and with an Undo; every other value of the rows is a word of Cursio's own table that a start gives the agent.
+//! Mended to the new fact: the answer `d69_writes` (the four keys of Codex's and no other key of any agent) was replaced by the task b5527, which lets the window change the few safe keys of
+//! the agents' own files; the list of the keys below is the list to read before a key is added. These tests read the sources and the cards, so a call, a card or a key that changes that fails
+//! here until a person has read it.
 
 use crate::agent_page::starts::WRITES_FILE_OF;
 use crate::vendors::VendorId;
@@ -17,16 +20,29 @@ fn written_keys() -> Vec<(VendorId, &'static str)> {
 }
 
 #[test]
-fn the_cards_let_the_sheet_write_the_four_keys_of_codex_and_no_other_key_of_any_agent() {
-    assert_eq!(written_keys(), [(VendorId::Codex, "approval"), (VendorId::Codex, "sandbox"), (VendorId::Codex, "network"), (VendorId::Codex, "effort")]);
-    assert_eq!(WRITES_FILE_OF, VendorId::Codex, "the rows write the file of Codex and of no other agent");
+fn the_cards_let_the_sheet_write_the_four_keys_of_codex_and_the_keys_that_were_named_and_no_other_key_of_any_agent() {
+    assert_eq!(
+        written_keys(),
+        [
+            (VendorId::Codex, "approval"),
+            (VendorId::Codex, "sandbox"),
+            (VendorId::Codex, "network"),
+            (VendorId::Codex, "effort"),
+            (VendorId::Pi, "theme"),
+            (VendorId::Pi, "hide_thinking"),
+            (VendorId::Cursor, "vim"),
+            (VendorId::Cursor, "thinking"),
+        ],
+        "the keys that a card lets the window change: a key is added here when a person has read what it does"
+    );
+    assert_eq!(WRITES_FILE_OF, VendorId::Codex, "the rows of a start write the file of Codex and of no other agent");
     let sheet = VendorId::Codex.spec().settings_sheet.expect("Codex has a sheet");
     let paths: Vec<&[&str]> = sheet.keys.iter().filter(|key| key.kind.is_written()).flat_map(|key| key.paths.iter().copied()).collect();
     assert_eq!(paths, [&["approval_policy"][..], &["sandbox_mode"][..], &["sandbox_workspace_write", "network_access"][..], &["model_reasoning_effort"][..]]);
 }
 
 #[test]
-fn the_page_calls_the_writer_from_two_functions_and_nothing_but_a_press_reaches_them() {
+fn the_page_calls_the_writer_from_three_functions_and_nothing_but_a_press_reaches_them() {
     let source = include_str!("../agent_page/starts.rs");
     let (mut inside, mut calls) = (String::new(), Vec::new());
     for line in source.lines() {
@@ -38,16 +54,35 @@ fn the_page_calls_the_writer_from_two_functions_and_nothing_but_a_press_reaches_
             inside = rest.split(['(', '<']).next().unwrap_or_default().to_string();
         }
         let code = line.split("//").next().unwrap_or_default();
-        for call in ["write::set(", "write::unset(", "write::put_back("] {
+        for call in ["write::set(", "write::unset(", "write::put_back(", "write::forget_rule(", "write::put_back_rule("] {
             if code.contains(call) {
                 calls.push(format!("{inside}: {call}"));
             }
         }
     }
-    assert_eq!(calls, ["agent_page_write: write::set(", "agent_page_write: write::unset(", "agent_page_undo: write::put_back("], "the writer is called from a press and an Undo only");
-    // Those two are reached from one place each: a press on an entry of a menu and a press on Undo.
-    let reaches = |name: &str| source.lines().filter(|line| line.split("//").next().unwrap_or_default().contains(&format!(".{name}("))).count();
-    assert_eq!(reaches("agent_page_write"), 1, "a press on an entry of a menu is the one way to the write");
+    assert_eq!(
+        calls,
+        [
+            "agent_page_write: write::set(",
+            "agent_page_write: write::unset(",
+            "agent_page_undo: write::put_back(",
+            "agent_page_undo: write::put_back_rule(",
+            "agent_page_forget_rule: write::forget_rule(",
+        ],
+        "the writer is called from a press, a press on `Remove` and an Undo only"
+    );
+    // Those are reached from one place each: a press on an entry of a menu and a press on a switch (the switch is a file beside this one), a press on `Remove` at a rule (which stands in the
+    // frame of the rules, a file beside this one too) and a press on Undo.
+    let reaches = |name: &str| {
+        [source, include_str!("../agent_page/allowed.rs"), include_str!("../agent_page/key_rows.rs")]
+            .iter()
+            .flat_map(|text| text.lines())
+            .filter(|line| line.split("//").next().unwrap_or_default().contains(&format!(".{name}(")))
+            .count()
+    };
+    assert_eq!(reaches("agent_page_write"), 2, "a press on an entry of a menu and a press on a switch are the two ways to the write");
+    assert_eq!(reaches("agent_page_flip_key"), 1, "a press on the switch of a key is the one way to the write of a side");
+    assert_eq!(reaches("agent_page_forget_rule"), 1, "a press on `Remove` is the one way to take a rule out");
     assert_eq!(reaches("agent_page_undo"), 1, "a press on Undo is the one way to the undo");
 }
 
@@ -57,7 +92,11 @@ fn the_page_has_no_other_call_that_writes_makes_moves_or_starts() {
         ("src/settings_ui/agent_page.rs", include_str!("../agent_page.rs")),
         ("src/settings_ui/agent_page/starts.rs", include_str!("../agent_page/starts.rs")),
         ("src/settings_ui/agent_page/cursio.rs", include_str!("../agent_page/cursio.rs")),
+        ("src/settings_ui/agent_page/allowed.rs", include_str!("../agent_page/allowed.rs")),
+        ("src/settings_ui/agent_page/more.rs", include_str!("../agent_page/more.rs")),
+        ("src/settings_ui/agent_page/key_rows.rs", include_str!("../agent_page/key_rows.rs")),
         ("src/agent_page.rs", include_str!("../../agent_page.rs")),
+        ("src/agent_page/file_keys.rs", include_str!("../../agent_page/file_keys.rs")),
         ("src/agent_page/starts.rs", include_str!("../../agent_page/starts.rs")),
         ("src/agent_page/cursio.rs", include_str!("../../agent_page/cursio.rs")),
     ] {

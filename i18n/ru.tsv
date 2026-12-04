@@ -3973,6 +3973,9 @@ Cursio changes only the settings listed on this page.	Cursio меняет тол
 That is not one of the choices for this setting.	Такого варианта у этой настройки нет.
 The file is not valid TOML at line {line}, so Cursio left it as it is. Mend it in the file.	В файле некорректный TOML в строке {line}, поэтому Cursio оставил его как есть. Исправьте это в самом файле.
 The file is not valid TOML, so Cursio left it as it is. Mend it in the file.	Файл не является корректным TOML, поэтому Cursio оставил его как есть. Исправьте это в самом файле.
+The file is not valid JSON at line {line}, so Cursio left it as it is. Mend it in the file.	В файле некорректный JSON в строке {line}, поэтому Cursio оставил его как есть. Исправьте это в самом файле.
+The file is not valid JSON, so Cursio left it as it is. Mend it in the file.	Файл не является корректным JSON, поэтому Cursio оставил его как есть. Исправьте это в самом файле.
+A name stands twice in the file, so Cursio could not tell which of them the agent reads and left it as it is. Edit it in the file.	В файле одно имя встречается дважды, поэтому Cursio не смог понять, какое из них читает агент, и оставил файл как есть. Отредактируйте его в самом файле.
 The file holds more than one value there, so Cursio left it as it is. Edit it in the file.	В файле здесь больше одного значения, поэтому Cursio оставил его как есть. Отредактируйте его в самом файле.
 The settings file is not a plain file, so Cursio left it as it is.	Файл настроек — не обычный файл, поэтому Cursio оставил его как есть.
 The settings file is very large, so Cursio left it as it is.	Файл настроек очень большой, поэтому Cursio оставил его как есть.
@@ -3983,6 +3986,28 @@ Cursio could not change the file without rewriting how it is laid out, so it lef
 The file changed while Cursio was saving, so Cursio left it as it is. Try again.	Файл изменился во время сохранения, поэтому Cursio оставил его как есть. Попробуйте ещё раз.
 Cursio could not keep a backup of the file first ({why}), so it changed nothing.	Cursio не смог заранее сохранить резервную копию файла ({why}), поэтому ничего не менял.
 The file was not saved: {why}.	Файл не сохранён: {why}.
+
+# Settings: src/agent_sheet/rules.rs (the rules of a permissions list that the page of an agent lists, and the words where it cannot)
+Denied	Запрещено
+A name stands twice in the file, so the rules are not listed. Edit them in the file.	В файле одно имя встречается дважды, поэтому правила не показаны. Отредактируйте их в самом файле.
+The rules in the file are not a list of words, so they are not listed. Edit them in the file.	Правила в файле — не список слов, поэтому они не показаны. Отредактируйте их в самом файле.
+The file is not valid JSON, so the rules are not listed. Mend it in the file.	Файл не является корректным JSON, поэтому правила не показаны. Исправьте это в самом файле.
+
+# src/settings_ui/agent_page/allowed.rs, starts.rs (a rule taken out of a list of the agent's own file)
+Removed. Applies to the next Thread	Убрано. Применится к следующему Треду
+Removed: {count}. Undo puts the last one back	Убрано: {count}. «Отменить» вернёт последнее
+That rule was not in the file any more. Nothing was changed.	Этого правила в файле уже не было. Ничего не изменено.
+
+# src/agent_page/file_keys.rs (the keys of Cursor Agent's and pi's own files that a press changes), src/settings_ui/agent_page/key_rows.rs
+Vim keys	Клавиши Vim
+Vim-style keys in the input of {agent}’s own screen	Клавиши в стиле Vim в поле ввода на собственном экране {agent}
+Show thinking	Показывать размышления
+Draws what the model thinks in {agent}’s own screen	Показывает на собственном экране {agent}, о чём думает модель
+The colors of {agent}’s own screen	Цвета собственного экрана {agent}
+Hide thinking	Скрывать размышления
+Leaves what the model thinks out of {agent}’s own screen	Убирает с собственного экрана {agent} то, о чём думает модель
+Saved. {agent} reads it the next time it starts	Сохранено. {agent} прочитает это при следующем запуске
+Put back. {agent} reads it the next time it starts	Возвращено. {agent} прочитает это при следующем запуске
 
 # Settings: src/config_edit.rs
 an [[acp_agent]] called {name} is in the config already	[[acp_agent]] с именем {name} уже есть в файле настроек
@@ -9320,7 +9345,6 @@ This part of the Thread could not be read back.	Эту часть Треда н�
 This subagent's steps and words are not sent to this window.	Шаги и слова этого субагента не приходят в это окно.
 # src/vendors/hermes.rs (a call that hands work to helpers in the background: its card ends with these words)
 dispatched in the background	запущено в фоне
-Denied	Запрещено
 The rules, one by one	Правила по одному
 As its settings file lists them	Как их перечисляет файл настроек
 {n} more rule in its settings file	ещё {n} правило в файле настроек	ещё {n} правила в файле настроек	ещё {n} правил в файле настроек
