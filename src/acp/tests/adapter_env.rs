@@ -33,12 +33,13 @@ const CHILD: &str = "CURSIO_ADAPTER_ENV_TEST_CHILD";
 #[cfg(unix)]
 const THIS: &str = "acp::tests::adapter_env::the_program_of_a_claude_adapter_gets_the_environment_it_came_with_less_a_sessions_names_and_nothing_of_cursios_choosing";
 
-/// What the adapter reads to decide WHICH Claude Code runs and how it thinks and routes (`acp-agent.js` 0.99.0: 676 and 9017, 8864, 8866, 2002 to 2018).
+/// What the adapter reads to decide WHICH Claude Code runs and how it thinks, routes and loads its tools (`acp-agent.js` 0.99.0: 676 and 9017, 8864, 8866, 2002 to 2018).
 /// Each is the person's, and each must reach the adapter as they set it (since fix215 Cursio also gives `CLAUDE_CODE_EXECUTABLE` a value where they set none
-/// and their own `claude` is found: the tests below say when).
+/// and their own `claude` is found, and since b5366 `ENABLE_TOOL_SEARCH` the value `true` where they set none: the tests below and `claude_launch_env` say when).
+/// MENDED to the new fact: the tool search switch is set here like the other five, so that what this test pins stays what it said, that Cursio adds nothing to what the person set.
 #[cfg(unix)]
-const READ_BY_THE_ADAPTER: [&str; 5] =
-    ["CLAUDE_CODE_EXECUTABLE", "MAX_THINKING_TOKENS", "CLAUDE_CODE_THINKING_DISPLAY", "CLAUDE_MODEL_CONFIG", "ANTHROPIC_BASE_URL"];
+const READ_BY_THE_ADAPTER: [&str; 6] =
+    ["CLAUDE_CODE_EXECUTABLE", "MAX_THINKING_TOKENS", "CLAUDE_CODE_THINKING_DISPLAY", "CLAUDE_MODEL_CONFIG", "ANTHROPIC_BASE_URL", "ENABLE_TOOL_SEARCH"];
 
 /// What a shell makes up for itself and prints: not a name that Cursio gave.
 #[cfg(unix)]
@@ -87,11 +88,11 @@ fn the_program_of_a_claude_adapter_gets_the_environment_it_came_with_less_a_sess
         let theirs: BTreeSet<&String> = theirs.iter().filter(kept).collect();
         let mine: BTreeSet<&String> = mine.iter().filter(kept).collect();
         let added: Vec<&&String> = theirs.difference(&mine).collect();
-        // Every one of the five is set here, `CLAUDE_CODE_EXECUTABLE` too. The one name that Cursio gives a value by its own choice, since fix215 (2026-11-06),
-        // is that one where the person set none and their `claude` is found (the test below says so): here it has nothing to give, so nothing is added.
+        // Every one of the six is set here, `CLAUDE_CODE_EXECUTABLE` and `ENABLE_TOOL_SEARCH` too. Cursio gives a value by its own choice to those two only, and only where the person set none
+        // (`CLAUDE_CODE_EXECUTABLE` since fix215, 2026-11-06, and only where their `claude` is found: the test below says so; `ENABLE_TOOL_SEARCH` since b5366): here it has nothing to give, so nothing is added.
         assert!(
             added.is_empty(),
-            "Cursio put {added:?} in the environment of the adapter's program: it adds `CLAUDE_CODE_EXECUTABLE` only where the person set none (fix215), and a name that picks the `claude` it runs or how it thinks is a decision, and this test says it was made"
+            "Cursio put {added:?} in the environment of the adapter's program: it adds `CLAUDE_CODE_EXECUTABLE` (fix215) and `ENABLE_TOOL_SEARCH` (b5366) only where the person set none, and a name that picks the `claude` it runs or how it thinks is a decision, and this test says it was made"
         );
         let gone: BTreeSet<&str> = mine.difference(&theirs).map(|name| name.as_str()).collect();
         assert_eq!(gone, taken_out(), "what the adapter's program lost on the way is the key of the pane and the names of an outer session, and no other");

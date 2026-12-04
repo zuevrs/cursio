@@ -185,7 +185,8 @@ fn example_of(name: &str, spec: &Value) -> Value {
     }
     match (name, spec["type"].as_str()) {
         ("pane", _) => json!("3"),
-        ("tab", _) => json!("1"),
+        // MENDED to the new fact: `agent_start` takes `tab` as a switch (the person asked for the agent as a tab); every other tool names a tab by its number.
+        ("tab", _) if spec["type"].as_str() != Some("boolean") => json!("1"),
         ("window" | "x" | "y", _) => json!(1),
         ("url", _) => json!("https://example.com/"),
         ("command", _) => json!("codex"),
