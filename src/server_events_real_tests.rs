@@ -37,7 +37,7 @@ fn a_stand_in_that_sets_a_title_rings_the_bell_and_ends_is_told_to_a_listener_fr
         std::thread::sleep(Duration::from_millis(50));
         told.extend(heard(&queue));
     }
-    let at = |wanted: &dyn Fn(&PaneEvent) -> bool| told.iter().position(|event| wanted(event));
+    let at = |wanted: &dyn Fn(&PaneEvent) -> bool| told.iter().position(wanted);
     let title = at(&|event| event.kind == EventKind::Title && event.title.as_deref() == Some("stand-in"));
     let bell = at(&|event| event.kind == EventKind::Bell);
     let ended = at(&|event| event.kind == EventKind::Exited);
