@@ -941,3 +941,5 @@ mod offer_list_steadiness;
 mod attach_says_why;
 // A file of a kept draft that is gone is not put back as a chip of no size (b4846).
 mod draft_gone_file;
+// The Stop of a helper that its agent stops by the helper's own session (the unified Cursor Agent): drawn, pressed once, and `Stopping` until the agent says the end.
+mod helper_stop;

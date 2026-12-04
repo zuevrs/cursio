@@ -408,7 +408,8 @@ pub struct Subagent {
     pub detached: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glance: Option<Glance>,
-    /// The agent said in the frame of this background task that it can end it itself (`canStop` of `async_task_spawned`): the tray draws a Stop for it, and only for it.
+    /// The agent said in the frame of this background task that it can end it itself (`canStop` of `async_task_spawned`): the tray draws a Stop for it, and only for it. A helper that the
+    /// engine knows the way to end (its card's `helper_stop`) carries it too, and the list of the Thread's helpers draws the Stop.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub can_stop: bool,
     /// What kind of background task the agent calls it (`taskType`: `shell`, `workflow`, `monitor`, `task`, `turn`), where it said.
@@ -553,10 +554,10 @@ impl Roster {
         self.agents.is_empty()
     }
 
-    /// A Stop was asked of the agent for the background task `id` (`on`), or the agent answered that it did not stop it (not `on`): the row says so until the agent says the end.
-    /// A row that is not a task that runs, or that already says it, is left as it is. Whether the roster changed.
+    /// A Stop was asked of the agent for the background task or helper `id` (`on`), or the agent answered that it did not stop it (not `on`): the row says so until the agent says the end.
+    /// A row that is neither a task that runs nor a helper that can be stopped, or that already says it, is left as it is. Whether the roster changed.
     pub fn stopping(&mut self, id: &str, on: bool) -> bool {
-        match self.agents.iter_mut().find(|agent| agent.id == id && agent.detached && !agent.status.is_over()) {
+        match self.agents.iter_mut().find(|agent| agent.id == id && (agent.detached || agent.can_stop) && !agent.status.is_over()) {
             Some(agent) if agent.stopping != on => {
                 agent.stopping = on;
                 true

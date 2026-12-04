@@ -188,6 +188,12 @@ impl ChatView {
     /// then the chat says that, and the subagent is still at work.
     pub(crate) fn cancel_subagent(&mut self, id: String, agent: String, cx: &mut Context<Self>) {
         if !self.can_steer_subagents(cx) {
+            // An agent that stops one helper by the helper's own session (`Subagent::can_stop`) is asked, and the row says `Stopping` until the agent says the end: nothing is shown stopped before that.
+            let stoppable = self.terminal.read(cx).chat().is_some_and(|log| log.subagents.iter().any(|row| row.id == id && row.can_stop && row.task_type.is_none() && !row.stopping));
+            if stoppable {
+                self.tell(&chat::Input::StopTask { id }, cx);
+                cx.notify();
+            }
             return;
         }
         if self.tell(&chat::Input::CancelSubagent { id: id.clone() }, cx) {

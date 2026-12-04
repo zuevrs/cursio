@@ -49,6 +49,7 @@ mod provider_retry;
 mod secret_ask;
 mod helper_record;
 mod helper_chunks;
+mod helper_stop;
 // The answer of Claude Code's `/list-agents` with the folders of the other sessions left out.
 mod list_agents;
 // The window that Claude Code says in its answer to `/context`, which the usage ring takes in place of the adapter's size.
@@ -1008,6 +1009,8 @@ pub struct Engine {
     pub(super) air_goal_calls: Vec<(u64, String)>,
     /// The `_session/async_task/stop` requests that wait for an answer, by id and the task they are for.
     pub(super) air_stop_calls: Vec<(u64, String)>,
+    /// The helpers that a Stop was sent for (`helper_stop.rs`) and the time by which the agent has to say their end: the agent answers a `session/cancel` with nothing, so its silence is what gives the Stop back.
+    pub(super) helper_stops: Vec<(String, Duration)>,
     /// Questions that the agent asked and does not wait for (`air_later`): held until the person opens the capsule that stands for them, or the agent takes them back.
     pub(super) later: Vec<Pending>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
@@ -1244,6 +1247,7 @@ impl Engine {
             air: air::Said::default(),
             air_goal_calls: Vec::new(),
             air_stop_calls: Vec::new(),
+            helper_stops: Vec::new(),
             later: Vec::new(),
             queue_paused: false,
             #[cfg(test)]
@@ -1384,6 +1388,7 @@ impl Engine {
             Ev::Tick => {
                 // Before the rest of the tick, which may end the run: what is told of a change is told before that.
                 self.take_back_unanswered(&mut out);
+                self.helper_stops_due(&mut out);
                 self.release_change_holds(&mut out);
                 self.model_wait_tick(&mut out);
                 self.command_end_tick(&mut out);
@@ -2002,7 +2007,11 @@ impl Engine {
                     out.push(Out::Agent(notice("omp/steer_subagent", json!({"subagentId": id, "message": message}))));
                 }
             }
-            chat::Input::StopTask { id } => self.air_task_stop(&id, out),
+            chat::Input::StopTask { id } => {
+                if !self.helper_stop(&id, out) {
+                    self.air_task_stop(&id, out);
+                }
+            }
             chat::Input::SendNow { at, text } => self.send_now(at, &text, out),
             chat::Input::SendNowStopping { at, text } => self.send_now_stopping(at, &text, out),
             chat::Input::Step { ask, to, chosen, text } => self.step_questions(ask, to, &chosen, text.as_deref(), out),

@@ -394,6 +394,9 @@ impl Engine {
             // notice that would change nothing is not told: the end of a helper that was never seen to begin comes to nothing (`wire::note_subagent` and `Roster::lifecycle` hold the same
             // rule), and a start that comes after the end does not bring the helper back.
             crate::vendors::VendorRpcAction::HelperNotice { helper, subagent } => {
+                // A helper that the card knows the way to stop carries the Stop (`helper_stop.rs`).
+                let mut helper = helper;
+                helper.can_stop |= !helper.status.is_over() && self.vendor().is_some_and(|card| card.acp_quirks.helper_stop().is_some());
                 let was = self.chat.roster.agents().iter().find(|known| known.id == helper.id).map(|known| known.status);
                 let moves = match was {
                     None => !helper.status.is_over(),
@@ -406,6 +409,7 @@ impl Engine {
                 if helper.status.is_over() {
                     let session = helper.id.clone();
                     self.helper_said(&session, out);
+                    self.helper_stop_over(&session);
                 }
                 // No call is named: the helper's card is the one of the call that comes to name it (`unified_helper`), and a name that was no call's would stay.
                 if self.chat.roster.told_by_task("", vec![*helper]) {

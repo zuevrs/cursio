@@ -865,6 +865,14 @@ pub enum ToolsDoor {
     File,
 }
 
+/// How a Stop of ONE helper reaches an agent that has a way of its own for it (`VendorAcpQuirks::helper_stop`). The helper is a session of its own on the agent's connection and the agent is asked about
+/// THAT session; that the helper has ended is the agent's own word and never the Thread's guess.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelperStop {
+    /// ACP's `session/cancel` for the helper's session, which is a notification: the agent answers nothing, and the helper ends by its own notice, or does not.
+    Cancel,
+}
+
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.
 #[derive(Debug, Clone, PartialEq)]
 pub enum VendorRpcAction {
@@ -1155,6 +1163,12 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// the same message would carry. The engine asks it only of an agent that said in `initialize` that it takes it (`_meta.steering.supported`),
     /// so that an agent that does not say so keeps the stop-and-send way whatever its card says; `None` is the default.
     fn steer_into_turn_request(&self, _session_id: &str, _prompt: &serde_json::Value) -> Option<(&'static str, serde_json::Value)> {
+        None
+    }
+
+    /// How a Stop of one helper reaches this agent, where it has a way of its own for it (`HelperStop`): the helpers that its notices put in the roster then carry a Stop in the list of the Thread's
+    /// helpers, and a press asks the agent about that helper's session alone. `None` is the default: the Stop of a helper is omp's own bridge, or a background task's stop, or there is none.
+    fn helper_stop(&self) -> Option<HelperStop> {
         None
     }
 

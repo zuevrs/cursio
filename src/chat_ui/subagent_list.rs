@@ -342,17 +342,21 @@ impl ChatView {
             .map(|model| Some(crate::pricing::short_name(model)).filter(|short| !short.is_empty()).unwrap_or_else(|| model.to_string()))
             .or_else(|| Some(sub.agent.clone()).filter(|kind| !kind.trim().is_empty()));
         let at_work = matches!(phase, Phase::Working | Phase::Waiting);
+        // A helper that the engine knows the way to stop carries the Stop (`Subagent::can_stop`), and one that was asked says `Stopping` until the agent says its end: there is no button then.
+        let stoppable = sub.can_stop && sub.task_type.is_none() && !sub.stopping;
+        let asked = sub.stopping && sub.task_type.is_none() && at_work;
+        let words = if asked { super::running_card::stop_words(&crate::running::StopState::Asked, self.theme).0.unwrap_or(status.words) } else { status.words };
         Entry {
             key: sub.id.clone(),
             of: Of::Helper,
             title: roster_title(sub),
             model,
             phase,
-            says: ended_words(phase, status.words),
+            says: ended_words(phase, words),
             took: run.and_then(|run| run.took).or_else(|| glance.filter(|glance| glance.millis > 0).map(|glance| crate::elapsed::took(Duration::from_millis(glance.millis)))),
             sub: sub.id.clone(),
             agent: sub.agent.clone(),
-            stop: log.can_steer_subagents && at_work,
+            stop: (log.can_steer_subagents || stoppable) && at_work,
             stop_word: None,
             steer: log.can_steer_subagents && at_work,
             unread: card::unread(phase, false, self.is_open(&format!("subagent-seen-{}", sub.id), false)),

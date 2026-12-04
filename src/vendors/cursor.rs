@@ -798,7 +798,7 @@ pub fn thinking_twin(model: &str) -> Option<String> {
 
 // ---- Cursor ACP quirks (`cursor/ask_question`, `cursor/create_plan`, `cursor/update_todos`, `cursor/task`, `cursor/generate_image`)
 
-use super::{FailureCause, SaidFailure, VendorRpcAction};
+use super::{FailureCause, HelperStop, SaidFailure, VendorRpcAction};
 use crate::acp::{Detail, Step, StepStatus, plan};
 use crate::chat;
 
@@ -977,6 +977,12 @@ impl VendorAcpQuirks for CursorQuirks {
         (used <= size).then(|| json!({"sessionUpdate": "usage_update", "used": used, "size": size}))
     }
 
+    /// A Stop of one helper of the unified program: its own screen stops a helper with Ctrl+C, and the helper is a session of its own on the connection, so ACP's `session/cancel` for that session is the
+    /// way that the protocol gives. It was not tried against the program (a real Cursor Agent run is the person's word); a helper that does not end is given back its Stop with a line that says so.
+    fn helper_stop(&self) -> Option<HelperStop> {
+        Some(HelperStop::Cancel)
+    }
+
     /// The last update of a sub-task's call carries its title again with `unspecified:` in front (the real Cursor Agent, `fix185`: `Task: Count files
     /// in current folder` ended as `unspecified: Count files in current folder`). `other` and `unknown` were not seen: they are the same sort of word
     /// (the protocol's own `other` kind, and a tool with no name) and are taken the same way, as the task that asked for this fact says.
@@ -1032,7 +1038,8 @@ fn helper_notice(params: &Value) -> Option<VendorRpcAction> {
         "subagent_finished" => true,
         _ => return None,
     };
-    let id = trimmed_word(Some(update), "subagent_id").or_else(|| trimmed_word(Some(update), "child_session_id"))?.to_string();
+    // The helper's row is named by its session (`child_session_id`): that is what its own frames carry and what a Stop of it names. The recorded notices carry the same word twice.
+    let id = trimmed_word(Some(update), "child_session_id").or_else(|| trimmed_word(Some(update), "subagent_id"))?.to_string();
     if !ended {
         let agent = trimmed_word(Some(update), "subagent_type").unwrap_or("subagent");
         let description = trimmed_word(Some(update), "description").unwrap_or(agent);

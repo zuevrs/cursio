@@ -1183,6 +1183,8 @@ mod mandate_note;
 mod opencode_helpers;
 // What a helper of OpenCode 2 says and thinks, from the updates of the turn that carry its mark: rows of its card.
 mod helper_words_opencode;
+// A Stop of ONE helper of the unified Cursor Agent: the program is asked about the helper's own session, and the row says `Stopping` until the program says the end.
+mod helper_stop_cursor;
 // OpenCode 2 begins turns by itself (a helper that ended in the background reports to it): the Thread takes them for work, and a message said meanwhile waits or is sent again.
 mod opencode_own_turns;
 mod own_turns_loops;
