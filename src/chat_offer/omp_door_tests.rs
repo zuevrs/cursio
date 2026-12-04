@@ -6,7 +6,7 @@ use super::*;
 
 fn thread_of(who: &str, screen: bool) -> Talk {
     let mut log = ChatLog { who: who.into(), ready: true, ..ChatLog::default() };
-    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }];
+    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }].into();
     Talk { screen, ..Talk::of(&log, true) }
 }
 

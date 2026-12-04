@@ -2405,7 +2405,8 @@ mod tests {
             Item::Said("answer".into()),
             Item::User { text: "second".into(), queued: false, files: Vec::new() },
             Item::User { text: "waits its turn".into(), queued: true, files: Vec::new() },
-        ];
+        ]
+        .into();
         let talk = Talk::of(&log, true);
         assert_eq!((talk.who.as_str(), talk.ready, talk.working), ("omp", true, false));
         assert_eq!(talk.last_user, Some(2), "a message that waits its turn is not one that the agent has taken");

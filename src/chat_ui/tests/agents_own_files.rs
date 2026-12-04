@@ -138,7 +138,7 @@ fn the_fold_line_does_not_count_the_plan_as_an_edit_and_the_chip_of_files_does_n
     let alone = crate::activity::of_items(&[user("plan it"), wrote("2", &place.plan(), 12), footer()], false).tally;
     assert_eq!(alone, crate::activity::Tally::default(), "a turn that only wrote a plan has nothing to say of edits");
 
-    let log = chat::ChatLog { cwd: place.cwd.clone(), items, ..Default::default() };
+    let log = chat::ChatLog { cwd: place.cwd.clone(), items: items.into(), ..Default::default() };
     let (files, _) = derive_suggestions(&log);
     assert_eq!(files, [place.lib()], "the chip `Files` offers the person's file and not the plan");
 }

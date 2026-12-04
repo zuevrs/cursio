@@ -83,7 +83,7 @@ impl ChatView {
                     Some((_, text)) => suggest::shown_words(&text),
                     None => {
                         // After the first message the empty field says how the next one goes (`field_words`): a follow-up, or a steer into the turn at work.
-                        let history = self.terminal.read(cx).chat().is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::User { .. })));
+                        let history = self.terminal.read(cx).chat().is_some_and(|log| log.items.has_user());
                         let facts = self.send_facts(cx);
                         let ways = send_ways::ways(facts);
                         let (working, steers) = (facts.working, ways.plain == send_ways::SendAs::Steer || ways.command == send_ways::SendAs::Steer);

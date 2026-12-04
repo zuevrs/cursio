@@ -10,7 +10,7 @@ use crate::vendors::dsh::TestHome;
 /// The log of a Thread of `who`, ready, with one message that the agent has taken.
 fn log_of(who: &str) -> ChatLog {
     let mut log = ChatLog { who: who.into(), ready: true, ..ChatLog::default() };
-    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }];
+    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }].into();
     log
 }
 

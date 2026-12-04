@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn only_omp_that_ended_is_offered_to_go_on() {
-        let mut log = ChatLog { who: "omp".into(), items: vec![user("fix the build", false), note()], over: true, ..ChatLog::default() };
+        let mut log = ChatLog { who: "omp".into(), items: vec![user("fix the build", false), note()].into(), over: true, ..ChatLog::default() };
         assert!(died_in_a_turn(&log));
         log.who = "Claude Code".into();
         assert!(!died_in_a_turn(&log), "the offer is for omp's Thread alone");
@@ -284,15 +284,15 @@ mod tests {
 
     #[test]
     fn a_note_after_the_load_is_no_word_said_and_anything_else_is() {
-        let mut log = ChatLog { items: vec![user("old", false), Item::Said("old answer".into())], history: 2, ..ChatLog::default() };
+        let mut log = ChatLog { items: vec![user("old", false), Item::Said("old answer".into())].into(), history: 2, ..ChatLog::default() };
         assert!(!said_since_back(&log), "nothing stands after the rows that the load told");
         log.items.push(note());
         assert!(!said_since_back(&log), "a note of the start is no word said, so it does not take the offer away");
         log.items.push(user("go on", false));
         assert!(said_since_back(&log), "the person's own words are");
-        let ran = ChatLog { items: vec![Item::Said("told".into()), Item::Said("new".into()), footer()], history: 1, ..ChatLog::default() };
+        let ran = ChatLog { items: vec![Item::Said("told".into()), Item::Said("new".into()), footer()].into(), history: 1, ..ChatLog::default() };
         assert!(said_since_back(&ran), "so is a turn that ran since the load");
-        let long = ChatLog { items: vec![Item::Said("told".into())], history: 9, ..ChatLog::default() };
+        let long = ChatLog { items: vec![Item::Said("told".into())].into(), history: 9, ..ChatLog::default() };
         assert!(!said_since_back(&long), "a history longer than the rows is no panic");
     }
 }

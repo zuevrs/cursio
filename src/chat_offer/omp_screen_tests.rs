@@ -21,7 +21,7 @@ const ANSWERED_BY_THE_SIDE: &str = "btw";
 
 fn thread_of(who: &str, commands: &[&str]) -> Talk {
     let mut log = ChatLog { who: who.into(), ready: true, ..ChatLog::default() };
-    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }];
+    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }].into();
     log.commands = commands.iter().map(|name| Command { name: (*name).into(), about: String::new(), hint: None }).collect();
     Talk::of(&log, true)
 }

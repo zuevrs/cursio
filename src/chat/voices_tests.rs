@@ -163,7 +163,7 @@ fn a_log_that_is_cut_back_keeps_only_the_runs_that_are_still_there_and_one_told_
 fn the_notes_that_the_agent_takes_away_when_it_comes_up_take_their_places_out_of_the_runs_too() {
     // The agent coming up takes away the notes that told how it goes with starting; a run that was over a note ends one place sooner for it.
     let items = vec![Item::Said("a1".into()), Item::Note { text: "Starting".into(), bad: false }, Item::Said("a2".into()), Item::Said("b1".into())];
-    let mut log = ChatLog { who: "Beta".into(), items, voices: vec![(3, "Alpha".to_string())], ..ChatLog::default() };
+    let mut log = ChatLog { who: "Beta".into(), items: items.into(), voices: vec![(3, "Alpha".to_string())], ..ChatLog::default() };
     log.apply(hello("Beta"));
     assert_eq!(log.items.len(), 3, "the note of starting is gone");
     assert_eq!(log.voices, [(2, "Alpha".to_string())], "the run is two rows long now");

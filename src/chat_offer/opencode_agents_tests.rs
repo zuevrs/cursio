@@ -8,7 +8,7 @@ use crate::chat_options::fixtures;
 
 fn thread_of(who: &str, settings: Vec<Setting>) -> Talk {
     let mut log = ChatLog { who: who.into(), ready: true, settings, ..ChatLog::default() };
-    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }];
+    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }].into();
     Talk::of(&log, true)
 }
 

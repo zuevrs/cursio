@@ -21,7 +21,7 @@ fn footer() -> Item {
 fn thread(who: &str, items: Vec<Item>) -> ChatLog {
     let mut log = ChatLog::default();
     log.who = who.to_string();
-    log.items = items;
+    log.items = items.into();
     log
 }
 

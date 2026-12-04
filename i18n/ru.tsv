@@ -9301,3 +9301,4 @@ The draft could not be put in a file for your editor: {why}	Не удалось 
 Your editor ended with an error, so the draft is as it was	Ваш редактор завершился с ошибкой, поэтому черновик остался как был
 A Thread on another computer cannot open an editor of this Mac	Тред на другом компьютере не может открыть редактор этого Mac
 Waiting for your editor: when you close the file there, the words go back to the Thread	Ждём ваш редактор: когда вы закроете в нём файл, слова вернутся в Тред
+This part of the Thread could not be read back.	Эту часть Треда не удалось прочитать снова.

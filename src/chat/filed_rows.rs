@@ -1,0 +1,607 @@
+//! A Thread's rows, with a file to lie in while nobody looks at them.
+//!
+//! A window keeps every row of a Thread for as long as its pane lives. The program keeps only the newest of them to tell again (`MOST_KEPT` of `acp::engine`), so the window's rows are the
+//! one copy of the older ones, and a Thread that is busy and out of sight grows by what its turns say: measured with a stand-in agent, a row held 0.45 to 1.6 KB in the window (4.8 KB where
+//! a row was four times as long), and ten busy Threads grew by 54 to 190 MB in an hour that nobody spent looking at them (576 MB with the long rows).
+//!
+//! `Rows` takes the place of the `Vec<Item>` that `ChatLog::items` was, and is used as one (`Deref` and `DerefMut`: no reader of the rows is changed). While the Thread is out of sight and
+//! nothing has read or changed its rows for `QUIET_LOOKS` looks (the window looks at its panes every second), they are written to a file, whole, by `atomic_file` (for the person alone,
+//! never half written), and let go of. The first read or change after that reads the file back, all of it, and the rows are as they were: the same rows under the same numbers, which
+//! matters because a row's number is the program's number too (`Input::Truncate`, `Event::Truncated`, `ChatEvent::RestartFrom` and `ForkFrom`). The list therefore keeps its place and the
+//! find reads the same words. Nothing here cuts a person's text, so nothing asks `graphemes`.
+//!
+//! A row that no line of a file can say (a card with its buttons, a git row: the few rows that hold shapes of the window's own) stays in memory with its number and is put back between the
+//! rows that are read. A file that is gone or half there gives a quiet note in the place of each row that it cannot give, so that the numbers still agree, and the window's own log says so.
+//!
+//! A few things are asked of the rows over and over, by looks that the window makes at every Thread: whether a call runs, how many messages wait, whether a turn has ended
+//! (`facts`), whether the person has written (`has_user`, `has_talked`), what the agent said last (`last_said`) and which question waits (`asked`). They answer without reading
+//! anything back (a filed Thread answers from what was known when it was written and from the cards that stayed in memory) and are no read of the rows, so that a look that is made
+//! every second does not keep every Thread's rows in memory. Anything else that reads a Thread's rows does, and starts its quiet again. What the window asks of every Thread each time it
+//! saves its state is asked through `memo`, which keeps the answer until the rows change, so that a Thread that lies in its file and is saved over and over is read back at most once.
+//!
+//! A file is kept after it was read when nothing changed the rows since, and is used again when the Thread has been quiet again: a Thread that is only looked at, over and over, is written once.
+//! A Thread that something writes to soon after it was filed (an agent that wakes every few minutes in a pane nobody looks at) is not one to file again soon: each such write doubles the wait
+//! before the next filing, up to `MOST_BACKED_OFF` times, and a Thread that then lay filed for `FORGIVEN_AFTER` looks begins again. So no Thread is written over and over.
+//! A file lives as long as its `Rows`; the folder of a window is `thread-rows/PID` in the data folder, and one whose process has ended is swept at the first write of the next.
+//!
+//! Nothing here touches a window, so the headless session server compiles it too.
+
+use super::{Ask, Detail, How, Item, Tool, ToolState};
+use crate::atomic_file;
+use serde::{Deserialize, Serialize};
+use std::any::Any;
+use std::borrow::Cow;
+use std::ops::{Deref, DerefMut};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+/// How many looks (the window makes one a second) a Thread's rows must lie unread and unchanged before they go to a file. A Thread that the person leaves and comes back to is read again
+/// within the minute, and a write and a read for that would cost more than the rows weigh while they wait.
+pub const QUIET_LOOKS: u32 = 90;
+
+/// The fewest rows worth a file: a Thread of fewer weighs less than a write costs.
+pub const MIN_ROWS: usize = 500;
+
+/// After a write that failed (a full disk, a folder that cannot be made): how many looks go by before the next try.
+const RETRY_LOOKS: u32 = 300;
+
+/// How many times the wait before a filing may double: `QUIET_LOOKS` shifted by this many is the longest, three quarters of an hour.
+pub const MOST_BACKED_OFF: u32 = 5;
+
+/// How many looks a Thread must have lain filed, when something then writes to it, for its wait to begin again at `QUIET_LOOKS`: half an hour.
+pub const FORGIVEN_AFTER: u32 = 20 * QUIET_LOOKS;
+
+/// What stands in the place of a row that its file could not give back.
+pub const UNREADABLE: &str = tr_const!("This part of the Thread could not be read back.");
+
+/// What the looks that the window makes at its Threads over and over (every second, at every drawing of the rail) ask of their rows. A Thread that is filed answers them from what was
+/// known when it went to the file, and is not read back for them: a look that read every row of every Thread once a second would keep every Thread's rows in memory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// A call of a tool has not ended.
+    pub running_tool: bool,
+    /// How many messages of the person wait for their turn.
+    pub queued_users: usize,
+    /// A turn of the Thread has ended.
+    pub footer: bool,
+    /// A message of the person is among the rows, queued or not.
+    pub has_user: bool,
+    /// A message of the person that is not queued any more is among the rows.
+    pub has_talked: bool,
+}
+
+fn facts_of(rows: &[Item]) -> Facts {
+    let mut facts = Facts::default();
+    for item in rows {
+        match item {
+            Item::Tool(tool) if tool.state == ToolState::Running => facts.running_tool = true,
+            Item::User { queued, .. } => {
+                facts.has_user = true;
+                if *queued {
+                    facts.queued_users += 1;
+                } else {
+                    facts.has_talked = true;
+                }
+            }
+            Item::Footer { .. } => facts.footer = true,
+            _ => {}
+        }
+    }
+    facts
+}
+
+/// What the agent last said in words that are not blank.
+fn last_said_of(rows: &[Item]) -> Option<String> {
+    rows.iter().rev().find_map(|item| match item {
+        Item::Said(text) if !text.trim().is_empty() => Some(text.clone()),
+        _ => None,
+    })
+}
+
+/// The questions that were asked of the rows with `memo` and what each said, by the name of the question.
+type Memos = Vec<(&'static str, Box<dyn Any + Send + Sync>)>;
+
+/// The rows of a Thread: in memory, or in a file with the number of them kept.
+#[derive(Default)]
+pub struct Rows {
+    /// The rows, while they are in memory. Empty while they lie in the file, until the first read puts them back (`thaw`), which a reader that holds no more than a shared reference may do.
+    live: OnceLock<Vec<Item>>,
+    /// The file that holds them, when there is one. While the rows are in memory it is the copy that is still true, and `changed` says whether it is.
+    filed: Mutex<Option<Filed>>,
+    /// The rows that the file does not hold (cards, which only memory can say), in order, as they were when the rows were filed: while the rows are filed they are the ones that
+    /// can be asked after (`asked`), and a read that brings the rows back copies them in among the others.
+    kept: Vec<Item>,
+    /// Whether the rows were read or changed since the last look.
+    touched: AtomicBool,
+    /// Whether the rows were changed since the file was written: then it is not true any more, and the next time they are filed it is written again.
+    changed: AtomicBool,
+    /// What readers asked of the rows with `memo`, under the name of the question, and what it said: let go of at the first change of the rows.
+    memos: Mutex<Memos>,
+    /// How many looks in a row have found the rows untouched.
+    quiet: u32,
+    /// Looks to let go by before a write that failed is tried again.
+    wait: u32,
+    /// How many times a write soon after a filing has doubled the quiet that the next filing waits for (`MOST_BACKED_OFF` at most).
+    backed_off: u32,
+    /// How many looks the rows have lain in the file since they went there.
+    filed_for: u32,
+}
+
+/// What is known of the file that holds, or held, the rows.
+struct Filed {
+    path: PathBuf,
+    /// How many rows there are in all: the lines of the file and the rows kept in memory together.
+    len: usize,
+    /// The numbers of the rows that the file does not hold, in order.
+    kept_at: Vec<usize>,
+    /// What the looks at the rows ask (`Facts`), as it was when they were written.
+    facts: Facts,
+    /// What the agent last said in words, as it was when they were written.
+    last_said: Option<String>,
+}
+
+impl Rows {
+    /// The rows that a Thread begins with.
+    pub fn new(rows: Vec<Item>) -> Rows {
+        let this = Rows::default();
+        let _ = this.live.set(rows);
+        this
+    }
+
+    /// How many rows there are. It does not read them, so a Thread that is filed stays filed for it and it does not count as a read.
+    pub fn len(&self) -> usize {
+        match self.live.get() {
+            Some(rows) => rows.len(),
+            None => self.file().as_ref().map_or(0, |filed| filed.len),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Whether the rows lie in the file now and not in memory.
+    pub fn is_filed(&self) -> bool {
+        self.live.get().is_none() && self.file().is_some()
+    }
+
+    /// How many quiet looks have been counted since the rows were last read or changed, for the words of a test that counts the looks of the window.
+    #[cfg(test)]
+    pub fn quiet_looks(&self) -> u32 {
+        self.quiet
+    }
+
+    /// What the scripts' dump of a pane says of rows that lie in the file (` [rows filed: 12]`), and nothing of rows in memory. The text is kept here and not in the window's own files:
+    /// the words tests count what those say, and this line is read by the scripts and by no person.
+    #[cfg(feature = "gui")]
+    pub fn dump_note(&self) -> Option<String> {
+        self.is_filed().then(|| format!(" [rows filed: {}]", self.len()))
+    }
+
+    /// What the looks that the window makes at every Thread over and over ask of the rows. Filed rows are not read back for it, and it is no read of them.
+    #[cfg(any(feature = "gui", test))]
+    pub fn facts(&self) -> Facts {
+        match self.live.get() {
+            Some(rows) => facts_of(rows),
+            None => self.file().as_ref().map_or_else(Facts::default, |filed| filed.facts),
+        }
+    }
+
+    /// Whether the person has written in the Thread, a message that waits for its turn too. Filed rows are not read back for it, and it is no read of them.
+    pub fn has_user(&self) -> bool {
+        self.quick(|rows| rows.iter().any(|item| matches!(item, Item::User { .. })), |filed| filed.facts.has_user)
+    }
+
+    /// Whether the person has written in the Thread a message that has had its turn. Filed rows are not read back for it, and it is no read of them.
+    pub fn has_talked(&self) -> bool {
+        self.quick(|rows| rows.iter().any(|item| matches!(item, Item::User { queued: false, .. })), |filed| filed.facts.has_talked)
+    }
+
+    /// What the agent last said in words that are not blank. Filed rows are not read back for it, and it is no read of them.
+    pub fn last_said(&self) -> Option<String> {
+        self.quick(last_said_of, |filed| filed.last_said.clone())
+    }
+
+    /// What `ask` says of the rows, kept under `key` and said again, with nothing read, for as long as nothing changes the rows. The window's saves of its state ask every Thread the same
+    /// few things each time: a Thread that lies in its file answers from what it said before it went there, and is read back only for a question that was not asked of it before, once.
+    pub fn memo<T: Clone + Send + Sync + 'static>(&self, key: &'static str, ask: impl FnOnce(&[Item]) -> T) -> T {
+        let said = self.said().iter().find(|(name, _)| *name == key).and_then(|(_, said)| said.downcast_ref::<T>().cloned());
+        if let Some(said) = said {
+            return said;
+        }
+        let said = ask(self.deref().as_slice());
+        self.said().push((key, Box::new(said.clone())));
+        said
+    }
+
+    fn said(&self) -> MutexGuard<'_, Memos> {
+        self.memos.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Answers from the rows when they are in memory and from what the file's record holds when they are not, without reading either as a reader of the rows does.
+    fn quick<T>(&self, of_rows: impl FnOnce(&[Item]) -> T, of_file: impl FnOnce(&Filed) -> T) -> T {
+        match self.live.get() {
+            Some(rows) => of_rows(rows),
+            None => match self.file().as_ref() {
+                Some(filed) => of_file(filed),
+                None => of_rows(&[]),
+            },
+        }
+    }
+
+    /// The question that waits for an answer, if there is one: the last card of that kind that has none. Filed rows answer from the cards that stay in memory, and are not read back for it.
+    pub fn asked(&self) -> Option<&Ask> {
+        let rows: &[Item] = match self.live.get() {
+            Some(rows) => rows,
+            None => &self.kept,
+        };
+        rows.iter().rev().find_map(|item| match item {
+            Item::Ask(ask) if ask.answer.is_none() => Some(&**ask),
+            _ => None,
+        })
+    }
+
+    /// The look that the window makes at the rows of a Thread that is out of sight (once a second): counts it as quiet when nothing has touched the rows since the last, and files the
+    /// rows when enough quiet looks have come, or at once where `eager` says the system is short of memory. `may_write` is false for a look that must not spend the time of a write (the
+    /// window gives one write to each look, so that a dozen Threads that went quiet together are not written in one frame): the rows then stay where they are and the next look
+    /// finds them due still. Whether rows went to the file now.
+    pub fn look(&mut self, eager: bool, may_write: bool) -> bool {
+        if self.touched.swap(false, Ordering::Relaxed) {
+            self.quiet = 0;
+        } else {
+            self.quiet = self.quiet.saturating_add(1);
+        }
+        if self.wait > 0 {
+            self.wait -= 1;
+            return false;
+        }
+        let Some(rows) = self.live.get() else {
+            self.filed_for = self.filed_for.saturating_add(1);
+            return false;
+        };
+        if rows.len() < MIN_ROWS || (!eager && self.quiet < QUIET_LOOKS << self.backed_off) || !may_write {
+            return false;
+        }
+        sweep_dead_folders(&root_folder());
+        match self.file_away(&home_folder()) {
+            Ok(()) => true,
+            Err(error) => {
+                self.wait = RETRY_LOOKS;
+                crate::window_log::note(&format!("The rows of a Thread could not be filed: {}", crate::io_words::why(&error)));
+                false
+            }
+        }
+    }
+
+    /// Writes the rows to a file in `folder` and lets go of them, unless they are filed already. The rows stay as they were if the file cannot be written.
+    pub fn file_away(&mut self, folder: &Path) -> std::io::Result<()> {
+        if self.live.get().is_none() {
+            return Ok(());
+        }
+        // The file that is there is still true when nothing changed the rows since it was read back: it is used again and nothing is written.
+        let reusable = !self.changed.load(Ordering::Relaxed);
+        let known = self.file().take();
+        let (path, kept_at, facts, last_said) = match known {
+            Some(filed) if reusable && filed.path.starts_with(folder) && filed.path.is_file() => (filed.path, filed.kept_at, filed.facts, filed.last_said),
+            other => {
+                if let Some(old) = other {
+                    let _ = std::fs::remove_file(&old.path);
+                }
+                let rows = self.live.get().map(Vec::as_slice).unwrap_or_default();
+                let mut text: Vec<u8> = Vec::with_capacity(rows.len().saturating_mul(512));
+                let mut kept_at = Vec::new();
+                for (at, item) in rows.iter().enumerate() {
+                    match line_of(item) {
+                        Some(line) => {
+                            serde_json::to_writer(&mut text, &line)?;
+                            text.push(b'\n');
+                        }
+                        None => kept_at.push(at),
+                    }
+                }
+                let path = folder.join(format!("{}.rows", NEXT_FILE.fetch_add(1, Ordering::Relaxed)));
+                atomic_file::write_quick(&path, &text, atomic_file::PRIVATE)?;
+                (path, kept_at, facts_of(rows), last_said_of(rows))
+            }
+        };
+        let rows = self.live.take().unwrap_or_default();
+        let len = rows.len();
+        let mut kept = Vec::with_capacity(kept_at.len());
+        let mut next = kept_at.iter().copied().peekable();
+        for (at, item) in rows.into_iter().enumerate() {
+            if next.peek() == Some(&at) {
+                next.next();
+                kept.push(item);
+            }
+        }
+        self.changed.store(false, Ordering::Relaxed);
+        self.kept = kept;
+        *self.file() = Some(Filed { path, len, kept_at, facts, last_said });
+        Ok(())
+    }
+
+    fn file(&self) -> MutexGuard<'_, Option<Filed>> {
+        self.filed.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Reads the rows back from the file, with the kept rows between them. A row that the file cannot give is a quiet note, so that every row keeps its number.
+    fn thaw(&self) -> Vec<Item> {
+        let mut guard = self.file();
+        let Some(filed) = guard.as_mut() else { return Vec::new() };
+        let bytes = std::fs::read(&filed.path);
+        let mut lines = bytes.as_ref().ok().map(|bytes| bytes.split(|byte| *byte == b'\n'));
+        let mut kept = self.kept.iter();
+        let mut next_kept = filed.kept_at.iter().copied().peekable();
+        let mut rows = Vec::with_capacity(filed.len);
+        let mut lost = 0_usize;
+        for at in 0..filed.len {
+            if next_kept.peek() == Some(&at) {
+                next_kept.next();
+                rows.push(kept.next().cloned().unwrap_or_else(unreadable));
+                continue;
+            }
+            let read = lines.as_mut().and_then(|lines| lines.next()).and_then(|line| serde_json::from_slice::<Line<'_>>(line).ok());
+            rows.push(read.map_or_else(
+                || {
+                    lost += 1;
+                    unreadable()
+                },
+                Line::into_item,
+            ));
+        }
+        if lost > 0 {
+            crate::window_log::note(&format!("{lost} rows of a Thread could not be read back from {}", filed.path.display()));
+        }
+        // The file stays, true as it was written, for the next time these rows are filed without a change (`file_away`); the kept rows are copied in among the others.
+        self.changed.store(lost > 0, Ordering::Relaxed);
+        rows
+    }
+}
+
+impl From<Vec<Item>> for Rows {
+    fn from(rows: Vec<Item>) -> Rows {
+        Rows::new(rows)
+    }
+}
+
+impl FromIterator<Item> for Rows {
+    fn from_iter<I: IntoIterator<Item = Item>>(rows: I) -> Rows {
+        Rows::new(rows.into_iter().collect())
+    }
+}
+
+impl Deref for Rows {
+    type Target = Vec<Item>;
+
+    fn deref(&self) -> &Vec<Item> {
+        self.touched.store(true, Ordering::Relaxed);
+        self.live.get_or_init(|| self.thaw())
+    }
+}
+
+impl DerefMut for Rows {
+    fn deref_mut(&mut self) -> &mut Vec<Item> {
+        if self.live.get().is_none() {
+            // A write to rows that were filed: the file is not true any more, and a Thread that is written to again soon is made to wait longer for the next filing.
+            self.backed_off = if self.filed_for >= FORGIVEN_AFTER { 0 } else { (self.backed_off + 1).min(MOST_BACKED_OFF) };
+            self.filed_for = 0;
+            let rows = self.thaw();
+            let _ = self.live.set(rows);
+            self.kept = Vec::new();
+        }
+        self.touched.store(true, Ordering::Relaxed);
+        self.changed.store(true, Ordering::Relaxed);
+        self.memos.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+        self.live.get_mut().expect("the rows are in memory")
+    }
+}
+
+impl<'a> IntoIterator for &'a Rows {
+    type Item = &'a Item;
+    type IntoIter = std::slice::Iter<'a, Item>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.deref().iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut Rows {
+    type Item = &'a mut Item;
+    type IntoIter = std::slice::IterMut<'a, Item>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.deref_mut().iter_mut()
+    }
+}
+
+impl std::fmt::Debug for Rows {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.is_filed() {
+            write!(formatter, "Rows({} filed)", self.len())
+        } else {
+            formatter.debug_list().entries(self.live.get().into_iter().flatten()).finish()
+        }
+    }
+}
+
+impl PartialEq<Vec<Item>> for Rows {
+    fn eq(&self, other: &Vec<Item>) -> bool {
+        **self == *other
+    }
+}
+
+impl Drop for Rows {
+    fn drop(&mut self) {
+        if let Some(filed) = self.filed.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).take() {
+            let _ = std::fs::remove_file(filed.path);
+        }
+    }
+}
+
+/// The number that the next file takes, so that two Threads of a window never share one.
+static NEXT_FILE: AtomicU64 = AtomicU64::new(1);
+
+/// The folder of this window's files: one folder for each process, under the data folder.
+pub fn home_folder() -> PathBuf {
+    root_folder().join(std::process::id().to_string())
+}
+
+/// Takes this window's folder away: what lies in it is the window's own, and no more than the window's life.
+#[cfg(feature = "gui")]
+pub fn remove_home_folder() {
+    let _ = std::fs::remove_dir_all(home_folder());
+}
+
+fn root_folder() -> PathBuf {
+    crate::config::data_dir().join("thread-rows")
+}
+
+/// Takes away the folders of windows that have ended: no row outlives its window, so no file does. Looked for once for each process, at its first write.
+fn sweep_dead_folders(root: &Path) {
+    static SWEPT: OnceLock<()> = OnceLock::new();
+    SWEPT.get_or_init(|| {
+        let Ok(entries) = std::fs::read_dir(root) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(process) = name.to_str().and_then(|name| name.parse::<u32>().ok()) else { continue };
+            if process != std::process::id() && !atomic_file::is_running(process) {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    });
+}
+
+fn unreadable() -> Item {
+    Item::Note { text: tr!(UNREADABLE).to_string(), bad: true }
+}
+
+/// One row as a line of a file. It borrows the row's words, so that filing a long Thread does not hold a second copy of it for as long as the writing takes.
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "r", rename_all = "snake_case")]
+enum Line<'a> {
+    User {
+        text: Cow<'a, str>,
+        #[serde(default)]
+        queued: bool,
+        #[serde(default, skip_serializing_if = "slice_is_empty")]
+        files: Cow<'a, [String]>,
+    },
+    Said {
+        text: Cow<'a, str>,
+    },
+    Thought {
+        text: Cow<'a, str>,
+    },
+    Tool(Called<'a>),
+    Footer {
+        how: How,
+        words: Cow<'a, str>,
+        secs: u64,
+    },
+    Note {
+        text: Cow<'a, str>,
+        #[serde(default)]
+        bad: bool,
+    },
+}
+
+/// A call of a tool as a line of a file.
+#[derive(Serialize, Deserialize)]
+struct Called<'a> {
+    id: Cow<'a, str>,
+    title: Cow<'a, str>,
+    kind: Cow<'a, str>,
+    state: Phase,
+    #[serde(default, skip_serializing_if = "details_are_empty")]
+    details: Cow<'a, [Detail]>,
+    #[serde(default, skip_serializing_if = "details_are_empty")]
+    whole: Cow<'a, [Detail]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parent: Option<Cow<'a, str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent: Option<Cow<'a, str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    args: Option<Cow<'a, str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    purpose: Option<Cow<'a, str>>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Phase {
+    Running,
+    Done,
+    Failed,
+    Stopped,
+}
+
+/// Serde hands `skip_serializing_if` a reference to the field's own type, a `Cow`, so the parameter cannot be a slice.
+#[allow(clippy::ptr_arg)]
+fn slice_is_empty(words: &Cow<'_, [String]>) -> bool {
+    words.is_empty()
+}
+
+/// The same for the details of a row: serde's signature, not a choice.
+#[allow(clippy::ptr_arg)]
+fn details_are_empty(details: &Cow<'_, [Detail]>) -> bool {
+    details.is_empty()
+}
+
+/// The line that says a row, or none for a row that only memory can hold.
+fn line_of(item: &Item) -> Option<Line<'_>> {
+    Some(match item {
+        Item::User { text, queued, files } => Line::User { text: Cow::Borrowed(text), queued: *queued, files: Cow::Borrowed(files) },
+        Item::Said(text) => Line::Said { text: Cow::Borrowed(text) },
+        Item::Thought(text) => Line::Thought { text: Cow::Borrowed(text) },
+        Item::Tool(tool) => Line::Tool(Called {
+            id: Cow::Borrowed(&tool.id),
+            title: Cow::Borrowed(&tool.title),
+            kind: Cow::Borrowed(&tool.kind),
+            state: match tool.state {
+                ToolState::Running => Phase::Running,
+                ToolState::Done => Phase::Done,
+                ToolState::Failed => Phase::Failed,
+                ToolState::Stopped => Phase::Stopped,
+            },
+            details: Cow::Borrowed(&tool.details),
+            whole: Cow::Borrowed(&tool.whole),
+            parent: tool.parent.as_deref().map(Cow::Borrowed),
+            agent: tool.agent.as_deref().map(Cow::Borrowed),
+            args: tool.args.as_deref().map(Cow::Borrowed),
+            purpose: tool.purpose.as_deref().map(Cow::Borrowed),
+        }),
+        Item::Footer { how, words, secs } => Line::Footer { how: *how, words: Cow::Borrowed(words), secs: *secs },
+        Item::Note { text, bad } => Line::Note { text: Cow::Borrowed(text), bad: *bad },
+        _ => return None,
+    })
+}
+
+impl Line<'_> {
+    fn into_item(self) -> Item {
+        match self {
+            Line::User { text, queued, files } => Item::User { text: text.into_owned(), queued, files: files.into_owned() },
+            Line::Said { text } => Item::Said(text.into_owned()),
+            Line::Thought { text } => Item::Thought(text.into_owned()),
+            Line::Tool(called) => Item::Tool(Tool {
+                id: called.id.into_owned(),
+                title: called.title.into_owned(),
+                kind: called.kind.into_owned(),
+                state: match called.state {
+                    Phase::Running => ToolState::Running,
+                    Phase::Done => ToolState::Done,
+                    Phase::Failed => ToolState::Failed,
+                    Phase::Stopped => ToolState::Stopped,
+                },
+                details: called.details.into_owned(),
+                whole: called.whole.into_owned(),
+                parent: called.parent.map(Cow::into_owned),
+                agent: called.agent.map(Cow::into_owned),
+                args: called.args.map(Cow::into_owned),
+                purpose: called.purpose.map(Cow::into_owned),
+            }),
+            Line::Footer { how, words, secs } => Item::Footer { how, words: words.into_owned(), secs },
+            Line::Note { text, bad } => Item::Note { text: text.into_owned(), bad },
+        }
+    }
+}

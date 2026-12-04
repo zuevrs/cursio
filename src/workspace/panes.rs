@@ -1277,8 +1277,8 @@ impl Workspace {
         self.note_place(false);
         // The pane that has the keyboard goes to the front of the ones that had it (`pane_trail.rs`).
         self.note_trail();
-        // What is in front now has its history back at once.
-        self.tune_history(cx);
+        // What is in front now has its history back at once. A change of focus is no look of the window's own second, so it is not one for the rows of the Threads out of sight.
+        self.tune_history_with(false, cx);
     }
 
     /// Has the terminals of tabs that were in the background for a while let
@@ -1286,7 +1286,14 @@ impl Workspace {
     /// tens of megabytes, and the server holds them as well), and gives it
     /// back to the ones that are in front.
     pub(super) fn tune_history(&mut self, cx: &mut Context<Self>) {
-        self.tune_history_after(light_after(), cx);
+        self.tune_history_with(true, cx);
+    }
+
+    /// `tune_history`, where `own_look` says whether this is the window's own look (`look_for_quiet`, once a second) or a change of focus that asks for the same. Both lighten the tabs that
+    /// have been out of view and restore the ones in front; only the window's own look is one of the quiet looks that the rows of a Thread out of sight wait for (`chat::QUIET_LOOKS`), or the
+    /// Threads that were left a few seconds ago would be filed by as many changes of focus as a person makes in a minute.
+    fn tune_history_with(&mut self, own_look: bool, cx: &mut Context<Self>) {
+        self.tune_history_looking(light_after(), own_look, cx);
         // The same look finds the panes that have gone since the last one, and owes the allocator's free pages back to the system for them (`memory_notice.rs`).
         let now = Instant::now();
         self.memory_tick(now);
@@ -1297,9 +1304,14 @@ impl Workspace {
     /// `tune_history` with the wait set: a tab that has been out of view for `after` is lightened. `Duration::ZERO` lightens every tab that is not in front now, as a system that is short of
     /// memory asks (`let_go_of_memory`).
     pub(super) fn tune_history_after(&mut self, after: Duration, cx: &mut Context<Self>) {
+        self.tune_history_looking(after, true, cx);
+    }
+
+    fn tune_history_looking(&mut self, after: Duration, own_look: bool, cx: &mut Context<Self>) {
         let shown = self.tabs.get(self.active).map(|tab| self.float.panes(tab)).unwrap_or_default();
         let now = Instant::now();
         let mut let_go = false;
+        let mut wrote_rows = false;
         for (id, pane) in self.panes.iter_mut() {
             // No file and no shared memory is read for a pane that is not in the tab in front: nobody would see the picture
             // (`ImageStore::set_seen`).
@@ -1313,6 +1325,14 @@ impl Workspace {
                     pane.view.update(cx, |view, cx| view.end_composition(cx));
                     let_go |= pane.terminal.update(cx, |terminal, _| terminal.lighten());
                 }
+            }
+            // The rows of a Thread that nobody has read for a while go to a file (`chat::Rows`), one Thread's to each look so that a dozen that went quiet together are not written in one
+            // frame; at once, and all, where the system is short of memory.
+            if own_look && !shown.contains(id) {
+                let eager = after.is_zero();
+                let filed = pane.terminal.update(cx, |terminal, _| terminal.let_go_of_rows(eager, eager || !wrote_rows));
+                wrote_rows |= filed;
+                let_go |= filed;
             }
         }
         if let_go {
@@ -2972,5 +2992,9 @@ pub(crate) fn history_step(in_active_tab: bool, hidden_since: &mut Option<Instan
 #[cfg(test)]
 #[path = "lighten_tests.rs"]
 mod lighten_tests;
+
+#[cfg(test)]
+#[path = "rows_filed_window_tests.rs"]
+mod rows_filed_window_tests;
 
 

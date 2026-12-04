@@ -465,6 +465,10 @@ impl Workspace {
                         if terminal.is_light() {
                             link.push_str(&format!(" [light: {} lines held]", terminal.history()));
                         }
+                        // The rows of a Thread that lie in a file while nobody reads them (`chat::Rows`).
+                        if let Some(note) = terminal.chat().and_then(|log| log.items.dump_note()) {
+                            link.push_str(&note);
+                        }
                         if let Some(mark) = self.panes.get(&id).map(|pane| pane.mark).filter(|mark| !mark.is_empty()) {
                             link.push_str(&format!(" [mark: {}]", mark.words()));
                         }

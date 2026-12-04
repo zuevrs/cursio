@@ -1942,11 +1942,12 @@ pub struct ChatLog {
     pub session: Option<String>,
     /// The agent can be talked to.
     pub ready: bool,
-    /// The rows, from the first that was told. A window keeps all of them for as long as its pane lives, and a long Thread's rows are the one thing that grows without end here, but they are not
-    /// given back: what the program keeps to tell again is cut at `MOST_KEPT` bytes and `MOST_KEPT_EVENTS` events of `acp::engine`, the oldest first, so the window's rows are the only copy of
-    /// what is older than that; and a row's number is the program's number too (`Input::Truncate { keep }`, `Event::Truncated`, `ChatEvent::RestartFrom` and `ForkFrom`), so a window that
-    /// let go of the front of its rows would name other rows than the program does. Giving them back wants a place for what is let go of, and one door where the two sets of numbers meet.
-    pub items: Vec<Item>,
+    /// The rows, from the first that was told. A window keeps all of them for as long as its pane lives, and a long Thread's rows are the one thing that grows without end here. What the program
+    /// keeps to tell again is cut at `MOST_KEPT` bytes and `MOST_KEPT_EVENTS` events of `acp::engine`, the oldest first, so the window's rows are the only copy of what is older than that; and a
+    /// row's number is the program's number too (`Input::Truncate { keep }`, `Event::Truncated`, `ChatEvent::RestartFrom` and `ForkFrom`), so a window that let go of the front of its rows would
+    /// name other rows than the program does. They are therefore given back whole and under the same numbers: a Thread that is out of sight and unread for a while has its rows in a file,
+    /// and the first read after that brings them back (`filed_rows`).
+    pub items: Rows,
     /// The words of the first message that the person said before the agent was up, which stand in the conversation as a row already
     /// (`put_early`) with the quiet mark of a message that waits. The agent's telling of that message (`Event::User`) is that row and makes no
     /// second one; the first message that it tells ends the wait whatever it says, and so does the start of its turn.
@@ -3413,7 +3414,8 @@ impl ChatLog {
     fn end_preview(&mut self) {
         let Some(Preview { rows, behind, .. }) = self.preview.take() else { return };
         let behind = *behind;
-        let after = self.items.split_off(rows.min(self.items.len()));
+        let shown_rows = rows.min(self.items.len());
+        let after = self.items.split_off(shown_rows);
         let shown = std::mem::take(&mut self.items);
         self.swapped = align_rows(&shown, &behind.items);
         // What stood after the rows (the window's own notes) stands after the new ones, each where it was.
@@ -4031,10 +4033,7 @@ impl ChatLog {
 
     /// The question that waits for an answer, if there is one.
     pub fn asked(&self) -> Option<&Ask> {
-        self.items.iter().rev().find_map(|item| match item {
-            Item::Ask(ask) if ask.answer.is_none() => Some(&**ask),
-            _ => None,
-        })
+        self.items.asked()
     }
 
     /// Whether the user is waited for: the agent asks, or it has nothing to do.
@@ -4328,6 +4327,16 @@ pub mod folder_forms;
 pub mod setting_notes;
 #[cfg(test)]
 mod setting_notes_tests;
+
+/// A Thread's rows, which lie in a file while the Thread is out of sight and unread, and come back whole at the first read.
+mod filed_rows;
+pub use filed_rows::Rows;
+#[cfg(feature = "gui")]
+pub use filed_rows::remove_home_folder;
+#[cfg(test)]
+pub use filed_rows::{MIN_ROWS, QUIET_LOOKS};
+#[cfg(test)]
+mod filed_rows_tests;
 
 /// The window's own quiet notes across a replay from the beginning: kept with the messages before them and put back where the replay has said as many (`b968`).
 mod carried_notes;

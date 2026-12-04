@@ -428,7 +428,7 @@ pub fn silent_line(who: &str) -> String {
 /// Whether anything was asked in this Thread, queued or sent: a Thread with no message has nothing of the agent's to go back to, whichever way it is
 /// left, and it is the one fact that tells it from a Thread whose session the agent could not be found to hold.
 pub fn something_was_asked(log: &ChatLog) -> bool {
-    log.items.iter().any(|item| matches!(item, Item::User { .. }))
+    log.items.has_user()
 }
 
 /// The one quiet line of a thread that began anew, for want of the id of the session it came from: the agent's own screen did not say which

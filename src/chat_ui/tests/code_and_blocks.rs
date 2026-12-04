@@ -649,7 +649,7 @@ use super::*;
             items.push(Item::Said(format!("answer {turn}: {}", "words, `code` and more words. ".repeat(size / 30 + 1))));
             items.push(footer());
         }
-        chat::ChatLog { items, ..Default::default() }
+        chat::ChatLog { items: items.into(), ..Default::default() }
     }
 
     #[test]

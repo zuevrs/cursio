@@ -136,16 +136,10 @@ impl Workspace {
                     .and_then(|usage| usage.cost.as_ref())
                     .and_then(rail::dollars_of);
                 rail::set_cost_usd(&key, cost_usd);
+                // Asked of the rows in a way that does not read back the rows of a Thread that lies in a file (`Rows::last_said`): this is asked at every look at the rail.
                 let last_reply = terminal
                     .chat()
-                    .and_then(|chat| {
-                        chat.items.iter().rev().find_map(|item| match item {
-                            crate::chat::Item::Said(text) if !text.trim().is_empty() => {
-                                Some(rail::last_reply_snippet(text).join("\n"))
-                            }
-                            _ => None,
-                        })
-                    })
+                    .and_then(|chat| chat.items.last_said().map(|text| rail::last_reply_snippet(&text).join("\n")))
                     .or_else(|| status.and_then(|s| s.activity.clone().or_else(|| s.message.clone())))
                     .or_else(|| terminal.tsp().current_activity().map(str::to_string));
                 rail::set_last_reply(&key, last_reply);

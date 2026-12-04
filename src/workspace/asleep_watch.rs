@@ -13,7 +13,7 @@
 
 use super::*;
 use super::asleep::{self, Cause, Facts, Stage, Verdict};
-use crate::chat::{self, ChatLog, Item, ToolState};
+use crate::chat::{self, ChatLog};
 use std::time::Duration;
 
 /// What the window keeps of each Thread pane to know how long it has been quiet.
@@ -182,16 +182,18 @@ pub(super) fn from_log(log: &ChatLog) -> FromLog {
     } else {
         Stage::Up
     };
-    let runs_a_tool = log.items.iter().any(|item| matches!(item, Item::Tool(tool) if tool.state == ToolState::Running));
+    // Asked of the rows in one pass that a Thread whose rows lie in a file answers without reading them back: this look is made every second at every Thread.
+    let facts = log.items.facts();
+    let runs_a_tool = facts.running_tool;
     let runs_a_helper = log.subagents.iter().any(|sub| matches!(sub.status, AgentStatus::Running | AgentStatus::Pending));
     FromLog {
         stage,
         working: log.working.is_some() || log.goal.as_ref().is_some_and(|goal| goal.goes_on()),
         asking: log.asked().is_some(),
-        queued: log.items.iter().filter(|item| matches!(item, Item::User { queued: true, .. })).count(),
+        queued: facts.queued_users,
         runs_something: runs_a_tool || runs_a_helper,
         session_known: log.session.is_some(),
-        said_something: log.resumed.is_some() || log.items.iter().any(|item| matches!(item, Item::Footer { .. })),
+        said_something: log.resumed.is_some() || facts.footer,
         asleep: log.asleep,
         engine_can: log.can_wake,
     }

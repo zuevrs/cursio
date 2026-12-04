@@ -56,7 +56,7 @@ fn said_item(text: &str) -> Item {
 #[allow(clippy::field_reassign_with_default)]
 fn log_with(items: Vec<Item>, history: usize) -> ChatLog {
     let mut log = ChatLog::default();
-    log.items = items;
+    log.items = items.into();
     log.history = history;
     log
 }

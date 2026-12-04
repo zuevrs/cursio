@@ -2654,6 +2654,13 @@ impl Terminal {
         true
     }
 
+    /// The look at the rows of a conversation that is out of sight, once a second: they go to a file when nothing has read them for a while, or at once for a system that is
+    /// short of memory, and the first read after that brings them back (`chat::Rows::look`). `may_write` says whether this look may spend the time of a write. Whether rows went, so that
+    /// the allocator is asked for what they held.
+    pub fn let_go_of_rows(&mut self, eager: bool, may_write: bool) -> bool {
+        self.chat.as_mut().is_some_and(|chat| chat.items.look(eager, may_write))
+    }
+
     /// Takes the history back, from the server, for a tab that is come back
     /// to: the screen is asked for again, with all that is behind it.
     pub fn restore(&mut self) {

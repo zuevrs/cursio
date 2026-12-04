@@ -204,7 +204,7 @@ impl Watch {
 
 /// Whether anything was said in the Thread: its first message is what the changes after it are changes to.
 fn has_talked(log: &ChatLog) -> bool {
-    log.items.iter().any(|item| matches!(item, Item::User { queued: false, .. }))
+    log.items.has_talked()
 }
 
 impl ChatView {

@@ -129,7 +129,7 @@ fn what_is_no_picture_of_a_page_or_did_not_go_well_is_not_the_end_of_the_turn() 
 fn the_end_of_a_turn_is_measured_again_when_a_picture_of_a_page_comes_to_it() {
     // The same turn twice, the screenshot call with no picture and with one: the rows of the work are the same, and so are the words of the footer.
     let signed = |items: Vec<Item>| {
-        let log = chat::ChatLog { items, ..Default::default() };
+        let log = chat::ChatLog { items: items.into(), ..Default::default() };
         let slots = slots_of(&log.items);
         *crate::chat_ui::rows::signatures_from(&log, &slots, 0).last().expect("the rows of the turn")
     };

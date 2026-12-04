@@ -287,7 +287,7 @@ fn the_slots_of_the_last_turn_are_set_again_with_the_thoughts_left_out_as_all_of
 #[test]
 fn a_thought_that_has_no_row_leaves_no_sign_in_what_tells_a_row_from_what_it_was() {
     // It streams: the list is not told of it, since nothing it says is drawn.
-    let log_of = |text: &str| chat::ChatLog { items: vec![user(), tool("1"), thought(text)], ..Default::default() };
+    let log_of = |text: &str| chat::ChatLog { items: vec![user(), tool("1"), thought(text)].into(), ..Default::default() };
     let (short, long) = (log_of("a"), log_of("a thought that has grown a good deal since"));
     let (off_short, off_long) = (slots_of(Thoughts::Off, &short.items), slots_of(Thoughts::Off, &long.items));
     assert_eq!(signatures(&short, &off_short), signatures(&long, &off_long), "off: the same rows");

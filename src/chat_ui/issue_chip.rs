@@ -226,6 +226,10 @@ impl ChatView {
     pub(super) fn links_look(&mut self, cx: &mut Context<Self>) {
         let found = {
             let Some(log) = self.terminal.read(cx).chat() else { return };
+            // No new row since the last look: there is nothing to read, and rows that lie in a file stay there.
+            if log.working.is_none() && log.items.len() == self.pills.links {
+                return;
+            }
             scan(&log.items, &mut self.pills.links, log.working.is_none())
         };
         if !found.is_empty() {

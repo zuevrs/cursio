@@ -208,6 +208,12 @@ pub fn run() {
             async {}
         })
         .detach();
+        // The rows that Threads gave to files (`chat::Rows`) are the window's own and go with it, whichever way it ends.
+        cx.on_app_quit(|_| {
+            crate::chat::remove_home_folder();
+            async {}
+        })
+        .detach();
         // The end of the window, and the Mac's sleep and wake, are told to the window's own log. The sleep handler only records: the platform gives the
         // process a short time before it suspends.
         if !scripted {

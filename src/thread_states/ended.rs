@@ -604,7 +604,7 @@ mod tests {
     #[test]
     fn the_exit_code_is_what_the_engine_said_of_the_agent_and_nothing_else_that_was_said() {
         let said = |text: &str, bad| Item::Note { text: text.to_string(), bad };
-        let log = |items: Vec<Item>| ChatLog { items, ..ChatLog::default() };
+        let log = |items: Vec<Item>| ChatLog { items: items.into(), ..ChatLog::default() };
         assert_eq!(exit_code_in(&log(vec![said("the agent ended (exit code 3)", true), said("boom: out of memory", false)])), Some(3));
         assert_eq!(exit_code_in(&log(vec![said("the agent ended (exit code 137)", true)])), Some(137));
         assert_eq!(exit_code_in(&log(vec![said("the agent ended", true)])), None, "killed by a signal: no code");
@@ -618,7 +618,7 @@ mod tests {
     #[test]
     fn a_status_that_windows_ended_the_agent_with_is_in_the_band_in_words_and_is_read_back_from_the_note_of_the_engine() {
         let said = |text: &str| Item::Note { text: text.to_string(), bad: true };
-        let log = |items: Vec<Item>| ChatLog { items, ..ChatLog::default() };
+        let log = |items: Vec<Item>| ChatLog { items: items.into(), ..ChatLog::default() };
         // Windows says the status in hex and in words, and the band has the code back from them and says them again; elsewhere there is no such status and a code is a number.
         let code = 0xC000_0135_u32 as i32;
         let note = format!("the agent ended (exit code {})", crate::acp::exit_words(code));

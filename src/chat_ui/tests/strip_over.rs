@@ -99,7 +99,7 @@ fn an_answer_gives_up_its_room_when_a_message_comes_after_it_and_the_row_is_meas
     let begun = [a_turn("one"), vec![user()]].concat();
     let (alone, after) = (slots(&one, &[]), slots(&begun, &[]));
     assert!(!alone[1].over && after[1].over, "the answer that nothing followed has the room, and has not when a message follows it");
-    let sigs = |items: &[Item], slots: &[Slot]| signatures(&chat::ChatLog { items: items.to_vec(), ..Default::default() }, slots);
+    let sigs = |items: &[Item], slots: &[Slot]| signatures(&chat::ChatLog { items: items.to_vec().into(), ..Default::default() }, slots);
     assert_ne!(sigs(&one, &alone)[1], sigs(&begun, &after)[1], "the row had the room under it and has not now: it is measured again");
     // The end of the next turn does not touch it: it has gone already.
     let ended = [a_turn("one"), a_turn("two")].concat();

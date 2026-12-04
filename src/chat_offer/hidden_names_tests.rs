@@ -27,7 +27,7 @@ const SHOWN: [&str; 2] = ["review", "init"];
 /// A Thread of the agent as its card names it, up, with a turn behind it and these commands advertised.
 fn thread_of(who: &str, names: &[&str]) -> Talk {
     let mut log = ChatLog { who: who.into(), ready: true, ..ChatLog::default() };
-    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }];
+    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }].into();
     log.commands = names.iter().map(|name| Command { name: (*name).into(), about: "what it does".into(), hint: None }).collect();
     Talk::of(&log, true)
 }

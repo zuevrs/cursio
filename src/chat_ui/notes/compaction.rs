@@ -267,7 +267,7 @@ mod tests {
     }
 
     fn log_with(items: Vec<Item>) -> ChatLog {
-        ChatLog { ready: true, commands: vec![Command { name: "compact".into(), about: String::new(), hint: None }], items, ..ChatLog::default() }
+        ChatLog { ready: true, commands: vec![Command { name: "compact".into(), about: String::new(), hint: None }], items: items.into(), ..ChatLog::default() }
     }
 
     fn said(text: &str) -> Item {

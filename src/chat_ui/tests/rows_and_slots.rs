@@ -520,7 +520,7 @@ use crate::testkit::mutate::thread_cpu_time;
     fn a_row_that_is_set_otherwise_is_not_the_same_row() {
         let (a, b) = (vec![user("a"), Item::Said("x".into())], vec![Item::Said("x".into())]);
         let signature_of = |items: Vec<Item>, heads: &[usize]| {
-            let log = chat::ChatLog { items, ..Default::default() };
+            let log = chat::ChatLog { items: items.into(), ..Default::default() };
             let slots = slots(&log.items, heads);
             *signatures(&log, &slots).last().unwrap()
         };
@@ -713,7 +713,7 @@ use crate::testkit::mutate::thread_cpu_time;
     #[test]
     fn the_signature_of_the_end_of_a_turn_has_what_the_turn_changed_in_it() {
         let ends = |items: Vec<Item>| {
-            let log = chat::ChatLog { items, ..Default::default() };
+            let log = chat::ChatLog { items: items.into(), ..Default::default() };
             let slots = slots(&log.items, &[]);
             *signatures(&log, &slots).last().unwrap()
         };
@@ -943,7 +943,7 @@ use crate::testkit::mutate::thread_cpu_time;
             assert!(ends > 0);
         };
         counted_as_copied(&day);
-        let log = chat::ChatLog { items: day, ..Default::default() };
+        let log = chat::ChatLog { items: day.into(), ..Default::default() };
         let all = slots(&log.items, &[0]);
         // (a turn of one run of one call has no line to say how long it took: Cursor's way, fix7_thread_look; the zoo below has such a run)
         assert!(all.iter().any(|slot| slot.shut), "the log has what the test is of");
@@ -996,7 +996,7 @@ use crate::testkit::mutate::thread_cpu_time;
             }
         }
         // Ten times as much, in one turn, as a long day of an agent's streaming is: what `sync` does at each piece of it is bounded.
-        let huge = chat::ChatLog { items: a_day_of_work(&[30_000, 1]), ..Default::default() };
+        let huge = chat::ChatLog { items: a_day_of_work(&[30_000, 1]).into(), ..Default::default() };
         assert!(huge.items.len() > 100_000);
         // Compare the linear `slots` + `signatures` pass over all 100,000+ items against the same pass over a 5,000-item prefix
         // (1/20th of the items) across three paired runs. A linear pass scales by ~20x regardless of opt-level, whereas the old
@@ -1004,7 +1004,7 @@ use crate::testkit::mutate::thread_cpu_time;
         // more to run than cores the short pass fits in one slice of the scheduler and the long one is cut into many, and the wall
         // times read 147x for the linear pass (546 ms for 100,008 rows, at a load of 20 on ten cores).
         let prefix_len = huge.items.len() / 20;
-        let small = chat::ChatLog { items: huge.items[..prefix_len].to_vec(), ..Default::default() };
+        let small = chat::ChatLog { items: huge.items[..prefix_len].to_vec().into(), ..Default::default() };
         let mut best_ratio = f64::INFINITY;
         let mut last_took = Duration::ZERO;
         let mut told = Vec::new();

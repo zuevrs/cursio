@@ -745,6 +745,8 @@ mod column_look;
 mod calls_hidden;
 // The find of a Thread that is made under `Hide calls`, or with the thoughts left out, looks where the rows are: the calls and the thoughts that have no row are not counted, as in a Thread that is told the choice after it is made (`find_update`).
 mod find_follows_rows;
+// A Thread's rows lie in a file while it is out of sight and unread, and come back whole where it is read: the same look, a scroll up to a filed row, the find of a word that only a filed row has (`chat::Rows`).
+mod rows_filed;
 // The card of a request for secrets says where what is typed goes, and that the agent is not shown it (b2752).
 mod secret_to_card;
 // A block whose language is `visual`: code until the switch is on, then a card with its source and the reason; html is code; the switch reaches a Thread that is open.
