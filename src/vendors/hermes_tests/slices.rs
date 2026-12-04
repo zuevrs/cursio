@@ -34,7 +34,9 @@ fn what_its_start_line_can_change_is_one_word_and_the_other_slices_of_the_card_a
     assert_eq!(spec.terminal_model_flag, None);
     assert!(spec.forced_effort.is_none(), "no saved page names a setting that forces a level");
     assert!(spec.rpc_ui.is_none() && spec.draft_frame.is_none() && !spec.refuses_programs);
-    assert!(spec.air.is_empty() && spec.screen_only.is_empty());
+    // Mended to the new fact (2026-12-04): this also said that `screen_only` is empty. Its table of what the gateway has names 28 commands of its screen that it refuses, and the card lists them, so the cell
+    // is no quiet value any more: `chat_offer::droid_hermes_screen_tests` walks the list, and `unknown.rs` says what is still unknown of it.
+    assert!(spec.air.is_empty());
     assert_eq!(spec.launch_folder, LaunchFolder::STAYS, "`session/new` takes the folder and the file it read was found in it");
 }
 

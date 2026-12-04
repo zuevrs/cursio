@@ -46,7 +46,15 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("windows", "unknown: a page (nothing of it on Windows is saved but where its installer is; only a run on a Windows computer settles the rest)"),
     ("session_picks", "unknown: a real Hermes (what its screen records of what a person chose)"),
     ("air", "unknown: a page"),
-    ("screen_only", "unknown: a real Hermes (what only its screen can do)"),
+    // Mended to the new fact (2026-12-04, its screen's `/help` and its table of what the gateway has, read against 0.23.2): the card lists the 28 names that the gateway refuses, so the cell is no longer empty. What is still
+    // unknown is the 25 names of its screen that the table does not name (`NOT_TRIED`): they stay off the list until one of them is tried by hand.
+    ("screen_only", "unknown: a real Hermes (the 25 names of its screen that its table of what the gateway has does not name: several write files or open a page, so none was tried)"),
+];
+
+/// The names of Hermes Agent's own screen that its table of what the gateway has does not name, as the screen spells them. None is on the card's list of screen commands yet.
+const NOT_TRIED: [&str; 25] = [
+    "snapshot", "snap", "egress", "sessions", "heartbeat", "hb", "proactive", "subgoal", "export", "import", "codex-runtime", "codex_runtime", "battery", "focus", "indicator", "subscription", "upgrade", "topup",
+    "gateway", "hatch", "generate-pet", "reload-mcp", "reload_mcp", "reload-skills", "reload_skills",
 ];
 
 #[test]
@@ -99,7 +107,7 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "windows" => spec.windows == crate::vendors::windows::OnWindows { install_words: spec.windows.install_words, ..crate::vendors::windows::OnWindows::UNKNOWN },
             "session_picks" => spec.session_picks == crate::vendors::session_picks::NO_PICKS,
             "air" => spec.air.is_empty(),
-            "screen_only" => spec.screen_only.is_empty(),
+            "screen_only" => NOT_TRIED.iter().all(|name| !spec.screen_only.contains(name)),
             other => panic!("a cell of the table that no arm reads: {other}"),
         };
         assert!(empty, "{cell} is in the table of what is unknown and the card holds a value for it: say where it was read and take the row out");

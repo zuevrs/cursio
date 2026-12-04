@@ -389,7 +389,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Hermes Agent on it" },
     air: &[],
     model_list: super::model_list::ModelList::None { why: "its models come in the answer to a new session, so asking for them would leave a session in the person's list" },
-    screen_only: &[],
+    // The commands of Hermes Agent 0.23.2's own screen that its ACP side refuses. Its `/help` lists 119 rows (an alias is a row of its own) and over ACP it advertises 14: a gateway runs the commands that
+    // it has reviewed and answers the rest with a note of its own ("/history is not available on the shared gateway yet", with the address of its table of what the gateway has, SEEN for `/history` and
+    // `/config`). The 28 names here are the ones that table marks as refused or unavailable over ACP and that the window does not answer first and the common list does not hold; a Thread says where the screen is
+    // and offers it, where it used to send the line to be refused. 25 more names of its screen are not in that table (`snapshot`, `snap`, `egress`, `sessions`, `heartbeat`, `hb`, `proactive`, `subgoal`, `export`, `import`,
+    // `codex-runtime`, `battery`, `focus`, `indicator`, `subscription`, `upgrade`, `topup`, `gateway`, `hatch`, `generate-pet`, `reload-mcp`, `reload-skills` and the spellings of three with an underscore): they stay out
+    // until one is tried by hand, because several write files or open a page. A name that Hermes advertises, or a skill is called, stays the agent's (`Talk::has`).
+    // `chat_offer::droid_hermes_screen_tests` walks the list.
+    screen_only: &[
+        "redraw", "history", "save", "prompt", "compose", "rewind", "handoff", "worktree", "rollback", "stop", "agents", "journey", "learning", "memory-graph", "statusbar", "sb", "timestamps", "ts", "skin",
+        "wake", "palette", "copy", "paste", "image", "pet", "browser", "quit", "exit",
+    ],
     // Its way to sign in is a terminal way of its own (`hermes acp --setup`), which a Thread already runs at the pane's terminal: nothing here changes.
     sign_in_route: super::SignInRoute::InThread,
     // SEEN by a run against a real Hermes 0.23.2 (b3472): its launcher syncs its dependencies into every NEW data root before it answers `initialize` and says so on its error output (`hermes: preparing

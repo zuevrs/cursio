@@ -573,7 +573,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Droid on it" },
     air: &[],
     model_list: super::model_list::ModelList::None { why: "its page says that `droid exec --help` prints the available models, and nobody has run it to see how, so no command is relied on" },
-    screen_only: &[],
+    // The commands of Droid 1.25.0's own screen, from its `/` menu (71 rows, walked with the arrow keys on 2026-12-04, in the order they showed) less the 18 that it advertises over ACP, which are all skills
+    // (`init`, `review`, `simplify`, ...), less the names that the window answers first (`/clear`, `/fast`, `/fork`, `/model`, `/new`, `/btw`, `/side`) and the common list
+    // (`chat_offer::TERMINAL_ONLY`: `/hooks`, `/login`, `/mcp`, `/resume`, `/settings`, `/status`, `/tree`, `/vim`, ...). Over ACP it runs none of its built-in commands: `/context`, `/help`, `/compact`, `/clear` and
+    // `/model` were each sent as a line of a session and each went to the model as words, and the model made up an answer ("`/clear` is a client-side command", "Nothing to compact yet"). `compact` is listed
+    // though the window has a command of that name: the window leaves `/compact` to an agent that compacts when it is told (`Talk::compacts`), and Droid does not advertise it. A name that Droid
+    // advertises, or a skill is called, stays the agent's (`Talk::has`). `chat_offer::droid_hermes_screen_tests` walks the menu word by word.
+    screen_only: &[
+        "account", "cd", "cwd", "droids", "skills", "language", "statusline", "terminal-setup", "themes", "commands", "diagnostics", "limits", "context", "stats", "archive", "copy", "compact",
+        "compress", "handoff", "favorite", "pin", "rename", "quit", "exit", "rewind-conversation", "sessions", "share", "bug", "create-skill", "help", "ide", "loop", "readiness-report",
+        "readiness-fix", "missions", "workstreams",
+    ],
     // The agent drives the sign-in (a device pairing it opens a page for): no page of it is known to end in a code that a Thread has no place for.
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,

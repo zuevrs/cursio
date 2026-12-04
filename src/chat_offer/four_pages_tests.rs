@@ -9,7 +9,7 @@ use crate::vendors::VendorId;
 
 /// One page walked. Every name of `screen` is what the card lists, in the page's order, and is said where the screen is in each way a person types it; every name of `window` is answered by
 /// the window before the card's list is read, so it is no words for the model either, and the card does not list it; and no name stands twice on the page.
-fn walk_the_page(id: VendorId, screen: &[&'static str], window: &[&'static str]) {
+pub(super) fn walk_the_page(id: VendorId, screen: &[&'static str], window: &[&'static str]) {
     let card = id.spec();
     let who = card.display_name;
     let talk = thread_of(card, &ADVERTISED);

@@ -64,8 +64,8 @@ fn no_name_that_a_card_lists_is_said_to_its_agent_as_words() {
 #[test]
 fn a_card_lists_a_name_once_and_never_one_that_is_answered_before_its_list_is_read() {
     for card in cards() {
-        // A list that no Thread reads is a fault: the Thread reads the list of an agent that Cursio knows as a product. A card with no list (Droid's and Hermes's have none yet: their pages of
-        // commands are not saved) has nothing for a Thread to read.
+        // A list that no Thread reads is a fault: the Thread reads the list of an agent that Cursio knows as a product. A card with no list (only the extra card of a test build has none now)
+        // has nothing for a Thread to read.
         assert!(card.screen_only.is_empty() || Product::named(card.display_name).is_some(), "{}: a list that no Thread reads", card.display_name);
         for (at, name) in card.screen_only.iter().enumerate() {
             let who = card.display_name;
