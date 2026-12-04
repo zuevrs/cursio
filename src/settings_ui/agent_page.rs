@@ -159,7 +159,8 @@ impl SettingsView {
     }
 
     /// The agents of the first screen (one for every card there is), in its order, each with the entry of the catalogue that stands for it: the ones that are not installed are listed too,
-    /// for each has a page of its own. An agent that the catalogue has no entry for has no row.
+    /// for each has a page of its own. An agent that the catalogue has no entry for has no row, and neither has Cursor Agent where its program is Grok Build's too
+    /// (`catalogue::is_folded`: one program is listed once).
     fn agent_page_lines(&self) -> Vec<Listed<'_>> {
         let places = self.setup_places();
         welcome::Agent::all()
@@ -167,6 +168,9 @@ impl SettingsView {
             .copied()
             .filter_map(|agent| {
                 let entry = self.catalogue_entries().iter().find(|entry| !entry.own && agents_page::follows(entry) == Some(agent))?;
+                if crate::catalogue::is_folded(entry) {
+                    return None;
+                }
                 let state = self.catalogue_state(&entry.id);
                 let line = self.line_for(entry, &state, self.catalogue_busy(&entry.id), &places);
                 Some(Listed { agent, entry, state, line })

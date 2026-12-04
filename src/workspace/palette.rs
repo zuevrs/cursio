@@ -1245,8 +1245,10 @@ impl Workspace {
         let local = self.machine.is_none();
         let named = self.settings_in(self.current_directory(cx).as_deref()).default_chat_agent;
         let mut tips = Vec::new();
+        // Cursor Agent and Grok are one program on a Mac that Grok Build's updater has run on: it is listed once (`catalogue::is_folded`).
         let entries: Vec<Entry> = catalogue::picking_order(&merged.entries, named.as_deref(), &state_of)
             .into_iter()
+            .filter(|(entry, _, _)| !(local && catalogue::is_folded(entry)))
             .map(|(entry, state, default)| {
                 let said = if local { crate::limits::said_for(&entry.name) } else { None };
                 let (row, tip) = thread_row(entry, &state, default, said.as_ref());

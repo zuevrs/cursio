@@ -139,9 +139,11 @@ impl CataloguePage {
 /// a step is taken: an agent that moved when Check or Set up changed how it stood was hard to find again), then what is not installed. What
 /// the first screen does not know follows its agents, as the catalogue has them. What is not found is listed only when it is yours (it is
 /// yours to put right), or when the config asks for it to open as a thread (`keep`: it was switched on, and the page says that it is not here).
-/// This is the list that the dump of the agents says (`agents_stands`); the page of an agent has the nine of the first screen, here or not.
+/// This is the list that the dump of the agents says (`agents_stands`); the page of an agent has the nine of the first screen, here or not. Cursor Agent is not in it where its program is the one
+/// that Grok's is too (`catalogue::is_folded`: Cursor is Grok Build, and one program is listed once).
 fn listed<'a>(entries: &'a [Entry], state_of: &dyn Fn(&Entry) -> State, keep: &dyn Fn(&Entry) -> bool) -> Vec<&'a Entry> {
-    let mut shown: Vec<&Entry> = entries.iter().filter(|entry| entry.own || keep(entry) || state_of(entry) != State::NotFound).collect();
+    let mut shown: Vec<&Entry> =
+        entries.iter().filter(|entry| !catalogue::is_folded(entry) && (entry.own || keep(entry) || state_of(entry) != State::NotFound)).collect();
     let place = |entry: &Entry| welcome::Agent::all().iter().copied().position(|agent| agent.title() == entry.name).unwrap_or(usize::MAX);
     // Stable: what is equally placed stays in the order the catalogue has it.
     shown.sort_by_key(|entry| (!entry.own, state_of(entry) == State::NotFound, place(entry)));
@@ -1112,5 +1114,16 @@ mod tests {
         // A step that is taken changes how a row stands and not where it stands.
         let signed_in = |entry: &Entry| if entry.id == "Codex" { State::Ready } else { state_of(entry) };
         assert_eq!(listed(&entries, &signed_in, &|_| false).iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(), ids(&|_| false));
+    }
+
+    /// Cursor Agent and Grok are one program where Grok Build's updater has run: the list has it once, under Grok, and an agent of your own that runs it is still yours and still listed.
+    #[test]
+    fn one_program_that_has_two_names_is_listed_once_and_an_agent_of_your_own_is_left_alone() {
+        let entries = vec![entry("Cursor Agent", false), entry("Grok", false), entry("Cursor Agent (work)", true)];
+        let state_of = |_: &Entry| State::Ready;
+        let ids = || listed(&entries, &state_of, &|_| true).iter().map(|entry| entry.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(), ["Cursor Agent (work)", "Cursor Agent", "Grok"], "two files, two agents");
+        let _same = crate::vendors::cursor::kind::forced_twins(true);
+        assert_eq!(ids(), ["Cursor Agent (work)", "Grok"], "one file: Cursor Agent is Grok, listed once, even though the config asked for it to open as a Thread");
     }
 }

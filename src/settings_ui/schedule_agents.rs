@@ -25,6 +25,10 @@ pub(super) fn chips(entries: &[Entry], named: Option<&str>, state_of: &dyn Fn(&E
     // Each chip with whether the entry it was made of is the person's own.
     let mut list: Vec<(AgentChip, bool)> = Vec::new();
     for (entry, state, _) in catalogue::picking_order(entries, named, state_of) {
+        // Cursor Agent and Grok are one program where Grok Build's updater has run (`catalogue::is_folded`): one chip for it.
+        if catalogue::is_folded(entry) {
+            continue;
+        }
         let Some(card) = crate::vendors::by_name(&entry.name) else { continue };
         let word = card.spec().tui_binary;
         let chip = AgentChip { word, name: entry.name.clone(), state: state.short_word() };

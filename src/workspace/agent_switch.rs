@@ -239,6 +239,15 @@ fn word_of(state: &catalogue::State) -> &'static str {
 /// list at all (the last line of it, `Add an agent…`, is the way to them). The agent in use is ticked, and stays a row where it is not a row (the person
 /// uninstalled it under an open Thread); one that is not in the catalogue (`who` names a program of its own) stands first, ticked.
 /// `left_of` is how much of its plan an agent has told it has left, where it has, and `open_of` how many panes of the window run it now.
+/// The person's table of the `+` menu with the ids of the entries that `folded` names added to what it hides, so that an agent that is another's second name is left out of the list as
+/// one the person hid is (and stays a row where a Thread is with it). The person's own `order` and `hidden` stand as they were.
+pub(super) fn with_folded_hidden(menu: &AgentMenu, entries: &[catalogue::Entry], folded: &dyn Fn(&catalogue::Entry) -> bool) -> AgentMenu {
+    let mut menu = menu.clone();
+    let extra: Vec<String> = entries.iter().filter(|entry| folded(entry) && !menu.is_hidden(&entry.id)).map(|entry| entry.id.clone()).collect();
+    menu.hidden.extend(extra);
+    menu
+}
+
 /// What the person said of the list (`[agent_menu]`, `config::AgentMenu`) is the plain list below: see `agent_rows_arranged`.
 #[cfg(test)]
 pub(super) fn agent_rows(
@@ -547,7 +556,8 @@ impl Workspace {
         // The panes of this window that run an agent now, by the names they tell (`agents`: a Thread's agent, a program's own name).
         let here = self.agents(cx);
         let open_of = |entry: &catalogue::Entry| here.iter().filter(|agent| agent.outside.is_none() && agent.gone.is_none() && same_agent(entry, &agent.name)).count();
-        let mut list = agent_rows_arranged(&merged.entries, named.as_deref(), last.as_deref(), &log.who, &state_of, &left_of, &open_of, &self.config.agent_menu);
+        let menu = self.agent_menu_here(&merged.entries);
+        let mut list = agent_rows_arranged(&merged.entries, named.as_deref(), last.as_deref(), &log.who, &state_of, &left_of, &open_of, &menu);
         list.carries = said_something(log);
         list.level = self.handoff_choice(id, cx).0;
         // A Thread that has said nothing can be a shell: the row `Terminal` heads its list (`pick_terminal`).
@@ -594,6 +604,15 @@ impl Workspace {
             .collect()
     }
 
+    /// The person's table of the `+` menu with the agents that are folded into another (`catalogue::is_folded`: Cursor Agent where its program is Grok's too) hidden as well, so that one program is listed
+    /// once. Hidden here means what it means for the person's own table: left out of the list except where a Thread is with it now. Only in the window of this Mac, whose files are the ones that were looked at.
+    fn agent_menu_here(&self, entries: &[catalogue::Entry]) -> AgentMenu {
+        if self.machine.is_some() {
+            return self.config.agent_menu.clone();
+        }
+        with_folded_hidden(&self.config.agent_menu, entries, &catalogue::is_folded)
+    }
+
     /// The rows of the page's tiles, with `lit` marked. The look at the agents is made once a second (`StartKept`): the page is drawn at every frame.
     fn start_rows(&self, named: Option<&str>, lit: Lit) -> AgentList {
         let mut kept = self.start_kept.borrow_mut();
@@ -610,7 +629,8 @@ impl Workspace {
         };
         let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
         // No agent is in use and none was used last for the order of the list: it is the order of the page and does not move with a press.
-        let mut list = agent_rows_arranged(&kept.merged.entries, named, None, "", &state_of, &left_of, &|_| 0, &self.config.agent_menu);
+        let menu = self.agent_menu_here(&kept.merged.entries);
+        let mut list = agent_rows_arranged(&kept.merged.entries, named, None, "", &state_of, &left_of, &|_| 0, &menu);
         let chosen = match lit {
             Lit::Thread(_) | Lit::Shell => None,
             // The page lights the agent that a new tab takes: one that asked to sign in here and has said nothing since stands aside for the page as it does for the tab (`as_asked`).
@@ -655,7 +675,7 @@ impl Workspace {
         let candidates: Vec<(Candidate, &catalogue::Entry)> = merged
             .entries
             .iter()
-            .filter(|entry| entry.kind == EntryKind::Acp && !same_agent(entry, &who))
+            .filter(|entry| entry.kind == EntryKind::Acp && !same_agent(entry, &who) && !catalogue::is_folded(entry))
             .filter_map(|entry| {
                 let agent = vendor_of(entry)?;
                 let (installed, signed_in) = continue_with::standing_of(&catalogue::standing(entry, &dirs, &self.found));

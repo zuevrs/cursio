@@ -681,6 +681,10 @@ pub fn available(candidates: &[Agent], found: &HashSet<String>, local: bool) -> 
             if lacks_own_program(agent, found) {
                 return None;
             }
+            // Cursor Agent and Grok are one program where Grok Build's updater has run (`vendors::cursor::kind::is_grok_here`): offered once, as Grok. Only on this Mac, whose files are the ones looked at.
+            if local && crate::vendors::by_name(&agent.name) == Some(crate::vendors::VendorId::Cursor) && crate::vendors::cursor::kind::is_grok_here() {
+                return None;
+            }
             let agent = &as_started_here(agent, local)?;
             match (here(&agent.command), agent.twin.as_deref().is_some_and(here)) {
                 (true, true) => Some(agent.clone()),

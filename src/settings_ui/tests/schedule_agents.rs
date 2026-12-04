@@ -57,6 +57,21 @@ fn the_agents_that_are_here_are_chips_with_the_program_that_starts_each_and_the_
 }
 
 #[test]
+fn one_program_that_has_two_names_is_one_chip() {
+    // Cursor Agent and Grok are one file where Grok Build's updater has run: the form offers it once, as Grok.
+    let entries = all();
+    let state = here(&[("Cursor Agent", State::Ready), ("Grok", State::Ready)]);
+    let names = || {
+        let mut names: Vec<String> = chips(&entries, None, &state).into_iter().map(|chip| chip.name).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names(), ["Cursor Agent", "Grok"], "two files, two chips");
+    let _same = crate::vendors::cursor::kind::forced_twins(true);
+    assert_eq!(names(), ["Grok"]);
+}
+
+#[test]
 fn the_chips_say_each_state_in_the_one_word_of_the_catalogue() {
     // MENDED (`build162_agent_list_plain`): this was named for the words that the Thread's list of agents had for the same states, and it has none now but `Sign in` and
     // `Failed`, where something is to be done (`agent_switch::word_of`). The chips keep the table of the catalogue, `State::short_word`.

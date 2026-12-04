@@ -3,7 +3,7 @@
 //! though it is hidden. No agent runs: the agents are the person's own, whose programs are looked for and not started.
 
 use super::agent_door_tests::{begins_a_thread, window_of};
-use super::agent_switch::agent_rows_arranged;
+use super::agent_switch::{agent_rows_arranged, with_folded_hidden};
 use super::agent_switch_tests::own_catalogue;
 use super::*;
 use crate::testkit::agent_sheet::test_home::TestHome;
@@ -86,6 +86,23 @@ fn an_agent_that_is_hidden_is_left_out_unless_a_thread_is_with_it() {
     assert_eq!(rows(Some("Beta"), None, "Alpha", &hidden), ["alpha", "gamma"]);
     // Hidden and named in the order: left out all the same.
     assert_eq!(rows(None, None, "", &menu(&["beta", "alpha"], &["beta"])), ["alpha", "gamma", "echo"]);
+}
+
+#[test]
+fn an_agent_that_is_another_ones_second_name_is_left_out_as_a_hidden_one_is_and_stays_a_row_where_a_thread_is_with_it() {
+    let entries = four();
+    let beta_is_a_second_name = |entry: &Entry| entry.id == "beta";
+    // The person's own table stands as it was, and the folded agent is added to what it hides (once, though the person hid it too).
+    let table = with_folded_hidden(&menu(&["gamma"], &["echo"]), &entries, &beta_is_a_second_name);
+    assert_eq!((table.order.clone(), table.hidden.clone()), (vec!["gamma".to_string()], vec!["echo".to_string(), "beta".to_string()]));
+    assert_eq!(with_folded_hidden(&menu(&[], &["beta"]), &entries, &beta_is_a_second_name).hidden, ["beta"]);
+    // Nothing is folded: the table is the person's, as it was.
+    assert_eq!(with_folded_hidden(&menu(&["gamma"], &["echo"]), &entries, &|_| false), menu(&["gamma"], &["echo"]));
+    // The list leaves it out, and keeps it where a Thread is with it.
+    let table = with_folded_hidden(&menu(&[], &["echo"]), &entries, &beta_is_a_second_name);
+    let list = |who: &str| ids(&agent_rows_arranged(&entries, None, None, who, &state, &|_| None, &|_| 0, &table));
+    assert_eq!(list("Alpha"), ["alpha", "gamma"]);
+    assert_eq!(list("Beta"), ["beta", "alpha", "gamma"]);
 }
 
 #[gpui_kit::test]

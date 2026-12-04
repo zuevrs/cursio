@@ -7,7 +7,8 @@
 //!
 //! The cards of Cursor Agent and of Grok both stay as they are, one for each name that a person knows the program by, and on an updated computer both run the same program, so both read
 //! this same line (a test holds the two readings together). What the kinds do NOT share is in `Words`, one place for each thing, and every consumer asks it by the kind: a start line is never
-//! built with a word that the program on the computer does not know.
+//! built with a word that the program on the computer does not know. What a person is OFFERED is another matter: where the two names are one file (`is_grok_here`), the lists that offer an agent
+//! show it once, as Grok, and a Thread or a profile that names Cursor Agent keeps working.
 //!
 //! What is known of the unified program is its `--help` of 2.0.9 and what its `acp` answered with no sign-in (`initialize`, then `session/new` refused with `Authentication required`); no
 //! output of its `models`, `persist` or `login` was read. A fact that is still owed says `?` in the doc of the field that needs it.
@@ -224,6 +225,64 @@ pub fn refresh() {
     }
 }
 
+// ---- the two names of one program --------------------------------------------------------------
+
+/// What `is_grok_here` found, and when.
+static TWINS: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+
+thread_local! {
+    /// What a test says of the two names, for its own thread (`forced_twins`); nothing outside a test ever sets it.
+    static FORCED_TWINS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether two paths are one file as a person's shell sees it: the same file once every link on the way is followed. A path that is not there is no file, so two missing names are not one.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Whether the program that `cursor-agent` names on this computer is the file that `grok` names too. Cursor is Grok Build since 2026-11-30, and the updater that brings the new program makes the old name
+/// and the new one links to the same file (`~/.local/bin/cursor-agent` and `grok` both lead to `~/.grok/bin/agent-host`), so what a person runs under either name is one agent. Where it is so, the window
+/// lists that one agent once, under the name Grok (`catalogue::is_folded`); where the two names lead to two files (an old Grok next to Cursor's own program), or one of them is not here, nothing is folded.
+/// Asked of the disk at most once a minute, with nothing run; in a test it is what the test said (`forced_twins`).
+pub fn is_grok_here() -> bool {
+    if cfg!(test) {
+        return FORCED_TWINS.with(|forced| forced.get()).unwrap_or(false);
+    }
+    if let Ok(memo) = TWINS.lock()
+        && let Some((at, same)) = *memo
+        && at.elapsed() < MEMO_FOR
+    {
+        return same;
+    }
+    let dirs = crate::agents::search_dirs();
+    let same = match (crate::agents::find(SPEC.tui_binary, &dirs), crate::agents::find(VendorId::Grok.spec().tui_binary, &dirs)) {
+        (Some(cursor), Some(grok)) => same_file(&cursor, &grok),
+        _ => false,
+    };
+    if let Ok(mut memo) = TWINS.lock() {
+        *memo = Some((Instant::now(), same));
+    }
+    same
+}
+
+/// What a test says of the two names, on its own thread, until the guard is dropped (`forced_twins`).
+#[cfg(test)]
+pub(crate) struct ForcedTwins;
+
+/// A test says whether `cursor-agent` and `grok` are one file on the computer, for its own thread, so that no real program or folder is asked.
+#[cfg(test)]
+pub(crate) fn forced_twins(same: bool) -> ForcedTwins {
+    FORCED_TWINS.with(|forced| forced.set(Some(same)));
+    ForcedTwins
+}
+
+#[cfg(test)]
+impl Drop for ForcedTwins {
+    fn drop(&mut self) {
+        FORCED_TWINS.with(|forced| forced.set(None));
+    }
+}
+
 /// What a test says the program is, on its own thread, until the guard is dropped (`forced`).
 #[cfg(test)]
 pub(crate) struct Forced;
@@ -245,3 +304,7 @@ impl Drop for Forced {
 #[cfg(test)]
 #[path = "kind_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "kind_fold_tests.rs"]
+mod fold_tests;

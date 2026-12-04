@@ -67,9 +67,18 @@ pub fn rows() -> Vec<Row> {
             }
         })
         .collect();
+    one_row_for_one_program(&mut rows, crate::vendors::cursor::kind::is_grok_here());
     // The agents that are here come first, as they are the ones to be done something about; each group keeps its order.
     rows.sort_by_key(|row| !row.here);
     rows
+}
+
+/// Cursor Agent and Grok are one program where Grok Build's updater has run (`one`: `vendors::cursor::kind::is_grok_here`): the first screen shows it once, as Grok, and Continue sets one agent up.
+/// What Cursor's own folders hold is left as it is; the row is only not drawn.
+fn one_row_for_one_program(rows: &mut Vec<Row>, one: bool) {
+    if one {
+        rows.retain(|row| row.agent != Agent::Cursor);
+    }
 }
 
 // ---- how to tell that an agent is signed in ------------------------------------------------------------------------
@@ -557,6 +566,16 @@ mod tests {
 
     // The words of a status command that ends 0 either way, and the stand-ins that are asked it.
     mod sign_in_words;
+
+    #[test]
+    fn one_program_that_has_two_names_has_one_row_on_the_first_screen() {
+        let row = |agent: Agent| Row { agent, here: true, program: None, probe: Probe::Pending, hooks: Standing::Done, place: String::new() };
+        let mut rows = vec![row(Agent::Claude), row(Agent::Cursor), row(Agent::Grok)];
+        one_row_for_one_program(&mut rows, false);
+        assert_eq!(rows.len(), 3, "two files, two agents");
+        one_row_for_one_program(&mut rows, true);
+        assert_eq!(rows.iter().map(|row| row.agent).collect::<Vec<_>>(), [Agent::Claude, Agent::Grok], "one file: Cursor Agent is Grok");
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-firstrun-{name}-{}", std::process::id()));

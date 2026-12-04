@@ -1680,6 +1680,14 @@ pub fn picking_order<'a>(entries: &'a [Entry], named: Option<&str>, state_of: &d
     rows
 }
 
+/// Whether the entry is Cursor Agent's and the program it runs is the file that Grok's runs too on this Mac (`kind::is_grok_here`): Cursor is Grok Build since 2026-11-30, so a list that OFFERS an agent
+/// shows that one program once, under Grok's entry, and not twice under two names. Only offering lists ask it: the entry stays in the catalogue, so that what names it (a saved profile, a Thread
+/// that runs under it, the default agent of a folder) still finds it, and so do the first run's setup, the doctor and `Leave`. Nothing is folded for an entry of the person's own, whatever it runs,
+/// and nothing for a window on another computer, whose files this Mac does not see (the caller says so: it is the one that knows the window).
+pub fn is_folded(entry: &Entry) -> bool {
+    !entry.own && crate::vendors::by_name(&entry.name) == Some(crate::vendors::VendorId::Cursor) && crate::vendors::cursor::kind::is_grok_here()
+}
+
 /// One coding agent as `cursio agent list` reports it: one of the cards (the agents Cursio knows), or (b860) an agent that is no card, which the person added in the
 /// config or which the table of `agents.rs` knows and which is installed. For a card `command` is its program; for the others it is the command
 /// line as the window would start it, which is what `agent start` is given to start it in the same way.
