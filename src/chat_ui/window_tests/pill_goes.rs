@@ -1,6 +1,6 @@
 //! The pill over the field goes while the line after the last row stands (the owner's A933a: two things said `Working` at once, the pill at the field and the line under the
 //! last row). The line comes 300 ms after Send, so no frame is bare for longer than that; and the pill stays where the line does not say what it says: the wait for the provider
-//! (the pill's own sentence), the pane that is veiled while its computer comes back, and the helpers that run with no roster told (the words that only the pill has).
+//! (the pill's own sentence) and the pane that is veiled while its computer comes back; the helpers that run are counted by the chip of the agents.
 //! No agent runs: the Thread is told by hand, and the time is the window's motion clock, moved by the test.
 
 use super::live_line::{at_send, began, drawn, hear, pass};
@@ -62,7 +62,8 @@ fn the_pill_goes_where_the_line_stands_and_no_frame_has_neither_for_longer_than_
         let boxes = drawn(cx, handle, &view, 860.0, 900.0);
         assert!(boxes.contains_key("chat-edge") && boxes.contains_key("chat-reconnecting-line"), "the pill says that the computer is on its way back: {:?}", names_with(&boxes, "chat-"));
     }
-    // Helpers that run, with no roster told by the agent: the words of the pill are the one thing that the line does not say, so the pill stays for them.
+    // Helpers that run, with no roster told by the agent: the chip of the agents says how many work (`subagent_list`), so the pill has nothing of its own left to say for them. MENDED to the new
+    // fact: the pill used to stay for `1 subagent running`, the one thing that the line did not say.
     {
         let _clock = crate::widgets::step_clock_in_test();
         let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
@@ -71,13 +72,13 @@ fn the_pill_goes_where_the_line_stands_and_no_frame_has_neither_for_longer_than_
         hear(cx, handle, &terminal, &view, vec![began("h1", "Look through the repo", crate::activity::SUBAGENT)]);
         pass(400);
         let boxes = drawn(cx, handle, &view, 860.0, 900.0);
-        assert!(boxes.contains_key("chat-edge") && boxes.contains_key("chat-subagents"), "the pill keeps what only it says, `1 subagent running`: {:?}", names_with(&boxes, "chat-"));
+        assert!(boxes.contains_key("chat-foot-chip-agents") && !boxes.contains_key("chat-subagents"), "the chip says the count and the strip over the field does not say it again: {:?}", names_with(&boxes, "chat-"));
     }
 }
 
 /// How many helpers are at work is said once (b3983): where the live words of the pill count them (`Running 2 subagents`, which the batch of their calls says in its head) the strip that counts
 /// them again (`2 subagents running`) is not drawn, so the number stands in one place and the pill goes where the batch says it. The one helper above is told by what it was sent to do and
-/// not by a count, so its strip stays.
+/// not by a count, and the chip of the agents says it (`1 working`).
 #[gpui_kit::test]
 fn the_count_of_helpers_at_work_is_said_in_one_place_and_the_pill_does_not_count_them_a_second_time(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();

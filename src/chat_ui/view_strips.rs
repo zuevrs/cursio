@@ -154,11 +154,6 @@ impl ChatView {
         self.todos_open = open;
     }
 
-    /// A press on the head of the roster in its card (`chat-subagents-pill`) shuts the card of the agents.
-    pub(crate) fn toggle_subagents(&mut self, cx: &mut Context<Self>) {
-        self.foot_toggle(foot_row::Slot::Chip(foot_row::Kind::Agents), cx);
-    }
-
     /// Steers a subagent from its row of the roster (`chat-subagent-steer-{id}`), for an agent that takes it (`Event::Steerable`). With nothing
     /// written the field is given the start of the words (`Steer explore#a-1: `) and the caret goes to its end: nothing is sent, and no
     /// note says that something was. With words written, they are sent to the subagent, once, as the steering of that subagent: they are
@@ -240,49 +235,6 @@ impl ChatView {
             forget_named("chat-todo-");
         }
         Some(rich::todos_drawer(&phases, self.todos_open, moving, self.theme, &self.mono, &cx.entity().downgrade()))
-    }
-
-    /// The subagents of the roster as the window knows them: what a person stopped is stopped here before the roster is asked whether anything is at
-    /// work (jobs that were all cancelled go with the turn), and whether the turn goes on.
-    fn roster_now(&self, cx: &App) -> (Vec<crate::acp::plan::Subagent>, bool) {
-        let (mut agents, working) = self.terminal.read(cx).chat().map(|log| (log.subagents.clone(), log.working.is_some())).unwrap_or_default();
-        // What the agent told as a background task of its own is a row of the tray (`tray::tasks_of`): the chip `Agents` counts the agents, and the same task is not in two places.
-        agents.retain(|sub| !tray::is_task(sub));
-        for sub in &mut agents {
-            if self.cancelled_subagents.contains(&sub.id) {
-                sub.status = crate::acp::plan::AgentStatus::Aborted;
-                if let Some(glance) = &mut sub.glance {
-                    glance.tool = None;
-                }
-            }
-        }
-        (agents, working)
-    }
-
-    /// How the roster of subagents stands where it is shown (`chat::roster_shown`): how many it lists, the ones that are over too (a turn that goes on has the
-    /// roster though every subagent in it has ended, to say how they came out), how many of them are at work now, and whether one failed. What the chip `Agents`
-    /// counts and says of them with the panes that the Thread started (`foot_row::AgentsFacts`); nothing where the roster is not shown.
-    pub(super) fn subagents_standing(&self, cx: &App) -> (usize, usize, bool) {
-        use crate::acp::plan::AgentStatus;
-        let (agents, working) = self.roster_now(cx);
-        if !chat::roster_shown(&agents, working) {
-            return (0, 0, false);
-        }
-        let running = agents.iter().filter(|sub| !sub.status.is_over()).count();
-        (agents.len(), running, agents.iter().any(|sub| matches!(sub.status, AgentStatus::Failed)))
-    }
-
-    /// The roster of the agents that this Thread's agent runs (`chat-subagents-pill` / `chat-subagents-roster`) while a turn goes on and
-    /// `ChatLog.subagents` is non-empty, and after it only while one of them is at work (`chat::roster_shown`): the card of the chip `Agents`, open to
-    /// its rows. Its head is the card's own and a press on it shuts the card.
-    pub(super) fn subagents_roster(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (agents, working) = self.roster_now(cx);
-        if !chat::roster_shown(&agents, working) {
-            forget_named("chat-subagents-");
-            forget_named("chat-subagent-");
-            return None;
-        }
-        Some(rich::subagents_roster(&agents, true, self.can_steer_subagents(cx), self.theme, &self.mono, &cx.entity().downgrade(), &self.family_room()))
     }
 
     /// The lines that wait for their turn: those of the Thread, and after them what waits for the agent to come up (`held`); how many are the
@@ -614,7 +566,7 @@ impl ChatView {
         // The window tells one Thread's work by ONE moving thing (A829, `work_motion`): while the live line stands under the last row of the Thread, the line moves and says what
         // the agent does and for how long. The pill over the field then said the same word and the same seconds a second time, as a still dot (the owner's A933a, «нужен ли этот чип
         // над чатом»), so it is not drawn: a Thread scrolled off its end has the `Latest` pill, and a turn that is done before the line comes (`live_line::COME_AFTER`) shows nothing,
-        // as the line already does. The pill stays for what the line does not say: the helpers at work (`chat-subagents`, where the agent has told no roster) and the provider that is
+        // as the line already does. The pill stays for what the line does not say: the provider that is
         // asked again (omp waits, `retry_line`), where nothing else tells the work, so the dots turn and the pill is as it was, and the capsule of a question that the agent does not
         // wait for (`later_ask`, N12): it stands at the end of this pill and has no other home, so a Thread that has one keeps the pill.
         let told = live_line::Standing::of(log, false).stands();
@@ -625,8 +577,9 @@ impl ChatView {
         } else {
             self.tree.running(&log.items)
         })
-        // Where the live words of the pill already count the helpers (`Running 2 subagents`) the strip does not count them again (b3983).
-        .filter(|_| log.subagents.is_empty() && !live_line::pill_counts_helpers(log));
+        // Where the live words of the pill already count the helpers (`Running 2 subagents`) the strip does not count them again (b3983), nor where the chip of the agents does (`2 working`,
+        // `subagent_list`: it counts the helpers of every agent, with a roster told or not).
+        .filter(|_| log.subagents.is_empty() && !live_line::pill_counts_helpers(log) && self.sub_listing(cx).working() == 0);
         if told && retry.is_none() && subagents.is_none() && log.later.is_empty() && super::list_slots::last_drawn(&self.slots).is_some() {
             forget_named("chat-subagents");
             return None;

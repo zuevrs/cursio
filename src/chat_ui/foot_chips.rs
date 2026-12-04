@@ -242,12 +242,13 @@ impl ChatView {
     /// What the chip `Agents` is told of the helpers: how many the tray lists, the ones that are over too (the subagents of the roster while it is shown, and every pane
     /// that this Thread started and that is still open), how many of them are at work, whether one asks or failed, and whether a start was refused by the caps.
     fn agents_facts(&self, family: &super::family_bar::FamilyCounts, cx: &App) -> foot_row::AgentsFacts {
-        let (subs, subs_running, subs_failed) = self.subagents_standing(cx);
+        let list = self.sub_listing(cx);
         foot_row::AgentsFacts {
-            started: subs + family.open,
-            running: subs_running + family.running,
-            asks: !family.asking.is_empty(),
-            failed: subs_failed || family.failed,
+            started: list.total() + family.open,
+            running: list.working() + family.running,
+            helpers_working: list.working(),
+            asks: list.asks() || !family.asking.is_empty(),
+            failed: list.failed() || family.failed,
             refused: family.refused,
             run: family.run,
             run_waits: family.run_waits,
@@ -369,6 +370,8 @@ impl ChatView {
             forget_named("chat-subagents-");
             forget_named("chat-subagent-");
             forget_named("chat-family-");
+            // `Stop all` that was pressed once and not confirmed is forgotten with the card it was pressed in.
+            self.subs.confirming = false;
         }
         if open != Some(Slot::Chip(Kind::Queue)) {
             forget_named("chat-queued-");
@@ -407,8 +410,12 @@ impl ChatView {
             Some(Slot::Chip(Kind::Plan)) => plan.card.map(|card| vec![card]),
             // The helpers of the agents: the roster of the subagents and the panes the Thread started, in the ground of a tray (`chrome`; the rows have no frame of their own, `family_bar`).
             Some(Slot::Chip(Kind::Agents)) => {
-                let rows: Vec<AnyElement> = self.subagents_roster(cx).into_iter().chain(self.family_bar(window, cx)).collect();
-                (!rows.is_empty()).then(|| vec![self.chrome(div().w_full().min_w_0().flex().flex_col().gap(px(S1)).children(rows).into_any_element())])
+                // The list of the helpers that work and worked (`subagent_list`) is a card of its own; the panes that the Thread started stand under it in the ground of a tray (`chrome`).
+                let listing = self.sub_listing(cx);
+                let plate = self.subagents_plate(&listing, cx);
+                let panes = self.family_bar(window, cx).map(|rows| self.chrome(div().w_full().min_w_0().flex().flex_col().gap(px(S1)).child(rows).into_any_element()));
+                let parts: Vec<AnyElement> = plate.into_iter().chain(panes).collect();
+                (!parts.is_empty()).then_some(parts)
             }
             Some(Slot::Chip(Kind::Queue)) => self.queued_strip(cx).map(|strip| vec![strip]),
             Some(Slot::Chip(Kind::Files)) => self.suggestions_card(files, error, cx).map(|card| vec![card]),

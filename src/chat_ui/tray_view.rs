@@ -30,7 +30,7 @@ impl ChatView {
     }
 
     /// The background tasks that the agent told as tasks of its own and that the tray lists under the programs (`tray::tasks_of`), or none where the tray may not stand.
-    fn tray_tasks_now(&self, asking: bool, cx: &App) -> Vec<TaskRow> {
+    pub(super) fn tray_tasks_now(&self, asking: bool, cx: &App) -> Vec<TaskRow> {
         match self.terminal.read(cx).chat() {
             Some(log) if tray::may_stand(log.over, self.still, asking) => tray::tasks_of(&log.subagents),
             _ => Vec::new(),

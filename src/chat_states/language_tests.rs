@@ -1,7 +1,7 @@
 //! The Thread's states, the Welcome, the controls that every page shares, the notifications, the updates and the words of an error in the language of
 //! the window (the last slice of the language layer): a text is the words of the window and keeps its English as its key, and what the engine, a
 //! script, the config and the shell know a text by does not follow the language. With Russian forced the tests read the real `i18n/ru.tsv`, so the
-//! rows they name are the ones that are in it (the limits, the count of processes, the roster of the working agents, the sentence of a start that
+//! rows they name are the ones that are in it (the limits, the count of processes, the count of the working agents, the sentence of a start that
 //! was given up on, and the note of a press that could not be carried out).
 
 use super::*;
@@ -22,7 +22,6 @@ fn with_english_every_text_of_the_states_is_what_its_code_wrote() {
     assert_eq!((PROCESSES.count(1), PROCESSES.count(3)), ("1 process".to_string(), "3 processes".to_string()));
     assert_eq!(PROCESSES.did_not_stop("not allowed"), "It did not stop: not allowed");
     assert_eq!(PROCESSES.did_not_stop(""), "It did not stop");
-    assert_eq!(AGENTS_WORKING.roster(1, 2), "Agents 1 of 2 working");
     assert_eq!(AGENTS_WORKING.count(2), "2 working");
 }
 
@@ -65,7 +64,6 @@ fn a_sentence_with_a_hole_is_the_whole_sentence_of_the_table_with_the_name_put_i
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(PROCESSES.did_not_stop("нет прав"), "Процесс не остановился: нет прав");
     assert_eq!(PROCESSES.did_not_stop(""), "Процесс не остановился", "a reason of nothing leaves no colon hanging");
-    assert_eq!(AGENTS_WORKING.roster(1, 2), "Агенты: в работе 1 из 2", "the name of the list is its own row and the sentence puts it in");
     assert_eq!(AGENTS_WORKING.count(3), "3 в работе");
     // Two whole sentences joined by a full stop, each with the words of its row: the one with a hole, and the ones that are a text kept in a const.
     assert_eq!(words::limit(LimitKind::Rate, Some("2h")), "Достигнут лимит запросов. Повторите через 2h");

@@ -84,6 +84,9 @@ pub(super) struct AgentsFacts {
     pub started: usize,
     /// How many of them are at work now: the subagents that run, and the panes that the Thread started that work, wait for the person or are on their way up.
     pub running: usize,
+    /// How many of those are the Thread's own helpers and programs, the ones that its list shows (`subagent_list`): where there are any the chip says `N working`, and where only panes work it
+    /// says what it always did (`Agents 3`), since a pane is an agent of its own in a pane of its own.
+    pub helpers_working: usize,
     /// Whether one of the panes that the Thread started asks the person something.
     pub asks: bool,
     /// Whether one of the panes that the Thread started failed.
@@ -269,7 +272,10 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     if facts.agents.started > 0 || facts.agents.refused || facts.agents.run {
         // The count is every helper that was started, the ones that are over too, and the dot is the state of the one that most wants a look (`agents_dot`). With none started the
         // chip is the refusal's (`Agents`) or the run's (`Workflow`): the card behind it is the same.
-        let text = if facts.agents.started > 0 {
+        // What is at work in the Thread's own list says so (`2 working`: Cursor's pill, a count of what works and nothing else); the pill that holds only what ended, or only panes, says how many there are (`Agents 3`).
+        let text = if facts.agents.helpers_working > 0 {
+            tr_f!("{n} working", n = facts.agents.running)
+        } else if facts.agents.started > 0 {
             tr_f!("Agents {}", facts.agents.started)
         } else if facts.agents.run && !facts.agents.refused {
             tr!("Workflow").to_string()

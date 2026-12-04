@@ -143,6 +143,8 @@ impl ChatView {
         self.revert_confirm = None;
         self.revert_ask = None;
         self.cancelled_subagents.clear();
+        // The list of helpers and the panel of one of them belong to the Thread that was left.
+        self.subs = super::subagent_list::Hold::default();
         self.arrived.clear();
         self.unread = 0;
         // The earlier prompts go below what the Thread said; the log is not borrowed any more.

@@ -1680,6 +1680,7 @@ impl ChatView {
                 .children(self.side_card((margin, margin), cx))
                 .children(self.btw_card())
                 .children(self.table_layer(cx))
+                .children(self.subagent_view_layer(cx))
                 .children(self.link_ask_layer(cx)),
             || "chat".to_string(),
         )

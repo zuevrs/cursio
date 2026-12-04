@@ -387,6 +387,8 @@ mod later_ask;
 mod sign_in_way;
 // The card of a subagent that an agent runs by itself, one for each from the first: a mark, the title, one line of what it does now, the subagents it started under it, and what it opens to.
 mod subagent_card;
+mod subagent_list;
+mod subagent_view;
 // What a helper's own Thread says: whose helper it is and the brief that it was sent, and where each answer went.
 mod helper_intro;
 // The comments that were put on lines of a change as ONE chip in the field and in the message that was sent: `Review` over `3 comments · 2 files` (`b2077`).
@@ -1561,6 +1563,8 @@ pub struct ChatView {
     tray_own_open: bool,
     /// Subagent ids that the user explicitly cancelled from the roster bar.
     cancelled_subagents: HashSet<String>,
+    /// What the window keeps of the list of the Thread's helpers and of the side view of one of them (`subagent_list`, `subagent_view`).
+    subs: subagent_list::Hold,
     /// The roster of the panes that this chat started (see `family_bar`).
     family: family_bar::Roster,
     /// Cached `(cwd, branch)` for `surroundings` so rendering does not hit the filesystem on every frame.
@@ -2290,6 +2294,7 @@ impl ChatView {
             todos_open: true,
             tray_own_open: false,
             cancelled_subagents: HashSet::new(),
+            subs: subagent_list::Hold::default(),
             family: family_bar::Roster::default(),
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),

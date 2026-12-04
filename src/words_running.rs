@@ -59,13 +59,11 @@ pub(crate) const PROCESSES: Processes = Processes {
     unnamed: tr_const!("Unnamed process"),
 };
 
-/// What an agent that works is called: the word that its state says, and the lines that count the agents that do. Its two texts are English keys, as the
+/// What an agent that works is called: the word that its state says, and the line that counts the agents that do. Its text is the English key of its words, as the
 /// table of the processes has them.
 pub(crate) struct AgentsWorking {
     /// The state of an agent that is at its turn: what the live pill of a Thread says, and the Board's column.
     pub(crate) working: &'static str,
-    /// What a list of agents is called when it counts them.
-    pub(crate) name: &'static str,
 }
 
 impl AgentsWorking {
@@ -73,15 +71,9 @@ impl AgentsWorking {
     pub(crate) fn count(&self, n: usize) -> String {
         tr_f!("{n} working", n = n)
     }
-
-    /// The roster of the Agents card: `Agents 1 of 2 working`.
-    pub(crate) fn roster(&self, working: usize, total: usize) -> String {
-        tr_f!("{name} {working} of {total} working", name = tr!(self.name), working = working, total = total)
-    }
-
 }
 
-pub(crate) const AGENTS_WORKING: AgentsWorking = AgentsWorking { working: tr_const!("Working"), name: tr_const!("Agents") };
+pub(crate) const AGENTS_WORKING: AgentsWorking = AgentsWorking { working: tr_const!("Working") };
 
 #[cfg(test)]
 mod tests {
@@ -106,7 +98,6 @@ mod tests {
         ("Programs in this pane", Find::Part, "`PROCESSES.in_this_pane`"),
         ("Running in this pane", Find::Part, "`PROCESSES.in_this_pane`"),
         ("Programs: {", Find::Part, "`PROCESSES.name`"),
-        ("Subagents {", Find::Part, "`AGENTS_WORKING.roster`"),
         ("{} running", Find::Whole, "`PROCESSES.count`"),
         ("Asked to stop", Find::Part, "`PROCESSES.asked`"),
         ("Still running", Find::Part, "`PROCESSES.still_running`"),
@@ -179,7 +170,6 @@ mod tests {
         assert_eq!(PROCESSES.did_not_stop(""), "It did not stop", "a reason of nothing leaves no colon hanging");
         assert_eq!(PROCESSES.and_more(3), "and 3 more");
         assert_eq!(AGENTS_WORKING.count(2), "2 working");
-        assert_eq!(AGENTS_WORKING.roster(1, 2), "Agents 1 of 2 working");
         // The rail card's head `Agents · 2 working` is gone with its block (his A991g): the one row over the helpers says the count in `rail::kids_words`, and takes
         // the words `2 working` from `count` above.
     }

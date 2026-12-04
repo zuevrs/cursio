@@ -54,6 +54,11 @@ impl Tray {
         Tray { rows: each.into_iter().take(MOST_ROWS).map(Row::of).collect(), more }
     }
 
+    /// Every program of the list, oldest first, as the list of the Thread's helpers has them (`subagent_list`): it has no `and 3 more` line, and so it takes them all.
+    pub(super) fn all(left: &[Left]) -> Vec<Row> {
+        running::listed(left).into_iter().map(Row::of).collect()
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }

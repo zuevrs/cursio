@@ -270,7 +270,6 @@ mod family_cost;
 mod family_card;
 mod ask_card_calm;
 mod ask_card_keeps;
-mod roster_calm;
 mod plan_strip_calm;
 mod new_room_sheet;
 mod sheet_click_away;

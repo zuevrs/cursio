@@ -96,12 +96,6 @@ impl ChatView {
         self.family.source = Some(source);
     }
 
-    /// How wide the card of the chip `Agents` was drawn the last time, which the rows of its roster and of its family measure and say their words by
-    /// (`agent_row::width_mark`); the card is one column, so the two share the cell.
-    pub(super) fn family_room(&self) -> std::rc::Rc<std::cell::Cell<f32>> {
-        self.family.room.clone()
-    }
-
     /// The window tells how to ask whether a pane is in it still (the lead that sent a prompt, whose name is a button while it is).
     pub fn set_pane_source(&mut self, source: PaneSource) {
         self.family.pane = Some(source);

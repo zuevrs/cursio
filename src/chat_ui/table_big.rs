@@ -54,7 +54,7 @@ impl ChatView {
 
     /// Puts away the sheet that is up over the Thread, when one is: what Escape does before it does anything else. Says whether there was one.
     pub(super) fn close_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.close_table_big(window, cx) || self.close_link_ask(window, cx)
+        self.close_table_big(window, cx) || self.close_subagent_view(window, cx) || self.close_link_ask(window, cx)
     }
 
     /// The sheet over the Thread while a table is open in it: a scrim that holds the pointer and puts the sheet away when it is pressed, and a card with the way to

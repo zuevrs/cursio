@@ -984,9 +984,8 @@ fn the_plan_the_agents_and_the_queue_are_chips_of_one_row_at_the_cards_edge_and_
                         assert!(!boxes.contains_key(divider), "a card has no line of its own at its end, {divider} {when}");
                     }
                     if chip == "chat-foot-chip-agents" {
-                        for docked in ["chat-subagents-pill", "chat-subagents-roster"] {
-                            as_wide_as_the_card(&boxes, docked, &when);
-                        }
+                        // The pin of the head's own width is deleted (`subagent_list`): the head of the list stands inside the room of the card, as the head of every card of the family does.
+                        as_wide_as_the_card(&boxes, "chat-subagents-roster", &when);
                     }
                     if chip == "chat-foot-chip-queue" {
                         // A queued line ends as far in from the card's edge as the card's own words are. MENDED to the new fact (build315): the last word of a line is Steer (or Send now), the

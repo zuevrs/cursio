@@ -37,7 +37,9 @@ fn a_task_of_the_agent_is_a_row_of_the_tray_and_has_a_stop_only_where_its_frame_
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_began(items));
     handle
         .update(cx, |_, window, cx| {
-            assert_eq!(view.read(cx).subagents_standing(cx), (0, 0, false), "the chip Agents counts agents: a task that the tray draws is not counted a second time");
+            // MENDED to the new fact (`subagent_list`): a task is no helper, and the list counts it as a row of its own kind, so that the chip says `2 working` while the tray draws the two rows.
+            assert_eq!(view.read(cx).subagents_standing(cx), (0, 0, false), "a task is no helper: no helper is told");
+            assert_eq!(view.read(cx).sub_listing(cx).working(), 2, "the list counts the two tasks that work");
             for width in [300.0, 420.0, 700.0] {
                 let boxes = drawn_at(window, cx, width);
                 let seen = names_with(&boxes, "chat-tray");

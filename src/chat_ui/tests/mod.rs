@@ -296,6 +296,8 @@ mod language_compares;
 mod steered_turn;
 // A helper that an agent's roster lists under the call that began it is one task in the line under the answer, not two.
 mod finished_children_under_a_call;
+// A subagent under a call that failed or was cut short is over with it, whatever its own row went on saying.
+mod subagent_under_failed_call;
 // The scenes that come with the app stand in the list of backdrops after the looks that are no scene.
 mod shipped_scenes_list;
 // The row of one call of Cursio's `pane_list` as five agents worded it, and as each card says it (b5380).

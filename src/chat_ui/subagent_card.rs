@@ -259,7 +259,7 @@ impl ChatView {
                 continue;
             }
             let state = lifecycle_state(&log.items, &self.tree, at, self.tree.state(&log.items, at));
-            let sub = tool.id.rsplit_once(':').map_or(tool.id.as_str(), |(_, sub)| sub);
+            let sub = sub_of(tool);
             let asking = state == ToolState::Running && asks_here(&log.items, &self.tree, at);
             standing.note(Phase::of(state, at < log.history, self.cancelled_subagents.contains(sub), asking));
         }
@@ -302,8 +302,14 @@ pub(super) fn model_line(kind: Option<&str>, model: Option<&str>, own: &str, tit
 // ---- what is in a card -----------------------------------------------------------------------------------------------------
 
 /// Whether a call began a subagent of its own, as a card: not one of the stages that an adapter tells of a child (`Start subagent NAME`), which are rows of the card that spawned it.
-fn is_a_card_call(tool: &Tool) -> bool {
+pub(super) fn is_a_card_call(tool: &Tool) -> bool {
     begins_a_helper(tool) && crate::acp::stage_of(&tool.title).is_none()
+}
+
+/// The id by which the agent knows the subagent that a card is: the card's own id where it is a plain call, and the part after the last `:` of `PARENT:SUBAGENT` (the id of a
+/// child of the roster) or of Codex's `SESSION:subagent:THREAD`. The roster is read by it, and so is the list of the Thread's helpers (`subagent_list`).
+pub(super) fn sub_of(tool: &Tool) -> &str {
+    tool.id.rsplit_once(':').map_or(tool.id.as_str(), |(_, sub)| sub)
 }
 
 /// The steps of a subagent split in two: the ones that began a subagent of their own (they are rows under the header) and the rest (they are what the card opens to).
@@ -316,6 +322,14 @@ pub(super) fn split_steps(items: &[Item], steps: &[usize]) -> (Vec<usize>, Vec<u
 /// start that no completion followed in a turn that is not over, says that it works still; an interruption stops it; and a call with no stages is as it was.
 pub(super) fn lifecycle_state(items: &[Item], tree: &tools::Tree, at: usize, own: ToolState) -> ToolState {
     use crate::acp::Stage;
+    // A call that failed or was cut short ended what it began: a subagent under it that nothing told the end of (OpenCode's roster never hears how its `task` failed) is over as the call
+    // is. One under a call that ended well may go on (a subagent started in the background), so that stays as it was said.
+    if own == ToolState::Running
+        && let Some(parent) = tree.parent(at)
+        && matches!(tree.state(items, parent), ToolState::Failed | ToolState::Stopped)
+    {
+        return tree.state(items, parent);
+    }
     if own != ToolState::Done {
         return own;
     }
@@ -385,23 +399,23 @@ pub(super) fn doing_now(items: &[Item], tree: &tools::Tree, at: usize, own: &str
 type Tip = Box<dyn Fn(&mut Window, &mut App) -> gpui_kit::AnyView>;
 
 /// A card, as the window reads it for one frame.
-struct Read {
-    phase: Phase,
-    mark: Mark,
-    title: String,
-    model: Option<ModelLine>,
-    status: Status,
+pub(super) struct Read {
+    pub(super) phase: Phase,
+    pub(super) mark: Mark,
+    pub(super) title: String,
+    pub(super) model: Option<ModelLine>,
+    pub(super) status: Status,
     /// The facts of its record (omp's): one line at the top of what the card opens to.
-    facts: Option<String>,
+    pub(super) facts: Option<String>,
     /// The id by which the agent knows the subagent where it takes a stop of each (`PARENT:SUBAGENT`), or the call's own id.
-    sub: String,
-    nested: Vec<usize>,
-    steps: Vec<usize>,
-    cut: Option<usize>,
-    family: tools::Family,
-    lines: Vec<Detail>,
-    stop: bool,
-    transcript: bool,
+    pub(super) sub: String,
+    pub(super) nested: Vec<usize>,
+    pub(super) steps: Vec<usize>,
+    pub(super) cut: Option<usize>,
+    pub(super) family: tools::Family,
+    pub(super) lines: Vec<Detail>,
+    pub(super) stop: bool,
+    pub(super) transcript: bool,
 }
 
 impl Read {
@@ -412,7 +426,7 @@ impl Read {
 }
 
 /// The call that begins a subagent and the state it is in, at the place `at`.
-fn call_at(view: &WeakEntity<ChatView>, at: usize, cx: &App) -> Option<(Tool, ToolState)> {
+pub(super) fn call_at(view: &WeakEntity<ChatView>, at: usize, cx: &App) -> Option<(Tool, ToolState)> {
     view.read_with(cx, |this, cx| {
         let log = this.terminal.read(cx).chat()?;
         match log.items.get(at) {
@@ -424,9 +438,10 @@ fn call_at(view: &WeakEntity<ChatView>, at: usize, cx: &App) -> Option<(Tool, To
     .flatten()
 }
 
-fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolState, cx: &App) -> Option<Read> {
+/// The card at `ix` as the window reads it now: how it stands, what it says, and what it opens to. The card of the Thread and the side view of it (`subagent_view`) are drawn from it.
+pub(super) fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolState, cx: &App) -> Option<Read> {
     let log = this.terminal.read(cx).chat()?;
-    let sub = tool.id.rsplit_once(':').map_or(tool.id.as_str(), |(_, sub)| sub).to_string();
+    let sub = sub_of(tool).to_string();
     let own = log.author_of(ix);
     let state = lifecycle_state(&log.items, &this.tree, ix, state);
     let asking = state == ToolState::Running && asks_here(&log.items, &this.tree, ix);
@@ -555,12 +570,13 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         );
     }
     if read.transcript {
-        let (id, card_id, door, probe) = (read.sub.clone(), tool.id.clone(), view.clone(), read.sub.clone());
+        let (card_id, door, probe) = (tool.id.clone(), view.clone(), read.sub.clone());
         ways.push(
             named(
-                thread_card::action(("chat-subagent-tree-transcript", ix), format!("subagent-transcript-{ix}"), tr!("Transcript"), dim).on_click(move |_: &ClickEvent, _, cx| {
+                // The words are read out of the agent's file by the side view as it opens (`subagent_view`), and shown there: the chip opens that view.
+                thread_card::action(("chat-subagent-tree-transcript", ix), format!("subagent-transcript-{ix}"), tr!("Transcript"), dim).on_click(move |_: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    door.update(cx, |this, cx| this.read_helper(id.clone(), card_id.clone(), cx)).ok();
+                    door.update(cx, |this, cx| this.open_subagent_view(card_id.clone(), window, cx)).ok();
                 }),
                 move || format!("chat-subagent-transcript-{probe}"),
             )
