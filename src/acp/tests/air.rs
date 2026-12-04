@@ -95,11 +95,18 @@ fn the_two_bridges_are_told_which_extensions_the_thread_takes() {
     for program in [CLAUDE, CODEX] {
         let talk = started(program);
         assert_eq!(talk.sent[0]["method"], "initialize");
+        // Mended to the new fact: Claude Code's card names `backgroundSubagents` besides, for its adapter then answers a prompt at the turn's result while a helper goes on
+        // (`claude_background_helpers.rs`); Codex's list is as it was.
+        let named = if program == CLAUDE {
+            json!(["sessionFailure", "recommendedValue", "asyncTasks", "diffPatch", "backgroundSubagents"])
+        } else {
+            json!(["sessionFailure", "recommendedValue", "asyncTasks", "diffPatch"])
+        };
         assert_eq!(
             talk.sent[0]["params"]["clientCapabilities"]["_meta"]["jetbrains"],
             // b2482 (the NEW fact): `asyncTasks` is named too, for the roster reads its frames (`async_tasks.rs`); the first two are as they were.
             // b2200 (the NEW fact): `diffPatch` is named too, for the card of a change reads the exact patch of it (`diff_patch.rs`); the three before it are as they were.
-            json!({"air": {"version": 1, "capabilities": ["sessionFailure", "recommendedValue", "asyncTasks", "diffPatch"]}}),
+            json!({"air": {"version": 1, "capabilities": named}}),
             "{program}: only what something in the Thread reads"
         );
         // What was said before stays as it was beside it.

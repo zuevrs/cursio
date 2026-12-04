@@ -52,6 +52,9 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "idle_compaction_is_work",
             "warm_initialize",
             "hidden_commands",
+            // Mended to the new fact: `starts_own_turns` says that the adapter, which names `backgroundSubagents` back, answers the prompt at the turn's result while a helper goes on in the
+            // background, and follows what it says after with a turn of its own.
+            "starts_own_turns",
             // Mended to the new fact (`pack_adapter_first_start_offline_1203`): the card says whether the person's own program stands in the place of the adapter's copy and how the adapter is told.
             "own_program",
         ],

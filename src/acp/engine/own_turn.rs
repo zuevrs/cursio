@@ -3,7 +3,8 @@
 //! OpenCode 2 hands the report of a helper that ended in the background to the main agent as a message of its own, and the agent answers it as a turn: its words and
 //! calls come with no prompt open, nothing says that the turn began, and nothing says that it ended (seen with 2.4.4: a command that was declined while a helper ran in the background, and the helper's report). The
 //! Thread showed them as rows with no Working and no Stop, the rail never heard that the agent was at work, and a message said meanwhile was refused by the agent
-//! (`-32603 Session already has an active ACP prompt`), which came out as a red card.
+//! (`-32603 Session already has an active ACP prompt`), which came out as a red card. Claude Code's adapter does the same once the client names `backgroundSubagents`: it answers the prompt at the
+//! turn's result while a helper goes on in the background, and the words that the model says when the helper has ended come with no prompt open (an autonomous cycle).
 //!
 //! For an agent whose card says that it does this (`VendorAcpQuirks::starts_own_turns`) the first word, thought, plan or call that comes when no turn is open is taken for the
 //! beginning of one. The turn is the Thread's own in every other way: Working with its Stop, the footer, the rail, and a message said meanwhile waits in the queue (or is taken
@@ -49,10 +50,10 @@ fn works(update: &Value) -> bool {
 }
 
 impl Engine {
-    /// What the agent says of the session itself came (a helper's own frames are left out, for the helper is at work and the main agent may not be). With no turn
-    /// open, a word or a call begins one; with one of the agent's own open, anything of it keeps it open.
+    /// What the agent says of the session itself came (a helper's own frames are left out, for the helper is at work and the main agent may not be: OpenCode marks them with the helper's
+    /// session, Claude Code's adapter with the call that began the helper). With no turn open, a word or a call begins one; with one of the agent's own open, anything of it keeps it open.
     pub(super) fn own_turn_work(&mut self, update: &Value, out: &mut Vec<Out>) {
-        if !self.starts_own_turns || !works(update) || child::helper_session_of(update).is_some() {
+        if !self.starts_own_turns || !works(update) || child::helper_session_of(update).is_some() || child::is_claude_helper_step(update) {
             return;
         }
         if let (Phase::Turn(_), Some(own)) = (self.phase, self.own.as_mut()) {

@@ -337,6 +337,12 @@ pub(super) fn helper_session_of(update: &Value) -> Option<&str> {
     })
 }
 
+/// Whether an update is a step or a word of a helper of Claude Code's: its adapter stamps each of them with the id of the call that began the helper (`_meta.claudeCode.parentToolUseId`), also
+/// those that come after the answer of the turn, while a helper that runs in the background goes on.
+pub(super) fn is_claude_helper_step(update: &Value) -> bool {
+    update.get("_meta").and_then(|meta| meta.get("claudeCode")).and_then(|claude| text(claude, "parentToolUseId")).is_some_and(|id| !id.is_empty())
+}
+
 /// The session of the helper that a call began, as the last update of the call says it (`rawOutput.metadata.sessionID`): the key that the helper's steps find the call by.
 pub(super) fn helper_began_by(update: &Value) -> Option<&str> {
     update.get("rawOutput").and_then(|output| output.get("metadata")).and_then(|metadata| text(metadata, "sessionID")).filter(|id| !id.is_empty())

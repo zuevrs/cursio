@@ -1045,6 +1045,8 @@ mod paren_picture_tests;
 mod first_prompt_goes;
 // What a Thread does with the async tasks that the two bridges report once the card names `asyncTasks`: a roster row that goes on with the turn over, no second card (b2482).
 mod async_tasks;
+// A helper of Claude Code that goes on in the background after the turn's answer: the prompt is answered at the result, the helper's rows are rows, and the model's follow-up is a turn of its own.
+mod claude_background_helpers;
 // The Stop of a background task in the tray: the agent's own request, only where the frame of the task said it takes one, and what the agent says when it does not (b4762).
 mod async_task_stop;
 // What the transcript copies each time that an agent tells of a call again: a telling that says what is held is not copied for each telling (b2714).

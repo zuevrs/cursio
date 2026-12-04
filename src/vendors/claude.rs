@@ -250,7 +250,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `asyncTasks` (b2482): the adapter says every background command, monitor and workflow it runs, and the roster that the Thread already reads keeps the Thread awake while one runs.
     // `diffPatch` (b2200): the adapter sends each change of a file as one Git patch with its `@@` headers, which say where in the file the change is; the card of a change draws the line
     // numbers from them (`acp::transcript::patch`). Without it the change comes as the snippet that the agent edited, which has no place in its file.
-    air: &["sessionFailure", "recommendedValue", "asyncTasks", "diffPatch"],
+    // `backgroundSubagents`: the adapter ends a turn at its result while a helper that runs in the background goes on, as Claude Code's own screen does, and not at the model's follow-up
+    // after the helper's end, which kept the Thread at work for a minute with the answer already given (seen with 0.113.0: 58 s held, 5.6 s with the name). The helper's rows and the follow-up
+    // then come after the answer, which the card's `starts_own_turns` follows.
+    air: &["sessionFailure", "recommendedValue", "asyncTasks", "diffPatch", "backgroundSubagents"],
     // Its adapter answers `session/new` with the models and says in `initialize` that it can delete and close a session; the recorded wire lists no session after a `new`
     // (`claude-0.99.0-handshake.jsonl`). No command of the program prints its models.
     model_list: super::model_list::ModelList::OneShot,
@@ -721,6 +724,16 @@ impl VendorAcpQuirks for ClaudeQuirks {
     /// larger step, later and not taken here.
     fn says_subagents(&self) -> bool {
         false
+    }
+
+    /// With `backgroundSubagents` named to it and listed back in `initialize` (`_meta.jetbrains.air.capabilities`), the adapter answers a prompt at the turn's result while a helper goes on in the
+    /// background, and what comes after (the helper's rows, and the words that the model says when the helper has ended) has no prompt open: an autonomous cycle that says neither that it began
+    /// nor that it ended. The Thread follows it as a turn of the agent's own (`acp::engine::own_turn`). An adapter that does not list the name keeps the prompt open until that follow-up and has none of this.
+    fn starts_own_turns(&self, initialize: &Value) -> bool {
+        initialize
+            .pointer("/_meta/jetbrains/air/capabilities")
+            .and_then(Value::as_array)
+            .is_some_and(|names| names.iter().any(|name| name.as_str() == Some("backgroundSubagents")))
     }
 
     /// The adapter says the allowance of a subscriber with each turn, in the `usage_update` (`_meta["_claude/rateLimit"]`, `acp-agent.js` 6187 of
