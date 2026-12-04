@@ -39,8 +39,22 @@ const WORLD: &str = "cursio-pick";
 /// no navigation (`history.pushState`) changes no other way that a delegate hears of.
 const WATCHED: [&str; 5] = ["title", "URL", "loading", "canGoBack", "canGoForward"];
 
-/// A web view that has nothing to show yet: a page that is the colour of the system's own, so that a new tab is not a white block in a dark window.
+/// A web view that has nothing to show yet, where the pane's ground is not known: a page that is the colour of the system's own, so that a new tab is not a white block in a dark window.
+/// Once the ground is known the page is `blank_page`, which is the pane's own colour whatever the system's is.
 const BLANK: &str = "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><body style=\"background:Canvas\"></body>";
+
+/// The blank page of a web view that has nothing to show yet: the colour of the pane's ground (`Host::ground`), not the system's (`Canvas` is white in a light system whatever theme the
+/// window wears, which was the white that a new tab showed in a dark window), and its scheme the ground's own, so that what the page draws by itself (a scrollbar) is of the same kind.
+/// Where the ground is not known yet it is `BLANK`.
+fn blank_page(ground: Option<[u8; 4]>) -> std::borrow::Cow<'static, str> {
+    let Some([red, green, blue, _]) = ground else { return std::borrow::Cow::Borrowed(BLANK) };
+    // The weights of the eye on sRGB bytes: enough to tell a dark ground from a light one, which is all that is asked.
+    let light = 0.2126 * f32::from(red) + 0.7152 * f32::from(green) + 0.0722 * f32::from(blue) >= 128.0;
+    std::borrow::Cow::Owned(format!(
+        "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"{}\"><body style=\"background:rgb({red},{green},{blue})\"></body>",
+        if light { "light" } else { "dark" }
+    ))
+}
 
 /// The version that a page's scripts are told the browser is, in the way that Safari says it: a site that tells browsers by this word takes the page for Safari's own.
 const SAFARI: &str = "Version/18.0 Safari/605.1.15";
@@ -784,6 +798,8 @@ struct Tab {
     id: TabId,
     web: Retained<AnyObject>,
     wire: Retained<Wire>,
+    /// The page it holds is the blank one that was loaded into it (`Page::blank`), so a change of the pane's ground loads it again in the new colour.
+    blank: Cell<bool>,
 }
 
 /// The layer of the window that the pages stand in: the window's own composition, which only a build with the feature `native-browser` has (GPUI Fast: `Window::enable_window_composition`).
@@ -1209,7 +1225,14 @@ impl Page {
         if let Some(rgba) = self.ground.get() {
             under_page(&web, rgba);
         }
-        Ok(Tab { id, web, wire })
+        Ok(Tab { id, web, wire, blank: Cell::new(false) })
+    }
+
+    /// Whether the tab holds the blank page that it was given (`Tab::blank`).
+    fn set_blank(&self, tab: TabId, blank: bool) {
+        if let Some(held) = self.tabs.borrow().iter().find(|held| held.id == tab) {
+            held.blank.set(blank);
+        }
     }
 
     /// The view that the keyboard is given back to: the window's own, or, where the handle did not give it, the one that the container stands in.
@@ -1283,10 +1306,11 @@ impl Page {
         }
     }
 
-    /// Loads a page that has no address (a blank tab).
+    /// Loads a page that has no address (a blank tab), in the colour of the pane's ground where it is known.
     fn blank(&self, web: &AnyObject) {
+        let page = blank_page(self.ground.get());
         // SAFETY: `loadHTMLString:baseURL:` with a string and no base.
-        let _: Option<Retained<AnyObject>> = unsafe { msg_send![web, loadHTMLString: &*ns(BLANK), baseURL: None::<&AnyObject>] };
+        let _: Option<Retained<AnyObject>> = unsafe { msg_send![web, loadHTMLString: &*ns(&page), baseURL: None::<&AnyObject>] };
     }
 }
 
@@ -1353,12 +1377,17 @@ impl Host for Page {
         }
         for held in self.tabs.borrow().iter() {
             under_page(&held.web, rgba);
+            // A tab that still holds its blank page is given it again in the new colour: the page that a web view keeps until the next one paints is what a navigation from it shows first.
+            if held.blank.get() {
+                self.blank(&held.web);
+            }
         }
     }
 
     fn open(&self, tab: TabId, url: &str) -> Result<(), String> {
         let made = self.make(tab)?;
         let web = made.web.clone();
+        made.blank.set(url.is_empty());
         self.tabs.borrow_mut().push(made);
         if url.is_empty() {
             self.blank(&web);
@@ -1405,13 +1434,17 @@ impl Host for Page {
                         return;
                     }
                     if let Some(request) = request_of(address.trim()) {
+                        // An address takes the tab away from the blank page it was given.
+                        self.set_blank(tab, false);
                         let _: Option<Retained<AnyObject>> = msg_send![&*web, loadRequest: &*request];
                     }
                 }
                 Go::Back => {
+                    self.set_blank(tab, false);
                     let _: Option<Retained<AnyObject>> = msg_send![&*web, goBack];
                 }
                 Go::Forward => {
+                    self.set_blank(tab, false);
                     let _: Option<Retained<AnyObject>> = msg_send![&*web, goForward];
                 }
                 Go::Reload => {
@@ -1627,3 +1660,5 @@ mod tests {
 
 #[cfg(test)]
 mod dialog_tests;
+#[cfg(test)]
+mod blank_tests;

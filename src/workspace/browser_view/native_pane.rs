@@ -56,6 +56,9 @@ mod pick_leaves_window_tests;
 mod suggest_hangs_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod zoom_tests;
+// A new blank tab does not bring the web view in front of the window's empty page while its own blank page loads.
+#[cfg(all(test, feature = "offscreen"))]
+mod blank_tab_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod search_tests;
 
@@ -104,6 +107,9 @@ pub(in crate::workspace) enum PageDo {
 pub(super) struct NativeTab {
     pub(super) id: TabId,
     pub(super) page: PageState,
+    /// The tab was opened blank and still holds the blank page that the host loaded into it by itself. What the web view says of loading that page is no page on its way (`native_page_said`
+    /// does not take its `Loading(true)`), so the tab stays blank for the card and the view stays put away, and a new tab is not a white block in the window while its own page loads.
+    own_blank: bool,
 }
 
 /// The strip that looks for words in the page.
@@ -642,7 +648,7 @@ impl Workspace {
             native.host.zoom(id, zoom);
             page.zoom = zoom;
         }
-        native.tabs.push(NativeTab { id, page });
+        native.tabs.push(NativeTab { id, page, own_blank: target.is_empty() });
         native.current = id;
         native.sheet = None;
         self.native_in_front_changed(Some(left), window, cx);
@@ -726,6 +732,7 @@ impl Workspace {
         match native.tabs.iter_mut().find(|tab| tab.id == current) {
             Some(tab) => {
                 native.host.go(current, Go::Url(url.clone()));
+                tab.own_blank = false;
                 tab.page.url = url;
                 tab.page.loading = true;
                 tab.page.failed = None;
@@ -854,6 +861,15 @@ impl Workspace {
             && entry.page.url != "about:blank"
         {
             return;
+        }
+        // The blank page that the host loads into a new tab for itself is no page on its way: the web view says it loads, and taking that would draw the view over the empty page of the window
+        // (white, or the system's colour, for as long as the web view's process takes to wake). The tab is its own again when an address is typed (`native_navigate`) or the view says it is at one.
+        if entry.own_blank {
+            match &change {
+                model::Change::Loading(true) => return,
+                model::Change::Url(url) if !(url.is_empty() || url == "about:blank") => entry.own_blank = false,
+                _ => {}
+            }
         }
         let (title_or_end, url_changed) = match &change {
             model::Change::Title(_) | model::Change::Loading(false) => (true, false),
