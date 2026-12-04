@@ -91,6 +91,11 @@ impl PastBlock {
     }
 }
 
+/// What the second press at the end of `More (N)` says: it puts `count` sessions away at once, and they are kept (his A1248g).
+fn archive_these_words(count: usize) -> String {
+    tr_f!("Archive these {n}", n = count)
+}
+
 impl Workspace {
     /// Whether the sessions in view are the past rows of the list of tabs (in the layout or in its drawer) and not the card of the strip: the rows ask for the words of the foot alone,
     /// stand in one run, have no fold of the archived or the untitled ones and no row of an agent's own to press, and are dimmer than a live row. Where the list is not in the window the
@@ -238,16 +243,42 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The line at the foot of the past rows of the project at `root`: `More (N)` or `Show fewer`, a press of which lists the rest of its sessions or puts them away. `first_ix` names it
-    /// (the one in front has the names `session-more` and `session-fewer`, as the card's has), and `focused` is the ring of a key that walked to it.
-    fn past_foot_row(&self, root: &Path, foot: Foot, front: bool, first_ix: usize, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The line at the foot of the past rows of the project `past` is of: `More (N)` or `Show fewer`, a press of which lists the rest of its sessions or puts them away. The block names it
+    /// (the one in front has the names `session-more` and `session-fewer`, as the card's has), and `focused` is the ring of a key that walked to it. `More (N)` carries a second press at its
+    /// end, `Archive these N`: the other way out of a long list, which puts what the first rows leave out away in one press with one Undo (his A1248g, «мне как их убирать?»).
+    fn past_foot_row(&self, past: &PastBlock, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let (kind, words) = match foot {
+        let (kind, words) = match past.foot {
             Foot::More(count) => ("session-more", list_more_words(count)),
             _ => ("session-fewer", tr!("Show fewer").to_string()),
         };
-        let name = if front { kind.to_string() } else { format!("{kind}-{first_ix}") };
-        let root = root.to_path_buf();
+        let name = if past.front { kind.to_string() } else { format!("{kind}-{}", past.first_ix) };
+        let root = past.root.clone();
+        let rest = if matches!(past.foot, Foot::More(_)) { super::session_bulk::left_out_by(&past.cached.items, &past.cached.arranged, &self.files.card.marks, &past.rows) } else { Vec::new() };
+        let archive = (!rest.is_empty()).then(|| {
+            let (count, name) = (rest.len(), if past.front { "side-past-archive".to_string() } else { format!("side-past-archive-{}", past.first_ix) });
+            probe::named(
+                div()
+                    .id(SharedString::from(name.clone()))
+                    .flex_none()
+                    .h(px(22.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .shaped(Form::Control)
+                    .hover_tone(&theme, Tone::Raised)
+                    .text_size(px(11.5))
+                    .text_color(theme.text_faint)
+                    // The press is this one's: it must not also open the list that the line it stands in is the press of.
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.archive_sessions(rest.clone(), cx);
+                    }))
+                    .child(SharedString::from(archive_these_words(count))),
+                move || name.clone(),
+            )
+        });
         probe::named(
             div()
                 .id(SharedString::from(name.clone()))
@@ -256,7 +287,7 @@ impl Workspace {
                 .hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| super::session_rows::ringed_stop(row, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_past_open(&root, cx)))
-                .child(super::fold_row(words, theme)),
+                .child(super::fold_row(words, theme).children(archive.map(|button| div().flex_1().min_w_0().flex().justify_end().child(button)))),
             move || name.clone(),
         )
         .into_any_element()
@@ -410,7 +441,7 @@ impl Workspace {
         let on_foot = ringed && card.session_pick == count;
         if past.foot != Foot::None {
             if self.sessions_are_rows() {
-                list = list.child(fade.wrap(foot_top, super::FOLD_ROW_H, self.past_foot_row(&past.root, past.foot, past.front, past.first_ix, on_foot, cx)));
+                list = list.child(fade.wrap(foot_top, super::FOLD_ROW_H, self.past_foot_row(past, on_foot, cx)));
             } else {
                 match past.foot {
                     Foot::More(more) => list = list.child(fade.wrap(foot_top, super::FOLD_ROW_H, self.more_row(more, on_foot, cx))),

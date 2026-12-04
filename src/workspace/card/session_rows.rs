@@ -606,6 +606,12 @@ fn archive_word(in_the_fold: bool) -> &'static str {
     if in_the_fold { tr!("Unarchive") } else { tr!("Archive") }
 }
 
+/// What the tip of the Archive button of a pointed row says: that the session is kept, for the button said only `Archive` and nothing said where the row goes (his A1248g, «мне как их
+/// убирать? в архив?»). The line of the menu keeps the one word (`archive_word`), where the funnel's `Show archived` is the next thing in reach.
+fn archive_tip(in_the_fold: bool) -> &'static str {
+    if in_the_fold { tr!("Unarchive") } else { tr!("Archive (kept, not deleted)") }
+}
+
 /// What the menu of a session offers: the label, the name the probes know it by, and what it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SessionDo {
@@ -1930,7 +1936,7 @@ impl Workspace {
                     controls::icon_button(("session-archive", ix), archive_icon(archived), theme)
                         .lifted()
                         .selected(archived)
-                        .when(!menu_open, |btn| btn.tip(archive_word(archived), None))
+                        .when(!menu_open, |btn| btn.tip(archive_tip(archived), None))
                         .on_click({
                             let item = item.clone();
                             cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -3115,6 +3121,10 @@ mod past_rows_cut_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "past_ask_tests.rs"]
 mod past_ask_tests;
+// `Archive these N` at the end of a project's `More (N)` line (his A1248g).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "past_archive_these_tests.rs"]
+mod past_archive_these_tests;
 // The arrow of a project's heading folds its past sessions with its tabs, and every project lists the same under its tabs (his A1234b).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "past_fold_tests.rs"]

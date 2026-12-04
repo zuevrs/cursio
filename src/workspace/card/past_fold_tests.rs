@@ -6,7 +6,7 @@
 use super::past_rows_tests::{described, keyboard_in_the_pane, press, rows, sessions_of};
 use super::session_archive_tests::{ROOT, settle};
 use super::*;
-use crate::workspace::popover_kit::{click, spots};
+use crate::workspace::popover_kit::{click, click_left_end, spots};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 /// A folder of another project than the one the sessions are of.
@@ -94,7 +94,8 @@ fn a_project_whose_sessions_are_not_known_yet_shows_no_session_row_and_no_count(
 #[gpui_kit::test]
 fn more_of_a_project_that_is_not_in_front_lists_its_rest_in_place_and_leaves_the_others_as_they_were(cx: &mut TestAppContext) {
     let (_guard, handle, view) = two_projects(cx, sessions_of("front", 6), Some(sessions_of("other", 6)));
-    click(cx, handle, "session-", "session-more-3");
+    // At the left end, where the words of `More (N)` are: its middle is the button `Archive these N`.
+    click_left_end(cx, handle, "session-", "session-more-3");
     settle(cx, handle);
     let text = described(cx, &view);
     assert!(text.contains("past: on | 3 rows | 3 more"), "the project in front is as it was: {text}");

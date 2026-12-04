@@ -21,6 +21,13 @@ pub(super) fn older_than(items: &[Item], arranged: &Arranged, marks: &Marks, key
     arranged.rest[at + 1..].iter().map(|&ix| &items[ix]).filter(|item| may_go(item, marks)).map(|item| item.key.clone()).collect()
 }
 
+/// What `Archive these N` on the `More (N)` line of a project puts away: the rows of the list that its first rows leave out (`shown` are the places of the rows that are drawn, in `items`).
+/// A pinned row is kept, and one that is in the fold is away already, so it can be fewer than the line counts; the line says what this has.
+pub(super) fn left_out_by(items: &[Item], arranged: &Arranged, marks: &Marks, shown: &[usize]) -> Vec<String> {
+    let shown: std::collections::HashSet<usize> = shown.iter().copied().collect();
+    arranged.pinned.iter().chain(&arranged.rest).filter(|ix| !shown.contains(ix)).map(|&ix| &items[ix]).filter(|item| may_go(item, marks)).map(|item| item.key.clone()).collect()
+}
+
 /// What `Archive all` puts away: the rows of the list that are not pinned and are not away already.
 pub(super) fn all_listed(items: &[Item], arranged: &Arranged, marks: &Marks) -> Vec<String> {
     arranged.rest.iter().map(|&ix| &items[ix]).filter(|item| may_go(item, marks)).map(|item| item.key.clone()).collect()
@@ -196,6 +203,29 @@ mod tests {
         assert_eq!(older_than(&items, &arranged, &marks, "claude:s1").len(), listed.len() - 1);
         assert!(older_than(&items, &arranged, &marks, "claude:s1").iter().all(|key| key != "claude:s2"), "Task 2 is not in the list that the word makes");
         assert!(older_than(&items, &arranged, &marks, "claude:s2").is_empty(), "and a row that is not in the list has nothing under it");
+    }
+
+    #[test]
+    fn what_the_first_rows_leave_out_is_what_archive_these_puts_away_without_the_pinned_and_the_archived() {
+        let items = many(8);
+        let mut marks = Marks::default();
+        marks.apply("claude:s6", &Edit::Pin(true), 1);
+        marks.apply("claude:s4", &Edit::Archive(true), AFTER);
+        let arranged = arrange(&items, &marks, &Filter::default(), None);
+        // The list draws the pinned s6 and the first two of the others (s0 and s1); the rest is behind `More (N)`. The pinned s6 is kept, and the archived s4 is away already.
+        let shown: Vec<usize> = arranged.pinned.iter().chain(arranged.rest.iter().take(2)).copied().collect();
+        assert_eq!(left_out_by(&items, &arranged, &marks, &shown), keys(&["s2", "s3", "s5", "s7"]));
+        // All of the rows drawn: nothing is left out, and the line has nothing to offer.
+        let all: Vec<usize> = arranged.pinned.iter().chain(&arranged.rest).copied().collect();
+        assert!(left_out_by(&items, &arranged, &marks, &all).is_empty());
+        // A pinned row that the first rows left out stays where it is: three pinned rows are the first three, and the others are all behind the line.
+        let mut pinned = Marks::default();
+        for id in ["s0", "s1", "s2"] {
+            pinned.apply(&format!("claude:{id}"), &Edit::Pin(true), 1);
+        }
+        let arranged = arrange(&items, &pinned, &Filter::default(), None);
+        let first_three: Vec<usize> = arranged.pinned.clone();
+        assert_eq!(left_out_by(&items, &arranged, &pinned, &first_three), keys(&["s3", "s4", "s5", "s6", "s7"]));
     }
 
     #[test]

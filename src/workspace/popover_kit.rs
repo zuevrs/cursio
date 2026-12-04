@@ -149,6 +149,20 @@ mod harness {
         click_at(cx, handle, x, y);
     }
 
+    /// A click on the left end of the control of this name, where a row has its own words: the middle of a row that carries a button at its end (`Archive these N` at the end of
+    /// `More (N)`) is that button's, as it is for a hand.
+    pub(in crate::workspace) fn click_left_end(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str, name: &str) {
+        let mut at = None;
+        for _ in 0..6 {
+            at = spots(cx, handle, prefix).get(name).copied();
+            if at.is_some() {
+                break;
+            }
+        }
+        let [x, y, _, height] = at.unwrap_or_else(|| panic!("{name} is not drawn; what is: {:?}", drawn(cx, handle, prefix)));
+        click_at(cx, handle, x + 16.0, y + height / 2.0);
+    }
+
     /// A press on the chip of the row over a Thread's field that goes by this name (`chat-foot-chip-plan|agents|queue|files|...`), and the frame that has its
     /// card: what stood over the field as strips is the card of a chip (build125), so a test that looks into one opens it as a hand does.
     pub(in crate::workspace) fn press_chip(cx: &mut TestAppContext, handle: AnyWindowHandle, chip: &str) {

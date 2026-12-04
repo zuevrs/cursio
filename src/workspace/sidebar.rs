@@ -796,6 +796,8 @@ pub(super) struct KeepLine {
     pub(super) label: &'static str,
     pub(super) keep: Keep,
     pub(super) ticked: bool,
+    /// What the line does, as a faint line under its words (his A1248g: nothing said where the past sessions go or where the archived ones are): only the two lines of the sessions have one.
+    pub(super) about: Option<&'static str>,
 }
 
 /// The lines of `Keep in the list` (`build131_tab_list_computers_and_eye`, t2, b755), above `Group by`: the two filters that the list of what goes on had only as
@@ -803,15 +805,41 @@ pub(super) struct KeepLine {
 /// no new command for the first two, and the switch is the window's own (`SidebarState::past`).
 pub(super) fn keep_lines(idle: bool, each: bool, past: bool, archived: Option<bool>) -> Vec<KeepLine> {
     let mut lines = vec![
-        KeepLine { key: "eye-menu-idle", label: tr!("Programs that ended"), keep: Keep::Idle, ticked: idle },
-        KeepLine { key: "eye-menu-each", label: tr!("Each busy pane"), keep: Keep::Each, ticked: each },
-        KeepLine { key: "eye-menu-past", label: tr!("Past sessions"), keep: Keep::Past, ticked: past },
+        KeepLine { key: "eye-menu-idle", label: tr!("Programs that ended"), keep: Keep::Idle, ticked: idle, about: None },
+        KeepLine { key: "eye-menu-each", label: tr!("Each busy pane"), keep: Keep::Each, ticked: each, about: None },
+        KeepLine { key: "eye-menu-past", label: tr!("Past sessions"), keep: Keep::Past, ticked: past, about: Some(tr!("Ended sessions, under their project")) },
     ];
     // `archived` is `Some(on)` where the line is wanted: with the past rows on, and some sessions put away or the switch already on.
     if let Some(on) = archived {
-        lines.push(KeepLine { key: "eye-menu-archived", label: tr!("Show archived"), keep: Keep::Archived, ticked: on });
+        lines.push(KeepLine { key: "eye-menu-archived", label: tr!("Show archived"), keep: Keep::Archived, ticked: on, about: Some(tr!("Archived ones, dimmed in the list")) });
     }
     lines
+}
+
+/// A line of `Keep in the list` as the menu draws it: the tick and its words, and where the line has an `about`, a faint line under the words that says what it does (a row of two lines, as
+/// the list of the closed tabs has: `closed_line`).
+fn keep_row(line: KeepLine, theme: Theme) -> gpui_kit::Div {
+    let look = controls::MenuLook { icon: Some(if line.ticked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
+    let Some(about) = line.about else {
+        return controls::menu_line(line.label, look, true, theme);
+    };
+    div()
+        .w_full()
+        .min_h(px(controls::MENU_ROW))
+        .py(px(3.0))
+        .flex()
+        .items_center()
+        .gap(px(controls::SM))
+        .children(look.icon.map(|icon| glyph(icon, controls::ICON, theme.text_dim)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(div().truncate().text_size(px(12.5)).text_color(theme.text).child(line.label))
+                .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(about)),
+        )
 }
 
 /// What a press on the filter's funnel (`side-eye`, at the left of the foot) does, as its tip and the line of the bar's one menu say it: where the list goes (the line is for
@@ -3435,11 +3463,7 @@ impl Workspace {
             for line in keep_lines(idle, each, past, archived) {
                 let this = this.clone();
                 menu = menu.item(
-                    crate::controls::menu_item(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(if line.ticked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
-                        probe::named(controls::menu_line(line.label, look, true, theme), move || line.key.to_string())
-                    })
-                    .on_click(move |_, window, cx| {
+                    crate::controls::menu_item(move |_, _| probe::named(keep_row(line, theme), move || line.key.to_string())).on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| this.eye_menu_keep(line.keep, window, cx)).ok();
                     }),
                 );

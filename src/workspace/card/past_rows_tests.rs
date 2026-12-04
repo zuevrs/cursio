@@ -10,7 +10,7 @@ use super::*;
 use crate::config::TabsLayout;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::foot_filter_window_tests::{type_in_the_pill, typed};
-use crate::workspace::popover_kit::{click, drawn, spots};
+use crate::workspace::popover_kit::{click, click_left_end, drawn, spots};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext};
 
@@ -229,11 +229,12 @@ fn the_rows_stand_at_the_end_of_the_group_of_the_project_whose_sessions_they_are
     assert!(other < own_one.min(own_two) || other >= last[1] + last[3] - 0.5, "the tab of the other project is over the group or under the rows, never between them: {other} {own_one} {own_two} {first}");
 }
 
-/// The list is turned to its foot, where the line under the rows is (it is far down the list once more rows are listed than the window shows), and the line `name` is pressed.
+/// The list is turned to its foot, where the line under the rows is (it is far down the list once more rows are listed than the window shows), and the line `name` is pressed at its left
+/// end, where its words are: the middle of `More (N)` is the button `Archive these N` (his A1248g).
 fn press_at_the_foot(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, name: &str) {
     cx.update(|cx| view.update(cx, |ws, cx| { ws.sidebar.scroll.scroll_to_bottom(); cx.notify(); }));
     settle(cx, handle);
-    click(cx, handle, "session-", name);
+    click_left_end(cx, handle, "session-", name);
     settle(cx, handle);
 }
 

@@ -9222,3 +9222,7 @@ Not cached	Не из кеша
 Last turn	Последний ход
 Compacting…	Сжатие…
 Reading {names} sessions…	Читаем сессии: {names}…
+Archive (kept, not deleted)	Архивировать (сохраняется, не удаляется)
+Archive these {n}	Архивировать эти {n}
+Ended sessions, under their project	Завершённые сессии, под своим проектом
+Archived ones, dimmed in the list	Архивные, приглушены в списке
