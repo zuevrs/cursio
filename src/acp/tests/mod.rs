@@ -12,6 +12,8 @@ mod auth;
 mod cursor_pairs;
 mod cursor_unified_sign_in;
 mod cursor_unified_helper;
+mod cursor_unified_background_helper;
+mod cursor_unified_context;
 mod dead_ends;
 mod hostile;
 mod device_rows;

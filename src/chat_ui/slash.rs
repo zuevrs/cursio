@@ -198,6 +198,7 @@ impl ChatView {
         match door {
             Door::Copy => self.copy_last_answer(cx),
             Door::Skills => self.open_skills(cx),
+            Door::Servers => self.open_servers(cx),
             Door::Help => self.put_help(cx),
             Door::Exit | Door::Quit => cx.emit(ChatEvent::CloseThread),
             Door::Upgrade => self.upgrade_agent(cx),
@@ -242,9 +243,20 @@ impl ChatView {
 
     /// The sheet of Customize on its Skills pill, narrowed to the agent of the Thread where the cards know it: what `Manage skills...` at the foot of the `/` menu opens, and `/skills` too (b2400).
     pub(super) fn open_skills(&mut self, cx: &mut Context<Self>) {
+        self.open_customize(crate::vendors::customize::Kind::Skills, cx);
+    }
+
+    /// `/mcp`, `/mcps` and `/connectors`: the same sheet on its Servers pill, narrowed to the agent of the Thread, which lists the MCP servers that Cursio reads for it and, where the sheet has the
+    /// control, turns one on or off. Signing in to a server and reconnecting one are not done here: they stay on the agent's own screen.
+    fn open_servers(&mut self, cx: &mut Context<Self>) {
+        self.open_customize(crate::vendors::customize::Kind::Servers, cx);
+    }
+
+    /// The sheet of Customize on one kind's pill, narrowed to the agent of the Thread where the cards know it, and the list of the `/` menu shut.
+    fn open_customize(&mut self, kind: crate::vendors::customize::Kind, cx: &mut Context<Self>) {
         let agent = self.terminal.read(cx).chat().and_then(|chat| crate::vendors::by_name(&chat.who));
         self.offering = None;
-        cx.emit(ChatEvent::Customize(Some(crate::vendors::customize::Kind::Skills), agent));
+        cx.emit(ChatEvent::Customize(Some(kind), agent));
         cx.notify();
     }
 

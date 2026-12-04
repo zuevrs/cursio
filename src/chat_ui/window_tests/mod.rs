@@ -656,6 +656,8 @@ mod slash_mode_words;
 // the sheet of the skills, a card of the commands of the Thread.
 mod slash_copy;
 mod slash_skills;
+// `/mcp`, `/mcps` and `/connectors` open the sheet of the agent's servers, for Cursor Agent, OpenCode and pi.
+mod slash_servers;
 mod slash_help;
 // `/exit` and `/quit` close the pane of the Thread (b2399).
 mod slash_exit;

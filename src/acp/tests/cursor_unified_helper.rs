@@ -3,8 +3,9 @@
 //!
 //! The call is `spawn_subagent`: its first frame is titled with that name and has the helper's `prompt` and `description` as input, the frames after it are titled with the description, and the one
 //! that ends it says in `rawOutput` who the helper was (`SubagentCompleted`, with its session, its kind and its numbers). Every frame of the call has `_meta["x.ai/tool"]` with the name and the
-//! kind `task`. The program says the same twice more as notifications of its own (`_x.ai/session_notification`: `subagent_spawned` and `subagent_finished`), which the Thread does not read:
-//! the call's frames already say it. Before this the call was an ordinary row, called `spawn_subagent` and then by the description, and the helper was no row of the roster.
+//! kind `task`. The program says the same twice more as notifications of its own (`_x.ai/session_notification`: `subagent_spawned` and `subagent_finished`): they make no row, since the call's
+//! frames already say it, and what the Thread does with them is in `cursor_unified_background_helper`. Before this the call was an ordinary row, called `spawn_subagent` and then by the
+//! description, and the helper was no row of the roster.
 
 use super::dialect_helpers::thread_of;
 use super::*;

@@ -259,8 +259,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `pi --list-models` prints a table of provider, model and four more columns, and starts no session (its own `--help`). The one recorded wire is the signed-out refusal, so
     // what a signed-in `session/new` leaves behind is not known and no one-shot is made.
     model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::PiTable },
-    // The commands of pi's own screen (its `slash-commands.js`) that pi-acp does not answer and that are not on the common list.
-    screen_only: &["scoped-models", "import", "share", "bug", "copy", "clone", "trust", "quit"],
+    // The commands of pi's own screen (its `slash-commands.js`) that pi-acp does not answer and that are not on the common list; `debug` and `llama` are two more of its screen's that no Thread answers.
+    screen_only: &["scoped-models", "import", "share", "bug", "copy", "clone", "trust", "quit", "debug", "llama"],
     // Its way to sign in is a terminal way that a Thread already runs at the pane's terminal; no page of it is known to end in a code that a Thread has no place for.
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,

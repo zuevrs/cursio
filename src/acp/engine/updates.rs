@@ -245,6 +245,9 @@ impl Engine {
         // The answer of Claude Code's `/list-agents` lists the person's other sessions with the folders they work in: the Thread tells the rest (`list_agents.rs`).
         let folderless = self.without_folders_of(update);
         let update = folderless.as_ref().unwrap_or(update);
+        // What a card's program writes into the words of a result for the model's sake is not for the card of the call: the unified Cursor Agent's helper blocks (`result_without_marks`).
+        let unmarked = self.vendor().and_then(|card| card.acp_quirks.result_without_marks(update));
+        let update = unmarked.as_ref().unwrap_or(update);
         // The answer of `/context` says the window that Claude Code works in, and the usage ring says the same from then on (`context_window.rs`).
         self.learn_context_window(update, out);
         // The answer of `/mcp` to a login that a Thread cannot do says where it is done, at the turn's end (`mcp_sign_in.rs`).

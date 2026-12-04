@@ -1704,6 +1704,12 @@ mod thinking_door_tests;
 // The commands of Droid's and Hermes Agent's own screens: said where the screen is, never sent to the agent as words.
 #[cfg(test)]
 mod droid_hermes_screen_tests;
+// The 31 commands of the unified Cursor Agent's screen that no door named: said where the screen is, never sent to its model as words.
+#[cfg(test)]
+mod cursor_unified_screen_tests;
+// pi's `/debug` and `/llama` and OpenCode's `/highlights`: said where the screen is.
+#[cfg(test)]
+mod small_screen_doors_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

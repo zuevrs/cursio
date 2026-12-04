@@ -1,5 +1,6 @@
 //! The commands that an agent's own screen has and that a Thread answers by what the window already holds, never by words for the model (b2398, b2399, b2400, b2401): `/copy` puts the last answer on the
-//! clipboard, as the button under it does; `/skills` opens the sheet of Customize that the link at the foot of the `/` menu opens; `/help` puts a card in the Thread that lists the commands of this
+//! clipboard, as the button under it does; `/skills` opens the sheet of Customize that the link at the foot of the `/` menu opens; `/mcp`, `/mcps` and `/connectors` open the same sheet on its
+//! Servers pill, for an agent whose card has servers that Cursio reads; `/help` puts a card in the Thread that lists the commands of this
 //! Thread; `/exit` and `/quit` close the pane of the Thread as a press on its x does, asking first where an agent works; `/upgrade` runs the update that the Agents page's `Update` runs for the
 //! Thread's agent and says how it went (it is found by typing its word, as `/exit` is: it runs an installer). The commands of the window's own that ask the agent for something are
 //! `chat_offer::Builtin`'s; these do nothing of the kind, so the agent need not be up for them, and the `/` menu lists them with the window's own (`woven`). A command or a skill that the agent
@@ -7,6 +8,8 @@
 
 use crate::chat::{Command, HelpCard, HelpRow};
 use crate::chat_offer::{Offer, Section, Skill, Talk};
+use crate::vendors::customize::Cell;
+use crate::vendors::own_screen::Way;
 
 /// How many rows of the `/` menu the card of `/help` is made from: far more than the menu shows at once, so that every command that an agent advertises is in it.
 pub(super) const HELP_MOST: usize = 500;
@@ -18,6 +21,10 @@ pub(super) enum Door {
     Copy,
     /// The sheet of Customize on its Skills pill, narrowed to the agent of the Thread, where the link `Manage skills...` at the foot of the `/` menu takes the person.
     Skills,
+    /// The sheet of Customize on its Servers pill, narrowed to the agent of the Thread: the MCP servers that Cursio reads for it, to look through and, where the sheet has the control, to turn on or
+    /// off. Three words name it (`/mcp`, `/mcps` and `/connectors`: the screens of the agents spell it each its own way). Signing in to a server and reconnecting one stay on the agent's own screen,
+    /// and the row's words say so. Only for an agent whose card has such servers and does not run a `/mcp` in a Thread itself (`here`).
+    Servers,
     /// A card in the Thread lists the commands of this Thread.
     Help,
     /// The pane of the Thread is closed, as a press on its x closes it (`ChatEvent::CloseThread`). The agent's screens end their program by this word; here it ends the Thread.
@@ -31,17 +38,18 @@ pub(super) enum Door {
 
 impl Door {
     /// Every door, in the order the `/` menu lists them.
-    pub(super) const ALL: [Door; 6] = [Door::Copy, Door::Skills, Door::Help, Door::Exit, Door::Quit, Door::Upgrade];
+    pub(super) const ALL: [Door; 7] = [Door::Copy, Door::Skills, Door::Servers, Door::Help, Door::Exit, Door::Quit, Door::Upgrade];
 
-    /// The name after the slash.
-    pub(super) fn name(self) -> &'static str {
+    /// The words after the slash that name it, the first being the one that its row is listed by when a bare slash is typed (and the one the order of `ALL` is read by).
+    pub(super) fn names(self) -> &'static [&'static str] {
         match self {
-            Door::Copy => "copy",
-            Door::Skills => "skills",
-            Door::Help => "help",
-            Door::Exit => "exit",
-            Door::Quit => "quit",
-            Door::Upgrade => "upgrade",
+            Door::Copy => &["copy"],
+            Door::Skills => &["skills"],
+            Door::Servers => &["mcp", "mcps", "connectors"],
+            Door::Help => &["help"],
+            Door::Exit => &["exit"],
+            Door::Quit => &["quit"],
+            Door::Upgrade => &["upgrade"],
         }
     }
 
@@ -56,6 +64,7 @@ impl Door {
         match self {
             Door::Copy => tr!("Copy the last answer"),
             Door::Skills => tr!("Open the skills of this agent"),
+            Door::Servers => tr!("Open the MCP servers of this agent; sign-in and reconnect stay in its own screen"),
             Door::Help => tr!("List the commands of this Thread"),
             Door::Exit | Door::Quit => tr!("Close this Thread"),
             Door::Upgrade => tr!("Update this agent"),
@@ -64,7 +73,20 @@ impl Door {
 
     /// The door that `name` is, whatever its case.
     pub(super) fn named(name: &str) -> Option<Door> {
-        Door::ALL.into_iter().find(|door| door.name().eq_ignore_ascii_case(name))
+        Door::ALL.into_iter().find(|door| door.names().iter().any(|own| own.eq_ignore_ascii_case(name)))
+    }
+}
+
+/// Whether this Thread has the door at all. Every door is there for every agent but `Servers`, which is for an agent whose card has MCP servers that Cursio reads (`customize.servers`) and says no
+/// `/mcp` that a Thread runs: Claude Code, Codex and omp advertise one and run it in the Thread (`own_screen.servers` is `Way::Thread`), so their word is theirs even before they have said their
+/// commands. An agent that the cards do not know has no sheet to narrow to, so it has no door.
+fn here(door: Door, talk: &Talk) -> bool {
+    match door {
+        Door::Servers => crate::vendors::by_name(&talk.who).is_some_and(|vendor| {
+            let card = vendor.spec();
+            matches!(card.customize.servers, Cell::Has(_)) && !matches!(card.own_screen.servers, Way::Thread(_))
+        }),
+        _ => true,
     }
 }
 
@@ -74,15 +96,17 @@ fn theirs(talk: &Talk, skills: &[Skill], name: &str) -> bool {
     talk.commands.iter().any(|command| command.name.eq_ignore_ascii_case(name)) || skills.iter().any(|skill| skill.name.eq_ignore_ascii_case(name))
 }
 
-/// The doors that this Thread answers: every one that no command or skill of the agent has the name of.
+/// The doors that this Thread answers: every one that is there for this agent (`here`) and has a name that no command or skill of the agent has. A door of several names keeps the ones that the
+/// agent has not taken (an agent that advertises `/mcps` keeps it, and `/mcp` is still the door's).
 pub(super) fn open_in(talk: &Talk, skills: &[Skill]) -> Vec<Door> {
-    Door::ALL.into_iter().filter(|door| !theirs(talk, skills, door.name())).collect()
+    Door::ALL.into_iter().filter(|door| here(*door, talk) && door.names().iter().any(|name| !theirs(talk, skills, name))).collect()
 }
 
 /// The door that a message is, where it is the bare name of one and nothing else: `/copy 2` has words after the name, which are no door's, and goes where `chat_offer::said` sends it.
 pub(super) fn typed(talk: &Talk, skills: &[Skill], text: &str) -> Option<Door> {
-    let door = Door::named(text.trim().strip_prefix('/')?)?;
-    (!theirs(talk, skills, door.name())).then_some(door)
+    let name = text.trim().strip_prefix('/')?;
+    let door = Door::named(name)?;
+    (here(door, talk) && !theirs(talk, skills, name)).then_some(door)
 }
 
 /// How well a door's name goes with what was typed after the slash, as `chat_offer` ranks the names of the window's own: 0 for just that name, 1 where it begins with it or nothing was typed, 2
@@ -107,18 +131,23 @@ fn rank(typed: &str, name: &str) -> Option<u8> {
 /// choosing it does are not the agent's.
 pub(super) fn woven(mut rows: Vec<Offer>, talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> (Vec<Offer>, Vec<Option<Door>>) {
     let typed = crate::fold::lower(typed);
-    let mut ours: Vec<(u8, Door)> = open_in(talk, skills)
+    // A door of several names is listed by the one of them that goes best with what was typed, the first where they go alike, as the window's own commands are (`chat_offer::offers`); a name that
+    // the agent has taken is left out.
+    let mut ours: Vec<(u8, Door, &'static str)> = open_in(talk, skills)
         .into_iter()
         .filter(|door| !typed.is_empty() || door.listed_bare())
-        .filter_map(|door| rank(&typed, door.name()).map(|rank| (rank, door)))
+        .filter_map(|door| {
+            let best = door.names().iter().copied().filter(|name| !theirs(talk, skills, name)).filter_map(|name| rank(&typed, name).map(|rank| (rank, name))).min_by_key(|(rank, _)| *rank);
+            best.map(|(rank, name)| (rank, door, name))
+        })
         .collect();
-    ours.sort_by_key(|(rank, _)| *rank);
-    rows.retain(|row| !matches!(row, Offer::TerminalOnly(away) if ours.iter().any(|(_, door)| door.name().eq_ignore_ascii_case(away.name))));
+    ours.sort_by_key(|(rank, _, _)| *rank);
+    rows.retain(|row| !matches!(row, Offer::TerminalOnly(away) if ours.iter().any(|(_, door, _)| door.names().iter().any(|name| name.eq_ignore_ascii_case(away.name)))));
     let mut doors: Vec<Option<Door>> = vec![None; rows.len()];
     let at = rows.iter().take_while(|row| matches!(row, Offer::Builtin(_) | Offer::Window(_) | Offer::Settings(_))).count();
     let (after_rows, after_doors) = (rows.split_off(at), doors.split_off(at));
-    rows.extend(ours.iter().map(|(_, door)| Offer::Command(Command { name: door.name().to_string(), about: door.about().to_string(), hint: None })));
-    doors.extend(ours.iter().map(|(_, door)| Some(*door)));
+    rows.extend(ours.iter().map(|(_, door, name)| Offer::Command(Command { name: (*name).to_string(), about: door.about().to_string(), hint: None })));
+    doors.extend(ours.iter().map(|(_, door, _)| Some(*door)));
     rows.extend(after_rows);
     doors.extend(after_doors);
     rows.truncate(most);

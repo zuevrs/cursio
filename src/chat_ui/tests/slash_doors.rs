@@ -31,8 +31,8 @@ fn the_names_of_the_doors_are_known_whatever_their_case_and_nothing_else_is() {
         assert_eq!(Door::named(name), None, "{name:?}");
     }
     // Mended to the new fact (b2399): `/exit` and `/quit` are doors too, after the three that were.
-    // Mended again to the new fact in `/upgrade`: it is the sixth door, after `/quit`.
-    assert_eq!(Door::ALL.map(Door::name), ["copy", "skills", "help", "exit", "quit", "upgrade"], "the order of the menu");
+    // Mended to the new fact: `/mcp` (with `/mcps` and `/connectors`) is a door after `/skills`, for the agents that have servers to read (`slash_servers_door`); and `/upgrade` is the last one, after `/quit`.
+    assert_eq!(Door::ALL.map(|door| door.names()[0]), ["copy", "skills", "mcp", "help", "exit", "quit", "upgrade"], "the order of the menu");
 }
 
 #[test]

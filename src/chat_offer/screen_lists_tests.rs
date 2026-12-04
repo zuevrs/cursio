@@ -253,7 +253,9 @@ fn every_command_of_cursor_agents_screen_is_said_where_it_is_and_none_is_said_to
             assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of Cursor Agent's screen, and the Thread has none of it");
         }
     }
-    assert_eq!(card.screen_only.len(), CURSOR_SCREEN.len() + CURSOR_ALIASES.len(), "the card lists these names and the aliases that follow, and no other");
+    // Mended to the new fact: the card also lists the 31 names of the unified program's tables, after the aliases (`cursor_unified_screen_tests`).
+    let unified = super::cursor_unified_screen_tests::UNIFIED_SCREEN.len();
+    assert_eq!(card.screen_only.len(), CURSOR_SCREEN.len() + CURSOR_ALIASES.len() + unified, "the card lists these names, the aliases that follow and the unified program's, and no other");
 }
 
 #[test]
@@ -294,8 +296,9 @@ fn every_alias_of_cursor_agents_screen_commands_is_said_where_it_is_and_none_is_
 
 /// OpenCode's own screen (backlog b2390) less `thinking`, which is a command of the window's own and is answered before a list is read (`thinking_is_not_denied_...`). OpenCode's
 /// ACP ends the turn with no prompt and no answer for a `/name` that it does not advertise, so a line typed with one of these showed as sent and nothing came back.
-const OPENCODE_SCREEN: [&str; 21] = [
-    "agents", "connect", "copy", "debug", "editor", "exit", "export", "help", "mcps", "move", "org", "redo", "rename", "sessions", "skills", "themes",
+/// Mended to the new fact: `highlights` is one more of its screen's commands, so the list has 22 (`small_screen_doors_tests`).
+const OPENCODE_SCREEN: [&str; 22] = [
+    "agents", "connect", "copy", "debug", "editor", "exit", "export", "help", "highlights", "mcps", "move", "org", "redo", "rename", "sessions", "skills", "themes",
     "timeline", "timestamps", "variants", "warp", "workspaces",
 ];
 
@@ -393,8 +396,9 @@ fn dsh_has_a_plan_mode_on_its_screen_and_the_thread_says_so_instead_of_denying_i
 }
 
 /// pi's own screen (backlog b2392): the commands of its `slash-commands.js` that pi-acp does not answer and the common list does not name already.
-const PI_SCREEN: [&str; 8] = [
-    "scoped-models", "import", "share", "bug", "copy", "clone", "trust", "quit",
+/// Mended to the new fact: `debug` and `llama` are two more of its screen's commands, so the list has 10 (`small_screen_doors_tests`).
+const PI_SCREEN: [&str; 10] = [
+    "scoped-models", "import", "share", "bug", "copy", "clone", "trust", "quit", "debug", "llama",
 ];
 
 #[test]

@@ -950,6 +950,9 @@ pub struct Engine {
     turn_command: Option<String>,
     /// The window that Claude Code said in its answer to `/context`, with the model that answered, for the usage ring (`context_window.rs`).
     own_window: Option<(Option<String>, u64)>,
+    /// The window of each model that the card read from what the agent said when it made the session, as the model's id and its tokens (`VendorAcpQuirks::model_windows`), for the card that shows
+    /// the context from the answer of a turn (`learn_context`).
+    model_windows: Vec<(String, u64)>,
     /// What stood after the command's name in the text that the turn at work began with (`login scratch` for `/mcp login scratch`), empty when it began with words (`mcp_sign_in.rs`).
     turn_args: String,
     /// The line to say at the end of the turn about where an MCP server is signed in to, when the agent's answer called for it (`mcp_sign_in.rs`).
@@ -1208,6 +1211,7 @@ impl Engine {
             turn_args: String::new(),
             sign_in_line: None,
             own_window: None,
+            model_windows: Vec::new(),
             signing: None,
             not_read_said: false,
             keeping: keep::Keeping::default(),

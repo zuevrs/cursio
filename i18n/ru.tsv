@@ -7419,6 +7419,7 @@ No mode has these words.	Ни у одного режима нет этих сл�
 Copy the last answer	Копировать последний ответ
 Update this agent	Обновить этого агента
 List the commands of this Thread	Показать команды этого Треда
+Open the MCP servers of this agent; sign-in and reconnect stay in its own screen	Открыть MCP-серверы этого агента; вход и переподключение остаются на его собственном экране
 # src/chat_ui/slots.rs
 What did not fit in this width	Что не поместилось по ширине
 Plugin · {}	Плагин · {}

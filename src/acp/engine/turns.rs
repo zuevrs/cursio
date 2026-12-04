@@ -288,6 +288,8 @@ impl Engine {
         };
         // What the answer says of the prompt cache goes to the window before the turn's end, so that a Thread that sees the turn over has it.
         self.learn_cache(result.as_ref().ok(), out);
+        // How full the context is after it, for the card that reads that from the answer (`learn_context`).
+        self.learn_context(result.as_ref().ok(), out);
         let cause = match &result {
             Err(failure) => self.cause_of(failure),
             Ok(_) => None,

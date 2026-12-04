@@ -660,14 +660,17 @@ impl Roster {
     }
 
     /// What omp's `task` tool says it runs (see `agents_of_result`), in the update of this call: each that is told is what it is now,
-    /// what it did not say again stays, and the others stay as they were.
+    /// what it did not say again stays, and the others stay as they were. A telling that names no call (`call` is empty: a notice of the agent's own, which no call carries) gives the helper none, so that
+    /// the call that comes to name it is the one whose card it is.
     pub fn told_by_task(&mut self, call: &str, agents: Vec<Subagent>) -> bool {
         let mut changed = false;
         for told in agents {
             let id = told.id.clone();
             changed |= self.touch(&id, |agent| {
                 agent.absorb(told);
-                agent.parent_call.get_or_insert_with(|| call.to_string());
+                if !call.is_empty() {
+                    agent.parent_call.get_or_insert_with(|| call.to_string());
+                }
             });
         }
         changed

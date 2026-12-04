@@ -1223,6 +1223,10 @@ impl Engine {
     /// older way of saying it, its modes and its models. A window is told all of it each time it changes.
     pub(super) fn learn_settings(&mut self, said: &Value, out: &mut Vec<Out>) {
         self.learn_models_flags(said);
+        // What this agent's card reads of the window of each model, kept for the answers of the turns to come; a later word that lists none leaves what was kept.
+        if let Some(windows) = self.vendor().map(|card| card.acp_quirks.model_windows(said)).filter(|windows| !windows.is_empty()) {
+            self.model_windows = windows;
+        }
         let mut settings = settings_of(said.get("configOptions"));
         let mut older = Vec::new();
         if let Some(options) = said.get("configOptions").and_then(Value::as_array) {
@@ -1551,8 +1555,27 @@ impl Engine {
                 crate::sessions::wall_now(),
             );
         }
+        self.show_usage(usage, out);
+    }
+
+    /// Tells the window how full the context is, when that is not what it was told last.
+    fn show_usage(&mut self, usage: chat::Event, out: &mut Vec<Out>) {
         if self.chat.usage.as_ref() != Some(&usage) {
             self.window(out, usage);
+        }
+    }
+
+    /// How full the context is after a turn, for the agent whose card reads it from the answer that ends the turn (`VendorAcpQuirks::context_reading`; the unified Cursor Agent says no
+    /// `usage_update`). It is told to the window as `learn_usage` tells one and goes no further: a figure of how much the context holds is no count of what was spent, and `learn_usage`
+    /// would keep each rise of it as tokens spent. An answer that gives none, or none that the card can place against a window, leaves the ring as it was.
+    pub(super) fn learn_context(&mut self, result: Option<&Value>, out: &mut Vec<Out>) {
+        let Some(answer) = result else { return };
+        let model = self.settings.iter().find(|setting| setting.id == "model" || setting.category == "model").map(|setting| setting.current.as_str()).filter(|current| !current.is_empty());
+        let Some(update) = self.vendor().and_then(|card| card.acp_quirks.context_reading(answer, &self.model_windows, model)) else {
+            return;
+        };
+        if let Some(usage) = Transcript::usage_of(&update) {
+            self.show_usage(usage, out);
         }
     }
 

@@ -372,6 +372,25 @@ impl Engine {
                 );
                 self.line(out, Block::Tool, &shown);
             }
+            // The call that started the helper has its own row, so only the roster and the note that tells a pane how many helpers there are are told: no row begins and no call is ended. A
+            // notice that would change nothing is not told: the end of a helper that was never seen to begin comes to nothing (`wire::note_subagent` and `Roster::lifecycle` hold the same
+            // rule), and a start that comes after the end does not bring the helper back.
+            crate::vendors::VendorRpcAction::HelperNotice { helper, subagent } => {
+                let was = self.chat.roster.agents().iter().find(|known| known.id == helper.id).map(|known| known.status);
+                let moves = match was {
+                    None => !helper.status.is_over(),
+                    Some(was) => !was.is_over() || helper.status.is_over(),
+                };
+                if !moves {
+                    return;
+                }
+                // No call is named: the helper's card is the one of the call that comes to name it (`unified_helper`), and a name that was no call's would stay.
+                if self.chat.roster.told_by_task("", vec![*helper]) {
+                    let items = self.chat.roster.agents().to_vec();
+                    self.window(out, chat::Event::Subagents { items });
+                }
+                self.tell(Told { subagent: Some(subagent), ..Told::default() }, out);
+            }
         }
     }
 

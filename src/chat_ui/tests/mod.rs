@@ -182,6 +182,8 @@ mod slash_doors;
 mod slash_exit_doors;
 // `/upgrade` as a door: the update of the Thread's agent, found by typing, never in a bare slash, and left to an agent that has an `/upgrade` of its own.
 mod slash_upgrade_door;
+// `/mcp`, `/mcps` and `/connectors` as one door to the sheet of the agent's servers, for the agents whose card has servers that are read.
+mod slash_servers_door;
 mod page_over_air;
 // Where the end stood when the page gave it to the follow, for the rows to come to their place as a move (his A1254c).
 mod page_hand_over_stood;

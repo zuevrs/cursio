@@ -235,6 +235,12 @@ pub const SPEC: VendorSpec = VendorSpec {
         // The aliases.
         "whoami", "account", "smart-auto", "new-chat", "newchat", "commands", "preferences", "cli-config", "clipboard", "paste", "duplicate", "clone", "continue", "recent", "history",
         "restore", "auto-run", "sh", "run", "compress", "zen", "name", "title", "lines", "numbers", "thoughts", "thinking-blocks",
+        // The unified program's own commands (2.0.9; its two tables of commands, read from its pages): its screen has them and its protocol advertises none of the 31, so a Thread sent each
+        // to its model as words, a turn that is billed. Twenty-four are commands and seven are short names of others; the tables do not say which seven, so they are not told apart here.
+        // `shell` stays in the first list: the unified program has `!` for its shell and no `/shell`, so for that program the name should be the window's own, but the card cannot tell the
+        // two programs apart yet (`card_screen_only` takes this one list whichever is on the computer).
+        "agents", "changelog", "compact-mode", "config-agents", "connectors", "dashboard", "density", "export", "find", "home", "import-claude", "m", "marketplace", "mcps", "mem", "ml",
+        "multiline", "personas", "privacy", "queue", "release-notes", "remember", "sessions", "share", "t", "terminal-setup", "timestamps", "transcript", "view-plan", "vim-mode", "workflows",
     ],
     // Its sign-in is its own `cursor-agent login` or the agent's browser page, and no page of it is known to end in a code that a Thread has no place for.
     sign_in_route: super::SignInRoute::InThread,
@@ -912,6 +918,8 @@ impl VendorAcpQuirks for CursorQuirks {
                     .then(|| json!({"outcome": {"outcome": "rejected", "reason": "this client makes no pictures"}}));
                 Some(VendorRpcAction::GenerateImage { call, title, file_path, details, reply })
             }
+            // The unified program's own notices (a notice has no `id`): of the many that it sends only the two of a helper are read (`helper_notice`).
+            "_x.ai/session_notification" if !is_request => helper_notice(params),
             _ => None,
         }
     }
@@ -924,6 +932,49 @@ impl VendorAcpQuirks for CursorQuirks {
     /// and the call's card says its numbers.
     fn extract_task_subagent(&self, update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {
         unified_helper(update, raw?)
+    }
+
+    /// The words of a helper's answer that the unified program ends with blocks for the model (`without_helper_blocks`), left out of what the card of the call shows.
+    fn result_without_marks(&self, update: &Value) -> Option<Value> {
+        let content = update.get("content")?.as_array()?;
+        let marked = |entry: &Value| entry.get("content").and_then(|block| json_text(block, "text")).is_some_and(|words| without_helper_blocks(words) != words);
+        if !content.iter().any(marked) {
+            return None;
+        }
+        let mut cleaned = update.clone();
+        for entry in cleaned.get_mut("content")?.as_array_mut()? {
+            let Some(block) = entry.get_mut("content") else { continue };
+            if let Some(words) = json_text(block, "text").map(without_helper_blocks) {
+                block["text"] = Value::String(words);
+            }
+        }
+        Some(cleaned)
+    }
+
+    /// The window of each model that `session/new` lists: `models.availableModels[]` carry `modelId` and `_meta.totalContextTokens` (recorded on 2026-12-04: 256,000 for `default` and `grok-4.7`,
+    /// 200,000 for `composer-2.5`). A model that says none, or a size of nothing, is left out.
+    fn model_windows(&self, said: &Value) -> Vec<(String, u64)> {
+        let listed = said.get("models").and_then(|models| models.get("availableModels")).and_then(Value::as_array);
+        listed
+            .into_iter()
+            .flatten()
+            .filter_map(|model| {
+                let size = model.get("_meta")?.get("totalContextTokens")?.as_u64().filter(|size| *size > 0)?;
+                Some((trimmed_word(Some(model), "modelId")?.to_string(), size))
+            })
+            .collect()
+    }
+
+    /// How full the context is after a turn. The unified program says no `usage_update` at all (recorded on 2026-12-04); the answer that ends a turn has `_meta.totalTokens`, and the window is what
+    /// `session/new` gave the model that ran the turn (`_meta.modelId` of the answer, or else the model that the Thread chose). `totalTokens` is READ as the context in use after the turn: the
+    /// recorded turn of four model calls says 20,912 beside an `inputTokens` of 60,739, so it is no sum over the turn's calls. It was not compared with the figure that the program's own screen
+    /// shows, so it is a reading and not a measure. No cost is said: the answer has none that reads as one.
+    fn context_reading(&self, answer: &Value, windows: &[(String, u64)], model: Option<&str>) -> Option<Value> {
+        let meta = answer.get("_meta")?;
+        let used = meta.get("totalTokens")?.as_u64()?;
+        let ran = trimmed_word(Some(meta), "modelId").or(model.map(str::trim).filter(|chosen| !chosen.is_empty()))?;
+        let size = windows.iter().find(|(id, _)| id.as_str() == ran).map(|(_, size)| *size)?;
+        (used <= size).then(|| json!({"sessionUpdate": "usage_update", "used": used, "size": size}))
     }
 
     /// The last update of a sub-task's call carries its title again with `unspecified:` in front (the real Cursor Agent, `fix185`: `Task: Count files
@@ -941,9 +992,9 @@ fn trimmed_word<'a>(from: Option<&'a Value>, key: &str) -> Option<&'a str> {
 
 /// The helper of the unified `cursor-agent` (2.0.9, recorded on 2026-12-04 from a real helper turn, `tests/cursor_unified_helper.rs`). Its call is `spawn_subagent`: the input has the
 /// `description` and the `prompt`, and the update that completes it says in `rawOutput` `{"type": "SubagentCompleted", subagent_id, subagent_type, output, tool_calls, turns, duration_ms}`.
-/// The same numbers come once more as the program's own notification `subagent_finished` with `will_wake`, beside the `subagent_spawned` that opened the helper: those two are
-/// notifications of its own (`_x.ai/session_notification`) that the Thread does not read, because this update already ends the card and says all that they say of a helper that the
-/// call waited for. A helper that runs in the background (`run_in_background`) was not recorded, and what its call says is not known.
+/// The same numbers come once more as the program's own notice `subagent_finished` with `will_wake`, beside the `subagent_spawned` that opened the helper: `helper_notice` reads those two
+/// (`_x.ai/session_notification`) under the same id, so a helper that the call waited for is ONE roster entry however the three come. A helper that runs in the background
+/// (`run_in_background`) was not recorded, and what its call says is not known: the two notices are all that the Thread is told of it.
 pub(crate) fn unified_helper(update: &Value, raw: &Value) -> Option<Vec<plan::Subagent>> {
     if json_text(raw, "type") != Some("SubagentCompleted") {
         return None;
@@ -966,6 +1017,80 @@ pub(crate) fn unified_helper(update: &Value, raw: &Value) -> Option<Vec<plan::Su
         glance: Some(plan::Glance { tool_count: number("tool_calls"), millis: number("duration_ms"), ..plan::Glance::default() }),
         ..plan::Subagent::default()
     }])
+}
+
+/// What the unified program says of one of its helpers in a notice of its own (`_x.ai/session_notification`; the two frames were recorded on 2026-12-04, `tests/cursor_unified_helper.rs`):
+/// `subagent_spawned` {subagent_id, child_session_id, subagent_type, description, model} when the helper starts, `subagent_finished` {subagent_id, status, tool_calls, turns, duration_ms,
+/// tokens_used, output, will_wake} when it ends. A helper that runs in the background (the call's `run_in_background` is true unless it says otherwise) is told by nothing else: its call ends
+/// at once. The helper is running at its start and, at its end, over with the two numbers that `unified_helper` reads and the first line of what it answered. Every other `sessionUpdate`
+/// of the notice (`hook_execution`, `interaction_resolved`, `session_summary_generated`, `subagent_progress`) is not read, and `will_wake` (the program wakes the agent with the
+/// helper's result) is not drawn: what the Thread should say of it has not been seen.
+fn helper_notice(params: &Value) -> Option<VendorRpcAction> {
+    let update = params.get("update")?;
+    let ended = match json_text(update, "sessionUpdate")? {
+        "subagent_spawned" => false,
+        "subagent_finished" => true,
+        _ => return None,
+    };
+    let id = trimmed_word(Some(update), "subagent_id").or_else(|| trimmed_word(Some(update), "child_session_id"))?.to_string();
+    if !ended {
+        let agent = trimmed_word(Some(update), "subagent_type").unwrap_or("subagent");
+        let description = trimmed_word(Some(update), "description").unwrap_or(agent);
+        return Some(VendorRpcAction::HelperNotice {
+            helper: Box::new(plan::Subagent {
+                id: id.clone(),
+                agent: agent.to_string(),
+                source: "cursor".to_string(),
+                description: description.to_string(),
+                status: plan::AgentStatus::Running,
+                task: description.to_string(),
+                ..plan::Subagent::default()
+            }),
+            subagent: SubagentNote { id, name: Some(agent.to_string()), task: Some(description.to_string()), activity: None, done: false },
+        });
+    }
+    let status = helper_end(json_text(update, "status").unwrap_or_default())?;
+    let number = |key: &str| update.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let answer = json_text(update, "output").map(without_helper_blocks).unwrap_or_default();
+    let activity = answer.lines().map(str::trim).find(|line| !line.is_empty()).map(|line| cut(line, 200));
+    // What the roster already holds of the helper (its kind, what it is for) is left as it is: the end names neither.
+    Some(VendorRpcAction::HelperNotice {
+        helper: Box::new(plan::Subagent {
+            id: id.clone(),
+            source: "cursor".to_string(),
+            status,
+            glance: Some(plan::Glance { tool_count: number("tool_calls"), millis: number("duration_ms"), ..plan::Glance::default() }),
+            ..plan::Subagent::default()
+        }),
+        subagent: SubagentNote { id, name: None, task: None, activity, done: true },
+    })
+}
+
+/// How a helper ended, by the word of `subagent_finished`'s `status`: `completed` and `success` are done, `failed` and `error` failed, and any other word of an end (`cancelled`, `killed`,
+/// `stopped`, one that was not seen) is stopped, since nobody said that it completed. `pending` and `running` are no end: none.
+fn helper_end(word: &str) -> Option<plan::AgentStatus> {
+    Some(match word.trim().to_ascii_lowercase().as_str() {
+        "pending" | "running" => return None,
+        "completed" | "success" => plan::AgentStatus::Completed,
+        "failed" | "error" => plan::AgentStatus::Failed,
+        _ => plan::AgentStatus::Aborted,
+    })
+}
+
+/// A helper's answer without the two blocks that the unified program writes after it for the model: `<subagent_meta>` (its id and numbers) and `<subagent_result>` (how to go on with it).
+/// The whole of each closed block goes, for what is in them is no word of the helper's; an answer that held nothing else is nothing. A text with no such block is given back as it was.
+fn without_helper_blocks(words: &str) -> String {
+    let mut kept = words.to_string();
+    let mut left_out = false;
+    for tag in ["subagent_meta", "subagent_result"] {
+        let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+        while let Some(start) = kept.find(&open) {
+            let Some(len) = kept[start..].find(&close) else { break };
+            kept.replace_range(start..start + len + close.len(), "");
+            left_out = true;
+        }
+    }
+    if left_out { kept.trim().to_string() } else { words.to_string() }
 }
 
 /// The sentences that Cursor Agent's prompt sends as an agent message when it fails, and what each is (`failure_said_as_answer`). They are

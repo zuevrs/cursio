@@ -893,6 +893,10 @@ pub enum VendorRpcAction {
         details: Vec<crate::acp::Detail>,
         reply: Option<serde_json::Value>,
     },
+    /// The start or the end of a helper that a program says in a notice of its own and not in the update of a call (the unified Cursor Agent's `_x.ai/session_notification`:
+    /// `subagent_spawned` and `subagent_finished`): the helper as the roster holds it, and the note that tells a pane how many helpers there are. The call that started the helper
+    /// has its own row, so nothing is drawn and no call is ended (the `ToolEnded` of `HelperTask` belongs to a call that has no row of its own).
+    HelperNotice { helper: Box<crate::acp::plan::Subagent>, subagent: crate::wire::SubagentNote },
 }
 
 /// Outcome of a vendor-specific slash command or local setting change (`omp`'s `/modelpreset`, `/smol`, `/slow`, `/role`, `omp_preset`).
@@ -1060,6 +1064,26 @@ pub trait VendorAcpQuirks: Send + Sync {
         _update: &serde_json::Value,
         _raw: Option<&serde_json::Value>,
     ) -> Option<Vec<crate::acp::plan::Subagent>> {
+        None
+    }
+
+    /// The update of a call with the words of its result as a person reads them, where the program leaves marks in them that are for the model: the unified Cursor Agent follows a helper's answer with
+    /// a `<subagent_meta>` block (its ids and numbers) and a `<subagent_result>` block (how to continue it), and the card of the call would show both as lines. `None` where the update has none of
+    /// them, as it is for every card's but that one's. Only the text of the result is changed: what the engine reads of the frame besides (`rawOutput`, the helper's roster entry) is as the agent said it.
+    fn result_without_marks(&self, _update: &serde_json::Value) -> Option<serde_json::Value> {
+        None
+    }
+
+    /// The size of the context window of each model that the agent lists when it makes a session (`session/new`), as the model's id and its tokens, for a program that says no
+    /// `usage_update` and gives the window of its models instead. Empty where the card reads none, as it is for every card's but one.
+    fn model_windows(&self, _said: &serde_json::Value) -> Vec<(String, u64)> {
+        Vec::new()
+    }
+
+    /// How full the context is after a turn, as a `usage_update` of the shape that `learn_usage` reads (`used` and `size`), for a program that says no such update and puts the number in the
+    /// answer that ends the turn. `windows` is what `model_windows` read, and `model` the model that the Thread has chosen, for the answer that does not name the one that ran the turn. Nothing where
+    /// the card reads none, where either number is missing, where the window of that model is not known, or where more is said used than the window holds.
+    fn context_reading(&self, _answer: &serde_json::Value, _windows: &[(String, u64)], _model: Option<&str>) -> Option<serde_json::Value> {
         None
     }
 
