@@ -10,9 +10,11 @@ use super::resume::Scope;
 use super::tree;
 use super::view::{InfoOpen, Load, Open, PickerSheet, SheetEvent, TreeOpen};
 use crate::chat;
+use crate::chat_ui::recall_earlier::homes_for;
 use crate::chat_ui::{ChatView, end_of};
-use crate::sessions::{self, Prompt};
+use crate::sessions::{self, Product, Prompt};
 use gpui_kit::{App, AppContext as _, Context, Window};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// How long the window of the tree waits for omp before it says that it did not answer: the whole tree is a long answer, and a line over the bound
@@ -31,17 +33,33 @@ pub(in crate::chat_ui) fn escape_twice(before: Option<Instant>, now: Instant) ->
     before.is_some_and(|before| now.saturating_duration_since(before) <= DOUBLE_ESCAPE)
 }
 
+/// Where the window of prompts reads them from: omp's own folder, which holds every session of every folder, or the files that Claude Code and Codex keep for the
+/// project of the Thread (`recall_earlier`).
+enum PromptsFrom {
+    Omp,
+    Project(Product, PathBuf),
+}
+
 impl ChatView {
-    /// Opens the window of the prompts that were typed in omp's sessions, at once, and reads them in the background (the newest 500; the rest is
-    /// a search of the sessions away). A Thread on another computer has none of the files here, and says so. `words` go into the search.
+    /// Where the prompts of this Thread's agent are read from, none for an agent whose prompts are not read.
+    fn prompts_from(&self, cx: &App) -> Option<PromptsFrom> {
+        if self.is_omp_thread(cx) {
+            return Some(PromptsFrom::Omp);
+        }
+        self.earlier_source(cx).map(|(product, folder)| PromptsFrom::Project(product, folder))
+    }
+
+    /// Opens the window of the prompts that were typed in omp's sessions, or in the project's sessions of Claude Code or Codex, at once, and reads them in the
+    /// background (the newest 500; the rest is a search of the sessions away). A Thread of omp on another computer has none of the files here, and says so. `words` go
+    /// into the search.
     pub(in crate::chat_ui) fn open_history_sheet(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.picker_sheet.is_some() {
             self.close_picker_sheet(window, cx);
             return;
         }
-        if !self.is_omp_thread(cx) {
+        let Some(from) = self.prompts_from(cx) else {
             return;
-        }
+        };
         if !self.local {
             self.quiet(tr!("The prompts are read from files on this computer. Look through them from omp's own screen on the other one."), cx);
             return;
@@ -50,35 +68,57 @@ impl ChatView {
         self.offering = None;
         let (theme, mono) = (self.theme, self.mono.clone());
         let words = words.to_string();
-        let empty = history::props(&[], sessions::wall_now());
+        let empty = match from {
+            PromptsFrom::Omp => history::props(&[], sessions::wall_now()),
+            PromptsFrom::Project(..) => history::project_props(&[], sessions::wall_now()),
+        };
         let sheet = cx.new(|cx| PickerSheet::new(theme, mono, HISTORY, empty, Load::Reading, Scope::Folder, &words, window, cx));
         let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| this.picker_event(event, window, cx));
         let focus = sheet.read(cx).search_focus(cx);
         window.focus(&focus, cx);
         self.picker_sheet = Some(Open::new(sheet, events, self.omp_home()));
-        self.read_prompts(cx);
+        self.read_prompts(from, cx);
         cx.notify();
     }
 
-    /// `ctrl+r` in the field: the window of the prompts, in a Thread of omp. Whether the key was the Thread's (it is not, in the Thread of another
-    /// agent, whose field has no use for it).
+    /// `ctrl+r` in the field: the window of the prompts, in a Thread of omp, of Claude Code or of Codex, as the agent's own screen has it. Whether the key was the
+    /// Thread's (it is not, in the Thread of another agent, whose prompts are not read, and in a Thread that is not on this computer, whose files are not here).
     pub(in crate::chat_ui) fn open_history_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.is_omp_thread(cx) {
+        if self.prompts_from(cx).is_none() {
             return false;
         }
         self.open_history_sheet("", window, cx);
         true
     }
 
-    /// Reads the prompts of omp's session files off the window's thread and hands them to the sheet.
-    fn read_prompts(&mut self, cx: &mut Context<Self>) {
-        let Some(home) = self.picker_sheet.as_ref().and_then(|open| open.home.clone()) else {
-            self.prompts_failed("omp keeps its sessions in a folder that could not be found".to_string(), cx);
+    /// Reads the prompts of omp's session files, or of the project's sessions of Claude Code or Codex, off the window's thread and hands them to the sheet.
+    fn read_prompts(&mut self, from: PromptsFrom, cx: &mut Context<Self>) {
+        let (product, folder) = match from {
+            PromptsFrom::Omp => {
+                let Some(home) = self.picker_sheet.as_ref().and_then(|open| open.home.clone()) else {
+                    self.prompts_failed("omp keeps its sessions in a folder that could not be found".to_string(), cx);
+                    return;
+                };
+                let task = cx.spawn(async move |this, cx| {
+                    let found = cx.background_executor().spawn(async move { sessions::omp_prompts(&home, sessions::MOST_PROMPTS) }).await;
+                    this.update(cx, |this, cx| this.prompts_read(found, false, cx)).ok();
+                });
+                if let Some(open) = &mut self.picker_sheet {
+                    open.reading = Some(task);
+                }
+                return;
+            }
+            PromptsFrom::Project(product, folder) => (product, folder),
+        };
+        let Some(homes) = homes_for(&folder) else {
+            self.prompts_failed(tr!("The sessions of this agent are kept in a folder that could not be found").to_string(), cx);
             return;
         };
+        // What this Thread sent and the agent has not written down yet is not in the files for a moment.
+        let own = self.recall.own();
         let task = cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { sessions::omp_prompts(&home, sessions::MOST_PROMPTS) }).await;
-            this.update(cx, |this, cx| this.prompts_read(found, cx)).ok();
+            let found = cx.background_executor().spawn(async move { sessions::earlier_prompts(product, &folder, &homes, sessions::MOST_PROMPTS) }).await;
+            this.update(cx, |this, cx| this.prompts_read(history::with_own(found, &own, sessions::wall_now()), true, cx)).ok();
         });
         if let Some(open) = &mut self.picker_sheet {
             open.reading = Some(task);
@@ -91,10 +131,10 @@ impl ChatView {
         }
     }
 
-    /// The prompts came: they are what the sheet lists, in the groups of the day.
-    fn prompts_read(&mut self, found: Vec<Prompt>, cx: &mut Context<Self>) {
+    /// The prompts came: they are what the sheet lists, in the groups of the day. `project` says that they are those of one project's sessions.
+    fn prompts_read(&mut self, found: Vec<Prompt>, project: bool, cx: &mut Context<Self>) {
         let Some(open) = self.picker_sheet.as_ref().filter(|open| open.sheet.read(cx).name() == HISTORY) else { return };
-        let props = history::props(&found, sessions::wall_now());
+        let props = if project { history::project_props(&found, sessions::wall_now()) } else { history::props(&found, sessions::wall_now()) };
         open.sheet.update(cx, |sheet, cx| sheet.set_props(props, Scope::Folder, cx));
     }
 

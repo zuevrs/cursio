@@ -7015,6 +7015,7 @@ No history yet	Истории пока нет
 # src/chat_ui/omp_sheets/history.rs
 No matching history	Нет подходящей истории
 Prompts from every session	Промпты из всех сессий
+Prompts from the sessions of this project	Промпты из сессий этого проекта
 Search prompts…	Поиск по промптам…
 prompts	промптов
 when	когда
@@ -7171,6 +7172,7 @@ Stop what the agent is doing, or answer it, and then go back.	Остановит
 The prompts are read from files on this computer. Look through them from omp's own screen on the other one.	Промпты читаются из файлов на этом компьютере. Просматривайте их на собственном экране omp на другом.
 omp is not ready yet. Open the tree again in a moment.	omp ещё не готов. Откройте дерево снова через мгновение.
 omp could not read the tree of this session: {why}	omp не смог прочитать дерево этой сессии: {why}
+The sessions of this agent are kept in a folder that could not be found	Папка, где этот агент хранит сессии, не найдена
 # src/chat_ui/paste_chip.rs
 Show in field · {} pastes as text	Показать в поле · {} вставляет как текст
 {lead}: it could not be kept for the message: {}	{lead}: не удалось сохранить для сообщения: {}

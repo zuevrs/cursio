@@ -1,6 +1,7 @@
 //! The prompts that were typed in omp's sessions, as the picker lists them (`/history`, `ctrl+r` in the field of an omp Thread): the rows made
 //! of what `sessions::omp_prompts` reads, in the groups of the day, newest first. A row gives back the words of its prompt, which the Thread
-//! puts in its field in the place of what was there, and does not send (`build72_omp_windows_2` q2). Nothing here draws or reads a file.
+//! puts in its field in the place of what was there, and does not send (`build72_omp_windows_2` q2). The same window lists the prompts of the project's sessions
+//! in a Thread of Claude Code or of Codex (`sessions::earlier_prompts`, `ctrl+r` in the field, as the agent's own screen has it). Nothing here draws or reads a file.
 
 use super::picker::{Action, Column, Do, Group, Item, Layout, Props, Size};
 use super::resume::{DAYS, day_of};
@@ -19,6 +20,27 @@ const LABEL_CHARS: usize = 200;
 /// The prompts as the window lists them, by the clock of this computer.
 pub(super) fn props(prompts: &[Prompt], now: SystemTime) -> Props {
     props_with(prompts, now, sessions::utc_offset(now))
+}
+
+/// The same window for the prompts of one project's sessions (a Thread of Claude Code or of Codex): the rows are the same, and the line under the title says whose they are.
+pub(super) fn project_props(prompts: &[Prompt], now: SystemTime) -> Props {
+    Props { subtitle: tr!("Prompts from the sessions of this project").to_string(), ..props(prompts, now) }
+}
+
+/// What a Thread's agent has written down of the project's prompts (`found`, newest first), and with it the words that this Thread sent itself (`own`, oldest first) that
+/// are not in the files yet: the agent writes them down as it takes them, so they are not there for a moment. Those are the newest, by this clock. A secret is left out here
+/// as it is in the files, and so is what is empty.
+pub(super) fn with_own(found: Vec<Prompt>, own: &[String], now: SystemTime) -> Vec<Prompt> {
+    let mut missing: Vec<Prompt> = Vec::new();
+    for text in own.iter().rev() {
+        let text = text.trim();
+        if text.is_empty() || text.lines().any(crate::typeahead::looks_secret) || found.iter().chain(missing.iter()).any(|prompt| prompt.text == text) {
+            continue;
+        }
+        missing.push(Prompt { text: text.to_string(), at: now });
+    }
+    missing.extend(found);
+    missing
 }
 
 /// `props` on a clock that is `offset` seconds east of UTC (a test says which, so that its days do not depend on where it runs).
@@ -130,6 +152,28 @@ mod tests {
         assert_eq!(labels(&p, "flag cli"), ["add a flag to the cli"]);
         assert!(labels(&p, "zebra").is_empty());
         assert_eq!((p.empty.as_str(), p.no_match), ("No history yet", "No matching history"));
+    }
+
+    #[test]
+    fn the_prompts_of_a_project_are_the_same_rows_under_a_line_that_says_whose_they_are() {
+        let prompts = [typed("fix the build", 600), typed("two lines\nof words", 86_400)];
+        let (project, omp) = (project_props(&prompts, at(0)), props_with(&prompts, at(0), 0));
+        assert_eq!(project.subtitle, "Prompts from the sessions of this project");
+        assert_ne!(project.subtitle, omp.subtitle, "omp's window lists every session, and this one the project's");
+        assert_eq!(project.items.iter().map(|item| (item.label.as_str(), item.id.as_str())).collect::<Vec<_>>(), [("fix the build", "fix the build"), ("two lines of words", "two lines\nof words")]);
+        assert_eq!((project.title.as_str(), project.noun, project.placeholder.as_str()), (omp.title.as_str(), omp.noun, omp.placeholder.as_str()));
+    }
+
+    #[test]
+    fn what_this_thread_sent_and_the_files_do_not_hold_yet_comes_first_and_nothing_is_listed_twice() {
+        let found = vec![typed("fix the build", 600), typed("add a flag", 3_600)];
+        let own = ["add a flag".to_string(), "  ".to_string(), "export API_TOKEN=abc123".to_string(), "just sent".to_string(), "fix the build".to_string(), "sent after".to_string()];
+        let listed = with_own(found.clone(), &own, at(0));
+        assert_eq!(listed.iter().map(|prompt| prompt.text.as_str()).collect::<Vec<_>>(), ["sent after", "just sent", "fix the build", "add a flag"], "the newest sent is the first; the two that the files hold stay as they are");
+        assert!(listed[..2].iter().all(|prompt| prompt.at == at(0)), "what the files do not hold yet is from now");
+        assert_eq!(listed[2..], found[..], "and what they hold is as it was read, with its own times");
+        assert_eq!(with_own(found.clone(), &[], at(0)), found, "a Thread that sent nothing adds nothing");
+        assert_eq!(with_own(Vec::new(), &["only one".to_string()], at(0)).len(), 1, "and with no file the Thread's own words are all there is");
     }
 
     #[test]

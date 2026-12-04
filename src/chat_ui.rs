@@ -710,6 +710,11 @@ impl Recall {
         self.said.len() > self.earlier
     }
 
+    /// The words that this Thread sent itself, oldest first.
+    fn own(&self) -> Vec<String> {
+        self.said.iter().skip(self.earlier).map(|said| said.text.clone()).collect()
+    }
+
     /// The chips that stood in the words of a message that was sent: `field` is the words as the field held them and `chips` are where they stood in it. The message is kept without the white
     /// space at its ends (`push`), so a chip that stood past what is kept is not one.
     fn keep(&mut self, field: &str, chips: Vec<crate::scrollsave::SavedChip>) {

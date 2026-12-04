@@ -202,9 +202,12 @@ fn ctrl_r_in_the_field_of_a_thread_of_omp_opens_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn ctrl_r_does_nothing_in_the_field_of_the_thread_of_another_agent(cx: &mut TestAppContext) {
-    // Claude's Thread has no such window: the key opens nothing and the field is left alone.
-    let (_guard, handle, _terminal, view) = slash_window(cx, one_turn());
+fn ctrl_r_does_nothing_in_the_field_of_the_thread_of_an_agent_whose_prompts_are_not_read(cx: &mut TestAppContext) {
+    // Claude Code and Codex have the window too (`history_project_sheet`); the Thread of an agent that keeps no files of the kind has none: the key opens nothing and
+    // the field is left alone.
+    let mut events = vec![Event::Hello { who: "Gemini CLI".into(), cwd: "/w".into(), ready: true, session: Some("live-0001".into()) }];
+    events.extend(one_turn());
+    let (_guard, handle, _terminal, view) = slash_window(cx, events);
     cx.update(crate::app::bind_keys);
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("mine", window, cx)))).unwrap();
     ctrl_r(cx, handle, &view, &history_home("key-claude"));

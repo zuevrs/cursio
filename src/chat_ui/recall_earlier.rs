@@ -23,19 +23,19 @@ pub(crate) fn with_test_homes<R>(homes: Homes, run: impl FnOnce() -> R) -> R {
 
 /// The agents' folders for the project in `folder`: the ones of this person.
 #[cfg(not(test))]
-fn homes_for(folder: &Path) -> Option<Homes> {
+pub(in crate::chat_ui) fn homes_for(folder: &Path) -> Option<Homes> {
     Homes::here_for(Some(folder))
 }
 
 #[cfg(test)]
-fn homes_for(_folder: &Path) -> Option<Homes> {
+pub(in crate::chat_ui) fn homes_for(_folder: &Path) -> Option<Homes> {
     TEST_HOMES.with(|slot| slot.borrow().clone())
 }
 
 impl ChatView {
     /// The agent of this Thread and the folder it works in, when the agent keeps its sessions in files that the prompts are read from (Claude Code, Codex) and
     /// they are on this computer (a Thread on another computer has none of them here).
-    fn earlier_source(&self, cx: &App) -> Option<(Product, PathBuf)> {
+    pub(in crate::chat_ui) fn earlier_source(&self, cx: &App) -> Option<(Product, PathBuf)> {
         if !self.local {
             return None;
         }
